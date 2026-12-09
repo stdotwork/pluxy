@@ -243,6 +243,22 @@ func TestQuotaPlanTier(t *testing.T) {
 			wantTier: "50",
 		},
 		{
+			name: "high usage",
+			reply: func(key string) any {
+				return map[string]any{"api_key": key, "subs_tier_name": "High Usage", "subs_usage": metatest.KeyUsage}
+			},
+			wantPlan: "High Usage",
+			wantTier: "15",
+		},
+		{
+			name: "everyday usage",
+			reply: func(key string) any {
+				return map[string]any{"api_key": key, "subs_tier_name": "Everyday Usage", "subs_usage": metatest.KeyUsage}
+			},
+			wantPlan: "Everyday Usage",
+			wantTier: "5",
+		},
+		{
 			name: "case insensitive via usage tier",
 			reply: func(key string) any {
 				return map[string]any{"api_key": key, "subs_usage": map[string]any{"tier": "maximum usage"}}
