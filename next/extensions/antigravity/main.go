@@ -136,7 +136,10 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return err
 	}
 	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(built.inner["contents"])}
-	built.tr.Losses = append(built.tr.Losses, scrubSignatures(built.inner, scope.foreign)...)
+	built.tr.Losses = append(built.tr.Losses, scrubSignatures(built.inner, scope.foreign, foreignSignatureDetail)...)
+	if err := refuseDropped(call.Request, built.tr); err != nil {
+		return err
+	}
 	replayed := replaySignatures(built.inner, scope)
 	tracked := &sentTracker{out: out}
 	for attempt := 0; ; attempt++ {
@@ -149,7 +152,10 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 			if rerr != nil {
 				return rerr
 			}
-			scrubbed := scrubSignatures(unsigned.inner, everySignature)
+			scrubbed := scrubSignatures(unsigned.inner, everySignature, refusedSignatureDetail)
+			if len(scrubbed) > 0 && call.Request.DropPolicy == llm.DropReject {
+				return err
+			}
 			if len(scrubbed) > 0 || len(replayed) > 0 {
 				unsigned.tr.Losses = append(unsigned.tr.Losses, scrubbed...)
 				built, replayed = unsigned, nil

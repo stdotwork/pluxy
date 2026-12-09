@@ -207,27 +207,32 @@ func (s signatureScope) owner() signatureOwner {
 	return signatureOwner{account: s.account, family: signatureFamily(s.model)}
 }
 
+const (
+	foreignSignatureDetail = "a thought signature from another Antigravity account or model family, or not Google's, which Cloud Code refuses"
+	refusedSignatureDetail = "thought signatures dropped after Cloud Code refused one, and the turn sent again"
+)
+
 func (s signatureScope) foreign(sig string) bool {
 	if sig == geminigenerate.SkipSignature {
 		return false
 	}
-	if !geminigenerate.IsThoughtSignature(sig) {
-		return true
+	if o, recorded := signatureOwners.ownerOf(sig); recorded {
+		return o != s.owner()
 	}
-	o, recorded := signatureOwners.ownerOf(sig)
-	return recorded && o != s.owner()
+	return !geminigenerate.IsThoughtSignature(sig)
 }
 
 func everySignature(sig string) bool {
 	return sig != geminigenerate.SkipSignature
 }
 
-func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool) []llm.Loss {
+func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool, detail string) []llm.Loss {
 	var turns []map[string]json.RawMessage
 	if json.Unmarshal(inner["contents"], &turns) != nil {
 		return nil
 	}
 	var losses []llm.Loss
+	changed := false
 	kept := make([]map[string]json.RawMessage, 0, len(turns))
 	for i, t := range turns {
 		var parts []map[string]json.RawMessage
@@ -238,21 +243,25 @@ func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool) 
 		signed := make([]map[string]json.RawMessage, 0, len(parts))
 		for j, p := range parts {
 			raw, has := p["thoughtSignature"]
-			sig, isString := stringOf(raw)
-			if !has || isString && !scrub(sig) {
+			sig, _ := stringOf(raw)
+			if !has || sig != "" && !scrub(sig) {
 				signed = append(signed, p)
 				continue
 			}
-			losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("contents[%d].parts[%d].thoughtSignature", i, j),
-				Detail: "a thought signature that is empty, not Google's, or from another Antigravity account or model family, which Cloud Code refuses"})
-			if _, call := p["functionCall"]; call {
+			changed = true
+			path := fmt.Sprintf("contents[%d].parts[%d]", i, j)
+			_, call := p["functionCall"]
+			if call {
 				p["thoughtSignature"], _ = json.Marshal(geminigenerate.SkipSignature)
-				signed = append(signed, p)
-				continue
+			} else {
+				delete(p, "thoughtSignature")
 			}
-			delete(p, "thoughtSignature")
-			if !signatureOnly(p) {
+			if call || !signatureOnly(p) {
 				signed = append(signed, p)
+				path += ".thoughtSignature"
+			}
+			if sig != "" {
+				losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: detail})
 			}
 		}
 		if len(signed) == 0 {
@@ -261,7 +270,7 @@ func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool) 
 		t["parts"], _ = json.Marshal(signed)
 		kept = append(kept, t)
 	}
-	if len(losses) > 0 {
+	if changed {
 		inner["contents"], _ = json.Marshal(kept)
 	}
 	return losses
