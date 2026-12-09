@@ -328,8 +328,12 @@ func TestRequestLogJSON(t *testing.T) {
 	if got := c.download(t, "/request-error-logs/"+name); got != big+"x" {
 		t.Fatal("plain download was truncated")
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
+	deadline := time.Now().Add(5 * time.Second)
+	for err := os.Remove(path); err != nil; err = os.Remove(path) {
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	testenv.Symlink(t, c.path, path)
 	c.expect(t, http.StatusNotFound, http.MethodGet, "/request-error-logs/"+name+"?format=json", nil)
