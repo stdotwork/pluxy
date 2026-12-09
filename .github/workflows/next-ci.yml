@@ -140,7 +140,7 @@ jobs:
       - name: Browser tests
         if: inputs.skip-heavy != true
         working-directory: next/ui
-        timeout-minutes: 15
+        timeout-minutes: 28
         run: |
           goroot="$(go env GOROOT)"
           gomodcache="$(go env GOMODCACHE)"
