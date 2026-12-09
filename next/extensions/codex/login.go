@@ -517,6 +517,9 @@ func do(req *http.Request) (int, []byte, error) {
 	}
 	defer resp.Body.Close()
 	body, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
 	if err != nil {
 		return 0, nil, sentError{err}
 	}

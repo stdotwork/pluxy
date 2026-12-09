@@ -328,6 +328,9 @@ func do(ctx context.Context, req *http.Request) (int, []byte, error) {
 	}
 	defer resp.Body.Close()
 	raw, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
 	if errors.Is(err, bounded.ErrTooLarge) {
 		return 0, nil, &llm.Error{Code: llm.CodeUpstream, Message: "Devin's login API reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
 	}
