@@ -842,6 +842,20 @@ fn production_trust_accepts_minisign_updater_key_and_refuses_invalid() {
         .require_native()
         .unwrap_err()
         .contains("native-tier trust not configured"));
+    let (gate_id, gate_product) = if cfg!(feature = "artifact-test-trust") {
+        ("dev.pluxy.desktop.test", "pluxy Test")
+    } else {
+        ("dev.pluxy.desktop", "pluxy")
+    };
+    let gate_config: tauri::Config = serde_json::from_value(json!({
+        "identifier": gate_id,
+        "productName": gate_product,
+    }))
+    .unwrap();
+    assert_eq!(
+        trust::updater_gate_with(&gate_config, &f.dir, &valid).unwrap_err(),
+        "updater trust not configured"
+    );
 
     let mut identity = [0u8; 32];
     identity[0] = 1;

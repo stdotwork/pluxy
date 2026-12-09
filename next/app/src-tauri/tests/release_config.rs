@@ -1557,6 +1557,11 @@ fn release_config_accepts_production_updater_key_and_refuses_bad_ones() {
         &json!({"roots": [], "updater": {"kind": "production", "public_key": key}}),
     )
     .unwrap();
+    let other_prod_trust = serde_json::to_vec(
+        &json!({"roots": [], "updater": {"kind": "production", "public_key": other_key}}),
+    )
+    .unwrap();
+    let empty_trust = br#"{"roots":[],"updater":null}"#;
     let receipt = env!("PLUXY_BUILD_RECEIPT").as_bytes();
     let mut app_body = receipt.to_vec();
     app_body.resize(65530, 0);
@@ -1571,11 +1576,95 @@ fn release_config_accepts_production_updater_key_and_refuses_bad_ones() {
     };
     reset();
     validate_with_trust(&f.inputs, &prod_trust).unwrap();
-    let mismatch = validate(&f.inputs).unwrap_err();
-    assert!(
-        mismatch.contains("compiled trust snapshot mismatch"),
-        "{mismatch}"
+
+    let mut wrong = Vec::new();
+    f.clean();
+    fs::write(&f.inputs.packaged_trust, &prod_trust).unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled null with packaged holding a key",
+        validate(&f.inputs),
+        Some("differs from compiled trust"),
     );
+    f.clean();
+    fs::write(f.inputs.bundled_trust.join("production.json"), &prod_trust).unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled null with bundled holding a key",
+        validate(&f.inputs),
+        Some("differs from compiled trust"),
+    );
+    f.clean();
+    fs::write(&f.inputs.compiled_trust, &prod_trust).unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled null with compiled snapshot holding a key",
+        validate(&f.inputs),
+        Some("differs from compiled trust"),
+    );
+    f.clean();
+    fs::write(
+        &f.inputs.compiled_trust,
+        br#"{ "roots": [], "updater": null }"#,
+    )
+    .unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled trust byte mismatch",
+        validate(&f.inputs),
+        Some("compiled trust snapshot mismatch"),
+    );
+    reset();
+
+    for (case, bytes) in [
+        ("different production updater key", &other_prod_trust[..]),
+        ("empty updater when key is compiled", &empty_trust[..]),
+    ] {
+        for path in [&f.inputs.compiled_trust, &f.inputs.packaged_trust] {
+            fs::write(path, bytes).unwrap();
+            expect_on(
+                &mut wrong,
+                case,
+                validate_with_trust(&f.inputs, &prod_trust),
+                Some("differs from compiled trust"),
+            );
+            reset();
+        }
+        fs::write(f.inputs.bundled_trust.join("production.json"), bytes).unwrap();
+        expect_on(
+            &mut wrong,
+            case,
+            validate_with_trust(&f.inputs, &prod_trust),
+            Some("differs from compiled trust"),
+        );
+        reset();
+    }
+
+    let mut eof_body = receipt.to_vec();
+    eof_body.resize(65530, 0);
+    eof_body.push(b'"');
+    eof_body.extend_from_slice(key.as_bytes());
+    fs::write(&f.inputs.artifacts[0], elf(&eof_body)).unwrap();
+    expect_on(
+        &mut wrong,
+        "allowed key at EOF",
+        validate_with_trust(&f.inputs, &prod_trust),
+        None,
+    );
+    reset();
+
+    let mut extended_body = receipt.to_vec();
+    extended_body.resize(65530, 0);
+    extended_body.extend_from_slice(key.as_bytes());
+    extended_body.extend_from_slice(b"AAAA");
+    fs::write(&f.inputs.artifacts[0], elf(&extended_body)).unwrap();
+    expect_on(
+        &mut wrong,
+        "allowed key followed by AAAA",
+        validate_with_trust(&f.inputs, &prod_trust),
+        Some("updater key or signature"),
+    );
+    reset();
 
     let folder = f.dir.join("pluxy");
     let exe = pe(&app_body);
@@ -1590,7 +1679,6 @@ fn release_config_accepts_production_updater_key_and_refuses_bad_ones() {
     folder_inputs.artifacts = vec![folder.clone()];
     validate_with_trust(&folder_inputs, &prod_trust).unwrap();
 
-    let mut wrong = Vec::new();
     let mut other_body = receipt.to_vec();
     other_body.resize(65530, 0);
     other_body.extend_from_slice(other_key.as_bytes());
