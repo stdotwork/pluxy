@@ -355,6 +355,9 @@ func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.E
 		return refused(cfg, r, googleKeys)
 	}
 	g := t.gateFor(r)
+	if !g.proxy.IsValid() && throughUnknownLocalProxy(r) {
+		return refused(cfg, r, googleKeys)
+	}
 	return checkClientKey(cfg, r, googleKeys, &g)
 }
 
@@ -701,13 +704,13 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 }
 
+var errBodyStalled = &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestTimeout, Scope: llm.ScopeRequest,
+	Message: "the request body stopped arriving before it ended"}
+
 // readRequestBody reads a client request body within MaxRequestBody after undoing gzip content
 // encoding. A gzip body that expands past the limit is refused before it can reach the parser.
 // It returns false when the read ended before the body did: the client went away, or the
 // request's context ended.
-var errBodyStalled = &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestTimeout, Scope: llm.ScopeRequest,
-	Message: "the request body stopped arriving before it ended"}
-
 func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error, bool) {
 	// The read ends when the request's context does (the management API cancelled the request):
 	// the read deadline moves to now, which fails a read that waits for the client.

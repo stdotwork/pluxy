@@ -111,3 +111,82 @@ func TestLockoutMakesRoomWithTheOldestCallerNotBlocked(t *testing.T) {
 		t.Errorf("%d callers kept, want %d", len(l.clients), l.max)
 	}
 }
+
+func TestLockoutCountsAFailureAfterAnIdleCountWasSwept(t *testing.T) {
+	clock := &fakeClock{time.Unix(1_800_000_000, 0)}
+	l := newLockout(lockoutFailures)
+	l.now = clock.now
+	a := netip.MustParseAddr("198.51.100.7")
+	l.fail(a)
+	clock.t = clock.t.Add(lockoutIdle + lockoutSweep + time.Minute)
+	for i := range lockoutFailures - 1 {
+		if l.fail(a) {
+			t.Fatalf("blocked after %d failures following an idle count", i+1)
+		}
+	}
+	if !l.fail(a) {
+		t.Fatalf("not blocked after %d failures following an idle count", lockoutFailures)
+	}
+	if n := l.counting.Len() + l.blocking.Len(); n != len(l.clients) {
+		t.Errorf("%d entries in the lists, %d callers kept", n, len(l.clients))
+	}
+	clock.t = clock.t.Add(lockoutSweep + time.Minute)
+	l.fail(netip.MustParseAddr("198.51.100.8"))
+	if l.blockedFor(a) == 0 {
+		t.Error("a sweep lifted a block that had not ended")
+	}
+}
+
+func proxiedClientCall(h http.Handler, forwardedFor, key string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(chatBody))
+	r.RemoteAddr = "127.0.0.1:40000"
+	r.Header.Set("X-Forwarded-For", forwardedFor)
+	r.Header.Set("Authorization", "Bearer "+key)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestClientKeyLockoutLeavesCallersOfAnUnknownLocalProxyApart(t *testing.T) {
+	fakeSocketOwner(t, 1000, true)
+	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
+	for range lockoutFailures + 1 {
+		if w := proxiedClientCall(h, "203.0.113.66", "junk"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong key through a local proxy answered %d, want 401", w.Code)
+		}
+	}
+	if w := proxiedClientCall(h, "198.51.100.20", "right-key"); w.Code != http.StatusOK {
+		t.Errorf("another caller through the same proxy: %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+func TestClientKeyLockoutPerCallerBehindARootProxy(t *testing.T) {
+	fakeSocketOwner(t, 0, true)
+	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
+	for range lockoutFailures {
+		proxiedClientCall(h, "203.0.113.66", "junk")
+	}
+	if w := proxiedClientCall(h, "203.0.113.66", "right-key"); w.Code != http.StatusTooManyRequests {
+		t.Errorf("the caller with the wrong keys: %d %s, want 429", w.Code, w.Body)
+	}
+	if w := proxiedClientCall(h, "198.51.100.20", "right-key"); w.Code != http.StatusOK {
+		t.Errorf("another caller through the same proxy: %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+func TestClientKeyLockoutCountsGeminiKeysInTheQuery(t *testing.T) {
+	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
+	call := func(key string) int {
+		r := httptest.NewRequest(http.MethodGet, "/v1beta/models?key="+key, nil)
+		r.RemoteAddr = "198.51.100.7:1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for range lockoutFailures {
+		call("wrong")
+	}
+	if got := call("right-key"); got != http.StatusTooManyRequests {
+		t.Errorf("right key in the query after %d wrong ones: %d, want 429", lockoutFailures, got)
+	}
+}

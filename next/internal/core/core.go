@@ -578,6 +578,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if err != nil {
 		return nil, err
 	}
+	cfg.NoteClientKeysMatchingHashedManagementKey()
 	fileTLS := cfg.TLS
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
