@@ -29,6 +29,10 @@ const Version = 0
 // index, and changes no call.
 const Minor = 55
 
+// CredentialShapeMinor is the minor version that adds what a provider declares about its
+// credentials (Info.Credential).
+const CredentialShapeMinor = 54
+
 // EndpointStatusMinor is the minor version that adds status and headers to an endpoint reply's
 // response.raw.
 const EndpointStatusMinor = 55
