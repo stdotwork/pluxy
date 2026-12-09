@@ -1,7 +1,7 @@
 # What the format packages' parsers make of requests, so TestParserVersion can tell when
 # one of them changes: one line per request, the SHA-256 (first 8 bytes, hex) of its route
 # and body, then of what an extension gets from it (its items, tools and origin, or that
-# core or the extension refuses it). Recorded at format.ParserVersion 9 by TestParserVersion.
+# core or the extension refuses it). Recorded at format.ParserVersion 10 by TestParserVersion.
 #
 # A request that is not here is not checked, and one that is here but is no longer gathered
 # is ignored: only a recorded request that parses differently fails the test. Record it
@@ -278,6 +278,7 @@
 2319e48be3312a19 78d1d5015edf3433
 23298357d38c60e9 befdbdb0b1ad563e
 23369e19045990bd 99cf972317f4dcca
+233a2bab8937dfec 0ab2e8b43379521c
 235396a80b742eab 0ab2e8b43379521c
 237ecb06efb1c4b6 9562509fd8c7ebc9
 23fc6ca670fe6cd3 82b143b0b5c295b1
@@ -346,6 +347,7 @@
 2cdfcd8542475127 0ab2e8b43379521c
 2ce2e28f24fa0a88 e80d8315fac103c2
 2ceda869038038c7 f5e650bc7e52f85a
+2d055e03f6cb54b7 13273f74e31218bb
 2d2273e250c52c2a 6b1bd5f47f221703
 2d647970ef79e91c 0ab2e8b43379521c
 2d85f27e85b83994 0ab2e8b43379521c
@@ -776,6 +778,7 @@
 6bf45f4c49d9508d 5e26f098a9195d4a
 6bfbfe34d9de3242 0ab2e8b43379521c
 6c339fb3f24bea4b 0ab2e8b43379521c
+6c33b8cec8029893 0ab2e8b43379521c
 6c34d37cc4cdfb7b f5e650bc7e52f85a
 6c5a01e0b9ce7e9a bdd01be4f1402e3f
 6c5b1a9a384579f9 77c37828ed1c068a
@@ -806,6 +809,7 @@
 6f642267d96e68a7 04a8c81d1d639aeb
 6faf82ae586d2872 9562509fd8c7ebc9
 6fbf4ef4642b9df8 d8a40de3dd2c7578
+70368b68273d6b0f 0ab2e8b43379521c
 709ca35ca3bcae89 0ab2e8b43379521c
 70ad2e8ed5be0c18 08e7ae4ba3999480
 70c14056f7745d2e d341b2eb62d16279
@@ -831,6 +835,7 @@
 73b9b04633ecc0e8 fd68c239f4383d98
 7406ff2ffe5069b5 77c37828ed1c068a
 743942ed2f9249f6 0ab2e8b43379521c
+743cfa80139f55bf 0ab2e8b43379521c
 743f7e467f1a17e8 0ab2e8b43379521c
 7498d33acf730a78 0ab2e8b43379521c
 74abd626c1f63df0 921def2d83eab238
@@ -1149,6 +1154,7 @@
 9fd8610f5b955595 0ab2e8b43379521c
 9fdd6bfa68e0345d 108a807f384bc36b
 a018c28e27ca7699 bb6e9200bdf8d4c7
+a02de5377d4e6fc8 0ab2e8b43379521c
 a044f7dd13428717 a77f23a66bfb5e49
 a055462d24f8d999 489b2966a60bba3d
 a0aaf751b5aa71d0 0ab2e8b43379521c
@@ -1180,6 +1186,7 @@ a4f4f9d2186016e2 4a1a1a48c5646b4c
 a51418d260a42b4f 0ab2e8b43379521c
 a514c92510434c62 fd089645b737f486
 a554c0b467182dbb 0ab2e8b43379521c
+a5bee5269e92f3c6 80f528dc47d2a89b
 a5f36438774ad7e9 3b8ccccd38f1794f
 a5fea2c7e21fe58a e8c50a58a074f41f
 a607e3afa0d4cd2a 4dde2fde5e742f6d
@@ -1237,6 +1244,7 @@ ad20065671a92f33 ff3c1fbc7c8deb2c
 ad229b4a6a30a303 bcce24bd5726b436
 ad2aecfceea330a9 51e51e0128451af0
 ad33cc66e944f4f9 0ab2e8b43379521c
+ad6c9c2b36f79feb 0ab2e8b43379521c
 ad7074d4a34978ad b8933a83df2e3eb4
 ad783efbbaeecf0c f5e650bc7e52f85a
 ad9995caa2e71515 0ab2e8b43379521c
@@ -1597,6 +1605,7 @@ df078ec78d40a5cd 0ab2e8b43379521c
 df090e8547b94b62 0ab2e8b43379521c
 df1ddb85b47911ec 5d5c933a7c77494b
 df2dc635400bac09 dc519438f753854c
+df46e988fcd6f644 0ab2e8b43379521c
 df5692391fae88c3 0fb3e9b6e8bc858a
 df589c9455cbeeca 46e7fe07c0f19f20
 df68b74b3a4b7beb 0595ee1fae956c6c
