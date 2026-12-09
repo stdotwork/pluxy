@@ -105,6 +105,7 @@ func contributionsHandler(t *testing.T, step *editStep) (http.Handler, *seenRequ
 	g := &Generation{Config: cfg, Router: router, Attempt: generate, Count: count, Endpoint: endpoint,
 		RequestLog:    &RequestLog{Dir: logs, All: true, Redact: protocol.NewRedactor()},
 		Contributions: contrib.New(contrib.Steps{Body: []contrib.BodyStep{step}, Request: []contrib.RequestStep{step}, Reply: []contrib.ReplyStep{step}})}
+	t.Cleanup(g.RequestLog.Wait)
 	return NewHandler(fixedSource{g}, nil), seen, logs
 }
 

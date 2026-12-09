@@ -150,7 +150,5 @@ func writeLogsError(w http.ResponseWriter, err error) {
 }
 
 func (c *Core) requestLogsWritten() {
-	if s := c.cur.Load(); s != nil {
-		s.RequestLog.Wait()
-	}
+	c.logWriter.Wait()
 }

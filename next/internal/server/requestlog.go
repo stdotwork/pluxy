@@ -30,13 +30,24 @@ type RequestLog struct {
 	Redact        *protocol.Redactor
 	Trim          func()
 
+	Writer *LogWriter
+
+	mu sync.Mutex
+}
+
+type LogWriter struct {
 	mu       sync.Mutex
-	queue    []*requestEntry
+	queue    []queuedLog
 	draining bool
 	queued   uint64
-	stored   uint64
+	settled  uint64
 	progress *sync.Cond
 	room     chan struct{}
+}
+
+type queuedLog struct {
+	log   *RequestLog
+	entry *requestEntry
 }
 
 const requestLogQueue = 64
@@ -163,69 +174,89 @@ func (l *RequestLog) write(e *requestEntry) {
 		return
 	}
 	e.body, e.bodyCut = l.cut(e.body), true
-	l.slots() <- struct{}{}
-	l.mu.Lock()
-	l.queue = append(l.queue, e)
-	l.queued++
-	if !l.draining {
-		l.draining = true
-		go l.drain()
-	}
-	l.mu.Unlock()
+	l.writer().add(l, e)
 }
 
-func (l *RequestLog) slots() chan struct{} {
+func (l *RequestLog) writer() *LogWriter {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.room == nil {
-		l.room = make(chan struct{}, requestLogQueue)
+	if l.Writer == nil {
+		l.Writer = &LogWriter{}
 	}
-	return l.room
-}
-
-func (l *RequestLog) storedOne() *sync.Cond {
-	if l.progress == nil {
-		l.progress = sync.NewCond(&l.mu)
-	}
-	return l.progress
-}
-
-func (l *RequestLog) drain() {
-	for {
-		l.mu.Lock()
-		batch := l.queue
-		l.queue = nil
-		if len(batch) == 0 {
-			l.draining = false
-			l.mu.Unlock()
-			return
-		}
-		l.mu.Unlock()
-		for _, e := range batch {
-			l.store(e)
-			<-l.room
-			l.mu.Lock()
-			l.stored++
-			l.storedOne().Broadcast()
-			l.mu.Unlock()
-		}
-		if !l.All {
-			l.keepNewestErrors()
-		}
-		if l.Trim != nil {
-			l.Trim()
-		}
-	}
+	return l.Writer
 }
 
 func (l *RequestLog) Wait() {
-	if l == nil {
+	if l != nil {
+		l.writer().Wait()
+	}
+}
+
+func (w *LogWriter) add(l *RequestLog, e *requestEntry) {
+	w.slots() <- struct{}{}
+	w.mu.Lock()
+	w.queue = append(w.queue, queuedLog{l, e})
+	w.queued++
+	if !w.draining {
+		w.draining = true
+		go w.drain()
+	}
+	w.mu.Unlock()
+}
+
+func (w *LogWriter) slots() chan struct{} {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.room == nil {
+		w.room = make(chan struct{}, requestLogQueue)
+	}
+	return w.room
+}
+
+func (w *LogWriter) settledSome() *sync.Cond {
+	if w.progress == nil {
+		w.progress = sync.NewCond(&w.mu)
+	}
+	return w.progress
+}
+
+func (w *LogWriter) drain() {
+	for {
+		w.mu.Lock()
+		batch := w.queue
+		w.queue = nil
+		if len(batch) == 0 {
+			w.draining = false
+			w.mu.Unlock()
+			return
+		}
+		w.mu.Unlock()
+		for _, q := range batch {
+			q.log.store(q.entry)
+			<-w.room
+		}
+		newest := batch[len(batch)-1].log
+		if !newest.All {
+			newest.keepNewestErrors()
+		}
+		if newest.Trim != nil {
+			newest.Trim()
+		}
+		w.mu.Lock()
+		w.settled += uint64(len(batch))
+		w.settledSome().Broadcast()
+		w.mu.Unlock()
+	}
+}
+
+func (w *LogWriter) Wait() {
+	if w == nil {
 		return
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for target := l.queued; l.stored < target; {
-		l.storedOne().Wait()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for target := w.queued; w.settled < target; {
+		w.settledSome().Wait()
 	}
 }
 
