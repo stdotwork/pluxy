@@ -51,6 +51,7 @@ mod owned;
 #[cfg(windows)]
 mod page_frames;
 pub mod pages;
+mod panel;
 mod place;
 mod privacy;
 #[cfg(target_os = "macos")]
@@ -79,6 +80,7 @@ pub mod tailscale;
 mod test_dir;
 mod timed;
 mod tray;
+mod tray_lines;
 pub mod trust;
 #[cfg(feature = "native-test")]
 mod update_native;

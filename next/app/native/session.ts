@@ -98,20 +98,10 @@ function owns(name: string, r: Running) {
   }, [r]);
 }
 
-async function setup() {
-  const config = setting("XDG_CONFIG_HOME");
-  const cache = setting("XDG_CACHE_HOME");
-  const runtime = setting("XDG_RUNTIME_DIR");
-  if (process.env.APPIMAGE_EXTRACT_AND_RUN !== "1") {
-    throw new SetupError("APPIMAGE_EXTRACT_AND_RUN=1 is not in the session's environment");
-  }
-
+async function portals(gtk: Running, config: string, cache: string, runtime: string) {
   mkdirSync(join(config, "xdg-desktop-portal"), { recursive: true });
   writeFileSync(join(config, "xdg-desktop-portal", "portals.conf"), "[preferred]\ndefault=gtk\n");
 
-  // The backend first and ready: the frontend looks for its backends when it starts.
-  const gtk = start(gtkBackend);
-  const tray = process.env.PLUXY_APP_TEST_NO_TRAY ? undefined : start(trayWatcher);
   await owns(busNames.gtkBackend, gtk);
   const frontend = start(portalFrontend);
   await owns(busNames.desktop, frontend);
@@ -150,6 +140,21 @@ async function setup() {
   say(
     `documents ok: ${docs.size} bytes added over D-Bus with a file descriptor, read back through ${docs.mount}/${docs.doc}/`,
   );
+}
+
+async function setup() {
+  const config = setting("XDG_CONFIG_HOME");
+  const cache = setting("XDG_CACHE_HOME");
+  const runtime = setting("XDG_RUNTIME_DIR");
+  if (process.env.APPIMAGE_EXTRACT_AND_RUN !== "1") {
+    throw new SetupError("APPIMAGE_EXTRACT_AND_RUN=1 is not in the session's environment");
+  }
+
+  // The backend first and ready: the frontend looks for its backends when it starts.
+  const gtk = process.env.PLUXY_APP_TEST_OWN_PORTAL === "1" ? undefined : start(gtkBackend);
+  const tray = process.env.PLUXY_APP_TEST_NO_TRAY ? undefined : start(trayWatcher);
+  if (gtk) await portals(gtk, config, cache, runtime);
+  else say("no portal started: the session's driver serves org.freedesktop.portal.Settings itself");
 
   if (tray) {
     const watcher =
