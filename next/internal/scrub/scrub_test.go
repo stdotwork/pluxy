@@ -3,6 +3,10 @@ package scrub
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -372,12 +376,52 @@ func TestTextKnownLeaks(t *testing.T) {
 	for _, class := range secretshapes.ScrubLeaks {
 		for _, ex := range class.Examples {
 			i := strings.Index(ex.In, ex.Secret)
-			if !class.Near(ex.In, [2]int{i, i + len(ex.Secret)}) {
-				t.Errorf("class %q does not recognise its own example %q", class.Name, ex.In)
+			if at := [2]int{i, i + len(ex.Secret)}; !class.Near(ex.In, at) || !secretshapes.KnownScrubLeak(ex.In, at) {
+				t.Errorf("class %q does not excuse its own example %q", class.Name, ex.In)
 			}
 			if got := Text(ex.In); !strings.Contains(got, ex.Secret) {
-				t.Errorf("Text(%q) = %q no longer shows %q: if no example of %q leaks any more, delete the class from secretshapes.ScrubLeaks so the never-leaks properties put secrets there too", ex.In, got, ex.Secret, class.Name)
+				t.Errorf("Text(%q) = %q no longer shows %q: if no example of %q leaks any more, delete the class from secretshapes.ScrubLeaks so the never-leaks properties stop excusing leaks there", ex.In, got, ex.Secret, class.Name)
 			}
 		}
+	}
+}
+
+func TestScrubLeakModelMatchesScrub(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "scrub.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, d := range file.Decls {
+		if f, ok := d.(*ast.FuncDecl); ok && f.Name.Name == "once" {
+			ast.Inspect(f.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "ReplaceAll") {
+						order = append(order, sel.X.(*ast.Ident).Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+	var model []string
+	for _, p := range secretshapes.ScrubPasses {
+		model = append(model, p.Name)
+	}
+	if !slices.Equal(order, model) {
+		t.Fatalf("once runs %v, secretshapes.ScrubPasses models %v", order, model)
+	}
+	compiled := map[string]string{
+		"userinfo": userinfo.String(), "queryValue": queryValue.String(), "cookieLine": cookieLine.String(),
+		"authLine": authLine.String(), "passLine": passLine.String(), "labelled": labelled.String(),
+		"scheme": scheme.String(), "tokenShape": tokenShape.String(), "opaque": opaque.String(),
+	}
+	for _, p := range secretshapes.ScrubPasses {
+		if compiled[p.Name] != p.Pattern {
+			t.Errorf("secretshapes models %s as %q, scrub has %q", p.Name, p.Pattern, compiled[p.Name])
+		}
+	}
+	if nextParam.String() != secretshapes.ScrubNextParam {
+		t.Errorf("secretshapes models nextParam as %q, scrub has %q", secretshapes.ScrubNextParam, nextParam.String())
 	}
 }

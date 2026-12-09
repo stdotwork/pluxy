@@ -1,6 +1,7 @@
 package secretshapes
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,52 +15,162 @@ type LeakClass struct {
 
 type LeakExample struct{ In, Secret string }
 
+type ScrubPass struct{ Name, Pattern string }
+
+var ScrubPasses = []ScrubPass{
+	{"userinfo", `(//)[^\s/?#@:"'<>]*:[^\s/?#@"'<>]+@`},
+	{"queryValue", `(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code|session[_.-]?id))=)([^&\s#"'<>]+)`},
+	{"cookieLine", `(?i)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+`},
+	{"authLine", `(?i)(\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(bearer|basic|token|apikey)\s+([^\s"']+)|([^\r\n]+))`},
+	{"passLine", `(?i)((?:^|[\s{,(;&?#\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s][^\r\n,;"'}]*)`},
+	{"labelled", `(?i)((?:^|[\s{,(;&?#\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:[_.-]?id)?|device_code|authorization_code|code_verifier))["']?(\s+provided)?\s*([:=])\s*)` +
+		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\r\n]*\][^\s"',;)}&#]*|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`},
+	{"scheme", `(?i)(\b(?:bearer|basic|token|apikey)\s+)(\[[^\]\s]*\][^\s"',;)}&#]*|[^\s"',;)\]}]+)`},
+	{"tokenShape", `\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]*)?` +
+		`|\b(?:sk|xai|rk)-[A-Za-z0-9_*.~+/=-]{6,}` +
+		`|\bAIza[0-9A-Za-z_*-]{12,}` +
+		`|\bya29\.[A-Za-z0-9_.~+/*-]{8,}` +
+		`|\b1//[A-Za-z0-9_*-]{8,}` +
+		`|\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_*]{8,}`},
+	{"opaque", `[A-Za-z0-9+/=_-]{32,}`},
+}
+
+const ScrubNextParam = `;(?:[A-Za-z0-9_.-]+=|$)`
+
 const labelWords = `(?:key|token|secret|password|passwd|pwd|passphrase|credentials?|auth|signature|sig)`
 
 var (
 	labelBefore  = regexp.MustCompile(`(?i)(^|[\s\S])(["']?[A-Za-z0-9_.-]*` + labelWords + `["']?\s*[:=]\s*["']?)$`)
 	schemeBefore = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_])((?:bearer|basic|token|apikey)\s+)$`)
+	nextParam    = regexp.MustCompile(ScrubNextParam)
+	passRes      = compilePasses()
 )
 
-type scrubPass struct {
-	re    *regexp.Regexp
-	value int
+const (
+	userinfoPass = iota
+	queryPass
+	cookiePass
+	authPass
+	passwordPass
+	labelledPass
+	schemePass
+	modelledPasses
+)
+
+func compilePasses() []*regexp.Regexp {
+	res := make([]*regexp.Regexp, modelledPasses)
+	for i := range res {
+		res[i] = regexp.MustCompile(ScrubPasses[i].Pattern)
+	}
+	return res
 }
 
-var scrubPasses = []scrubPass{
-	{regexp.MustCompile(`(//)([^\s/?#@:"'<>]*:[^\s/?#@"'<>]+)@`), 2},
-	{regexp.MustCompile(`(?i)([?&#;](?:[A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|sig|signature|credential|code|session[_.-]?id))=)([^&\s#"'<>]+)`), 2},
-	{regexp.MustCompile(`(?i)((?:^|[\s{,(;&?#\[])["']?(?:[A-Za-z0-9]+[_.-])*(?:password|passwd|pwd|passphrase|secret)["']?\s*[:=]\s*)([^"'\s][^\r\n,;"'}]*)`), 2},
-	{regexp.MustCompile(`(?i)((?:^|[\s{,(;&?#\[])["']?((?:[A-Za-z0-9]+[_.-]|api|access|refresh|client|private|secret|session|auth|id)*(?:key|token|secret|password|passwd|pwd|credentials?|auth|signature|sig|session(?:[_.-]?id)?|device_code|authorization_code|code_verifier))["']?(\s+provided)?\s*([:=])\s*)` +
-		`("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\[[^\]\r\n]*\][^\s"',;)}&#]*|(?:(?:bearer|basic|token|apikey)\s+)?[^\s"',;)\]}=][^\s"',;)\]}]*)`), 5},
-	{regexp.MustCompile(`(?i)(\b(?:bearer|basic|token|apikey)\s+)(\[[^\]\s]*\][^\s"',;)}&#]*|[^\s"',;)\]}]+)`), 2},
+type passMatch struct {
+	whole, value [2]int
+	removes      bool
+	mayRemove    bool
 }
 
-const labelledPass, schemePass = 3, 4
+type scrubModel struct {
+	masked  []byte
+	removed [][2]int
+	passes  [][]passMatch
+}
 
-type passMatch struct{ whole, value [2]int }
+func (s *scrubModel) isRemoved(v [2]int) bool {
+	return slices.Contains(s.removed, v)
+}
 
-func passMatches(text string) [][]passMatch {
-	masked := []byte(text)
-	out := make([][]passMatch, len(scrubPasses))
-	for pass, p := range scrubPasses {
-		for _, m := range p.re.FindAllSubmatchIndex(masked, -1) {
-			v := [2]int{m[2*p.value], m[2*p.value+1]}
-			out[pass] = append(out[pass], passMatch{[2]int{m[0], m[1]}, v})
-			if pass < labelledPass && v[1]-v[0] >= 2 {
-				masked[v[0]], masked[v[1]-1] = '[', ']'
-				for i := v[0] + 1; i < v[1]-1; i++ {
-					masked[i] = 'x'
+func (s *scrubModel) startsRemoved(at int) bool {
+	return slices.ContainsFunc(s.removed, func(r [2]int) bool { return r[0] <= at && at < r[1] })
+}
+
+func (s *scrubModel) overlapsRemoved(v [2]int) bool {
+	return slices.ContainsFunc(s.removed, func(r [2]int) bool { return r[0] < v[1] && v[0] < r[1] })
+}
+
+func (s *scrubModel) add(pass int, whole, value [2]int, removes bool) {
+	s.passes[pass] = append(s.passes[pass], passMatch{whole, value, removes, removes})
+	if removes {
+		s.removed = append(s.removed, value)
+	}
+}
+
+func (s *scrubModel) query(from, to int) {
+	for _, m := range passRes[queryPass].FindAllSubmatchIndex(s.masked[from:to], -1) {
+		whole, value := [2]int{from + m[0], from + m[1]}, [2]int{from + m[4], from + m[5]}
+		if loc := nextParam.FindIndex(s.masked[value[0]:value[1]]); loc != nil {
+			s.query(value[0]+loc[0], value[1])
+			value[1] = value[0] + loc[0]
+		}
+		label := strings.ToLower(string(s.masked[from+m[2] : from+m[3]-1]))
+		kept := value[0] == value[1] || s.isRemoved(value) || strings.HasSuffix(label, "code")
+		s.add(queryPass, whole, value, !kept)
+	}
+}
+
+func modelScrub(text string) *scrubModel {
+	s := &scrubModel{masked: []byte(text), passes: make([][]passMatch, modelledPasses)}
+	for pass, re := range passRes {
+		start := len(s.removed)
+		var found [][]int
+		if pass == queryPass {
+			s.query(0, len(text))
+		} else {
+			found = re.FindAllSubmatchIndex(s.masked, -1)
+		}
+		for _, m := range found {
+			whole := [2]int{m[0], m[1]}
+			switch pass {
+			case userinfoPass:
+				s.add(pass, whole, [2]int{m[3], m[1] - 1}, true)
+			case cookiePass:
+				s.add(pass, whole, [2]int{m[3], m[1]}, true)
+			case authPass:
+				value := [2]int{m[8], m[9]}
+				if m[4] >= 0 {
+					value = [2]int{m[6], m[7]}
+				} else if q := s.masked[m[3]-1]; q == '"' || q == '\'' {
+					if i := bytes.IndexByte(s.masked[value[0]:value[1]], q); i >= 0 {
+						value[1] = value[0] + i
+					}
+				}
+				s.add(pass, whole, value, !s.isRemoved(value))
+			case passwordPass:
+				value := [2]int{m[4], m[5]}
+				s.add(pass, whole, value, !s.startsRemoved(value[0]))
+			case labelledPass:
+				value := [2]int{m[10], m[11]}
+				s.add(pass, whole, value, false)
+				s.passes[pass][len(s.passes[pass])-1].mayRemove = value[0] < value[1] && !s.overlapsRemoved(value)
+			case schemePass:
+				s.add(pass, whole, [2]int{m[4], m[5]}, false)
+			}
+		}
+		for _, r := range s.removed[start:] {
+			if r[1]-r[0] >= 2 {
+				s.masked[r[0]], s.masked[r[1]-1] = '[', ']'
+				for i := r[0] + 1; i < r[1]-1; i++ {
+					s.masked[i] = 'x'
 				}
 			}
 		}
 	}
-	return out
+	return s
 }
 
-func redactedBefore(matches [][]passMatch, from, to, pass int) bool {
-	for _, ms := range matches[:pass] {
-		if slices.ContainsFunc(ms, func(m passMatch) bool { return m.value[0] >= from && m.value[0] < to }) {
+func (s *scrubModel) removedBefore(from, to, pass int) bool {
+	for _, ms := range s.passes[:pass] {
+		if slices.ContainsFunc(ms, func(m passMatch) bool { return m.mayRemove && m.value[0] >= from && m.value[0] < to }) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *scrubModel) covered(at [2]int) bool {
+	for _, ms := range s.passes {
+		if slices.ContainsFunc(ms, func(m passMatch) bool { return m.removes && m.value[0] <= at[0] && at[1] <= m.value[1] }) {
 			return true
 		}
 	}
@@ -110,10 +221,10 @@ var ScrubLeaks = []LeakClass{
 		},
 	},
 	{
-		Name: "a value that runs on, with nothing to end it, into text an earlier pass redacts (a URL's user info, a ?key= query value, a password line), so scrub keeps the whole value",
+		Name: "a value that runs on, with nothing to end it, into text an earlier pass redacts (a URL's user info, a ?key= query value, a password line, or for a scheme a labelled value), so scrub keeps the whole value",
 		Near: func(text string, at [2]int) bool {
 			pass, _ := labelAt(text, at)
-			return pass >= 0 && redactedBefore(passMatches(text), at[1], at[1]+valueEnd(text[at[1]:]), pass)
+			return pass >= 0 && modelScrub(text).removedBefore(at[1], at[1]+valueEnd(text[at[1]:]), pass)
 		},
 		Examples: []LeakExample{
 			{"api_key=Ab3Cd5Ef7Gh9Ij1K&password=Zx8Cd5Ef7Gh9Ij1K", "Ab3Cd5Ef7Gh9Ij1K"},
@@ -126,10 +237,10 @@ var ScrubLeaks = []LeakClass{
 		Name: "an earlier value that runs over this secret's label and its boundary, and either ends before the secret or holds text an earlier pass redacts, so scrub keeps it",
 		Near: func(text string, at [2]int) bool {
 			_, start := labelAt(text, at)
-			matches := passMatches(text)
-			for pass := 1; pass < len(scrubPasses); pass++ {
-				for _, m := range matches[pass] {
-					if m.whole[0] < start-1 && m.whole[1] >= start && (m.whole[1] < at[1] || redactedBefore(matches, m.value[0], m.value[1], pass)) {
+			s := modelScrub(text)
+			for pass := range modelledPasses {
+				for _, m := range s.passes[pass] {
+					if m.whole[0] < start-1 && m.whole[1] >= start && (m.whole[1] < at[1] || s.removedBefore(m.value[0], m.value[1], pass)) {
 						return true
 					}
 				}
@@ -157,5 +268,8 @@ var ScrubLeaks = []LeakClass{
 }
 
 func KnownScrubLeak(text string, at [2]int) bool {
+	if modelScrub(text).covered(at) {
+		return false
+	}
 	return slices.ContainsFunc(ScrubLeaks, func(c LeakClass) bool { return c.Near(text, at) })
 }
