@@ -292,13 +292,45 @@ func TestGeminiToAllFormatsNonASCII(t *testing.T) {
 			if len(msgLosses) != 0 {
 				t.Errorf("messages agg losses = %+v, want none", msgLosses)
 			}
-			if !strings.Contains(string(msgBody), `"server_tool_use"`) ||
-				!strings.Contains(string(msgBody), `"web_search_tool_result"`) ||
-				!strings.Contains(string(msgBody), `"https://example.com/extra"`) ||
-				!strings.Contains(string(msgBody), `"web_search_result_location"`) ||
-				!strings.Contains(string(msgBody), `"cited_text":"東京 🚀"`) ||
-				!strings.Contains(string(msgBody), `"web_search_requests":1`) {
-				t.Errorf("messages agg missing web search blocks or citations: %s", msgBody)
+			var gotMsg struct {
+				Content []struct {
+					Type      string           `json:"type"`
+					Name      string           `json:"name"`
+					Text      string           `json:"text"`
+					Content   []map[string]any `json:"content"`
+					Citations []struct {
+						Type      string `json:"type"`
+						URL       string `json:"url"`
+						Title     string `json:"title"`
+						CitedText string `json:"cited_text"`
+					} `json:"citations"`
+				} `json:"content"`
+				Usage struct {
+					ServerToolUse struct {
+						WebSearchRequests int `json:"web_search_requests"`
+					} `json:"server_tool_use"`
+				} `json:"usage"`
+			}
+			if err := json.Unmarshal(msgBody, &gotMsg); err != nil {
+				t.Fatalf("unmarshal messages agg: %v (%s)", err, msgBody)
+			}
+			if gotMsg.Usage.ServerToolUse.WebSearchRequests != 1 {
+				t.Errorf("messages agg web_search_requests = %d, want 1", gotMsg.Usage.ServerToolUse.WebSearchRequests)
+			}
+			if len(gotMsg.Content) != 5 ||
+				gotMsg.Content[0].Type != "server_tool_use" || gotMsg.Content[0].Name != "web_search" ||
+				gotMsg.Content[1].Type != "web_search_tool_result" || len(gotMsg.Content[1].Content) != 2 ||
+				gotMsg.Content[1].Content[0]["url"] != "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc" ||
+				gotMsg.Content[1].Content[1]["url"] != "https://example.com/extra" ||
+				gotMsg.Content[2].Type != "text" || gotMsg.Content[2].Text != "Café " || len(gotMsg.Content[2].Citations) != 0 ||
+				gotMsg.Content[3].Type != "text" || gotMsg.Content[3].Text != "東京 🚀" ||
+				len(gotMsg.Content[3].Citations) != 1 ||
+				gotMsg.Content[3].Citations[0].Type != "web_search_result_location" ||
+				gotMsg.Content[3].Citations[0].URL != "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc" ||
+				gotMsg.Content[3].Citations[0].Title != "Tokyo Guide" ||
+				gotMsg.Content[3].Citations[0].CitedText != "東京 🚀" ||
+				gotMsg.Content[4].Type != "text" || gotMsg.Content[4].Text != " info" || len(gotMsg.Content[4].Citations) != 0 {
+				t.Errorf("messages agg content = %+v (body=%s)", gotMsg.Content, msgBody)
 			}
 			msgSSE, msgStreamLosses := renderMessagesStream(t, mode.evs)
 			if len(msgStreamLosses) != 0 {
@@ -600,10 +632,31 @@ func TestChatToResponsesGeminiMessages(t *testing.T) {
 			if len(msgLosses) != 0 {
 				t.Errorf("messages agg losses = %+v, want none", msgLosses)
 			}
-			if !strings.Contains(string(msgBody), `"web_search_result_location"`) ||
-				!strings.Contains(string(msgBody), `"cited_text":"🚀"`) ||
-				strings.Contains(string(msgBody), `"server_tool_use"`) {
-				t.Errorf("messages agg citations mismatch: %s", msgBody)
+			var gotMsg struct {
+				Content []struct {
+					Type      string `json:"type"`
+					Text      string `json:"text"`
+					Citations []struct {
+						Type      string `json:"type"`
+						URL       string `json:"url"`
+						Title     string `json:"title"`
+						CitedText string `json:"cited_text"`
+					} `json:"citations"`
+				} `json:"content"`
+			}
+			if err := json.Unmarshal(msgBody, &gotMsg); err != nil {
+				t.Fatalf("unmarshal messages agg: %v (%s)", err, msgBody)
+			}
+			if len(gotMsg.Content) != 3 ||
+				gotMsg.Content[0].Type != "text" || gotMsg.Content[0].Text != "Hi " || len(gotMsg.Content[0].Citations) != 0 ||
+				gotMsg.Content[1].Type != "text" || gotMsg.Content[1].Text != "🚀" ||
+				len(gotMsg.Content[1].Citations) != 1 ||
+				gotMsg.Content[1].Citations[0].Type != "web_search_result_location" ||
+				gotMsg.Content[1].Citations[0].URL != "https://example.com/rocket" ||
+				gotMsg.Content[1].Citations[0].Title != "Rocket" ||
+				gotMsg.Content[1].Citations[0].CitedText != "🚀" ||
+				gotMsg.Content[2].Type != "text" || gotMsg.Content[2].Text != "!" || len(gotMsg.Content[2].Citations) != 0 {
+				t.Errorf("messages agg content = %+v (body=%s)", gotMsg.Content, msgBody)
 			}
 		})
 	}
