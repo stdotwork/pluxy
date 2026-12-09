@@ -78,7 +78,7 @@ type Node struct {
 	homeVer    string
 	ended      *management.LinkEnded
 	cancelConn context.CancelFunc
-	onUnlinked func()
+	onHome     func(home string)
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
@@ -134,10 +134,10 @@ var endings = []string{management.EndedUnlinkedByHome, management.EndedUnlinked,
 
 func (n *Node) SetIsHome(f func() error) { n.isHome = f }
 
-func (n *Node) OnUnlinked(f func()) {
+func (n *Node) OnHomeChange(f func(home string)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.onUnlinked = f
+	n.onHome = f
 }
 
 func (n *Node) Start() {
@@ -328,6 +328,9 @@ func (n *Node) approved(a *attempt, ans answer) {
 		return
 	}
 	n.link = l
+	if n.onHome != nil {
+		n.onHome(l.HomeID)
+	}
 	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
 	n.connect()
 }
@@ -389,12 +392,11 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
-	onUnlinked := n.onUnlinked
+	if n.onHome != nil {
+		n.onHome("")
+	}
 	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
 	n.mu.Unlock()
-	if onUnlinked != nil {
-		onUnlinked()
-	}
 	return nil
 }
 
