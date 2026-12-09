@@ -576,9 +576,10 @@ func writeLogin(w http.ResponseWriter, r *http.Request, status int, l cred.Login
 }
 
 func (m *Management) login(w http.ResponseWriter, r *http.Request) {
-	l, ok := m.creds.Login(r.PathValue("id"))
+	id := r.PathValue("id")
+	l, ok := m.creds.Login(id)
 	if !ok {
-		writeCredError(w, cred.ErrNotFound)
+		writeCredError(w, &cred.NotFoundError{Kind: "sign-in", ID: id})
 		return
 	}
 	writeLogin(w, r, http.StatusOK, l)

@@ -27,3 +27,34 @@ func TestChainsPutRefusesYAMLConfig(t *testing.T) {
 		t.Errorf("PUT /chains/my-chain on yaml config: %d %s, want 409 conflict %q", rec.Code, rec.Body, want)
 	}
 }
+
+func TestChainsPutUnservedVsRefused(t *testing.T) {
+	setTestHome(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, cfgPath, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Stop()
+
+	for _, tc := range []struct {
+		name     string
+		body     string
+		wantCode string
+	}{
+		{"unserved model", `{"steps":[{"model":"nomodel"}]}`, "unserved"},
+		{"unknown account", `{"steps":[{"model":"m","accounts":["nope"]}]}`, "unserved"},
+		{"bad provider id", `{"steps":[{"model":"m","provider":"bad"}]}`, "refused"},
+		{"empty steps", `{"steps":[]}`, "refused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := manageCall(t, c.Management(), http.MethodPut, "/chains/c1", tc.body)
+			var reply management.ErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil ||
+				rec.Code != http.StatusUnprocessableEntity || reply.Error.Code != tc.wantCode {
+				t.Errorf("PUT /chains/c1 (%s): %d %s, want 422 %s", tc.name, rec.Code, rec.Body, tc.wantCode)
+			}
+		})
+	}
+}
