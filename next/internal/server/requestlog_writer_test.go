@@ -140,3 +140,41 @@ func TestRequestLogWriteDoesNotWaitForTheDisk(t *testing.T) {
 	close(release)
 	l.Wait()
 }
+
+func TestRequestLogWaitReturnsOnceTheFolderIsTrimmed(t *testing.T) {
+	var trimmed atomic.Bool
+	l := &RequestLog{Dir: t.TempDir(), All: true, Redact: protocol.NewRedactor(), Trim: func() {
+		time.Sleep(50 * time.Millisecond)
+		trimmed.Store(true)
+	}}
+	l.write(logEntry("/v1/responses", newTrace().id, time.Now()))
+	l.Wait()
+	if !trimmed.Load() {
+		t.Fatal("Wait returned before the log folder was trimmed")
+	}
+}
+
+func TestRequestLogWaitCoversEarlierGenerations(t *testing.T) {
+	dir := t.TempDir()
+	w := &LogWriter{}
+	release := make(chan struct{})
+	old := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor(), Writer: w, Trim: func() { <-release }}
+	current := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor(), Writer: w}
+	id := newTrace().id
+	old.write(logEntry("/v1/responses", id, time.Now()))
+	waited := make(chan struct{})
+	go func() {
+		current.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+		t.Fatal("the current generation's Wait returned while an earlier one's log was still being written")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-waited
+	if FindRequestLog(dir, id) == "" {
+		t.Fatal("the earlier generation's request log is missing after Wait")
+	}
+}

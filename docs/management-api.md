@@ -1507,6 +1507,9 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
   (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, which each of its turns'
   usage event, request log and `GET /requests` entry carry; the handshake has none of the
   `X-Pluxy-*` headers.
+- A client request body may be at most 24 MiB (413). On a Responses WebSocket a turn whose
+  conversation, merged with the socket's earlier turns, is larger gets an `error` message with status
+  413, and the socket stays open.
 - Once a request has gone to an account, its reply has `X-Pluxy-Account` (its public ID),
   `X-Pluxy-Provider`, `X-Pluxy-Model` (the name sent upstream, left out for an endpoint that takes no
   model) and `X-Pluxy-Attempts`. An error from an account's refusal carries them too, for the last

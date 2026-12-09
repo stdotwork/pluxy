@@ -79,7 +79,7 @@ func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source)
 }
 
 func (s *wsSocket) serve(msg wsMessage) bool {
-	defer s.unqueue(len(msg.data))
+	s.unqueue(len(msg.data))
 	if msg.epoch < s.epoch.Load() {
 		return s.sendError(openairesponses.PreviousResponseNotFound()) == nil
 	}

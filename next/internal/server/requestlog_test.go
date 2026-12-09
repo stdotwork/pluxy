@@ -452,6 +452,7 @@ func TestRequestLogErrorsOnlySkipsOKReply(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		io.WriteString(w, `{"ok":true}`)
 	})
+	g.RequestLog.Wait()
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("request log files for a 200 reply with error logs only: %d, want 0", len(entries))
 	}

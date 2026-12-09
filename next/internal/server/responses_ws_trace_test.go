@@ -47,6 +47,7 @@ func startWSTraceCore(t *testing.T) wsTraceCore {
 	}
 	srv := &http.Server{Handler: NewHandler(fixedSource{g})}
 	go srv.Serve(ln)
+	t.Cleanup(g.RequestLog.Wait)
 	t.Cleanup(func() { srv.Close() })
 	return wsTraceCore{g: g, store: store, logDir: logDir, addr: ln.Addr().String()}
 }
@@ -186,6 +187,58 @@ func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
 	}
 	if got := sendTurn(t, ctx, c, map[string]any{"type": "response.create", "model": "gpt-test", "input": []any{}}); isErrorMessage(got) {
 		t.Fatalf("a new conversation on the same socket failed: %s", got)
+	}
+}
+
+func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	started := make(chan struct{}, 2)
+	attempt := func(ctx context.Context, _ string, _ protocol.Account, _ llm.Request) route.Stream {
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return &events{evs: hello(llm.Request{})}
+	}
+	router, err := route.New(route.Config{}, []route.Account{{ID: "a1"}}, attempt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: attempt, Requests: NewRequests()}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: NewHandler(fixedSource{g})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c, _ := wsTraceCore{g: g, addr: ln.Addr().String()}.dial(t, ctx)
+	send := func(msg map[string]any) {
+		b, _ := json.Marshal(msg)
+		if err := c.Write(ctx, websocket.MessageText, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := func(size int) map[string]any {
+		return map[string]any{"type": "response.create", "model": "gpt-test",
+			"input": []any{map[string]any{"role": "user", "content": strings.Repeat("x", size)}}}
+	}
+	send(turn(13 << 20))
+	<-started
+	send(turn(12 << 20))
+	send(map[string]any{"type": "response.interrupt"})
+	read, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	_, data, err := c.Read(read)
+	if err != nil {
+		t.Fatalf("the socket stopped reading while a large turn ran and another waited: %v", err)
+	}
+	if !strings.Contains(string(data), "response.interrupt requires response_id") {
+		t.Fatalf("answered %.300s, want the interrupt's own error", data)
 	}
 }
 
