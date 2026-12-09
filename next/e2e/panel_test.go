@@ -105,7 +105,7 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 			t.Errorf("GET %s: missing the panel's security headers: %v", m[1], resp.Header)
 		}
 		if got := resp.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
-			t.Errorf("GET %s: Cache-Control %q; assets have content-hashed names", m[1], got)
+			t.Errorf("GET %s: Cache-Control %q; the page must load only content-hashed names, which are cached for a year", m[1], got)
 		}
 		switch ct := resp.Header.Get("Content-Type"); {
 		case strings.HasSuffix(m[1], ".js"):

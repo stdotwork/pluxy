@@ -8,8 +8,11 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/mediatype"
 )
 
 //go:generate bun install --cwd ../../ui --frozen-lockfile
@@ -45,21 +48,14 @@ func Built(assets fs.FS) bool {
 	return err == nil
 }
 
-var types = map[string]string{
-	".html":  "text/html; charset=utf-8",
-	".js":    "text/javascript; charset=utf-8",
-	".css":   "text/css; charset=utf-8",
-	".json":  "application/json",
-	".svg":   "image/svg+xml",
-	".png":   "image/png",
-	".woff2": "font/woff2",
+type file struct {
+	body  []byte
+	etag  string
+	kind  string
+	cache string
 }
 
-type file struct {
-	body []byte
-	etag string
-	kind string
-}
+var contentHashed = regexp.MustCompile(`-[0-9a-z]{8}\.[0-9a-z]+$`)
 
 func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler {
 	files := map[string]file{}
@@ -71,12 +67,16 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 		if err != nil {
 			return nil
 		}
-		kind, ok := types[path.Ext(name)]
+		kind, ok := mediatype.Of(name)
 		if !ok {
 			kind = "application/octet-stream"
 		}
 		sum := sha256.Sum256(body)
-		files[name] = file{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`, kind: kind}
+		cache := "no-cache"
+		if contentHashed.MatchString(path.Base(name)) {
+			cache = "public, max-age=31536000, immutable"
+		}
+		files[name] = file{body: body, etag: `"` + hex.EncodeToString(sum[:12]) + `"`, kind: kind, cache: cache}
 		return nil
 	})
 	_, built := files["index.html"]
@@ -120,11 +120,7 @@ func Handler(assets fs.FS, pagesOrigin func(*http.Request) string) http.Handler 
 		}
 		h.Set("Content-Type", f.kind)
 		h.Set("ETag", f.etag)
-		if name == "index.html" {
-			h.Set("Cache-Control", "no-cache")
-		} else {
-			h.Set("Cache-Control", "public, max-age=31536000, immutable")
-		}
+		h.Set("Cache-Control", f.cache)
 		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.body))
 	})
 }
