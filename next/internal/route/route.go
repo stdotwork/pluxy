@@ -160,6 +160,7 @@ type Request struct {
 	Session       string
 	Parent        func() string
 	Pin           string
+	Prefer        string
 	Endpoint      bool
 	Count         bool
 	AnyModel      bool
@@ -641,6 +642,8 @@ func (c *call) attempts() llm.Event {
 		var nextRound time.Time
 		more := false
 		busy := false
+		var preferred []target
+		preferBusy := false
 		for _, t := range capable {
 			a := t.a
 			st := r.standing(t, now, true)
@@ -656,9 +659,11 @@ func (c *call) attempts() llm.Event {
 					until = floor
 				}
 			}
+			prefer := c.req.Prefer != "" && c.prefers(a) && !tried[t.key()]
 			switch {
 			case full:
 				busy = true
+				preferBusy = preferBusy || prefer
 			case !until.IsZero():
 				r.state.want(a.ID, now)
 				if next.IsZero() || until.Before(next) {
@@ -670,6 +675,9 @@ func (c *call) attempts() llm.Event {
 				until = now
 			default:
 				cands = append(cands, t)
+				if prefer {
+					preferred = append(preferred, t)
+				}
 			}
 			if rounded && !full && !until.IsZero() && limit(a) > rounds {
 				if !more || until.Before(nextRound) {
@@ -677,6 +685,12 @@ func (c *call) attempts() llm.Event {
 				}
 				more = true
 			}
+		}
+		switch {
+		case len(preferred) > 0:
+			cands = preferred
+		case preferBusy:
+			cands, next, nextReason = nil, time.Time{}, nil
 		}
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
@@ -994,6 +1008,10 @@ func (c *call) rotationKey(step int) string {
 
 func (c *call) pinned(a *Account) bool {
 	return a.ID == c.req.Pin || c.r.state.PublicID(a.ID) == c.req.Pin
+}
+
+func (c *call) prefers(a *Account) bool {
+	return a.ID == c.req.Prefer || c.r.state.PublicID(a.ID) == c.req.Prefer
 }
 
 func (c *call) affinityKey() affinityKey {
