@@ -314,12 +314,14 @@ match.
   provider is that of the model's highest-`priority` account. The kind is the account's
   `credential.kind` (`oauth` for a sign-in, `api_key`, or an extension's own): the kind of the
   provider's highest-priority account; at equal priority a sign-in or an extension's own kind comes
-  before an API key, and an account with no credential last. Without a
-  fallback chain, a request falls back only to another account of the same pool, so a subscription
-  out of quota never moves a request to an API key. A chain step that names no accounts picks its
-  pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
-  names accounts the only way to cross kinds. A request that names no model (Codex's search, a
-  Gemini Interactions agent) may go to any provider, but to one kind of each.
+  before an API key, and an account with no credential last. Without a fallback chain, a request
+  falls back only to another account of the same pool, so a subscription out of quota never moves a
+  request to an API key. A chain step that names no accounts or kind picks its pool the same way;
+  chains (at most 8 steps) are the only way to cross providers, and a step that names a `kind` (any
+  kind an account has, such as `oauth`, `api_key` or Gemini's `service_account`) or accounts the
+  only way to cross kinds; a `kind` step without a provider still takes one provider's accounts.
+  A request that names no model (Codex's search, a Gemini Interactions agent) may go to any
+  provider, but to one kind of each.
 - An account's `models` may give one name several upstream models, a model pool
   (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
   blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 const (
 	claudeExt = "pluxy/claude"
 	codexExt  = "pluxy/codex"
+	geminiExt = "pluxy/gemini"
 )
 
 func chainAccounts() []Account {
@@ -566,6 +568,131 @@ func TestChainRefusesIdenticalSteps(t *testing.T) {
 	}
 	if err := ValidateChain("c", []Step{{Model: "m", Provider: "A"}, {Model: "m"}}, nil); err != nil {
 		t.Errorf("steps that differ: %v", err)
+	}
+	if err := ValidateChain("c", []Step{{Model: "m", Kind: protocol.CredentialOAuth}, {Model: "m", Kind: protocol.CredentialAPIKey}}, nil); err != nil {
+		t.Errorf("steps differing by kind: %v", err)
+	}
+	if err := ValidateChain("c", []Step{{Model: "m", Kind: protocol.CredentialAPIKey}, {Model: "m", Kind: protocol.CredentialAPIKey}}, nil); err == nil || !strings.Contains(err.Error(), "repeats") {
+		t.Errorf("ValidateChain duplicate kind = %v, want repeat error", err)
+	}
+	for _, good := range []string{"service_account", "vertex_file", "k2"} {
+		if err := ValidateChain("c", []Step{{Model: "m", Kind: good}}, nil); err != nil {
+			t.Errorf("ValidateChain(kind=%q) = %v, want none", good, err)
+		}
+	}
+	for _, bad := range []string{"OAUTH", "api-key", "a b", "a+b", "a:b", "a,b", "a@b"} {
+		if err := ValidateChain("c", []Step{{Model: "m", Kind: bad}}, nil); err == nil || !strings.Contains(err.Error(), strconv.Quote(bad)) {
+			t.Errorf("ValidateChain(kind=%q) = %v, want error naming %q", bad, err, bad)
+		}
+	}
+}
+
+func TestChainStepKindWithoutProviderStillUsesOneProvider(t *testing.T) {
+	key := func(id, ext string, priority int) Account {
+		return Account{ID: id, Extension: ext, Models: []ModelEntry{{Name: "m"}}, Priority: priority, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-" + id}}
+	}
+	h := newChainHarness(t, Config{Chains: map[string][]Step{"m": {{Model: "m", Kind: protocol.CredentialAPIKey}}}},
+		key("claude-key", claudeExt, 0), key("codex-key", codexExt, 5), key("codex-key2", codexExt, 5))
+	h.r.UseCredentials(&fakeCredentials{version: 1})
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if got := planIDs(p); !slices.Equal(got, []string{"codex-key", "codex-key2"}) {
+		t.Errorf("plan order = %v, want the codex keys alone", got)
+	}
+	if l, ok := leftOutBy(p, "claude-key"); !ok || l.Reason != DropOtherPool {
+		t.Errorf("claude-key left_out = %+v, %v; want other_pool", l, ok)
+	}
+}
+
+func TestChainStepKindServiceAccount(t *testing.T) {
+	sa := Account{ID: "vertex", Extension: geminiExt, Models: []ModelEntry{{Name: "m"}}, Kind: "service_account"}
+	key := Account{ID: "gkey", Extension: geminiExt, Models: []ModelEntry{{Name: "m"}}, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}}
+	steps := []Step{{Model: "m", Kind: "service_account"}}
+	h := newChainHarness(t, Config{Chains: map[string][]Step{"m": steps}}, sa, key)
+	h.r.UseCredentials(&fakeCredentials{version: 1})
+	if err := h.r.CheckSteps(context.Background(), steps); err != nil {
+		t.Fatalf("CheckSteps = %v, want nil", err)
+	}
+	if got := planIDs(h.r.Plan(context.Background(), PlanRequest{Model: "m"})); !slices.Equal(got, []string{"vertex"}) {
+		t.Errorf("plan order = %v, want [vertex]", got)
+	}
+	err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Kind: "vertex_file"}})
+	if err == nil || !strings.Contains(err.Error(), "no vertex_file account serves it") {
+		t.Errorf("CheckSteps for a kind nobody has = %v", err)
+	}
+}
+
+func TestChainStepKindMatchingAndCheckSteps(t *testing.T) {
+	sub := Account{ID: "sub1", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Priority: 10, Managed: true, Kind: protocol.CredentialOAuth}
+	key1 := Account{ID: "key1", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Priority: 0, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-1"}}
+	key2 := Account{ID: "key2", Extension: claudeExt, Models: []ModelEntry{{Name: "m"}}, Priority: 0, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-2"}}
+	otherKey := Account{ID: "codex-key", Extension: codexExt, Models: []ModelEntry{{Name: "m"}}, Priority: 5, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-x"}}
+
+	chains := map[string][]Step{
+		"m": {
+			{Model: "m", Provider: claudeExt, Kind: protocol.CredentialOAuth},
+			{Model: "m", Provider: claudeExt, Kind: protocol.CredentialAPIKey},
+		},
+	}
+	h := newChainHarness(t, Config{Chains: chains, Strategy: StrategyRoundRobin}, sub, key1, otherKey)
+	h.r.UseCredentials(&fakeCredentials{version: 1})
+
+	if err := h.r.CheckSteps(context.Background(), chains["m"]); err != nil {
+		t.Fatalf("CheckSteps = %v, want nil", err)
+	}
+	if err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Provider: codexExt, Kind: protocol.CredentialOAuth}}); err == nil || !strings.Contains(err.Error(), "no subscription (oauth) account serves it") {
+		t.Errorf("CheckSteps with no oauth account on codex = %v, want no subscription (oauth) account serves it", err)
+	}
+	if err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Provider: claudeExt, Kind: protocol.CredentialAPIKey, Accounts: []string{"sub1"}}}); err == nil || !strings.Contains(err.Error(), `account "sub1" is not an API key account`) {
+		t.Errorf("CheckSteps with mismatched account kind = %v, want account sub1 is not an API key account", err)
+	}
+
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	var order []string
+	for _, ps := range p.Order {
+		order = append(order, fmt.Sprintf("%d:%s", ps.Step, ps.ID))
+	}
+	if want := []string{"1:sub1", "2:key1"}; !slices.Equal(order, want) {
+		t.Errorf("plan order = %v, want %v", order, want)
+	}
+	if l, ok := leftOutBy(p, "codex-key"); !ok || l.Reason != DropNotInStep || !strings.Contains(l.Why, "kind of access") {
+		t.Errorf("codex-key left_out = %+v, %v; want DropNotInStep naming kind of access", l, ok)
+	}
+
+	onlyKeyPlan := newChainHarness(t, Config{Chains: map[string][]Step{"m": {{Model: "m", Kind: protocol.CredentialAPIKey}}}}, sub, key1)
+	onlyKeyPlan.r.UseCredentials(&fakeCredentials{version: 1})
+	p2 := onlyKeyPlan.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if got := planIDs(p2); !slices.Equal(got, []string{"key1"}) {
+		t.Errorf("kind-only plan order = %v, want [key1]", got)
+	}
+	if l, ok := leftOutBy(p2, "sub1"); !ok || l.Reason != DropNotInStep || !strings.Contains(l.Why, "kind of access") {
+		t.Errorf("sub1 left_out = %+v, %v; want DropNotInStep naming kind of access", l, ok)
+	}
+
+	if a := h.served("m", ""); a.Account != "sub1" || a.Step != 1 {
+		t.Fatalf("first request served by %+v, want sub1 at step 1", a)
+	}
+	h.on("sub1", usageLimited(time.Hour))
+	if a := h.served("m", ""); a.Account != "key1" || a.Step != 2 {
+		t.Fatalf("fallback served by %+v, want key1 at step 2", a)
+	}
+
+	if err := h.r.SetAccounts([]Account{sub, key1, key2, otherKey}, func(a, b *Account) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	p3 := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	var step2 []string
+	for _, ps := range p3.Order {
+		if ps.Step == 2 {
+			step2 = append(step2, ps.ID)
+		}
+	}
+	slices.Sort(step2)
+	if want := []string{"key1", "key2"}; !slices.Equal(step2, want) {
+		t.Errorf("after adding key2, step 2 = %v, want %v", step2, want)
+	}
+	h.on("key1", usageLimited(time.Hour))
+	if a := h.served("m", ""); a.Account != "key2" || a.Step != 2 {
+		t.Fatalf("after key1 limited, served by %+v, want key2 at step 2", a)
 	}
 }
 

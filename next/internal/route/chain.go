@@ -8,11 +8,20 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
+
+var stepKind = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+func ValidStepKind(kind string) bool {
+	return kind == "" || stepKind.MatchString(kind)
+}
 
 type Step struct {
 	Model    string   `json:"model"`
 	Provider string   `json:"provider,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
 	Accounts []string `json:"accounts,omitempty"`
 	thinking string
 }
@@ -24,6 +33,9 @@ func (s Step) String() string {
 	} else if s.Provider != "" {
 		out += "@" + s.Provider
 	}
+	if s.Kind != "" {
+		out += "+" + s.Kind
+	}
 	if len(s.Accounts) > 0 {
 		out += ":" + strings.Join(s.Accounts, ",")
 	}
@@ -34,12 +46,25 @@ var providerID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 
 func needsEscape(s Step) bool {
 	text := s.Model
+	if s.Kind != "" {
+		text += "+" + s.Kind
+	}
 	if len(s.Accounts) > 0 {
 		text += ":" + strings.Join(s.Accounts, ",")
 	}
 	if i := strings.LastIndexByte(text, '@'); i >= 0 {
-		if p, _, _ := strings.Cut(text[i+1:], ":"); p == "" || providerID.MatchString(p) {
+		rest := text[i+1:]
+		beforeColon, _, _ := strings.Cut(rest, ":")
+		provider, kind, hasKind := strings.Cut(beforeColon, "+")
+		if (provider == "" || providerID.MatchString(provider)) && (!hasKind || kind != "") {
 			return true
+		}
+	}
+	if s.Kind == "" {
+		if i := strings.LastIndexByte(s.Model, '+'); i >= 0 {
+			if k := s.Model[i+1:]; k != "" && ValidStepKind(k) {
+				return true
+			}
 		}
 	}
 	return len(s.Accounts) == 0 && strings.Contains(s.Model, ":")
@@ -63,6 +88,9 @@ func ValidateChain(name string, steps []Step, chains map[string][]Step) error {
 		if _, ok := findChain(chains, s.Model); ok && !SameModel(s.Model, name) {
 			return fmt.Errorf("routing.chains.%s: step %d names the chain %q; a step names a model, never another chain", name, i+1, s.Model)
 		}
+		if !ValidStepKind(s.Kind) {
+			return fmt.Errorf("routing.chains.%s: step %d names the kind %q; a kind is lowercase letters, digits and underscores, such as oauth or api_key", name, i+1, s.Kind)
+		}
 		if slices.Contains(s.Accounts, "") {
 			return fmt.Errorf("routing.chains.%s: step %d names an empty account ID", name, i+1)
 		}
@@ -74,7 +102,8 @@ func ValidateChain(name string, steps []Step, chains map[string][]Step) error {
 }
 
 func sameStep(a, b Step) bool {
-	return SameModel(a.Model, b.Model) && a.Provider == b.Provider && slices.Equal(slices.Sorted(slices.Values(a.Accounts)), slices.Sorted(slices.Values(b.Accounts)))
+	return SameModel(a.Model, b.Model) && a.Provider == b.Provider && a.Kind == b.Kind &&
+		slices.Equal(slices.Sorted(slices.Values(a.Accounts)), slices.Sorted(slices.Values(b.Accounts)))
 }
 
 func ValidateChains(chains map[string][]Step) error {
@@ -178,7 +207,7 @@ func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[s
 	var out []target
 	listed := func(t target) bool { return len(t.a.Models) > 0 || served[t.a.ID] != nil }
 	for _, a := range accounts {
-		outside := s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID)
+		outside := s.Provider != "" && a.Extension != s.Provider || s.Kind != "" && a.kind() != s.Kind || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID)
 		if outside && drop == nil {
 			continue
 		}
@@ -265,13 +294,38 @@ func (r *Router) CheckSteps(ctx context.Context, steps []Step) error {
 				return fmt.Errorf("step %d, %s: no account %q", i+1, s, id)
 			case slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id && a.QuotaOnly }):
 				return fmt.Errorf("step %d, %s: account %q only shows its quota, so pluxy sends it no requests", i+1, s, id)
+			case s.Kind != "" && slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id && a.kind() != s.Kind }):
+				return fmt.Errorf("step %d, %s: account %q is not %s", i+1, s, id, kindAccount(s.Kind))
 			case !slices.ContainsFunc(targets, func(t target) bool { return t.a.ID == id }):
 				return fmt.Errorf("step %d, %s: account %q does not serve it", i+1, s, id)
 			}
 		}
 		if serving, _ := split(targets); len(serving) == 0 {
+			if s.Kind != "" {
+				return fmt.Errorf("step %d, %s: no %s account serves it", i+1, s, kindLabel(s.Kind))
+			}
 			return fmt.Errorf("step %d, %s: no account serves it", i+1, s)
 		}
 	}
 	return nil
+}
+
+func kindAccount(kind string) string {
+	switch kind {
+	case protocol.CredentialOAuth:
+		return "a subscription account"
+	case protocol.CredentialAPIKey:
+		return "an API key account"
+	}
+	return "a " + kind + " account"
+}
+
+func kindLabel(kind string) string {
+	switch kind {
+	case protocol.CredentialOAuth:
+		return "subscription (oauth)"
+	case protocol.CredentialAPIKey:
+		return "API key (api_key)"
+	}
+	return kind
 }
