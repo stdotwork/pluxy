@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"sync"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 type stateFile struct {
@@ -66,7 +68,7 @@ func (f *stateFile) save(v any) {
 	if bytes.Equal(b, f.saved) {
 		return
 	}
-	if err := writePrivate(f.path, b); err != nil {
+	if err := private.WritePath(f.path, b, private.WriteOptions{}); err != nil {
 		log.Printf("error: %s: saving %s: %v", f.what, f.path, err)
 		return
 	}

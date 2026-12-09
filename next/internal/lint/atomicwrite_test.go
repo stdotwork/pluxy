@@ -13,7 +13,6 @@ func init() {
 		exempt: []string{
 			"internal/private", "cmd/pluxy-bench", "cmd/pluxy-pack", "cmd/pluxy-commentcheck", "e2e", "corpus", "conformance",
 		},
-		allowed:  atomicwriteAllowed,
 		minFiles: 300,
 		find:     handWrittenWrites,
 	})
@@ -31,16 +30,6 @@ func handWrittenWrites(f *source) []ast.Node {
 		return true
 	})
 	return out
-}
-
-var atomicwriteAllowed = map[string]int{
-	"internal/configdoc/redact.go":   1,
-	"internal/core/manageconfig.go":  1,
-	"internal/core/routingstate.go":  1,
-	"internal/core/setup_connect.go": 1,
-	"internal/cred/file.go":          1,
-	"internal/packages/state.go":     2,
-	"internal/server/requestlog.go":  1,
 }
 
 func TestAtomicwriteRuleFindsTheHandWrittenForms(t *testing.T) {

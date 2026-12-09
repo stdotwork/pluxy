@@ -54,7 +54,7 @@ var beforeConfigRename = func() {}
 
 var errFileChanged = errors.New("the file changed while it was being written")
 
-func writeFileAtomicIf(path string, b []byte, unchanged func() bool) (err error) {
+func writeFileAtomicIf(path string, b []byte, unchanged func() bool) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -70,40 +70,17 @@ func writeFileAtomicIf(path string, b []byte, unchanged func() bool) (err error)
 		return err
 	}
 	defer root.Close()
-	f, tmp, err := private.CreateTemp(root, dir, "."+name+".")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = root.Remove(tmp)
-		}
-	}()
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Chmod(fi.Mode().Perm())
-	}
-	if err == nil {
-		err = private.CopyAccess(target, filepath.Join(dir, tmp))
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	beforeConfigRename()
-	if unchanged != nil && !unchanged() {
-		return errFileChanged
-	}
-	if err = root.Rename(tmp, name); err != nil {
-		return err
-	}
-	_ = private.SyncDir(root)
-	return nil
+	return private.Write(root, dir, "."+name+".", name, b, private.WriteOptions{
+		Mode:       fi.Mode().Perm(),
+		AccessFrom: target,
+		BeforePlace: func() error {
+			beforeConfigRename()
+			if unchanged != nil && !unchanged() {
+				return errFileChanged
+			}
+			return nil
+		},
+	})
 }
 
 func (c *Core) isYAML() bool { return server.IsYAML(c.opts.ConfigPath) }
