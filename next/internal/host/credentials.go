@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -20,7 +19,7 @@ import (
 
 func (e *Extension) Login(ctx context.Context, account protocol.Account, login protocol.Login) *LoginCall {
 	account.Credential = nil
-	l := &LoginCall{ext: e, ctx: ctx, account: account.ID, settings: e.holdSettings(account), secretInputs: map[string]bool{}}
+	l := &LoginCall{ext: e, ctx: ctx, account: account.ID, settings: e.holdSettings(account), secretInputs: map[string]bool{}, pieces: e.secretsOf(nil)}
 	for _, m := range e.info.LoginMethods {
 		if m.Method == login.Method {
 			l.markSecret(m.Inputs)
@@ -113,19 +112,19 @@ func (l *LoginCall) addForms(forms map[string]string) {
 }
 
 func (l *LoginCall) add(input map[string]string, typed bool) {
-	var found pieces
+	var found []string
 	for k, v := range input {
 		var obj map[string]json.RawMessage
 		switch {
 		case l.secretInputs[k] && json.Unmarshal([]byte(v), &obj) == nil:
-			found = append(found, l.ext.accountPieces(protocol.Account{Settings: json.RawMessage(v)})...)
+			found = append(found, l.ext.accountPieces(protocol.Account{Settings: json.RawMessage(v)}).secrets...)
 		case l.secretInputs[k]:
 			found = append(found, protocol.AccountSecrets(protocol.Account{Credential: &protocol.Credential{APIKey: v}})...)
 		default:
 			found = append(found, protocol.AccountSecretsWith(protocol.Account{}, urlOnly(v))...)
 		}
 	}
-	l.pieces = l.pieces.add(found)
+	l.pieces = l.pieces.add(l.ext.secretsOf(found))
 	for k, v := range input {
 		if l.secrets == nil {
 			l.secrets = map[string]string{}
@@ -152,7 +151,7 @@ func (l *LoginCall) redactor() *liveRedactor {
 func (l *LoginCall) errorPieces() pieces {
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
-	return slices.Clone(l.pieces)
+	return l.pieces.clone()
 }
 
 const pathChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/"
@@ -232,11 +231,11 @@ func (l *LoginCall) Next() protocol.Reply {
 		p := redactPrompt(l.redactor(), *r.Prompt)
 		return protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginPrompt}, Prompt: &p}
 	case r.Type == protocol.TypeLoginDone && validGrant(r.Grant):
-		l.ext.held.add(l.account, r.Grant.Credential)
+		l.ext.held.add(l.account, l.ext.secretOnly(r.Grant.Credential))
 		l.rmu.Lock()
 		l.minted = true
 		l.rmu.Unlock()
-		grant := protocol.NewRedactor(r.Grant.Credential)
+		grant := protocol.NewRedactor(l.ext.secretOnly(r.Grant.Credential))
 		redact := func(s string) string { return l.redactor().String(grant.String(s)) }
 		if err := validIdentity(r.Grant.Identity, redact); err != "" {
 			l.fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s sent a grant whose identity %s", l.ext.manifest.ID, err)})
@@ -350,7 +349,7 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	}
 	switch {
 	case r.Type == protocol.TypeRefreshDone && validGrant(r.Grant):
-		e.held.add(account.ID, r.Grant.Credential)
+		e.held.add(account.ID, e.secretOnly(r.Grant.Credential))
 		minted = true
 		return r.Grant.Credential, nil
 	case r.Type == llm.EventError && r.Error != nil:

@@ -192,8 +192,8 @@ func TestAccountPiecesUseCoreSettingsRules(t *testing.T) {
 	settings := []byte(`{"token_url":"https://auth.example.com/oauth/token","base_url":"https://gw.example.com/v1?sig=Sg5Tb2Nq8Vc1Xz&model=m","turnkey_mode":"standard-ordering"}`)
 	p := e.accountPieces(protocol.Account{Settings: settings})
 	in := "POST https://auth.example.com/oauth/token failed: token expired, sig Sg5Tb2Nq given, standard ordering"
-	if got, want := protocol.RemovePieces(in, p...), "POST https://auth.example.com/oauth/token failed: token expired, sig [redacted] given, standard ordering"; got != want {
-		t.Errorf("RemovePieces = %q, want %q (pieces %q)", got, want, p)
+	if got, want := p.remove(in), "POST https://auth.example.com/oauth/token failed: token expired, sig [redacted] given, standard ordering"; got != want {
+		t.Errorf("RemovePieces = %q, want %q (pieces %q)", got, want, p.secrets)
 	}
 }
 
@@ -263,7 +263,7 @@ func TestErrorPiecesRemovedFromCapture(t *testing.T) {
 }
 
 func TestPiecesEvent(t *testing.T) {
-	p := pieces{"Ab3Cd5Ef7Gh9Ij1K"}
+	p := pieces{secrets: []string{"Ab3Cd5Ef7Gh9Ij1K"}}
 	raw := json.RawMessage(`{"error": {"message": "bad key sk-Ab3Cd5Ef...", "hint": "key \u0041b3C\u0064 given", "n": 401}, "type": "error"}`)
 	ev := p.event(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeAuth, Message: "bad key sk-Ab3Cd5Ef... (cut)", ProviderCode: "invalid_api_key", Raw: raw}})
 	want := &llm.Error{Code: llm.CodeAuth, Message: "bad key [redacted] (cut)", ProviderCode: "invalid_api_key",
@@ -288,7 +288,7 @@ func TestPiecesEvent(t *testing.T) {
 }
 
 func TestPiecesDropHeaderNamedWithSecret(t *testing.T) {
-	p := pieces{"Ab3Cd5Ef7Gh9Ij1K"}
+	p := pieces{secrets: []string{"Ab3Cd5Ef7Gh9Ij1K"}}
 	h := map[string]string{"x-codex-primary-used-percent": "42", "x-codex-ab3cd5ef7gh9-primary-used-percent": "1", "x-codex-Ab3Cd5Ef7Gh9-primary-reset-at": "1704069000"}
 	start := p.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: h}})
 	errEv := p.event(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Headers: h}})
@@ -303,32 +303,32 @@ func TestPiecesDropHeaderNamedWithSecret(t *testing.T) {
 		"codex-abcd-0123456789abcdef0123456789": "X-Codex-Abcd-Secondary-Reset-At",
 		"zq-primary":                            "x-codex-zq-primary-window-minutes",
 	} {
-		got := pieces{secret}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{name: "1"}}})
+		got := pieces{secrets: []string{secret}}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{name: "1"}}})
 		if len(got.Response.Headers) != 0 {
 			t.Errorf("a piece of %q across the family's edge kept %v", secret, got.Response.Headers)
 		}
 	}
 	fixed := map[string]string{"x-ratelimit-limit-requests": "60", "x-codex-credits-balance": "3", "anthropic-ratelimit-input-tokens-limit": "9",
 		"x-codex-primary-used-percent": "42", "x-codex-bengalfox-secondary-reset-at": "1704069000"}
-	got := pieces{"ratelimit", "credits", "input", "primary", "secondary", "codex", "x-codex-qqqq-0123456789abcdefghijklmnop", "zzzz-secondary-reset-at-0123456789ab"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: fixed}})
+	got := pieces{secrets: []string{"ratelimit", "credits", "input", "primary", "secondary", "codex", "x-codex-qqqq-0123456789abcdefghijklmnop", "zzzz-secondary-reset-at-0123456789ab"}}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: fixed}})
 	if !maps.Equal(got.Response.Headers, fixed) {
 		t.Errorf("secrets that are header words dropped %v, want %v", got.Response.Headers, fixed)
 	}
-	got = pieces{"K\u212abcd"}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"x-codex-kbcd-primary-used-percent": "1"}}})
+	got = pieces{secrets: []string{"K\u212abcd"}}.event(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"x-codex-kbcd-primary-used-percent": "1"}}})
 	if got.Response.Headers["x-codex-kbcd-primary-used-percent"] != "1" {
 		t.Errorf("a secret with no ASCII match dropped %v", got.Response.Headers)
 	}
 }
 
 func TestPiecesRawNotJSON(t *testing.T) {
-	got := pieces{"Ab3Cd5Ef7Gh9Ij1K"}.raw(json.RawMessage(`bad key Ab3Cd5Ef`))
+	got := pieces{secrets: []string{"Ab3Cd5Ef7Gh9Ij1K"}}.raw(json.RawMessage(`bad key Ab3Cd5Ef`))
 	if string(got) != `"bad key [redacted]"` {
 		t.Errorf("raw = %s", got)
 	}
 }
 
 func TestPiecesDiagnostic(t *testing.T) {
-	p := pieces{"Ab3Cd5Ef7Gh9Ij1K"}
+	p := pieces{secrets: []string{"Ab3Cd5Ef7Gh9Ij1K"}}
 	body := protocol.CapturedBody{Body: "bad key Ab3Cd5Ef", BodyEnd: "Ij1K end", BodySize: 100}
 	d := protocol.Diagnostic{Upstream: []protocol.UpstreamExchange{
 		{Request: protocol.UpstreamRequest{CapturedBody: body}, Response: &protocol.UpstreamResponse{Status: 401, CapturedBody: body}},
@@ -356,9 +356,9 @@ func TestPiecesDiagnostic(t *testing.T) {
 }
 
 func TestPiecesAdd(t *testing.T) {
-	got := pieces{"a1", "b2"}.add(pieces{"b2", "c3"})
-	if !slices.Equal(got, pieces{"a1", "b2", "c3"}) {
-		t.Errorf("add = %q", got)
+	got := pieces{secrets: []string{"a1", "b2"}}.add(pieces{secrets: []string{"b2", "c3"}})
+	if !slices.Equal(got.secrets, []string{"a1", "b2", "c3"}) {
+		t.Errorf("add = %q", got.secrets)
 	}
 }
 
@@ -401,7 +401,7 @@ func pipeStream(t *testing.T, p pieces, got *[]protocol.Diagnostic, mu *sync.Mut
 func TestManyCapturesCleanedOnError(t *testing.T) {
 	var mu sync.Mutex
 	var got []protocol.Diagnostic
-	s, ext := pipeStream(t, pieces{pieceKey}, &got, &mu)
+	s, ext := pipeStream(t, pieces{secrets: []string{pieceKey}}, &got, &mu)
 	go func() {
 		for i := range 4 {
 			d := protocol.Diagnostic{Upstream: []protocol.UpstreamExchange{{
@@ -438,7 +438,7 @@ func TestManyCapturesCleanedOnError(t *testing.T) {
 func TestStreamCloseWhileNextEnds(t *testing.T) {
 	var mu sync.Mutex
 	var got []protocol.Diagnostic
-	s, ext := pipeStream(t, pieces{pieceKey}, &got, &mu)
+	s, ext := pipeStream(t, pieces{secrets: []string{pieceKey}}, &got, &mu)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -458,7 +458,7 @@ func TestSessionTurnCloseWhileNextEnds(t *testing.T) {
 	var got []protocol.Diagnostic
 	sess := &Session{ext: &Extension{manifest: &Manifest{ID: "hosttest/pipe"}}, conn: ours, running: true,
 		frames: make(chan sessionFrame), done: make(chan struct{}), closing: make(chan struct{})}
-	turn := &SessionStream{s: sess, redact: &liveRedactor{base: protocol.NewRedactor()}, pieces: pieces{pieceKey}, account: "a",
+	turn := &SessionStream{s: sess, redact: &liveRedactor{base: protocol.NewRedactor()}, pieces: pieces{secrets: []string{pieceKey}}, account: "a",
 		capture: func(_ string, d protocol.Diagnostic) { mu.Lock(); defer mu.Unlock(); got = append(got, d) }}
 	done := make(chan struct{})
 	go func() {
