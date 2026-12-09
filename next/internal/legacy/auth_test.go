@@ -656,9 +656,10 @@ func TestSIWCAccount(t *testing.T) {
 		t.Errorf("siwc account settings: %+v, ignored %v", a, s.Ignored)
 	}
 	got = readSIWC(t, siwcFile(map[string]any{"use_siwc": "true", "websockets": false}), DefaultImportOptions)
-	if s := got["codex-user-siwc"]; s.Record.Disabled || s.Record.Account.Settings != nil {
+	if s := got["codex-user-siwc"]; s.Record.Disabled {
 		t.Errorf("use_siwc as text: %+v", s.Record)
 	}
+	equalJSON(t, got["codex-user-siwc"].Record.Account.Settings, `{"websockets": false}`)
 }
 
 func TestSIWCDisabled(t *testing.T) {

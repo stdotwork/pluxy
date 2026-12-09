@@ -20,7 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
-func TestSessionsAreOnUnlessTurnedOff(t *testing.T) {
+func TestSessionsAreOnForOpenAIsHostsUnlessTurnedOff(t *testing.T) {
 	key := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}
 	for _, c := range []struct {
 		settings string
@@ -28,6 +28,8 @@ func TestSessionsAreOnUnlessTurnedOff(t *testing.T) {
 		scope    string
 	}{
 		{`{"websockets":false}`, protocol.SessionOpenAIResponses, llm.ScopeCredential},
+		{`{"base_url":"https://chatgpt.com/backend-api/codex","websockets":false}`, protocol.SessionOpenAIResponses, llm.ScopeCredential},
+		{`{"base_url":"https://relay.example.com/v1"}`, protocol.SessionOpenAIResponses, llm.ScopeCredential},
 		{`{}`, "other.kind", llm.ScopeRequest},
 	} {
 		_, err := openSession(context.Background(), sdk.SessionCall{Format: c.format,
@@ -37,7 +39,8 @@ func TestSessionsAreOnUnlessTurnedOff(t *testing.T) {
 			t.Errorf("settings %s, kind %s: %v; want unsupported on the %s", c.settings, c.format, err, c.scope)
 		}
 	}
-	for _, settings := range []string{`{}`, `{"websockets":true}`} {
+	for _, settings := range []string{`{}`, `{"base_url":"https://chatgpt.com/backend-api/codex"}`, `{"base_url":"https://API.openai.com/v1/"}`,
+		`{"websockets":true}`, `{"base_url":"https://relay.example.com/v1","websockets":true}`} {
 		s, err := openSession(context.Background(), sdk.SessionCall{Format: protocol.SessionOpenAIResponses,
 			Account: protocol.Account{ID: "a", Settings: json.RawMessage(settings), Credential: key}})
 		if err != nil {
@@ -62,7 +65,7 @@ func TestRefusedUpgradeLeavesTheTurnToHTTP(t *testing.T) {
 		{http.StatusServiceUnavailable, false},
 	} {
 		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(c.status) }))
-		acct := protocol.Account{ID: "a", Settings: json.RawMessage(`{"base_url":"` + up.URL + `"}`),
+		acct := protocol.Account{ID: "a", Settings: json.RawMessage(`{"base_url":"` + up.URL + `","websockets":true}`),
 			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}}
 		s, err := openSession(context.Background(), sdk.SessionCall{Format: protocol.SessionOpenAIResponses, Account: acct})
 		if err != nil {
@@ -70,7 +73,8 @@ func TestRefusedUpgradeLeavesTheTurnToHTTP(t *testing.T) {
 		}
 		err = s.Turn(context.Background(), sdk.Call{Account: acct, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
 		var e *llm.Error
-		unsupported := errors.As(err, &e) && e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential
+		unsupported := errors.As(err, &e) && e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential &&
+			e.ProviderCode == openairesponses.CodeUpstreamWebsocketRefused
 		if unsupported != c.unsupported {
 			t.Errorf("upgrade answered %d: %v; want unsupported on the credential %v", c.status, err, c.unsupported)
 		}
