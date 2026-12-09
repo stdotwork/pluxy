@@ -119,6 +119,15 @@ func TestStreamWriterEndsAStreamThatHoldsMoreThanItsLimit(t *testing.T) {
 			llm.Event{Type: llm.EventReasoningDelta, Index: 1, Delta: strings.Repeat("a", heldLimit/2)})
 		s.overflows(llm.Event{Type: llm.EventItemEnd, Index: 1, Opaque: &llm.Opaque{Format: llm.FormatGeminiGenerate, Data: strings.Repeat("s", heldLimit/2+1)}}, finish)
 	})
+	t.Run("a held block that ends again counts only its latest signature", func(t *testing.T) {
+		s := newHeldStream(t)
+		sig := &llm.Opaque{Format: llm.FormatGeminiGenerate, Data: strings.Repeat("s", heldLimit/2+1)}
+		s.write(llm.Event{Type: llm.EventItemStart, Index: 1, Item: &llm.ItemStart{Kind: llm.ItemReasoning}},
+			llm.Event{Type: llm.EventItemEnd, Index: 1, Opaque: sig}, llm.Event{Type: llm.EventItemEnd, Index: 1, Opaque: sig},
+			toolStart(2), toolDelta(2, heldLimit/2-1))
+		s.noError()
+		s.overflows(toolDelta(2, 1))
+	})
 	t.Run("a held signature is given back once its block opens", func(t *testing.T) {
 		s := newHeldStream(t)
 		s.write(llm.Event{Type: llm.EventItemStart, Index: 1, Item: &llm.ItemStart{Kind: llm.ItemReasoning}},

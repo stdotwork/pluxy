@@ -6,20 +6,21 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-var pastHeldLimit = sync.OnceValue(func() string { return strings.Repeat("a", llm.MaxNonStreamedReplyBytes+1) })
+func pastHeldLimit() string { return strings.Repeat("a", llm.MaxNonStreamedReplyBytes+1) }
 
 type overflowStream struct {
 	evs      []llm.Event
@@ -41,7 +42,7 @@ func (s *overflowStream) Next() llm.Event {
 
 func (s *overflowStream) Close() { s.closed.Store(true) }
 
-func checkHeldLimitFailure(t *testing.T, stream *overflowStream, events []usage.Event) {
+func checkHeldLimitFailure(t *testing.T, stream *overflowStream, events []usage.Event, status int) {
 	t.Helper()
 	if n := stream.readPast.Load(); n != 0 {
 		t.Errorf("%d upstream events read after the stream passed its limit, want none", n)
@@ -49,8 +50,8 @@ func checkHeldLimitFailure(t *testing.T, stream *overflowStream, events []usage.
 	if !stream.closed.Load() {
 		t.Error("the upstream stream was not closed")
 	}
-	if len(events) != 1 || !events[0].Failed || events[0].ErrorCode != route.UsageCode(&llm.Error{Code: llm.CodeUpstream}) {
-		t.Fatalf("usage events %+v, want one failed upstream error", events)
+	if len(events) != 1 || !events[0].Failed || events[0].ErrorCode != route.UsageCode(&llm.Error{Code: llm.CodeUpstream}) || events[0].Status != status {
+		t.Fatalf("usage events %+v, want one failed upstream error with status %d", events, status)
 	}
 }
 
@@ -76,7 +77,7 @@ func TestStreamPastTheHeldLimitFailsTheRequest(t *testing.T) {
 	if n := strings.Count(string(body), "event: error\n"); n != 1 || !strings.HasSuffix(strings.TrimSpace(string(body)), `"type":"error"}`) {
 		t.Errorf("%d error events, body ends %q, want the stream to end with one error event", n, body[max(0, len(body)-300):])
 	}
-	checkHeldLimitFailure(t, stream, c.usage.Events(usage.Filter{}, 0, 10).Events)
+	checkHeldLimitFailure(t, stream, c.usage.Events(usage.Filter{}, 0, 10).Events, http.StatusOK)
 }
 
 func TestWebSocketTurnPastTheHeldLimitFails(t *testing.T) {
@@ -121,10 +122,29 @@ func TestWebSocketTurnPastTheHeldLimitFails(t *testing.T) {
 	if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
 		t.Fatal(err)
 	}
+	var types []string
+	for {
+		_, frame, err := conn.Read(ctx)
+		if err != nil {
+			if websocket.CloseStatus(err) == -1 && ctx.Err() != nil {
+				t.Fatalf("the socket stayed open after the turn failed: %v", err)
+			}
+			break
+		}
+		var f struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(frame, &f)
+		types = append(types, f.Type)
+	}
+	if n := slices.Index(types, "error"); n < 0 || n != len(types)-1 || slices.Contains(types[:n], "error") || slices.Contains(types, "response.completed") {
+		t.Errorf("frames %v, want one error frame, last, and no response.completed", types)
+	}
 	select {
 	case <-src.ended:
 	case <-ctx.Done():
 		t.Fatal("the turn did not end")
 	}
-	checkHeldLimitFailure(t, stream, store.Events(usage.Filter{}, 0, 10).Events)
+	status, _ := openaichat.ErrorResponse(&llm.Error{Code: llm.CodeUpstream})
+	checkHeldLimitFailure(t, stream, store.Events(usage.Filter{}, 0, 10).Events, status)
 }
