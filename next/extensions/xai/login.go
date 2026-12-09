@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -329,7 +329,10 @@ func do(ctx context.Context, req *http.Request) (int, []byte, http.Header, error
 		return 0, nil, nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach xAI's login: " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint}
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return 0, nil, nil, &llm.Error{Code: llm.CodeUpstream, Message: "xAI's login reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
 		return 0, nil, nil, &llm.Error{Code: llm.CodeUnavailable, Message: "reading xAI's login reply: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}

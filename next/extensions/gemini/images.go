@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"slices"
@@ -19,8 +18,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
-
-const maxImagesReply = 64 << 20
 
 type imagesRequestBody struct {
 	Contents         []imagesContent        `json:"contents"`
@@ -91,15 +88,9 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "Gemini streamed an image generation reply"}
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxImagesReply+1))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading upstream response: " + err.Error()}
-	}
-	if len(raw) > maxImagesReply {
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxImagesReply>>20)}
+		return err
 	}
 	events, err := geminigenerate.DecodeResponse(raw)
 	if err != nil {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -12,14 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
-
-const maxImagesReply = 64 << 20
 
 type imageEnvelope struct {
 	Project     string            `json:"project"`
@@ -130,15 +126,9 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "Antigravity streamed an image generation reply"}
 	}
-	raw, err := bounded.ReadAll(resp.Body, maxImagesReply)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if errors.Is(err, bounded.ErrTooLarge) {
-			return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxImagesReply>>20)}
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading upstream response: " + err.Error()}
+		return err
 	}
 	unwrapped := unwrap(raw)
 	events, err := geminigenerate.DecodeResponse(unwrapped)

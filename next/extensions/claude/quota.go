@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -83,7 +85,10 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 		}
 		return nil, e
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaBody))
+	body, err := bounded.ReadAll(resp.Body, maxQuotaBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the reply is larger than %d MiB", maxQuotaBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -160,7 +161,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 	var list struct {
 		Data []json.RawMessage `json:"data"`
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, _ := sdk.ReadReply(ctx, resp)
 	if json.Unmarshal(raw, &list) != nil || list.Data == nil {
 		return &protocol.CheckResult{Detail: "the upstream accepted the key"}, nil
 	}
@@ -380,7 +381,7 @@ func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Ev
 }
 
 func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	var parsed struct {
 		Code  any             `json:"code"`
 		Error json.RawMessage `json:"error"`
