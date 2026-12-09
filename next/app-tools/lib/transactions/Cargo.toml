@@ -13,7 +13,7 @@ pluxy-files = { path = "../files" }
 pluxy-program = { path = "../program" }
 # Keys keep their order and numbers their digits in the files the library rewrites.
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
-sha2 = "=0.11.1"
+sha2 = "=0.11.3"
 # The in-place config editors, each behind its own feature so a tool compiles only the parser it uses.
 # feature `toml`: config.toml files, edited in place with comments, formatting and tables it does not know kept.
 toml_edit = { version = "=0.25.21", optional = true }
@@ -37,7 +37,7 @@ libc = "=0.2.191"
 # it through its own handle (and the tests open files with to change their access lists).
 [target.'cfg(windows)'.dependencies]
 cap-primitives = "=4.0.3"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [[example]]
 name = "fixture-writer"
