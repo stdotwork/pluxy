@@ -104,8 +104,10 @@ func (w metaWindow) limit(id, label string, withDuration bool) (protocol.QuotaLi
 }
 
 var planTiers = map[string]string{
-	"maximum usage": "200",
-	"power usage":   "50",
+	"maximum usage":  "200",
+	"power usage":    "50",
+	"high usage":     "15",
+	"everyday usage": "5",
 }
 
 // quotaFrom reads the key endpoint's reply. It keeps the plan and the windows and drops the rest,

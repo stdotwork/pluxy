@@ -211,6 +211,30 @@ describe("a plan's step from core and its explanation", () => {
   });
 });
 
+test("a price tier core names that has no step of its own takes the nearest step and keeps its price", () => {
+  const look = (provider: string, plan: string, tier: string) => planLook({ provider, plan, tier });
+  expect(look("pluxy/meta", "Everyday Usage", "5")).toEqual({
+    name: "Everyday Usage",
+    step: "3",
+    about: "Everyday Usage: a subscription of about US$5 a month",
+  });
+  expect(look("pluxy/meta", "High Usage", "15")).toEqual({
+    name: "High Usage",
+    step: "20",
+    about: "High Usage: a subscription of about US$15 a month",
+  });
+  expect(look("pluxy/codex", "go", "8")).toEqual({
+    name: "go",
+    step: "10",
+    about: "ChatGPT go: a subscription of about US$8 a month",
+  });
+  expect(look("pluxy/antigravity", "Plus", "5")).toEqual({
+    name: "Plus",
+    step: "3",
+    about: "Gemini Plus: a subscription of about US$5 a month",
+  });
+});
+
 test("the explanation keeps a plan's own price when core's tier agrees, and takes the tier when it does not", () => {
   expect(planLook({ provider: "pluxy/xai", plan: "SuperGrok Heavy", tier: "200" }).about).toBe(
     "Grok SuperGrok Heavy: a subscription of about US$300 a month",
