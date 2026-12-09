@@ -1,3 +1,3 @@
 package format
 
-const ParserVersion = 9
+const ParserVersion = 10
