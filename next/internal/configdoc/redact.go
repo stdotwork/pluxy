@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -69,57 +68,21 @@ func LoadKeyID(path string) (*Redactor, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	f, tmp, err := private.CreateTemp(root, dir, "."+name+".tmp-")
-	if err != nil {
-		return nil, err
-	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = root.Remove(tmp)
-		}
-	}()
-	if n, err := f.Write(key); err != nil || n != len(key) {
-		_ = f.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, io.ErrShortWrite
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	if err := f.Close(); err != nil {
-		return nil, err
-	}
-
-	err = root.Link(tmp, name)
-	switch {
-	case err == nil:
-		_ = root.Remove(tmp)
-		cleanup = false
-		if err := private.SyncDir(root); err != nil {
-			return nil, err
-		}
-		return &Redactor{key: key}, nil
-	case errors.Is(err, fs.ErrExist):
+	prefix := "." + name + ".tmp-"
+	err = private.Write(root, dir, prefix, name, key, private.WriteOptions{NoReplace: true})
+	if errors.Is(err, fs.ErrExist) {
 		existing, rerr := readKeyIDIn(root, dir, name)
 		if rerr != nil {
 			return nil, rerr
 		}
 		return &Redactor{key: existing}, nil
-	default:
-		// Filesystems without hardlink support fall back to atomic rename.
-		if rerr := root.Rename(tmp, name); rerr != nil {
-			return nil, rerr
-		}
-		cleanup = false
-		if err := private.SyncDir(root); err != nil {
+	}
+	if err != nil {
+		if err := private.Write(root, dir, prefix, name, key, private.WriteOptions{}); err != nil {
 			return nil, err
 		}
-		return &Redactor{key: key}, nil
 	}
+	return &Redactor{key: key}, nil
 }
 
 func openKeyRoot(dir string, create bool) (*os.Root, error) {
@@ -198,7 +161,7 @@ func readKeyIDIn(root *os.Root, dir, name string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: expected %d-byte key, got %d bytes", path, KeyIDSize, len(key))
 	}
 	if !filePrivate || runtime.GOOS != "windows" && st.Mode().Perm() != private.FileMode {
-		if err := private.WriteFile(root, dir, "."+name+".tmp-", name, key); err != nil {
+		if err := private.Write(root, dir, "."+name+".tmp-", name, key, private.WriteOptions{}); err != nil {
 			return nil, fmt.Errorf("making %s private: %w", path, err)
 		}
 	}

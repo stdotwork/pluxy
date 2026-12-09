@@ -603,7 +603,7 @@ func readImportConfig(path string) ([]byte, error) {
 func (c *Core) handleSetupImport(m *server.Management) {
 	m.Handle("POST /setup/import", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupImportRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		rep, err := c.ImportCPA(req)

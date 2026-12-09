@@ -31,21 +31,19 @@ func withReplyModel(ev llm.Event, model string) llm.Event {
 }
 
 type replyBody struct {
-	model string
-	lines bool
-	held  []byte
-	past  bool
+	model     string
+	videoBase string
+	lines     bool
+	held      []byte
+	past      bool
 }
 
-func newReplyBody(model, contentType string) *replyBody {
-	if model == "" {
-		return nil
-	}
+func newReplyBody(model, videoBase, contentType string) *replyBody {
 	lines := wirecase.IsEventStream(contentType)
-	if !lines && !wirecase.IsJSON(contentType) {
+	if !lines && !wirecase.IsJSON(contentType) || model == "" && (lines || videoBase == "") {
 		return nil
 	}
-	return &replyBody{model: model, lines: lines}
+	return &replyBody{model: model, videoBase: videoBase, lines: lines}
 }
 
 func (b *replyBody) add(piece []byte) []byte {
@@ -79,7 +77,13 @@ func (b *replyBody) rest() []byte {
 
 func (b *replyBody) renamed(data []byte) []byte {
 	if !b.lines {
-		return route.ReplyRenamed(data, b.model)
+		if b.model != "" {
+			data = route.ReplyRenamed(data, b.model)
+		}
+		if b.videoBase != "" {
+			data = videoURLsAtCore(data, b.videoBase)
+		}
+		return data
 	}
 	var out []byte
 	for line := range bytes.Lines(data) {

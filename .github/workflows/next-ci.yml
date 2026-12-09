@@ -233,6 +233,8 @@ jobs:
         run: go test -count=1 -v ./internal/home/
       - name: Test the config file, usage files, and the settings and logs folders
         run: go test -count=1 -v -run Windows ./internal/core/ ./internal/extconfig/ ./internal/logfile/ ./internal/server/ ./internal/usage/ ./internal/configdoc/
+      - name: Test the background service's sign-in task and restart loop
+        run: go test -count=1 -v -run 'Task|Supervisor|RunState|OutputLog|LastLines|FromOEM' ./internal/service/
 
   bench:
     name: Benchmark check

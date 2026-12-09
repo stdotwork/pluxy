@@ -9,32 +9,32 @@
     {
       "path": "client.headers.X-Pluxy-Account",
       "kind": "intended",
-      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The account IDs and the trace in the member change with every run (the account's public ID is a keyed digest), so the member is volatile here; the e2e tests pin its contents."
+      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
       "path": "client.headers.X-Pluxy-Provider",
       "kind": "intended",
-      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The account IDs and the trace in the member change with every run (the account's public ID is a keyed digest), so the member is volatile here; the e2e tests pin its contents."
+      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
       "path": "client.headers.X-Pluxy-Model",
       "kind": "intended",
-      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The account IDs and the trace in the member change with every run (the account's public ID is a keyed digest), so the member is volatile here; the e2e tests pin its contents."
+      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
       "path": "client.headers.X-Pluxy-Attempts",
       "kind": "intended",
-      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The account IDs and the trace in the member change with every run (the account's public ID is a keyed digest), so the member is volatile here; the e2e tests pin its contents."
+      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
       "path": "client.body.error.pluxy",
       "kind": "intended",
-      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The account IDs and the trace in the member change with every run (the account's public ID is a keyed digest), so the member is volatile here; the e2e tests pin its contents."
+      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
       "path": "client.messages[*].error.pluxy",
       "kind": "intended",
-      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The account IDs and the trace in the member change with every run (the account's public ID is a keyed digest), so the member is volatile here; the e2e tests pin its contents."
+      "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
       "path": "client.headers.X-Cpa-Trace-Id",

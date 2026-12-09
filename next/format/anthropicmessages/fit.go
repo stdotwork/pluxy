@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -24,8 +25,7 @@ type thinkingRules struct {
 }
 
 func rulesFor(model string) (r thinkingRules, ok bool) {
-	name := claudeName(model)
-	if name == "claude-mythos-preview" || strings.HasPrefix(name, "claude-mythos-preview-") {
+	if models.ClaudeMythosPreview(model) {
 		return thinkingRules{
 			adaptive:        true,
 			budget:          true,
@@ -33,21 +33,17 @@ func rulesFor(model string) (r thinkingRules, ok bool) {
 			thinksByDefault: true,
 		}, true
 	}
-	major, minor, ok := claudeVersion(model)
+	major, minor, ok := models.ClaudeVersion(model)
 	if !ok {
 		return r, false
 	}
+	family := models.ClaudeFamily(model)
 	if !adaptive(major, minor) {
-		f := claudeFamily.FindStringSubmatch(name)
-		opus45 := major == 4 && minor == 5 && f != nil && f[1] == "opus"
+		opus45 := major == 4 && minor == 5 && family == "opus"
 		return thinkingRules{budget: true, noEffort: !opus45, off: "disabled"}, true
 	}
 	from := func(ma, mi int) bool { return major > ma || (major == ma && minor >= mi) }
 	r = thinkingRules{adaptive: true, budget: !from(4, 7), xhigh: from(4, 7), newSampling: from(4, 7), off: "disabled"}
-	family := ""
-	if f := claudeFamily.FindStringSubmatch(name); f != nil {
-		family = f[1]
-	}
 	switch family {
 	case "fable", "mythos":
 		r.thinksByDefault, r.off, r.noForcedTools, r.boundThinking = true, "", from(5, 1), from(5, 1)
@@ -315,7 +311,7 @@ func (f *fitter) history(model string) error {
 			}
 		}
 	}
-	if refusesPrefill(model) || msgs[n-1].role != llm.RoleAssistant {
+	if models.Claude(model).RefusesPrefill || msgs[n-1].role != llm.RoleAssistant {
 		return nil
 	}
 	last := msgs[n-1]

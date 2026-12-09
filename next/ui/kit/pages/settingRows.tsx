@@ -179,16 +179,20 @@ export function FieldRow(props: RowProps) {
   const proxy = f.key === PROXY ? proxyShown(saved) : undefined;
   const shownValue = proxy ? proxy.address : saved;
   const lostReply = useRef(false);
-  const s = useSetting<string>(shownValue, async (text) => {
-    let reply: Reply<CoreSettings> | string;
-    if (f.kind === "text") reply = await props.change(f.key, text.trim());
-    else {
-      const n = parseNumber({ min: 0, whole: true }, text);
-      reply = "error" in n ? n.error : await props.change(f.key, n.value);
-    }
-    lostReply.current = typeof reply !== "string" && reply.status === 0;
-    return reply;
-  });
+  const s = useSetting<string>(
+    shownValue,
+    async (text) => {
+      let reply: Reply<CoreSettings> | string;
+      if (f.kind === "text") reply = await props.change(f.key, text.trim());
+      else {
+        const n = parseNumber({ min: 0, whole: true }, text);
+        reply = "error" in n ? n.error : await props.change(f.key, n.value);
+      }
+      lostReply.current = typeof reply !== "string" && reply.status === 0;
+      return reply;
+    },
+    { keepOnError: true },
+  );
   const [draft, setDraft] = useState(shownValue);
   const draftNow = useRef(draft);
   draftNow.current = draft;
@@ -200,14 +204,16 @@ export function FieldRow(props: RowProps) {
   const [round, setRound] = useState(0);
   const shown = useRef({ value: shownValue, round });
   useEffect(() => {
-    if (shown.current.value === shownValue && shown.current.round === round) return;
+    const valueChanged = shown.current.value !== shownValue;
+    if (!valueChanged && shown.current.round === round) return;
     shown.current = { value: shownValue, round };
     if (pending.current > 0) return;
     unanswered.current = undefined;
+    if (!valueChanged && s.error) return;
     if (draftNow.current !== base.current) return;
     base.current = shownValue;
     setDraft(shownValue);
-  }, [shownValue, round]);
+  }, [shownValue, round, s.error]);
   const commit = () => {
     const text = draft;
     if (text === unanswered.current) return;

@@ -66,3 +66,5 @@ func fileOwner(f *os.File) (bool, string, error) { return true, "", nil }
 func filePrivate(f *os.File) (bool, error) { return true, nil }
 
 func copyAccess(src, dst string) error { return nil }
+
+func heldOpen(error) bool { return false }

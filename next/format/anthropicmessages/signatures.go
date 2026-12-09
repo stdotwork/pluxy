@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/internal/models"
+	"github.com/stdotwork/pluxy/next/format/internal/opaque"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -16,7 +17,7 @@ import (
 // thinking block with a signature it did not make. For any other model it does what
 // DropTaggedThinking does.
 func DropForeignThinking(body []byte, model string) ([]byte, []llm.Loss, error) {
-	if !strings.HasPrefix(claudeName(model), "claude-") {
+	if !models.Claude(model).Claude {
 		return DropTaggedThinking(body)
 	}
 	if !mayHoldThinking(body, notClaudeSignature) {
@@ -35,7 +36,7 @@ func DropTaggedThinking(body []byte) ([]byte, []llm.Loss, error) {
 	return dropThinking(body, taggedSignature, "thinking signed with another provider's tagged reasoning, which this upstream cannot read")
 }
 
-func notClaudeSignature(sig string) bool { return !claudeSignature(sig) }
+func notClaudeSignature(sig string) bool { return !opaque.ClaudeSignature(sig) }
 
 func taggedSignature(sig string) bool {
 	_, _, ok := openairesponses.TaggedReasoning(sig)

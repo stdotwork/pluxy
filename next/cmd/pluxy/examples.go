@@ -329,7 +329,7 @@ var commandExamples = map[string][]example{
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
 	},
 	"service install": {
-		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd)"},
+		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (Windows)"},
 	},
 	"service status": {
 		{"pluxy service status", "whether the background service is installed, running and answering"},
@@ -343,6 +343,9 @@ var commandExamples = map[string][]example{
 	},
 	"service restart": {
 		{"pluxy service restart", "restart it, for example after pluxy was updated"},
+	},
+	"service run": {
+		{"pluxy service run", "what the Windows sign-in task runs: core, started again whenever it stops; pluxy service install sets that up"},
 	},
 	"service remove": {
 		{"pluxy service remove", "stop and take out the background service; config, accounts and logs stay"},

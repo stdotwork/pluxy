@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/audioinput"
 	mediainput "github.com/stdotwork/pluxy/next/format/internal/media"
+	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -181,7 +182,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				droppedCodeExec = true
 				continue
 			}
-			if !supportsCodeExecution(req.Model) {
+			if !models.OpenAI(req.Model).CodeExecution {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("Responses model %q does not support code_interpreter", req.Model))
 				droppedCodeExec = true
 				continue

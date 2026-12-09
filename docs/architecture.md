@@ -68,7 +68,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `home` | Finds pluxy's home folder |
 | `thismachine` | Whether a host is this computer: `IsLoopback` (`localhost`, a loopback IP, also bracketed or IPv4-mapped) and `Has` (that, or an IP address of one of this computer's network interfaces; names are not looked up). Every Go check uses it, and a lint flags hand-written ones |
 | `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Both sides read the connection's messages through one loop that hands each type to its handler (`wire.go`), and keep their files through `store.go`. Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing beyond why its last link ended |
-| `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
+| `service` | Core as the user's background service, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`), through one `Manager` (`manager.go`). On Linux a systemd user service: writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` (`systemd.go`). On Windows a sign-in task in Task Scheduler (`task.go`, `task_windows.go`) that runs `pluxy service run`, which starts core again whenever it stops and writes `logs/service.log` (`supervise.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
 | `secretshapes` | The table of secret shapes both redactors are tested against |
 | `scrub` | Removes secret values (tokens and keys by shape, labelled values) from provider error text and keeps its words |
@@ -384,7 +384,9 @@ match.
   the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
-  upstream, they take no requests until a single request is let through to try it again, and one
+  upstream (an account's failures in one request count once until the upstream answers it, so a
+  model pool counts as one account),
+  they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
@@ -454,7 +456,7 @@ each command's code sits in the file of its area (such as `account.go`, `theme.g
 how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
-user service through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
+user service, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
 closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API

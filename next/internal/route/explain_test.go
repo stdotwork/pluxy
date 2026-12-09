@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -320,5 +321,69 @@ func TestHeldModelErrorSaysWhy(t *testing.T) {
 				t.Errorf("code %q, provider code %q; want %q and %s", e.Code, e.ProviderCode, llm.CodeNotFound, code)
 			}
 		})
+	}
+}
+
+func TestNotServedModelNamesTheAccountsThatLeaveItOut(t *testing.T) {
+	excluding := Account{ID: "ex", Models: []ModelEntry{{Name: "claude-opus-5-5"}, {Name: "kept"}}, ExcludedModels: []string{"claude-opus-*"}}
+	renaming := Account{ID: "ren", ModelAlias: []ModelAlias{{Name: "claude-opus-5-5", Alias: "opus"}}, Models: []ModelEntry{{Name: "claude-opus-5-5"}}}
+	prefixed := Account{ID: "pre", Prefix: "team", Models: []ModelEntry{{Name: "claude-opus-5-5"}}}
+	h := newHarness(t, Config{ForceModelPrefix: true}, excluding, renaming, prefixed)
+	e := lastError(t, h.run(h.req("claude-opus-5-5")))
+	want := fmt.Sprintf(`no account serves model "claude-opus-5-5" (account %s: excluded_models has "claude-opus-*"; account %s: model_alias renames it to "opus"; account %s: serves its models only as team/<model>). pluxy serves: kept, opus, team/claude-opus-5-5. Set the tool's model to one of them, or add a model alias to an account so that "claude-opus-5-5" goes to one of them.`,
+		h.public("ex"), h.public("ren"), h.public("pre"))
+	if e.Message != want {
+		t.Errorf("message = %q\nwant      %q", e.Message, want)
+	}
+	if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" {
+		t.Errorf("code %q, provider code %q", e.Code, e.ProviderCode)
+	}
+	if e = lastError(t, h.run(h.req("Claude-Opus-5-5"))); !strings.Contains(e.Message, "account "+h.public("ex")+`: excluded_models has "claude-opus-*"`) {
+		t.Errorf("the name in another case: message = %q, want the excluding account named", e.Message)
+	}
+
+	h = newHarness(t, Config{ForceModelPrefix: true}, excluding, Account{ID: "elsewhere", Prefix: "team", Models: []ModelEntry{{Name: "other"}}})
+	e = lastError(t, h.run(h.req("claude-opus-5-5")))
+	if strings.Contains(e.Message, h.public("elsewhere")) || !strings.Contains(e.Message, h.public("ex")) {
+		t.Errorf("an account with a prefix that does not offer the model is named: %q", e.Message)
+	}
+
+	chain := map[string][]Step{"big": {{Model: "opus", Provider: claudeExt}}}
+	h = newHarness(t, Config{Chains: chain}, Account{ID: "cx", Extension: codexExt, Models: []ModelEntry{{Name: "opus"}}, ExcludedModels: []string{"opus"}})
+	if e = lastError(t, h.run(h.req("big"))); strings.Contains(e.Message, h.public("cx")) {
+		t.Errorf("an account outside the chain's step is named: %q", e.Message)
+	}
+
+	off := false
+	h = newHarness(t, Config{Explain: &off}, excluding)
+	if e = lastError(t, h.run(h.req("claude-opus-5-5"))); strings.Contains(e.Message, "acc_") {
+		t.Errorf("with routing.explain off the 404 names accounts: %q", e.Message)
+	}
+
+	h = newHarness(t, Config{ForceModelPrefix: true},
+		Account{ID: "px", Prefix: "team", Models: []ModelEntry{{Name: "m"}}, ExcludedModels: []string{"m"}},
+		Account{ID: "pa", Prefix: "team", Models: []ModelEntry{{Name: "m"}}, ModelAlias: []ModelAlias{{Name: "m", Alias: "mm"}}},
+		Account{ID: "pu", Prefix: "team", ExcludedModels: []string{"m"}})
+	e = lastError(t, h.run(h.req("m")))
+	for id, why := range map[string]string{"px": `excluded_models has "m"`, "pa": `model_alias renames it to "mm"`, "pu": `excluded_models has "m"`} {
+		if !strings.Contains(e.Message, "account "+h.public(id)+": "+why) {
+			t.Errorf("a prefixed account whose own rule leaves the model out: %q, want %s for %s", e.Message, why, id)
+		}
+	}
+
+	h = newHarness(t, Config{}, Account{ID: "only", Models: []ModelEntry{{Name: "m"}}, ExcludedModels: []string{"m"}})
+	e = lastError(t, h.run(h.req("m")))
+	if want := fmt.Sprintf(`no account serves model "m" (account %s: excluded_models has "m").`, h.public("only")); e.Message != want {
+		t.Errorf("every model excluded: message = %q, want %q", e.Message, want)
+	}
+
+	var four []Account
+	for _, id := range []string{"a", "b", "c", "d"} {
+		four = append(four, Account{ID: id, Models: []ModelEntry{{Name: "m"}, {Name: "n"}}, ExcludedModels: []string{"m"}})
+	}
+	h = newHarness(t, Config{}, four...)
+	e = lastError(t, h.run(h.req("m")))
+	if !strings.Contains(e.Message, `; 1 more (pluxy route "m" shows them))`) || strings.Contains(e.Message, h.public("d")) {
+		t.Errorf("four excluding accounts: message = %q, want three named and one more", e.Message)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/internal/errstatus"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
@@ -1049,25 +1050,10 @@ func status(e *llm.Error) int {
 	if e.Status >= 400 && e.Status <= 599 {
 		return e.Status
 	}
-	switch e.Code {
-	case llm.CodeInvalidRequest, llm.CodeUnsupported:
-		return http.StatusBadRequest
-	case llm.CodeAuth:
-		return http.StatusUnauthorized
-	case llm.CodePermission, llm.CodeAccountClosed:
-		return http.StatusForbidden
-	case llm.CodeNotFound:
-		return http.StatusNotFound
-	case llm.CodeRateLimit, llm.CodeQuota:
-		return http.StatusTooManyRequests
-	case llm.CodeUnavailable, llm.CodeExtensionUnavailable:
-		return http.StatusServiceUnavailable
-	case llm.CodeCancelled:
+	if e.Code == llm.CodeCancelled {
 		return 499
-	case llm.CodeInternal:
-		return http.StatusInternalServerError
 	}
-	return http.StatusBadGateway
+	return errstatus.HTTP(e)
 }
 
 func ErrorResponse(e *llm.Error) (int, []byte) {
