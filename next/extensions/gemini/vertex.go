@@ -190,14 +190,17 @@ type tokenEntry struct {
 
 var tokens = &tokenCache{entries: map[string]*tokenEntry{}}
 
-const tokenLead = 5 * time.Minute
+const (
+	tokenLead = 5 * time.Minute
+	leaseLead = 20 * time.Minute
+)
 
 func (c *tokenCache) get(ctx context.Context, sa *serviceAccount) (string, error) {
-	token, _, err := c.grant(ctx, sa)
+	token, _, err := c.grant(ctx, sa, tokenLead)
 	return token, err
 }
 
-func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount) (string, time.Time, error) {
+func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount, lead time.Duration) (string, time.Time, error) {
 	e := c.enter(sa)
 	defer c.leave(e)
 	select {
@@ -206,7 +209,7 @@ func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount) (string, tim
 		return "", time.Time{}, ctx.Err()
 	}
 	defer func() { <-e.turn }()
-	if e.token != "" && time.Until(e.expires) > tokenLead {
+	if e.token != "" && time.Until(e.expires) > lead {
 		return e.token, e.expires, nil
 	}
 	token, expires, err := fetchToken(ctx, sa)
@@ -387,7 +390,7 @@ func lease(ctx context.Context, call sdk.LeaseCall) (*protocol.Credential, error
 	if err != nil {
 		return nil, err
 	}
-	token, expires, err := tokens.grant(ctx, sa)
+	token, expires, err := tokens.grant(ctx, sa, leaseLead)
 	if err != nil {
 		return nil, err
 	}
