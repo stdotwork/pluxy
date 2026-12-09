@@ -50,6 +50,7 @@ func packageVerb(verb, summary string) command {
 			var r management.PackageReply
 			return x.call(http.MethodPost, management.PackagePath(x.args[0])+"/"+verb, nil, nil, &r, func() {
 				x.printf("%s %sd: %s\n", x.cell(r.Package.ID), verb, x.cell(r.Package.State))
+				printNotice(x, r)
 			})
 		}}
 }

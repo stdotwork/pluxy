@@ -15,7 +15,6 @@ import {
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
 import { Button as BaseButton, PlanPill, SegmentedControl, StateChip } from "../base";
-import { clockText } from "../base/when";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
@@ -48,7 +47,7 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { fullTime } from "../time";
+import { clockText, fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";

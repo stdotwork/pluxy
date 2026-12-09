@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import type { Account } from "../kit/api";
-import { clockText } from "../kit/base/when";
 import {
+  accountsAddress,
+  accountsHash,
+  arrange,
   batchTargets,
   factsLine,
   firstNeeding,
@@ -10,10 +12,11 @@ import {
   nameProblem,
   orderWord,
   sectionsOf,
+  showOf,
   signsInWith,
-  statusCounts,
 } from "../kit/pages/accounts.helpers";
 import { accountCondition } from "../kit/parts";
+import { clockText } from "../kit/time";
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
@@ -88,29 +91,31 @@ test("each line carries its state: the word, and the one fix", () => {
   expect(summary("ok")).toEqual(["Serving", "serving", undefined]);
 });
 
-test("statusCounts counts each line once in its group, and zero where none is", () => {
+test("showOf puts each line in one list: kept aside and quota only apart, not checked when status is unread", () => {
   const list = [
-    account("ok"),
+    account("ok", { kind: "oauth" }),
     account("wait", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
     account("need", { state: "reauth_required" }),
     account("off", { disabled: true }),
+    account("key", { kind: "api_key" }),
+    account("quota", { quota_only: true }),
   ];
-  const lines = linesOf(sectionsFor(list));
-  expect(statusCounts(lines)).toEqual({ needs: 1, waiting: 1, serving: 1, aside: 0, off: 1, unchecked: 0 });
-  const unchecked = linesOf(sectionsFor(list, { statusFailed: true }));
-  expect(statusCounts(unchecked)).toEqual({
-    needs: 1,
-    waiting: 0,
-    serving: 0,
-    aside: 0,
-    off: 1,
-    unchecked: 2,
+  const shows = (statusFailed: boolean) =>
+    Object.fromEntries(linesOf(sectionsFor(list, { statusFailed })).map((l) => [l.account.id, showOf(l)]));
+  expect(shows(false)).toEqual({
+    ok: "serving",
+    wait: "waiting",
+    need: "needs",
+    off: "off",
+    key: "aside",
+    quota: "quota",
   });
+  expect(shows(true)).toMatchObject({ ok: "unchecked", wait: "unchecked", need: "needs", off: "off" });
 });
 
 test("the facts line leaves out every zero count", () => {
   const facts = (list: Account[], services: number, statusFailed = false) =>
-    factsLine(linesOf(sectionsFor(list, { statusFailed })), services, NOW);
+    factsLine({ lines: linesOf(sectionsFor(list, { statusFailed })), services, now: NOW }).map((f) => f.text);
   expect(
     facts(
       [
@@ -148,13 +153,88 @@ test("the facts line counts kept aside and quota only apart, and gives the first
     account("w1", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(30) }] }),
     account("w2", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
   ];
-  expect(factsLine(linesOf(sectionsFor(list)), 1, NOW)).toEqual([
+  expect(factsLine({ lines: linesOf(sectionsFor(list)), services: 1, now: NOW }).map((f) => f.text)).toEqual([
     "5 accounts across 1 AI service",
     "1 serving",
     `2 waiting, the first until ${clockText(NOW + 10 * 60_000, NOW)}`,
     "1 kept aside",
     "1 quota only",
   ]);
+});
+
+test("each count in the facts line names the list it shows, and the list being shown stays at zero", () => {
+  const list = [account("a"), account("b", { state: "reauth_required" }), account("c", { disabled: true })];
+  const lines = linesOf(sectionsFor(list));
+  expect(factsLine({ lines, services: 1, now: NOW })).toEqual([
+    { text: "3 accounts across 1 AI service" },
+    { text: "1 needs you", show: "needs" },
+    { text: "1 serving", show: "serving" },
+    { text: "1 turned off", show: "off" },
+  ]);
+  const fixed = linesOf(sectionsFor([account("a"), account("c", { disabled: true })]));
+  expect(factsLine({ lines: fixed, services: 1, now: NOW, showing: "needs" }).map((f) => f.text)).toEqual([
+    "2 accounts across 1 AI service",
+    "0 need you",
+    "1 serving",
+    "1 turned off",
+  ]);
+});
+
+test("arrange keeps only the list asked for, across AI services, and keeps search on top of it", () => {
+  const sections = sectionsFor([
+    account("ok"),
+    account("need-claude", { state: "reauth_required" }),
+    account("gem-ok", { extension: "pluxy/gemini" }),
+    account("gem-need", { extension: "pluxy/gemini", health: { state: "banned" } }),
+  ]);
+  const ids = (s: ReturnType<typeof arrange>) => linesOf(s).map((l) => l.account.id);
+  expect(ids(arrange(sections, { query: "", show: "needs", sort: "order" }))).toEqual([
+    "need-claude",
+    "gem-need",
+  ]);
+  expect(ids(arrange(sections, { query: "gem", show: "needs", sort: "order" }))).toEqual(["gem-need"]);
+  expect(arrange(sections, { query: "", show: "off", sort: "order" })).toEqual([]);
+  expect(ids(arrange(sections, { query: "", sort: "order" }))).toHaveLength(4);
+});
+
+test("arrange sorts inside each group by name, or puts what needs the person first, services with one first", () => {
+  const sections = sectionsFor([
+    account("b-ok", { priority: 9 }),
+    account("a-off", { disabled: true, priority: 5 }),
+    account("c-wait", { cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
+    account("gem-ok", { extension: "pluxy/gemini" }),
+    account("gem-need", { extension: "pluxy/gemini", state: "reauth_required" }),
+  ]);
+  const ids = (sort: "order" | "name" | "needs") =>
+    arrange(sections, { query: "", sort }).map((s) => [s.name, linesOf([s]).map((l) => l.account.id)]);
+  expect(ids("order")).toEqual([
+    ["Claude", ["b-ok", "a-off", "c-wait"]],
+    ["Gemini", ["gem-need", "gem-ok"]],
+  ]);
+  expect(ids("name")).toEqual([
+    ["Claude", ["a-off", "b-ok", "c-wait"]],
+    ["Gemini", ["gem-need", "gem-ok"]],
+  ]);
+  expect(ids("needs")).toEqual([
+    ["Gemini", ["gem-need", "gem-ok"]],
+    ["Claude", ["c-wait", "b-ok", "a-off"]],
+  ]);
+  expect(linesOf(sections).map((l) => l.account.id)).toEqual([
+    "b-ok",
+    "a-off",
+    "c-wait",
+    "gem-need",
+    "gem-ok",
+  ]);
+});
+
+test("the Accounts address keeps the list and the sort, and drops what it does not know", () => {
+  expect(accountsAddress("#/accounts")).toEqual({ show: undefined, sort: "order" });
+  expect(accountsAddress("#/accounts?show=needs&sort=name")).toEqual({ show: "needs", sort: "name" });
+  expect(accountsAddress("#/accounts?show=broken&sort=sideways")).toEqual({ show: undefined, sort: "order" });
+  expect(accountsHash({ show: "needs", sort: "order" })).toBe("#/accounts?show=needs");
+  expect(accountsHash({ sort: "needs" })).toBe("#/accounts?sort=needs");
+  expect(accountsHash({ sort: "order" })).toBe("#/accounts");
 });
 
 test("firstNeeding is the first line that needs the person and has a primary fix", () => {

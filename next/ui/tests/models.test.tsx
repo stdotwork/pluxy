@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { api, type ServedModel } from "../kit/api";
 import type { ConfigDocument } from "../kit/api/config";
@@ -27,6 +27,7 @@ const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const unmount of unmounts.splice(0)) await unmount();
   restoreDom();
+  jest.useRealTimers();
 });
 
 const SETTINGS: CoreSettings = {
@@ -1709,4 +1710,58 @@ test("Model names: hidden patterns say what they match among every model the ser
     { model_names: { "pluxy/gemini": { model_alias: [], excluded_models: ["*"] } }, base_hash: "sha256:1" },
   ]);
   expect(rowByName(root, "Gemini").textContent).toContain("Every model hidden");
+});
+
+test("a settings write pluxy never answers gives up after 30 seconds, says so, and lets the next save through", async () => {
+  jest.useFakeTimers();
+  let hang = true;
+  const w = world({
+    answer: (c) => (c.method === "PATCH" && hang ? new Promise<undefined>(() => {}) : undefined),
+  });
+  const { root } = await w.mount();
+
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "claude-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "max_tokens");
+  await typeIn(inputByLabel(dialog, "Value"), "1");
+  await press(buttonByText(dialog, "Save"));
+  expect(w.patches()).toHaveLength(1);
+
+  await act(async () => {
+    jest.advanceTimersByTime(29_000);
+  });
+  await settle();
+  expect(dialog.textContent).not.toContain("did not answer");
+
+  await act(async () => {
+    jest.advanceTimersByTime(1_000);
+  });
+  await settle();
+  expect(all(root, "dialog")).toHaveLength(1);
+  expect(dialog.textContent).toContain(
+    "pluxy did not answer within 30 seconds, so the change may or may not have been saved",
+  );
+
+  hang = false;
+  await press(buttonByText(dialog, "Save"));
+  expect(w.patches()).toHaveLength(2);
+  expect(all(root, "dialog")).toHaveLength(0);
+  expect(w.settings().payload).toBeDefined();
+});
+
+test("a rule saved again after a save that timed out but landed late is listed once", async () => {
+  const rule = { models: [{ name: "claude-*" }], params: { max_tokens: 1 } };
+  const w = world({ settings: { payload: { default: [rule] } } });
+  const { root } = await w.mount();
+
+  await press(buttonByText(root, "Add a rule"));
+  const dialog = must(all(root, "dialog")[0], "dialog");
+  await typeIn(inputByLabel(dialog, "Model pattern"), "claude-*");
+  await typeIn(inputByLabel(dialog, "Field path"), "max_tokens");
+  await typeIn(inputByLabel(dialog, "Value"), "1");
+  await press(buttonByText(dialog, "Save"));
+
+  expect(all(root, "dialog")).toHaveLength(0);
+  expect(w.settings().payload).toEqual({ default: [rule] });
 });

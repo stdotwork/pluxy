@@ -15,7 +15,7 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { relativeTime } from "../time";
+import { fullTime, relativeTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, type Loaded, Notice, PageHead, useKit } from "../ui";
 import { Fallbacks } from "./routingFallbacks";
 import { AccountOrder } from "./routingOrder";
@@ -51,7 +51,7 @@ function Freshness(props: { at?: number }) {
   if (props.at === undefined) return null;
   const current = Math.max(now, Date.now(), props.at);
   return (
-    <span class="routing-fresh" title={new Date(props.at).toLocaleString()}>
+    <span class="routing-fresh" title={fullTime(new Date(props.at))}>
       {t("updated", { when: relativeTime(new Date(props.at), current) })}
     </span>
   );

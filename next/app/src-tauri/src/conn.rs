@@ -850,6 +850,17 @@ impl Caller {
         self.client.as_ref().map(Client::base)
     }
 
+    pub fn for_core(self, core: Option<&str>) -> Result<Caller, Reply> {
+        match core {
+            Some(page) if self.base() != Some(page) => Err(Reply::failed(
+                409,
+                "core_changed",
+                "the app switched to another core, so nothing was sent; this page was for the core before",
+            )),
+            _ => Ok(self),
+        }
+    }
+
     pub fn signed_in(&self) -> bool {
         self.key.is_some()
     }
@@ -3868,6 +3879,60 @@ mod tests {
         });
         assert!(asked.get());
         assert_eq!(r.status, 401);
+    }
+
+    #[test]
+    fn a_call_from_a_page_made_for_one_core_never_reaches_the_core_the_app_switched_to() {
+        let reached = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let switched_to = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let switched_base = format!("http://{}", switched_to.local_addr().unwrap());
+        let seen = reached.clone();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for stream in switched_to.incoming() {
+                let mut stream = stream.unwrap();
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
+                    head.push(byte[0]);
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                );
+            }
+        });
+        let started_on = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let page_core = format!("http://{}", started_on.local_addr().unwrap());
+        let current = || Caller {
+            client: Some(Client::new(&switched_base, None)),
+            key: Some(ManagementKey::given("k".into())),
+            gone: None,
+            _hold: None,
+        };
+        let body = serde_json::json!({"records": []});
+        let sent = match current().for_core(Some(&page_core)) {
+            Ok(caller) => caller.call_or_retry("POST", "/usage/import", Some(&body), current),
+            Err(refused) => refused,
+        };
+        assert_eq!(sent.status, 409);
+        assert_eq!(
+            sent.error.as_ref().map(|e| e.code.as_str()),
+            Some("core_changed")
+        );
+        let uploaded = match current().for_core(Some(&page_core)) {
+            Ok(caller) => caller.upload_or_retry("/packages/upload", b"pkg", current),
+            Err(refused) => refused,
+        };
+        assert_eq!(uploaded.status, 409);
+        assert_eq!(
+            reached.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "the core the app switched to was sent a call meant for the core the page was made for"
+        );
+        let base = current().base().map(str::to_string);
+        assert!(current().for_core(base.as_deref()).is_ok());
+        assert!(current().for_core(None).is_ok());
     }
 
     #[test]

@@ -49,6 +49,11 @@ describe("settle", () => {
     const p = pkg("a/b");
     expect(settle({ status: 201, body: { package: p } })).toEqual({ kind: "done", package: p });
     expect(settle({ status: 200, body: { package: p } })).toEqual({ kind: "done", package: p });
+    expect(settle({ status: 200, body: { package: p, notice: "Two add auto." } })).toEqual({
+      kind: "done",
+      package: p,
+      notice: "Two add auto.",
+    });
   });
 
   test("a gate is a gate, and anything else is a failure that keeps the whole reply", () => {
