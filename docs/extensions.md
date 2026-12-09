@@ -61,6 +61,7 @@ and core logs how to take the new ones.
 | Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
 | Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that, once turned on in its settings, starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
 | Quota from other services (`pluxy/quota-readers`) | Accounts that only show quota, for Ollama Cloud and a Z.ai GLM Coding Plan, which pluxy does not route to | no |
+| Quota history (`pluxy/quota-history`) | A chart on each account's page of how its limits filled and reset over the last 30 days, from the quota readings core keeps; it has no program | no |
 
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have

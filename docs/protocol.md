@@ -2414,7 +2414,7 @@ A package lists its pieces in `contributes.pieces`:
 | `title` | One line of at most 80 characters. Required. |
 | `summary` | Optional: one line of at most 300 characters. |
 | `shape` | `stat`, `meters`, `list`, `chart` or `annotations` ([shapes](#shapes)). |
-| `source` | Where the data comes from: `program` (when left out), `counter`, `quota.account` or `quota.pool` ([sources](#sources)). |
+| `source` | Where the data comes from: `program` (when left out), `counter`, `quota.account`, `quota.pool` or `quota.history` ([sources](#sources)). |
 | `counter` | With source `counter` only, and required with it: which of the package's counters. |
 | `label` | With source `counter` only: the label core gives the counter's numbers, at most 80 characters (`today` when left out). |
 | `refresh_seconds` | How long core keeps the piece's data before it reads it again, 5 to 86400 (60 when left out). |
@@ -2445,6 +2445,7 @@ The params say which account or request a piece is shown for; a program gets the
 | `counter` | `stat`, `chart` | Core's count of what the package's own rules or hooks did: as a `stat`, today's count; as a `chart`, one point a day for the last 7 days. `counter` is `rule_matches` (rule matches) or `rule_refusals` (requests its rules refused), which need `contributes.rules`, or `hook_refusals` (requests its hooks refused), `hook_timeouts` (hook calls past their budget) or `hook_overloads` (hook calls that found no free connection), which need `contributes.hooks`. |
 | `quota.account` | `meters`, in `account.detail` only | The account's quota windows, from the last quota reading core holds. |
 | `quota.pool` | `meters` | The pooled quota totals across accounts. |
+| `quota.history` | `chart`, in `account.detail` only | How the account's limits filled and reset over the last 30 days, from the quota readings core keeps. |
 
 A package with only core-sourced pieces runs no program for them.
 
@@ -2462,6 +2463,11 @@ themes give tones their colours, and data never carries colours.
 | `list` | `items` (required, and may be empty): at most 200 entries, each with `title` (required, at most 80 characters), `detail` (at most 300), `badge` (at most 32), `tone` and `href`, a place in pluxy's UI starting with `#/`, at most 512 bytes with no spaces. |
 | `chart` | `kind` (`line`, `bar` or `area`), optionally `unit` (at most 16 characters), and `series`: 1 to 4, each with `label` (required, at most 80) and `points`, at most 500 pairs `[t, v]` of exactly two numbers, `t` in whole Unix seconds. |
 | `annotations` | `items` (required, and may be empty): at most 200 labelled values about one thing, such as a request, each with `label` (required, at most 80 characters), `value` (required, at most 300) and `tone`. |
+
+The panel and the app draw a `line` or `area` chart against time, with the value under the pointer
+or the arrow keys and a table of its numbers. A line breaks where readings stop for much longer than
+around them. When the points span more than a day, the chart offers the last 24 hours and 7 days,
+and 30 days once they span more than a week.
 
 ### `ui.data`
 

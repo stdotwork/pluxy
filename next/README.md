@@ -15,7 +15,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | `protocol/` | Extension protocol wire types and framing ([spec](../docs/protocol.md)). |
 | `llm/`, `format/` | The internal request and streamed-reply model, and the client and upstream formats built on it. |
 | `sdk/`, `conformance/` | Go SDK for extensions, and the conformance kit their tests run. |
-| `extensions/` | Provider extensions: `openai-compatible`, `codex`, `claude`, `gemini`, `xai`, `antigravity`, `kimi`, `meta`, `devin`, each with a `*test` package faking its upstream; and the packages that come with pluxy beside them: `secret-guard`, `quota-alerts`, `quota-readers` and `cache-keeper`. |
+| `extensions/` | Provider extensions: `openai-compatible`, `codex`, `claude`, `gemini`, `xai`, `antigravity`, `kimi`, `meta`, `devin`, each with a `*test` package faking its upstream; and the packages that come with pluxy beside them: `secret-guard`, `quota-alerts`, `quota-readers`, `quota-history` and `cache-keeper`. |
 | `examples/` | `scripted`, `oauth`, `pieces`, `auto`, `weekly-pacing` and `count`: example extensions. |
 | `management/` | Management API types and client ([API](../docs/management-api.md)). |
 | `wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |

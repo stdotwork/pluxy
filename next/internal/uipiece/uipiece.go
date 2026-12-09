@@ -35,9 +35,10 @@ const (
 	SourceCounter      = "counter"
 	SourceQuotaAccount = "quota.account"
 	SourceQuotaPool    = "quota.pool"
+	SourceQuotaHistory = "quota.history"
 )
 
-var Sources = []string{SourceProgram, SourceCounter, SourceQuotaAccount, SourceQuotaPool}
+var Sources = []string{SourceProgram, SourceCounter, SourceQuotaAccount, SourceQuotaPool, SourceQuotaHistory}
 
 const (
 	CounterRuleMatches   = "rule_matches"
@@ -175,6 +176,10 @@ func (d Decl) check(p Package) error {
 	case SourceQuotaPool:
 		if d.Shape != protocol.ShapeMeters {
 			return fmt.Errorf("source %q gives meters", SourceQuotaPool)
+		}
+	case SourceQuotaHistory:
+		if d.Shape != protocol.ShapeChart || d.Slot != SlotAccountDetail {
+			return fmt.Errorf("source %q gives a chart in the %s slot", SourceQuotaHistory, SlotAccountDetail)
 		}
 	default:
 		return fmt.Errorf("source %q is not a piece source (%s)", d.Source, strings.Join(Sources, ", "))
