@@ -54,7 +54,12 @@ func newFallbackCore(t *testing.T, reply func(turn int64) Stream) *fallbackCore 
 
 func (f *fallbackCore) turn(t *testing.T) (string, error) {
 	t.Helper()
-	if err := f.conn.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create","model":"m1","input":[]}`)); err != nil {
+	return f.send(t, `{"type":"response.create","model":"m1","input":[]}`)
+}
+
+func (f *fallbackCore) send(t *testing.T, msg string) (string, error) {
+	t.Helper()
+	if err := f.conn.Write(context.Background(), websocket.MessageText, []byte(msg)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -125,5 +130,38 @@ func TestOtherCredentialRefusalOfASessionTurnIsNotSentOverHTTP(t *testing.T) {
 	text, _ := f.turn(t)
 	if strings.Contains(text, `"response.completed"`) || f.attempts.Load() != 0 {
 		t.Errorf("got %s with %d HTTP attempts; want the turn to fail without going over HTTP", text, f.attempts.Load())
+	}
+}
+
+func TestContinuationRefusedBySessionGoesOverHTTPWithTheWholeConversation(t *testing.T) {
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	f.wantAnswered(t, 1)
+	text, err := f.send(t, `{"type":"response.create","model":"m1","previous_response_id":"r1","input":[{"type":"message","role":"user","content":"two"}]}`)
+	if err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("continuation got %s (%v), want it answered over HTTP", text, err)
+	}
+	if f.attempts.Load() != 1 || f.sess.turns.Load() != 2 {
+		t.Errorf("%d HTTP attempts, %d session turns; want the refused continuation sent once over HTTP", f.attempts.Load(), f.sess.turns.Load())
+	}
+}
+
+func TestTranscriptPastItsBoundKeepsTheContinuationOnItsSession(t *testing.T) {
+	defer func(n int) { wsTranscriptLimit = n }(wsTranscriptLimit)
+	wsTranscriptLimit = 16
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	f.wantAnswered(t, 1)
+	text, _ := f.send(t, `{"type":"response.create","model":"m1","previous_response_id":"r1","input":[{"type":"message","role":"user","content":"two"}]}`)
+	if strings.Contains(text, `"response.completed"`) || f.attempts.Load() != 0 {
+		t.Errorf("continuation got %s with %d HTTP attempts; want no HTTP fallback once the conversation is past the bound", text, f.attempts.Load())
 	}
 }

@@ -20,12 +20,16 @@ import (
 
 type wsUpstream struct {
 	*httptest.Server
-	mu    sync.Mutex
-	n     int
-	conns []*wsUpstreamConn
-	posts []map[string]any
-	hold  chan struct{}
+	mu       sync.Mutex
+	n        int
+	conns    []*wsUpstreamConn
+	posts    []map[string]any
+	postKeys []string
+	hold     chan struct{}
+	limited  map[string]int
 }
+
+const usageLimitFrame = `{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":7200}}`
 
 type wsUpstreamConn struct {
 	key      string
@@ -50,6 +54,7 @@ func newWSUpstream(t *testing.T) *wsUpstream {
 		_ = json.Unmarshal(b, &body)
 		u.mu.Lock()
 		u.posts = append(u.posts, body)
+		u.postKeys = append(u.postKeys, keyOf(r))
 		u.mu.Unlock()
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, ev := range u.reply() {
@@ -105,7 +110,15 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(data, &m)
 		u.mu.Lock()
 		conn.messages = append(conn.messages, m)
+		limit, limited := u.limited[conn.key]
+		refuse := limited && len(conn.messages) > limit
 		u.mu.Unlock()
+		if refuse {
+			if c.Write(context.Background(), websocket.MessageText, []byte(usageLimitFrame)) != nil {
+				return
+			}
+			continue
+		}
 		for i, ev := range u.reply() {
 			if c.Write(context.Background(), websocket.MessageText, ev) != nil {
 				return
@@ -546,5 +559,55 @@ func TestCodexDirectRoutesAliasResponses(t *testing.T) {
 		if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("WebSocket %s without a key: err %v, want a 401", path, err)
 		}
+	}
+}
+
+func TestResponsesWebSocketTurnMovesToAnotherAccountWhenItsSocketRefuses(t *testing.T) {
+	u := newWSUpstream(t)
+	u.limited = map[string]int{"sk-a": 1}
+	base := startWSCore(t, u, true, "sk-a", "sk-b")
+
+	c := dialResponses(t, base)
+	first := wsTurn(t, c, wsCreate("one", ""))
+	if first["type"] != "response.completed" {
+		t.Fatalf("first turn ended with %v", first)
+	}
+	second := wsTurn(t, c, wsCreate("two", responseID(first)))
+	if second["type"] != "response.completed" {
+		t.Fatalf("second turn ended with %v; want it answered by the other account", second)
+	}
+	third := wsTurn(t, c, wsCreate("three", responseID(second)))
+	if third["type"] != "response.completed" {
+		t.Fatalf("third turn ended with %v", third)
+	}
+	if conns := u.connections(); len(conns) != 1 || conns[0].key != "sk-a" || len(conns[0].messages) != 2 {
+		t.Errorf("upstream sockets %+v; want sk-a's socket to carry the first turn and the refused second", conns)
+	}
+	u.mu.Lock()
+	keys, posts := append([]string(nil), u.postKeys...), append([]map[string]any(nil), u.posts...)
+	u.mu.Unlock()
+	if !slices.Equal(keys, []string{"sk-b", "sk-b"}) {
+		t.Fatalf("HTTP requests went to %v; want the second and third turns on sk-b", keys)
+	}
+	texts := func(body map[string]any) []string {
+		var out []string
+		items, _ := body["input"].([]any)
+		for _, it := range items {
+			m, _ := it.(map[string]any)
+			parts, _ := m["content"].([]any)
+			for _, p := range parts {
+				pm, _ := p.(map[string]any)
+				if s, ok := pm["text"].(string); ok {
+					out = append(out, s)
+				}
+			}
+		}
+		return out
+	}
+	if got := texts(posts[0]); !slices.Equal(got, []string{"one", "reply 1", "two"}) {
+		t.Errorf("second turn went to sk-b carrying %v; want the whole conversation", got)
+	}
+	if got := texts(posts[1]); !slices.Equal(got, []string{"one", "reply 1", "two", "reply 2", "three"}) {
+		t.Errorf("third turn went to sk-b carrying %v; want the whole conversation", got)
 	}
 }

@@ -403,7 +403,12 @@ match.
   (`next/extensions/codex/bootstrap.go`), so an overload, rate limit or used-up quota the upstream
   sends inside a stream it has opened reaches core before anything else and moves to another
   account, as does one that arrives after the 5 seconds when nothing was sent yet. A WebSocket
-  client sees `response.created`, and can interrupt, only once the hold ends. A 401 on a sign-in
+  client sees `response.created`, and can interrupt, only once the hold ends. A Responses
+  WebSocket keeps the whole conversation even while its turns run on an upstream WebSocket
+  (`next/internal/server/responses_ws.go`), so routing only prefers the client socket's account
+  (`route.Request.Prefer`): it waits for that account while it is busy, and a turn it refuses before
+  any content moves to another account over HTTP. A conversation past 24 MiB, the request body
+  limit, is dropped, and the socket's turns are then pinned to its account. A 401 on a sign-in
   account first renews the credential and retries once. A prompt over the context window fails
   that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
