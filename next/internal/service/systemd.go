@@ -195,7 +195,7 @@ func (s *Systemd) State(ctx context.Context) (State, error) {
 }
 
 func (s *Systemd) ReadUnit() (Unit, bool, error) {
-	data, err := os.ReadFile(s.UnitPath())
+	data, err := private.ReadFile(s.UnitPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return Unit{}, false, nil
 	}
@@ -214,7 +214,7 @@ func (s *Systemd) writeUnit(u Unit) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if old, err := os.ReadFile(s.UnitPath()); err == nil && bytes.Equal(old, data) {
+	if old, err := private.ReadFile(s.UnitPath()); err == nil && bytes.Equal(old, data) {
 		return false, nil
 	}
 	if err := os.MkdirAll(s.UnitDir, 0o755); err != nil {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"os"
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
@@ -28,7 +27,7 @@ type stateDoc struct {
 }
 
 func (f *stateFile) load(v any) bool {
-	b, err := os.ReadFile(f.path)
+	b, err := private.ReadFile(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false
 	}

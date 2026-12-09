@@ -79,7 +79,7 @@ func (c *Core) SetListeners(l Listeners) {
 func (c *Core) switchPath() string { return filepath.Join(StateDir(c.opts.ConfigPath), switchFileName) }
 
 func (c *Core) loadSwitch() (*switchRecord, error) {
-	b, err := os.ReadFile(c.switchPath())
+	b, err := private.ReadFile(c.switchPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -503,7 +504,7 @@ var TooLarge = fmt.Sprintf("larger than %d KiB", MaxAuthFile>>10)
 var errTooLarge = errors.New("file too large")
 
 func readLimited(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		return nil, err
 	}

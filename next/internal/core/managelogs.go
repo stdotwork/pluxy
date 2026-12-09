@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"math"
 	"mime"
 	"net/http"
@@ -102,7 +103,7 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
 		return
 	}
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
 		return

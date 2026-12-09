@@ -35,7 +35,7 @@ func (c *Core) removeLocalKey() {
 		return
 	}
 	path := LocalKeyPath(c.opts.ConfigPath)
-	if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) == c.localKey {
+	if b, err := private.ReadFile(path); err == nil && strings.TrimSpace(string(b)) == c.localKey {
 		_ = os.Remove(path)
 	}
 }
@@ -77,7 +77,7 @@ func (c *Core) hashKeyInFile() {
 		return
 	}
 	path := c.opts.ConfigPath
-	b, err := os.ReadFile(path)
+	b, err := private.ReadFile(path)
 	if err != nil {
 		return
 	}
@@ -86,7 +86,7 @@ func (c *Core) hashKeyInFile() {
 		return
 	}
 	unchanged := func() bool {
-		now, err := os.ReadFile(path)
+		now, err := private.ReadFile(path)
 		return err == nil && bytes.Equal(now, b)
 	}
 	if !unchanged() {
