@@ -460,6 +460,93 @@ func TestRedactorShortSecretNextToASpelledSecret(t *testing.T) {
 	}
 }
 
+func TestRedactorShortSecretInAWordTheTextNearbySettles(t *testing.T) {
+	long := strings.Repeat("x", 70)
+	for _, c := range []struct{ key, in, want string }{
+		{"k", `{"object":"list","model":"fake-gpt","usage":{"prompt_tokens":5}}`, `{"object":"list","model":"fake-gpt","usage":{"prompt_tokens":5}}`},
+		{"k", "data: {\"t\":\"the kit\"}\n\ndata: {\"t\":\"broke\"}\n\n", "data: {\"t\":\"the kit\"}\n\ndata: {\"t\":\"broke\"}\n\n"},
+		{"k", "a kick and a knack", "a kick and a knack"},
+		{"k", "y" + long + "kit", "y" + long + "[redacted]it"},
+		{"k", "kit" + long, "[redacted]it" + long},
+		{"k", "x%41yfakegpt", "x%41yfa[redacted]egpt"},
+		{"k", `x\qfake`, `x\qfa[redacted]e`},
+		{"k", `x\ fake`, `x\ fa[redacted]e`},
+		{"k", "aw fake draw", "[redacted] fake draw"},
+		{"e", "[1ee,2]", "[0,2]"},
+		{"e1", "xe1-12345678,", "x[redacted]-12345678,"},
+		{"e1", "xe1 12345678,", "xe1 12345678,"},
+		{"tok", "token", "token"},
+	} {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
+		if got := r.String(c.in); got != c.want {
+			t.Errorf("key %q: String(%q) = %q, want %q", c.key, c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			for j := i; j <= len(c.in); j++ {
+				if body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]}); body != c.want {
+					t.Fatalf("key %q: %q cut at %d and %d: body %q, want %q", c.key, c.in, i, j, body, c.want)
+				}
+			}
+		}
+	}
+}
+
+func TestRedactorShortSecretWithAnotherSecretNearby(t *testing.T) {
+	for _, c := range []struct {
+		keys     []string
+		in, want string
+	}{
+		{[]string{"e1", "12345678"}, "xe1 -12345678,", "xe1 -[redacted],"},
+		{[]string{"e1", "12345678"}, "xe1-12345678,", "x[redacted]-[redacted],"},
+		{[]string{"k", "[k]"}, "kit kat", "kit kat"},
+		{[]string{"k", "x[y"}, "akb kit", "akb kit"},
+		{[]string{"ok", "k"}, "book", "bo[redacted]"},
+	} {
+		var cs []*Credential
+		for _, k := range c.keys {
+			cs = append(cs, &Credential{Kind: CredentialAPIKey, APIKey: k})
+		}
+		r := NewRedactor(cs...)
+		got := r.String(c.in)
+		if got != c.want {
+			t.Errorf("keys %q: String(%q) = %q, want %q", c.keys, c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); body != got {
+				t.Errorf("keys %q: %q cut at %d: body %q, String %q", c.keys, c.in, i, body, got)
+			}
+		}
+	}
+}
+
+func TestBodyRedactorHoldsAPieceThatEndsInAWord(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
+	b := r.Body()
+	if got := b.Write("the f"); got != "the f" {
+		t.Fatalf("Write(%q) = %q, want it passed on", "the f", got)
+	}
+	if got := b.Write("ak"); got != "" {
+		t.Fatalf("Write(%q) = %q, want it held until the word ends", "ak", got)
+	}
+	if got := b.Write("e"); got != "" {
+		t.Fatalf("Write(%q) = %q, want it held until the word ends", "e", got)
+	}
+	if got := b.Write(" model"); got != "ake model" {
+		t.Fatalf("Write(%q) = %q, want %q", " model", got, "ake model")
+	}
+	if got := b.Write(" tak"); got != "" {
+		t.Fatalf("Write(%q) = %q, want it held until the word ends", " tak", got)
+	}
+	if got := b.Flush(); got != " tak" {
+		t.Fatalf("Flush() = %q, want %q", got, " tak")
+	}
+	big := strings.Repeat("a ", maxChunk/2+1) + "k"
+	b = r.Body()
+	if got := b.Write(big); got != strings.Repeat("a ", maxChunk/2+1)+Redacted {
+		t.Fatalf("Write of %d bytes ending in a word: got %d bytes ending %q, want it passed on with the form removed", len(big), len(got), got[max(0, len(got)-20):])
+	}
+}
+
 func showsMore(r *Redactor, body, str string) string {
 	b, s := shownForms(r, body), shownForms(r, str)
 	for f, n := range b {
