@@ -425,6 +425,20 @@ func TestMetadataBeforeResponseCreatedKeepsUpstreamResponse(t *testing.T) {
 	}
 }
 
+func TestFramesHeldBeforeResponseCreatedAreBounded(t *testing.T) {
+	dec := NewStreamDecoder()
+	for i := range maxHeldFrames {
+		evs, err := dec.Decode([]byte(`{"type":"codex.rate_limits","plan_type":"plus"}`))
+		if err != nil || len(evs) != 0 {
+			t.Fatalf("frame %d: %v %v, want it held", i, evs, err)
+		}
+	}
+	evs, err := dec.Decode([]byte(`{"type":"codex.rate_limits","plan_type":"plus"}`))
+	if err != nil || len(evs) == 0 || evs[0].Type != llm.EventResponseStart || len(evs) != maxHeldFrames+1 {
+		t.Fatalf("frame past the limit gave %d events (%v), want the response started with the held frames", len(evs), err)
+	}
+}
+
 func messageFrames(t *testing.T, stream []string) []string {
 	t.Helper()
 	req, _ := ParseRequest([]byte(`{"model":"m","input":"hi","stream":true}`))
