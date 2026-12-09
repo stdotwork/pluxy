@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
@@ -47,15 +48,17 @@ type lender struct {
 
 	loans   map[string]loan
 	notLent map[string]string
+	failing map[string]string
 	retry   map[string]time.Time
 	sent    []json.RawMessage
+	kept    []string
 
 	mu   sync.Mutex
 	view []management.LentAccount
 }
 
 func newLender(c *Core) *lender {
-	return &lender{c: c, wake: make(chan struct{}, 1), loans: map[string]loan{}, notLent: map[string]string{}, retry: map[string]time.Time{}}
+	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}}
 }
 
 func (l *lender) poke() {
@@ -97,17 +100,22 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 	if !creds.Sharing() {
 		clear(l.loans)
 		clear(l.notLent)
+		clear(l.failing)
 		clear(l.retry)
 		return time.Hour
 	}
 	seen := map[string]bool{}
 	for _, rec := range creds.Records() {
-		if rec.Home != "" || rec.Disabled || !rec.Usable() {
+		if rec.Home != "" || rec.Disabled {
 			continue
 		}
 		seen[rec.ID] = true
+		if !rec.Usable() {
+			l.refuse(rec, "it needs a new sign-in here")
+			continue
+		}
 		if !creds.Shared(rec) {
-			l.refuse(rec, fmt.Sprintf("its provider (%s) cannot lend accounts", rec.Extension))
+			l.refuse(rec, fmt.Sprintf("its provider (%s) is not running here or cannot lend accounts", rec.Extension))
 			continue
 		}
 		cur, has := l.loans[rec.ID]
@@ -115,7 +123,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			next = earliest(next, relendAt(cur))
 			continue
 		}
-		if at := l.retry[rec.ID]; at.After(now) {
+		if at := l.retry[rec.ID]; at.After(now) && (!has || cur.version == rec.Version) {
 			next = earliest(next, at)
 			continue
 		}
@@ -126,17 +134,21 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			continue
 		case e != nil:
 			log.Printf("link: account %s: the home could not make a lease for its devices: %s", route.LogName(rec.ID, rec.Name()), e.Message)
+			l.failing[rec.ID] = e.Message
 			l.retry[rec.ID] = now.Add(relendRetry)
 			next = earliest(next, l.retry[rec.ID])
 			continue
 		}
+		acct := rec.Account
+		acct.ID, acct.Credential = rec.ID, nil
 		raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named, ProviderLabel: rec.ProviderLabel,
-			Identity: rec.Identity, Account: rec.Account, Credential: *lease})
+			Identity: rec.Identity, Account: acct, Credential: *lease})
 		if err != nil {
 			l.refuse(rec, err.Error())
 			continue
 		}
 		delete(l.notLent, rec.ID)
+		delete(l.failing, rec.ID)
 		got := loan{version: rec.Version, expires: lease.ExpiresAt, raw: raw}
 		l.loans[rec.ID] = got
 		delete(l.retry, rec.ID)
@@ -153,6 +165,11 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 	for id := range l.notLent {
 		if !seen[id] {
 			delete(l.notLent, id)
+		}
+	}
+	for id := range l.failing {
+		if !seen[id] {
+			delete(l.failing, id)
 		}
 	}
 	for id := range l.retry {
@@ -183,6 +200,7 @@ func earliest(a, b time.Time) time.Time {
 
 func (l *lender) refuse(rec cred.Record, why string) {
 	delete(l.loans, rec.ID)
+	delete(l.failing, rec.ID)
 	if l.notLent[rec.ID] != why {
 		log.Printf("link: account %s is not lent to devices: %s", route.LogName(rec.ID, rec.Name()), why)
 	}
@@ -203,22 +221,36 @@ func (l *lender) lease(ctx context.Context, rec cred.Record) (*protocol.Credenti
 func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
+	size := 0
 	for _, id := range slices.Sorted(maps.Keys(l.loans)) {
-		out = append(out, l.loans[id].raw)
+		raw := l.loans[id].raw
+		if size += len(raw) + 1; size > link.MaxLent {
+			view = append(view, management.LentAccount{ID: id, Why: "the home lends more accounts than one message to a device holds"})
+			continue
+		}
+		out = append(out, raw)
 		view = append(view, management.LentAccount{ID: id, Lent: true})
 	}
 	for _, id := range slices.Sorted(maps.Keys(l.notLent)) {
 		view = append(view, management.LentAccount{ID: id, Why: l.notLent[id]})
 	}
+	kept := []string{}
+	for _, id := range slices.Sorted(maps.Keys(l.failing)) {
+		if _, lent := l.loans[id]; !lent {
+			kept = append(kept, id)
+			view = append(view, management.LentAccount{ID: id, Why: "the home could not make a lease of it yet: " + l.failing[id]})
+		}
+	}
 	slices.SortStableFunc(view, func(a, b management.LentAccount) int { return strings.Compare(a.ID, b.ID) })
 	l.mu.Lock()
 	l.view = view
 	l.mu.Unlock()
-	if l.sent != nil && slices.EqualFunc(out, l.sent, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+	same := func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }
+	if l.sent != nil && slices.EqualFunc(out, l.sent, same) && slices.Equal(kept, l.kept) {
 		return
 	}
-	l.sent = out
-	l.c.home.Lend(out)
+	l.sent, l.kept = out, kept
+	l.c.home.Lend(out, kept)
 }
 
 func (l *lender) accounts() []management.LentAccount {

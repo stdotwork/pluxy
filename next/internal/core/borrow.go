@@ -14,7 +14,7 @@ import (
 
 const maxLent = 1000
 
-func (c *Core) borrow(home string, raws []json.RawMessage) {
+func (c *Core) borrow(home string, raws []json.RawMessage, keep []string) {
 	if len(raws) > maxLent {
 		log.Printf("error: link: the home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), maxLent)
 		return
@@ -23,12 +23,12 @@ func (c *Core) borrow(home string, raws []json.RawMessage) {
 	for i, raw := range raws {
 		r, err := lentRecord(raw)
 		if err != nil {
-			log.Printf("error: link: the home's account %d is not used: %v", i+1, err)
+			log.Printf("error: link: the home's account %d is not used: %s", i+1, cleanText(err.Error()))
 			continue
 		}
 		leases = append(leases, r)
 	}
-	for _, err := range c.creds.SetLeased(home, leases) {
+	for _, err := range c.creds.SetLeased(home, leases, keep) {
 		log.Printf("error: link: %v", err)
 	}
 }
@@ -70,4 +70,11 @@ func checkIdentity(id map[string]string) error {
 		}
 	}
 	return nil
+}
+
+func cleanText(s string) string {
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300]) + "…"
+	}
+	return s
 }

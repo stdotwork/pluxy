@@ -3,6 +3,7 @@ package cred
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"path/filepath"
@@ -551,11 +552,11 @@ func TestSetLeasedReplacesTheHomesWholeSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	vertex := Record{ID: "vertex", Extension: provID, Credential: protocol.Credential{Kind: "service_account", AccessToken: "ya29", ExpiresAt: time.Now().Add(time.Hour).Unix()}}
-	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), leaseRecord("b"), vertex}); len(errs) != 0 {
+	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), leaseRecord("b"), vertex}, nil); len(errs) != 0 {
 		t.Fatalf("SetLeased: %v", errs)
 	}
 	a, _ := m.Record("a")
-	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), vertex}); len(errs) != 0 {
+	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), vertex}, nil); len(errs) != 0 {
 		t.Fatalf("SetLeased again: %v", errs)
 	}
 	if _, ok := m.Record("b"); ok {
@@ -567,14 +568,59 @@ func TestSetLeasedReplacesTheHomesWholeSet(t *testing.T) {
 	if _, ok := m.Record("own"); !ok {
 		t.Error("the device's own account went with the home's set")
 	}
-	errs := m.SetLeased("home-1", []Record{{ID: "c", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "t", RefreshAt: 5}}})
+	errs := m.SetLeased("home-1", []Record{{ID: "c", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "t", RefreshAt: 5}}}, nil)
 	if len(errs) != 1 || !errors.Is(errs[0], ErrInvalid) {
 		t.Fatalf("a lease with refresh_at: %v, want one ErrInvalid", errs)
 	}
-	if errs := m.SetLeased("home-2", nil); len(errs) != 0 {
+	if errs := m.SetLeased("home-2", nil, nil); len(errs) != 0 {
 		t.Fatalf("an empty set from another home: %v", errs)
 	}
 	if _, ok := m.Record("own"); !ok {
 		t.Error("another home's empty set removed the device's own account")
+	}
+}
+
+func TestSetLeasedKeepsWhatTheHomeCouldNotLeaseYet(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), leaseRecord("b")}, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if errs := m.SetLeased("home-1", []Record{leaseRecord("a")}, []string{"b"}); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if _, ok := m.Record("b"); !ok {
+		t.Error("an account the home said to keep was removed")
+	}
+}
+
+func TestALeaseUnchangedAcrossADeviceRestartIsNotWrittenAgain(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "credentials")
+	open := func() *Manager {
+		store, err := Open(FileBackend{Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := NewManager(store, single{&fakeProvider{}}, Options{})
+		if err := m.SetLeaseHome("home-1"); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	lease := leaseRecord("a")
+	lease.Account.Settings = json.RawMessage(`{"base_url":"https://x.example","n":1}`)
+	lease.Credential.Data = json.RawMessage(`{"project_id":"p"}`)
+	m := open()
+	if errs := m.SetLeased("home-1", []Record{lease}, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	before, _ := m.Record("a")
+	m.Close()
+	m = open()
+	defer m.Close()
+	if errs := m.SetLeased("home-1", []Record{lease}, nil); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if after, _ := m.Record("a"); after.Version != before.Version {
+		t.Errorf("an unchanged lease was written again after a restart: version %d -> %d", before.Version, after.Version)
 	}
 }
