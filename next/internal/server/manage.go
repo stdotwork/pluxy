@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -996,7 +997,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "request body is not valid JSON: "+err.Error())
+		writeManagementError(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
 		return false
 	}
 	return true
