@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -80,18 +81,23 @@ func ReadOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if !ok {
 		return false
 	}
-	if len(bytes.TrimSpace(b)) == 0 {
-		return true
-	}
+	return len(bytes.TrimSpace(b)) == 0 || DecodeJSON(w, b, v)
+}
+
+func ReadStrictJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	b, ok := ReadBody(w, r)
+	return ok && DecodeJSON(w, b, v)
+}
+
+func DecodeJSON(w http.ResponseWriter, b []byte, v any) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "request body is not valid JSON: " + err.Error()}})
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
 		return false
 	}
-	var extra any
-	if dec.Decode(&extra) != io.EOF {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "request body must be one JSON object"}})
+	if dec.Decode(new(any)) != io.EOF {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be one JSON object")
 		return false
 	}
 	return true
@@ -103,7 +109,7 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": "request body is not valid JSON: " + err.Error()}})
+		WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
 		return false
 	}
 	return true
