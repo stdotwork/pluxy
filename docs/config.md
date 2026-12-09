@@ -195,6 +195,12 @@ keys. With one in `client_keys`, core starts and logs a notice, but answers ever
 carries a configured key with a 403 (`unsafe_example_api_key`) until none is left. The management
 API stays open.
 
+Core also logs a notice (and shows it in `pluxy status` and `POST /config/validate`, without
+refusing the config) for any `client_keys` entry that is shorter than 16 characters, listed more
+than once, has leading or trailing whitespace (HTTP headers and `Bearer` auth trim surrounding
+whitespace, so clients cannot send it in a header), or equals `management_key` (plain or hashed).
+Notices identify entries by position and never include the key itself.
+
 `trusted_proxies` finds the client address for logs. For a connection from a trusted proxy, core
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
 proxy, reading from the right (the first address when all are trusted). Without a usable

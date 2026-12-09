@@ -373,6 +373,43 @@ func (c *Config) ExampleClientKeys() []string {
 	return found
 }
 
+const minClientKeyRunes = 16
+
+func (c *Config) clientKeyNotices() []string {
+	var notices []string
+	positions := map[string][]int{}
+	var order []string
+	for i, k := range c.ClientKeys {
+		pos := i + 1
+		if _, seen := positions[k]; !seen {
+			order = append(order, k)
+		}
+		positions[k] = append(positions[k], pos)
+		isExample := slices.Contains(legacy.ExampleClientKeys, strings.TrimSpace(k))
+		if !isExample && utf8.RuneCountInString(k) < minClientKeyRunes {
+			notices = append(notices, fmt.Sprintf("client_keys entry %d is shorter than %d characters: a short key is easier to guess; replace it with a random key (pluxy key add generates one)", pos, minClientKeyRunes))
+		}
+		if strings.TrimSpace(k) != k {
+			notices = append(notices, fmt.Sprintf("client_keys entry %d has leading or trailing whitespace: a client can never send it in Authorization, x-api-key or x-goog-api-key because HTTP headers and Bearer auth trim surrounding whitespace; remove the whitespace or replace the key", pos))
+		}
+		if labelIsManagementKey(c.ManagementKey, k) {
+			notices = append(notices, fmt.Sprintf("client_keys entry %d is the same as management_key: anyone with this client key also holds the management key and full control of core; replace it with a separate key", pos))
+		}
+	}
+	for _, k := range order {
+		ps := positions[k]
+		if len(ps) < 2 {
+			continue
+		}
+		nums := make([]string, len(ps))
+		for i, p := range ps {
+			nums[i] = strconv.Itoa(p)
+		}
+		notices = append(notices, fmt.Sprintf("client_keys entry %d is listed more than once (entries %s): removing one copy does not revoke the key; remove the duplicates", ps[0], strings.Join(nums, ", ")))
+	}
+	return notices
+}
+
 func IsYAML(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	return ext == ".yaml" || ext == ".yml"
@@ -469,6 +506,7 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		c.Notices = append(c.Notices, "client_keys still holds the example config's public keys ("+strings.Join(ex, ", ")+
 			"): every client request is refused (403 "+ExampleKeyCode+") until they are replaced")
 	}
+	c.Notices = append(c.Notices, c.clientKeyNotices()...)
 	if err := c.ExtensionPages.prepare(c.Listen); err != nil {
 		return nil, err
 	}
