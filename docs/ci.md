@@ -76,8 +76,8 @@ request ran only the fast checks unless it had `full-ci`. Merge through the queu
 ## Local checks
 
 `make check` in `next/` runs the light checks `next-ci.yml` and `next-app.yml` run, from one set of
-commands: `go build`, `go vet` (also with `GOOS=windows`), `gofmt -l`, `staticcheck` (its version is `STATICCHECK_VERSION` in
-`next/Makefile`, which `next-ci.yml` runs through `make staticcheck`), the source lints (`make lint`:
+commands: `go build`, `go vet` (also with `GOOS=windows`), `gofmt -l`, `staticcheck` (its version
+is `STATICCHECK_VERSION` in `next/Makefile`, which `next-ci.yml` runs through `make staticcheck`), the source lints (`make lint`:
 `go test` of `next/internal/lint`, whose rules flag hand-written forms that have a shared helper, each
 with an allowlist of today's sites that may only shrink), the UI kit's type check, Biome
 and unit tests, the desktop app's bun side without its build, `cargo fmt --check` for the app
@@ -95,8 +95,8 @@ that did not run.
 The heavy jobs are `next-ci.yml`'s `go test -race ./...` (with `e2e`, `corpus` and `conformance`),
 browser tests, `bench` and Windows job; `next-app.yml`'s Linux native build and shards; and all of
 `next-app-platforms.yml`, `next-app-tools-platforms.yml` and `next-app-tools-pack.yml`. A pull
-request's run without them is the build, vet (also cross-compiled for Windows), `gofmt`, staticcheck, the source lints, govulncheck,
-`make test-quick`, the UI kit's and the app's type check, lint and unit tests, the app's Rust
+request's run without them is the build, vet (also cross-compiled for Windows), `gofmt`,
+staticcheck, the source lints, govulncheck, `make test-quick`, the UI kit's and the app's type check, lint and unit tests, the app's Rust
 checks (`next-app.yml`'s `checks` job), the comment check, the workflow lint, the docs check and the
 PR checks.
 
