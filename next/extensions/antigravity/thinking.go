@@ -205,3 +205,132 @@ func anthropicThinkingHandled(o *llm.Origin) bool {
 	}
 	return true
 }
+
+func applyThinkingLevel(inner map[string]json.RawMessage, req llm.Request, meta modelMeta, losses []llm.Loss) []llm.Loss {
+	gen, hasGen := object(inner["generationConfig"])
+	var oldTC map[string]json.RawMessage
+	if hasGen {
+		oldTC, _ = object(gen["thinkingConfig"])
+	}
+
+	include := claudeIncludeThoughts(req.Origin)
+	if raw, ok := oldTC["includeThoughts"]; ok {
+		var b bool
+		if json.Unmarshal(raw, &b) == nil && !b {
+			include = false
+		}
+	}
+
+	wire, levelName := thinkingLevelValue(meta.ThinkingLevel)
+	losses = clearClaudeThinkingLosses(losses, req.Origin)
+	losses = dropLoss(losses, "generationConfig.thinkingConfig.thinkingBudget")
+	if loss, ok := thinkingLevelMismatch(req, oldTC, levelName, meta.ThinkingLevel); ok {
+		losses = llm.AddLoss(losses, loss)
+	}
+
+	if !hasGen {
+		gen = map[string]json.RawMessage{}
+	}
+	if strings.Contains(strings.ToLower(req.Model), "claude") && meta.MaxOutputTokens > 0 {
+		if _, hasMax := gen["maxOutputTokens"]; !hasMax {
+			gen["maxOutputTokens"], _ = json.Marshal(meta.MaxOutputTokens)
+		}
+	}
+	gen["thinkingConfig"], _ = json.Marshal(map[string]any{
+		"includeThoughts": include,
+		"thinkingLevel":   wire,
+	})
+	inner["generationConfig"], _ = json.Marshal(gen)
+	return losses
+}
+
+func thinkingLevelValue(level int) (any, string) {
+	switch level {
+	case 1:
+		return "LOW", "LOW"
+	case 2:
+		return "MEDIUM", "MEDIUM"
+	case 3:
+		return "HIGH", "HIGH"
+	default:
+		return level, "XHIGH"
+	}
+}
+
+func normalizedThinkingLevel(asked string) string {
+	upper := strings.ToUpper(strings.TrimSpace(asked))
+	switch upper {
+	case "MINIMAL":
+		return "LOW"
+	case "MAX":
+		return "XHIGH"
+	default:
+		return upper
+	}
+}
+
+func thinkingLevelMismatch(req llm.Request, oldTC map[string]json.RawMessage, levelName string, level int) (llm.Loss, bool) {
+	offLoss := func() (llm.Loss, bool) {
+		return llm.Loss{
+			Kind:   llm.LossApproximated,
+			Path:   "generationConfig.thinkingConfig.thinkingLevel",
+			Detail: fmt.Sprintf("%s cannot turn thinking off; sent at its catalogue level %s", req.Model, levelName),
+		}, true
+	}
+	mismatchLoss := func(asked string) (llm.Loss, bool) {
+		return llm.Loss{
+			Kind:   llm.LossApproximated,
+			Path:   "generationConfig.thinkingConfig.thinkingLevel",
+			Detail: fmt.Sprintf("%s thinks at its catalogue level %s; the asked %s was not sent", req.Model, levelName, asked),
+		}, true
+	}
+	checkString := func(raw string) (llm.Loss, bool) {
+		s := strings.TrimSpace(raw)
+		if n, ok := llm.ThinkingBudget(s); ok {
+			if n == 0 {
+				return offLoss()
+			}
+			return mismatchLoss(fmt.Sprintf("budget %d", n))
+		}
+		if strings.EqualFold(s, "none") {
+			return offLoss()
+		}
+		if normalizedThinkingLevel(s) == levelName {
+			return llm.Loss{}, false
+		}
+		return mismatchLoss(s)
+	}
+
+	if suffix := strings.TrimSpace(req.Options.ThinkingSuffix); suffix != "" {
+		return checkString(suffix)
+	}
+	effort := strings.TrimSpace(req.Options.ReasoningEffort)
+	if strings.EqualFold(effort, "none") {
+		return offLoss()
+	}
+	if budget, ok := anthropicThinkingBudget(req.Origin); ok {
+		return mismatchLoss(fmt.Sprintf("budget %d", budget))
+	}
+	if effort != "" {
+		return checkString(effort)
+	}
+	if lvl, ok := stringOf(oldTC["thinkingLevel"]); ok && strings.TrimSpace(lvl) != "" {
+		return checkString(lvl)
+	}
+	if n, ok := wholeNumber(oldTC["thinkingLevel"]); ok {
+		if n == 0 {
+			return offLoss()
+		}
+		if int(n) == level {
+			return llm.Loss{}, false
+		}
+		return mismatchLoss(fmt.Sprintf("%d", int(n)))
+	}
+	if n, ok := wholeNumber(oldTC["thinkingBudget"]); ok {
+		if n == 0 {
+			return offLoss()
+		}
+		return mismatchLoss(fmt.Sprintf("budget %d", int(n)))
+	}
+	return llm.Loss{}, false
+}

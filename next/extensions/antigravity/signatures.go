@@ -2,7 +2,9 @@ package main
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +19,7 @@ const (
 	maxSignatureBytes   = 64 << 20
 	maxSignatureLen     = 1 << 20
 	maxSignatureKeyPart = 512
+	maxSignatureOwners  = 16384
 )
 
 var signatures = newSignatureCache()
@@ -159,6 +162,126 @@ func replaySignatures(inner map[string]json.RawMessage, scope signatureScope) []
 	return used
 }
 
+type signatureOwner struct {
+	account, family string
+}
+
+type signatureOwnerRing struct {
+	mu    sync.Mutex
+	owner map[[sha256.Size]byte]signatureOwner
+	ring  [][sha256.Size]byte
+	next  int
+}
+
+var signatureOwners = newSignatureOwners()
+
+func newSignatureOwners() *signatureOwnerRing {
+	return &signatureOwnerRing{owner: map[[sha256.Size]byte]signatureOwner{}, ring: make([][sha256.Size]byte, maxSignatureOwners)}
+}
+
+func (r *signatureOwnerRing) remember(sig string, o signatureOwner) {
+	if sig == "" || sig == geminigenerate.SkipSignature || o.account == "" {
+		return
+	}
+	key := sha256.Sum256([]byte(sig))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, kept := r.owner[key]; kept {
+		return
+	}
+	delete(r.owner, r.ring[r.next])
+	r.ring[r.next] = key
+	r.next = (r.next + 1) % len(r.ring)
+	r.owner[key] = o
+}
+
+func (r *signatureOwnerRing) ownerOf(sig string) (signatureOwner, bool) {
+	key := sha256.Sum256([]byte(sig))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	o, ok := r.owner[key]
+	return o, ok
+}
+
+func (s signatureScope) owner() signatureOwner {
+	return signatureOwner{account: s.account, family: signatureFamily(s.model)}
+}
+
+func (s signatureScope) foreign(sig string) bool {
+	if sig == geminigenerate.SkipSignature {
+		return false
+	}
+	if !geminigenerate.IsThoughtSignature(sig) {
+		return true
+	}
+	o, recorded := signatureOwners.ownerOf(sig)
+	return recorded && o != s.owner()
+}
+
+func everySignature(sig string) bool {
+	return sig != geminigenerate.SkipSignature
+}
+
+func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool) []llm.Loss {
+	var turns []map[string]json.RawMessage
+	if json.Unmarshal(inner["contents"], &turns) != nil {
+		return nil
+	}
+	var losses []llm.Loss
+	kept := make([]map[string]json.RawMessage, 0, len(turns))
+	for i, t := range turns {
+		var parts []map[string]json.RawMessage
+		if role, _ := stringOf(t["role"]); role != "model" || json.Unmarshal(t["parts"], &parts) != nil {
+			kept = append(kept, t)
+			continue
+		}
+		signed := make([]map[string]json.RawMessage, 0, len(parts))
+		for j, p := range parts {
+			raw, has := p["thoughtSignature"]
+			sig, isString := stringOf(raw)
+			if !has || isString && !scrub(sig) {
+				signed = append(signed, p)
+				continue
+			}
+			losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("contents[%d].parts[%d].thoughtSignature", i, j),
+				Detail: "a thought signature that is empty, not Google's, or from another Antigravity account or model family, which Cloud Code refuses"})
+			if _, call := p["functionCall"]; call {
+				p["thoughtSignature"], _ = json.Marshal(geminigenerate.SkipSignature)
+				signed = append(signed, p)
+				continue
+			}
+			delete(p, "thoughtSignature")
+			if !signatureOnly(p) {
+				signed = append(signed, p)
+			}
+		}
+		if len(signed) == 0 {
+			continue
+		}
+		t["parts"], _ = json.Marshal(signed)
+		kept = append(kept, t)
+	}
+	if len(losses) > 0 {
+		inner["contents"], _ = json.Marshal(kept)
+	}
+	return losses
+}
+
+func signatureOnly(p map[string]json.RawMessage) bool {
+	if string(p["thought"]) == "true" {
+		return true
+	}
+	for k, v := range p {
+		if k != "text" {
+			return false
+		}
+		if text, _ := stringOf(v); text != "" {
+			return false
+		}
+	}
+	return true
+}
+
 type signatureRecorder struct {
 	out     interface{ Send(llm.Event) error }
 	scope   signatureScope
@@ -169,6 +292,7 @@ func (r *signatureRecorder) Send(ev llm.Event) error {
 	switch {
 	case ev.Type == llm.EventItemEnd && ev.Opaque != nil && ev.Opaque.Format == llm.FormatGeminiGenerate:
 		r.pending = ev.Opaque.Data
+		signatureOwners.remember(ev.Opaque.Data, r.scope.owner())
 	case ev.Type == llm.EventItemStart && ev.Item != nil && ev.Item.Kind == llm.ItemToolCall:
 		signatures.put(r.scope.key(ev.Item.CallID), r.pending)
 		r.pending = ""
