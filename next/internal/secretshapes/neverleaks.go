@@ -57,7 +57,7 @@ var gaps = []string{" ", " ", " ", "\n", ", ", ": ", "\"", "'", "(", "=", "/"}
 
 var labelGaps = []string{" ", "\n", ", ", "(", "\t", "["}
 
-var spaceGaps = []string{" ", "\n", ", ", "\t"}
+var spaceGaps = []string{" ", "\n", ", ", "\t", ". "}
 
 func NeverLeaks(t *testing.T, l Leaks, subject func(c LeakCase) []string) {
 	t.Helper()
