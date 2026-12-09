@@ -36,6 +36,14 @@ func onlyEvent(t *testing.T, s *usage.Store) usage.Event {
 	return ev[0]
 }
 
+func TestMeterNamesThePausedProviderOfARequestNoAccountTook(t *testing.T) {
+	m, s := meterFor(t)
+	m.fail(&llm.Error{Code: llm.CodeUnavailable, Status: 503, ProviderCode: route.ProviderPaused, Paused: "pluxy/claude"}, 503)
+	if got := onlyEvent(t, s); got.Provider != "pluxy/claude" || got.Account != "" {
+		t.Errorf("event provider %q account %q, want pluxy/claude and no account", got.Provider, got.Account)
+	}
+}
+
 func TestMeterRecordsLeftOut(t *testing.T) {
 	m, s := meterFor(t)
 	until := time.Unix(1_800_000_000, 0).UTC()

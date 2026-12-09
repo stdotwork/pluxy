@@ -63,6 +63,9 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	if len(h.attempts) != 5 {
 		t.Errorf("attempts = %v, want none while paused", h.attempts)
 	}
+	if again := wantPaused(t, h.run(h.req("m"))); again.Paused != "pluxy/x" {
+		t.Errorf("paused error names %q, want the paused provider pluxy/x", again.Paused)
+	}
 	for _, id := range []string{"a", "b"} {
 		got := h.r.state.Health(Account{ID: id}, h.now, Hold{})
 		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != time.Minute || !strings.Contains(got.Why, "paused") {
