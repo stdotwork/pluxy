@@ -128,7 +128,8 @@ type Core struct {
 	lists   *stateFile
 	off     *turnedOff
 
-	routing *routing
+	routing  *routing
+	bindings *bindings
 
 	commandSlots commandSlots
 	gateUploads  atomic.Int32
@@ -261,6 +262,7 @@ func Start(opts Options) (*Core, error) {
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.off = newTurnedOff(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
+	c.bindings = openBindings(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.signedTimes = newSignedTimes(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir

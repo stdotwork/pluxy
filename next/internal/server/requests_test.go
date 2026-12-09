@@ -115,7 +115,7 @@ func newRequestsCoreWith(t *testing.T, key string, h2 bool, openSession OpenSess
 	}
 	c.g = &Generation{Config: cfg, Router: router, Attempt: attempt, Count: attempt, Endpoint: attempt, OpenSession: openSession, Usage: store, Requests: c.q,
 		KeyID: func(string) string { return "id-of-k" }, Info: servesGemini}
-	c.Server = httptest.NewUnstartedServer(NewHandler(fixedSource{c.g}))
+	c.Server = httptest.NewUnstartedServer(NewHandler(fixedSource{c.g}, nil))
 	if h2 {
 		c.EnableHTTP2 = true
 		c.StartTLS()
@@ -892,7 +892,7 @@ func TestRequestsCancelledBeforeRoutingMakesNoAttempt(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer k")
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
-			NewHandler(fixedSource{c.g}).ServeHTTP(w, r)
+			NewHandler(fixedSource{c.g}, nil).ServeHTTP(w, r)
 			if w.Code < 400 || !strings.Contains(w.Body.String(), "cancelled") {
 				t.Errorf("status %d, body %s; want the cancelled error", w.Code, w.Body)
 			}
