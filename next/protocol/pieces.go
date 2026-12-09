@@ -281,14 +281,25 @@ var escapedRun = regexp.MustCompile(`(?:[A-Za-z0-9_\-.+/=~]|\\u[0-9A-Fa-f]{4}|\\
 // outside ASCII. Whitespace, control characters, quotes, brackets, commas and backslashes always
 // end a run.
 //
-// A secret's public vendor prefix, such as "sk-proj-", gives no piece of its own: a piece counts
-// only when it holds at least one byte after the prefix.
+// No part of a secret counts as a public prefix; CredentialShape.RemovePieces takes the prefixes
+// a provider declares.
 //
 // A PEM private key counts by its lines and its unwrapped body, at longPiece bytes too.
 //
 // Text with words in it, such as a model's reply, would lose every word that shares minPiece
 // characters with a secret, so this is for error text.
 func RemovePieces(s string, secrets ...string) string {
+	return removePieces(s, nil, secrets)
+}
+
+// RemovePieces is the package's RemovePieces, but a secret's public key prefix that the shape
+// declares (KeyPrefixes) gives no piece of its own: a piece counts only when it holds at least one
+// byte after the prefix. A nil shape declares no prefix.
+func (shape *CredentialShape) RemovePieces(s string, secrets ...string) string {
+	return removePieces(s, shape.keyPrefixes(), secrets)
+}
+
+func removePieces(s string, prefixes, secrets []string) string {
 	pieces := map[string]bool{}
 	var longPieces map[string]bool
 	for _, secret := range secrets {
@@ -299,22 +310,22 @@ func RemovePieces(s string, secrets ...string) string {
 			var body strings.Builder
 			for _, line := range strings.Split(secret, "\n") {
 				line = strings.TrimSpace(line)
-				addPieces(longPieces, line, longPiece)
+				addPieces(longPieces, line, longPiece, prefixes)
 				if !strings.HasPrefix(line, "-----") {
 					body.WriteString(line)
 				}
 			}
-			addPieces(longPieces, body.String(), longPiece)
+			addPieces(longPieces, body.String(), longPiece, prefixes)
 			continue
 		}
 		if longToken(secret) {
 			if longPieces == nil {
 				longPieces = map[string]bool{}
 			}
-			addPieces(longPieces, secret, longPiece)
+			addPieces(longPieces, secret, longPiece, prefixes)
 			continue
 		}
-		addPieces(pieces, secret, minPiece)
+		addPieces(pieces, secret, minPiece, prefixes)
 	}
 	if len(pieces) == 0 && len(longPieces) == 0 {
 		return s
@@ -415,29 +426,120 @@ func holdsPieces(set map[string]bool, t string, n int) bool {
 	return false
 }
 
-func addPieces(pieces map[string]bool, s string, n int) {
-	for i := max(0, publicKeyPrefix(s)-n+1); i+n <= len(s); i++ {
+func addPieces(pieces map[string]bool, s string, n int, prefixes []string) {
+	for i := max(0, publicKeyPrefix(s, prefixes)-n+1); i+n <= len(s); i++ {
 		pieces[s[i:i+n]] = true
 	}
 }
 
-var publicKeyPrefixes = []string{
-	"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-svcacct-",
-	"sk-admin-", "sk-proj-", "sk-kimi-", "sk-or-v1-", "sk-ant-", "xai-", "gsk_", "sk-",
-}
-
 const minAfterPrefix = 16
 
-func publicKeyPrefix(secret string) int {
-	for _, p := range publicKeyPrefixes {
-		if strings.HasPrefix(secret, p) {
-			if len(secret)-len(p) < minAfterPrefix {
-				return 0
-			}
-			return len(p)
+const maxKeyPrefix = 32
+
+func publicKeyPrefix(secret string, prefixes []string) int {
+	longest := 0
+	for _, p := range prefixes {
+		if len(p) > longest && strings.HasPrefix(secret, p) {
+			longest = len(p)
 		}
 	}
-	return 0
+	if len(secret)-longest < minAfterPrefix {
+		return 0
+	}
+	return longest
+}
+
+func (shape *CredentialShape) keyPrefixes() []string {
+	if shape == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range shape.KeyPrefixes {
+		if validKeyPrefix(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func validKeyPrefix(p string) bool {
+	if p == "" || len(p) > maxKeyPrefix {
+		return false
+	}
+	for i := range len(p) {
+		c := p[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// WithoutPublic returns a copy of c whose data lacks the top-level members the shape declares
+// public (Public), or c itself when its data has none of them or is not a JSON object. A public
+// value that is an absolute URL keeps its user name, password and secret query or fragment values
+// of 8 bytes or more secret. An object or array value, and a value named like a secret
+// (SecretName) that is not an absolute URL, stay whole. The credential's own fields stay, whatever
+// the shape declares; c is never changed. A nil shape declares nothing.
+func (shape *CredentialShape) WithoutPublic(c *Credential) *Credential {
+	if shape == nil || c == nil || len(c.Data) == 0 || len(shape.Public) == 0 {
+		return c
+	}
+	var data map[string]json.RawMessage
+	if json.Unmarshal(c.Data, &data) != nil || data == nil {
+		return c
+	}
+	dropped := false
+	for _, name := range shape.Public {
+		v, ok := data[name]
+		if !ok || !publicName(name) {
+			continue
+		}
+		var text string
+		isText := json.Unmarshal(v, &text) == nil
+		switch {
+		case isText && absoluteURL(text):
+			var parts []string
+			for _, p := range urlSecrets(text, false) {
+				if len(p) >= minSideSecret {
+					parts = append(parts, p)
+				}
+			}
+			if len(parts) > 0 {
+				data[name], _ = json.Marshal(parts)
+			} else {
+				delete(data, name)
+			}
+		case SecretName(name) || !isText && !scalarJSON(v):
+			continue
+		default:
+			delete(data, name)
+		}
+		dropped = true
+	}
+	if !dropped {
+		return c
+	}
+	b, err := json.Marshal(data)
+	if err != nil {
+		return c
+	}
+	cp := *c
+	cp.Data = b
+	return &cp
+}
+
+func scalarJSON(v json.RawMessage) bool {
+	t := bytes.TrimSpace(v)
+	return len(t) > 0 && t[0] != '{' && t[0] != '['
+}
+
+func publicName(name string) bool {
+	switch name {
+	case "", "api_key", "access_token", "refresh_token":
+		return false
+	}
+	return len(name) <= MaxIdentityKey
 }
 
 // ReplaceRuns returns s with every run of token characters and escapes for which match reports

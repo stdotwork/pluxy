@@ -203,6 +203,11 @@ type Extension struct {
 	PayloadChannel  string
 	ModelLists      []string
 	KeepsLiteOutput bool
+	// Credential, reported in describe (protocol minor version 54), names the members of the
+	// extension's credential data that are not secret and the public prefixes of its upstream's
+	// keys. The SDK's own redaction of a call's credential, UpstreamText, LoginText and NewRedactor
+	// follow it as core does; nil: every value is secret and no key has a public prefix.
+	Credential *protocol.CredentialShape
 	// Check, when set, checks an account without generating anything (protocol minor version
 	// 4). Core calls it when it starts, and when a reload or a login adds or changes an account.
 	Check CheckHandler
@@ -324,6 +329,7 @@ func (ext Extension) operations() []string {
 // Serve runs the extension until core closes its stdin. It returns an error when the program was
 // not started by pluxy, the protocol versions do not match, or the socket cannot be served.
 func Serve(ext Extension) error {
+	credentialShape.Store(ext.Credential)
 	return serve(ext, os.Stdin, os.Stdout)
 }
 
@@ -438,7 +444,7 @@ func (s *server) handle(conn net.Conn) {
 				ID: s.ext.ID, Version: s.ext.Version, Protocol: protocol.Version, ProtocolMinor: protocol.Minor,
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
 				Commands: s.ext.commandNames(), Catalogue: s.ext.Catalogue, PayloadChannel: s.ext.PayloadChannel,
-				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput,
+				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, Credential: s.ext.Credential,
 			},
 		})
 	case protocol.OpGenerate:
@@ -491,7 +497,7 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	}
 	defer cancel()
 	ctx, capture := withUpstreamInfo(ctx, call)
-	red := newRedaction(accountCredential(call.Account))
+	red := newRedaction(s.secretCredential(call.Account))
 	ctx = withRedaction(ctx, red)
 
 	go func() {
@@ -542,7 +548,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	sessionRed := newRedaction(accountCredential(call.Account))
+	sessionRed := newRedaction(s.secretCredential(call.Account))
 	ctx = withRedaction(ctx, sessionRed)
 	refuse := func(err error) {
 		_ = protocol.WriteFrame(conn, protocol.Reply{Event: errorEvent(ctx, retrySafeTimeout(ctx, asError(ctx, err)))})
@@ -616,7 +622,7 @@ func (s *server) session(conn net.Conn, call protocol.Call) {
 		if f.Request != nil {
 			c.Request = *f.Request
 		}
-		red := sessionRed.fork(accountCredential(f.Account))
+		red := sessionRed.fork(s.secretCredential(f.Account))
 		out := &Stream{w: conn, red: red, turn: t, rawParts: f.RawParts}
 		if err := refuseUpstream(f); err != nil {
 			close(t.returned)
@@ -852,11 +858,11 @@ func runTurn(ctx context.Context, sess Session, c Call, out *Stream) (err error)
 	return sess.Turn(ctx, c, out)
 }
 
-func accountCredential(a *protocol.Account) *protocol.Credential {
+func (s *server) secretCredential(a *protocol.Account) *protocol.Credential {
 	if a == nil {
 		return nil
 	}
-	return a.Credential
+	return s.ext.Credential.WithoutPublic(a.Credential)
 }
 
 func asError(ctx context.Context, err error) *llm.Error {
@@ -953,7 +959,7 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	ctx = withRedaction(ctx, newRedaction(s.secretCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -986,7 +992,7 @@ func (s *server) lease(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	ctx = withRedaction(ctx, newRedaction(s.secretCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -1030,7 +1036,7 @@ func (s *server) models(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	ctx = withRedaction(ctx, newRedaction(s.secretCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -1066,7 +1072,7 @@ func (s *server) check(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	ctx = withRedaction(ctx, newRedaction(s.secretCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
@@ -1148,7 +1154,7 @@ func (s *server) quota(conn net.Conn, call protocol.Call) {
 	}
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
-	ctx = withRedaction(ctx, newRedaction(accountCredential(call.Account)))
+	ctx = withRedaction(ctx, newRedaction(s.secretCredential(call.Account)))
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()

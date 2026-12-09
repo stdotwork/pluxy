@@ -38,7 +38,8 @@ const cliVersion = "1.0.46"
 func main() {
 	err := sdk.Serve(sdk.Extension{ID: id, Version: version, Generate: generate, Endpoint: endpoint,
 		LoginMethods: loginMethods, Login: login, Refresh: refresh, Lease: lease, Models: models, Check: check, Quota: quota,
-		Catalogue: &protocol.Catalogue{Providers: []string{"xai"}}})
+		Catalogue:  &protocol.Catalogue{Providers: []string{"xai"}},
+		Credential: &protocol.CredentialShape{Public: []string{"token_endpoint", "sub"}, KeyPrefixes: []string{"xai-"}}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "xai:", err)
 		os.Exit(1)

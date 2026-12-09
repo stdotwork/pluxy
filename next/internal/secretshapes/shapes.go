@@ -120,7 +120,7 @@ func Rows() []Row {
 		shape("plain token", tok, at4(tok)).redacts(),
 		shape("token under 8 bytes", "Qx7Rv2", keep("Qx7Rv2")).in(at4("Qx7Rv2"), InCredential),
 		shape("long token", long, at8(long)),
-		shape("vendor key, long", vendor, at8(tok+oth).keep("project", "sk-proj-")),
+		shape("vendor key, long", vendor, at8(tok+oth).keep("project")),
 		shape("vendor key, under 16 bytes after its prefix", "sk-proj-Qx7R", at4("sk-proj-Qx7R")),
 
 		shape("one = of padding", "RmFrZVRva2VuMTIzNDU=", at4("RmFrZVRva2VuMTIzNDU=")),

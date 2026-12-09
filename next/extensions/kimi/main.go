@@ -45,6 +45,7 @@ func main() {
 		Models:       models,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"moonshotai"}},
+		Credential:   &protocol.CredentialShape{Public: []string{"device_id"}, KeyPrefixes: []string{"sk-kimi-"}},
 		CountTokens:  countTokens,
 	})
 	if err != nil {

@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 53
+const Minor = 54
+
+// CredentialShapeMinor is the minor version that adds what a provider declares about its
+// credentials (Info.Credential).
+const CredentialShapeMinor = 54
 
 // NativeModelsMinor is the minor version that adds a listed model's Native entry.
 const NativeModelsMinor = 53
@@ -319,6 +323,27 @@ type Info struct {
 	// final event as the extension sent it (minor version 47); otherwise core fills an empty
 	// output from the turn's finished items.
 	KeepsLiteOutput bool `json:"keeps_lite_output,omitempty"`
+	// Credential says which values of the extension's credentials are not secret and what its
+	// upstream's keys start with (minor version 54); nil: every value is secret and no key has a
+	// public prefix.
+	Credential *CredentialShape `json:"credential,omitempty"`
+}
+
+// CredentialShape is what a provider declares about its credentials (minor version 54).
+type CredentialShape struct {
+	// Public names top-level members of a credential's data whose values are not secret, such as
+	// an account ID or a base URL. Only a string, number, boolean or null value becomes public; an
+	// object or array stays secret, and so does a value whose name is secret (SecretName) unless it
+	// is an absolute URL. A public absolute URL keeps its user name, password and secret query or
+	// fragment values of 8 bytes or more secret. A name that is empty, longer than MaxIdentityKey
+	// bytes, or api_key, access_token or refresh_token declares nothing.
+	Public []string `json:"public,omitempty"`
+	// KeyPrefixes are the public prefixes of the keys and tokens the provider's upstream issues,
+	// such as "sk-proj-": a piece of a secret counts only when it holds a byte after the longest
+	// prefix the secret starts with, and only when at least 16 bytes follow that prefix. A prefix
+	// that is empty, longer than 32 bytes or holds a byte other than an ASCII letter, a digit,
+	// "-", "_" or "." declares nothing.
+	KeyPrefixes []string `json:"key_prefixes,omitempty"`
 }
 
 // Catalogue names models.dev providers (minor version 47) by their keys in

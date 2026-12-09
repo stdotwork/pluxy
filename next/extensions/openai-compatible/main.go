@@ -35,7 +35,8 @@ const (
 
 func main() {
 	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall),
-		Catalogue: &protocol.Catalogue{Any: true}, PayloadChannel: "openai"}); err != nil {
+		Catalogue: &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
+		Credential: &protocol.CredentialShape{KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-or-v1-", "sk-kimi-", "sk-", "xai-", "gsk_"}}}); err != nil {
 		fmt.Fprintln(os.Stderr, "openai-compatible:", err)
 		os.Exit(1)
 	}

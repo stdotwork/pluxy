@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 var hashInFile = regexp.MustCompile(`\$2a\$\d{2}\$[./A-Za-z0-9]{53}`)
@@ -364,7 +365,7 @@ func TestRedactionKeepsLocalKeyOut(t *testing.T) {
 	if got := c.scrub("the key is " + key); strings.Contains(got, key) {
 		t.Errorf("scrub left the local key: %q", got)
 	}
-	if got := configSecrets(c.Config(), key).String("the key is " + key); strings.Contains(got, key) {
+	if got := configSecrets(c.Config(), key, func(string) *protocol.CredentialShape { return nil }).String("the key is " + key); strings.Contains(got, key) {
 		t.Errorf("the request log's redactor left the local key: %q", got)
 	}
 	_ = server.IsKeyHash

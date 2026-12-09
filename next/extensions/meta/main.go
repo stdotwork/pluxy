@@ -44,6 +44,7 @@ func main() {
 		Models:       models,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"meta"}},
+		Credential:   &protocol.CredentialShape{Public: []string{"base_url"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "meta:", err)
