@@ -42,7 +42,7 @@ func echo(req llm.Request) map[string]json.RawMessage {
 	return out
 }
 
-func upstreamEvent(raw json.RawMessage) string {
+func frameType(raw json.RawMessage) string {
 	if len(raw) == 0 || raw[0] != '{' {
 		return ""
 	}
@@ -52,8 +52,13 @@ func upstreamEvent(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &e) != nil {
 		return ""
 	}
-	if e.Type == "error" || strings.HasPrefix(e.Type, "response.") {
-		return e.Type
+	return e.Type
+}
+
+func upstreamEvent(raw json.RawMessage) string {
+	typ := frameType(raw)
+	if typ == "error" || strings.HasPrefix(typ, "response.") {
+		return typ
 	}
 	return ""
 }
@@ -109,6 +114,7 @@ type builder struct {
 const (
 	ownSearchPrefix = "ws_pluxy_"
 	ownImagePrefix  = "ig_pluxy_"
+	codexRateLimits = "codex.rate_limits"
 )
 
 func randID(prefix string) string {
@@ -636,6 +642,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 				s.ended = true
 			}
 			return s.passthrough(typ, s.repairOutput(typ, raw))
+		}
+		if ev.Type == llm.EventNative && s.send != nil && frameType(raw) == codexRateLimits {
+			return s.send(codexRateLimits, raw)
 		}
 		if ev.Type == llm.EventError && !s.ended {
 			return s.emit("error", errorFields(ev.Error))
