@@ -72,6 +72,36 @@ fn write_private_with_nonce(
     write_private_inner(path, |f| f.write_all(data), nonce)
 }
 
+fn create_unique_private(
+    dir: &Path,
+    #[cfg(unix)] folder: &fs::File,
+    mut next_name: impl FnMut() -> std::ffi::OsString,
+) -> io::Result<(PathBuf, File)> {
+    loop {
+        let tmp = dir.join(next_name());
+        #[cfg(unix)]
+        let made = create_temp(folder, &tmp);
+        #[cfg(windows)]
+        let made = create_temp(&tmp);
+        match made {
+            Ok(f) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Err(e) = f.set_permissions(fs::Permissions::from_mode(0o600)) {
+                        drop(f);
+                        let _ = fs::remove_file(&tmp);
+                        return Err(e);
+                    }
+                }
+                return Ok((tmp, f));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn write_private_inner(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
@@ -86,26 +116,17 @@ fn write_private_inner(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     #[cfg(unix)]
     let folder = fs::File::open(parent)?;
-    let (tmp, mut f) = loop {
-        let mut name = name.to_os_string();
-        name.push(format!(".{}.tmp", nonce()));
-        let tmp = parent.join(name);
+    let (tmp, mut f) = create_unique_private(
+        parent,
         #[cfg(unix)]
-        let made = create_temp(&folder, &tmp);
-        #[cfg(windows)]
-        let made = create_temp(&tmp);
-        match made {
-            Ok(f) => break (tmp, f),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    };
+        &folder,
+        || {
+            let mut n = name.to_os_string();
+            n.push(format!(".{}.tmp", nonce()));
+            n
+        },
+    )?;
     let result = (|| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            f.set_permissions(fs::Permissions::from_mode(0o600))?;
-        }
         write(&mut f)?;
         f.sync_all()?;
         drop(f);
@@ -128,29 +149,12 @@ fn write_private_inner(
 pub(crate) fn create_private_temp(dir: &Path, prefix: &str) -> io::Result<(PathBuf, File)> {
     #[cfg(unix)]
     let folder = fs::File::open(dir)?;
-    loop {
-        let tmp = dir.join(format!("{prefix}-{}.tmp", random_key()));
+    create_unique_private(
+        dir,
         #[cfg(unix)]
-        let made = create_temp(&folder, &tmp);
-        #[cfg(windows)]
-        let made = create_temp(&tmp);
-        match made {
-            Ok(f) => {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    if let Err(e) = f.set_permissions(fs::Permissions::from_mode(0o600)) {
-                        drop(f);
-                        let _ = fs::remove_file(&tmp);
-                        return Err(e);
-                    }
-                }
-                return Ok((tmp, f));
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
+        &folder,
+        || format!("{prefix}-{}.tmp", random_key()).into(),
+    )
 }
 
 /// The rename (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`): when another program has path open,

@@ -419,6 +419,73 @@ impl Drop for TempFile {
     }
 }
 
+fn is_download_temp(name: &str) -> bool {
+    name.starts_with("download-") && name.ends_with(".tmp")
+}
+
+fn sweep_downloads(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_download_temp(name) {
+            continue;
+        }
+        let path = entry.path();
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(super) struct HashingReader<R> {
+    inner: R,
+    hash: Sha256,
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl<R: std::io::Read> HashingReader<R> {
+    pub(super) fn new(inner: R) -> HashingReader<R> {
+        HashingReader {
+            inner,
+            hash: Sha256::new(),
+        }
+    }
+
+    pub(super) fn finish(mut self, path: &Path, expected: &str) -> Result<(), String> {
+        let mut buf = vec![0u8; 64 << 10];
+        loop {
+            let n = self
+                .inner
+                .read(&mut buf)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            if n == 0 {
+                break;
+            }
+            self.hash.update(&buf[..n]);
+        }
+        let got = crate::artifact::hex(&self.hash.finalize());
+        if got != expected {
+            return Err(format!("{} changed while it was staged.", path.display()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl<R: std::io::Read> std::io::Read for HashingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.hash.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
 struct VerifyWriter<'w, 's, W> {
     inner: &'w mut W,
     hash: Sha256,
@@ -463,6 +530,7 @@ fn install(
         .map_err(|e| format!("The update failed its signature check: {e}"))?;
     let dir = dir(app)?;
     private_dir(&dir)?;
+    sweep_downloads(&dir);
     let (download_path, file) = crate::managed::create_private_temp(&dir, "download")
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     let _download = TempFile(download_path.clone());
@@ -1436,5 +1504,46 @@ pub(super) mod tests {
         let r = await_acceptance(next, past, || false);
         assert!(r.unwrap_err().contains("did not accept"));
         assert!(started.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn sweep_downloads_removes_only_stale_download_temp_files() {
+        let tmp = temp("sweep-downloads");
+        let stale_a = tmp.join("download-0123456789abcdef.tmp");
+        let stale_b = tmp.join("download-fedcba9876543210.tmp");
+        let keep_json = tmp.join("history.json");
+        let keep_other = tmp.join("other.tmp");
+        let keep_dir = tmp.join("download-folder.tmp");
+        fs::write(&stale_a, b"partial").unwrap();
+        fs::write(&stale_b, b"stale").unwrap();
+        fs::write(&keep_json, b"{}").unwrap();
+        fs::write(&keep_other, b"keep").unwrap();
+        fs::create_dir(&keep_dir).unwrap();
+
+        sweep_downloads(&tmp);
+
+        assert!(!stale_a.exists());
+        assert!(!stale_b.exists());
+        assert!(keep_json.exists());
+        assert!(keep_other.exists());
+        assert!(keep_dir.is_dir());
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn hashing_reader_drains_trailing_bytes_and_checks_digest() {
+        use std::io::Read;
+        let data = b"prefix-bytes-and-unread-tail";
+        let mut r = HashingReader::new(&data[..]);
+        let mut head = [0u8; 6];
+        r.read_exact(&mut head).unwrap();
+        r.finish(Path::new("update.tar.gz"), &sha256(data)).unwrap();
+
+        let mut r = HashingReader::new(&data[..]);
+        r.read_exact(&mut head).unwrap();
+        let err = r
+            .finish(Path::new("update.tar.gz"), &sha256(b"other"))
+            .unwrap_err();
+        assert!(err.contains("changed while it was staged"), "{err}");
     }
 }

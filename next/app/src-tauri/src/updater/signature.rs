@@ -1,7 +1,6 @@
 use base64::Engine;
 use minisign_verify::{Error, PublicKey, Signature, StreamVerifier};
 use semver::Version;
-use std::cmp::Ordering;
 
 pub(super) struct Prepared {
     public_key: PublicKey,
@@ -92,7 +91,7 @@ fn verify_signed_version(trusted_comment: &str, expected_version: &str) -> Resul
             .unwrap_or(expected_version),
     )
     .map_err(|_| format!("invalid expected version {expected_version:?}"))?;
-    if got.cmp_precedence(&want) != Ordering::Equal {
+    if got != want {
         return Err(format!(
             "the update was signed for version {signed}, not {expected_version}"
         ));
@@ -266,10 +265,12 @@ mod tests {
         let chunks: Vec<&[u8]> = payload.chunks(17_777).collect();
         verify_chunks(&key.pubkey_b64, &sig, &chunks, "0.2.0").unwrap();
         verify_chunks(&key.pubkey_b64, &sig, &chunks, "v0.2.0").unwrap();
-        verify_chunks(&key.pubkey_b64, &sig, &chunks, "0.2.0+build.1").unwrap();
 
         let v_sig = key.sign(&payload, "v0.2.0");
         verify_chunks(&key.pubkey_b64, &v_sig, &chunks, "0.2.0").unwrap();
+
+        let meta_sig = key.sign(&payload, "0.2.0+a");
+        verify_chunks(&key.pubkey_b64, &meta_sig, &chunks, "0.2.0+a").unwrap();
     }
 
     #[test]
@@ -282,12 +283,12 @@ mod tests {
         let mut tampered = payload.clone();
         tampered[5] ^= 0x01;
         let err = verify_chunks(&key.pubkey_b64, &sig, &[&tampered], "0.2.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("signature"), "{err}");
+        assert!(err.contains("did not verify"), "{err}");
 
         let other = TestKey::generate(key_id);
         let other_sig = other.sign(&payload, "0.2.0");
         let err = verify_chunks(&key.pubkey_b64, &other_sig, &[&payload], "0.2.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("signature"), "{err}");
+        assert!(err.contains("did not verify"), "{err}");
     }
 
     #[test]
@@ -300,7 +301,7 @@ mod tests {
             false,
         );
         let err = verify_chunks(&key.pubkey_b64, &legacy_sig, &[payload], "0.2.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("signature"), "{err}");
+        assert!(err.contains("legacy"), "{err}");
     }
 
     #[test]
@@ -310,7 +311,7 @@ mod tests {
         let payload = b"payload";
         let sig = other.sign(payload, "0.2.0");
         let err = verify_chunks(&key.pubkey_b64, &sig, &[payload], "0.2.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("signature"), "{err}");
+        assert!(err.contains("different key"), "{err}");
     }
 
     #[test]
@@ -320,7 +321,7 @@ mod tests {
 
         let no_ver = key.sign_raw(payload, "timestamp:1700000000\tfile:app", true);
         let err = verify_chunks(&key.pubkey_b64, &no_ver, &[payload], "0.2.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("version"), "{err}");
+        assert!(err.contains("does not name"), "{err}");
 
         let trick = key.sign_raw(
             payload,
@@ -328,10 +329,14 @@ mod tests {
             true,
         );
         let err = verify_chunks(&key.pubkey_b64, &trick, &[payload], "0.2.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("version"), "{err}");
+        assert!(err.contains("does not name"), "{err}");
 
         let other_ver = key.sign(payload, "0.2.0");
         let err = verify_chunks(&key.pubkey_b64, &other_ver, &[payload], "0.3.0").unwrap_err();
-        assert!(err.to_ascii_lowercase().contains("version"), "{err}");
+        assert!(err.contains("signed for version"), "{err}");
+
+        let build_a = key.sign(payload, "0.2.0+a");
+        let err = verify_chunks(&key.pubkey_b64, &build_a, &[payload], "0.2.0+b").unwrap_err();
+        assert!(err.contains("signed for version"), "{err}");
     }
 }
