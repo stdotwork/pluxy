@@ -571,7 +571,11 @@ export function copyAppTools(packed: string, dest: string): { packages: string[]
   return { packages: Object.keys(index.packages).sort() };
 }
 
-async function localTools(work: string, dest: string, run: Runner): Promise<{ packages: string[] }> {
+async function localTools(
+  work: string,
+  dest: string,
+  run: Runner,
+): Promise<{ packages: string[]; programs: string }> {
   const tools = join(next, "app-tools");
   const names: string[] = [];
   for (const folder of readdirSync(tools).sort()) {
@@ -591,7 +595,7 @@ async function localTools(work: string, dest: string, run: Runner): Promise<{ pa
     ["run", "./cmd/pluxy-pack", "-out", packed, "-app-tools", programs, "-platforms", "linux/amd64"],
     next,
   );
-  return copyAppTools(packed, dest);
+  return { ...copyAppTools(packed, dest), programs };
 }
 
 export function localVersion(): string {
@@ -895,8 +899,10 @@ export async function buildStage(
 ): Promise<BundledCore & { addOns: string[] }> {
   const work = join(stage, "work");
   mkdirSync(work);
+  const lib = join(stage, "lib", LOCAL.productName);
+  const tools = await localTools(work, join(lib, "app-tools"), stop.run);
   const packs = join(work, "packs");
-  await stop.run("go", ["run", "./cmd/pluxy-pack", "-out", packs], next);
+  await stop.run("go", ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs], next);
   const cores = await signedCores(
     work,
     [version],
@@ -907,8 +913,6 @@ export async function buildStage(
     stop.run,
   );
   const core = cores[version] as BundledCore;
-  const lib = join(stage, "lib", LOCAL.productName);
-  const tools = await localTools(work, join(lib, "app-tools"), stop.run);
   const overlay = join(work, "tauri.local.conf.json");
   writeFileSync(overlay, JSON.stringify({ ...LOCAL, version }));
   await stop.run(

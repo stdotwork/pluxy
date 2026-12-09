@@ -728,7 +728,7 @@ Ask providers for their model lists again now.
 ### `pluxy ext list`
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
-adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
+adds, such as `provider`, `client` or `theme`, with the number of each contribution, as in `theme (2)`),
 whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build
