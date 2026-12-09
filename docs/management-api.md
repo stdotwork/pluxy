@@ -72,6 +72,12 @@ Behind a proxy on another machine that is not in `trusted_proxies`, every client
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
 
+Wrong client keys on the client API are counted the same way, with the same numbers, but apart
+from wrong management keys: a client blocked for wrong client keys can still manage core, and the
+other way round. A blocked client's requests are 429 in the client's own error format, with a
+`Retry-After` header, and core logs a line naming the client (`client API: 5 failed client keys in
+a row from ...`).
+
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
 every call through it for 30 minutes, and a right key from any of them clears that count. Through a
