@@ -87,7 +87,7 @@ func poolAccounts(now time.Time) []poolAccount {
 	}
 	noLimits := map[string]any{"no_limits": true}
 	return []poolAccount{
-		{id: "work-max", extension: "demo/claude", label: "Work", plan: "Max 20x", priority: 10, models: poolClaudeModels, settings: percents(38, 22)},
+		{id: "work-max", extension: "demo/claude", label: "Work", plan: "Ultra", priority: 10, models: poolClaudeModels, settings: percents(38, 22)},
 		{id: "home-max", extension: "demo/claude", label: "Home", plan: "Max 5x", priority: 10, models: poolClaudeModels, settings: percents(81, 64)},
 		{id: "side-pro", extension: "demo/claude", label: "Side project", plan: "Pro", priority: 10, models: poolClaudeModels,
 			settings: map[string]any{"exhausted_until": now.Add(100 * time.Minute).Unix()}},
