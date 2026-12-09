@@ -97,6 +97,8 @@ type Core struct {
 	coreID         string
 	home           *link.Home
 	lender         *lender
+	leaseWakeMu    sync.Mutex
+	leaseWake      *time.Timer
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
@@ -1113,6 +1115,7 @@ func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 func (c *Core) routed(s *snapshot) []route.Account {
 	accounts := c.configured(s)
 	all := s.Config.Accounts()
+	now := time.Now()
 	for _, r := range c.creds.Records() {
 		held := ""
 		switch {
@@ -1122,6 +1125,9 @@ func (c *Core) routed(s *snapshot) []route.Account {
 			held = route.HealthNeedsLogin
 		case !r.Usable():
 			continue
+		}
+		if waiting, _ := c.creds.WaitingForHome(r, now); waiting && held == "" {
+			held = route.HealthWaitingForHome
 		}
 		if s.exts[r.Extension] == nil {
 			continue
@@ -1133,7 +1139,7 @@ func (c *Core) routed(s *snapshot) []route.Account {
 			continue
 		}
 		a := r.Account
-		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
+		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
@@ -1184,6 +1190,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.wakeForLeases()
 	c.checkAccounts(s, inService(accounts))
 }
 

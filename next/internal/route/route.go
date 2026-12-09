@@ -1073,7 +1073,9 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			call.Credential, version, e = c.creds.Credential(c.ctx, a.Extension, a.ID)
 		}
 		if e != nil {
-			r.failure(a, t.model, seq, e)
+			if !a.Lent {
+				r.failure(a, t.model, seq, e)
+			}
 			r.state.end(a, seq)
 			return errorEvent(e), false
 		}
@@ -1108,6 +1110,10 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 				r.state.end(a, seq)
 				return ev, false
 			}
+		}
+		if a.Lent && credentialRefused(ev.Error) {
+			r.state.end(a, seq)
+			return ev, false
 		}
 		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
@@ -1287,6 +1293,8 @@ func heldMessage(held []target, model, pin string) string {
 		verb = "is turned off"
 	case HealthNeedsLogin:
 		verb = "needs a new sign-in"
+	case HealthWaitingForHome:
+		verb = "is waiting for your home to send a new sign-in"
 	}
 	switch {
 	case pin != "" && model == "":

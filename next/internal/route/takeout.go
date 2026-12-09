@@ -24,6 +24,7 @@ const (
 	ActionCheckProvider = "check_provider"
 	ActionWait          = "wait"
 	ActionTurnOn        = "turn_on"
+	ActionCheckHome     = "check_home"
 )
 
 type Failures struct {

@@ -301,7 +301,8 @@ func (m *Management) view(r cred.Record) AccountView {
 	a := r.Account
 	a.ID, a.Managed, a.Kind = r.ID, true, r.Credential.Kind
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)
-	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, Why: r.Reason}, m.Redactor)
+	waiting, _ := m.creds.WaitingForHome(r, time.Now())
+	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, WaitingForHome: waiting, Why: r.Reason}, m.Redactor)
 	a.Name = r.Name()
 	v.Settings, v.SettingsInexact = m.shownSettings(a)
 	v.Check = m.check(r.ID)

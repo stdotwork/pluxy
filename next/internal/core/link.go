@@ -50,6 +50,8 @@ func (c *Core) startLink() {
 	})
 	c.node.OnHomeChange(c.setLeaseHome)
 	c.node.OnLeases(c.borrow)
+	c.creds.OnLeaseRefused(c.node.Ask)
+	c.home.OnAsk(c.lender.ask)
 	c.node.Start()
 	c.bgWG.Add(1)
 	go func() {

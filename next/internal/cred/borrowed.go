@@ -1,0 +1,79 @@
+package cred
+
+import (
+	"context"
+	"time"
+)
+
+var (
+	askWait    = 5 * time.Second
+	refusedFor = 5 * time.Minute
+)
+
+type refusal struct {
+	version uint64
+	until   time.Time
+}
+
+func (m *Manager) OnLeaseRefused(ask func(id string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.askHome = ask
+}
+
+func (m *Manager) WaitingForHome(r Record, now time.Time) (bool, time.Time) {
+	if r.Home == "" {
+		return false, time.Time{}
+	}
+	if r.LeaseRanOut(now) {
+		return true, time.Time{}
+	}
+	m.mu.Lock()
+	rf, refused := m.refused[r.ID]
+	m.mu.Unlock()
+	if refused && rf.version == r.Version && now.Before(rf.until) {
+		return true, rf.until
+	}
+	if r.Credential.ExpiresAt == 0 {
+		return false, time.Time{}
+	}
+	return false, time.Unix(r.Credential.ExpiresAt, 0).Add(-leaseExpiryLead)
+}
+
+func (m *Manager) leaseArrivedLocked() {
+	close(m.leaseCh)
+	m.leaseCh = make(chan struct{})
+}
+
+func (m *Manager) askForLease(ctx context.Context, rec Record, version uint64) bool {
+	fresh := func(r Record) bool { return r.Version != version && r.Usable() && !r.LeaseRanOut(m.now()) }
+	if rec.Version != version {
+		return fresh(rec)
+	}
+	m.mu.Lock()
+	m.refused[rec.ID] = refusal{version: version, until: m.now().Add(refusedFor)}
+	ask, arrived := m.askHome, m.leaseCh
+	m.mu.Unlock()
+	if ask != nil {
+		ask(rec.ID)
+	}
+	t := time.NewTimer(askWait)
+	defer t.Stop()
+	for {
+		select {
+		case <-arrived:
+			m.mu.Lock()
+			arrived = m.leaseCh
+			m.mu.Unlock()
+			if cur, ok := m.store.Get(rec.ID); ok && fresh(cur) {
+				return true
+			}
+		case <-ctx.Done():
+			m.changed()
+			return false
+		case <-t.C:
+			m.changed()
+			return false
+		}
+	}
+}

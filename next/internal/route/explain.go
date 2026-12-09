@@ -460,6 +460,8 @@ func (r *Router) heldOut(t target, step int, now time.Time) PlanLeftOut {
 		out.Why = r.state.Health(*a, now, Hold{NeedsLogin: true}).Why
 	case HealthDisabled:
 		out.Why = "turned off"
+	case HealthWaitingForHome:
+		out.Why = waitingForHomeWhy
 	case LeftQuotaOnly:
 		out.Why = "only shows its quota: pluxy sends it no requests"
 	}

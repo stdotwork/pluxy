@@ -30,21 +30,22 @@ var pickWords = map[string]string{
 }
 
 var leftOutWords = map[string]string{
-	route.HealthCooling:    "cooling down",
-	route.HealthExhausted:  "usage used up",
-	route.LeftPaused:       "provider paused",
-	route.LeftBusy:         "busy",
-	route.HealthBanned:     "banned",
-	route.HealthNeedsLogin: "needs sign-in",
-	route.HealthDisabled:   "turned off",
-	route.LeftQuotaOnly:    "quota only",
-	route.MissExcluded:     "excluded",
-	route.MissAlias:        "renamed",
-	route.MissPrefix:       "needs prefix",
-	route.DropOtherPool:    "other kind of access",
-	route.DropNotInStep:    "not in step",
-	route.LeftWeightZero:   "weight 0",
-	route.LeftNotPinned:    "not the named account",
+	route.HealthCooling:        "cooling down",
+	route.HealthExhausted:      "usage used up",
+	route.LeftPaused:           "provider paused",
+	route.LeftBusy:             "busy",
+	route.HealthBanned:         "banned",
+	route.HealthNeedsLogin:     "needs sign-in",
+	route.HealthDisabled:       "turned off",
+	route.HealthWaitingForHome: "waiting for home",
+	route.LeftQuotaOnly:        "quota only",
+	route.MissExcluded:         "excluded",
+	route.MissAlias:            "renamed",
+	route.MissPrefix:           "needs prefix",
+	route.DropOtherPool:        "other kind of access",
+	route.DropNotInStep:        "not in step",
+	route.LeftWeightZero:       "weight 0",
+	route.LeftNotPinned:        "not the named account",
 }
 
 var providerOffWords = map[string]string{
