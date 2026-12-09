@@ -678,7 +678,10 @@ func unmarshalSet(raw json.RawMessage, v any) error {
 	if string(raw) == "null" {
 		return nil
 	}
-	return json.Unmarshal(raw, v)
+	if err := json.Unmarshal(raw, v); err != nil {
+		return errors.New(jsonerr.Text(err, v))
+	}
+	return nil
 }
 
 func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
