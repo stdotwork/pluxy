@@ -81,6 +81,9 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	headers := llm.ExtractRateLimitHeaders(llm.FormatOpenAIResponses, resp.Header)
 	rep := ur.repairs()
 	rep.req = &call.Request
+	if codexClient(call.Request) {
+		rep.turnState = resp.Header.Get(turnStateKey)
+	}
 	rep.followQuota(out, a)
 	return relay(ctx, resp, renamer{&reporting{Stream: out, tr: ur.tr, headers: headers}, ur.names}, rep)
 }
@@ -112,6 +115,19 @@ func setHeaders(h http.Header, req llm.Request, ur *upstreamRequest, s settings,
 		h.Set("Session-Id", ur.sessionID)
 	}
 	setClientHeaders(h, req, ur, s, a)
+	if h.Get(turnStateKey) == "" {
+		if v := clientTurnState(ur.body); v != "" {
+			h.Set(turnStateKey, v)
+		}
+	}
+}
+
+func clientTurnState(body []byte) string {
+	var b struct {
+		Metadata map[string]string `json:"client_metadata"`
+	}
+	_ = json.Unmarshal(body, &b)
+	return b.Metadata[turnStateKey]
 }
 
 func setSIWCHeaders(h http.Header, sessionID string, s settings) {
