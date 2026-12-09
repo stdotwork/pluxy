@@ -285,6 +285,7 @@
             {"id":"prepaid","label":"Prepaid","remaining":25,"unit":"usd"}
           ],
           "plan": "SuperGrok",
+          "plan_tier": "30",
           "raw": {
             "billing": {
               "config": {
