@@ -1,0 +1,73 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
+)
+
+func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
+	return sdk.StatusError(resp.StatusCode, resp.Header, raw, statusOptions(resp.StatusCode, model, modelLevelCooling))
+}
+
+func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusOptions {
+	return sdk.StatusOptions{
+		Model:             model,
+		Format:            llm.FormatAnthropicMessages,
+		RefusedOnOverload: true,
+		Refine: func(e *llm.Error, body sdk.StatusBody) {
+			switch {
+			case cloudflareChallenge(status, body.Header, body.Raw):
+				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
+				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
+			case e.Code == llm.CodeInvalidRequest && creditBalanceTooLow(status, e.Message):
+				e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
+			case status == http.StatusTooManyRequests && e.Code != llm.CodeAccountClosed:
+				refineRateLimit(e, body, model, modelLevelCooling)
+			}
+		},
+	}
+}
+
+func refineRateLimit(e *llm.Error, body sdk.StatusBody, model string, modelLevelCooling bool) {
+	var wait time.Duration
+	e.Code, e.Scope, wait, e.QuotaWindowMinutes = rateLimit(body.Header, body.Raw, modelLevelCooling, time.Now())
+	if model == "" && e.Scope == llm.ScopeModel {
+		e.Scope = llm.ScopeCredential
+	}
+	if !(e.Code == llm.CodeQuota && e.Scope == llm.ScopeCredential) && fastCredits(body.Raw) {
+		e.Scope = llm.ScopeRequest
+	}
+	e.RetryAfterMS = int64((wait + time.Millisecond - 1) / time.Millisecond)
+}
+
+const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
+
+func cloudflareChallenge(status int, h http.Header, body []byte) bool {
+	if status >= 500 {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
+		return true
+	}
+	if json.Valid(body) {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
+}
+
+func creditBalanceTooLow(status int, msg string) bool {
+	return status == http.StatusBadRequest && strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), "your credit balance is too low")
+}

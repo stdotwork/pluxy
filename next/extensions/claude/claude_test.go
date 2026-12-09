@@ -84,7 +84,7 @@ func TestUpstreamError(t *testing.T) {
 		{"server error", response(500, nil, `{"type":"error","error":{"type":"api_error","message":"boom"}}`), llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 		{"bad request", response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`), llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
 	} {
-		e := upstreamError(c.resp, "claude-nope", false)
+		e := replyError(c.resp, "claude-nope", false)
 		if e.Code != c.code || e.Scope != c.scope || e.Retryable != c.retryable || e.RetryAfterMS < c.minWaitMS || e.ProviderCode == "" {
 			t.Errorf("%s: got %+v; want code %s, scope %s, retryable %v, wait at least %d ms", c.name, e, c.code, c.scope, c.retryable, c.minWaitMS)
 		}
@@ -97,11 +97,11 @@ func TestUpstreamErrorSharedWindow(t *testing.T) {
 		return response(429, map[string]string{"Anthropic-Ratelimit-Unified-5h-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Reset": itoa(int(reset))},
 			`{"type":"error","error":{"type":"rate_limit_error","message":"limit reached"}}`)
 	}
-	e := upstreamError(resp(), "claude-x", false)
+	e := replyError(resp(), "claude-x", false)
 	if e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential || e.QuotaWindowMinutes != 300 || e.RetryAfterMS < 4*60*60*1000 {
 		t.Errorf("got %+v; want the account's quota with the 5-hour window and its reset", e)
 	}
-	if e := upstreamError(resp(), "claude-x", true); e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel || e.QuotaWindowMinutes != 300 {
+	if e := replyError(resp(), "claude-x", true); e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel || e.QuotaWindowMinutes != 300 {
 		t.Errorf("model-level cooling: got %+v; want the quota kept on the model", e)
 	}
 }
@@ -174,13 +174,13 @@ func TestAccountClosedMapping(t *testing.T) {
 		{"400 plain invalid request guard", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 		{"401 bad key guard", 401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`, llm.CodeAuth, llm.ScopeCredential, true},
 	} {
-		e := upstreamError(response(c.status, nil, c.body), "claude-sonnet-4-5", false)
+		e := replyError(response(c.status, nil, c.body), "claude-sonnet-4-5", false)
 		if e.Code != c.code || e.Scope != c.scope || e.Retryable != c.retryable {
 			t.Errorf("%s: got code=%s scope=%s retryable=%v, want code=%s scope=%s retryable=%v",
 				c.name, e.Code, e.Scope, e.Retryable, c.code, c.scope, c.retryable)
 		}
 	}
-	e := fastFailure(upstreamError(response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`), "claude-sonnet-4-5", false))
+	e := fastFailure(replyError(response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`), "claude-sonnet-4-5", false))
 	if e.Code != llm.CodeAccountClosed || e.Scope != llm.ScopeCredential {
 		t.Errorf("fastFailure(account_closed): got %+v, want account_closed on credential", e)
 	}
@@ -203,15 +203,16 @@ func TestOutOfCreditMapping(t *testing.T) {
 		{"401 credit balance wording stays an auth failure", 401, `{"type":"error","error":{"type":"authentication_error","message":"Your credit balance is too low"}}`, llm.CodeAuth, llm.ScopeCredential, true},
 		{"400 org disabled still closes the account", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"402 account_deactivated type still closes the account", 402, `{"type":"error","error":{"type":"account_deactivated","message":"closed"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
+		{"429 account_deactivated type still closes the account", 429, `{"type":"error","error":{"type":"account_deactivated","message":"closed"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"400 prompt too long is not out of credit", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 	} {
-		e := upstreamError(response(c.status, nil, c.body), "claude-sonnet-4-5", false)
+		e := replyError(response(c.status, nil, c.body), "claude-sonnet-4-5", false)
 		if e.Code != c.code || e.Scope != c.scope || e.Retryable != c.retryable {
 			t.Errorf("%s: got code=%s scope=%s retryable=%v, want code=%s scope=%s retryable=%v",
 				c.name, e.Code, e.Scope, e.Retryable, c.code, c.scope, c.retryable)
 		}
 	}
-	e := upstreamError(response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`), "claude-sonnet-4-5", false)
+	e := replyError(response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`), "claude-sonnet-4-5", false)
 	if e.Status != 400 || e.Message != "Your credit balance is too low to access the Anthropic API." || e.ProviderCode != "invalid_request_error" {
 		t.Errorf("the upstream's status, message and type are kept: %+v", e)
 	}
@@ -239,7 +240,7 @@ func TestCloudflareChallenge(t *testing.T) {
 		{"other mitigation", 403, map[string]string{"Cf-Mitigated": "block"}, ``, false},
 		{"plain 403", 403, nil, `{"type":"error","error":{"type":"permission_error","message":"Request not allowed"}}`, false},
 	} {
-		e := upstreamError(response(c.status, c.headers, c.body), "claude-sonnet-4-5", false)
+		e := replyError(response(c.status, c.headers, c.body), "claude-sonnet-4-5", false)
 		got := e.Code == llm.CodeUnavailable && e.Scope == llm.ScopeCredential && e.Retryable &&
 			e.Message == "the provider's site answered with a Cloudflare challenge"
 		if got != c.want {

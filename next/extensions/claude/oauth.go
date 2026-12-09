@@ -189,7 +189,7 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, refused(service + " refused the key")
 	default:
-		e := upstreamError(resp, "", false)
+		e := replyError(resp, "", false)
 		if e.Code == llm.CodeAccountClosed {
 			return nil, refused(service + " refused the key")
 		}
