@@ -256,7 +256,7 @@ func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool, 
 			} else {
 				delete(p, "thoughtSignature")
 			}
-			if call || !signatureOnly(p) {
+			if call || !blankPart(p) && (sig == "" || !signatureOnly(p)) {
 				signed = append(signed, p)
 				path += ".thoughtSignature"
 			}
@@ -277,10 +277,14 @@ func scrubSignatures(inner map[string]json.RawMessage, scrub func(string) bool, 
 }
 
 func signatureOnly(p map[string]json.RawMessage) bool {
-	if string(p["thought"]) == "true" {
-		return true
-	}
+	return string(p["thought"]) == "true" || blankPart(p)
+}
+
+func blankPart(p map[string]json.RawMessage) bool {
 	for k, v := range p {
+		if k == "thought" {
+			continue
+		}
 		if k != "text" {
 			return false
 		}
