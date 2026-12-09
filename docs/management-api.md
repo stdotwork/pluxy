@@ -1291,7 +1291,7 @@ either way.
 | `DELETE /logs` | Empties `main.log` and deletes its rotated files; request and error logs stay. Replies `{"removed": n}`, the rotated files deleted. When a file cannot be deleted or emptied it still tries the rest, then answers 500 `internal` with how many it deleted |
 | `GET /request-error-logs` | `{"files": [{"name", "size", "modified"}]}`: the error logs, newest first; `size` in bytes, `modified` in Unix seconds |
 | `GET /request-error-logs/{name}` | One error log (`error-<...>.log`) as a plain-text download. With `format=json` the reply is `{"name", "size", "content"}`, and a file larger than 2 MiB is 413 `log_too_large`. 400 `invalid_request` for a name that is not an error log's (`error-<...>.log`); 404 `not_found` when there is no such file or the name is a link, not a regular file |
-| `GET /request-log-by-id/{id}` | The request log of the request with that trace ID, in the same two forms. 404 `not_found` when no request log has it, and for an ID that is not a trace ID's shape |
+| `GET /request-log-by-id/{id}` | The request log of the request with that trace ID, in the same two forms. When several logs have it (the turns of one Responses WebSocket share the socket's trace ID), the newest. 404 `not_found` when no request log has it, and for an ID that is not a trace ID's shape |
 
 ## Requests
 
@@ -1504,7 +1504,8 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
   (`X-CPA-TRACE-ID`): the time in UTC (`YYYYMMDDhhmmss`), a hyphen and 16 random hexadecimal digits,
   such as `20261109061500-3f9a0c2e5b7d4e18`. It is there also when no account was tried (a body that
   does not parse, no account for the model, every account blocked). A reply refused for its client key
-  (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, and none of the
+  (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, which each of its turns'
+  usage event, request log and `GET /requests` entry carry; the handshake has none of the
   `X-Pluxy-*` headers.
 - Once a request has gone to an account, its reply has `X-Pluxy-Account` (its public ID),
   `X-Pluxy-Provider`, `X-Pluxy-Model` (the name sent upstream, left out for an endpoint that takes no
