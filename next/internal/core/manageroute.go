@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,7 +22,7 @@ const publicKeyFile = "account-key"
 
 func (c *Core) loadPublicKey() {
 	path := filepath.Join(StateDir(c.opts.ConfigPath), publicKeyFile)
-	if b, err := os.ReadFile(path); err == nil {
+	if b, err := private.ReadFile(path); err == nil {
 		if key, err := hex.DecodeString(strings.TrimSpace(string(b))); err == nil && len(key) == route.PublicKeyLen {
 			c.state.SetPublicKey(key)
 			c.coreID = coreIDFrom(key)

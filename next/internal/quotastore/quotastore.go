@@ -403,7 +403,7 @@ func (s *Store) save(final bool) {
 func (s *Store) path(name string) string { return filepath.Join(s.dir, name) }
 
 func (s *Store) loadLatest() error {
-	b, err := os.ReadFile(s.path(latestName))
+	b, err := private.ReadFile(s.path(latestName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -491,7 +491,7 @@ func (s *Store) appendHistory(data []byte) (err error) {
 }
 
 func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added []byte) (map[string]bool, error) {
-	b, err := os.ReadFile(s.path(historyName))
+	b, err := private.ReadFile(s.path(historyName))
 	if errors.Is(err, fs.ErrNotExist) && len(added) == 0 {
 		return map[string]bool{}, nil
 	}
@@ -554,7 +554,7 @@ func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added
 }
 
 func readHistory(path string, add func(Reading)) error {
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

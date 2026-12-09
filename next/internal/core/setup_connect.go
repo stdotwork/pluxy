@@ -55,7 +55,7 @@ func (m *setupManager) toolsDir() private.Dir {
 }
 
 func (m *setupManager) record(tool string) (*toolRecord, error) {
-	b, err := os.ReadFile(filepath.Join(m.toolsDir().Path, tool+".json"))
+	b, err := private.ReadFile(filepath.Join(m.toolsDir().Path, tool+".json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -174,7 +174,7 @@ func openToolFile(home, display string) (*toolFile, error) {
 	case !fi.IsDir():
 		return nil, refuseFile("%s is not a folder", folder)
 	}
-	h, err := os.Open(t.dir)
+	h, err := private.Open(t.dir)
 	if err != nil {
 		return nil, err
 	}

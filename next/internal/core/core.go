@@ -36,6 +36,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/quotastore"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -426,7 +427,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		return errors.New("core is stopping")
 	}
 
-	b, err := os.ReadFile(c.opts.ConfigPath)
+	b, err := private.ReadFile(c.opts.ConfigPath)
 	var orig []byte
 	if edit != nil {
 		if err != nil {
@@ -483,7 +484,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		}
 	}
 	if err == nil && edit != nil {
-		if now, rerr := os.ReadFile(c.opts.ConfigPath); rerr != nil || !bytes.Equal(now, orig) {
+		if now, rerr := private.ReadFile(c.opts.ConfigPath); rerr != nil || !bytes.Equal(now, orig) {
 			err = &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
 		} else if err = writeFileAtomic(c.opts.ConfigPath, b); err != nil {
 			err = fmt.Errorf("%w: %w", errWriteConfig, err)
