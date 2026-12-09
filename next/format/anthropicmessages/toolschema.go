@@ -22,7 +22,8 @@ func acceptedPropertyName[T string | []byte](name T) bool {
 		return false
 	}
 	for i := 0; i < len(name); i++ {
-		if c := name[i]; !portable(c) && c != '.' {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
 			return false
 		}
 	}
