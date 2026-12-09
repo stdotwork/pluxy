@@ -393,6 +393,7 @@ test("fallbacks are lines of the model asked for and its steps in order", async 
           name: "claude-opus-4-7",
           steps: [
             { model: "claude-opus-4-7" },
+            { model: "claude-opus-4-7", provider: "pluxy/claude", kind: "api_key" },
             { model: "gpt-5.5", provider: "pluxy/codex" },
             { model: "g", provider: "pluxy/gemini", accounts: ["g1"] },
           ],
@@ -400,7 +401,195 @@ test("fallbacks are lines of the model asked for and its steps in order", async 
       ],
     }),
   });
-  expect(page.text()).toContain("claude-opus-4-7 → gpt-5.5 (Codex) → g (Gemini, only g1)");
+  expect(page.text()).toContain(
+    "claude-opus-4-7 → claude-opus-4-7 (Claude, API keys) → gpt-5.5 (Codex) → g (Gemini, only g1)",
+  );
+});
+
+test("the fallback editor lets each step pick an account kind and sends it on save", async () => {
+  const page = await mount({
+    "GET /accounts": ok({
+      accounts: [
+        account("c-sub", { extension: "pluxy/claude", kind: "oauth", label: "Work sub" }),
+        account("c-key", { extension: "pluxy/claude", kind: "api_key", label: "Backup key" }),
+      ],
+    }),
+  });
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  const [name] = editors(page.root)[0] ? all(editors(page.root)[0] as FakeNode, "input") : [];
+  if (!name) throw new Error("no editor");
+  name.value = "claude-sonnet-4-6";
+  await act(async () => {
+    name.dispatchEvent(new Event("input"));
+  });
+  const step2Model = byLabel(page.root, "input", "Model, step 2");
+  step2Model.value = "claude-sonnet-4-6";
+  await act(async () => {
+    step2Model.dispatchEvent(new Event("input"));
+  });
+  const step2Provider = byLabel(page.root, "select", "Provider, step 2");
+  step2Provider.value = "pluxy/claude";
+  await act(async () => {
+    step2Provider.dispatchEvent(new Event("change"));
+  });
+  const step2Kind = byLabel(page.root, "select", "Account kind, step 2");
+  step2Kind.value = "api_key";
+  await act(async () => {
+    step2Kind.dispatchEvent(new Event("change"));
+  });
+  expect(stepAccounts(page.root, 2)).toEqual(["Backup key"]);
+  await act(async () => {
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+  expect(page.changes()).toEqual([
+    {
+      method: "PUT",
+      path: "/chains/claude-sonnet-4-6",
+      body: {
+        steps: [
+          { model: "claude-sonnet-4-6" },
+          { model: "claude-sonnet-4-6", provider: "pluxy/claude", kind: "api_key" },
+        ],
+      },
+    },
+  ]);
+});
+
+const stepAccounts = (root: FakeNode, n: number) =>
+  text(byLabel(root, "fieldset", `Only some accounts, step ${n}`), "label");
+const kindChoices = (root: FakeNode, n: number) =>
+  text(byLabel(root, "select", `Account kind, step ${n}`), "option");
+
+async function openEditorOnStep2(page: { root: FakeNode }, provider: string) {
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  const [name] = all(editors(page.root)[0] as FakeNode, "input");
+  if (!name) throw new Error("no editor");
+  name.value = "claude-sonnet-4-6";
+  await act(async () => {
+    name.dispatchEvent(new Event("input"));
+  });
+  const model = byLabel(page.root, "input", "Model, step 2");
+  model.value = "claude-sonnet-4-6";
+  await act(async () => {
+    model.dispatchEvent(new Event("input"));
+  });
+  await chooseProvider(page, provider);
+}
+
+async function chooseProvider(page: { root: FakeNode }, provider: string) {
+  const select = byLabel(page.root, "select", "Provider, step 2");
+  select.value = provider;
+  await act(async () => {
+    select.dispatchEvent(new Event("change"));
+  });
+}
+
+async function chooseKind(page: { root: FakeNode }, n: number, kind: string) {
+  const select = byLabel(page.root, "select", `Account kind, step ${n}`);
+  select.value = kind;
+  await act(async () => {
+    select.dispatchEvent(new Event("change"));
+  });
+}
+
+const mixedAccounts = ok({
+  accounts: [
+    account("c-sub", { kind: "oauth", label: "Work sub" }),
+    account("c-key", { kind: "api_key", label: "Backup key" }),
+    account("c-quota", { kind: "oauth", label: "Watched sub", quota_only: true }),
+    account("g-sa", { extension: "pluxy/gemini", kind: "service_account", label: "Vertex project" }),
+    account("g-key", { extension: "pluxy/gemini", kind: "api_key", label: "Gemini key" }),
+  ],
+});
+
+test("the kind choice offers the kinds of the chosen provider's accounts, or of all accounts without one", async () => {
+  const page = await mount({ "GET /accounts": mixedAccounts });
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys", "service_account"]);
+  await chooseProvider(page, "pluxy/claude");
+  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys"]);
+  await chooseProvider(page, "pluxy/gemini");
+  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "API keys", "service_account"]);
+});
+
+test("a kind narrows the accounts a step can name", async () => {
+  const page = await mount({ "GET /accounts": mixedAccounts });
+  await openEditorOnStep2(page, "pluxy/gemini");
+  expect(stepAccounts(page.root, 2)).toEqual(["Gemini key", "Vertex project"]);
+  await chooseKind(page, 2, "service_account");
+  expect(stepAccounts(page.root, 2)).toEqual(["Vertex project"]);
+  await chooseKind(page, 2, "");
+  expect(stepAccounts(page.root, 2)).toEqual(["Gemini key", "Vertex project"]);
+});
+
+test("changing a step's kind drops the accounts it had chosen that are not of the new kind", async () => {
+  const page = await mount({ "GET /accounts": mixedAccounts });
+  await openEditorOnStep2(page, "pluxy/claude");
+  const sub = all(byLabel(page.root, "fieldset", "Only some accounts, step 2"), "label").find((l) =>
+    l.textContent.startsWith("Work sub"),
+  );
+  const box = sub && all(sub, "input")[0];
+  if (!box) throw new Error("no Work sub checkbox");
+  await flip(box);
+  await chooseKind(page, 2, "oauth");
+  expect(stepAccounts(page.root, 2)).toEqual(["Work sub"]);
+  await chooseKind(page, 2, "api_key");
+  expect(stepAccounts(page.root, 2)).toEqual(["Backup key"]);
+  await act(async () => {
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+  expect(page.changes()).toEqual([
+    {
+      method: "PUT",
+      path: "/chains/claude-sonnet-4-6",
+      body: {
+        steps: [
+          { model: "claude-sonnet-4-6" },
+          { model: "claude-sonnet-4-6", provider: "pluxy/claude", kind: "api_key" },
+        ],
+      },
+    },
+  ]);
+});
+
+test("a saved kind no account has is still shown and kept when the step is saved", async () => {
+  const page = await mount({
+    "GET /accounts": mixedAccounts,
+    "GET /chains": ok({
+      chains: [
+        {
+          name: "m",
+          steps: [{ model: "m" }, { model: "m", provider: "pluxy/claude", kind: "retired_kind" }],
+        },
+      ],
+    }),
+  });
+  const fallback = all(page.root, "div").find((n) => attr(n, "data-part") === "fallback");
+  if (!fallback) throw new Error("no fallback row");
+  await act(async () => {
+    button(fallback, "Edit").dispatchEvent(new Event("click"));
+  });
+  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys", "retired_kind"]);
+  expect(byLabel(page.root, "select", "Account kind, step 2").value).toBe("retired_kind");
+  await act(async () => {
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+  expect(page.changes()).toEqual([
+    {
+      method: "PUT",
+      path: "/chains/m",
+      body: { steps: [{ model: "m" }, { model: "m", provider: "pluxy/claude", kind: "retired_kind" }] },
+    },
+  ]);
 });
 
 test("Save checks the editor and asks core nothing while something is wrong", async () => {
@@ -1267,6 +1456,35 @@ test("a fallback chain groups the order by step and counts the steps in the answ
   );
   expect(text(preview(page.root), "h4").slice(0, 2)).toEqual(["Step 1: claude-x", "Step 2: gpt-x on Codex"]);
   expect(preview(page.root).textContent).toContain("The only account for this step");
+});
+
+test("a step that names a kind says so in its heading, and an account it leaves out says why", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        chain: [
+          { model: "claude-x", kind: "oauth" },
+          { model: "claude-x", provider: "pluxy/claude", kind: "api_key" },
+          { model: "gemini-x", provider: "pluxy/gemini", kind: "service_account" },
+        ],
+        order: [
+          step("a1", { step: 1, pick: "only" }),
+          step("k1", { step: 2, pick: "only" }),
+          step("g1", { step: 3, pick: "only", provider: "pluxy/gemini", model: "gemini-x" }),
+        ],
+        left_out: [left("k2", "not_in_step", { step: 1, rule: "1" })],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  expect(text(preview(page.root), "h4").slice(0, 3)).toEqual([
+    "Step 1: claude-x (subscriptions)",
+    "Step 2: claude-x on Claude (API keys)",
+    "Step 3: gemini-x on Gemini (service_account)",
+  ]);
+  expect(preview(page.root).textContent).toContain(
+    "this step names other accounts, another provider, or another kind of access",
+  );
 });
 
 test("a cut on tries marks where a request stops, and the answer counts only the tries", async () => {
