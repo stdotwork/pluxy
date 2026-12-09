@@ -201,8 +201,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   a redirect only to the same origin (scheme, host without regard to case, and port, with 80 and 443
   as the defaults). A redirect to another origin is refused and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
-  makes it follow none, for login and token requests. Antigravity and `next/examples/oauth` use it;
-  the other provider extensions still build their own clients and redirect checks.
+  makes it follow none, for login and token requests. Antigravity, Codex and `next/examples/oauth`
+  use it; the other provider extensions still build their own clients and redirect checks. Codex's
+  login and token requests have no time limit of their own beyond the call's, so a renewal the
+  token endpoint answers slowly, after it already rotated the refresh token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
@@ -239,7 +241,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
   when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
   whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity relays its streams with it.
+  retryable only before any event was sent. Antigravity and Codex relay their streams with
+  `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
@@ -256,7 +259,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   over, and sends each poll with the call's context. It removes the device code from every error,
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
-  is replaced by one that wraps nothing.
+  is replaced by one that wraps nothing. Codex's device sign-in polls with it, taking 403 and 404
+  as "not approved yet", as the official Codex client does.
 - `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
   127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
   before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL

@@ -45,16 +45,19 @@ const (
 type Server struct {
 	*httptest.Server
 
-	DenyBrowser    bool
-	RefreshFailure string
-	Usage          string
-	ReplyHeaders   http.Header
-	Subscriptions  string
-	ResetCredits   string
-	AccessTTL      func(n int) time.Duration
-	SIWCGrantScope string
+	DenyBrowser     bool
+	RefreshFailure  string
+	Usage           string
+	ReplyHeaders    http.Header
+	Subscriptions   string
+	ResetCredits    string
+	AccessTTL       func(n int) time.Duration
+	SIWCGrantScope  string
+	DeviceThrottles int
+	RefreshDelay    time.Duration
 
 	mu          sync.Mutex
+	throttled   int
 	codes       map[string]codeGrant
 	devices     map[string]*device
 	refresh     map[string]bool
@@ -350,6 +353,13 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	s.mu.Lock()
+	if s.throttled < s.DeviceThrottles {
+		s.throttled++
+		s.mu.Unlock()
+		w.Header().Set("Retry-After", "1")
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]string{"message": "Too many requests"}})
+		return
+	}
 	d := s.devices[in.DeviceAuthID]
 	if d == nil || d.userCode != in.UserCode {
 		s.mu.Unlock()
@@ -359,7 +369,7 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 	status := d.status
 	if status == "approved" {
 		sum := sha256.Sum256([]byte(d.verifier))
-		s.codes[d.code] = codeGrant{challenge: base64.RawURLEncoding.EncodeToString(sum[:]), redirect: "https://auth.openai.com/deviceauth/callback"}
+		s.codes[d.code] = codeGrant{challenge: base64.RawURLEncoding.EncodeToString(sum[:]), redirect: s.URL + "/deviceauth/callback"}
 	}
 	s.mu.Unlock()
 	switch status {
@@ -434,10 +444,17 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		s.refresh[f.Get("refresh_token")] = false
 		t := s.issueLocked()
 		s.mu.Unlock()
+		time.Sleep(s.RefreshDelay)
 		writeJSON(w, http.StatusOK, t)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
 	}
+}
+
+func (s *Server) Throttled() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.throttled
 }
 
 func (s *Server) issueLocked() tokens {

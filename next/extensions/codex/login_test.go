@@ -12,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/sdk/sdktest"
 )
 
 func TestRefreshRotatesAndSchedulesRenewal(t *testing.T) {
@@ -78,5 +79,52 @@ func TestTokenEndpointRedirectIsNotFollowed(t *testing.T) {
 	}
 	if n := reached.Load(); n != 0 {
 		t.Errorf("the redirect target got %d requests carrying the refresh token", n)
+	}
+}
+
+func TestDeviceSignInOutlastsRateLimitedPolls(t *testing.T) {
+	srv := codextest.New(t)
+	srv.DeviceThrottles = 2
+	set, err := readSettings(testAccount(srv, nil).Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := sdktest.NewLoginSession()
+	type result struct {
+		g   *protocol.Grant
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		g, err := deviceLogin(t.Context(), set, session)
+		done <- result{g, err}
+	}()
+	srv.ApproveDevice(session.NextPrompt(t).UserCode)
+	select {
+	case r := <-done:
+		if r.err != nil {
+			t.Fatalf("device sign-in after two 429 polls: %v", r.err)
+		}
+		if r.g.Label != codextest.Email || r.g.Credential.AccessToken == "" {
+			t.Errorf("grant = %+v, want the account's tokens", r.g)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the device sign-in did not finish within 30s")
+	}
+	if n := srv.Throttled(); n != 2 {
+		t.Errorf("the login server answered %d polls with 429, want 2", n)
+	}
+}
+
+func TestRenewalSlowerThanThirtySecondsArrives(t *testing.T) {
+	srv := codextest.New(t)
+	srv.RefreshDelay = 31 * time.Second
+	access, refreshToken, _ := srv.Grant()
+	got, err := refresh(t.Context(), sdk.RefreshCall{Account: testAccount(srv, subscription(access, refreshToken))})
+	if err != nil {
+		t.Fatalf("a renewal the token endpoint answered after 31s: %v", err)
+	}
+	if got.AccessToken == access || got.RefreshToken == "" || got.RefreshToken == refreshToken {
+		t.Errorf("tokens = %q, %q; want the rotated pair", got.AccessToken, got.RefreshToken)
 	}
 }
