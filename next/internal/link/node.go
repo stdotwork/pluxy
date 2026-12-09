@@ -148,18 +148,19 @@ func (n *Node) OnLeases(f func(home string, accounts []json.RawMessage, keep []s
 	n.onLeases = f
 }
 
-func (n *Node) Ask(id string) {
+func (n *Node) Ask(id string) bool {
 	n.mu.Lock()
 	p := n.online
 	n.mu.Unlock()
 	if p == nil {
-		return
+		return false
 	}
 	go func() {
 		if err := p.send(n.ctx, leaseAsk{Type: msgLeaseAsk, ID: id}); err != nil {
 			log.Printf("link: asking the home for a new lease of account %s: %v", id, err)
 		}
 	}()
+	return true
 }
 
 func (n *Node) Start() {

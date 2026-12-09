@@ -88,7 +88,7 @@ type Manager struct {
 	leaseMu            sync.Mutex
 	leaseHome          string
 	shareWake          chan struct{}
-	askHome            func(id string)
+	askHome            func(id string) bool
 	refused            map[string]refusal
 	leaseCh            chan struct{}
 }
@@ -990,11 +990,13 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			}
 			m.mu.Lock()
 			delete(m.renewals, next.ID)
-			m.leaseArrivedLocked()
 			m.mu.Unlock()
 			log.Printf("credentials: account %s: its home %s sent a new lease", route.LogName(next.ID, next.Name()), home)
 			m.changed()
 			m.credentialChanged(next.ID)
+			m.mu.Lock()
+			m.leaseArrivedLocked()
+			m.mu.Unlock()
 			return next, nil
 		}
 		m.mu.Lock()

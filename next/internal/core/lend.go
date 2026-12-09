@@ -77,7 +77,16 @@ func (l *lender) poke() {
 func (l *lender) ask(device, id string) {
 	now := time.Now()
 	l.mu.Lock()
-	if last, ok := l.asked[id]; ok && now.Sub(last) < askedEvery {
+	if !slices.ContainsFunc(l.view, func(a management.LentAccount) bool { return a.ID == id && a.Lent }) {
+		l.mu.Unlock()
+		return
+	}
+	for other, at := range l.asked {
+		if now.Sub(at) >= askedEvery {
+			delete(l.asked, other)
+		}
+	}
+	if _, recent := l.asked[id]; recent {
 		l.mu.Unlock()
 		return
 	}
@@ -127,6 +136,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		clear(l.notLent)
 		clear(l.failing)
 		clear(l.retry)
+		l.takeAsked()
 		return time.Hour
 	}
 	seen := map[string]bool{}
