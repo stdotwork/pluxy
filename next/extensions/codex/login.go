@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -167,11 +167,11 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return grant, nil
 	}
 	if resp.StatusCode == http.StatusOK {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
+		raw, err := bounded.ReadAll(resp.Body, modelsMaxBody)
 		var list struct {
 			Data []json.RawMessage `json:"data"`
 		}
-		if json.Unmarshal(raw, &list) == nil && list.Data != nil {
+		if err == nil && json.Unmarshal(raw, &list) == nil && list.Data != nil {
 			return accept()
 		}
 		return nil, &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Status: resp.StatusCode,
@@ -516,7 +516,7 @@ func do(req *http.Request) (int, []byte, error) {
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := bounded.ReadAll(resp.Body, 1<<20)
 	if err != nil {
 		return 0, nil, sentError{err}
 	}
@@ -526,6 +526,9 @@ func do(req *http.Request) (int, []byte, error) {
 func requestError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return &llm.Error{Code: llm.CodeUpstream, Message: "the login server's reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
 	}
 	var sent sentError
 	return &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach the login server: " + err.Error(), Retryable: !errors.As(err, &sent), Scope: llm.ScopeEndpoint}

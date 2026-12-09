@@ -15,8 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-const maxEndpointReply = 64 << 20
-
 type inputTokensBody interface {
 	StartBody(format, contentType string) error
 	Body(chunk string) error
@@ -127,7 +125,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
-	reply, err := readReply(ctx, resp, "compaction")
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
@@ -192,7 +190,7 @@ func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
-	reply, err := readReply(ctx, resp, "input token count")
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
@@ -271,7 +269,7 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
-	reply, err := readReply(ctx, resp, "search")
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
@@ -291,20 +289,6 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 const alphaSearchOriginator = "codex_cli_rs"
 
 var alphaSearchHeaders = []string{"version", "user-agent", "session_id", "x-client-request-id"}
-
-func readReply(ctx context.Context, resp *http.Response, what string) ([]byte, error) {
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxEndpointReply+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
-	}
-	if len(reply) > maxEndpointReply {
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's %s reply is larger than %d MiB", what, maxEndpointReply>>20), Scope: llm.ScopeEndpoint}
-	}
-	return reply, nil
-}
 
 func baseURL(s settings, a account) string {
 	base := s.BaseURL
@@ -445,9 +429,9 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 	var dst io.Writer = out.BodyWriter()
 	bw := dst.(*sdk.BodyWriter)
 	if convert {
-		dst = &limitedBuffer{b: &kept, max: maxEndpointReply}
+		dst = &limitedBuffer{b: &kept, max: llm.MaxNonStreamedReplyBytes}
 	} else if !wirecase.IsEventStream(ct) {
-		dst = io.MultiWriter(bw, &limitedBuffer{b: &kept, max: maxEndpointReply})
+		dst = io.MultiWriter(bw, &limitedBuffer{b: &kept, max: llm.MaxNonStreamedReplyBytes})
 	}
 	if _, err := io.Copy(dst, resp.Body); err != nil {
 		if ctx.Err() != nil {

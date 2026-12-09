@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
@@ -269,12 +270,9 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, upstreamError(resp, "")
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream model list: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return nil, err
 	}
 	var payload struct {
 		Data   []json.RawMessage `json:"data"`
@@ -367,7 +365,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 		Data   []json.RawMessage `json:"data"`
 		Models []json.RawMessage `json:"models"`
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, _ := sdk.ReadReply(ctx, resp)
 	if json.Unmarshal(raw, &list) != nil || (list.Data == nil && list.Models == nil) {
 		return &protocol.CheckResult{Detail: "the upstream accepted the key"}, nil
 	}
@@ -479,12 +477,9 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return noCountEndpoint(err, "token count", path)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	var n int64
 	if wire.format == llm.FormatAnthropicMessages {
@@ -738,7 +733,7 @@ func decodeResponse(format string, raw []byte) ([]llm.Event, []llm.Loss, error) 
 }
 
 func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	var parsed struct {
 		Error struct {
 			Message string `json:"message"`

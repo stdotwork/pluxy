@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -464,7 +465,7 @@ func detailObject(raw json.RawMessage) codexError {
 }
 
 func statusError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	ce := errorObject(raw)
 	e := &llm.Error{
 		Status:       resp.StatusCode,
