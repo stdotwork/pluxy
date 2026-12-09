@@ -92,7 +92,7 @@ func runServe(args []string, stdout, stderr io.Writer, start func(configPath str
 	}
 	if fs.NArg() > 0 {
 		msg := fmt.Sprintf("unexpected argument %q (pluxy help lists the commands)", fs.Arg(0))
-		if *asJSON {
+		if *asJSON || wantsJSON(args) {
 			printError(stderr, true, usageError{msg})
 			return exitUsage
 		}
@@ -389,7 +389,7 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	})
 	if fs.NArg() > 0 {
 		msg := fmt.Sprintf("unexpected argument %q; usage: pluxy init [-config file] [-port n] [-json]", fs.Arg(0))
-		printError(stderr, *asJSON, usageError{msg})
+		printError(stderr, *asJSON || wantsJSON(args), usageError{msg})
 		return exitUsage
 	}
 	portVal := -1

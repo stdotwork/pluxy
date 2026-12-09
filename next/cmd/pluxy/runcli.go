@@ -85,13 +85,20 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 				groupHelp(stdout, prefix)
 				return exitOK
 			}
-			if len(args) > 1 && strings.HasPrefix(args[1], "-") {
-				fmt.Fprintf(stderr, "pluxy: %s needs a command before flags, such as pluxy %s\n", args[0], groupExample(prefix))
-			} else if len(args) > 1 {
-				fmt.Fprintf(stderr, "pluxy: unknown %s command %q\n", args[0], args[1])
-			} else {
-				fmt.Fprintf(stderr, "pluxy: %s needs a command\n", args[0])
+			var msg string
+			switch {
+			case len(args) > 1 && strings.HasPrefix(args[1], "-"):
+				msg = fmt.Sprintf("%s needs a command before flags, such as pluxy %s", args[0], groupExample(prefix))
+			case len(args) > 1:
+				msg = fmt.Sprintf("unknown %s command %q", args[0], args[1])
+			default:
+				msg = fmt.Sprintf("%s needs a command", args[0])
 			}
+			if wantsJSON(args) {
+				printError(stderr, true, usageError{msg + "; pluxy help " + args[0] + " lists them"})
+				return exitUsage
+			}
+			fmt.Fprintf(stderr, "pluxy: %s\n", msg)
 			groupHelp(stderr, prefix)
 		} else if slices.ContainsFunc(commands, func(c command) bool { return c.words == args[0] }) {
 			fmt.Fprintf(stderr, "pluxy: %s takes no subcommand %q\n", args[0], args[1])

@@ -406,3 +406,24 @@ func TestNegativeNumericAndDurationFlagsExitUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONReachesErrorsBeforeTheFlagIsParsed(t *testing.T) {
+	for _, args := range [][]string{{"account", "bogus", "--json"}, {"account", "--json"}, {"ext", "--json"}} {
+		out, errOut, code := runAgainstReply(t, http.StatusOK, "{}", args...)
+		var body struct {
+			Error struct{ Code, Message string }
+		}
+		if code != exitUsage || out != "" || json.Unmarshal([]byte(errOut), &body) != nil || body.Error.Code != "invalid_request" {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want exit 2 and only the error object", args, code, out, errOut)
+		}
+	}
+	var out, errOut bytes.Buffer
+	if code := initConfig([]string{"extra", "--json"}, &out, &errOut, noEnv); code != exitUsage || !strings.HasPrefix(errOut.String(), `{"error":{"code":"invalid_request"`) {
+		t.Errorf("init extra --json: exit %d, stderr %q", code, errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := runServe([]string{"extra", "--json"}, &out, &errOut, nil); code != exitUsage || !strings.HasPrefix(errOut.String(), `{"error":{"code":"invalid_request"`) {
+		t.Errorf("serve extra --json: exit %d, stderr %q", code, errOut.String())
+	}
+}
