@@ -305,7 +305,7 @@ func TestReplayCacheBounds(t *testing.T) {
 
 func TestStreamedTurnKeptBeforeFinish(t *testing.T) {
 	cache := newReplayCache()
-	d := replayDecoder{decoders[llm.FormatAnthropicMessages].stream(), newReplayCapture(), &replayTurn{cache: cache, scope: "c\x00kimi\x00s"}}
+	d := replayDecoder{streamDecoders[llm.FormatAnthropicMessages](), newReplayCapture(), &replayTurn{cache: cache, scope: "c\x00kimi\x00s"}}
 	finished := false
 	for _, e := range toolTurnSSE {
 		evs, err := d.Decode([]byte(e))
