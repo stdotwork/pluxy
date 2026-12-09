@@ -151,11 +151,15 @@ export function FieldRule(props: RuleProps) {
   const { save, saved } = useSave(props.settings, props.reload);
   const value = settingAt(props.settings, def.key);
   const savedText = def.kind === "number" ? numberText(value, def.perShown) : String(value ?? "");
-  const s = useSetting<string>(savedText, (text) => {
-    if (def.kind === "text") return save(def.key, text.trim());
-    const n = parseNumber(def, text);
-    return "error" in n ? n.error : save(def.key, fromShown(n.value, def.perShown));
-  });
+  const s = useSetting<string>(
+    savedText,
+    (text) => {
+      if (def.kind === "text") return save(def.key, text.trim());
+      const n = parseNumber(def, text);
+      return "error" in n ? n.error : save(def.key, fromShown(n.value, def.perShown));
+    },
+    { keepOnError: true },
+  );
   const disabled = def.jsonOnly && props.format === "yaml" ? configText("jsonOnly") : undefined;
   const [draft, setDraft] = useState(s.value);
   useEffect(() => setDraft(s.value), [s.value]);
