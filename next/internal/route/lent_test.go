@@ -125,3 +125,49 @@ func TestAnAccountWaitingForItsHomeKeepsWhatRoutingKnowsOfIt(t *testing.T) {
 		})
 	}
 }
+
+func TestAnAccountThatChangesOrGoesWhileWaitingForItsHomeStartsAfresh(t *testing.T) {
+	waiting := func(a Account) Account { a.Held = HealthWaitingForHome; return a }
+	a := Account{ID: "a", Managed: true, Lent: true}
+	moved := a
+	moved.Settings = []byte(`{"base_url":"https://elsewhere.example"}`)
+	needsLogin := a
+	needsLogin.Held = HealthNeedsLogin
+	for name, steps := range map[string][][]Account{
+		"settings changed": {{waiting(a)}, {waiting(moved)}, {moved}},
+		"removed":          {{waiting(a)}, {}, {a}},
+		"held otherwise":   {{waiting(a)}, {needsLogin}, {a}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, a, Account{ID: "b"})
+			h.r.UseCredentials(&homeCredentials{})
+			h.on("a", rateLimited(time.Hour))
+			h.runOK("m")
+			for _, step := range steps {
+				h.setAccounts(append(step, Account{ID: "b"})...)
+			}
+			if got := h.healthOf("a"); got.State != HealthOK {
+				t.Fatalf("a after %s = %+v, want a fresh start", name, got)
+			}
+		})
+	}
+}
+
+func TestAReloadKeepsWhatRoutingKnowsOfAnAccountWaitingForItsHome(t *testing.T) {
+	a := Account{ID: "a", Managed: true, Lent: true}
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, a, Account{ID: "b"})
+	h.r.UseCredentials(&homeCredentials{})
+	h.on("a", rateLimited(time.Hour))
+	h.runOK("m")
+	held := a
+	held.Held = HealthWaitingForHome
+	h.setAccounts(held, Account{ID: "b"})
+	next, err := New(Config{Strategy: StrategyFillFirst}, []Account{held, {ID: "b"}}, h.r.attempt, h.r.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.r.state.Retain(h.r, next, func(old, cur *Account) bool { return string(old.Settings) == string(cur.Settings) })
+	if got := h.healthOf("a"); got.State != HealthCooling {
+		t.Fatalf("a after a reload while waiting = %+v, want still cooling", got)
+	}
+}

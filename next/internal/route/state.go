@@ -402,7 +402,7 @@ func (s *State) nextGen() uint64 {
 }
 
 func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Account) bool) {
-	prev, next, gen := prevRouter.Accounts(), nextRouter.Accounts(), nextRouter.gen
+	prev, next, gen := prevRouter.Tracked(), nextRouter.Tracked(), nextRouter.gen
 	kept := map[string]bool{}
 	endpoints := map[string]bool{}
 	weights := map[string]int{}
