@@ -34,8 +34,16 @@ func referenceWrite(v any) ([]byte, error) {
 
 // From Go 1.27 the encoder escapes U+2028 and U+2029 inside a json.RawMessage too, not only in
 // strings (https://go.dev/doc/go1.27#jsonv2).
+var encoderEscapesRawSeparators = func() bool {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(json.RawMessage("\"\u2028\""))
+	return bytes.Contains(b.Bytes(), []byte(`\u2028`))
+}()
+
 func separatorsUnescaped(frame []byte) []byte {
-	if len(frame) < 4 || int(binary.BigEndian.Uint32(frame)) != len(frame)-4 {
+	if !encoderEscapesRawSeparators || len(frame) < 4 || int(binary.BigEndian.Uint32(frame)) != len(frame)-4 {
 		return frame
 	}
 	body := bytes.ReplaceAll(frame[4:], []byte(`\u2028`), []byte("\u2028"))
@@ -162,6 +170,33 @@ func TestCallFrameWriteSameAsEncoder(t *testing.T) {
 	check("nil call", (*Call)(nil))
 	check("reply", Reply{Event: llm.Event{Type: "x"}})
 	t.Logf("%d frames", cases)
+}
+
+func TestSplicedCallKeepsOnlyBodiesReadersRead(t *testing.T) {
+	for _, c := range []struct {
+		levels  int
+		spliced bool
+	}{{9997, true}, {9998, false}} {
+		body := json.RawMessage(strings.Repeat("[", c.levels) + strings.Repeat("]", c.levels) + strings.Repeat(" ", spliceMin))
+		native := &llm.Native{Format: llm.FormatAnthropicMessages, Body: body}
+		calls := map[string]*Call{
+			"call":  {Type: TypeCall, ID: "1", Op: OpGenerate, Account: &Account{ID: "a"}, Request: &llm.Request{Model: "m", Native: native}},
+			"items": {Type: TypeCall, Op: OpGenerate, Request: &llm.Request{Model: "m", Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "a"}}}}, Origin: &llm.Origin{Format: "f", Raw: json.RawMessage(`{"a":1}`)}, Native: native}},
+		}
+		for name, call := range calls {
+			var buf bytes.Buffer
+			done, err := writeSplicedCall(&buf, call)
+			if done != c.spliced || err != nil {
+				t.Errorf("%s with a body %d levels deep: spliced %v, %v, want spliced %v", name, c.levels, done, err, c.spliced)
+				continue
+			}
+			if done {
+				if err := ReadFrame(&buf, new(Call)); err != nil {
+					t.Errorf("%s with a body %d levels deep: the spliced frame reads back with %v", name, c.levels, err)
+				}
+			}
+		}
+	}
 }
 
 const randomBodies = 2000
