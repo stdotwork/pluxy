@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TOKENS } from "../kit/theme/contract";
+import { TOKENS, type TokenDef } from "../kit/theme/contract";
 
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -24,17 +24,38 @@ const distance = (a: string, b: string) => {
   return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 };
 
+const SERIES = [1, 2, 3, 4, 5, 6] as const;
+
+function colourOf(name: keyof typeof TOKENS, appearance: "light" | "dark"): string {
+  const def: TokenDef = TOKENS[name];
+  const value = (appearance === "dark" ? def.dark : undefined) ?? def.light;
+  const ref = /^var\(--px-color-([a-z0-9-]+)\)$/.exec(value)?.[1];
+  const token = `color.${ref}`;
+  return ref !== undefined && token in TOKENS ? colourOf(token as keyof typeof TOKENS, appearance) : value;
+}
+
+const far = (appearance: string, a: string, b: string) => ({
+  appearance,
+  pair: `${a} ${b}`,
+  far: distance(a, b) >= 15,
+});
+
 test("neighbouring chart colours are told apart in light and dark", () => {
-  const hues = ["color.chart-1", "color.chart-2", "color.chart-3"] as const;
   for (const appearance of ["light", "dark"] as const) {
-    const colours = hues.map((h) => TOKENS[h][appearance] ?? TOKENS[h].light);
+    const colours = SERIES.map((n) => colourOf(`color.chart-${n}`, appearance));
     for (let i = 1; i < colours.length; i++) {
       const [a, b] = [colours[i - 1] ?? "", colours[i] ?? ""];
-      expect({ appearance, pair: `${a} ${b}`, far: distance(a, b) >= 15 }).toEqual({
-        appearance,
-        pair: `${a} ${b}`,
-        far: true,
-      });
+      expect(far(appearance, a, b)).toEqual({ appearance, pair: `${a} ${b}`, far: true });
+    }
+  }
+});
+
+test("the third chart colour is told apart from every other series", () => {
+  for (const appearance of ["light", "dark"] as const) {
+    const third = colourOf("color.chart-3", appearance);
+    for (const n of SERIES.filter((s) => s !== 3)) {
+      const other = colourOf(`color.chart-${n}`, appearance);
+      expect(far(appearance, third, other)).toEqual({ appearance, pair: `${third} ${other}`, far: true });
     }
   }
 });
