@@ -62,3 +62,21 @@ func TestAChainStepNoAccountServesPointsAtTheModelList(t *testing.T) {
 		t.Errorf("a refusal for another reason got the model list hint: %q", errOut)
 	}
 }
+
+func TestUsageErrorsNameWhatToDoInstead(t *testing.T) {
+	folder := t.TempDir()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"account", "set", "a1", "label"}, `"label" is not name=value: write each change as name=value, such as label=work or disabled=true`},
+		{[]string{"ext", "install", folder, "--registry", "r"}, "--registry is only for a package name from the configured registries: leave it out for a source, file or folder"},
+		{[]string{"ext", "install", "acme/a", "acme/b"}, "takes no second argument: give publisher/name alone, or a registry URL followed by publisher/name"},
+		{[]string{"ext", "settings", "acme/a", "x=1", "x=2"}, `"x" is given twice: give each setting once`},
+	} {
+		_, errOut, code := runAgainstReply(t, http.StatusOK, "{}", tc.args...)
+		if code != exitUsage || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%q: exit %d, stderr %q, want exit 2 and %q", tc.args, code, errOut, tc.want)
+		}
+	}
+}

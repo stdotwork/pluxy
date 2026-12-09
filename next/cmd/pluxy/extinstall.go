@@ -72,7 +72,7 @@ func parseInstall(arg, named string, f installFlags) (installSpec, error) {
 		return parsePath(arg, named, f, req, withVersion)
 	default:
 		if named != "" {
-			return installSpec{}, usageError{"a package name from the configured registries takes no second argument"}
+			return installSpec{}, usageError{"a package name from the configured registries takes no second argument: give publisher/name alone, or a registry URL followed by publisher/name"}
 		}
 		if req.ID, err = withVersion(arg); err != nil {
 			return installSpec{}, err
@@ -81,7 +81,7 @@ func parseInstall(arg, named string, f installFlags) (installSpec, error) {
 		return installSpec{req: req}, nil
 	}
 	if f.registry != "" {
-		return installSpec{}, usageError{"--registry is only for a package name from the configured registries"}
+		return installSpec{}, usageError{"--registry is only for a package name from the configured registries: leave it out for a source, file or folder"}
 	}
 	if src.ID, err = withVersion(named); err != nil {
 		return installSpec{}, err
@@ -103,7 +103,7 @@ func isPathArg(arg string) bool {
 
 func parsePath(arg, named string, f installFlags, req management.InstallRequest, withVersion func(string) (string, error)) (installSpec, error) {
 	if f.registry != "" {
-		return installSpec{}, usageError{"--registry is only for a package name from the configured registries"}
+		return installSpec{}, usageError{"--registry is only for a package name from the configured registries: leave it out for a source, file or folder"}
 	}
 	id, err := withVersion(named)
 	if err != nil {

@@ -72,6 +72,7 @@ func TestAnErrorThatOnlyStatesTheProblemNamesTheCommandToRunNext(t *testing.T) {
 		{[]string{"theme", "show", "a/b"}, 404, "not_found", "no stored theme has this ID", exitNotFound, themes},
 		{[]string{"theme", "remove", "a/b"}, 404, "not_found", "no stored theme has this ID", exitNotFound, themes},
 		{[]string{"chain", "remove", "nope"}, 404, "not_found", `there is no chain named "nope"`, exitNotFound, "pluxy chain list shows the chains"},
+		{[]string{"route", "m", "--account", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
 	} {
 		name := strings.Join(tc.args, " ")
 		t.Run(name, func(t *testing.T) {
