@@ -9,11 +9,15 @@ import (
 )
 
 var built = fstest.MapFS{
-	"index.html":       {Data: []byte(`<script type="module" src="/panel/app-1a2b.js"></script>`)},
-	"app-1a2b.js":      {Data: []byte(`console.log(1)`)},
-	"app-1a2b.css":     {Data: []byte(`body{}`)},
-	".gitkeep":         {Data: nil},
-	"fonts/x-9f.woff2": {Data: []byte{0, 1}},
+	"index.html":             {Data: []byte(`<script type="module" src="/panel/app-1a2b3c4d.js"></script>`)},
+	"app-1a2b3c4d.js":        {Data: []byte(`console.log(1)`)},
+	"app-1a2b3c4d.css":       {Data: []byte(`body{}`)},
+	".gitkeep":               {Data: nil},
+	"fonts/x-9f8e7d6c.woff2": {Data: []byte{0, 1}},
+	"favicon.svg":            {Data: []byte(`<svg/>`)},
+	"icon-16.png":            {Data: []byte{0x89}},
+	"app-1a2b.js":            {Data: []byte(`console.log(2)`)},
+	"notes.unknown":          {Data: []byte(`x`)},
 }
 
 func serve(t *testing.T, h http.Handler, method, target string, header ...string) *httptest.ResponseRecorder {
@@ -32,9 +36,13 @@ func TestServesFilesWithTheirTypesAndCaching(t *testing.T) {
 	for _, c := range []struct{ path, kind, cache string }{
 		{"/panel/", "text/html; charset=utf-8", "no-cache"},
 		{"/panel/index.html", "text/html; charset=utf-8", "no-cache"},
-		{"/panel/app-1a2b.js", "text/javascript; charset=utf-8", "public, max-age=31536000, immutable"},
-		{"/panel/app-1a2b.css", "text/css; charset=utf-8", "public, max-age=31536000, immutable"},
-		{"/panel/fonts/x-9f.woff2", "font/woff2", "public, max-age=31536000, immutable"},
+		{"/panel/app-1a2b3c4d.js", "text/javascript; charset=utf-8", "public, max-age=31536000, immutable"},
+		{"/panel/app-1a2b3c4d.css", "text/css; charset=utf-8", "public, max-age=31536000, immutable"},
+		{"/panel/fonts/x-9f8e7d6c.woff2", "font/woff2", "public, max-age=31536000, immutable"},
+		{"/panel/favicon.svg", "image/svg+xml", "no-cache"},
+		{"/panel/icon-16.png", "image/png", "no-cache"},
+		{"/panel/app-1a2b.js", "text/javascript; charset=utf-8", "no-cache"},
+		{"/panel/notes.unknown", "application/octet-stream", "no-cache"},
 	} {
 		w := serve(t, h, "GET", c.path)
 		if w.Code != http.StatusOK {
@@ -59,7 +67,7 @@ func TestRevalidatesWithETag(t *testing.T) {
 	if w := serve(t, h, "GET", "/panel/", "If-None-Match", etag); w.Code != http.StatusNotModified {
 		t.Errorf("If-None-Match with the current ETag: status %d, want 304", w.Code)
 	}
-	if w := serve(t, h, "HEAD", "/panel/app-1a2b.js"); w.Code != http.StatusOK || w.Body.Len() != 0 {
+	if w := serve(t, h, "HEAD", "/panel/app-1a2b3c4d.js"); w.Code != http.StatusOK || w.Body.Len() != 0 {
 		t.Errorf("HEAD: status %d, %d body bytes", w.Code, w.Body.Len())
 	}
 }
@@ -75,7 +83,7 @@ func TestRefusesWhatItDoesNotServe(t *testing.T) {
 		{"GET", "/panel/../panel.go", http.StatusNotFound},
 		{"GET", "/panelx", http.StatusNotFound},
 		{"POST", "/panel/", http.StatusMethodNotAllowed},
-		{"DELETE", "/panel/app-1a2b.js", http.StatusMethodNotAllowed},
+		{"DELETE", "/panel/app-1a2b3c4d.js", http.StatusMethodNotAllowed},
 	} {
 		if w := serve(t, h, c.method, c.path); w.Code != c.code {
 			t.Errorf("%s %s: status %d, want %d", c.method, c.path, w.Code, c.code)
