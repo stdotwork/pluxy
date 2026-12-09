@@ -2,7 +2,7 @@
 # Each target runs the same commands as AGENTS.md and CI; those stay the reference.
 
 .DEFAULT_GOAL := help
-.PHONY: help panel dev check go-check staticcheck lint rust-fmt comment-check test test-short ui ui-browser app-check app app-rust app-local tools all hooks
+.PHONY: help panel dev check go-check staticcheck lint rust-fmt comment-check test test-short test-quick ui ui-browser app-check app app-rust app-local tools all hooks
 
 STATICCHECK_VERSION := v0.8.2
 
@@ -47,6 +47,9 @@ test: ## Whole Go suite with -race, including e2e, corpus and conformance
 
 test-short: ## Go suite with -race and -short, without e2e, corpus and conformance
 	CGO_ENABLED=1 go test -race -count=1 -short $$(go list ./... | grep -Ev '/(e2e|corpus|conformance)(/|$$)')
+
+test-quick: ## Go suite with -short, without -race, e2e, corpus and conformance: a pull request's CI run
+	go test -count=1 -short -timeout 20m $$(go list ./... | grep -Ev '/(e2e|corpus|conformance)(/|$$)')
 
 ui: ## UI kit: install, type check, Biome, unit tests
 	cd ui && bun install --frozen-lockfile && bun run check && bun run lint && bun run test
