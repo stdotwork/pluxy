@@ -336,11 +336,12 @@ test("Extra rounds shows Automatic when empty, and emptying it sends null", asyn
   expect(page.changes()[0]?.body).toEqual({ routing: { retry: { "request-retry": null } } });
 });
 
-test("a number below its lowest value is refused before anything is sent, and the saved value comes back", async () => {
+test("a number below its lowest value is refused before anything is sent, and keeps the typed text", async () => {
   const page = await mountRules();
   const input = byLabel(page.root, "input", "Accounts to try per round");
   await enter(input, "-3");
   expect(page.changes()).toEqual([]);
+  expect(input.value).toBe("-3");
   expect(page.text()).toContain("Enter 0 or more.");
 });
 
@@ -360,6 +361,16 @@ test("a rule that core refuses goes back to the saved value with core's message"
   await flip(box);
   expect(page.text()).toContain("no such strategy");
   expect(box.checked).toBe(false);
+});
+
+test("a number rule that core refuses keeps the typed text with core's message", async () => {
+  const page = await mountRules({
+    "PATCH /settings": { status: 400, error: { code: "invalid_request", message: "too many accounts" } },
+  });
+  const input = byLabel(page.root, "input", "Accounts to try per round");
+  await enter(input, "999");
+  expect(input.value).toBe("999");
+  expect(page.text()).toContain("too many accounts");
 });
 
 test("with a config.yaml settings file there is a notice and no way to add a fallback", async () => {
