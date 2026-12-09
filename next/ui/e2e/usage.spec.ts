@@ -164,7 +164,9 @@ test("the end of the list says how far back pluxy keeps requests", async ({ page
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/requests`);
   await expect(rows(page)).toHaveCount(3);
-  await expect(page.getByText(/^That is every request pluxy keeps, back to \d\d:\d\d today\./)).toBeVisible();
+  await expect(
+    page.getByText(/^That is every request pluxy keeps, back to \d{1,2}:\d\d(?:\s?[AP]M)? today\./),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Show older" })).toHaveCount(0);
 });
 

@@ -19,9 +19,9 @@ import {
   usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
-import { clock } from "../kit/parts/account";
 import type { Windows } from "../kit/parts/hooks";
 import { forgetWindows } from "../kit/parts/hooks";
+import { formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -208,7 +208,7 @@ describe("the status line", () => {
     expect(verdictOf({ counts: counts({ waiting: 1 }), now: NOW }).kind).toBe("nothing-serving");
     const v = verdictOf({ counts: counts({ serving: 3, needs: 1 }), providers: out, now: NOW });
     expect(v.kind).toBe("provider-out");
-    expect(v.headline).toBe(`Claude is out. Back at ${clock(NOW + HOUR)}.`);
+    expect(v.headline).toBe(`Claude is out. Back at ${formatTime(NOW + HOUR, "clock")}.`);
     expect(v.tone).toBe("warn");
     expect(verdictOf({ counts: counts({ serving: 3, needs: 1 }), providers, now: NOW }).headline).toBe(
       "1 account needs you.",
@@ -687,6 +687,20 @@ describe("the page", () => {
     const refusedBand = parts(refused.root, "needs-band")[0] as FakeNode;
     await refused.click(button(refusedBand, "Turn on"));
     expect(refusedBand.textContent).toContain("pluxy returned HTTP 409");
+  });
+
+  test("past three accounts that need the person, Home links to Accounts showing only those", async () => {
+    const accounts = list(
+      account("ok", { extension: claude, kind: "oauth" }),
+      ...["n1", "n2", "n3", "n4", "n5"].map((id) =>
+        account(id, { extension: claude, kind: "oauth", state: "reauth_required" }),
+      ),
+    );
+    const page = await mount([{ ...good, accounts }]);
+    const band = parts(page.root, "needs-band")[0];
+    if (!band) throw new Error("no needs list");
+    const more = all(band, "a").find((n) => n.textContent === "2 more on Accounts");
+    expect(more && attr(more, "href")).toBe("#/accounts?show=needs");
   });
 
   test("the week names tools by their keys, links every failed request and says when reasons are partial", async () => {

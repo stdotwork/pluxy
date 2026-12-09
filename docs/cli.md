@@ -768,6 +768,9 @@ in between, core refuses and exits 6. How the consent is given:
 With `--json`, `pluxy` prints nothing but the result; a refusal is the error on standard error,
 `{"error": {"code", "message"}, "gate": {...}}`, whose `gate.sha256` is the digest to pass.
 
+When the package adds a virtual model another enabled package also adds, a line on standard error says
+which packages add it and which one requests for it go to; `pluxy ext enable` says the same.
+
 Installing another version of an installed package keeps the old version as its previous version, which `pluxy ext rollback` switches back to.
 
 #### Installing an unverified package without a terminal

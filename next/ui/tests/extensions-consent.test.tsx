@@ -86,6 +86,20 @@ test("an install that needs no consent finishes at once: done is told, the kit i
   expect(read(m.root, "busy")).toBe("false");
 });
 
+test("a notice core gives with the install is shown as a warning, after done is told", async () => {
+  const notice =
+    "jo/low-quota-ping adds the model auto, which acme/router also adds: requests for auto go to acme/router.";
+  const { w, done } = await start([{ kind: "done", package: made, notice }]);
+  expect(done).toEqual([[made, "install"]]);
+  expect(w.toasts.list).toHaveLength(1);
+  expect(w.toasts.list[0]).toMatchObject({ kind: "note", tone: "warn", title: notice });
+});
+
+test("an install with no notice shows no warning", async () => {
+  const { w } = await start([{ kind: "done", package: made }]);
+  expect(w.toasts.list).toHaveLength(0);
+});
+
 test("while the first attempt runs, it is busy with that mode", async () => {
   let release: (i: Installed) => void = () => {};
   const held = new Promise<Installed>((resolve) => {

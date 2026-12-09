@@ -737,7 +737,7 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
   expect(claude.textContent).toContain("API key, paid per use");
   expect(claude.textContent).toContain("1 account · 1 kept aside");
   expect(claude.textContent).toContain(
-    "Kept aside: Claude requests use your subscriptions. A fallback you build in Routing can use it.",
+    "Kept aside: Claude requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
   );
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
 });

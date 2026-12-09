@@ -927,7 +927,7 @@ change does. A check that fails leaves nothing installed.
   enables a disabled package. When the source now gives other files for an installed version (another
   digest), the call is refused (422 `refused`) unless `replace` is `true`; remove the package first,
   or replace it.
-- 200 with `{"package": {...}}`. 400 `invalid_request` for a `source` that is not one of the kinds
+- 200 with `{"package": {...}}`, and `notice` when the package, once enabled, adds a virtual model another enabled package also adds: it names the other packages and the one whose model requests go to (the package whose ID sorts first; [protocol.md](protocol.md#routing-strategies-and-virtual-models)). `POST /packages/upload`, `POST /packages/{id}/enable` and `POST /packages/{id}/update` give the same `notice`. 400 `invalid_request` for a `source` that is not one of the kinds
   above or lacks a member it needs; 403 `local_only` as above; 404 `not_found` when no registry has the
   package, or the version or registry named is unknown; 409 `conflict` when the package is installed
   from another source; 422 `refused` for an invalid `id` or `version`, a package with no release for this

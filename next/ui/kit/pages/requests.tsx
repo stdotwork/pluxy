@@ -18,6 +18,7 @@ import { useSave } from "../save";
 import type { PageDef } from "../shell";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord, failureWord } from "../states";
 import { rich, strings } from "../strings";
+import { clockText, daysFrom, formatTime, fullTime, parseTime } from "../time";
 import { Button, Choices, Empty, MasterDetail, Notice, PageHead, TableFrame, useKit, useLoad } from "../ui";
 import {
   accountValue,
@@ -69,7 +70,6 @@ const t = strings("requests", {
   end: "That is every request pluxy keeps, back to {when}.",
   endMatching: "That is every matching request pluxy keeps, back to {when}.",
   endToday: "{time} today",
-  endYesterday: "yesterday {time}",
   endUsage: "Usage counts older ones.",
   gone: "That request is no longer kept.",
   lost: {
@@ -125,19 +125,9 @@ export function reasonCounts(events: UsageEvent[]): { group: FailureGroup; count
 const SHOW = 50;
 
 export function endWhen(time: string, now: number = Date.now()): string {
-  const d = new Date(time);
-  if (Number.isNaN(d.getTime())) return time;
-  const clock = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const daysBack = (n: number) => {
-    const today = new Date(now);
-    return new Date(today.getFullYear(), today.getMonth(), today.getDate() - n).getTime();
-  };
-  if (d.getTime() >= daysBack(0)) return t("endToday", { time: clock });
-  if (d.getTime() >= daysBack(1)) return t("endYesterday", { time: clock });
-  if (d.getTime() >= daysBack(6)) {
-    return `${d.toLocaleDateString(undefined, { weekday: "long" })} ${clock}`;
-  }
-  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${clock}`;
+  const at = Date.parse(time);
+  if (Number.isNaN(at)) return time;
+  return daysFrom(at, now) === 0 ? t("endToday", { time: formatTime(at, "clock") }) : clockText(at, now);
 }
 
 interface List {
@@ -630,16 +620,9 @@ function RequestLine(props: {
   const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
   const detour = detourOf(e);
   const note = whyOf(e, props.name).note;
-  const when = new Date(e.timestamp);
-  const full = Number.isNaN(when.getTime()) ? e.timestamp : when.toLocaleString();
-  const clock = Number.isNaN(when.getTime())
-    ? e.timestamp
-    : when.toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      });
+  const when = parseTime(e.timestamp);
+  const full = when ? fullTime(when) : e.timestamp;
+  const clock = when ? formatTime(when, "clockSeconds") : e.timestamp;
   const total = e.tokens?.total_tokens;
   const took = timeTaken(e.latency_ms);
   return (

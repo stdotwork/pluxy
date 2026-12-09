@@ -1,13 +1,12 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
-import { clockText } from "../kit/base/when";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
 import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "../kit/pages/account.helpers";
 import { forgetWindows } from "../kit/parts";
-import { clock } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -455,17 +454,17 @@ test("resetLabel formats weekday and clock with relative countdown, date beyond 
   );
   const soonAt = now + (1 * 3600 + 52 * 60) * 1000;
   expect(soon?.text).toBe(`Resets ${clockText(soonAt, now)} · in 1h 52m`);
-  expect(clockText(soonAt, now)).toBe(clock(soonAt));
+  expect(clockText(soonAt, now)).toBe(formatTime(soonAt, "clock"));
   expect(soon?.at).toBeInstanceOf(Date);
 
   const later = resetLabel({ id: "mo", resets_at: Math.floor((now + 14 * 86_400_000) / 1000) }, now);
   expect(later?.text).toBe(`Resets ${clockText(now + 14 * 86_400_000, now)} · in 14d`);
-  expect(clockText(now + 14 * 86_400_000, now)).not.toBe(clock(now + 14 * 86_400_000));
+  expect(clockText(now + 14 * 86_400_000, now)).not.toBe(formatTime(now + 14 * 86_400_000, "clock"));
 
   const week = resetLabel({ id: "wk", resets_at: Math.floor((now + 86_400_000) / 1000) }, now);
   expect(week?.text).toBe(`Resets ${clockText(now + 86_400_000, now)} · in 1d`);
-  expect(clockText(now + 86_400_000, now)).toEndWith(clock(now + 86_400_000));
-  expect(clockText(now + 86_400_000, now)).not.toBe(clock(now + 86_400_000));
+  expect(clockText(now + 86_400_000, now)).toEndWith(formatTime(now + 86_400_000, "clock"));
+  expect(clockText(now + 86_400_000, now)).not.toBe(formatTime(now + 86_400_000, "clock"));
 
   const passed = resetLabel({ id: "5h", resets_at: Math.floor((now - 60_000) / 1000) }, now);
   expect(passed).toEqual({ text: "Reset available", passed: true });
@@ -484,7 +483,9 @@ test("paceOf places the even-burn tick and shows a sentence only when pace runs 
   expect(fast?.showTick).toBe(true);
   expect(fast?.evenLeft).toBeCloseTo(40, 1);
   const runsOut = now + 31 * 60_000;
-  expect(fast?.text).toBe(`At this pace it runs out at ${clock(runsOut)}, 1h 29m before it resets.`);
+  expect(fast?.text).toBe(
+    `At this pace it runs out at ${formatTime(runsOut, "clock")}, 1h 29m before it resets.`,
+  );
 
   const ok = paceOf(
     { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 25 },
@@ -525,7 +526,9 @@ test("paceOf places the even-burn tick and shows a sentence only when pace runs 
     now,
   );
   expect(shortWindow?.kind).toBe("fast");
-  expect(shortWindow?.text).toBe(`At this pace it runs out at ${clock(now)}, 2m before it resets.`);
+  expect(shortWindow?.text).toBe(
+    `At this pace it runs out at ${formatTime(now, "clock")}, 2m before it resets.`,
+  );
 
   const shortWindowJustStarted = paceOf(
     { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 285_000) / 1000), used_percent: 40 },
@@ -608,12 +611,12 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   );
   expect(pill?.childNodes.map((n) => n.textContent)).toEqual([
     "Max 20x",
-    "Claude Max 20x: a subscription of about US$200 a month",
+    "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
   ]);
   expect(pill?.childNodes[0]?.attributes.find((a) => a.name === "aria-hidden")?.value).toBe("true");
   expect(pill?.childNodes[1]?.attributes.find((a) => a.name === "class")?.value).toBe("sr-only");
   expect(pill?.attributes.find((a) => a.name === "title")?.value).toBe(
-    "Claude Max 20x: a subscription of about US$200 a month",
+    "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
   );
   expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
   const hero = parts(page.root, "account-opening")[0];
