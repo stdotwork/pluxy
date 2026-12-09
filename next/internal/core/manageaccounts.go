@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"maps"
 	"net/http"
 	"slices"
@@ -46,19 +46,19 @@ func (c *Core) handleAccounts(m *server.Management) {
 				out = append(out, LoginMethods{Extension: id, Methods: info.LoginMethods})
 			}
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"extensions": out})
+		respond.JSON(w, http.StatusOK, map[string]any{"extensions": out})
 	})
 	m.Handle("POST /accounts/{id}/cooldown/reset", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
 		defer release()
 		a, ok := c.account(s, r.PathValue("id"))
 		if !ok {
-			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", r.PathValue("id")))
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", r.PathValue("id")))
 			return
 		}
 		cleared := c.state.Reset(a, time.Now())
 		v, _ := m.View(a.ID)
-		manage.WriteJSON(w, http.StatusOK, management.CooldownResetReply{Account: v, Cleared: cleared})
+		respond.JSON(w, http.StatusOK, management.CooldownResetReply{Account: v, Cleared: cleared})
 	})
 	m.Handle("GET /accounts/{id}/models", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
@@ -68,7 +68,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 			writeAccountError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 	m.Handle("GET /accounts/{id}/quota", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
@@ -78,12 +78,12 @@ func (c *Core) handleAccounts(m *server.Management) {
 			writeAccountError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 	m.Handle("GET /accounts/{id}/quota/history", c.handleQuotaHistory)
 	m.Handle("POST /accounts/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		var req management.TestRequest
-		if r.ContentLength != 0 && !manage.ReadJSON(w, r, &req) {
+		if r.ContentLength != 0 && !respond.ReadJSON(w, r, &req) {
 			return
 		}
 		s, release := c.acquire()
@@ -93,7 +93,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 			writeAccountError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, management.TestReply{Result: res})
+		respond.JSON(w, http.StatusOK, management.TestReply{Result: res})
 	})
 }
 
@@ -114,15 +114,15 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		case llm.CodeUnsupported:
 			code = http.StatusUnprocessableEntity
 		}
-		manage.WriteJSON(w, code, map[string]any{"error": route.Brief(le)})
+		respond.JSON(w, code, map[string]any{"error": route.Brief(le)})
 	case errors.Is(err, errNoAccount):
-		manage.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, errNoModel):
-		manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
+		respond.Error(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
 	case errors.Is(err, errQuotaOnly):
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 	default:
-		manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 	}
 }
 

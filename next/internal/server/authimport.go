@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/legacy"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/route"
 )
 
@@ -20,7 +21,7 @@ type authImported struct {
 }
 
 func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
-	b, ok := readBody(w, r, maxAuthImportBody)
+	b, ok := respond.Body(w, r, maxAuthImportBody)
 	if !ok {
 		return
 	}
@@ -30,15 +31,15 @@ func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// The decoding error is not sent back: it can quote the file.
 	if json.Unmarshal(b, &req) != nil || req.Content == nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", `send {"name": "<file name>.json", "content": "<the file's text>"}`)
+		respond.Error(w, http.StatusBadRequest, "invalid_request", `send {"name": "<file name>.json", "content": "<the file's text>"}`)
 		return
 	}
 	if !authFileName(req.Name) {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "name must be a .json file name, with no folder")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "name must be a .json file name, with no folder")
 		return
 	}
 	if len(*req.Content) > legacy.MaxAuthFile {
-		writeManagementError(w, http.StatusRequestEntityTooLarge, "invalid_request", "the file is "+legacy.TooLarge)
+		respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", "the file is "+legacy.TooLarge)
 		return
 	}
 	cfg := m.cfg()
@@ -59,15 +60,15 @@ func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case len(imported) == 0 && len(taken) > 0:
-		writeManagementError(w, http.StatusConflict, "conflict", strings.Join(reasons, "; "))
+		respond.Error(w, http.StatusConflict, "conflict", strings.Join(reasons, "; "))
 	case len(imported) == 0:
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", strings.Join(reasons, "; "))
+		respond.Error(w, http.StatusBadRequest, "invalid_request", strings.Join(reasons, "; "))
 	default:
 		out := []authImported{}
 		for _, f := range imported {
 			out = append(out, authImported{ID: f.Record.ID, Extension: f.Record.Extension, Ignored: f.Ignored})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"imported": out, "skipped": reasons})
+		respond.JSON(w, http.StatusOK, map[string]any{"imported": out, "skipped": reasons})
 	}
 }
 
