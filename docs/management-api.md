@@ -1485,8 +1485,9 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
 ```
 
 `result` is the code of the error the attempt ended with, one of core's own codes (anything else
-reads `error`). `state` is the account's `health` state, `busy` for an account at its
-`max_concurrency`, `skipped` for one the request's limits (`max_attempts`, `max_accounts`) ended
+reads `error`). `state` is the account's `health` state, `paused` for an account whose provider
+failed several times in a row so that pluxy holds back all its accounts until `until`, `busy` for an
+account at its `max_concurrency`, `skipped` for one the request's limits (`max_attempts`, `max_accounts`) ended
 it before reaching, or `quota_only` for one a chain step names that only shows its quota. An account
 that only shows its quota is otherwise never named: a model only such accounts serve fails as one
 no account serves, and a request that pins one (`X-Pluxy-Account`) fails with 404 and the code
