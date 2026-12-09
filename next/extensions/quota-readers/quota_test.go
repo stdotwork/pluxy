@@ -180,7 +180,7 @@ func TestZaiQuotaReadsTheScriptsLimits(t *testing.T) {
 	}
 	want := []protocol.QuotaLimit{
 		{ID: "five_hour", Label: "5-hour token limit", UsedPercent: pf(42), WindowSeconds: 18000},
-		{ID: "monthly_mcp", Label: "Monthly MCP usage limit", UsedPercent: pf(10), Used: pf(100), Limit: pf(1000), Remaining: pf(900), Feature: true},
+		{ID: "monthly_mcp", Label: "Monthly MCP usage limit", WindowSeconds: 30 * 24 * 60 * 60, UsedPercent: pf(10), Used: pf(100), Limit: pf(1000), Remaining: pf(900), Feature: true},
 	}
 	if !reflect.DeepEqual(q.Limits, want) {
 		t.Errorf("limits = %+v, want %+v", q.Limits, want)
