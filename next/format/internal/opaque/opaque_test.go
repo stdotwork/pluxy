@@ -45,7 +45,7 @@ func TestGeminiThoughtSignature(t *testing.T) {
 		{"openai", "gAAAAABpZ3VhcmQ", false},
 		{"empty", "", false},
 		{"bad base64", "C!notbase64", false},
-		{"too long", strings.Repeat("C", MaxGeminiSignature+1), false},
+		{"too long", strings.Repeat("C", maxGeminiSignature+1), false},
 	} {
 		if got := GeminiThoughtSignature(c.sig); got != c.want {
 			t.Errorf("%s: GeminiThoughtSignature = %v, want %v", c.name, got, c.want)

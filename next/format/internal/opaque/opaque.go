@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	MaxGeminiSignature          = 1 << 20
+	maxGeminiSignature          = 1 << 20
 	MaxOpenAIEncryptedReasoning = 32 << 20
 )
 
@@ -24,7 +24,7 @@ func ClaudeSignature(sig string) bool {
 }
 
 func GeminiThoughtSignature(s string) bool {
-	if s == "" || len(s) > MaxGeminiSignature || s[0] != 'C' {
+	if s == "" || len(s) > maxGeminiSignature || s[0] != 'C' {
 		return false
 	}
 	b, err := base64.StdEncoding.DecodeString(s)

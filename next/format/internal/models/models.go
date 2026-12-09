@@ -62,6 +62,14 @@ func ClaudeVersion(model string) (major, minor int, ok bool) {
 	return major, minor, ok && (major > 3 || (major == 3 && minor >= 7))
 }
 
+func ClaudeMythosPreview(model string) bool {
+	return mythosPreviewName(ClaudeName(model))
+}
+
+func mythosPreviewName(name string) bool {
+	return name == "claude-mythos-preview" || strings.HasPrefix(name, "claude-mythos-preview-")
+}
+
 func ClaudeFamily(model string) string {
 	return claudeFamilyOf(ClaudeName(model))
 }
@@ -76,7 +84,7 @@ func claudeFamilyOf(name string) string {
 func Claude(model string) Caps {
 	name := ClaudeName(model)
 	isClaude := strings.HasPrefix(name, "claude-")
-	mythosPreview := name == "claude-mythos-preview" || strings.HasPrefix(name, "claude-mythos-preview-")
+	mythosPreview := mythosPreviewName(name)
 	major, minor, ok := parseClaudeVersionName(name)
 	from := func(ma, mi int) bool { return major > ma || (major == ma && minor >= mi) }
 
@@ -281,7 +289,7 @@ var openaiCodeInterpreterModels = map[string]struct{}{
 	"o4-mini-deep-research":    {},
 }
 
-func StripDateSuffix(m string) (string, bool) {
+func stripDateSuffix(m string) (string, bool) {
 	if len(m) <= 11 || m[len(m)-11] != '-' || m[len(m)-6] != '-' || m[len(m)-3] != '-' {
 		return "", false
 	}
@@ -298,7 +306,7 @@ func inOpenAISet(m string, set map[string]struct{}) bool {
 	if _, ok := set[m]; ok {
 		return true
 	}
-	if base, ok := StripDateSuffix(m); ok {
+	if base, ok := stripDateSuffix(m); ok {
 		_, ok = set[base]
 		return ok
 	}

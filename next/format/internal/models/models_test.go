@@ -105,7 +105,7 @@ func TestOpenAICapsAndStripDateSuffix(t *testing.T) {
 		{"2024-08-06", "", false},
 		{"-2024-08-06", "", false},
 	} {
-		base, ok := StripDateSuffix(c.in)
+		base, ok := stripDateSuffix(c.in)
 		if base != c.base || ok != c.ok {
 			t.Errorf("StripDateSuffix(%q) = %q, %v; want %q, %v", c.in, base, ok, c.base, c.ok)
 		}
