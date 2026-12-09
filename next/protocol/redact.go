@@ -937,37 +937,39 @@ func (r *Redactor) escapedContent(raw []byte) []byte {
 	if all {
 		return []byte(Redacted)
 	}
-	whole := newSpan(0, len(raw))
+	bounds := charBounds(raw, newSpan(0, len(raw)))
 	inside := cuts[:0]
 	for _, c := range cuts {
 		if fixed != nil {
 			c = span{fixed[c.lo()].start, fixed[c.hi()-1].end}
 		}
 		if lo, hi := max(c.lo(), 1)-1, min(c.hi(), len(raw)+1)-1; lo < hi {
-			inside = append(inside, charSpan(raw, whole, lo, hi))
+			inside = append(inside, boundSpan(bounds, lo, hi))
 		}
 	}
 	if len(inside) == 0 {
 		return raw
 	}
-	return cutOut(raw, apartFrom(raw, inside, innerQuotes(raw)))
+	return cutOut(raw, apartFrom(raw, inside, innerMarks(raw)))
 }
 
-func innerQuotes(raw []byte) []span {
-	d, spans, changed := unescapeLayer(view(raw), nil, true, jsonEscapes)
-	if !changed {
-		return nil
+type marks struct{ quotes, escapes []span }
+
+func innerMarks(raw []byte) marks {
+	var m marks
+	if d, spans, changed := unescapeLayer(view(raw), nil, true, jsonEscapes); changed {
+		m.add(d, spans, 1)
 	}
-	quotes := jsonQuotes(d, spans, 1)
-	slices.SortFunc(quotes, func(a, b span) int { return cmp.Compare(a.start, b.start) })
-	return quotes
+	for _, l := range [][]span{m.quotes, m.escapes} {
+		slices.SortFunc(l, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	}
+	return m
 }
 
-func jsonQuotes(d string, spans []span, depth int) []span {
+func (m *marks) add(d string, spans []span, depth int) {
 	if depth > maxDepth || !json.Valid([]byte(d)) {
-		return nil
+		return
 	}
-	var quotes []span
 	for i := 0; i < len(d); i++ {
 		if d[i] != '"' {
 			continue
@@ -975,27 +977,34 @@ func jsonQuotes(d string, spans []span, depth int) []span {
 		end := i + 1
 		for end < len(d) && d[end] != '"' {
 			if d[end] == '\\' {
-				end++
+				n := 2
+				if d[end+1] == 'u' {
+					n = 6
+				}
+				m.escapes = append(m.escapes, span{spans[end].start, spans[end+n-1].end})
+				end += n
+				continue
 			}
 			end++
 		}
-		quotes = append(quotes, spans[i], spans[end])
+		m.quotes = append(m.quotes, spans[i], spans[end])
 		if content := d[i+1 : end]; strings.IndexByte(content, '\\') >= 0 {
 			if inner, innerSpans, ok := unescapeLayer(content, spans[i+1:end], true, jsonEscapes); ok {
-				quotes = append(quotes, jsonQuotes(inner, innerSpans, depth+1)...)
+				m.add(inner, innerSpans, depth+1)
 			}
 		}
 		i = end
 	}
-	return quotes
 }
 
-func apartFrom(raw []byte, cuts, quotes []span) []span {
-	if len(quotes) == 0 {
+func apartFrom(raw []byte, cuts []span, m marks) []span {
+	if len(m.quotes) == 0 {
 		return cuts
 	}
+	quotes := m.quotes
 	out := cuts[:0:0]
 	for _, c := range cuts {
+		c = widened(c, m.escapes)
 		var pieces []span
 		lo, split := c.lo(), false
 		for k := endsAfter(quotes, c.lo()); k < len(quotes) && quotes[k].lo() < c.hi(); k++ {
@@ -1019,6 +1028,16 @@ func apartFrom(raw []byte, cuts, quotes []span) []span {
 		}
 	}
 	return out
+}
+
+func widened(c span, units []span) span {
+	if k := endsAfter(units, c.lo()); k < len(units) && units[k].lo() < c.lo() {
+		c.start = units[k].start
+	}
+	if k := endsAfter(units, c.hi()-1); k < len(units) && units[k].lo() < c.hi() {
+		c.end = max(c.end, units[k].end)
+	}
+	return c
 }
 
 func cutOut(b []byte, cuts []span) []byte {
@@ -1256,7 +1275,11 @@ func (r *Redactor) cutsAcrossQuotes(b []byte, c around) []span {
 }
 
 func charSpan(b []byte, str span, from, to int) span {
-	lo, hi := str.lo(), str.lo()
+	return boundSpan(charBounds(b, str), from, to)
+}
+
+func charBounds(b []byte, str span) []int {
+	bounds := []int{str.lo()}
 	for i := str.lo(); i < str.hi(); {
 		n := 1
 		switch {
@@ -1267,11 +1290,20 @@ func charSpan(b []byte, str span, from, to int) span {
 		case b[i] >= utf8.RuneSelf:
 			_, n = utf8.DecodeRune(b[i:str.hi()])
 		}
-		if i <= from {
-			lo = i
-		}
-		if i += n; i >= to && hi < to {
-			hi = i
+		i += n
+		bounds = append(bounds, i)
+	}
+	return bounds
+}
+
+func boundSpan(bounds []int, from, to int) span {
+	starts, ends := bounds[:max(len(bounds)-1, 1)], bounds[1:]
+	k, _ := slices.BinarySearch(starts, from+1)
+	lo := starts[max(k, 1)-1]
+	hi := bounds[0]
+	if to > hi {
+		if e, _ := slices.BinarySearch(ends, to); e < len(ends) {
+			hi = ends[e]
 		}
 	}
 	return newSpan(lo, max(hi, lo))
