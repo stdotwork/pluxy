@@ -32,6 +32,24 @@ func referenceWrite(v any) ([]byte, error) {
 	return b, nil
 }
 
+// From Go 1.27 the encoder escapes U+2028 and U+2029 inside a json.RawMessage too, not only in
+// strings (https://go.dev/doc/go1.27#jsonv2).
+var encoderEscapesRawSeparators = func() bool {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(json.RawMessage("\"\u2028\""))
+	return bytes.Contains(b.Bytes(), []byte(`\u2028`))
+}()
+
+func separatorsUnescaped(frame []byte) []byte {
+	if !encoderEscapesRawSeparators || len(frame) < 4 || int(binary.BigEndian.Uint32(frame)) != len(frame)-4 {
+		return frame
+	}
+	body := bytes.ReplaceAll(frame[4:], []byte(`\u2028`), []byte("\u2028"))
+	return bytes.ReplaceAll(body, []byte(`\u2029`), []byte("\u2029"))
+}
+
 func referenceRead(r io.Reader, v any) error {
 	var head [4]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
@@ -115,7 +133,7 @@ func TestCallFrameWriteSameAsEncoder(t *testing.T) {
 		var got bytes.Buffer
 		gotErr := WriteFrame(&got, v)
 		cases++
-		if errText(gotErr) != errText(wantErr) || !bytes.Equal(got.Bytes(), want) {
+		if errText(gotErr) != errText(wantErr) || !bytes.Equal(separatorsUnescaped(got.Bytes()), separatorsUnescaped(want)) {
 			t.Errorf("%s: frame or error differs from the encoder's\n got %.200q %s\nwant %.200q %s", name, got.Bytes(), errText(gotErr), want, errText(wantErr))
 		}
 	}
@@ -152,6 +170,33 @@ func TestCallFrameWriteSameAsEncoder(t *testing.T) {
 	check("nil call", (*Call)(nil))
 	check("reply", Reply{Event: llm.Event{Type: "x"}})
 	t.Logf("%d frames", cases)
+}
+
+func TestSplicedCallKeepsOnlyBodiesReadersRead(t *testing.T) {
+	for _, c := range []struct {
+		levels  int
+		spliced bool
+	}{{9997, true}, {9998, false}} {
+		body := json.RawMessage(strings.Repeat("[", c.levels) + strings.Repeat("]", c.levels) + strings.Repeat(" ", spliceMin))
+		native := &llm.Native{Format: llm.FormatAnthropicMessages, Body: body}
+		calls := map[string]*Call{
+			"call":  {Type: TypeCall, ID: "1", Op: OpGenerate, Account: &Account{ID: "a"}, Request: &llm.Request{Model: "m", Native: native}},
+			"items": {Type: TypeCall, Op: OpGenerate, Request: &llm.Request{Model: "m", Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "a"}}}}, Origin: &llm.Origin{Format: "f", Raw: json.RawMessage(`{"a":1}`)}, Native: native}},
+		}
+		for name, call := range calls {
+			var buf bytes.Buffer
+			done, err := writeSplicedCall(&buf, call)
+			if done != c.spliced || err != nil {
+				t.Errorf("%s with a body %d levels deep: spliced %v, %v, want spliced %v", name, c.levels, done, err, c.spliced)
+				continue
+			}
+			if done {
+				if err := ReadFrame(&buf, new(Call)); err != nil {
+					t.Errorf("%s with a body %d levels deep: the spliced frame reads back with %v", name, c.levels, err)
+				}
+			}
+		}
+	}
 }
 
 const randomBodies = 2000
