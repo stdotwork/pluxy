@@ -942,7 +942,7 @@ func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string
 func (c *Core) handleSetupSwitch(m *server.Management) {
 	m.Handle("POST /setup/switch", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		rep, err := c.SwitchFromCPA(r.Context(), req)
@@ -954,7 +954,7 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 	})
 	m.Handle("POST /setup/switch/back", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchBackRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		rep, err := c.SwitchBack(r.Context(), req)
