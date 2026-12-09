@@ -57,10 +57,14 @@ export function useSuggestionsShown(): [boolean, (shown: boolean) => void] {
   return [shown, set];
 }
 
+const POLLED_SOURCES: readonly string[] = ["program", "quota.history"];
+
+const polled = (p: Piece) => POLLED_SOURCES.includes(p.source);
+
 function pollMs(pieces: readonly Piece[]): number {
-  const fromPrograms = pieces.filter((p) => p.source === "program").map((p) => p.refresh_seconds * 1000);
-  if (fromPrograms.length === 0) return IDLE_POLL_MS;
-  return Math.max(PIECES_POLL_FLOOR_MS, Math.min(...fromPrograms));
+  const fromPolled = pieces.filter(polled).map((p) => p.refresh_seconds * 1000);
+  if (fromPolled.length === 0) return IDLE_POLL_MS;
+  return Math.max(PIECES_POLL_FLOOR_MS, Math.min(...fromPolled));
 }
 
 function tierText(s: SlotSuggestion): string {
@@ -184,7 +188,7 @@ export function useSlot(slot: SlotId, context: PieceContext = {}) {
     if (Array.isArray(slots) && slots.includes(slot)) loaded.reload();
   });
   const pieces = loaded.data?.pieces ?? [];
-  usePoll(loaded.reload, pollMs(pieces), !followed || pieces.some((p) => p.source === "program"));
+  usePoll(loaded.reload, pollMs(pieces), !followed || pieces.some(polled));
   return loaded;
 }
 

@@ -255,7 +255,11 @@ func TestQuotaHistoryPieceCountsThirtyDaysBackFromNow(t *testing.T) {
 	for name, tc := range map[string]struct {
 		later time.Duration
 		want  []float64
-	}{"now": {0, []float64{11, 55}}, "ten days on": {10 * 24 * time.Hour, []float64{55}}} {
+	}{
+		"now":                                {0, []float64{11, 55}},
+		"ten days on":                        {10 * 24 * time.Hour, []float64{55}},
+		"a clock set back before the newest": {-6 * time.Hour, []float64{11}},
+	} {
 		chart, le := r.core.quotaHistoryPiece("a", now.Add(tc.later))
 		if le != nil || len(chart.Series) != 1 {
 			t.Fatalf("%s: %+v, %v", name, chart, le)

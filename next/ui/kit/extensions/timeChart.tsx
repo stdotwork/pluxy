@@ -1,15 +1,15 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ChartData } from "../api/pieces";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { Button, Choices, TableFrame } from "../ui";
 import {
   defaultRange,
+  envelope,
   nearest,
   type Point,
-  peaks,
-  RANGE_SECONDS,
   type Range,
+  rangeStart,
   rangesFor,
   segments,
   ticks,
@@ -22,6 +22,7 @@ const t = strings("extensions.timeChart", {
   h24: "24 hours",
   d7: "7 days",
   d30: "30 days",
+  all: "All",
   at: "{time}: {values}",
   latest: "Latest, {time}: {values}",
   value: "{label} {value}",
@@ -41,7 +42,8 @@ const RIGHT = 8;
 const LABEL_CHAR_W = 7;
 const COLUMN_PX = 3;
 
-const rangeLabel = (r: Range) => (r === "24h" ? t("h24") : r === "7d" ? t("d7") : t("d30"));
+const rangeLabel = (r: Range) =>
+  r === "24h" ? t("h24") : r === "7d" ? t("d7") : r === "30d" ? t("d30") : t("all");
 
 const number = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
@@ -52,16 +54,22 @@ const pointsText = (points: readonly Point[]) =>
 
 export function TimeChart(props: { data: ChartData; title: string; now: number }) {
   const { data } = props;
+  const series = useMemo(
+    () => data.series.map((s) => ({ label: s.label, points: [...s.points].sort((a, b) => a[0] - b[0]) })),
+    [data],
+  );
+  const runs = useMemo(() => series.map((s) => segments(s.points)), [series]);
   const unit = data.unit ?? "";
   const percent = unit === "%";
   const withUnit = (v: number) => (percent ? `${number(v)}%` : unit ? `${number(v)} ${unit}` : number(v));
-  const all = data.series.flatMap((s) => s.points);
+  const all = series.flatMap((s) => s.points);
   const first = Math.min(...all.map((p) => p[0]));
-  const end = Math.max(props.now / 1000, ...all.map((p) => p[0]));
+  const newest = Math.max(...all.map((p) => p[0]));
+  const end = Math.max(props.now / 1000, newest);
   const ranges = rangesFor(first, end);
   const [picked, setPicked] = useState<Range | undefined>(undefined);
-  const range = picked !== undefined && ranges.includes(picked) ? picked : defaultRange(ranges);
-  const from = range === undefined ? first : end - RANGE_SECONDS[range];
+  const range = picked !== undefined && ranges.includes(picked) ? picked : defaultRange(ranges, newest, end);
+  const from = rangeStart(range, first, end);
   const span = Math.max(1, end - from);
 
   const box = useRef<HTMLDivElement>(null);
@@ -77,8 +85,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
     return () => seen.disconnect();
   }, []);
 
-  const runs = data.series.map((s) => segments(s.points));
-  const visible = data.series.flatMap((s) => s.points.filter((p) => p[0] >= from && p[0] <= end));
+  const visible = series.flatMap((s) => s.points.filter((p) => p[0] >= from && p[0] <= end));
   const top = percent ? 100 : Math.max(1, ...visible.map((p) => p[1]));
   const topText = withUnit(top);
   const left = Math.max(30, topText.length * LABEL_CHAR_W + 6);
@@ -88,10 +95,14 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
   const column = span / Math.max(1, Math.floor(plotW / COLUMN_PX));
   const y = (v: number) => TOP + plotH - (Math.min(top, Math.max(0, v)) / top) * plotH;
 
-  const stops = times(
-    data.series.map((s) => s.points),
-    from,
-    end,
+  const stops = useMemo(
+    () =>
+      times(
+        series.map((s) => s.points),
+        from,
+        end,
+      ),
+    [series, from, end],
   );
   const [shown, setShown] = useState<number>();
   const [numbers, setNumbers] = useState(false);
@@ -99,7 +110,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
   const active = shown !== undefined && stops.includes(shown) ? shown : undefined;
 
   const valuesAt = (at: number) =>
-    data.series
+    series
       .map((s, i) => {
         const v = valueAt(runs[i] ?? [], at);
         return v === undefined
@@ -113,7 +124,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
       ? ""
       : t("latest", {
           time: whenText(latest),
-          values: data.series
+          values: series
             .map((s) => {
               const last = s.points.at(-1);
               return last
@@ -137,6 +148,41 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
     show(stops[to], true);
   };
   const clip = `pc-time-clip${useId()}`;
+  const table = useMemo(
+    () =>
+      numbers ? (
+        <TableFrame>
+          <table class="table" data-part="time-chart-numbers">
+            <thead>
+              <tr>
+                <th scope="col">{t("time")}</th>
+                {series.map((s) => (
+                  <th key={s.label} scope="col" class="num">
+                    {s.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {[...stops].reverse().map((at) => (
+                <tr key={at}>
+                  <th scope="row">{whenText(at)}</th>
+                  {series.map((s, i) => {
+                    const v = valueAt(runs[i] ?? [], at);
+                    return (
+                      <td key={s.label} class="num">
+                        {v === undefined ? "—" : withUnit(v)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
+      ) : null,
+    [numbers, series, runs, stops, unit],
+  );
 
   return (
     <div class="pc-time" data-part="time-chart" data-range={range ?? "all"}>
@@ -221,7 +267,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
             );
           })}
           <g clip-path={`url(#${clip})`}>
-            {data.series.map((s, i) => (
+            {series.map((s, i) => (
               <g
                 key={s.label}
                 class="pc-time-series"
@@ -231,7 +277,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
                   const firstPoint = run[0];
                   const lastPoint = run.at(-1);
                   if (!firstPoint || !lastPoint || lastPoint[0] < from) return null;
-                  const placed = peaks(run, from, column).map(([at, v]): Point => [x(at), y(v)]);
+                  const placed = envelope(run, from, column).map(([at, v]): Point => [x(at), y(v)]);
                   if (placed.length === 1) {
                     const [px, py] = placed[0] ?? [0, 0];
                     return <circle key={firstPoint[0]} class="pc-time-dot" cx={px} cy={py} r={2.5} />;
@@ -254,7 +300,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
           {active !== undefined && (
             <g class="pc-time-cursor">
               <line class="pc-time-crosshair" x1={x(active)} x2={x(active)} y1={TOP} y2={y(0)} />
-              {data.series.map((s, i) => {
+              {series.map((s, i) => {
                 const v = valueAt(runs[i] ?? [], active);
                 if (v === undefined) return null;
                 return (
@@ -279,9 +325,9 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
         {readout}
       </p>
       <div class="pc-time-foot">
-        {data.series.length > 1 && (
+        {series.length > 1 && (
           <p class="pc-time-legend">
-            {data.series.map((s, i) => (
+            {series.map((s, i) => (
               <span key={s.label}>
                 <i
                   class="pc-time-swatch"
@@ -297,37 +343,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
           {numbers ? t("hideNumbers") : t("showNumbers")}
         </Button>
       </div>
-      {numbers && (
-        <TableFrame>
-          <table class="table" data-part="time-chart-numbers">
-            <thead>
-              <tr>
-                <th scope="col">{t("time")}</th>
-                {data.series.map((s) => (
-                  <th key={s.label} scope="col" class="num">
-                    {s.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...stops].reverse().map((at) => (
-                <tr key={at}>
-                  <th scope="row">{whenText(at)}</th>
-                  {data.series.map((s, i) => {
-                    const v = valueAt(runs[i] ?? [], at);
-                    return (
-                      <td key={s.label} class="num">
-                        {v === undefined ? "—" : withUnit(v)}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableFrame>
-      )}
+      {table}
     </div>
   );
 }
