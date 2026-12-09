@@ -915,14 +915,15 @@ pub fn accept(app: &AppHandle) -> Accepting {
 }
 
 pub fn accepted(app: &AppHandle, accepting: Accepting) {
+    if let Ok(dir) = dir(app) {
+        sweep_downloads(&dir);
+    }
     #[cfg(windows)]
     if let Some(why) = accepting.not_started {
         let _ = app.state::<App>().updater.started_from.set(Err(why));
     }
     #[cfg(not(windows))]
     let Accepting {} = accepting;
-    #[cfg(target_os = "linux")]
-    let _ = app;
     #[cfg(not(target_os = "linux"))]
     if gate(app).is_ok() && format::here(app).is_some() {
         if let Ok(dir) = dir(app) {
