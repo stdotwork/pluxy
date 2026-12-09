@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -231,5 +232,34 @@ func TestLoginGrantCarriesIdentity(t *testing.T) {
 	}
 	if g.Label != devintest.UserName {
 		t.Errorf("label = %q, want the user name", g.Label)
+	}
+}
+
+func TestQuotaPlanTier(t *testing.T) {
+	for _, tc := range []struct {
+		plan     string
+		wantTier string
+	}{
+		{"Free", "free"},
+		{"Pro", "20"},
+		{"Max", "200"},
+		{"Teams", "80"},
+		{"  pro ", "20"},
+		{"TEAMS", "80"},
+		{"", ""},
+	} {
+		srv := devintest.New(t)
+		plan := devintest.Bytes(nil, 1, devintest.Bytes(nil, 2, []byte(tc.plan)))
+		srv.UserStatus = devintest.Bytes(nil, 1, devintest.Bytes(nil, 13, plan))
+		q, err := readQuota(quotaAccount(srv, srv.Token()))
+		if err != nil {
+			t.Fatalf("plan %q: %v", tc.plan, err)
+		}
+		if q.Plan != tc.plan || q.PlanTier != tc.wantTier {
+			t.Errorf("plan %q: got plan %q, tier %q; want tier %q", tc.plan, q.Plan, q.PlanTier, tc.wantTier)
+		}
+		if q.PlanTier != "" && !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+			t.Errorf("plan %q: tier %q is not one of protocol.PlanTiers", tc.plan, q.PlanTier)
+		}
 	}
 }

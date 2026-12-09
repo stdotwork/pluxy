@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -54,9 +55,20 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "Devin's user status reply is not a protobuf message", Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
 	}
-	q := &protocol.Quota{Plan: st.plan, Limits: st.limits()}
+	q := &protocol.Quota{
+		Plan:     st.plan,
+		PlanTier: planTiers[strings.ToLower(strings.TrimSpace(st.plan))],
+		Limits:   st.limits(),
+	}
 	q.Raw, _ = json.Marshal(map[string]any{"user_status": st.raw()})
 	return q, nil
+}
+
+var planTiers = map[string]string{
+	"free":  "free",
+	"pro":   "20",
+	"max":   "200",
+	"teams": "80",
 }
 
 func quotaFailure(status int, body []byte, secrets []string, retryAfterHeader string) *llm.Error {

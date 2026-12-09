@@ -94,8 +94,8 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	case err != nil && ctx.Err() != nil:
 		return nil, ctx.Err()
 	case err == nil && status == http.StatusOK:
-		if plan, ok := planOf(profile); ok {
-			q.Plan = plan
+		if plan, tier, ok := planOf(profile); ok {
+			q.Plan, q.PlanTier = plan, tier
 			raw["profile"] = profile
 		}
 	}
@@ -124,29 +124,36 @@ var planNames = map[string]string{
 	"g1-ultra-lite-tier": "Ultra Lite",
 }
 
-func planOf(body []byte) (string, bool) {
+var planTiers = map[string]string{
+	"free-tier":          "free",
+	"g1-pro-tier":        "20",
+	"g1-ultra-lite-tier": "100",
+	"g1-ultra-tier":      "200",
+}
+
+func planOf(body []byte) (string, string, bool) {
 	var r struct {
 		PaidTier    *struct{ ID, Name string } `json:"paidTier"`
 		CurrentTier *struct{ ID, Name string } `json:"currentTier"`
 	}
 	if json.Unmarshal(body, &r) != nil {
-		return "", false
+		return "", "", false
 	}
 	t := r.CurrentTier
 	if r.PaidTier != nil && strings.TrimSpace(r.PaidTier.ID) != "" {
 		t = r.PaidTier
 	}
 	if t == nil {
-		return "", false
+		return "", "", false
 	}
 	id, name := strings.TrimSpace(t.ID), strings.TrimSpace(t.Name)
 	if p, ok := planNames[id]; ok {
-		return p, true
+		return p, planTiers[id], true
 	}
 	if name != "" {
-		return name, true
+		return name, planTiers[id], true
 	}
-	return id, id != ""
+	return id, planTiers[id], id != ""
 }
 
 type flexFraction struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -219,4 +220,96 @@ func TestLoginIdentity(t *testing.T) {
 			t.Errorf("identity %q holds a secret", k)
 		}
 	}
+}
+
+func TestQuotaPlanTier(t *testing.T) {
+	for _, tc := range []struct {
+		plan     string
+		wantTier string
+	}{
+		{"Free", "free"},
+		{"SuperGrok", "30"},
+		{"supergrok", "30"},
+		{"API Key", "api"},
+		{"xAI API", "api"},
+		{"SuperGrok Heavy", ""},
+	} {
+		t.Run("settings/"+tc.plan, func(t *testing.T) {
+			srv := xaitest.New(t)
+			srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/v1/billing":
+					w.Write([]byte(xaitest.BillingBody))
+				case "/v1/settings":
+					_ = json.NewEncoder(w).Encode(map[string]string{"subscription_tier_display": tc.plan})
+				default:
+					http.Error(w, "no", http.StatusNotFound)
+				}
+			}
+			a, _ := srv.Grant()
+			q, err := quotaOf(t, srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: a})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.Plan != tc.plan || q.PlanTier != tc.wantTier {
+				t.Errorf("plan %q, tier %q; want %q, %q", q.Plan, q.PlanTier, tc.plan, tc.wantTier)
+			}
+			if q.PlanTier != "" && !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+				t.Errorf("tier %q is not one of protocol.PlanTiers", q.PlanTier)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		limit    int
+		wantPlan string
+		wantTier string
+	}{
+		{"allowance SuperGrok", superGrokLimitCents, "SuperGrok", "30"},
+		{"allowance SuperGrok Heavy", superGrokHeavyLimitCents, "SuperGrok Heavy", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := xaitest.New(t)
+			srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/billing" && r.URL.Query().Get("format") == "" {
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]any{"config": map[string]any{"monthlyLimit": map[string]int{"val": tc.limit}, "used": map[string]int{"val": 0}}})
+					return
+				}
+				http.Error(w, "no", http.StatusNotFound)
+			}
+			a, _ := srv.Grant()
+			q, err := quotaOf(t, srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: a})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.Plan != tc.wantPlan || q.PlanTier != tc.wantTier {
+				t.Errorf("plan %q, tier %q; want %q, %q", q.Plan, q.PlanTier, tc.wantPlan, tc.wantTier)
+			}
+		})
+	}
+
+	t.Run("official api", func(t *testing.T) {
+		srv := xaitest.New(t)
+		srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/me" {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"team_blocked":false}`))
+				return
+			}
+			http.Error(w, "no", http.StatusNotFound)
+		}
+		q, err := quota(context.Background(), sdk.QuotaCall{Account: protocol.Account{
+			Settings:   withSettings(t, srv, map[string]any{"official_api": true}),
+			Credential: signInAs(srv, "user-1"),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != planOfficialAPI || q.PlanTier != "api" {
+			t.Errorf("plan %q, tier %q; want %q, api", q.Plan, q.PlanTier, planOfficialAPI)
+		}
+	})
 }

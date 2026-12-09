@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -810,5 +811,45 @@ func TestQuotaCall(t *testing.T) {
 		if !errors.As(err, &e) || e.Code != llm.CodeAuth {
 			t.Fatalf("unauthorized quota err = %v, want auth", err)
 		}
+	})
+}
+
+func TestQuotaPlanTier(t *testing.T) {
+	check := func(t *testing.T, q *protocol.Quota, err error, wantPlan, wantTier string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Plan != wantPlan || q.PlanTier != wantTier {
+			t.Errorf("plan %q, tier %q; want %q, %q", q.Plan, q.PlanTier, wantPlan, wantTier)
+		}
+		if !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+			t.Errorf("tier %q is not one of protocol.PlanTiers", q.PlanTier)
+		}
+	}
+
+	t.Run("openrouter free tier", func(t *testing.T) {
+		q, err := parseOpenRouterQuota([]byte(`{"data":{"limit":null,"is_free_tier":true}}`))
+		check(t, q, err, "free", "free")
+	})
+	t.Run("openrouter paid tier", func(t *testing.T) {
+		q, err := parseOpenRouterQuota([]byte(`{"data":{"limit":100,"limit_remaining":75,"is_free_tier":false}}`))
+		check(t, q, err, "paid", "api")
+	})
+	t.Run("openrouter omitted is_free_tier", func(t *testing.T) {
+		q, err := parseOpenRouterQuota([]byte(`{"data":{"limit":100,"limit_remaining":75}}`))
+		check(t, q, err, "", "api")
+	})
+	t.Run("deepseek", func(t *testing.T) {
+		q, err := parseDeepSeekQuota([]byte(`{"is_available":true,"balance_infos":[{"currency":"USD","total_balance":"12.50"}]}`))
+		check(t, q, err, "", "api")
+	})
+	t.Run("moonshot", func(t *testing.T) {
+		q, err := parseMoonshotQuota([]byte(`{"code":0,"data":{"available_balance":10},"status":true}`), "usd")
+		check(t, q, err, "", "api")
+	})
+	t.Run("siliconflow", func(t *testing.T) {
+		q, err := parseSiliconFlowQuota([]byte(`{"code":20000,"status":true,"data":{"totalBalance":"88.88"}}`), "cny")
+		check(t, q, err, "", "api")
 	})
 }
