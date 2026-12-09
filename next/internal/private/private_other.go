@@ -70,3 +70,5 @@ func copyAccess(src, dst string) error { return nil }
 func heldOpen(error) bool { return false }
 
 func openShared(name string) (*os.File, error) { return os.Open(name) }
+
+func readShared(name string) ([]byte, error) { return os.ReadFile(name) }
