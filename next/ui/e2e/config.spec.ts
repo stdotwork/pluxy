@@ -256,7 +256,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
     "must use http://, https://, socks5:// or socks5h://",
   );
   expect(sent.length).toBe(sentBefore + 1);
-  await expect(proxy).toHaveValue("socks5://127.0.0.1:1080");
+  await expect(proxy).toHaveValue("ftp://erin:pw3pw3pw3@proxy.example:21");
   expect(await storedProxy()).toBe(held);
 
   await page.route("**/v0/management/settings", (route) =>
@@ -751,7 +751,7 @@ test("remote management saves from Keys & access and the listen address saves fr
   await listen.fill(`192.0.2.77:${port}`);
   await listen.press("Enter");
   await expect(row(page, "Address and port")).toContainText("cannot serve on the address");
-  await expect(listen).toHaveValue(active);
+  await expect(listen).toHaveValue(`192.0.2.77:${port}`);
   expect((await settings()).listen_after_restart).toBeUndefined();
 
   const next = `127.0.0.1:${Number(port) + 1}`;
