@@ -136,19 +136,25 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return err
 	}
 	scope := signatureScope{caller: call.Request.Caller, account: call.Account.ID, model: call.Request.Model, conversation: openingHash(built.inner["contents"])}
+	built.tr.Losses = append(built.tr.Losses, scrubSignatures(built.inner, scope.foreign)...)
 	replayed := replaySignatures(built.inner, scope)
 	tracked := &sentTracker{out: out}
 	for attempt := 0; ; attempt++ {
 		var body []byte
 		var resp *http.Response
 		body, resp, err = sendGenerate(ctx, call, s, c, data, built)
-		if refusedSignature(asLLMError(err)) && len(replayed) > 0 {
+		if refusedSignature(asLLMError(err)) {
 			signatures.drop(replayed)
-			replayed = nil
-			if built, err = buildBody(call.Request, meta); err != nil {
-				return err
+			unsigned, rerr := buildBody(call.Request, meta)
+			if rerr != nil {
+				return rerr
 			}
-			body, resp, err = sendGenerate(ctx, call, s, c, data, built)
+			scrubbed := scrubSignatures(unsigned.inner, everySignature)
+			if len(scrubbed) > 0 || len(replayed) > 0 {
+				unsigned.tr.Losses = append(unsigned.tr.Losses, scrubbed...)
+				built, replayed = unsigned, nil
+				body, resp, err = sendGenerate(ctx, call, s, c, data, built)
+			}
 		}
 		if err == nil {
 			openNext := func(token string) (*http.Response, error) {

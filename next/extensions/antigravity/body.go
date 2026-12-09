@@ -43,7 +43,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		if err != nil {
 			return builtBody{}, err
 		}
-		if !claude && req.Options.ReasoningEffort != "" {
+		if !claude && meta.ThinkingLevel == 0 && req.Options.ReasoningEffort != "" {
 			var applied bool
 			body, applied, err = geminigenerate.ApplyEffort(body, req.Model, req.Options.ReasoningEffort)
 			if err != nil {
@@ -82,7 +82,9 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 			inner["generationConfig"], _ = json.Marshal(gen)
 		}
 	}
-	if claude && !tr.Passthrough {
+	if meta.ThinkingLevel != 0 {
+		losses = applyThinkingLevel(inner, req, meta, losses)
+	} else if claude && !tr.Passthrough {
 		losses = applyClaudeThinking(inner, req, meta, losses)
 	}
 	if claude {
