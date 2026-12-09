@@ -221,11 +221,20 @@ function ExtensionView(props: { id: string }) {
   );
 }
 
+const noticeOf = (body: unknown): string | undefined =>
+  typeof body === "object" && body !== null && "notice" in body && typeof body.notice === "string"
+    ? body.notice
+    : undefined;
+
 function useCall(reload: () => void) {
-  const { unauthorized, extensionsChanged } = useKit();
+  const { unauthorized, extensionsChanged, toasts } = useKit();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
-  const run = async (what: string, call: () => Promise<{ status: number }>, then?: () => void) => {
+  const run = async (
+    what: string,
+    call: () => Promise<{ status: number; body?: unknown }>,
+    then?: () => void,
+  ) => {
     setBusy(what);
     setError(undefined);
     const r = await call();
@@ -236,6 +245,8 @@ function useCall(reload: () => void) {
     extensionsChanged();
     reload();
     then?.();
+    const notice = noticeOf(r.body);
+    if (notice) toasts?.show({ kind: "note", tone: "warn", title: notice });
   };
   return { busy, error, run };
 }

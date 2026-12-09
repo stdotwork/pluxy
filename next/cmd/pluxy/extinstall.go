@@ -355,9 +355,17 @@ func printInstalled(x *invocation, r management.PackageReply) {
 	if p := r.Package; p.Trial {
 		x.printf("%s %s is on trial from %s: %s, %s\n", x.cell(p.ID), x.cell(p.Version), x.cell(p.From().String()), x.cell(p.State), x.cell(trustText(p.Installed)))
 		x.printf("It lasts until core stops; pluxy ext keep %s keeps it.\n", x.cell(p.ID))
+		printNotice(x, r)
 		return
 	}
 	x.printf("%s %s installed from %s: %s, %s\n", x.cell(r.Package.ID), x.cell(r.Package.Version), x.cell(r.Package.From().String()), x.cell(r.Package.State), x.cell(trustText(r.Package.Installed)))
+	printNotice(x, r)
+}
+
+func printNotice(x *invocation, r management.PackageReply) {
+	if r.Notice != "" {
+		x.eprintf("%s\n", x.errCell(r.Notice))
+	}
 }
 
 func trustText(p packages.Installed) string {

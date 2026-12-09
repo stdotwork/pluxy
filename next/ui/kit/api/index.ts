@@ -65,6 +65,6 @@ const t = strings("api", {
 
 export function problem(r: Reply<unknown>): string | undefined {
   if (r.status >= 200 && r.status < 300) return undefined;
-  if (r.status === 0) return t("unreachable");
+  if (r.status === 0) return r.error?.code === "timeout" ? r.error.message : t("unreachable");
   return r.error?.message ?? t("answered", { status: r.status });
 }

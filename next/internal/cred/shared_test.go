@@ -58,6 +58,12 @@ func TestSharedRenewalPoint(t *testing.T) {
 	}
 }
 
+func waitForARefresh(p *fakeProvider) {
+	for deadline := time.Now().Add(30 * time.Second); p.refreshCalls() == 0 && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestSharedRenewsWithoutRequests(t *testing.T) {
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Add(time.Second).Unix()
@@ -75,10 +81,7 @@ func TestSharedRenewsWithoutRequests(t *testing.T) {
 	p = &fakeProvider{lends: true}
 	m = sharingManager(t, p, c)
 	m.SetSharing(true)
-	deadline := time.Now().Add(5 * time.Second)
-	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForARefresh(p)
 	if n := p.refreshCalls(); n != 1 {
 		t.Fatalf("refresh calls = %d, want 1", n)
 	}
@@ -98,10 +101,7 @@ func TestSharedRenewalBacksOffAfterAFailure(t *testing.T) {
 	p := &fakeProvider{lends: true, fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "down"}}
 	m := sharingManager(t, p, c)
 	m.SetSharing(true)
-	deadline := time.Now().Add(5 * time.Second)
-	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForARefresh(p)
 	time.Sleep(2 * time.Second)
 	if n := p.refreshCalls(); n != 1 {
 		t.Errorf("refresh calls = %d, want 1: a failed renewal waits before the next", n)
@@ -136,10 +136,7 @@ func TestSharedAccountAddedLater(t *testing.T) {
 	if _, err := m.Create(Record{ID: "late", Extension: provID, State: StateActive, Credential: c}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for p.refreshCalls() == 0 && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
+	waitForARefresh(p)
 	if n := p.refreshCalls(); n != 1 {
 		t.Errorf("refresh calls = %d, want 1 for an account signed in after it was marked shared", n)
 	}

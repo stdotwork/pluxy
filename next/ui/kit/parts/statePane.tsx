@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconName } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
+import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, type Loaded, Notice } from "../ui";
-import { clock } from "./account";
 
 const t = strings("parts.statePane", {
   tryAgain: "Try again",
@@ -106,7 +106,8 @@ export function StatePane(props: {
   );
 }
 
-export const staleWords = (at?: number) => t("stale", { time: at === undefined ? "?" : clock(at) });
+export const staleWords = (at?: number) =>
+  t("stale", { time: at === undefined ? "?" : formatTime(at, "clock") });
 
 export function StaleNotice(props: { at?: number; error?: string; onRetry: () => unknown }) {
   const p = usePrivacy();

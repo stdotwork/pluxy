@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { backText, clockText, resetText } from "../kit/base/when";
+import { backText, resetText } from "../kit/base/when";
+import { clockText } from "../kit/time";
 
 const at = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).getTime();
 

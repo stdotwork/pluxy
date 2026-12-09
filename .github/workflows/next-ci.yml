@@ -1,22 +1,19 @@
 name: Next CI
 
 on:
-  # Pull requests and merge-queue groups run this through ci.yml, which runs it only when
-  # its paths below are touched.
   workflow_call:
+    inputs:
+      skip-heavy:
+        type: boolean
+        default: false
   workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * *'
   push:
     branches:
       - main
     paths:
-      - 'next/**'
-      - '!next/README.md'
-      - '!next/management/README.md'
-      - '!next/ui/README.md'
-      - '!next/app/README.md'
-      - '!next/protocol/README.md'
-      - '!next/corpus/README.md'
-      - '!next/app-tools/README.md'
+      - 'next/go.mod'
       - '.github/workflows/next-ci.yml'
 
 concurrency:
@@ -107,9 +104,13 @@ jobs:
             exit 1
           }
       - name: Test
+        if: inputs.skip-heavy != true
         env:
           PLUXY_REQUIRE_PANEL: '1'
         run: go test -race -count=1 -timeout 20m ./...
+      - name: Unit tests, without -race, e2e, corpus and conformance
+        if: inputs.skip-heavy == true
+        run: make test-quick
       # Firefox and WebKit need about 185 system packages the runner image lacks, and installing
       # them with apt fails whenever the Ubuntu archives are unreachable. Microsoft's Playwright
       # image for the installed Playwright version already has all three browsers and their
@@ -121,6 +122,7 @@ jobs:
       # https://mcr.microsoft.com/v2/playwright/manifests/v<version>-resolute, requested with
       # Accept: application/vnd.oci.image.index.v1+json); the step fails until it is there.
       - name: Pull the Playwright image for the browser tests
+        if: inputs.skip-heavy != true
         working-directory: next/ui
         timeout-minutes: 10
         run: |
@@ -136,6 +138,7 @@ jobs:
           docker pull "$image"
           echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Browser tests
+        if: inputs.skip-heavy != true
         working-directory: next/ui
         timeout-minutes: 15
         run: |
@@ -180,7 +183,7 @@ jobs:
       # The panel's screenshots (every chromium test) and the traces of failed tests, for a PR to
       # link as proof of what the UI showed. Kept 7 days.
       - name: Upload the browser test output
-        if: always()
+        if: always() && inputs.skip-heavy != true
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -191,6 +194,7 @@ jobs:
 
   windows:
     name: core (windows)
+    if: inputs.skip-heavy != true
     runs-on: windows-latest
     env:
       CGO_ENABLED: 0
@@ -232,6 +236,7 @@ jobs:
 
   bench:
     name: Benchmark check
+    if: inputs.skip-heavy != true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

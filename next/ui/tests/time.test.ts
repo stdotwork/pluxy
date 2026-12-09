@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import type { VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import {
+  clockText,
   compactTime,
+  formatTime,
   fullTime,
   LONGEST_COUNTDOWN_DAYS,
   parseTime,
@@ -88,6 +90,42 @@ test("the compact exact time leaves the date out today and the year out this yea
   expect(exact("2026-11-25T00:00:00Z")).toBe("25 Nov, 00:00:00");
   expect(exact("2025-11-24T22:58:38Z")).toBe("24 Nov 2025, 22:58:38");
   expect(compactTime(new Date("2026-11-24T22:58:38Z"), NOW, "en-US")).toBe("10:58:38 PM");
+});
+
+test("every time with a clock follows the locale's own clock, 12-hour or 24-hour", () => {
+  const at = new Date("2026-11-24T14:05:09Z");
+  const shown = (locale: string) =>
+    (["clock", "clockSeconds", "moment", "momentYear", "full"] as const).map((style) =>
+      formatTime(at, style, locale),
+    );
+  expect(shown("en-US")).toEqual([
+    "2:05 PM",
+    "2:05:09 PM",
+    "Nov 24, 2:05:09 PM",
+    "Nov 24, 2026, 2:05:09 PM",
+    "11/24/2026, 2:05:09 PM",
+  ]);
+  expect(shown("en-GB")).toEqual([
+    "14:05",
+    "14:05:09",
+    "24 Nov, 14:05:09",
+    "24 Nov 2026, 14:05:09",
+    "24/11/2026, 14:05:09",
+  ]);
+  expect(formatTime(new Date("2026-11-24T09:05:00Z"), "clock", "en-GB")).toBe("09:05");
+  expect(formatTime(new Date("not a time"), "clock")).toBe("");
+  expect(formatTime(Number.NaN, "date")).toBe("");
+});
+
+test("a time near now names its day and clock, and one further off only its date", () => {
+  const near = (iso: string, locale: string) => clockText(new Date(iso), NOW, locale);
+  expect(near("2026-11-24T21:00:00Z", "en-US")).toBe("9:00 PM");
+  expect(near("2026-11-23T21:00:00Z", "en-US")).toBe("yesterday 9:00 PM");
+  expect(near("2026-11-25T08:30:00Z", "en-US")).toBe("tomorrow 8:30 AM");
+  expect(near("2026-11-26T08:30:00Z", "en-US")).toBe("Thu 8:30 AM");
+  expect(near("2026-11-21T08:30:00Z", "en-GB")).toBe("Sat 08:30");
+  expect(near("2026-12-02T08:30:00Z", "en-US")).toBe("Dec 2");
+  expect(near("2027-01-05T08:30:00Z", "en-GB")).toBe("5 Jan 2027");
 });
 
 test("a page's time is a <time> with the machine's time and the exact local time as its title", () => {

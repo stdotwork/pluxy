@@ -134,15 +134,20 @@ the corpus cannot run or re-record it: the recorded replies are the reference.
 
 Workflows live in `.github/workflows/`, one set per folder, each limited to its folder's paths.
 Pull requests and merge-queue groups run them through `ci.yml`, whose `gate` job is the one
-required check; otherwise each workflow's own triggers start it (pushes to `main`,
-manual runs or tags, as its file says; the two Windows and macOS platform workflows run on
-`main` once a day instead of on every push).
+required check; otherwise each workflow's own triggers start it (a daily run on `main`, manual
+runs or tags, as its file says). `main` gets no run per merge: the merge queue already tested that
+exact commit, so `next-ci.yml` and `next-app.yml` run on a push to `main` only when it changes a
+file their caches are keyed on (`docs/ci.md`, "Pushes to `main`").
 
-A pull request's run leaves out the heavy jobs: `next-app.yml`'s Linux native shards and all of
-`next-app-platforms.yml`. Merge-queue groups always run them. Label a PR `full-ci` to run them on
-the PR too; adding the label reruns its checks. A manual run of either workflow on the branch also
-works. Label a PR whose change is mainly native or platform code, so failures show before it is
-queued; docs, core-only and CI PRs go without it.
+A pull request's run is the fast checks only: build, vet, `gofmt`, staticcheck, the lints, the
+comment and docs checks, the UI's and the app's type check, lint and unit tests, the app's Rust
+checks, and the Go tests without `-race`, e2e, corpus and conformance (`make test-quick`). The heavy
+jobs (the `-race` suite, browser tests, bench, the Windows core job, the Linux native shards, the
+Windows and macOS workflows and the app tools pack) run in every merge-queue group whose change
+reaches them. Label a PR `full-ci` to run them on the PR too; adding the label reruns its checks.
+A manual run on the branch of a workflow that has `workflow_dispatch` also works. Label a PR whose
+change is mainly native or platform code, so failures show before it is queued; docs, core-only and
+CI PRs go without it.
 
 A pull request or merge-queue group whose files are all docs (Markdown files in `docs/` and at
 the top of the repository, the `README.md` files `TestDocs` reads, and the PR template) runs only

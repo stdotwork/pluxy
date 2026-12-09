@@ -586,7 +586,7 @@
   }
 
   .account-requests .request-line {
-    grid-template-columns: 8.5ch minmax(0, 1fr) 7ch auto 16px;
+    grid-template-columns: minmax(11ch, max-content) minmax(0, 1fr) 7ch auto 16px;
   }
 
   .account-requests :is(.request-account, .request-key, .request-tokens) {

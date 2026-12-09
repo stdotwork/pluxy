@@ -7,6 +7,7 @@ import { exactMoney, money, priceText, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
+import { fullTime, parseTime } from "../time";
 import { Detail, Facts, TraceId } from "../ui";
 import { decisionOf, shortCount, whyOf } from "./activity";
 import { WordChip } from "./activityChips";
@@ -110,8 +111,8 @@ export function RequestPane(props: {
   const source = requestSource({ event: e, keys: props.keys, packages: props.packages, mask: p.id });
   const tokens = e.tokens ?? {};
   const tried = e.tried ?? [];
-  const when = new Date(e.timestamp);
-  const full = Number.isNaN(when.getTime()) ? e.timestamp : when.toLocaleString();
+  const when = parseTime(e.timestamp);
+  const full = when ? fullTime(when) : e.timestamp;
   const reported = tokens.input_tokens !== undefined || tokens.output_tokens !== undefined;
   const lines = decision ? story.rest : story.lines;
   const cost = costTile(e);

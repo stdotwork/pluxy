@@ -320,7 +320,9 @@ func TestStartRemovesStaleExtensionFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(tmp) })
-	t.Setenv("TMPDIR", tmp)
+	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(v, tmp)
+	}
 	old := time.Now().Add(-2 * time.Hour)
 	mk := func(name string) string {
 		d := filepath.Join(tmp, name)

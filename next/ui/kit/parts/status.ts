@@ -2,9 +2,8 @@ import type { Account } from "../api/accounts";
 import type { Chain } from "../api/chains";
 import type { Package } from "../api/packages";
 import type { QuotaLimit } from "../api/quota";
-import { clockText } from "../base/when";
 import { strings } from "../strings";
-import { shortDuration } from "../time";
+import { clockText, shortDuration } from "../time";
 import {
   accountCondition,
   accountHref,
@@ -56,7 +55,8 @@ const t = strings("parts.status", {
   stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
   stoppedOff: "You turned off the {provider} AI service, so nothing reaches it.",
   offWhy: "You turned it off. pluxy sends it no requests.",
-  asideWhy: "{provider} requests use your {serving}. It takes requests only through a fallback you build.",
+  asideWhy:
+    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
   asideChained: "{provider} requests use your {serving}. Your fallback for {model} uses it.",
   subscriptions: "subscriptions",
   apiKeys: "API keys",

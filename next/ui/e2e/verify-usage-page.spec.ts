@@ -74,12 +74,12 @@ test("requests keep object-like model names and nanosecond timestamps", async ({
   const toStringRow = rows.filter({ has: page.getByText("toString", { exact: true }) });
   const protoRow = rows.filter({ has: page.getByText("__proto__", { exact: true }) });
   await expect(constructorRow.locator("time")).toHaveAttribute("datetime", at(0));
-  await expect(constructorRow.locator("time")).toHaveText("10:05:38");
+  await expect(constructorRow.locator("time")).toHaveText("10:05:38 AM");
   await expect(toStringRow.locator("time")).toHaveAttribute("datetime", at(1));
-  await expect(toStringRow.locator("time")).toHaveText("10:05:38");
+  await expect(toStringRow.locator("time")).toHaveText("10:05:38 AM");
   await expect(protoRow.locator("time")).toHaveAttribute("datetime", at(2));
   await expect(constructorRow.locator("time")).toHaveAttribute("title", /4\/15\/2026,\s10:05:38\sAM/);
-  await expect(protoRow.locator("time")).toHaveText("00:00:00");
+  await expect(protoRow.locator("time")).toHaveText("12:00:00 AM");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
     "Thursday, April 16",
     "Wednesday, April 15",
