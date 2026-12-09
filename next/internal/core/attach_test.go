@@ -22,6 +22,13 @@ const settingsFakeID = "coretest/settings"
 
 func serveSettingsFake() {
 	fmt.Fprintf(os.Stderr, "%s started\n", os.Getenv(protocol.EnvExtensionID))
+	if f, err := os.OpenFile("starts.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintf(f, "%d\n", os.Getpid())
+		f.Close()
+	}
+	if _, err := os.Stat("fail-to-start"); err == nil {
+		os.Exit(2)
+	}
 	err := sdk.Serve(sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0",
 		Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			if call.Request.Model == holdModel {
