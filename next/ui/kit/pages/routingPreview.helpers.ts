@@ -6,6 +6,7 @@ export const OUT_REASONS = [
   "paused",
   "busy",
   "needs_login",
+  "waiting_for_home",
   "banned",
   "disabled",
   "quota_only",

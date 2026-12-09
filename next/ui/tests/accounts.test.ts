@@ -395,6 +395,25 @@ test("an account pluxy took out says how often it was refused and when pluxy tri
   expect(lineOf([waiting], "waiting").status.sentence).toBe(
     "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
   );
+  const lent = (state: string) =>
+    lineOf(
+      [account("lent", { source: "home", kind: "oauth", health: { state, failures: failures("auth") } })],
+      "lent",
+    ).status;
+  expect([lent("needs_login").word, lent("needs_login").fix]).toEqual([
+    "Signed out",
+    { kind: "link", label: "See what to do", href: "#/accounts/lent", primary: true },
+  ]);
+  const away = lent("waiting_for_home");
+  expect([away.kind, away.group, away.word, away.fix]).toEqual([
+    "waiting_for_home",
+    "waiting",
+    "Waiting for home",
+    undefined,
+  ]);
+  expect(away.sentence).toBe(
+    "Claude is waiting for your home to send a new sign-in. Check that your home is online. It comes back by itself.",
+  );
   expect(said("shut")[0]).toBe("Closed");
   expect(said("shut")[1]).toStartWith("Claude closed or suspended it. It was refused 3 times in a row.");
 });

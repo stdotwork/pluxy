@@ -132,6 +132,7 @@ const t = strings("routing.preview", {
   "left.paused": "Provider paused",
   "left.busy": "At their limit of requests at once",
   "left.needs_login": "Needs sign-in",
+  "left.waiting_for_home": "Waiting for home",
   "left.banned": "Closed by provider",
   "left.disabled": "Turned off",
   "left.quota_only": "Only show quota",
@@ -427,6 +428,7 @@ function groupTitle(reason: string): string {
     case "paused":
     case "busy":
     case "needs_login":
+    case "waiting_for_home":
     case "banned":
     case "disabled":
     case "quota_only":
