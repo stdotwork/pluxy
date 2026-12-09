@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -42,6 +43,33 @@ func TestOpenAIRESTReplyCarriesTheUpstreamsStatusAndContentDisposition(t *testin
 			}
 			if !reflect.DeepEqual(rec.reply, tc.want) {
 				t.Fatalf("reply = %+v, want %+v", rec.reply, tc.want)
+			}
+		})
+	}
+}
+
+func TestAudioReplyCarriesTheUpstreamsStatusAndContentDisposition(t *testing.T) {
+	disposition := `attachment; filename="speech.mp3"`
+	for _, c := range []struct {
+		name   string
+		status int
+		want   int
+	}{{"200", 200, 200}, {"201", 201, 201}, {"206 is left to core's 200", 206, 0}} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, _ := newCompactUpstream(t, func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+				w.Header().Set("Content-Type", "audio/mpeg")
+				w.Header().Set("Content-Disposition", disposition)
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, "mp3")
+			})
+			out := &bodyRecorder{}
+			call := usageCall(llm.FormatOpenAIAudioSpeech, "m", `{"model":"m","input":"hi"}`, srv.URL)
+			if err := audioTo(context.Background(), call, out); err != nil {
+				t.Fatal(err)
+			}
+			want := llm.EndpointReply{ContentType: "audio/mpeg", Status: c.want, Headers: map[string]string{"content-disposition": disposition}}
+			if !reflect.DeepEqual(out.reply, want) {
+				t.Fatalf("reply = %+v, want %+v", out.reply, want)
 			}
 		})
 	}

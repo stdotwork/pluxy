@@ -94,7 +94,7 @@ func TestCORSListedOrigin(t *testing.T) {
 	if got := hd.Get("Access-Control-Allow-Methods"); got != "GET, POST, OPTIONS" {
 		t.Errorf("Access-Control-Allow-Methods = %q", got)
 	}
-	if got := hd.Get("Access-Control-Expose-Headers"); got != "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By" {
+	if got := hd.Get("Access-Control-Expose-Headers"); got != "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By, Content-Disposition" {
 		t.Errorf("Access-Control-Expose-Headers = %q", got)
 	}
 

@@ -299,7 +299,10 @@ func requestFileIDs(req llm.Request) []string {
 }
 
 func endpointReply(resp *http.Response, contentType string) llm.EndpointReply {
-	reply := llm.EndpointReply{ContentType: contentType, Status: resp.StatusCode}
+	reply := llm.EndpointReply{ContentType: contentType}
+	if llm.EndpointReplyStatusOK(resp.StatusCode) {
+		reply.Status = resp.StatusCode
+	}
 	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
 		reply.Headers = map[string]string{"content-disposition": cd}
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -116,7 +117,7 @@ func (m *meter) finish(ev llm.Event) {
 	if m == nil || m.done {
 		return
 	}
-	e := m.event(http.StatusOK, "ok")
+	e := m.event(cmp.Or(m.sent, http.StatusOK), "ok")
 	e.Tokens = usage.TokensOf(ev.Usage)
 	m.record(e)
 }

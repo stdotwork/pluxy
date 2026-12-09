@@ -480,13 +480,18 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension's endpoint reply has status %d, not a 2xx", reply.Status)})
 		return
 	}
+	status := http.StatusOK
+	if llm.EndpointReplyStatusOK(reply.Status) {
+		status = cmp.Or(reply.Status, http.StatusOK)
+	}
+	noBody := status == http.StatusNoContent
 	if ev.Response.Format != ep.format {
 		// A reply for another endpoint must not reach this one's client.
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", ep.format, ev.Response.Format)})
 		return
 	}
 	sse := wirecase.IsEventStream(reply.ContentType)
-	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
+	comments := sse && !noBody && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
 	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
 	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)
@@ -494,12 +499,9 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Accel-Buffering", "no")
 	}
-	for name, value := range reply.Headers {
-		if llm.EndpointReplyHeaders[strings.ToLower(name)] && len(value) <= 1024 && !strings.ContainsAny(value, "\r\n") {
-			w.Header().Set(name, value)
-		}
+	if disposition := reply.Headers["content-disposition"]; headerValueOK(disposition) {
+		w.Header().Set("Content-Disposition", disposition)
 	}
-	status := cmp.Or(reply.Status, http.StatusOK)
 	w.WriteHeader(status)
 	if m != nil {
 		m.sent = status
@@ -510,6 +512,9 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	var out io.Writer = w
 	flush := rc.Flush
 	var ka *keepAlive
+	if noBody {
+		out = io.Discard
+	}
 	if comments {
 		ka = startKeepAlive(w, rc)
 		defer ka.stop()
@@ -603,4 +608,18 @@ func (d *base64Pieces) next(piece string) ([]byte, error) {
 	n := len(s) - len(s)%4
 	d.pending = s[n:]
 	return base64.StdEncoding.DecodeString(s[:n])
+}
+
+const maxReplyHeaderValue = 1024
+
+func headerValueOK(v string) bool {
+	if v == "" || len(v) > maxReplyHeaderValue {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if c := v[i]; c < 0x20 && c != '\t' || c == 0x7f {
+			return false
+		}
+	}
+	return true
 }
