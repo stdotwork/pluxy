@@ -445,6 +445,7 @@ type streamEvent struct {
 
 type StreamDecoder struct {
 	started      bool
+	pending      []llm.Event
 	done         bool
 	next         int
 	items        map[int]int
@@ -589,11 +590,17 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		_ = json.Unmarshal(ev.Response, &r)
 	}
 	if !d.started {
-		info := llm.ResponseInfo{ID: r.ID, Model: r.Model, Created: r.CreatedAt}
-		if ev.Type == "response.created" {
-			return d.start(out, info, raw), nil
+		if !strings.HasPrefix(ev.Type, "response.") {
+			d.pending = append(d.pending, llm.Event{Type: llm.EventNative, Raw: raw})
+			return nil, nil
 		}
+		info := llm.ResponseInfo{ID: r.ID, Model: r.Model, Created: r.CreatedAt}
 		out = d.start(out, info, raw)
+		out = append(out, d.pending...)
+		d.pending = nil
+		if ev.Type == "response.created" {
+			return out, nil
+		}
 		raw = nil
 	}
 	native := func() []llm.Event {
