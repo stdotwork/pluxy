@@ -286,15 +286,15 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	for _, a := range known {
 		a.rev = r.state.revision(a.ID)
 	}
-	old := r.accounts
+	old, cur := tracked(r.known), tracked(known)
 	var changed, fresh []*Account
 	kept := map[string]bool{}
 	for _, a := range old {
-		i := slices.IndexFunc(list, func(b *Account) bool { return b.ID == a.ID })
+		i := slices.IndexFunc(cur, func(b *Account) bool { return b.ID == a.ID })
 		switch {
 		case i < 0:
-		case same != nil && !same(a, list[i]):
-			changed, fresh = append(changed, a), append(fresh, list[i])
+		case same != nil && !same(a, cur[i]):
+			changed, fresh = append(changed, a), append(fresh, cur[i])
 		default:
 			kept[a.endpoint()] = true
 		}
@@ -305,12 +305,26 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	r.same = same
 	r.lists.retain(known, changed, same == nil)
 	for _, a := range old {
-		waiting := slices.ContainsFunc(known, func(b *Account) bool { return b.ID == a.ID && b.Held == HealthWaitingForHome })
-		if !waiting && !slices.ContainsFunc(list, func(b *Account) bool { return b.ID == a.ID }) {
+		if !slices.ContainsFunc(cur, func(b *Account) bool { return b.ID == a.ID }) {
 			r.state.forget(a.ID)
 		}
 	}
 	return nil
+}
+
+func tracked(accounts []*Account) []*Account {
+	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.Held != "" && a.Held != HealthWaitingForHome })
+}
+
+func (r *Router) Tracked() []Account {
+	r.mu.RLock()
+	accounts := tracked(r.known)
+	r.mu.RUnlock()
+	out := make([]Account, len(accounts))
+	for i, a := range accounts {
+		out[i] = *a
+	}
+	return out
 }
 
 func (r *Router) Accounts() []Account {
