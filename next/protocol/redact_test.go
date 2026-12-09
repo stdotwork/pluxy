@@ -642,7 +642,6 @@ func TestRedactorSecretAcrossAJSONQuote(t *testing.T) {
 		{[]string{`secretkey"`}, `{"a":"{\"b\":\"{\\\"c\\\":\\\"xx secret%6Bey\\\"}\"}"}`, `{"a":"{\"b\":\"{\\\"c\\\":\\\"xx [redacted]\\\"}\"}"}`},
 		{[]string{`k"`}, `{"a":"{\"b\":\"atk\"}"}`, `{"a":"{\"b\":\"atk\"}"}`},
 		{[]string{`ok"`}, `{"a":"{\"b\":\"look\"}"}`, `{"a":"{\"b\":\"look\"}"}`},
-		{[]string{"nabcdefgh"}, `{"a":"{\"b\":\"x\\nabcdefgh\"}"}`, `{"a":"{\"b\":\"x[redacted]\"}"}`},
 	} {
 		var cs []*Credential
 		for _, k := range c.keys {
@@ -659,6 +658,34 @@ func TestRedactorSecretAcrossAJSONQuote(t *testing.T) {
 			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); showsMore(r, body, c.want) != "" {
 				t.Errorf("keys %q: %q cut at %d: body %q shows more than %q", c.keys, c.in, i, body, c.want)
 			}
+		}
+	}
+}
+
+func TestRedactorKeepsDeeplyNestedJSONValid(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "nabcdefgh"})
+	in := `{"c":"x\nabcdefgh"}`
+	for depth := 1; depth <= 4; depth++ {
+		inner, _ := json.Marshal(in)
+		in = `{"c":` + string(inner) + `}`
+		got := r.String(in)
+		if raw := r.Raw(json.RawMessage(in)); string(raw) != got {
+			t.Errorf("depth %d: Raw %s, String %s", depth, raw, got)
+		}
+		for i := 0; i <= len(in); i++ {
+			if body := redactPieces(t, r, []string{in[:i], in[i:]}); showsMore(r, body, got) != "" {
+				t.Errorf("depth %d: cut at %d: body %q shows more than %q", depth, i, body, got)
+			}
+		}
+		for level := 0; level <= depth; level++ {
+			var v struct{ C string }
+			if err := json.Unmarshal([]byte(got), &v); err != nil {
+				t.Fatalf("depth %d: level %d of %s is not JSON: %v", depth, level, got, err)
+			}
+			got = v.C
+		}
+		if got != "x"+Redacted {
+			t.Errorf("depth %d: innermost value %q, want %q", depth, got, "x"+Redacted)
 		}
 	}
 }
