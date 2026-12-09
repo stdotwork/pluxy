@@ -38,7 +38,7 @@ func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error)
 	if err != nil {
 		return nil, err
 	}
-	if s.Websockets == nil || !*s.Websockets {
+	if s.Websockets != nil && !*s.Websockets {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "the account's upstream WebSocket is off (settings.websockets)"}
 	}
 	sctx, cancel := context.WithCancel(context.Background())
@@ -342,6 +342,10 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 			reportQuota(out, a, resp.Header)
+			if refusesWebSockets(resp.StatusCode) {
+				return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Status: resp.StatusCode,
+					Message: "the upstream answered the WebSocket upgrade with " + resp.Status + "; its turns go over HTTP"}
+			}
 			return nil, replyError(resp, ur.model, set.ModelLevelCooling)
 		}
 		if ctx.Err() != nil {
@@ -356,6 +360,14 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	s.conn = c
 	s.mu.Unlock()
 	return c, nil
+}
+
+func refusesWebSockets(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUpgradeRequired, http.StatusNotImplemented:
+		return true
+	}
+	return false
 }
 
 func (s *wsSession) Interrupt(raw json.RawMessage) {

@@ -330,6 +330,30 @@ func (s *wsSocket) handle(data []byte) bool {
 	return s.runTurn(g, msg, model, "")
 }
 
+func refusesSessions(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential
+}
+
+type sessionOrHTTP struct {
+	route.Stream
+	refused func() route.Stream
+}
+
+func (t *sessionOrHTTP) Next() llm.Event {
+	ev := t.Stream.Next()
+	if t.refused == nil {
+		return ev
+	}
+	fallback := t.refused
+	t.refused = nil
+	if ev.Type != llm.EventError || !refusesSessions(ev.Error) {
+		return ev
+	}
+	t.Stream.Close()
+	t.Stream = fallback()
+	return t.Stream.Next()
+}
+
 func jsonString(v json.RawMessage) string {
 	var s string
 	_ = json.Unmarshal(v, &s)
@@ -459,34 +483,41 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		}
 	default:
 		rr.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
-			if s.session != nil && !s.session.Ended() && s.sessionExt == ext && s.session.AccountID() == a.ID {
-				attempted(wsModeSession, s.session, ext)
-				return s.session.Turn(ctx, a, req)
-			}
 			key := ext + "\x00" + a.ID
+			overHTTP := func() route.Stream {
+				attempted(wsModeHTTP, nil, "")
+				if httpTurn.Warmup {
+					return newWarmup(model)
+				}
+				send := route.Renamed(httpReq, req.Model)
+				send.Caller = req.Caller
+				if s := req.Options.ThinkingSuffix; s != "" {
+					send.Options.ThinkingSuffix, send.Options.ReasoningEffort = s, req.Options.ReasoningEffort
+				}
+				return g.Attempt(ctx, ext, a, send)
+			}
+			refused := func() route.Stream {
+				s.noSession[key] = true
+				return overHTTP()
+			}
+			if s.session != nil && !s.session.Ended() && s.sessionExt == ext && s.session.AccountID() == a.ID && !s.noSession[key] {
+				attempted(wsModeSession, s.session, ext)
+				return &sessionOrHTTP{Stream: s.session.Turn(ctx, a, req), refused: refused}
+			}
 			if g.OpenSession != nil && !s.noSession[key] {
 				ns, e := g.OpenSession(ctx, ext, a, protocol.SessionInfo{Format: protocol.SessionOpenAIResponses})
 				if e == nil {
 					opened = append(opened, ns)
 					attempted(wsModeSession, ns, ext)
-					return ns.Turn(ctx, a, req)
+					return &sessionOrHTTP{Stream: ns.Turn(ctx, a, req), refused: refused}
 				}
-				if e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
+				if !refusesSessions(e) {
 					attempted("", nil, "")
 					return failedTurn(e)
 				}
 				s.noSession[key] = true
 			}
-			attempted(wsModeHTTP, nil, "")
-			if httpTurn.Warmup {
-				return newWarmup(model)
-			}
-			send := route.Renamed(httpReq, req.Model)
-			send.Caller = req.Caller
-			if s := req.Options.ThinkingSuffix; s != "" {
-				send.Options.ThinkingSuffix, send.Options.ReasoningEffort = s, req.Options.ReasoningEffort
-			}
-			return g.Attempt(ctx, ext, a, send)
+			return overHTTP()
 		}
 	}
 	s.mu.Lock()

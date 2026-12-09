@@ -2046,7 +2046,7 @@ The extension answers with one frame:
   or at the first turn.
 - An `error` event, after which it closes the connection: it will not hold this session. Code
   `unsupported` with scope `credential` means this account does not take sessions (for example,
-  its settings leave the upstream WebSocket off); core then sends the same requests to that account
+  its settings turn the upstream WebSocket off); core then sends the same requests to that account
   as separate `generate` calls and keeps the conversation itself. Any other error fails the
   request that needed the session.
 
@@ -2138,6 +2138,10 @@ after applying the turn's [payload rules](#payload-rules) to it.
   the message in `error.raw`; codes and scopes are chosen as for the same failure over HTTP.
 - A connection lost during a turn ends it with an `error`: code `unavailable`, status 502,
   `provider_code` `upstream_websocket_lost`, not retryable (the upstream may have run the turn).
+- A turn whose upstream will not take a WebSocket (it answered the upgrade with a status that says
+  so, such as 404, 405 or 426) fails before any other event with an `error`: code `unsupported`,
+  scope `credential`. Core then answers that turn, and the client socket's later turns on that
+  account, as it does for an account that takes no sessions.
 - A turn that continues a response the session no longer holds (its connection was lost) fails
   before any other event with an `error`: code `invalid_request`, status 409, scope `request`,
   `provider_code` `previous_response_not_found`. The client must send the whole conversation again,
