@@ -29,6 +29,7 @@ type Redactor struct {
 	byFirst [256][]string
 	min     int
 	chars   [256]bool
+	spells  [256]bool
 	numeric bool
 	fffd    bool
 }
@@ -83,7 +84,11 @@ func NewRedactor(cs ...*Credential) *Redactor {
 		}
 		red.numeric = red.numeric || numeric
 		red.fffd = red.fffd || strings.ContainsRune(v, utf8.RuneError)
-		red.words = red.words || len(v) < minFragment && (letter(v[0]) || letter(v[len(v)-1]))
+		red.words = red.words || wordForm(v)
+	}
+	red.words = red.words && !red.fffd
+	for c := range 256 {
+		red.spells[c] = red.chars[c] || strings.IndexByte(escapeSyntax, byte(c)) >= 0 || !utf8.RuneStart(byte(c))
 	}
 	red.find = strings.NewReplacer(gone...)
 	return red
@@ -366,7 +371,7 @@ func (r *Redactor) text(s string, depth int, c around) string {
 	}
 	if depth < maxDepth {
 		if t := strings.TrimSpace(s); t != "" && strings.IndexByte(`{["`, t[0]) >= 0 && json.Valid([]byte(t)) {
-			return string(r.redactJSON([]byte(s), depth+1, c.pieces))
+			return string(r.redactJSON([]byte(s), depth+1, c.json()))
 		}
 	}
 	if r.words && !c.pieces && r.liveEscape(s) {
@@ -484,6 +489,15 @@ type around struct {
 	spans   []span
 	spelled *spelling
 	pieces  bool
+	body    *BodyRedactor
+	at      int
+}
+
+func (c around) json() around {
+	if c.spans != nil {
+		return around{pieces: c.pieces}
+	}
+	return around{pieces: c.pieces, body: c.body, at: c.at}
 }
 
 type spelling struct {
@@ -511,11 +525,125 @@ func (p *spelling) holds(i int) bool {
 }
 
 func (r *Redactor) inWord(s string, start, end int, c around) bool {
-	if !r.words || c.pieces || end-start >= minFragment {
+	if !r.words || end-start >= minFragment {
+		return false
+	}
+	if c.pieces {
+		return c.body != nil && c.bodyWord(s, start, end)
+	}
+	if !r.settledWord(s, start, end, true, true) {
 		return false
 	}
 	before := start > 0 && letter(s[start]) && c.plain(s, start) && c.word(s, start-1, -1) && !r.covered(s, start-1, c)
 	return before || end < len(s) && letter(s[end-1]) && c.plain(s, end-1) && c.word(s, end, 1) && !r.covered(s, end, c)
+}
+
+func (c around) bodyWord(s string, start, end int) bool {
+	lo := start
+	if c.spans != nil {
+		lo = c.spans[start].lo()
+		for k := start; k < end; k++ {
+			if c.spans[k].lo() != lo+k-start || c.spans[k].hi() != lo+k-start+1 {
+				return false
+			}
+		}
+	}
+	return c.body.wordAt(c.at+lo, s[start:end])
+}
+
+const wordReach = 64
+
+func wordForm(f string) bool {
+	return len(f) < minFragment && (letter(f[0]) || letter(f[len(f)-1]))
+}
+
+func plainWord(f string) bool {
+	for i := range len(f) {
+		if !letter(f[i]) {
+			return false
+		}
+	}
+	return len(f) < minFragment && strings.Trim(f, "eE") != ""
+}
+
+func (r *Redactor) inRun(c byte) bool { return letter(c) || r.spells[c] || c >= utf8.RuneSelf }
+
+func (r *Redactor) settledWord(s string, i, j int, start, end bool) bool {
+	if !r.words || !wordForm(s[i:j]) || !(i > 0 && letter(s[i]) && letter(s[i-1])) && !(j < len(s) && letter(s[j-1]) && letter(s[j])) {
+		return false
+	}
+	a := i
+	for a > 0 && r.inRun(s[a-1]) {
+		if i-a == wordReach {
+			return false
+		}
+		a--
+	}
+	if a < 2 && !start || a >= 2 && s[a-2] == '\\' {
+		return false
+	}
+	e := j
+	for e < len(s) && r.inRun(s[e]) {
+		if e-j == wordReach {
+			return false
+		}
+		e++
+	}
+	if e == len(s) && !end || strings.ContainsAny(s[a:e], `\%`) || !utf8.ValidString(s[a:e]) {
+		return false
+	}
+	others, coverBefore, coverAfter := false, false, false
+	for p := a; p < e; p++ {
+		for _, f := range r.byFirst[s[p]] {
+			if p == i && len(f) == j-i || !strings.HasPrefix(s[p:], f) {
+				continue
+			}
+			if p < j && p+len(f) > i || !plainWord(f) {
+				return false
+			}
+			others = true
+			coverBefore = coverBefore || p+len(f) == i
+			coverAfter = coverAfter || p == j
+		}
+	}
+	if others && (r.chars['['] || r.chars[']']) {
+		return false
+	}
+	before := i > 0 && letter(s[i]) && letter(s[i-1]) && !coverBefore
+	after := j < len(s) && letter(s[j-1]) && letter(s[j]) && !coverAfter
+	if !before && !after {
+		return false
+	}
+	wl, wr := i, j
+	for wl > a && letter(s[wl-1]) {
+		wl--
+	}
+	for wr < e && letter(s[wr]) {
+		wr++
+	}
+	if strings.Trim(s[wl:wr], numberChars) == "" {
+		return false
+	}
+	num := func(c byte) bool { return strings.IndexByte(numberChars, c) >= 0 }
+	if num(s[i]) {
+		k := i
+		for k > a && num(s[k-1]) {
+			k--
+		}
+		if k == a && a > 0 && num(s[a-1]) {
+			return false
+		}
+	}
+	if num(s[j-1]) {
+		k := j
+		for k < e && num(s[k]) {
+			k++
+		}
+		if k == e && e < len(s) && num(s[e]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c around) word(s string, i, step int) bool {
@@ -822,7 +950,7 @@ func (r *Redactor) raw(b json.RawMessage) json.RawMessage {
 	}
 	var out []byte
 	if json.Valid(b) {
-		out = r.redactJSON(b, 0, false)
+		out = r.redactJSON(b, 0, around{})
 	} else {
 		out = []byte(r.text(string(b), 0, around{}))
 	}
@@ -837,7 +965,7 @@ func (r *Redactor) Raw(b json.RawMessage) json.RawMessage { return r.raw(b) }
 
 func view(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
 
-func (r *Redactor) redactJSON(b []byte, depth int, pieces bool) []byte {
+func (r *Redactor) redactJSON(b []byte, depth int, c around) []byte {
 	var out []byte
 	last := 0
 	for i := 0; i < len(b); i++ {
@@ -868,7 +996,7 @@ func (r *Redactor) redactJSON(b []byte, depth int, pieces bool) []byte {
 			if bytes.IndexByte(content, '\\') >= 0 || r.fffd && !utf8.Valid(content) {
 				s, spans, _ = unescapeLayer(view(content), nil, true, jsonEscapes|fixUTF8)
 			}
-			if red := r.text(s, depth, around{spans: spans, pieces: pieces}); red != s {
+			if red := r.text(s, depth, around{spans: spans, pieces: c.pieces, body: c.body, at: c.at + i + 1}); red != s {
 				out = append(append(out, b[last:i]...), keepBytes(content, s, spans, red)...)
 				last = end + 1
 			}
@@ -1103,13 +1231,7 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 }
 
 func (r *Redactor) Body() *BodyRedactor {
-	b := &BodyRedactor{r: r}
-	if r != nil {
-		for c := range 256 {
-			b.spelled[c] = r.chars[c] || strings.IndexByte(escapeSyntax, byte(c)) >= 0 || !utf8.RuneStart(byte(c))
-		}
-	}
-	return b
+	return &BodyRedactor{r: r, words: r != nil && r.words}
 }
 
 type numState uint8
@@ -1126,7 +1248,6 @@ const (
 // on now; Flush returns the rest once the body ends (a body that breaks off can drop it instead).
 type BodyRedactor struct {
 	r       *Redactor
-	spelled [256]bool
 	held    string
 	sent    int
 	partial string
@@ -1136,6 +1257,14 @@ type BodyRedactor struct {
 	stretch int
 	num     numState
 	numTail bool
+	words   bool
+	queue   []string
+	queued  int
+	seen    string
+	seenAt  int
+	fed     int
+	root    string
+	final   bool
 }
 
 const maxNumberHold = 64
@@ -1152,7 +1281,7 @@ func (b *BodyRedactor) maxStretch() int { return 6*maxDepth + len(b.r.forms[0]) 
 
 const escapeSyntax = `\%"/bfnrtu0123456789abcdefABCDEF`
 
-func (b *BodyRedactor) spells(c byte) bool { return b.spelled[c] }
+func (b *BodyRedactor) spells(c byte) bool { return b.r.spells[c] }
 
 const maxChunk = 16 << 10
 
@@ -1164,6 +1293,16 @@ func (b *BodyRedactor) Write(piece string) string {
 	if b.r.fffd {
 		piece = b.fixUTF8(piece, false)
 	}
+	if b.words {
+		b.seen += piece
+		b.queue = append(b.queue, piece)
+		b.queued += len(piece)
+		return b.drain()
+	}
+	return b.feed(piece)
+}
+
+func (b *BodyRedactor) feed(piece string) string {
 	if len(piece) <= maxChunk {
 		return b.write(piece)
 	}
@@ -1184,16 +1323,71 @@ func (b *BodyRedactor) Write(piece string) string {
 }
 
 func (b *BodyRedactor) write(piece string) string {
+	b.fed += len(piece)
+	s := b.held + piece
+	b.root = s
 	if b.drop {
-		return b.dropping(b.held+piece, len(b.held), false)
+		return b.dropping(s, len(b.held), false)
 	}
 	if b.cont {
-		return b.follow(b.held+piece, false)
+		return b.follow(s, false)
 	}
 	if b.num != numNone {
-		return b.writeNum(b.held+piece, len(b.held), false)
+		return b.writeNum(s, len(b.held), false)
 	}
-	return b.emit(b.held+piece, false)
+	return b.emit(s, false)
+}
+
+func (b *BodyRedactor) drain() string {
+	ready := b.seenAt + b.undecided(b.fed-b.seenAt)
+	var out strings.Builder
+	for len(b.queue) > 0 && (b.final || b.queued > maxChunk || b.fed+len(b.queue[0]) <= ready) {
+		piece := b.queue[0]
+		b.queue, b.queued = b.queue[1:], b.queued-len(piece)
+		out.WriteString(b.feed(piece))
+	}
+	b.root = ""
+	if keep := b.fed - len(b.held) - wordReach - 2 - b.seenAt; keep > 0 {
+		b.seen, b.seenAt = strings.Clone(b.seen[keep:]), b.seenAt+keep
+	}
+	return out.String()
+}
+
+func (b *BodyRedactor) undecided(from int) int {
+	s := b.seen
+	q := len(s)
+	for q > 0 && len(s)-q < wordReach && b.r.inRun(s[q-1]) {
+		q--
+	}
+	for p := max(from, q-minFragment); p < len(s); p++ {
+		for _, f := range b.r.byFirst[s[p]] {
+			if !wordForm(f) {
+				continue
+			}
+			if len(f) > len(s)-p {
+				if strings.HasPrefix(f, s[p:]) {
+					return p
+				}
+			} else if strings.HasPrefix(s[p:], f) && !b.r.runEnds(s, p+len(f)) {
+				return p
+			}
+		}
+	}
+	return len(s)
+}
+
+func (r *Redactor) runEnds(s string, j int) bool {
+	for e := j; e < len(s); e++ {
+		if e-j == wordReach || !r.inRun(s[e]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *BodyRedactor) wordAt(at int, f string) bool {
+	i := at - b.seenAt
+	return i >= 0 && i+len(f) <= len(b.seen) && b.seen[i:i+len(f)] == f && b.r.settledWord(b.seen, i, i+len(f), b.seenAt == 0, b.final)
 }
 
 // Flush returns the redacted text the BodyRedactor still holds, for the end of the body. It holds
@@ -1202,20 +1396,28 @@ func (b *BodyRedactor) Flush() string {
 	if b == nil || b.r == nil || len(b.r.forms) == 0 {
 		return ""
 	}
-	rest := ""
+	rest, lead := "", ""
 	if b.r.fffd {
 		rest = b.fixUTF8("", true)
 	}
+	if b.words {
+		b.final = true
+		lead = b.drain()
+	}
+	s := b.held + rest
+	b.fed += len(rest)
+	b.root = s
+	defer func() { b.root = "" }()
 	if b.drop {
-		return b.dropping(b.held+rest, len(b.held), true)
+		return lead + b.dropping(s, len(b.held), true)
 	}
 	if b.cont {
-		return b.follow(b.held+rest, true)
+		return lead + b.follow(s, true)
 	}
 	if b.num != numNone {
-		return b.writeNum(b.held+rest, len(b.held), true)
+		return lead + b.writeNum(s, len(b.held), true)
 	}
-	return b.emit(b.held+rest, true)
+	return lead + b.emit(s, true)
 }
 
 func (b *BodyRedactor) fixUTF8(piece string, final bool) string {
@@ -1330,7 +1532,19 @@ func (b *BodyRedactor) emit(s string, final bool) string {
 }
 
 func (b *BodyRedactor) str(s string, lo, hi int) string {
-	return b.r.text(s[lo:hi], 0, around{pieces: true})
+	c := around{pieces: true}
+	if at, ok := b.at(s); ok {
+		c.body, c.at = b, at+lo
+	}
+	return b.r.text(s[lo:hi], 0, c)
+}
+
+func (b *BodyRedactor) at(s string) (int, bool) {
+	k := len(b.root) - len(s)
+	if !b.words || k < 0 || len(s) == 0 || unsafe.StringData(b.root[k:]) != unsafe.StringData(s) {
+		return 0, false
+	}
+	return b.fed - len(s), true
 }
 
 func (b *BodyRedactor) replaceSpelling(s string, skip, at int, lead string) string {
