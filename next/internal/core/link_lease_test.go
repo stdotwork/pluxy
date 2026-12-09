@@ -200,9 +200,8 @@ func TestAccountCheckSkipsALeaseWhoseTokenRanOut(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	for _, id := range []string{"lease-soon", "lease-gone"} {
-		c := checkOf(id)
-		if c == nil || c.State != management.CheckNotChecked || !strings.Contains(c.Detail, "the token its home lent has run out") {
-			t.Errorf("%s check = %+v, want not_checked with the run-out message", id, c)
+		if c := checkOf(id); c != nil {
+			t.Errorf("%s check = %+v, want none while it waits for its home", id, c)
 		}
 	}
 	b, err := os.ReadFile(filepath.Join(r.dir, checksLog))
