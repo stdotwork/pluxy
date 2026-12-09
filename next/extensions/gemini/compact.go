@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -64,12 +63,9 @@ func compactTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	reply, usage, err := compactionReply(raw, call.Request.Model, time.Now().Unix())
 	if err != nil {

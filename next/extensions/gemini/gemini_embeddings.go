@@ -575,17 +575,7 @@ func postEmbeddingRaw(ctx context.Context, t target, model string, body []byte) 
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return nil, upstreamEmbeddingError("Gemini streamed an embedding reply")
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxEmbeddingsReply+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, upstreamEmbeddingError("reading upstream response: " + err.Error())
-	}
-	if len(raw) > maxEmbeddingsReply {
-		return nil, upstreamEmbeddingError(fmt.Sprintf("the upstream's reply is larger than %d MiB", maxEmbeddingsReply>>20))
-	}
-	return raw, nil
+	return sdk.ReadReply(ctx, resp)
 }
 
 func decodeGeminiEmbedUsage(raw []byte) *llm.Usage {

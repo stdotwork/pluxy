@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -155,7 +156,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 		return upstreamError(resp.StatusCode, raw, resp.Header, call.Request.Model, time.Now())
 	}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {

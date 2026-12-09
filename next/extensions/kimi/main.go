@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
@@ -367,7 +368,7 @@ func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Ev
 }
 
 func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	var parsed struct {
 		Error struct {
 			Message string `json:"message"`
