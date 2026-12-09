@@ -217,7 +217,6 @@ func (l *RequestLog) drain() {
 	}
 }
 
-// Wait returns once every entry handed to the log before the call is on disk.
 func (l *RequestLog) Wait() {
 	if l == nil {
 		return
