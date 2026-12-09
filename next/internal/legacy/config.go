@@ -1495,7 +1495,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 	if key == "" && f.v8 == "openai-compatibility" {
 		cred = map[string]any{"kind": "none"}
 	}
-	if f.extension == Claude && strings.Contains(key, "sk-ant-oat") {
+	if f.extension == Claude && strings.HasPrefix(key, "sk-ant-oat") {
 		cred = map[string]any{"kind": "oauth", "access_token": key}
 	}
 	a := map[string]any{"id": id, "credential": cred}
