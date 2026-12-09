@@ -208,7 +208,7 @@ func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error 
 }
 
 func endpointStatusError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
-	e := statusError(resp, model, modelLevelCooling)
+	e := replyError(resp, model, modelLevelCooling)
 	if e.Code == llm.CodeNotFound && !e.Retryable {
 		e.Scope = llm.ScopeRequest
 	}
