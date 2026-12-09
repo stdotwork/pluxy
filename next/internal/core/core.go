@@ -749,9 +749,12 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	c.prepareCommands(next)
 	router.UseRouters(routerSet(cfg.Routing.Strategy, next.routers))
-	router.UseRunning(func(ext string) bool {
+	router.UseHold(func(ctx context.Context, ext string) (context.Context, func(), bool) {
 		g := next.exts[ext]
-		return g != nil && g.Running()
+		if g == nil {
+			return ctx, nil, false
+		}
+		return g.Hold(ctx)
 	})
 	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)

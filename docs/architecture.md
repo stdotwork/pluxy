@@ -167,7 +167,12 @@ routes by the lists core has; only when no account it can use serves its model, 
 first step, does it wait for the first reads under way, and when no account serves the model at
 all it also reads the due lists of stopped providers once), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
-request met the block within the last check interval. The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
+request met the block within the last check interval. The extension host enforces this where it starts programs:
+background work first holds a running provider (`Managed.Hold` in `next/internal/host/managed.go`),
+which keeps it from an idle stop until the work is done without counting as use; every call
+made under that hold, the renewal of an expired credential included, fails instead of starting a
+program that is not running (a renewal refused so counts as never sent, so the next request renews), and the early renewal of a credential still valid is left to the next
+request (`next/internal/nostart`). The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
 with core. Routing strategies and virtual models answer route calls on the same hook connections as
 hooks (`next/internal/host/hookpool.go`); `next/internal/routers` holds their budgets, breakers and
 counters, and `next/internal/route/routers.go` asks them: a strategy for the pick among the free

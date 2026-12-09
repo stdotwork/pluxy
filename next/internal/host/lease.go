@@ -56,7 +56,7 @@ func (g *Managed) Lease(ctx context.Context, account protocol.Account) (*protoco
 	if !Leases(g.Info()) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: fmt.Sprintf("extension %s leases no credentials", g.Info().ID)}
 	}
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e
