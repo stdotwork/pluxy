@@ -466,7 +466,7 @@ func TestPutLeasedRefusesWhatIsNotALease(t *testing.T) {
 		{"oauth without access token", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, ExpiresAt: exp}}},
 		{"api key without key", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey}}},
 		{"no kind", Record{ID: "x", Extension: provID, Credential: protocol.Credential{AccessToken: "t"}}},
-		{"another kind", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: "session", AccessToken: "t", APIKey: "k"}}},
+		{"refresh_at", Record{ID: "x", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "t", RefreshAt: exp}}},
 	} {
 		if _, err := m.PutLeased("home-a", tc.rec); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", tc.name, err)
@@ -542,5 +542,39 @@ func TestLeasedRecordGuards(t *testing.T) {
 
 	if _, ok := m.Record("shared"); !ok {
 		t.Fatal("leased record disappeared after refused operations")
+	}
+}
+
+func TestSetLeasedReplacesTheHomesWholeSet(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	if _, err := m.Create(Record{ID: "own", Extension: provID, State: StateActive}); err != nil {
+		t.Fatal(err)
+	}
+	vertex := Record{ID: "vertex", Extension: provID, Credential: protocol.Credential{Kind: "service_account", AccessToken: "ya29", ExpiresAt: time.Now().Add(time.Hour).Unix()}}
+	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), leaseRecord("b"), vertex}); len(errs) != 0 {
+		t.Fatalf("SetLeased: %v", errs)
+	}
+	a, _ := m.Record("a")
+	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), vertex}); len(errs) != 0 {
+		t.Fatalf("SetLeased again: %v", errs)
+	}
+	if _, ok := m.Record("b"); ok {
+		t.Error("an account the home no longer lends stays")
+	}
+	if again, _ := m.Record("a"); again.Version != a.Version {
+		t.Errorf("an unchanged lease was written again: version %d -> %d", a.Version, again.Version)
+	}
+	if _, ok := m.Record("own"); !ok {
+		t.Error("the device's own account went with the home's set")
+	}
+	errs := m.SetLeased("home-1", []Record{{ID: "c", Extension: provID, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "t", RefreshAt: 5}}})
+	if len(errs) != 1 || !errors.Is(errs[0], ErrInvalid) {
+		t.Fatalf("a lease with refresh_at: %v, want one ErrInvalid", errs)
+	}
+	if errs := m.SetLeased("home-2", nil); len(errs) != 0 {
+		t.Fatalf("an empty set from another home: %v", errs)
+	}
+	if _, ok := m.Record("own"); !ok {
+		t.Error("another home's empty set removed the device's own account")
 	}
 }

@@ -886,6 +886,42 @@ func (m *Manager) Create(r Record) (Record, error) {
 func (m *Manager) PutLeased(home string, r Record) (Record, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
+	return m.putLeased(home, r)
+}
+
+func (m *Manager) SetLeased(home string, leases []Record) []error {
+	m.leaseMu.Lock()
+	defer m.leaseMu.Unlock()
+	var errs []error
+	kept := map[string]bool{}
+	for _, r := range leases {
+		next, err := m.putLeased(home, r)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("account %s: %w", route.LogName(r.ID, r.Name()), err))
+			continue
+		}
+		kept[next.ID] = true
+	}
+	for _, r := range m.store.List() {
+		if r.Home == "" || r.Home != home || kept[r.ID] {
+			continue
+		}
+		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			errs = append(errs, err)
+			continue
+		}
+		log.Printf("credentials: account %s removed: its home %s no longer lends it", route.LogName(r.ID, r.Name()), home)
+	}
+	return errs
+}
+
+func sameLease(cur, r Record, a route.Account) bool {
+	return cur.State == StateActive && cur.Renewing == nil && sameCredential(cur.Credential, r.Credential) &&
+		reflect.DeepEqual(cur.Account, a) && maps.Equal(cur.Identity, r.Identity) &&
+		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel
+}
+
+func (m *Manager) putLeased(home string, r Record) (Record, error) {
 	if home == "" || home != m.leaseHome {
 		return Record{}, fmt.Errorf("%w: this pluxy is not linked to home %q", ErrConflict, home)
 	}
@@ -913,6 +949,8 @@ func (m *Manager) PutLeased(home string, r Record) (Record, error) {
 				return Record{}, err
 			}
 			continue
+		case found && cur.Home == home && sameLease(cur, r, a):
+			return cur, nil
 		case found:
 			next, err := m.store.Update(cur.ID, cur.Registration, cur.Version, func(u *Record) {
 				u.Home, u.Credential, u.Account, u.Identity = home, r.Credential, a, maps.Clone(r.Identity)
@@ -972,15 +1010,11 @@ func (m *Manager) findFold(id string) (Record, bool) {
 
 func checkLease(r Record) error {
 	c := r.Credential
-	switch {
-	case r.Extension == "":
+	if r.Extension == "" {
 		return fmt.Errorf("%w: a lease names no extension", ErrInvalid)
-	case c.RefreshToken != "":
-		return fmt.Errorf("%w: a lease must not carry a refresh token", ErrInvalid)
-	case c.Kind == protocol.CredentialAPIKey && c.APIKey == "", c.Kind == protocol.CredentialOAuth && c.AccessToken == "":
-		return fmt.Errorf("%w: a lease carries no key or access token", ErrInvalid)
-	case c.Kind != protocol.CredentialAPIKey && c.Kind != protocol.CredentialOAuth:
-		return fmt.Errorf("%w: a lease of kind %q", ErrInvalid, c.Kind)
+	}
+	if problem := protocol.LeaseProblem(nil, &c); problem != "" {
+		return fmt.Errorf("%w: the lease %s", ErrInvalid, problem)
 	}
 	return nil
 }
