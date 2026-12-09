@@ -109,7 +109,7 @@ func TestRequestLogRoutesAnswer503WhileTheWriterIsStuck(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"no-such-model","messages":[{"role":"user","content":"hi"}]}`))
 	req.Header.Set("Authorization", "Bearer fake-client-key-1")
 	server.NewHandler(c).ServeHTTP(httptest.NewRecorder(), req)
-	for _, path := range []string{"/request-error-logs", "/request-error-logs/error-x.log", "/request-log-by-id/20261109061500-3f9a0c2e5b7d4e18"} {
+	for _, path := range []string{"/request-error-logs", "/request-error-logs/error-v1-chat-completions-2026-11-09T061500-20261109061500-3f9a0c2e5b7d4e18.log", "/request-log-by-id/20261109061500-3f9a0c2e5b7d4e18"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		get := httptest.NewRequestWithContext(ctx, http.MethodGet, management.Prefix+path, nil)
 		get.RemoteAddr = "127.0.0.1:1234"
@@ -126,7 +126,7 @@ func TestRequestLogRoutesAnswer503WhileTheWriterIsStuck(t *testing.T) {
 			t.Fatalf("GET %s waited on a stuck request log writer", path)
 		}
 		cancel()
-		if rec.Code != http.StatusServiceUnavailable || errorCodeOf(t, rec) != "unavailable" {
+		if rec.Code != http.StatusServiceUnavailable || errorCodeOf(t, rec) != "unavailable" || !strings.Contains(rec.Body.String(), "request logs") {
 			t.Errorf("GET %s while the writer is stuck = %d (%s), want 503 unavailable", path, rec.Code, rec.Body)
 		}
 	}

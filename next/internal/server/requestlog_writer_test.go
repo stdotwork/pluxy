@@ -227,9 +227,12 @@ func TestRequestLogWriterSkipsAnEntryThatPanics(t *testing.T) {
 
 func TestRequestLogWaitEndsWithItsContext(t *testing.T) {
 	release := make(chan struct{})
-	defer close(release)
 	w := &LogWriter{}
 	l := &RequestLog{Dir: t.TempDir(), All: true, Redact: protocol.NewRedactor(), Writer: w, Trim: func() { <-release }}
+	t.Cleanup(func() {
+		close(release)
+		_ = w.Wait(context.Background())
+	})
 	l.write(logEntry("/v1/responses", newTrace().id, time.Now()))
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()

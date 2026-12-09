@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -250,8 +251,10 @@ func (w *LogWriter) drain() {
 		}
 		w.mu.Lock()
 		w.settled += uint64(len(batch))
-		close(w.settledMoved())
-		w.moved = nil
+		if w.moved != nil {
+			close(w.moved)
+			w.moved = nil
+		}
 		w.mu.Unlock()
 	}
 }
@@ -259,7 +262,7 @@ func (w *LogWriter) drain() {
 func survive(what string, f func()) {
 	defer func() {
 		if v := recover(); v != nil {
-			log.Printf("request log: %s panicked, so it was skipped: %v", what, v)
+			log.Printf("request log: %s panicked, so it was skipped: %v\n%s", what, v, debug.Stack())
 		}
 	}()
 	f()

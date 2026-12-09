@@ -38,21 +38,26 @@ func (c *Core) handleLogs(m *server.Management) {
 		respond.JSON(w, http.StatusOK, map[string]any{"files": files})
 	})
 	m.Handle("GET /request-error-logs/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if !c.requestLogsWritten(w, r) {
-			return
-		}
 		name := r.PathValue("name")
 		if !server.IsErrorLogName(name) {
 			writeLogsError(w, fmt.Errorf("%q is not an error log's name (error-<...>.log)", name))
 			return
 		}
-		c.serveLogFile(w, r, name)
-	})
-	m.Handle("GET /request-log-by-id/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !c.requestLogsWritten(w, r) {
 			return
 		}
-		name := server.FindRequestLog(c.logs.Dir(), r.PathValue("id"))
+		c.serveLogFile(w, r, name)
+	})
+	m.Handle("GET /request-log-by-id/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !server.IsTraceID(id) {
+			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
+			return
+		}
+		if !c.requestLogsWritten(w, r) {
+			return
+		}
+		name := server.FindRequestLog(c.logs.Dir(), id)
 		if name == "" {
 			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
 			return
