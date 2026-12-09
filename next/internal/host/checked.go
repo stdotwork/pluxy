@@ -36,6 +36,12 @@ func stampFiles(manifestPath string, m *Manifest, ui, themes []string) ([]Stamp,
 			return nil, err
 		}
 		paths = append(paths, prog)
+	} else if _, ok := m.AppTool(); ok {
+		prog, err := m.AppProgram()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, prog)
 	}
 	for _, name := range ui {
 		paths = append(paths, filepath.Join(m.UIDir(), filepath.FromSlash(name)))

@@ -40,7 +40,10 @@ GitHub release ([Ways to install a package](#ways-to-install-a-package)).
 ## Packages that come with pluxy
 
 Besides the providers, pluxy's bundled registry carries packages of its own, in
-`next/extensions/`. Core installs none of them until you ask; setup offers the ones marked so.
+`next/extensions/`. With `-clients <programs>`, `pluxy-pack` also packs the coding-tool add-ons
+(`"kind": "client"`) from `next/app-tools/` into the bundled registry beside them; core installs
+those packages through the same pipeline, checks their app program for its platform, and does not
+start them as extension programs. Core installs none of them until you ask; setup offers the ones marked so.
 
 A package installed from the bundled registry follows the pluxy it runs in. When core starts as a
 build whose bundled packages differ from the ones it last started with, it reads its bundled

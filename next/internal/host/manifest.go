@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,6 +39,7 @@ type Manifest struct {
 	dir         string
 	requires    Requirements
 	contributes Contributions
+	app         *AppContribution
 }
 
 const UIVersion = 0
@@ -192,6 +194,13 @@ func (m *Manifest) validate() error {
 			return err
 		}
 		if len(m.Protocol) == 0 && len(m.Programs) == 0 {
+			if m.Kind == KindClient && app.Tier == "native" {
+				if m.UI != nil || m.Config != nil || app.UI != nil || app.Config != nil {
+					return errors.New("ui and config need a program: declare programs and protocol, or leave them out")
+				}
+				m.app = &app
+				return nil
+			}
 			return errors.New(`app-only package: install it in the desktop app, in its "On this computer" add-ons`)
 		}
 		if len(m.Programs) == 0 {
@@ -273,7 +282,30 @@ func (m *Manifest) uiFiles() ([]string, error) {
 }
 
 func (m *Manifest) Runs() bool {
+	if m.app != nil {
+		return false
+	}
 	return m.ManifestVersion < 2 || len(m.Programs) > 0 || len(m.Protocol) > 0
+}
+
+func (m *Manifest) AppTool() (*AppContribution, bool) {
+	if m.app == nil {
+		return nil, false
+	}
+	return m.app, true
+}
+
+func (m *Manifest) AppProgram() (string, error) {
+	if m.app == nil {
+		return "", fmt.Errorf("extension %s is not a coding-tool add-on", m.ID)
+	}
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	prog, ok := m.app.Programs[platform]
+	if !ok {
+		names := slices.Sorted(maps.Keys(m.app.Programs))
+		return "", fmt.Errorf("extension %s has no app program for %s (has: %s)", m.ID, platform, strings.Join(names, ", "))
+	}
+	return filepath.Join(m.dir, filepath.FromSlash(prog)), nil
 }
 
 func (m *Manifest) Program() (string, error) {
