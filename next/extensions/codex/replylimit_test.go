@@ -75,3 +75,16 @@ func TestReplyLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestLoginErrorReplyOverItsLimitKeepsItsStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, strings.Repeat("<p>challenge</p>", 1<<17))
+	}))
+	defer srv.Close()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, nil)
+	status, body, err := do(req)
+	if err != nil || status != http.StatusForbidden || len(body) != 1<<20 {
+		t.Fatalf("do = %d, %d bytes, %v; want 403 with the first MiB", status, len(body), err)
+	}
+}
