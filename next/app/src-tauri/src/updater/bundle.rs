@@ -105,7 +105,7 @@ pub(super) fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub(super) fn unpack(gz: &[u8], into: &Path) -> Result<PathBuf, String> {
+pub(super) fn unpack(gz: impl Read, into: &Path) -> Result<PathBuf, String> {
     let policy = crate::archive::Policy {
         subject: "the update's archive",
         max_entries: MAX_ENTRIES,
@@ -386,7 +386,7 @@ pub(crate) mod tests {
         ]);
         let into = tmp.join("staging");
         private_new_dir(&into).unwrap();
-        let bundle = unpack(&gz, &into).unwrap();
+        let bundle = unpack(&gz[..], &into).unwrap();
         assert_eq!(bundle, into.join("pluxy Test.app"));
         check(&bundle, &want(), Some("0.2.0"), ARM64).unwrap();
         let e = check(&bundle, &want(), Some("0.3.0"), ARM64).unwrap_err();
@@ -459,14 +459,14 @@ pub(crate) mod tests {
             let tmp = temp(&format!("refuse-{}", what.replace(' ', "-")));
             let into = tmp.join("staging");
             private_new_dir(&into).unwrap();
-            let r = unpack(&targz(&entries), &into);
+            let r = unpack(&targz(&entries)[..], &into);
             assert!(r.is_err(), "{what}: {r:?}");
             assert!(!Path::new("/tmp/evil.app").exists(), "{what}");
             assert!(!tmp.join("evil").exists(), "{what}");
             fs::remove_dir_all(&tmp).unwrap();
         }
         let tmp = temp("refuse-gzip");
-        assert!(unpack(b"not gzip", &tmp).is_err());
+        assert!(unpack(&b"not gzip"[..], &tmp).is_err());
         fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -478,7 +478,7 @@ pub(crate) mod tests {
         fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, into.join("x.app")).unwrap();
         let gz = targz(&[(b"x.app/Contents/Info.plist", b'0', 0o644, b"p", "")]);
-        assert!(unpack(&gz, &into).is_err());
+        assert!(unpack(&gz[..], &into).is_err());
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         fs::remove_dir_all(&tmp).unwrap();
     }
