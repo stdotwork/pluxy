@@ -28,7 +28,8 @@ func TestRedactAndCheckNeverShowUserinfo(t *testing.T) {
 		if err := Check("proxy_url", in); err != nil {
 			out = append(out, err.Error())
 		}
-		public := strings.NewReplacer(scheme, "", host, "", "socks5", "")
+		public := strings.NewReplacer(scheme, "", host, "", strings.TrimSuffix(host, "/"), "", "socks5", "",
+			"has a port that is not a number from 1 to 65535", "")
 		for i := range out {
 			out[i] = public.Replace(out[i])
 		}
