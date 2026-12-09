@@ -227,13 +227,17 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 				}
 				c.entries[a.ID] = e
 			}
-			stopped := r.running != nil && !r.running(a.Extension)
 			switch {
 			case e.reading != nil:
-			case !e.read || e.retryDue(now, catalogRetry) || e.refreshDue(now) && !stopped:
-				r.startReadLocked(e, *a, creds, catalog)
-			case e.refreshDue(now) && use.wake:
-				woke = r.startReadLocked(e, *a, creds, catalog)
+			case !e.read || e.retryDue(now, catalogRetry):
+				r.startReadLocked(context.Background(), nil, e, *a, creds, catalog)
+			case !e.refreshDue(now):
+			default:
+				if held, release, ok := r.holdLocked(context.Background(), a); ok {
+					r.startReadLocked(held, release, e, *a, creds, catalog)
+				} else if use.wake {
+					woke = r.startReadLocked(context.Background(), nil, e, *a, creds, catalog)
+				}
 			}
 		}
 		if e == nil {
@@ -251,14 +255,17 @@ func (r *Router) peekLists(accounts []*Account, creds Credentials, catalog Catal
 	return out
 }
 
-func (r *Router) startReadLocked(e *catalogEntry, acct Account, creds Credentials, catalog CatalogFunc) chan struct{} {
+func (r *Router) startReadLocked(ctx context.Context, release func(), e *catalogEntry, acct Account, creds Credentials, catalog CatalogFunc) chan struct{} {
 	ch := make(chan struct{})
 	e.reading = ch
 	timeout := catalogTimeout
 	go func() {
-		rctx, cancel := context.WithTimeout(context.Background(), timeout)
+		rctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		list, errMsg := r.readList(rctx, &acct, creds, catalog)
+		if release != nil {
+			release()
+		}
 		doneAt := r.now()
 		r.lists.mu.Lock()
 		r.applyReadLocked(e, list, errMsg, doneAt)
@@ -349,11 +356,15 @@ func (r *Router) RefreshDue(ctx context.Context) {
 	c.mu.Lock()
 	var reading []chan struct{}
 	for _, a := range r.accounts {
-		if r.running != nil && !r.running(a.Extension) {
-			continue
-		}
 		e := c.entries[a.ID]
 		if e == nil && len(a.Models) > 0 {
+			continue
+		}
+		if e != nil && (e.reading != nil || e.read && !e.retryDue(now, catalogRefresh) && !e.refreshDue(now)) {
+			continue
+		}
+		held, release, ok := r.holdLocked(context.Background(), a)
+		if !ok {
 			continue
 		}
 		if e == nil {
@@ -363,9 +374,7 @@ func (r *Router) RefreshDue(ctx context.Context) {
 			}
 			c.entries[a.ID] = e
 		}
-		if e.reading == nil && (!e.read || e.retryDue(now, catalogRefresh) || e.refreshDue(now)) {
-			reading = append(reading, r.startReadLocked(e, *a, creds, catalog))
-		}
+		reading = append(reading, r.startReadLocked(held, release, e, *a, creds, catalog))
 	}
 	c.mu.Unlock()
 	r.mu.RUnlock()
@@ -398,7 +407,7 @@ func (r *Router) refreshOne(ctx context.Context, a *Account, creds Credentials, 
 	}
 	waitCh := e.reading
 	if waitCh == nil {
-		waitCh = r.startReadLocked(e, *a, creds, catalog)
+		waitCh = r.startReadLocked(context.Background(), nil, e, *a, creds, catalog)
 	}
 	c.mu.Unlock()
 	r.mu.RUnlock()

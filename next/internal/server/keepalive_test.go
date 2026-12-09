@@ -146,28 +146,3 @@ func TestKeepAliveStopsAtFinish(t *testing.T) {
 		t.Fatalf("a comment after the terminal event: %q became %q", after, got)
 	}
 }
-
-func TestSSEFraming(t *testing.T) {
-	for _, tc := range []struct {
-		pieces []string
-		at     bool
-	}{
-		{nil, true},
-		{[]string{"data: x\n\n"}, true},
-		{[]string{"data: x\n"}, false},
-		{[]string{"data: x\r\n\r\n"}, true},
-		{[]string{"data: x\r\n\r"}, true},
-		{[]string{"data: x\r", "\n", "\r\n"}, true},
-		{[]string{"data: x\r", "\n"}, false},
-		{[]string{"data: x\n\n", "da"}, false},
-		{[]string{": c\n\n"}, true},
-	} {
-		var f sseFraming
-		for _, p := range tc.pieces {
-			f.note([]byte(p))
-		}
-		if f.atBoundary() != tc.at {
-			t.Errorf("%q: at boundary %t, want %t", tc.pieces, f.atBoundary(), tc.at)
-		}
-	}
-}

@@ -14,6 +14,8 @@ import {
   draftOf,
   draftProblem,
   type FallbackDraft,
+  kindOption,
+  kindsOf,
   MAX_STEPS,
   moveStep,
   newDraft,
@@ -49,6 +51,9 @@ const t = strings("routing.fallbacks", {
   provider: "Provider",
   providerFor: "Provider, step {n}",
   anyProvider: "Any provider",
+  kind: "Account kind",
+  kindFor: "Account kind, step {n}",
+  anyKind: "Default kind",
   only: "Only some accounts",
   onlyFor: "Only some accounts, step {n}",
   up: "↑",
@@ -120,7 +125,7 @@ function Editor(props: {
       <ol class="fallback-steps">
         {d.steps.map((s, i) => {
           const n = i + 1;
-          const accounts = s.provider ? accountsOf(props.accounts, s.provider, s.accounts) : [];
+          const accounts = s.provider ? accountsOf(props.accounts, s.provider, s.accounts, s.kind) : [];
           const providers =
             props.providers.includes(s.provider) || !s.provider
               ? props.providers
@@ -167,6 +172,28 @@ function Editor(props: {
                     {providers.map((id) => (
                       <option key={id} value={id}>
                         {providerName(id)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label class="field" data-part="field">
+                  <span class="label">{t("kind")}</span>
+                  <select
+                    data-slot="select-trigger"
+                    aria-label={t("kindFor", { n })}
+                    value={s.kind}
+                    onChange={(e) => {
+                      const kind = e.currentTarget.value;
+                      const kept = kind
+                        ? s.accounts.filter((id) => props.accounts.find((a) => a.id === id)?.kind === kind)
+                        : s.accounts;
+                      props.onChange(changeStep(d, s.id, { kind, accounts: kept }));
+                    }}
+                  >
+                    <option value="">{t("anyKind")}</option>
+                    {kindsOf(props.accounts, s.provider, s.kind).map((k) => (
+                      <option key={k} value={k}>
+                        {kindOption(k)}
                       </option>
                     ))}
                   </select>

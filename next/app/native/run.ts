@@ -54,6 +54,8 @@ import { SESSIONS, selectShard } from "./shards";
 import { SHOT_FILE, shotEnv } from "./shots";
 import { buildSpawnFixtures } from "./spawn";
 import { buildTransactionsFixtures } from "./transactions";
+import { runTray } from "./tray";
+import { CORE_FLAGS } from "./tray-lines";
 import { runUpdate } from "./update";
 import { buildUsageFixtures } from "./usage";
 import { buildVaultFixtures } from "./vault";
@@ -89,6 +91,7 @@ const PAGE = "ext/test/probe/probe";
 const REFUSED = /not allowed( on window|\. Permissions associated| by ACL)/;
 const TIMEOUT = 240_000;
 const USAGE_TIMEOUT = 480_000;
+const TRAY_TIMEOUT = 420_000;
 
 type Mode = "managed" | "local" | "remote";
 interface TestPackage {
@@ -138,8 +141,9 @@ function runShown(cmd: string, args: string[], cwd: string) {
 
 async function startCore(
   tls: boolean,
+  flags: string[] = [],
 ): Promise<{ proc: ChildProcess; base: string; key: string; config: string; ca?: string }> {
-  const proc = spawn("go", ["run", "./e2e/panelcore", "-probe", ...(tls ? ["-tls"] : [])], {
+  const proc = spawn("go", ["run", "./e2e/panelcore", "-probe", ...(tls ? ["-tls"] : []), ...flags], {
     cwd: next,
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -2858,6 +2862,28 @@ func main() {
         problems.push(...p.map((x) => `${mode}: ${x}`));
       } finally {
         await removeRun(kept);
+        c.proc.stdin?.end();
+        await new Promise((r) => c.proc.once("exit", r));
+      }
+    }
+
+    if (runsSession("tray")) {
+      const c = await startCore(false, CORE_FLAGS);
+      try {
+        const t = await runTray({
+          bin,
+          probe,
+          appImage,
+          identifier,
+          core: { base: c.base, key: c.key },
+          timeoutMs: TRAY_TIMEOUT,
+          sessions,
+          stopSession,
+          removeRun,
+        });
+        if (t.setup !== undefined) throw new SetupError(t.setup);
+        problems.push(...t.problems.map((x) => `tray: ${x}`));
+      } finally {
         c.proc.stdin?.end();
         await new Promise((r) => c.proc.once("exit", r));
       }

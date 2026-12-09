@@ -101,7 +101,8 @@ func RefusesModel(message string) bool {
 //     Options.Model;
 //   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
 //     "insufficient_quota" or when limitkind.Of says the error's text names a used-up quota;
-//     RetryAfterMS from Retry-After;
+//     RetryAfterMS from RateLimitRetryAfter: Retry-After, and for rate_limit the documented
+//     reset headers when it is absent;
 //   - 503 and 529: unavailable, endpoint, RetryAfterMS from Retry-After, retryable only with
 //     Options.RefusedOnOverload;
 //   - other 5xx: upstream, endpoint;
@@ -132,7 +133,6 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 	if json.Valid(raw) {
 		e.Raw = raw
 	}
-	retryAfter := RetryAfter(header.Get("Retry-After"), now)
 	switch {
 	case status >= 300 && status < 400:
 		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
@@ -158,10 +158,10 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		} else if k := limitkind.Of(body.Code, body.Type, body.Status, body.Message, string(raw)); k != "" {
 			e.Code = k
 		}
-		e.RetryAfterMS = retryAfter
+		e.RetryAfterMS = RateLimitRetryAfter(e.Code, header, now)
 	case status == http.StatusServiceUnavailable || status == 529:
 		e.Code, e.Scope, e.Retryable = llm.CodeUnavailable, llm.ScopeEndpoint, opts.RefusedOnOverload
-		e.RetryAfterMS = retryAfter
+		e.RetryAfterMS = RetryAfter(header.Get("Retry-After"), now)
 	case status >= 500:
 		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
 	default:

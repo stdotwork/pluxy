@@ -133,6 +133,91 @@ func storePath(p string) bool {
 	return true
 }
 
+func packToolArchives(tool extension, programs, dest string, platforms []string, builtBy map[string]string, stdout io.Writer) (map[string]indexArtifact, error) {
+	artifacts := map[string]indexArtifact{}
+	for _, platform := range platforms {
+		program, ok := tool.manifest.Programs[platform]
+		if !ok {
+			continue
+		}
+		goos, goarch, _ := strings.Cut(platform, "/")
+		key := platform + " " + path.Base(program)
+		if other, ok := builtBy[key]; ok {
+			return nil, fmt.Errorf("%s and %s both name the program file %s for %s", other, tool.manifest.ID, path.Base(program), platform)
+		}
+		builtBy[key] = tool.manifest.ID
+		built := filepath.Join(programs, goos+"-"+goarch, path.Base(program))
+		info, err := os.Lstat(built)
+		if err != nil {
+			return nil, fmt.Errorf("%s: its program for %s: %w", tool.manifest.ID, platform, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s: its program for %s, %s, is not a regular file (a link or other)", tool.manifest.ID, platform, built)
+		}
+		archive, err := tool.archive(program, built)
+		if err != nil {
+			return nil, err
+		}
+		name := archiveName(tool.manifest, platform)
+		if err := os.WriteFile(filepath.Join(dest, name), archive, 0o644); err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(archive)
+		artifacts[platform] = indexArtifact{
+			URL:    name,
+			SHA256: hex.EncodeToString(sum[:]),
+			Size:   int64(len(archive)),
+		}
+		fmt.Fprintf(stdout, "%s %s %s\n", tool.manifest.ID, tool.manifest.Version, platform)
+	}
+	return artifacts, nil
+}
+
+func loadClientTools(root string) ([]extension, error) {
+	tools, err := loadAppTools(root)
+	if err != nil {
+		return nil, err
+	}
+	var clients []extension
+	for _, tool := range tools {
+		if tool.manifest.Kind == kindClient {
+			tool.kinds = []string{kindClient}
+			clients = append(clients, tool)
+		}
+	}
+	if len(clients) == 0 {
+		return nil, fmt.Errorf("no %s app tool with a %s under %s", kindClient, manifestFile, filepath.Join(root, "app-tools"))
+	}
+	return clients, nil
+}
+
+func packClientTools(root, bundled, programs string, platforms []string, signed bool, ix *registryIndex, stdout io.Writer) (int, error) {
+	clients, err := loadClientTools(root)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	builtBy := map[string]string{}
+	for _, tool := range clients {
+		if _, ok := ix.Packages[tool.manifest.ID]; ok {
+			return 0, fmt.Errorf("two packages have the package ID %s", tool.manifest.ID)
+		}
+		artifacts, err := packToolArchives(tool, programs, bundled, platforms, builtBy, stdout)
+		if err != nil {
+			return 0, err
+		}
+		if len(artifacts) > 0 {
+			release := registryRelease{Version: tool.manifest.Version, Artifacts: artifacts}
+			ix.Packages[tool.manifest.ID] = tool.registryPackage(release, signed)
+			count += len(artifacts)
+		}
+	}
+	if count == 0 {
+		return 0, errors.New("no client tool names any of the platforms asked for")
+	}
+	return count, nil
+}
+
 func packAppTools(root, out, programs string, platforms []string, only string, stdout io.Writer) error {
 	tools, err := loadAppTools(root)
 	if err != nil {
@@ -153,46 +238,15 @@ func packAppTools(root, out, programs string, platforms []string, only string, s
 		if _, ok := ix.Packages[tool.manifest.ID]; ok {
 			return fmt.Errorf("two app tools have the package ID %s", tool.manifest.ID)
 		}
-		release := indexRelease{Version: tool.manifest.Version, Artifacts: map[string]indexArtifact{}}
-		for _, platform := range platforms {
-			program, ok := tool.manifest.Programs[platform]
-			if !ok {
-				continue
-			}
-			goos, goarch, _ := strings.Cut(platform, "/")
-			key := platform + " " + path.Base(program)
-			if other, ok := builtBy[key]; ok {
-				return fmt.Errorf("%s and %s both name the program file %s for %s", other, tool.manifest.ID, path.Base(program), platform)
-			}
-			builtBy[key] = tool.manifest.ID
-			built := filepath.Join(programs, goos+"-"+goarch, path.Base(program))
-			info, err := os.Lstat(built)
-			if err != nil {
-				return fmt.Errorf("%s: its program for %s: %w", tool.manifest.ID, platform, err)
-			}
-			if !info.Mode().IsRegular() {
-				return fmt.Errorf("%s: its program for %s, %s, is not a regular file (a link or other)", tool.manifest.ID, platform, built)
-			}
-			archive, err := tool.archive(program, built)
-			if err != nil {
-				return err
-			}
-			name := archiveName(tool.manifest, platform)
-			if err := os.WriteFile(filepath.Join(dest, name), archive, 0o644); err != nil {
-				return err
-			}
-			sum := sha256.Sum256(archive)
-			release.Artifacts[platform] = indexArtifact{
-				URL:    name,
-				SHA256: hex.EncodeToString(sum[:]),
-				Size:   int64(len(archive)),
-			}
-			count++
-			fmt.Fprintf(stdout, "%s %s %s\n", tool.manifest.ID, tool.manifest.Version, platform)
+		artifacts, err := packToolArchives(tool, programs, dest, platforms, builtBy, stdout)
+		if err != nil {
+			return err
 		}
-		if len(release.Artifacts) > 0 {
+		if len(artifacts) > 0 {
+			release := indexRelease{Version: tool.manifest.Version, Artifacts: artifacts}
 			ix.Packages[tool.manifest.ID] = indexPackage{Title: tool.manifest.Title, Summary: tool.manifest.Summary, Kind: tool.manifest.Kind,
 				Tier: tier(tool.manifest.ID), Releases: []indexRelease{release}}
+			count += len(artifacts)
 		}
 	}
 	if count == 0 {

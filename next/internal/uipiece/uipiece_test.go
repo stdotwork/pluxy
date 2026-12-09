@@ -40,6 +40,7 @@ func TestCheckTakesEachSource(t *testing.T) {
 			d.ID, d.Slot, d.Shape, d.Source = "history", SlotAccountDetail, protocol.ShapeChart, SourceQuotaHistory
 		}),
 		decl(func(d *Decl) { d.ID, d.RefreshSeconds = "slow", intp(MaxRefreshSeconds) }),
+		decl(func(d *Decl) { d.ID, d.Slot = "tray-stat", SlotTray }),
 	}
 	if err := Check(decls, intp(Version), everything); err != nil {
 		t.Fatal(err)
@@ -69,6 +70,7 @@ func TestCheckRefusals(t *testing.T) {
 		"quota.account as a stat": {decl(func(d *Decl) { d.Slot, d.Source = SlotAccountDetail, SourceQuotaAccount }), everything, "gives meters in the account.detail slot"},
 		"quota.history as meters": {decl(func(d *Decl) { d.Slot, d.Shape, d.Source = SlotAccountDetail, protocol.ShapeMeters, SourceQuotaHistory }), everything, "source \"quota.history\" gives a chart in the account.detail slot"},
 		"quota.history elsewhere": {decl(func(d *Decl) { d.Slot, d.Shape, d.Source = SlotHomeCard, protocol.ShapeChart, SourceQuotaHistory }), everything, "source \"quota.history\" gives a chart in the account.detail slot"},
+		"tray as meters":          {decl(func(d *Decl) { d.Slot, d.Shape = SlotTray, protocol.ShapeMeters }), everything, "slot \"tray\" only takes \"stat\" pieces"},
 		"unknown source":          {decl(func(d *Decl) { d.Source = "usage" }), everything, "source \"usage\" is not a piece source"},
 	} {
 		t.Run(name, func(t *testing.T) {

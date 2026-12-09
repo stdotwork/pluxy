@@ -30,6 +30,7 @@ import { Time } from "../time";
 import { stateText, useKit, usePoll } from "../ui";
 import { entryHref } from "./extensions";
 import { planOf } from "./home.helpers";
+import { stepKindWord } from "./routing.helpers";
 import {
   answerOf,
   blocksOf,
@@ -83,6 +84,8 @@ const t = strings("routing.preview", {
   orderLabel: "Accounts a request tries, in order",
   step: "Step {n}: {model}",
   stepOn: "Step {n}: {model} on {provider}",
+  stepKind: "Step {n}: {model} ({kind})",
+  stepOnKind: "Step {n}: {model} on {provider} ({kind})",
   stepEmpty: "No account can take this step right now.",
   stop: {
     one: "A request stops here: it tries at most 1 account.",
@@ -152,7 +155,7 @@ const t = strings("routing.preview", {
   "rule.prefix": "ask for {name} to reach it",
   "rule.other_pool.oauth": "{provider} subscriptions serve this model",
   "rule.other_pool.api_key": "{provider} API keys serve this model",
-  "rule.not_in_step": "this step names other accounts or another provider",
+  "rule.not_in_step": "this step names other accounts, another provider, or another kind of access",
   notOffered: {
     one: "1 account doesn't offer this model",
     other: "{count} accounts don't offer this model",
@@ -363,14 +366,17 @@ function StepRow(props: { plan: RoutePlan; placed: Placed; look: Look; now: numb
   );
 }
 
-function StepHead(props: { n: number; model: string; provider?: string }) {
-  return (
-    <h4 class="route-step-head">
-      {props.provider
+function StepHead(props: { n: number; model: string; provider?: string; kind?: string }) {
+  const kind = stepKindWord(props.kind);
+  const text =
+    props.provider && kind
+      ? t("stepOnKind", { n: props.n, model: props.model, provider: providerName(props.provider), kind })
+      : props.provider
         ? t("stepOn", { n: props.n, model: props.model, provider: providerName(props.provider) })
-        : t("step", { n: props.n, model: props.model })}
-    </h4>
-  );
+        : kind
+          ? t("stepKind", { n: props.n, model: props.model, kind })
+          : t("step", { n: props.n, model: props.model });
+  return <h4 class="route-step-head">{text}</h4>;
 }
 
 function Order(props: { plan: RoutePlan; look: Look; now: number }) {
@@ -389,7 +395,12 @@ function Order(props: { plan: RoutePlan; look: Look; now: number }) {
       {blocks.map((block) => (
         <div key={block.step ?? 0} class="route-block">
           {block.chain && block.step !== undefined && (
-            <StepHead n={block.step} model={block.chain.model} provider={block.chain.provider} />
+            <StepHead
+              n={block.step}
+              model={block.chain.model}
+              provider={block.chain.provider}
+              kind={block.chain.kind}
+            />
           )}
           {block.rows.length === 0 ? (
             <p class="route-empty-step">{t("stepEmpty")}</p>

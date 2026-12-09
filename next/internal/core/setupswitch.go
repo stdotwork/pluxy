@@ -22,6 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -942,7 +943,7 @@ func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string
 func (c *Core) handleSetupSwitch(m *server.Management) {
 	m.Handle("POST /setup/switch", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		rep, err := c.SwitchFromCPA(r.Context(), req)
@@ -954,7 +955,7 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 	})
 	m.Handle("POST /setup/switch/back", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchBackRequest
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		rep, err := c.SwitchBack(r.Context(), req)
@@ -964,4 +965,18 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 		}
 		manage.WriteJSON(w, http.StatusOK, rep)
 	})
+}
+
+func (c *Core) runsAsService() bool {
+	sd, err := service.New(os.Getenv)
+	if err != nil {
+		return false
+	}
+	u, found, err := sd.ReadUnit()
+	if err != nil || !found {
+		return false
+	}
+	a, errA := filepath.Abs(u.Config)
+	b, errB := filepath.Abs(c.opts.ConfigPath)
+	return errA == nil && errB == nil && service.SameConfig(a, b)
 }

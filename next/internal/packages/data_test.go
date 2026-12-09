@@ -173,3 +173,103 @@ func TestFetchRefusesProviderFromAnyArchive(t *testing.T) {
 		t.Fatalf("a provider under any: %v", err)
 	}
 }
+
+func clientManifest(programs map[string]string) string {
+	b, _ := json.Marshal(map[string]any{
+		"manifest_version": 1, "id": "test/ext", "version": "1.0.0",
+		"title": "Codex CLI", "summary": "Points Codex CLI at pluxy.", "kind": KindClient,
+		"app": map[string]any{
+			"version": 0, "tier": "native", "host_versions": []int{0}, "programs": programs,
+			"operations": []any{map[string]any{
+				"id": "apply", "description": "Apply settings",
+				"input_schema": map[string]any{"type": "object"}, "output_schema": map[string]any{"type": "object"},
+			}},
+			"state": map[string]any{"version": 0, "readable_versions": []int{0}},
+		},
+	})
+	return string(b)
+}
+
+func TestFetchClientPackage(t *testing.T) {
+	arc := archive(t, []entry{
+		{name: "pluxy-extension.json", body: clientManifest(map[string]string{Platform: "bin/tool"})},
+		{name: "bin/tool", body: "tool-bytes"},
+	})
+	pkg := Package{
+		Title: "Codex CLI", Summary: "Points Codex CLI at pluxy.", Kind: KindClient, Kinds: []string{KindClient},
+		Releases: []Release{{Version: "1.0.0", Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}},
+	}
+	in, root := installer(t, themeRegistry(t, arc, pkg))
+	s, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Commit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Version != "1.0.0" || p.Fingerprint == "" || p.SHA256 != digest(arc) {
+		t.Fatalf("record = %+v", p)
+	}
+	if _, err := os.Stat(filepath.Join(root, "test", "ext", "1.0.0", "bin", "tool")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFetchRefusesClientPackageProblems(t *testing.T) {
+	validArc := archive(t, []entry{
+		{name: "pluxy-extension.json", body: clientManifest(map[string]string{Platform: "bin/tool"})},
+		{name: "bin/tool", body: "tool-bytes"},
+	})
+	missingProg := archive(t, []entry{
+		{name: "pluxy-extension.json", body: clientManifest(map[string]string{Platform: "bin/tool"})},
+	})
+	wrongPlatform := archive(t, []entry{
+		{name: "pluxy-extension.json", body: clientManifest(map[string]string{"plan9/arm": "bin/tool"})},
+		{name: "bin/tool", body: "tool-bytes"},
+	})
+	for name, tc := range map[string]struct {
+		arc  []byte
+		pkg  Package
+		want string
+	}{
+		"missing app program": {
+			missingProg,
+			Package{Kind: KindClient, Kinds: []string{KindClient}, Releases: []Release{{Version: "1.0.0",
+				Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(missingProg), Size: int64(len(missingProg))}}}}},
+			"does not hold the program its manifest names for " + Platform,
+		},
+		"wrong platform in manifest": {
+			wrongPlatform,
+			Package{Kind: KindClient, Kinds: []string{KindClient}, Releases: []Release{{Version: "1.0.0",
+				Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(wrongPlatform), Size: int64(len(wrongPlatform))}}}}},
+			"has no app program for " + Platform,
+		},
+		"client under any": {
+			validArc,
+			Package{Kind: KindClient, Kinds: []string{KindClient}, Releases: []Release{{Version: "1.0.0",
+				Artifacts: map[string]Artifact{AnyPlatform: {URL: "ext.tar.gz", SHA256: digest(validArc), Size: int64(len(validArc))}}}}},
+			"has no archive for " + Platform,
+		},
+		"client listed as a theme for this platform": {
+			validArc,
+			Package{Kinds: []string{KindTheme}, Releases: []Release{{Version: "1.0.0",
+				Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(validArc), Size: int64(len(validArc))}}}}},
+			"is a coding-tool add-on, but its registry entry does not say its kind is client alone",
+		},
+		"client disguised under any theme": {
+			validArc,
+			Package{Kinds: []string{KindTheme}, Releases: []Release{{Version: "1.0.0",
+				Artifacts: map[string]Artifact{AnyPlatform: {URL: "ext.tar.gz", SHA256: digest(validArc), Size: int64(len(validArc))}}}}},
+			"under the platform any, which is only for packages with no program",
+		},
+	} {
+		in, root := installer(t, themeRegistry(t, tc.arc, tc.pkg))
+		if _, err := in.Fetch(context.Background(), Request{AllowUnverified: true, Source: Source{Kind: SourceRegistry, ID: "test/ext"}}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want refused containing %q", name, err, tc.want)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(root, stagingDir)); len(entries) != 0 {
+			t.Errorf("%s: staging left %v", name, entries)
+		}
+	}
+}

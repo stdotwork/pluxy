@@ -362,3 +362,56 @@ func TestPoolRankedAgainLaterInACallReadsTheTurnAgain(t *testing.T) {
 		t.Errorf("ranked by %s, sent %s", ranked.model, sent.model)
 	}
 }
+
+func TestAPoolCountsOnceTowardTheProviderPause(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), pooled("p", "m1", "m2", "m3"))
+	m := h.members()
+	for _, member := range []string{"p/m1", "p/m2", "p/m3"} {
+		m.on(member, serverError())
+	}
+	for i := 1; i <= 4; i++ {
+		if ev := m.ask(h.req("pub")); ev.Type != llm.EventError || ev.Error.ProviderCode == ProviderPaused {
+			t.Fatalf("request %d: %+v, want the upstream's error and no pause", i, ev)
+		}
+		if got := len(m.sent); got != 3 {
+			t.Fatalf("request %d sent %v, want one try of each member", i, m.sent)
+		}
+		m.sent = nil
+	}
+	if ev := m.ask(h.req("pub")); ev.Type != llm.EventError || ev.Error.ProviderCode == ProviderPaused {
+		t.Fatalf("the fifth request: %+v, want it tried", ev)
+	}
+	m.sent = nil
+	wantPaused(t, []llm.Event{m.ask(h.req("pub"))})
+	m.want()
+}
+
+func TestAPoolAndAnotherAccountCountOnceEach(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{Strategy: StrategyFillFirst, PauseProviderAfter: pausedAfter(2), MaxProviderAttempts: pausedAfter(0)}),
+		pooled("p", "m1", "m2", "m3"), Account{ID: "b", Models: []ModelEntry{{Name: "b-up", Alias: "pub"}}})
+	m := h.members()
+	for _, member := range []string{"p/m1", "p/m2", "p/m3", "b/b-up"} {
+		m.on(member, retryableServerError())
+	}
+	m.ask(h.req("pub"))
+	m.want("p/m1", "p/m2", "p/m3", "b/b-up")
+	wantPaused(t, []llm.Event{m.ask(h.req("pub"))})
+	m.want()
+}
+
+func TestAnAnswerEndsAPoolsFailureInTheRequest(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(2)}), pooled("p", "m1", "m2"))
+	m := h.members()
+	cut := script{start(), {Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint}}}
+	m.on("p/m1", serverError())
+	m.on("p/m2", cut, serverError())
+	m.ask(h.req("pub"))
+	m.want("p/m1", "p/m2")
+	m.ask(h.req("pub"))
+	m.sent = nil
+	wantPaused(t, []llm.Event{m.ask(h.req("pub"))})
+}
+
+func retryableServerError() script {
+	return fail(llm.Error{Code: llm.CodeUpstream, Status: 500, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream returned 500 Internal Server Error"})
+}

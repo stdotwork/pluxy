@@ -85,6 +85,10 @@ func (f *fakeOpenAIVideos) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.polls[segments[1]] < 3 {
 			status = "in_progress"
 		}
+		if status == "completed" {
+			_, _ = fmt.Fprintf(w, `{"id":%q,"status":%q,"unsigned_urls":["https://host.example/api/v1/videos/%s/content?index=0"]}`, segments[1], status, segments[1])
+			return
+		}
 		_, _ = fmt.Fprintf(w, `{"id":%q,"status":%q}`, segments[1], status)
 	default:
 		notFound(segments[1])
@@ -116,25 +120,30 @@ func TestOpenAIVideoStaysOnItsAccount(t *testing.T) {
 		}
 	}
 	var job struct {
-		ID         string `json:"id"`
-		Status     string `json:"status"`
-		PollingURL string `json:"polling_url"`
+		ID           string   `json:"id"`
+		Status       string   `json:"status"`
+		PollingURL   string   `json:"polling_url"`
+		UnsignedURLs []string `json:"unsigned_urls"`
 	}
 
 	status, header, body := resourceCall(t, base, http.MethodPost, "/v1/videos", "application/json", []byte(`{"model":"sora-test","prompt":"a lake"}`), "two")
-	if status != http.StatusOK || json.Unmarshal(body, &job) != nil || job.ID == "" || job.PollingURL != "https://host.example/api/v1/videos/"+job.ID {
+	if status != http.StatusOK || json.Unmarshal(body, &job) != nil || job.ID == "" || job.PollingURL != base+"/v1/videos/"+job.ID {
 		t.Fatalf("create: %d %s", status, body)
 	}
 	maker := header.Get("X-Pluxy-Account")
+	pollingURL := job.PollingURL
 	onTwo("create", "POST /v1/videos")
 	for polls := 0; job.Status != "completed"; polls++ {
-		status, header, body = resourceCall(t, base, http.MethodGet, "/v1/videos/"+job.ID, "", nil, "")
+		status, header, body = resourceCall(t, base, http.MethodGet, strings.TrimPrefix(pollingURL, base), "", nil, "")
 		if status != http.StatusOK || header.Get("X-Pluxy-Account") != maker || json.Unmarshal(body, &job) != nil || polls > 5 {
 			t.Fatalf("poll: %d from %q: %s", status, header.Get("X-Pluxy-Account"), body)
 		}
 		onTwo("poll", "GET /v1/videos/"+job.ID)
 	}
-	status, header, body = resourceCall(t, base, http.MethodGet, "/v1/videos/"+job.ID+"/content?index=0", "", nil, "")
+	if len(job.UnsignedURLs) != 1 || job.UnsignedURLs[0] != base+"/v1/videos/"+job.ID+"/content?index=0" {
+		t.Fatalf("the completed job's unsigned_urls = %v, want its content through core", job.UnsignedURLs)
+	}
+	status, header, body = resourceCall(t, base, http.MethodGet, strings.TrimPrefix(job.UnsignedURLs[0], base), "", nil, "")
 	if status != http.StatusOK || header.Get("Content-Type") != "video/mp4" || !bytes.Equal(body, openAIVideoContent) {
 		t.Fatalf("content: %d %q %q", status, header.Get("Content-Type"), body)
 	}

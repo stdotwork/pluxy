@@ -75,6 +75,23 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	}
 }
 
+func TestAPausedProvidersAccountsAreLeftOutAsPaused(t *testing.T) {
+	routed := []Account{{ID: "a", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)},
+		{ID: "b", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)}}
+	h := newHarness(t, noBlocks(Config{}), routed...)
+	h.failing([]string{"a", "b"}, 5, serverError)
+	h.r.state.failure(h.account("a"), "other", 0, &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: llm.ScopeModel, RetryAfterMS: (2 * time.Hour).Milliseconds(), QuotaWindowMinutes: 300}, h.now, 0)
+	e := wantPaused(t, h.run(h.req("m")))
+	if e.Routed == nil || len(e.Routed.LeftOut) != 2 {
+		t.Fatalf("routed = %+v, want both accounts left out", e.Routed)
+	}
+	for _, l := range e.Routed.LeftOut {
+		if l.State != LeftPaused || l.Until == nil || l.Until.Sub(h.now) != time.Minute {
+			t.Errorf("left out %+v, want paused for a minute", l)
+		}
+	}
+}
+
 func TestRequestErrorsNeverPauseAProvider(t *testing.T) {
 	h := newHarness(t, noBlocks(Config{}), accts("a")...)
 	h.failing([]string{"a"}, 8, func() script {
@@ -249,7 +266,7 @@ func upstreamFails(t *testing.T, s *State, a *Account, now time.Time, n int, e *
 		if !ok {
 			t.Fatalf("%s refused before its upstream paused", a.ID)
 		}
-		s.upstreamOutcome(a, seq, e, now, defaultPauseAfter)
+		s.upstreamOutcome(a, seq, e, now, defaultPauseAfter, false)
 		s.end(a, seq)
 	}
 }
@@ -278,10 +295,55 @@ func TestAnOlderFailureAfterANewerAnswerDoesNotCount(t *testing.T) {
 	a := &Account{ID: "a", upstream: "x"}
 	older, _ := s.reserve(a, "m", now)
 	newer, _ := s.reserve(a, "m", now)
-	s.upstreamOutcome(a, newer, nil, now, 1)
-	s.upstreamOutcome(a, older, upstream500, now, 1)
+	s.upstreamOutcome(a, newer, nil, now, 1, false)
+	s.upstreamOutcome(a, older, upstream500, now, 1, false)
 	if _, ok := s.reserve(a, "m", now); !ok {
 		t.Error("a failure older than an answer paused the upstream")
+	}
+}
+
+func TestAFailureOlderThanAnAnswerIsNotCounted(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	older, _ := s.reserve(a, "m", now)
+	newer, _ := s.reserve(a, "m", now)
+	s.upstreamOutcome(a, newer, nil, now, 1, false)
+	if s.upstreamOutcome(a, older, upstream500, now, 1, false) {
+		t.Error("a failure older than an answer was reported as counted")
+	}
+}
+
+func TestARepeatFailureKeepsAnOlderAnswerFromResettingTheCount(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	first, _ := s.reserve(a, "m", now)
+	answer, _ := s.reserve(a, "m", now)
+	repeat, _ := s.reserve(a, "m", now)
+	s.upstreamOutcome(a, first, upstream500, now, 2, false)
+	s.upstreamOutcome(a, repeat, upstream500, now, 2, true)
+	s.upstreamOutcome(a, answer, nil, now, 2, false)
+	last, _ := s.reserve(a, "m", now)
+	s.upstreamOutcome(a, last, upstream500, now, 2, false)
+	if _, ok := s.reserve(a, "m", now); ok {
+		t.Error("an answer older than a repeat failure reset the count")
+	}
+}
+
+func TestAProbeThatFailsAgainInItsRequestStillCounts(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	upstreamFails(t, s, a, now, defaultPauseAfter, upstream500)
+	now = now.Add(time.Minute)
+	probe, ok := s.reserve(a, "m", now)
+	if !ok {
+		t.Fatal("no request was let through after the pause")
+	}
+	if !s.upstreamOutcome(a, probe, upstream500, now, defaultPauseAfter, true) {
+		t.Error("the probe's failure was not counted")
+	}
+	s.end(a, probe)
+	if _, ok := s.reserve(a, "m", now); ok {
+		t.Error("a failed probe did not pause the upstream again")
 	}
 }
 

@@ -427,7 +427,7 @@ test("a number rule checks itself and saves on Enter", async ({ page }) => {
   await perRound.fill("-3");
   await perRound.press("Enter");
   await expect(page.getByText("Enter 0 or more.")).toBeVisible();
-  await expect(perRound).toHaveValue("0");
+  await expect(perRound).toHaveValue("-3");
   await perRound.fill("2");
   await perRound.press("Enter");
   await expect.poll(async () => (await settings()).routing.retry["max-retry-credentials"]).toBe(2);

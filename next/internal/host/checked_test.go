@@ -43,8 +43,8 @@ func alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
 func TestReadyRunsNothingUntilTheFirstCall(t *testing.T) {
 	manifest, known := checkedFake(t)
 	g := readyFake(t, manifest, known)
-	if s := g.Status(); s.State != StateIdle || s.PID != 0 || g.Running() {
-		t.Fatalf("a generation made from its kept check = %+v, running %v; want idle with no program", s, g.Running())
+	if s := g.Status(); s.State != StateIdle || s.PID != 0 || hasProgram(g) {
+		t.Fatalf("a generation made from its kept check = %+v, running %v; want idle with no program", s, hasProgram(g))
 	}
 	if !g.Acquire() {
 		t.Fatal("Acquire failed")

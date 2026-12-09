@@ -299,9 +299,9 @@ func TestSetupWalkOffersToStartPluxy(t *testing.T) {
 			f := freshWalk(t)
 			config, getenv := freshHome(t, freePort(t))
 			started := false
-			old, oldExe, oldSystemd := spawnCore, executable, newSystemd
+			old, oldExe, oldSystemd := spawnCore, executable, newService
 			executable = func() (string, error) { return "/opt/pluxy/pluxy", nil }
-			newSystemd = func(func(string) string) (*service.Systemd, error) { return nil, service.ErrUnsupported }
+			newService = func(func(string) string) (service.Manager, error) { return nil, service.ErrUnsupported }
 			spawnCore = func(string, []string, string, *os.File) (spawned, error) {
 				started = true
 				serveAsCore(t, f, config)
@@ -311,11 +311,11 @@ func TestSetupWalkOffersToStartPluxy(t *testing.T) {
 			stdoutIsTerminal = func(io.Writer) bool { return true }
 			stderrIsTerminal = func(io.Writer) bool { return true }
 			t.Cleanup(func() {
-				spawnCore, executable, newSystemd, stdoutIsTerminal, stderrIsTerminal = old, oldExe, oldSystemd, oldOut, oldErr
+				spawnCore, executable, newService, stdoutIsTerminal, stderrIsTerminal = old, oldExe, oldSystemd, oldOut, oldErr
 			})
 			var out, errOut strings.Builder
 			code := runCLIWithInput([]string{"setup", "--config", config}, strings.NewReader(answer+"\n\nn\n\n\n"), &out, &errOut, getenv, true)
-			wantAll(t, "stdout", out.String(), "pluxy is not running on this computer. Setup can start it in the background", "no systemd user service manager")
+			wantAll(t, "stdout", out.String(), "pluxy is not running on this computer. Setup can start it in the background", "no background service manager pluxy can use")
 			wantAll(t, "stderr", errOut.String(), "Start pluxy now? [Y/n]: ")
 			if started != starts {
 				t.Fatalf("started %v, want %v\nstdout:\n%s\nstderr:\n%s", started, starts, out.String(), errOut.String())

@@ -733,9 +733,11 @@ type Tried struct {
 }
 
 // LeftOut is an account that serves the request's model and was not tried. State is the
-// account's health (ok, cooling, exhausted, needs_login, banned or disabled), busy while the
-// account was at its concurrency limit, or skipped when the request's limits ended it before the
-// account's turn. Until is when the block that holds it ends, when known.
+// account's health (ok, cooling, exhausted, needs_login, banned or disabled), paused while
+// routing holds back every account of its provider after the provider kept failing, busy while
+// the account was at its concurrency limit, skipped when the request's limits ended it before the
+// account's turn, or quota_only for an account a chain step names that only shows its quota.
+// Until is when the block that holds it ends, when known.
 type LeftOut struct {
 	// ID is the account's ID as the config and core's log name it, set only in the log's copy
 	// of the explanation (Error.Routed); never sent to a client.

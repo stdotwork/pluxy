@@ -49,7 +49,7 @@ func (g *Managed) Check(ctx context.Context, account protocol.Account) (*protoco
 	if !ChecksAccounts(g.Info()) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("extension %s does not check accounts", g.Info().ID)}
 	}
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e

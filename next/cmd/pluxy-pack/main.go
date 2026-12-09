@@ -34,7 +34,7 @@ const manifestFile = "pluxy-extension.json"
 const usage = `pluxy-pack builds the release archives of the extensions in ./extensions and the registry
 index that installs them. Run it from the next module (the folder with go.mod).
 
-usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...]
+usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...] [-clients <programs>]
        pluxy-pack -out <folder> -dir <packages> [-platforms ...] [-extensions ...]
        pluxy-pack -out <folder> ... -sign-key <file.key>
        pluxy-pack -out <folder> -app-tools <programs> [-platforms ...] [-extensions ...]
@@ -70,6 +70,11 @@ public key line, which is what core is given to trust the key. The folder of <pa
 key_id to the key's, rewrites the index in place (two-space indent) and writes <index.json>.sig.
 It takes no other flag but -sign-key, and refuses an index that is not registry_version 1.
 
+With -clients it also packs every coding-tool add-on under ./app-tools whose kind is "client",
+for each platform a tool's manifest names among -platforms, from the program built beforehand at
+<programs>/<goos>-<goarch>/<program file name>, into <folder>/bundled/ and <folder>/bundled/index.json
+beside the extensions. It cannot be used with -dir or -app-tools.
+
 With -app-tools it packs the desktop app's native tools under ./app-tools instead, for each
 platform a tool's manifest names among -platforms, from the program built beforehand at
 <programs>/<goos>-<goarch>/<program file name>; it builds nothing. It writes the archives the
@@ -98,6 +103,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	out := flags.String("out", "", "output folder (required)")
 	platformsFlag := flags.String("platforms", runtime.GOOS+"/"+runtime.GOARCH, "comma-separated GOOS/GOARCH platforms (default: the host platform)")
 	extensionsFlag := flags.String("extensions", "", "comma-separated extension folder names to pack (default: all)")
+	clientsFlag := flags.String("clients", "", "also pack coding-tool add-ons (kind client) under ./app-tools into bundled/, from programs built in this folder as <folder>/<goos>-<goarch>/<program>")
 	appToolsFlag := flags.String("app-tools", "", "pack the app's native tools from the programs built in this folder, as <folder>/<goos>-<goarch>/<program>")
 	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified, or verified with -sign-key)")
 	signKeyFlag := flags.String("sign-key", "", "the secret key file (made by -keygen) that signs the index")
@@ -156,6 +162,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if *appToolsFlag != "" {
 			return errors.New("-dir cannot be used with -app-tools")
 		}
+		if *clientsFlag != "" {
+			return errors.New("-clients cannot be used with -dir")
+		}
 		if extensions, err = readExtensions(*dirFlag, true); err != nil {
 			return fmt.Errorf("-dir: %w", err)
 		}
@@ -167,6 +176,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		if *appToolsFlag != "" {
+			if *clientsFlag != "" {
+				return errors.New("-clients cannot be used with -app-tools")
+			}
 			return packAppTools(root, *out, *appToolsFlag, platforms, *extensionsFlag, stdout)
 		}
 		if extensions, err = loadExtensions(root); err != nil {
@@ -231,6 +243,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "%s %s %s\n", ext.manifest.ID, ext.manifest.Version, platform)
 		}
 		ix.Packages[ext.manifest.ID] = ext.registryPackage(release, secret != nil)
+	}
+	if *clientsFlag != "" {
+		n, err := packClientTools(root, bundled, *clientsFlag, platforms, secret != nil, &ix, stdout)
+		if err != nil {
+			return err
+		}
+		count += n
 	}
 
 	body, err := json.MarshalIndent(ix, "", "  ")

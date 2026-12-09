@@ -421,8 +421,8 @@ func TestUIDataStartsAStoppedProgramAndKeepsItWhileItWaits(t *testing.T) {
 	policy.IdleStop = 50 * time.Millisecond
 	g, _ := startPieces(t, piecesSetup{mode: "pieces", policy: &policy})
 	g.Park()
-	if g.Running() || g.State() != StateIdle {
-		t.Fatalf("after Park: running %v, state %s", g.Running(), g.State())
+	if hasProgram(g) || g.State() != StateIdle {
+		t.Fatalf("after Park: running %v, state %s", hasProgram(g), g.State())
 	}
 	reply, e := uiData(g, "slow", protocol.PieceParams{})
 	if e != nil || string(reply.Data) != `{"value":4,"label":"slow"}` {

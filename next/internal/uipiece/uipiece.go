@@ -22,9 +22,10 @@ const (
 	SlotRequestDetail   = "request.detail"
 	SlotExtensionDetail = "extension.detail"
 	SlotToolsConnection = "tools.connection"
+	SlotTray            = "tray"
 )
 
-var Slots = []string{SlotHomeCard, SlotAccountDetail, SlotUsageChart, SlotRequestDetail, SlotExtensionDetail, SlotToolsConnection}
+var Slots = []string{SlotHomeCard, SlotAccountDetail, SlotUsageChart, SlotRequestDetail, SlotExtensionDetail, SlotToolsConnection, SlotTray}
 
 const SlotRoutingStrategy = "routing.strategy"
 
@@ -149,6 +150,9 @@ func (d Decl) check(p Package) error {
 	}
 	if !slices.Contains(protocol.Shapes, d.Shape) {
 		return fmt.Errorf("shape %q is not a piece shape (%s)", d.Shape, strings.Join(protocol.Shapes, ", "))
+	}
+	if d.Slot == SlotTray && d.Shape != protocol.ShapeStat {
+		return fmt.Errorf("slot %q only takes %q pieces", SlotTray, protocol.ShapeStat)
 	}
 	if r := d.RefreshSeconds; r != nil && (*r < MinRefreshSeconds || *r > MaxRefreshSeconds) {
 		return fmt.Errorf("refresh_seconds must be from %d to %d", MinRefreshSeconds, MaxRefreshSeconds)
