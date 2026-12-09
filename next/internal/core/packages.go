@@ -72,7 +72,6 @@ func (c *Core) installer(cfg *server.Config) *packages.Installer {
 const (
 	testGitHubEnv  = "PLUXY_TEST_GITHUB_URL"
 	testGitFileEnv = "PLUXY_TEST_GIT_FILE"
-	testLeasedEnv  = "PLUXY_TEST_LEASED_ACCOUNTS"
 )
 
 type InstallRequest = management.InstallRequest

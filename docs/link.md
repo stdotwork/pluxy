@@ -4,7 +4,7 @@ One pluxy, usually on a server that runs all day, can be your **home**; the plux
 other computers can be linked to it as a **device**. This page describes the link between them: how
 a device asks to link, how the home approves it, what each keeps, and the connection that stays
 open between them. The link carries no accounts or settings yet; it is the trust that sharing them
-builds on.
+builds on, and the home already gets its sign-ins ready to share (see [Sign-ins kept fresh](#sign-ins-kept-fresh)).
 
 ## Standalone, home and device
 
@@ -74,6 +74,17 @@ home's core id, name and address. Both files are readable by their owner only (m
 
 A link token opens the link routes below and nothing else: it is not a management key, and the
 management API refuses it.
+
+## Sign-ins kept fresh
+
+A pluxy renews a sign-in when something uses it (a request, an account check, a quota reading), not
+by the clock, unless it is a home with a device. While at least one device is linked (or its devices
+file cannot be read, so its devices may still be linked), the home renews in the background every
+sign-in it can lend a device (one whose extension has the `lease` operation,
+[protocol.md](protocol.md#lease)): at the credential's `refresh_at`, and at the latest 15 minutes
+before it expires (half way through a shorter-lived token, counted from when the home got it), with
+no request needed. The log says `renewing the sign-in it shares with devices in the background`.
+Removing the last device stops it.
 
 ## The connection
 
