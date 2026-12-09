@@ -193,12 +193,12 @@ func rootProxied(r *http.Request) (netip.Addr, bool) {
 	return a, true
 }
 
-func forwardedProto(r *http.Request) string {
-	if !clientFor(r).proxied {
-		if _, ok := rootProxied(r); !ok {
-			return ""
-		}
+func clientScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
 	}
-	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
-	return strings.ToLower(strings.TrimSpace(first))
+	if strings.EqualFold(strings.TrimSpace(firstValue(r.Header.Get("X-Forwarded-Proto"))), "https") {
+		return "https"
+	}
+	return "http"
 }
