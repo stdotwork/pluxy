@@ -591,6 +591,14 @@ func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMes
 	return b
 }
 
+func (s *StreamWriter) overflow(e *llm.Error) error {
+	s.failed = true
+	if err := s.emit("error", errorFields(e)); err != nil {
+		return err
+	}
+	return e
+}
+
 func (s *StreamWriter) passthrough(typ string, raw json.RawMessage) error {
 	var n struct {
 		Seq *int `json:"sequence_number"`
@@ -620,8 +628,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			}
 			if typ == "response.output_item.done" {
 				if e := s.keepDone(raw); e != nil {
-					s.failed = true
-					return s.emit("error", errorFields(e))
+					return s.overflow(e)
 				}
 			}
 			switch typ {
@@ -678,8 +685,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return nil
 		}
 		if e := s.held.Keep(len(ev.Delta)); e != nil {
-			s.failed = true
-			return s.emit("error", errorFields(e))
+			return s.overflow(e)
 		}
 		it.text.WriteString(ev.Delta)
 		switch it.kind {
@@ -708,7 +714,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return nil
 		}
 		if ev.Opaque != nil {
-			it.opaque = untagged(ev.Opaque.Data)
+			opaque := untagged(ev.Opaque.Data)
+			if e := s.held.Keep(len(opaque) - len(it.opaque)); e != nil {
+				return s.overflow(e)
+			}
+			it.opaque = opaque
 		}
 		if len(ev.Citations) > 0 {
 			it.citations = ev.Citations
