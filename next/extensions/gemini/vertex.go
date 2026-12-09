@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -282,7 +282,13 @@ func fetchToken(ctx context.Context, sa *serviceAccount) (string, time.Time, err
 		return "", time.Time{}, &llm.Error{Code: llm.CodeUnavailable, Message: "service account token endpoint unreachable: " + err.Error(), Scope: llm.ScopeCredential, Retryable: true}
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return "", time.Time{}, &llm.Error{Code: llm.CodeUpstream, Message: "service account token endpoint reply is larger than 1 MiB", Scope: llm.ScopeCredential, Retryable: true}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", time.Time{}, ctx.Err()

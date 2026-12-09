@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -189,18 +187,15 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	defer resp.Body.Close()
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame+1))
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading compaction reply: " + err.Error()}
+		return err
 	}
 	var r struct {
 		Usage json.RawMessage `json:"usage"`
 	}
-	if len(reply) > protocol.MaxFrame || json.Unmarshal(reply, &r) != nil || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream compaction reply is not a JSON object within the size limit"}
+	if json.Unmarshal(reply, &r) != nil || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
+		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream compaction reply is not a JSON object"}
 	}
 	usage := usageFrom(r.Usage)
 	if err := out.StartBody(llm.FormatOpenAIResponsesCompact, "application/json"); err != nil {

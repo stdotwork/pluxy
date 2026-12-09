@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"net/http"
 	"runtime"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -41,7 +43,13 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "Devin is unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	body, err := bounded.ReadAll(resp.Body, maxBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		if resp.StatusCode != http.StatusOK {
+			return nil, quotaFailure(resp.StatusCode, nil, sdk.AccountSecrets(call.Account), resp.Header.Get("Retry-After"))
+		}
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("Devin's user status reply is larger than %d MiB", maxBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
