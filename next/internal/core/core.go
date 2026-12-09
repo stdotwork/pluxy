@@ -96,6 +96,7 @@ type Core struct {
 	opts           Options
 	coreID         string
 	home           *link.Home
+	lender         *lender
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
@@ -194,6 +195,7 @@ func Start(opts Options) (*Core, error) {
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey()}
+	c.lender = newLender(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -1058,6 +1060,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()
+	c.lender.poke()
 	c.publishConfigChange(next, prev, why)
 }
 
@@ -1171,6 +1174,7 @@ func inService(accounts []route.Account) []route.Account {
 
 func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
+	defer c.lender.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()
