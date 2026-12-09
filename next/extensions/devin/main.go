@@ -43,6 +43,7 @@ func main() {
 		Generate:     generate,
 		LoginMethods: loginMethods,
 		Login:        login,
+		Lease:        lease,
 		Models:       listModels,
 		Quota:        quota,
 	})

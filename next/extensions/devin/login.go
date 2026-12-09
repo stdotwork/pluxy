@@ -370,3 +370,13 @@ func randomHex(n int) string {
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	switch c := call.Account.Credential; {
+	case c != nil && c.Kind == protocol.CredentialAPIKey:
+		return sdk.LeaseKey(c)
+	case c != nil && c.Kind == protocol.CredentialOAuth:
+		return sdk.CallOnly(c, nil)
+	}
+	return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "this account's credential cannot be lent"}
+}
