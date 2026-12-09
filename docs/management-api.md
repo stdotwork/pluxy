@@ -1253,7 +1253,8 @@ and `left_out`. `tried` lists each attempt in order (`account` public ID, `provi
 code when it is one of core's own, and `error` otherwise. At most 16 entries are kept, the first 15
 and the last, so `attempts` can exceed the length of `tried`. It is absent for a request with one
 successful attempt. A failed request also has `left_out` (the first 8 accounts routing left out, as
-the client error's `pluxy.left_out` names them). They are recorded whatever `routing.explain` says.
+the client error's `pluxy.left_out` names them). `other_pool` entries come after the others, so the
+cap may cut them; the client error has no cap. They are recorded whatever `routing.explain` says.
 
 ## Logs
 
@@ -1502,7 +1503,10 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
 reads `error`). `state` is the account's `health` state, `paused` for an account whose provider
 failed several times in a row so that pluxy holds back all its accounts until `until`, `busy` for an
 account at its `max_concurrency`, `skipped` for one the request's limits (`max_attempts`, `max_accounts`) ended
-it before reaching, or `quota_only` for one a chain step names that only shows its quota. An account
+it before reaching, `quota_only` for one a chain step names that only shows its quota, or
+`other_pool` for an account of the same provider and another kind of access (a subscription beside
+API keys, or the reverse): pluxy serves a model from one kind of access, so a request does not move
+to it unless a chain step names it ([config.md](config.md#routing)). An account
 that only shows its quota is otherwise never named: a model only such accounts serve fails as one
 no account serves, and a request that pins one (`X-Pluxy-Account`) fails with 404 and the code
 `account_quota_only`. A request that pins an account that does not exist fails with 404 and the code

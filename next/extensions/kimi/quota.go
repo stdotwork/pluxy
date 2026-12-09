@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -84,7 +85,10 @@ func kimiGet(ctx context.Context, url, token, deviceID string) ([]byte, error) {
 		}
 		return nil, e
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "Kimi's reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -48,12 +47,9 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error
 		return resourceMiss(err, body)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	var r struct {
 		TotalTokens *int64 `json:"totalTokens"`

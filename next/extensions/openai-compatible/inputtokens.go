@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -33,12 +31,9 @@ func inputTokens(ctx context.Context, call sdk.Call, out bodySender) error {
 		return noCountEndpoint(storedFileNotHere(err, call.Request), "input token count", "/responses/input_tokens")
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {

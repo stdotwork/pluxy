@@ -18,8 +18,6 @@ import (
 
 const defaultAPIRevision = "2026-05-20"
 
-const maxInteractionsReply = 64 << 20
-
 func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	ctx = withAccountID(ctx, call.Account.ID)
 	format := ""
@@ -95,15 +93,9 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiInteractions, true)
 	}
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxInteractionsReply+1))
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
-	}
-	if len(reply) > maxInteractionsReply {
-		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's reply is larger than %d MiB", maxInteractionsReply>>20), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	if err := send.StartBody(llm.FormatGeminiInteractions, "application/json"); err != nil {
 		return err

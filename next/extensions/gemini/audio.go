@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"mime"
 	"net/http"
@@ -20,8 +19,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
-
-const maxAudioReply = 64 << 20
 
 // maxGeminiInlineRequestBytes is Google's documented 20 MB total request size limit for inline
 // audio data (https://ai.google.dev/gemini-api/docs/audio#inline-audio).
@@ -363,17 +360,7 @@ func postAudioGenerateContent(ctx context.Context, t target, model string, body 
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return nil, upstreamAudioError("Gemini streamed a " + kind + " reply")
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAudioReply+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, upstreamAudioError("reading upstream response: " + err.Error())
-	}
-	if len(raw) > maxAudioReply {
-		return nil, upstreamAudioError(fmt.Sprintf("the upstream's reply is larger than %d MiB", maxAudioReply>>20))
-	}
-	return raw, nil
+	return sdk.ReadReply(ctx, resp)
 }
 
 func sendBinaryBase64Chunks(send *reporting, data []byte, chunkSize int) error {

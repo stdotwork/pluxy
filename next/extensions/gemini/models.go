@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -341,10 +341,13 @@ func readModelPages(ctx context.Context, base *url.URL, authorize func(http.Head
 		if err != nil {
 			return 0, requestFailure(err)
 		}
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
+		raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 		resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
 			return resp.StatusCode, fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
+		if errors.Is(readErr, bounded.ErrTooLarge) {
+			return resp.StatusCode, fmt.Sprintf("the reply is larger than %d MiB", modelsMaxBody>>20)
 		}
 		if readErr != nil {
 			return resp.StatusCode, "reading the reply failed"

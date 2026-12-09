@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -62,7 +64,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		}
 		return nil, e
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUsageBody))
+	body, err := bounded.ReadAll(resp.Body, maxUsageBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the usage reply is larger than %d MiB", maxUsageBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -133,8 +138,8 @@ func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a accou
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUsageBody+1))
-	if err != nil || len(body) > maxUsageBody {
+	body, err := bounded.ReadAll(resp.Body, maxUsageBody)
+	if err != nil {
 		return nil
 	}
 	var object map[string]json.RawMessage
