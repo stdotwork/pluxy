@@ -147,7 +147,7 @@ func TestWriteReplacesAFileAnotherReaderHasOpen(t *testing.T) {
 	}
 }
 
-func TestAFolderSyncTheFilesystemDoesNotOfferIsNoFailure(t *testing.T) {
+func TestFolderSyncErrorsThatMeanTheFilesystemCannotSyncFolders(t *testing.T) {
 	for _, c := range []struct {
 		err  error
 		want bool
@@ -155,6 +155,7 @@ func TestAFolderSyncTheFilesystemDoesNotOfferIsNoFailure(t *testing.T) {
 		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EINVAL}, true},
 		{&os.PathError{Op: "sync", Path: "state", Err: syscall.ENOTSUP}, true},
 		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EBADF}, true},
+		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EOPNOTSUPP}, true},
 		{&os.PathError{Op: "sync", Path: "state", Err: syscall.EIO}, false},
 	} {
 		if got := foldersCannotSync(c.err); got != c.want {
