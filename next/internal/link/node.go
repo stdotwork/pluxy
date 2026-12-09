@@ -80,6 +80,7 @@ type Node struct {
 	cancelConn context.CancelFunc
 	onHome     func(home string)
 	onLeases   func(home string, accounts []json.RawMessage, keep []string)
+	online     *peer
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
@@ -145,6 +146,20 @@ func (n *Node) OnLeases(f func(home string, accounts []json.RawMessage, keep []s
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onLeases = f
+}
+
+func (n *Node) Ask(id string) {
+	n.mu.Lock()
+	p := n.online
+	n.mu.Unlock()
+	if p == nil {
+		return
+	}
+	go func() {
+		if err := p.send(n.ctx, leaseAsk{Type: msgLeaseAsk, ID: id}); err != nil {
+			log.Printf("link: asking the home for a new lease of account %s: %v", id, err)
+		}
+	}()
 }
 
 func (n *Node) Start() {
@@ -520,6 +535,18 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	p := &peer{ws: ws}
 	sctx, scancel := context.WithCancel(ctx)
 	defer scancel()
+	n.mu.Lock()
+	if n.link == l {
+		n.online = p
+	}
+	n.mu.Unlock()
+	defer func() {
+		n.mu.Lock()
+		if n.online == p {
+			n.online = nil
+		}
+		n.mu.Unlock()
+	}()
 	go func() {
 		t := time.NewTicker(pingEvery)
 		defer t.Stop()

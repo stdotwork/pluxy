@@ -88,6 +88,9 @@ type Manager struct {
 	leaseMu            sync.Mutex
 	leaseHome          string
 	shareWake          chan struct{}
+	askHome            func(id string)
+	refused            map[string]refusal
+	leaseCh            chan struct{}
 }
 
 type flight struct {
@@ -121,7 +124,8 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
-		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{}}
+		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{},
+		refused: map[string]refusal{}, leaseCh: make(chan struct{})}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -341,6 +345,9 @@ func (m *Manager) waitingError(rec Record, now time.Time) *llm.Error {
 
 func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool {
 	rec, ok := m.store.Get(id)
+	if ok && rec.Home != "" {
+		return m.askForLease(ctx, rec, version)
+	}
 	if !ok || !m.Refreshable(rec) {
 		return false
 	}
@@ -983,6 +990,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			}
 			m.mu.Lock()
 			delete(m.renewals, next.ID)
+			m.leaseArrivedLocked()
 			m.mu.Unlock()
 			log.Printf("credentials: account %s: its home %s sent a new lease", route.LogName(next.ID, next.Name()), home)
 			m.changed()
@@ -1000,6 +1008,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		next, err := m.store.Create(rec)
 		if err == nil {
 			delete(m.renewals, next.ID)
+			m.leaseArrivedLocked()
 		}
 		m.mu.Unlock()
 		if errors.Is(err, ErrExists) {
@@ -1066,6 +1075,7 @@ func (m *Manager) remove(id string) error {
 	}
 	m.mu.Lock()
 	delete(m.renewals, id)
+	delete(m.refused, id)
 	for _, l := range m.logins {
 		if l.account == id && l.state == LoginPending {
 			l.cancel()

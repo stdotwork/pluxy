@@ -23,6 +23,7 @@ import (
 var (
 	relendLead  = 15 * time.Minute
 	relendRetry = time.Minute
+	askedEvery  = 30 * time.Second
 )
 
 type lentAccount struct {
@@ -53,12 +54,14 @@ type lender struct {
 	sent    []json.RawMessage
 	kept    []string
 
-	mu   sync.Mutex
-	view []management.LentAccount
+	mu      sync.Mutex
+	view    []management.LentAccount
+	asked   map[string]time.Time
+	pending map[string]bool
 }
 
 func newLender(c *Core) *lender {
-	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}}
+	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}}
 }
 
 func (l *lender) poke() {
@@ -69,6 +72,28 @@ func (l *lender) poke() {
 	case l.wake <- struct{}{}:
 	default:
 	}
+}
+
+func (l *lender) ask(device, id string) {
+	now := time.Now()
+	l.mu.Lock()
+	if last, ok := l.asked[id]; ok && now.Sub(last) < askedEvery {
+		l.mu.Unlock()
+		return
+	}
+	l.asked[id] = now
+	l.pending[id] = true
+	l.mu.Unlock()
+	log.Printf("link: device %s says the provider refused its lease of account %s; renewing it", device, id)
+	l.poke()
+}
+
+func (l *lender) takeAsked() map[string]bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := l.pending
+	l.pending = map[string]bool{}
+	return out
 }
 
 func (l *lender) run(ctx context.Context) {
@@ -105,6 +130,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		return time.Hour
 	}
 	seen := map[string]bool{}
+	asked := l.takeAsked()
 	for _, rec := range creds.Records() {
 		if rec.Home != "" || rec.Disabled {
 			continue
@@ -128,6 +154,15 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 				l.refuse(rec, fmt.Sprintf("its provider (%s) cannot lend accounts", rec.Extension))
 			}
 			continue
+		}
+		if asked[rec.ID] {
+			if _, lent := l.loans[rec.ID]; lent {
+				if creds.Rejected(ctx, rec.ID, rec.Version) {
+					continue
+				}
+				delete(l.loans, rec.ID)
+				delete(l.retry, rec.ID)
+			}
 		}
 		cur, has := l.loans[rec.ID]
 		if has && cur.version == rec.Version && !l.due(cur, now) {

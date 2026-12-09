@@ -266,12 +266,21 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end("")
 		log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
 	}()
-	_ = c.serve(ctx, h.fromDevice(c), func() { c.touch(h.stamp()) })
+	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 
-func (h *Home) fromDevice(c *homeConn) handlers {
+func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
 		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgLeaseAsk: on(func(_ context.Context, m leaseAsk) error {
+			h.mu.Lock()
+			f := h.onAsk
+			h.mu.Unlock()
+			if f != nil && wordy(strings.ReplaceAll(m.ID, ".", "_"), 128) {
+				f(device, m.ID)
+			}
+			return nil
+		}),
 	}
 }
 

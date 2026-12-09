@@ -19,13 +19,14 @@ type Health struct {
 }
 
 const (
-	HealthOK         = "ok"
-	HealthCooling    = "cooling"
-	HealthExhausted  = "exhausted"
-	HealthNeedsLogin = "needs_login"
-	HealthBanned     = "banned"
-	HealthDisabled   = "disabled"
-	HealthBroken     = "broken"
+	HealthOK             = "ok"
+	HealthCooling        = "cooling"
+	HealthExhausted      = "exhausted"
+	HealthNeedsLogin     = "needs_login"
+	HealthBanned         = "banned"
+	HealthDisabled       = "disabled"
+	HealthBroken         = "broken"
+	HealthWaitingForHome = "waiting_for_home"
 )
 
 const (
@@ -35,8 +36,8 @@ const (
 )
 
 type Hold struct {
-	Disabled, NeedsLogin bool
-	Why                  string
+	Disabled, NeedsLogin, WaitingForHome bool
+	Why                                  string
 }
 
 var (
@@ -50,6 +51,8 @@ var (
 	defaultCheckEvery = 15 * time.Minute
 	exhaustedFrom     = 5 * time.Minute
 )
+
+const waitingForHomeWhy = "its sign-in is on your home, and the home has not sent a new one yet"
 
 const unverifiedWhy = "the provider named a reset too far off to believe: held until a check"
 
@@ -89,6 +92,9 @@ func (s *State) checkable(b *block, k scopeKey, kind string) bool {
 func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.Disabled {
 		return Health{State: HealthDisabled, Why: "turned off", Action: ActionTurnOn}
+	}
+	if h.WaitingForHome {
+		return Health{State: HealthWaitingForHome, Why: waitingForHomeWhy, Action: ActionCheckHome}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
