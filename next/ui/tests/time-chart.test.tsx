@@ -189,6 +189,7 @@ test("a dense line keeps each column's low and high, and its first and last read
 
 test("data older than a month gets All, and opens on a range that holds its newest point", () => {
   expect(rangesFor(NOW - 90 * DAY, NOW)).toEqual(["24h", "7d", "30d", "all"]);
+  expect(rangesFor(NOW - 30 * DAY - 5 * 60, NOW)).toEqual(["24h", "7d", "30d"]);
   const ranges = rangesFor(NOW - 90 * DAY, NOW);
   expect(defaultRange(ranges, NOW - HOUR, NOW)).toBe("7d");
   expect(defaultRange(ranges, NOW - 20 * DAY, NOW)).toBe("30d");

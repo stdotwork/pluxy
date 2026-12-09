@@ -15,7 +15,7 @@ export function rangesFor(first: number, end: number): Range[] {
   const span = end - first;
   if (span <= DAY) return [];
   if (span <= 7 * DAY) return ["24h", "7d"];
-  if (span <= 30 * DAY) return ["24h", "7d", "30d"];
+  if (span <= 31 * DAY) return ["24h", "7d", "30d"];
   return ["24h", "7d", "30d", "all"];
 }
 
