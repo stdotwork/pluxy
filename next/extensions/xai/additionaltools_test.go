@@ -190,16 +190,17 @@ func TestAdditionalToolsPromoted(t *testing.T) {
 			})
 
 			t.Run("counted and folded as top-level tools", func(t *testing.T) {
-				ns := `{"type":"namespace","name":"mcp__app","tools":[` + ntools("tool_", 0, 120) + `]}`
+				half := maxTools/2 + 100
+				ns := `{"type":"namespace","name":"mcp__app","tools":[` + ntools("tool_", 0, half) + `]}`
 				sent, _ := run.send(t, with(fmt.Sprintf(`{"model":"grok-4.7","tools":[%s],"input":[{"type":"additional_tools","tools":[%s]},{"role":"user","content":"hi"}]}`, ns, ns)),
 					call{"mcp__app__tool_3", "{}"})
-				if tools, _ := sent["tools"].([]any); len(tools) != 120 || sentTools(sent)[0] != "function:mcp__app__tool_0" {
-					t.Errorf("%d tools, the first %s; want 120 flattened tools", len(tools), sentTools(sent)[0])
+				if tools, _ := sent["tools"].([]any); len(tools) != half || sentTools(sent)[0] != "function:mcp__app__tool_0" {
+					t.Errorf("%d tools, the first %s; want %d flattened tools", len(tools), sentTools(sent)[0], half)
 				}
 
 				topNS := `{"type":"namespace","name":"clock","tools":[{"type":"function","name":"sleep","description":"top sleep","parameters":{"type":"object"}}]}`
 				histNS := `{"type":"namespace","name":"clock","tools":[{"type":"function","name":"sleep","description":"history sleep","parameters":{"type":"object"}},{"type":"function","name":"alarm","description":"history alarm","parameters":{"type":"object"}}]},
-					{"type":"namespace","name":"mcp__extra","tools":[` + ntools("extra_", 120, 210) + `]}`
+					{"type":"namespace","name":"mcp__extra","tools":[` + ntools("extra_", half, maxTools+10) + `]}`
 				sent, got := run.send(t, with(fmt.Sprintf(`{"model":"grok-4.7","tools":[%s,%s],"input":[{"type":"additional_tools","tools":[%s]},{"role":"user","content":"hi"}]}`, topNS, ns, histNS)),
 					call{"clock", `{"name":"alarm","arguments":{}}`})
 				if got := sentTools(sent); len(got) != 3 || strings.Join(got, ",") != "function:clock,function:mcp__app,function:mcp__extra" {
