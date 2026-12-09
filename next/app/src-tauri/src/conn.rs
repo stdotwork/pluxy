@@ -6312,6 +6312,6 @@ mod shown_path_tests {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "background_tests.rs"]
 mod background_tests;

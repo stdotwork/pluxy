@@ -279,7 +279,7 @@ pub fn core_config(program: &File, name: &Path, dir: &Path) -> Result<PathBuf, S
     prepare_config(dir, |path| init_config(program, name, path))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn run_core(
     program: &File,
     name: &Path,
@@ -288,13 +288,21 @@ pub fn run_core(
 ) -> Result<crate::background::Ran, crate::background::Stopped> {
     use crate::background::{Ran, Stopped};
     use crate::timed::{drain, wait, Waited};
-    use std::os::unix::process::CommandExt;
     let mut cmd = core_command(program, name)?;
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+    cmd.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use crate::owned::windows::Io;
+        cmd.stdin(Io::Null).stdout(Io::Piped).stderr(Io::Piped);
+    }
     let mut child = start_when_free(BUSY_PAUSE, || cmd.spawn())
         .map_err(|e| format!("starting {}: {e}", name.display()))?;
     let out = drain(child.stdout.take());
@@ -1588,6 +1596,54 @@ mod tests {
         assert_eq!(ran.stdout, b"said\n");
         assert_eq!(ran.stderr, b"complained\n");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_run_within_its_limit_returns_its_exit_code_and_both_streams() {
+        use std::ffi::OsStr;
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let cmd = Path::new(&root).join("System32").join("cmd.exe");
+        let ran = run_core(
+            &File::open(&cmd).unwrap(),
+            &cmd,
+            &[
+                OsStr::new("/d"),
+                OsStr::new("/c"),
+                OsStr::new("(echo said)& (echo complained 1>&2)& exit /b 3"),
+            ],
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert_eq!(ran.code, Some(3));
+        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "said");
+        assert_eq!(String::from_utf8_lossy(&ran.stderr).trim(), "complained");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_run_past_its_limit_times_out() {
+        use std::ffi::OsStr;
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let cmd = Path::new(&root).join("System32").join("cmd.exe");
+        let started = Instant::now();
+        let outcome = run_core(
+            &File::open(&cmd).unwrap(),
+            &cmd,
+            &[
+                OsStr::new("/d"),
+                OsStr::new("/c"),
+                OsStr::new("ping -n 30 127.0.0.1 >nul"),
+            ],
+            Duration::from_millis(500),
+        );
+        let took = started.elapsed();
+        assert!(
+            matches!(outcome, Err(crate::background::Stopped::TimedOut)),
+            "{:?}",
+            outcome.map(|r| r.code)
+        );
+        assert!(took < Duration::from_secs(8), "took {took:?}");
     }
 
     #[test]
