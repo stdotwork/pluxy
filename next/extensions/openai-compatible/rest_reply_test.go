@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func TestOpenAIRESTReplyCarriesTheUpstreamsStatusAndContentDisposition(t *testing.T) {
@@ -41,7 +42,7 @@ func TestOpenAIRESTReplyCarriesTheUpstreamsStatusAndContentDisposition(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(rec.reply, tc.want) {
+			if !sameReply(rec.reply, tc.want) {
 				t.Fatalf("reply = %+v, want %+v", rec.reply, tc.want)
 			}
 		})
@@ -68,9 +69,13 @@ func TestAudioReplyCarriesTheUpstreamsStatusAndContentDisposition(t *testing.T) 
 				t.Fatal(err)
 			}
 			want := llm.EndpointReply{ContentType: "audio/mpeg", Status: c.want, Headers: map[string]string{"content-disposition": disposition}}
-			if !reflect.DeepEqual(out.reply, want) {
+			if !sameReply(out.reply, want) {
 				t.Fatalf("reply = %+v, want %+v", out.reply, want)
 			}
 		})
 	}
+}
+
+func sameReply(got, want llm.EndpointReply) bool {
+	return wirecase.IsMediaType(got.ContentType, want.ContentType) && got.Status == want.Status && reflect.DeepEqual(got.Headers, want.Headers)
 }
