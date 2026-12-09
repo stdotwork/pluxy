@@ -992,8 +992,13 @@ those forms that one piece ends partway through and the next goes on with is rem
 core holds back the end of a piece until the next piece shows what it is:
 
 - The end of a piece that could be the start of one of those forms: fewer bytes than the longest
-  of those forms. In a body read this way, a form under 8 bytes is removed wherever it appears,
-  also inside a word (below).
+  of those forms.
+- A piece that ends partway through a form under 8 bytes that starts or ends with a letter, or
+  less than 64 bytes after one with no byte between that ends the run around it (see
+  [Secrets](#secrets)), so that core can tell whether the form stands inside a word: core holds
+  back that whole piece and those after it, and passes each on whole once a later piece or the end
+  of the body settles it. Once it holds more than 16 KiB, it passes the oldest pieces on, and such
+  a form that is not yet settled is removed.
 - When a secret could be part of a JSON number: a colon, bracket or comma at the end of a piece,
   with any spaces after it and the number that follows, if any (a run of digits, `-`, `+`, `.`,
   `e` and `E` that starts with a digit or `-`), when they take 64 bytes or fewer, so that a
@@ -1121,9 +1126,23 @@ with an escape (`\u0041`) or right after a `\`, a word that follows an escape (`
 into a `\` or `%` (`foo\n`, `foo%`), and a letter that is part of another of these forms, also where
 that form is spelled with escapes, do not count as such letters. In a string of a text that is JSON,
 an escape for a character other than a letter, `\` or `%` (such as `\"`, `\n`, `\t` or `\u002D`)
-ends a word as the character itself does. A body that reaches core in pieces (an endpoint's reply, a
-command's output) is the exception: there such a form is removed wherever it appears, as core cannot
-always see both sides of it at once. In text that is not JSON on its own, a JSON number that holds a
+ends a word as the character itself does. Core keeps such a form inside a word only where the text
+near it settles that, so that the same rule holds when the text reaches core in pieces. The run
+around the form is the bytes on each side of it that are letters, digits, the other characters
+escapes are written with (`\`, `%`, `"` and `/`), bytes of any form core removes, or bytes after
+the first of a character in UTF-8; on each side it must end within 64 bytes of the form, at the
+start or end of the text or at another byte, with no `\` right before that byte on the left. The
+run must hold no `\` or `%`. Any other form in it must be a word of letters under 8 bytes, not only
+`e` and `E`, that does not overlap the form, and then no form may hold `[` or `]`. The word (the
+form with the letters next to it on both sides) must hold a character other than those of a JSON
+number (digits, `-`, `+`, `.`, `e` and `E`), and a run of those characters at the form's start or
+end must end inside the run. When a secret holds U+FFFD or invalid UTF-8, no form stays inside a
+word. A body that reaches core in pieces (an endpoint's reply, a command's output) is judged by
+the same rule on its bytes as they come, before core reads any JSON in it, so there an escape near
+the word, such as `\n`, removes the form where the whole text read as JSON keeps it. Where core
+gives up on a text (in JSON, on a string) because its escapes nest too deeply and replaces all of it
+with `[redacted]`, a body in pieces can still keep such a form inside a word that no escape
+reaches. In text that is not JSON on its own, a JSON number that holds a
 secret becomes `0`, so the JSON in it stays valid. Where a longer secret starts in that number and
 goes on past its end, the rest of it after the character that ends the number (and any spaces) is
 replaced too, together with the rest of the next number by `0` when it starts that number. Where
