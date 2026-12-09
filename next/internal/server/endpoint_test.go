@@ -217,7 +217,7 @@ func TestEndpointCompactPassesBodyThrough(t *testing.T) {
 	}
 }
 
-func TestEndpointsLeaveOutItemsPluxyMade(t *testing.T) {
+func TestEndpointsReplayItemsPluxyMade(t *testing.T) {
 	h, _, seen := endpointHandler(t, func(string, llm.Request) []llm.Event {
 		return bodyReply("application/json", `{"object":"response.compaction","output":[]}`)
 	})
@@ -233,8 +233,9 @@ func TestEndpointsLeaveOutItemsPluxyMade(t *testing.T) {
 			t.Fatalf("%s: %d calls reached the extension, want 1", path, len(*seen))
 		}
 		got := string((*seen)[0].Native.Body)
-		if strings.Contains(got, "_pluxy_") || !strings.Contains(got, `"id":"ws_68a1"`) || !strings.Contains(got, `"content":"Draw a cat"`) {
-			t.Errorf("%s: the extension got %s, want the input without pluxy's items and with the rest", path, got)
+		if strings.Contains(got, "_pluxy_") || !strings.Contains(got, `"id":"ws_68a1"`) || !strings.Contains(got, `"content":"Draw a cat"`) ||
+			!strings.Contains(got, `{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo=","detail":"auto"}]}`) {
+			t.Errorf("%s: the extension got %s, want pluxy's image as an input image, no pluxy items, and the rest", path, got)
 		}
 	}
 }
