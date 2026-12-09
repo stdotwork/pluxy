@@ -15,10 +15,12 @@ import (
 type fakeReadings struct {
 	read  func(id string) (*protocol.Quota, *llm.Error)
 	calls []string
+	held  []bool
 }
 
-func (f *fakeReadings) Reading(_ context.Context, a Account) (*protocol.Quota, *llm.Error) {
+func (f *fakeReadings) Reading(ctx context.Context, a Account) (*protocol.Quota, *llm.Error) {
 	f.calls = append(f.calls, a.ID)
+	f.held = append(f.held, heldIn(ctx))
 	if f.read == nil {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "no reading"}
 	}

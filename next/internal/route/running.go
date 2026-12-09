@@ -5,17 +5,25 @@ import (
 	"time"
 )
 
-func (r *Router) UseRunning(f func(extension string) bool) {
+type HoldFunc func(ctx context.Context, extension string) (context.Context, func(), bool)
+
+func (r *Router) UseHold(f HoldFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.running = f
+	r.hold = f
 }
 
-func (r *Router) runs(a *Account) bool {
+func (r *Router) holdRunning(ctx context.Context, a *Account) (context.Context, func(), bool) {
 	r.mu.RLock()
-	f := r.running
-	r.mu.RUnlock()
-	return f == nil || f(a.Extension)
+	defer r.mu.RUnlock()
+	return r.holdLocked(ctx, a)
+}
+
+func (r *Router) holdLocked(ctx context.Context, a *Account) (context.Context, func(), bool) {
+	if r.hold == nil {
+		return ctx, func() {}, true
+	}
+	return r.hold(ctx, a.Extension)
 }
 
 func (s *State) want(id string, now time.Time) {
@@ -115,12 +123,19 @@ func (r *Router) Refresh(ctx context.Context) {
 	routes := map[string]bool{}
 	for _, a := range accounts {
 		routes[a.ID] = true
-		if s.IsBanned(a.ID) || ctx.Err() != nil || !r.runs(a) || !s.readDue(a.ID, r.now(), every) {
+		if s.IsBanned(a.ID) || ctx.Err() != nil {
 			continue
 		}
-		asked := r.now()
-		q, e := rd.Reading(ctx, *a)
-		s.noteReading(a.ID, q, e, asked, r.now())
+		held, release, ok := r.holdRunning(ctx, a)
+		if !ok {
+			continue
+		}
+		if s.readDue(a.ID, r.now(), every) {
+			asked := r.now()
+			q, e := rd.Reading(held, *a)
+			s.noteReading(a.ID, q, e, asked, r.now())
+		}
+		release()
 	}
 	s.mu.Lock()
 	for id := range s.readings {
