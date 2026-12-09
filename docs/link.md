@@ -98,6 +98,7 @@ side sends JSON messages:
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
+| `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
 to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
@@ -153,6 +154,15 @@ minutes before it expires, and refuses to sign in to, edit or remove it (409 `co
 one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
 lent account only with the same extension installed. When the link ends the device removes every
 lent account, and at start it removes those of any home it is no longer linked to.
+
+A lent account the device cannot use waits for its home instead of counting as failing. When the
+provider refuses its token, the device asks the home for a new one (`lease.ask`) and waits up to 5
+seconds; when one comes, the request goes on with it. Otherwise, and when a token runs out while the
+home is away, the account is `waiting_for_home` (`pluxy account list`, the health
+[management-api.md](management-api.md#accounts) shows): requests go to other accounts, it never
+counts toward being taken out, and it is served again as soon as the home sends a new token (after a
+refusal, also 5 minutes later). A request already running on a lent account when the link ends goes
+on to its end.
 
 ## Addresses and transport
 
