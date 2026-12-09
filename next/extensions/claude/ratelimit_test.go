@@ -123,6 +123,26 @@ func TestRateLimit(t *testing.T) {
 			code: limit, scope: model, wait: 30 * time.Second},
 		{name: "per-minute message, overage only", headers: map[string]string{"Retry-After": "30", hUnifiedReset: at(4 * time.Hour), hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", hOverageStatus: "rejected"}, body: perMinute,
 			code: limit, scope: model},
+		{name: "API 429 without Retry-After uses exhausted Anthropic reset", headers: map[string]string{
+			"Anthropic-Ratelimit-Requests-Remaining":     "49",
+			"Anthropic-Ratelimit-Requests-Reset":         now.Add(5 * time.Second).UTC().Format(time.RFC3339),
+			"Anthropic-Ratelimit-Input-Tokens-Remaining": "0",
+			"Anthropic-Ratelimit-Input-Tokens-Reset":     now.Add(45 * time.Second).UTC().Format(time.RFC3339),
+		}, code: limit, scope: model, wait: 45 * time.Second},
+		{name: "API 429 prefers Retry-After over Anthropic reset", headers: map[string]string{
+			"Retry-After": "10",
+			"Anthropic-Ratelimit-Input-Tokens-Remaining": "0",
+			"Anthropic-Ratelimit-Input-Tokens-Reset":     now.Add(45 * time.Second).UTC().Format(time.RFC3339),
+		}, code: limit, scope: model, wait: 10 * time.Second},
+		{name: "used-up subscription window gets no per-minute reset", headers: map[string]string{
+			h5hStatus: "rejected",
+			"Anthropic-Ratelimit-Input-Tokens-Remaining": "0",
+			"Anthropic-Ratelimit-Input-Tokens-Reset":     now.Add(45 * time.Second).UTC().Format(time.RFC3339),
+		}, code: quota, scope: cred},
+		{name: "reset headers with nothing exhausted give no wait", headers: map[string]string{
+			"Anthropic-Ratelimit-Input-Tokens-Remaining": "100",
+			"Anthropic-Ratelimit-Input-Tokens-Reset":     now.Add(45 * time.Second).UTC().Format(time.RFC3339),
+		}, code: limit, scope: model},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := http.Header{}

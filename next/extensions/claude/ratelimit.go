@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 // Anthropic's rate-limit headers. A Claude subscription has a shared 5-hour window and a shared
@@ -73,6 +74,11 @@ func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time
 		(unified == "" && !windowAllowed(s5h) && !windowAllowed(s7d)))
 	if raw := h.Get(hUnifiedReset); unifiedApplies && raw != "" && !perMinuteLimit(h, body, now) && !billingBoundary(h, raw) {
 		consider(parseReset(raw))
+	}
+	if latest.IsZero() && !modelOnly && code == llm.CodeRateLimit {
+		if ms := sdk.RateLimitReset(h, now); ms > 0 {
+			consider(now.Add(time.Duration(ms)*time.Millisecond), true)
+		}
 	}
 	if latest.IsZero() {
 		return code, scope, 0, 0

@@ -87,6 +87,45 @@ func TestUsageLimitWaitsForTheWindowReset(t *testing.T) {
 	}
 }
 
+func TestRateLimitResetHeaders(t *testing.T) {
+	reset := func() http.Header {
+		return http.Header{"X-Ratelimit-Remaining-Tokens": {"0"}, "X-Ratelimit-Reset-Tokens": {"20s"}}
+	}
+	const rateLimited = `{"error":{"type":"tokens","code":"rate_limit_exceeded","message":"Rate limit reached"}}`
+	e := statusError(usageLimitRefusal(reset(), rateLimited), "gpt-4o", false)
+	if e.Code != llm.CodeRateLimit || e.RetryAfterMS != 20_000 {
+		t.Errorf("code=%q retry_after_ms=%d, want %q 20000", e.Code, e.RetryAfterMS, llm.CodeRateLimit)
+	}
+	h := reset()
+	h.Set("Retry-After", "5")
+	if e := statusError(usageLimitRefusal(h, rateLimited), "gpt-4o", false); e.RetryAfterMS != 5_000 {
+		t.Errorf("with Retry-After: retry_after_ms=%d, want 5000", e.RetryAfterMS)
+	}
+	for name, body := range map[string]string{
+		"insufficient_quota":       `{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}`,
+		"credit_balance_exhausted": `{"error":{"code":"credit_balance_exhausted","message":"no credits"}}`,
+	} {
+		if e := statusError(usageLimitRefusal(reset(), body), "gpt-4o", false); e.Code != llm.CodeQuota || e.RetryAfterMS != 0 {
+			t.Errorf("%s: code=%q retry_after_ms=%d, want %q 0", name, e.Code, e.RetryAfterMS, llm.CodeQuota)
+		}
+	}
+	capacity := `{"error":{"code":"model_at_capacity","message":"busy"}}`
+	if e := statusError(usageLimitRefusal(reset(), capacity), "gpt-4o", false); e.Code != llm.CodeRateLimit || e.RetryAfterMS != 20_000 {
+		t.Errorf("capacity: code=%q retry_after_ms=%d, want %q 20000", e.Code, e.RetryAfterMS, llm.CodeRateLimit)
+	}
+}
+
+func TestUsageLimitIgnoresRequestResetHeaders(t *testing.T) {
+	h := http.Header{"X-Ratelimit-Remaining-Requests": {"0"}, "X-Ratelimit-Reset-Requests": {"1s"}}
+	h.Set("X-Codex-Primary-Used-Percent", "100")
+	h.Set("X-Codex-Primary-Window-Minutes", "300")
+	h.Set("X-Codex-Primary-Reset-After-Seconds", "600")
+	e := statusError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
+	if e.RetryAfterMS < 599_000 || e.RetryAfterMS > 600_000 {
+		t.Errorf("retry after %d ms, want the usage window's reset (600 s), not the 1 s request reset", e.RetryAfterMS)
+	}
+}
+
 func TestEndpointNotFoundBlocksNoModel(t *testing.T) {
 	notFound := func(body string) *http.Response {
 		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Header: http.Header{},

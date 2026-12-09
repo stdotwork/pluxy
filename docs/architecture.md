@@ -209,7 +209,14 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
   and one registered after the piece that carried it, while that piece is still held back.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
-  date, at most `sdk.MaxRetryAfter`.
+  date, at most `sdk.MaxRetryAfter`. For a 429 whose code is `rate_limit`, `sdk.RateLimitRetryAfter`
+  falls back to `sdk.RateLimitReset` when `Retry-After` is absent or unusable. That reads the
+  documented provider reset headers (OpenAI's `x-ratelimit-reset-*` Go durations, Anthropic's
+  `anthropic-*-reset` RFC 3339 timestamps). They say when a limit is fully replenished, an upper
+  bound on the wait, so a reset counts only for a limit whose paired `remaining` header is `0`
+  (the latest of those); with none at `0` it gives no wait and core's own backoff applies. Quota
+  and billing refusals keep to `Retry-After`. Unparseable, non-positive and past-`sdk.MaxRetryAfter`
+  values are ignored.
 - `limitkind.Of` (`next/sdk/limitkind`) reads an upstream error's text and says whether it is a rate
   limit, a used-up quota or neither. `sdk.StatusError`, the provider extensions and the stream
   decoders use it where the upstream names no code of its own; the decoders also map an error's
