@@ -19,13 +19,11 @@ func Valid(data []byte) bool {
 	return end >= 0 && skipSpace(data, end) == len(data)
 }
 
-// Member is one member of an object. Start and End are where Value lies in the data it came from.
 type Member struct {
 	Key, Value []byte
 	Start, End int
 }
 
-// Span is where an array element lies in the data it came from.
 type Span struct{ Start, End int }
 
 func Object(data []byte) ([]Member, bool) { return AppendObject(nil, data) }
