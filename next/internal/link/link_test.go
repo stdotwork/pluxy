@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -937,54 +938,36 @@ func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 	}
 }
 
-func TestNodeDropCallsOnUnlinkedAndClearsHomeID(t *testing.T) {
-	t.Run("home removes device", func(t *testing.T) {
-		p := newPair(t)
-		if got := homeIDOf(p.node); got != "" {
-			t.Fatalf("unlinked HomeID = %q, want empty", got)
-		}
-		p.approve(t, p.link(t).Match)
-		if got := homeIDOf(p.node); got != homeID {
-			t.Fatalf("linked HomeID = %q, want %q", got, homeID)
-		}
-		var calls atomic.Int32
-		called := make(chan string, 1)
-		p.node.OnUnlinked(func() {
-			calls.Add(1)
-			called <- homeIDOf(p.node)
-		})
-		if _, err := p.home.Remove(nodeID); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case hid := <-called:
-			if hid != "" {
-				t.Errorf("HomeID inside OnUnlinked = %q, want empty", hid)
+func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		unlink func(*pair) error
+	}{
+		{"the home removes the device", func(p *pair) error { _, err := p.home.Remove(nodeID); return err }},
+		{"the device unlinks", func(p *pair) error { _, err := p.node.Unlink(context.Background()); return err }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newPair(t)
+			var mu sync.Mutex
+			var homes []string
+			p.node.OnHomeChange(func(home string) {
+				mu.Lock()
+				defer mu.Unlock()
+				homes = append(homes, home)
+			})
+			seen := func() []string {
+				mu.Lock()
+				defer mu.Unlock()
+				return slices.Clone(homes)
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("OnUnlinked was not called when the home removed the device")
-		}
-		if got := calls.Load(); got != 1 {
-			t.Errorf("OnUnlinked called %d times, want 1", got)
-		}
-	})
-
-	t.Run("device unlinks", func(t *testing.T) {
-		p := newPair(t)
-		p.approve(t, p.link(t).Match)
-		var calls atomic.Int32
-		var insideHomeID string
-		p.node.OnUnlinked(func() {
-			calls.Add(1)
-			insideHomeID = homeIDOf(p.node)
+			p.approve(t, p.link(t).Match)
+			eventually(t, "the device names its home once linked", func() bool { return slices.Equal(seen(), []string{homeID}) })
+			if err := c.unlink(p); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the device names no home once unlinked", func() bool { return slices.Equal(seen(), []string{homeID, ""}) })
 		})
-		if _, err := p.node.Unlink(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if calls.Load() != 1 || insideHomeID != "" || homeIDOf(p.node) != "" {
-			t.Fatalf("calls=%d insideHomeID=%q HomeID=%q, want 1 and empty", calls.Load(), insideHomeID, homeIDOf(p.node))
-		}
-	})
+	}
 }
 
 func homeIDOf(n *Node) string {

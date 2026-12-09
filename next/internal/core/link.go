@@ -45,7 +45,7 @@ func (c *Core) startLink() {
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.home.OnLinkedChange(c.creds.SetSharing)
-	c.node.OnUnlinked(func() { c.setLeaseHome("") })
+	c.node.OnHomeChange(c.setLeaseHome)
 	c.node.Start()
 }
 
