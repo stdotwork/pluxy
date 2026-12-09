@@ -396,11 +396,14 @@ fn private_path(
 
 pub(super) fn stage(
     installed: &Path,
-    bytes: Vec<u8>,
+    downloaded: &Path,
+    digest: &str,
     version: &str,
     updates: &Path,
 ) -> Result<Staged, String> {
     let want = bundle::info(installed)?;
+    let file = fs::File::open(downloaded).map_err(|e| format!("{}: {e}", downloaded.display()))?;
+    let mut reader = super::HashingReader::new(file);
     let staging = staging(installed, updates)?;
     let dir = staging.path().to_path_buf();
     #[cfg(test)]
@@ -410,7 +413,8 @@ pub(super) fn stage(
         bundle: PathBuf::new(),
         staging,
     };
-    s.bundle = bundle::unpack(&bytes, &dir)?;
+    s.bundle = bundle::unpack(&mut reader, &dir)?;
+    reader.finish(downloaded, digest)?;
     bundle::check(&s.bundle, &want, Some(version), CPU)?;
     s.digest = bundle::tree_digest(&s.bundle)?;
     Ok(s)
@@ -851,7 +855,10 @@ pub(super) mod tests {
             (pin, kept)
         };
 
-        let staged = stage(&installed, bytes, "0.2.0", &dir).unwrap();
+        let dl = tmp.join("download.tar.gz");
+        fs::write(&dl, &bytes).unwrap();
+        let dl_sha = super::super::sha256(&bytes);
+        let staged = stage(&installed, &dl, &dl_sha, "0.2.0", &dir).unwrap();
         let new = staged.digest().to_string();
         let (from, kept) = keep("0.1.0", &old);
         swap_in(&installed, staged, &dir).unwrap();
