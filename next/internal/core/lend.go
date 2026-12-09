@@ -145,6 +145,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			continue
 		case e != nil:
 			log.Printf("link: account %s: the home could not make a lease for its devices: %s", route.LogName(rec.ID, rec.Name()), e.Message)
+			delete(l.notLent, rec.ID)
 			l.failing[rec.ID] = e.Message
 			l.retry[rec.ID] = now.Add(relendRetry)
 			next = earliest(next, l.retry[rec.ID])
