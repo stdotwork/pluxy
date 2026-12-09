@@ -2,6 +2,7 @@ package proxyurl
 
 import (
 	"encoding/base64"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -21,35 +22,6 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-func TestRedactAndCheckNeverQuoteUserinfo(t *testing.T) {
-	for _, c := range []struct {
-		in      string
-		secrets []string
-	}{
-		{"socks5://alice:2024?x@proxy.example:1080", []string{"alice", "2024"}},
-		{"http://alice:1234/5678@proxy:3128", []string{"alice", "1234", "5678"}},
-		{"http://alice:99#z@proxy:3128", []string{"alice", "99"}},
-		{"ftp://alice:hunter2@proxy:21", []string{"alice", "hunter2"}},
-		{"http://alice:hunter2@proxy:99999", []string{"alice", "hunter2"}},
-		{"http://alice:hunter2@", []string{"alice", "hunter2"}},
-		{"alice:hunter2@proxy:3128", []string{"alice", "hunter2"}},
-	} {
-		shown := Redact(c.in)
-		err := Check("proxy_url", c.in)
-		if err == nil {
-			t.Fatalf("Check(%q) = nil, want an error", c.in)
-		}
-		for _, secret := range c.secrets {
-			if strings.Contains(shown, secret) || strings.Contains(err.Error(), secret) {
-				t.Errorf("%q shows %q in Redact %q or Check %q", c.in, secret, shown, err)
-			}
-		}
-		if shown != "(not a valid proxy URL)" {
-			t.Errorf("Redact(%q) = %q, want the fixed text", c.in, shown)
-		}
-	}
-}
-
 func TestRedact(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                                    "",
@@ -64,23 +36,6 @@ func TestRedact(t *testing.T) {
 	} {
 		if got := Redact(in); got != want {
 			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestResolve(t *testing.T) {
-	for _, c := range []struct{ own, global, want string }{
-		{"", "", ""},
-		{"", "http://g:1", "http://g:1"},
-		{"http://own:1", "http://g:1", "http://own:1"},
-		{" http://own:1 ", "", "http://own:1"},
-		{"direct", "http://g:1", ""},
-		{"NONE", "http://g:1", ""},
-		{"", "direct", ""},
-		{"", " none ", ""},
-	} {
-		if got := Resolve(c.own, c.global); got != c.want {
-			t.Errorf("Resolve(%q, %q) = %q, want %q", c.own, c.global, got, c.want)
 		}
 	}
 }
@@ -124,6 +79,138 @@ func TestPassword(t *testing.T) {
 		for _, a := range c.absent {
 			if slices.Contains(got, a) {
 				t.Errorf("Password(%q) = %q, holds %q on its own", c.in, got, a)
+			}
+		}
+	}
+}
+
+func secretWord(r *rand.Rand) string {
+	var b strings.Builder
+	for range 3 + r.IntN(12) {
+		b.WriteByte('A' + byte(r.IntN(26)))
+	}
+	return b.String()
+}
+
+func TestRedactAndCheckNeverQuoteUserinfo(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	defects := []string{"valid", "separator-in-password", "scheme", "port", "no-host", "no-scheme", "path"}
+	for range 4000 {
+		user, pass := secretWord(r), ""
+		if r.IntN(3) > 0 {
+			pass = secretWord(r)
+		}
+		host := "proxy.example:" + []string{"1080", "3128", "8080"}[r.IntN(3)]
+		scheme := []string{"http", "https", "socks5", "socks5h"}[r.IntN(4)]
+		defect := defects[r.IntN(len(defects))]
+		switch defect {
+		case "separator-in-password":
+			if pass == "" {
+				pass = secretWord(r)
+			}
+			pass = pass[:len(pass)/2] + string("?#/"[r.IntN(3)]) + pass[len(pass)/2:]
+		case "scheme":
+			scheme = []string{"ftp", "mailto", "gopher"}[r.IntN(3)]
+		case "port":
+			host = "proxy.example:" + []string{"0", "70000", "99999", "x"}[r.IntN(4)]
+		case "no-host":
+			host = ""
+		case "path":
+			host += "/" + secretWord(r)
+		}
+		info := user
+		if pass != "" || r.IntN(2) == 0 {
+			info += ":" + pass
+		}
+		in := scheme + "://" + info + "@" + host
+		if defect == "no-scheme" {
+			in = info + "@" + host
+		}
+		secrets := []string{user, pass}
+		if before, after, ok := strings.Cut(info, ":"); ok {
+			secrets = append(secrets, before, after)
+		}
+		shown, err := Redact(in), Check("proxy_url", in)
+		for _, secret := range secrets {
+			if secret != "" && (strings.Contains(shown, secret) || err != nil && strings.Contains(err.Error(), secret)) {
+				t.Fatalf("%q shows %q in Redact %q or Check %v", in, secret, shown, err)
+			}
+		}
+		if (err == nil) != (Check("proxy_url", shown) == nil) {
+			t.Fatalf("Check(%q) = %v but Check(Redact) = %v on %q", in, err, Check("proxy_url", shown), shown)
+		}
+		if again := Redact(shown); again != shown {
+			t.Fatalf("Redact(Redact(%q)) = %q, want %q", in, again, shown)
+		}
+		switch {
+		case defect == "valid" && err != nil:
+			t.Fatalf("Check(%q) = %v, want nil", in, err)
+		case defect == "valid" && shown != scheme+"://redacted@"+host:
+			t.Fatalf("Redact(%q) = %q, want the userinfo replaced by redacted", in, shown)
+		case defect != "valid" && err == nil:
+			t.Fatalf("Check(%q) = nil, want an error (%s)", in, defect)
+		case defect != "valid" && shown != "(not a valid proxy URL)":
+			t.Fatalf("Redact(%q) = %q, want the fixed text", in, shown)
+		}
+	}
+}
+
+func TestResolve(t *testing.T) {
+	values := []string{"", "  ", "direct", "NONE", " none ", "http://own:1", " socks5://own:2 "}
+	for _, own := range values {
+		for _, global := range values {
+			chosen := strings.TrimSpace(own)
+			if chosen == "" {
+				chosen = strings.TrimSpace(global)
+			}
+			if strings.EqualFold(chosen, "direct") || strings.EqualFold(chosen, "none") {
+				chosen = ""
+			}
+			if got := Resolve(own, global); got != chosen {
+				t.Errorf("Resolve(%q, %q) = %q, want %q", own, global, got, chosen)
+			}
+		}
+	}
+}
+
+func TestPasswordListsEveryFormTheUserinfoCanTakeAndNoShortBareWord(t *testing.T) {
+	r := rand.New(rand.NewPCG(13, 14))
+	for range 3000 {
+		user, pass := secretWord(r), secretWord(r)
+		if r.IntN(4) == 0 {
+			pass = ""
+		}
+		info := user
+		if pass != "" || r.IntN(2) == 0 {
+			info += ":" + pass
+		}
+		in := "http://" + info + "@proxy:3128"
+		got := Password(in)
+		if len(got) == 0 {
+			t.Fatalf("Password(%q) = none, want forms of the login", in)
+		}
+		for i, f := range got {
+			if f == "" || slices.Index(got, f) != i {
+				t.Fatalf("Password(%q) = %q holds an empty or repeated form", in, got)
+			}
+			if (f == user || f == pass) && len(f) < minBare {
+				t.Fatalf("Password(%q) = %q holds the short bare word %q", in, got, f)
+			}
+		}
+		if pass == "" && len(user) < minBare {
+			if want := base64.StdEncoding.EncodeToString([]byte(user + ":")); !slices.Equal(got, []string{want}) {
+				t.Fatalf("Password(%q) = %q, want only %q", in, got, want)
+			}
+			continue
+		}
+		for _, w := range []string{info, user + ":" + pass} {
+			if !slices.Contains(got, w) {
+				t.Fatalf("Password(%q) = %q, missing %q", in, got, w)
+			}
+		}
+		for _, w := range []string{user, pass} {
+			if len(w) >= minBare && !slices.Contains(got, w) {
+				t.Fatalf("Password(%q) = %q, missing the long word %q", in, got, w)
 			}
 		}
 	}
