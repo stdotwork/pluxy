@@ -52,6 +52,7 @@ func NewRedactor(cs ...*Credential) *Redactor {
 				secrets = append(secrets, s)
 			}
 		}
+		secrets = append(secrets, invalidStrings(c.Data, secrets)...)
 	}
 	for _, s := range secrets {
 		if t := strings.TrimSpace(s); t != s && len(t) >= minFragment {
@@ -332,6 +333,33 @@ func collectStrings(v any, out []string) []string {
 		for _, x := range v {
 			out = collectStrings(x, out)
 		}
+	}
+	return out
+}
+
+func invalidStrings(data []byte, secrets []string) []string {
+	if utf8.Valid(data) {
+		return nil
+	}
+	var out []string
+	for i := 0; i < len(data); i++ {
+		if data[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(data) && data[end] != '"' {
+			if data[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		content := view(data[i+1 : min(end, len(data))])
+		if raw, _, _ := unescapeLayer(content, nil, false, jsonEscapes); !utf8.ValidString(raw) {
+			if fixed, _, _ := unescapeLayer(content, nil, false, jsonEscapes|fixUTF8); slices.Contains(secrets, fixed) {
+				out = append(out, raw)
+			}
+		}
+		i = end
 	}
 	return out
 }
