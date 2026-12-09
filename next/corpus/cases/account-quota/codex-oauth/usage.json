@@ -290,7 +290,7 @@
             "subscriptions": {"active_until":"2031-01-01T00:00:00Z"},
             "reset_credits": {"available_count":0,"credits":[]},
             "usage": {
-              "account_id": "[redacted]",
+              "account_id": "acct-sk-Cq7Vx2Np9Lw4Zr8",
               "additional_rate_limits": [
                 {
                   "limit_name": "GPT-6.1-Codex-Spark",
