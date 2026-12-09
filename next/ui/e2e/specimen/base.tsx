@@ -33,7 +33,7 @@ const claude: PoolMember[] = [
   {
     id: "c1",
     name: "Claude Max",
-    plan: { name: "Max 20x", step: "200" },
+    plan: { name: "Ultra", step: "200" },
     email: "work@example.com",
     usedPercent: 22,
     resetsAt: now + 3 * HOUR + 12 * MIN,
@@ -84,7 +84,7 @@ const gemini: PoolMember[] = [
 ];
 
 const LADDER = [
-  { name: "Max 20x", step: "200" },
+  { name: "Ultra", step: "200" },
   { name: "API", step: "api" },
   { name: "Max 5x", step: "100" },
   { name: "Premium", step: "80" },
@@ -227,7 +227,7 @@ function Base() {
             <PlanPill name="Enterprise" />
           </div>
           <div class="sb-line">
-            <ProviderPlanPill provider="pluxy/claude" plan="Max 20x" />
+            <ProviderPlanPill provider="pluxy/claude" plan="Ultra" />
             <ProviderPlanPill provider="pluxy/claude" plan="Pro" />
             <ProviderPlanPill provider="pluxy/codex" plan="plus" />
             <ProviderPlanPill provider="pluxy/gemini" plan="paid" />
