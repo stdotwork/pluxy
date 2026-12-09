@@ -79,20 +79,35 @@ func TestEveryRouteHasACommand(t *testing.T) {
 
 func TestParseStep(t *testing.T) {
 	for _, c := range []struct {
-		in, model, provider string
-		accounts            []string
-		bad                 bool
+		in, model, provider, kind string
+		accounts                  []string
+		bad                       bool
 	}{
 		{in: "gpt-6.1-sol", model: "gpt-6.1-sol"},
 		{in: "claude-opus-5-5@pluxy/claude", model: "claude-opus-5-5", provider: "pluxy/claude"},
+		{in: "claude-opus-5-5@pluxy/claude+api_key", model: "claude-opus-5-5", provider: "pluxy/claude", kind: "api_key"},
+		{in: "claude-opus-5-5@pluxy/claude+oauth:a,b", model: "claude-opus-5-5", provider: "pluxy/claude", kind: "oauth", accounts: []string{"a", "b"}},
+		{in: "claude-opus-5-5+api_key", model: "claude-opus-5-5", kind: "api_key"},
+		{in: "claude-opus-5-5+oauth:a", model: "claude-opus-5-5", kind: "oauth", accounts: []string{"a"}},
+		{in: "claude-opus-5-5@+api_key", model: "claude-opus-5-5", kind: "api_key"},
 		{in: "claude-opus-5-5@pluxy/claude:a,b", model: "claude-opus-5-5", provider: "pluxy/claude", accounts: []string{"a", "b"}},
 		{in: "claude-opus-5-5:a", model: "claude-opus-5-5", accounts: []string{"a"}},
 		{in: "llama3:8b@", model: "llama3:8b"},
+		{in: "llama3:8b@+api_key", model: "llama3:8b", kind: "api_key"},
+		{in: "foo+bar", model: "foo", kind: "bar"},
+		{in: "gemini-pro@pluxy/gemini+service_account", model: "gemini-pro", provider: "pluxy/gemini", kind: "service_account"},
+		{in: "foo+Bar", model: "foo+Bar"},
+		{in: "foo+bar@", model: "foo+bar"},
+		{in: "foo+api_key@", model: "foo+api_key"},
 		{in: "claude-opus-4-7@20260416", model: "claude-opus-4-7@20260416"},
+		{in: "claude-opus-4-7@20260416+api_key", model: "claude-opus-4-7@20260416", kind: "api_key"},
 		{in: "claude-opus-4-7@20260416:a", model: "claude-opus-4-7@20260416", accounts: []string{"a"}},
 		{in: "claude-opus-4-7@20260416@pluxy/claude:a", model: "claude-opus-4-7@20260416", provider: "pluxy/claude", accounts: []string{"a"}},
 		{in: "llama3:8b@pluxy/ollama", model: "llama3:8b", provider: "pluxy/ollama"},
 		{in: "@pluxy/claude", bad: true},
+		{in: "+api_key", bad: true},
+		{in: "opus@pluxy/claude+Bogus", bad: true},
+		{in: "opus@+a-b", bad: true},
 		{in: "opus:", bad: true},
 		{in: "opus:a,,b", bad: true},
 	} {
@@ -100,34 +115,40 @@ func TestParseStep(t *testing.T) {
 		switch {
 		case c.bad && err == nil:
 			t.Errorf("parseStep(%q) = %+v, want an error", c.in, s)
-		case !c.bad && (err != nil || s.Model != c.model || s.Provider != c.provider || !slices.Equal(s.Accounts, c.accounts)):
-			t.Errorf("parseStep(%q) = %+v, %v; want %s, %q, %v", c.in, s, err, c.model, c.provider, c.accounts)
+		case !c.bad && (err != nil || s.Model != c.model || s.Provider != c.provider || s.Kind != c.kind || !slices.Equal(s.Accounts, c.accounts)):
+			t.Errorf("parseStep(%q) = %+v, %v; want %s, %q, %q, %v", c.in, s, err, c.model, c.provider, c.kind, c.accounts)
 		}
 	}
 }
 
 func TestStepTextRoundTrips(t *testing.T) {
-	for _, model := range []string{"gpt-6.1-sol", "llama3:8b", "claude-opus-4-7@20260416", "x@pluxy/x", "x@pluxy/x:y", "x@", "a:b@c"} {
+	for _, model := range []string{"gpt-6.1-sol", "llama3:8b", "claude-opus-4-7@20260416", "x@pluxy/x", "x@pluxy/x:y", "x@pluxy/x+api_key", "x@", "x@+api_key", "a:b@c", "m+api_key", "m+other", "m+Other", "m+"} {
 		for _, provider := range []string{"", "pluxy/claude"} {
-			for _, accounts := range [][]string{nil, {"a"}, {"a", "b"}} {
-				s := management.ChainStep{Model: model, Provider: provider, Accounts: accounts}
-				got, err := parseStep(s.String())
-				if err != nil || got.Model != s.Model || got.Provider != s.Provider || !slices.Equal(got.Accounts, s.Accounts) {
-					t.Errorf("parseStep(%q) = %q %q %q, %v; want %q %q %q", s.String(), got.Model, got.Provider, got.Accounts, err, s.Model, s.Provider, s.Accounts)
+			for _, kind := range []string{"", "oauth", "api_key", "service_account"} {
+				for _, accounts := range [][]string{nil, {"a"}, {"a", "b"}} {
+					s := management.ChainStep{Model: model, Provider: provider, Kind: kind, Accounts: accounts}
+					got, err := parseStep(s.String())
+					if err != nil || got.Model != s.Model || got.Provider != s.Provider || got.Kind != s.Kind || !slices.Equal(got.Accounts, s.Accounts) {
+						t.Errorf("parseStep(%q) = %q %q %q %q, %v; want %q %q %q %q", s.String(), got.Model, got.Provider, got.Kind, got.Accounts, err, s.Model, s.Provider, s.Kind, s.Accounts)
+					}
 				}
 			}
 		}
 	}
 	for s, want := range map[*management.ChainStep]string{
-		{Model: "gpt-6.1-sol"}:                         "gpt-6.1-sol",
-		{Model: "llama3:8b", Accounts: []string{"a"}}:  "llama3:8b:a",
-		{Model: "claude-opus-4-7@20260416"}:            "claude-opus-4-7@20260416",
-		{Model: "llama3:8b"}:                           "llama3:8b@",
-		{Model: "x@pluxy/x", Accounts: []string{"a"}}:  "x@pluxy/x@:a",
-		{Model: "llama3:8b", Provider: "pluxy/ollama"}: "llama3:8b@pluxy/ollama",
+		{Model: "gpt-6.1-sol"}:                                            "gpt-6.1-sol",
+		{Model: "gpt-6.1-sol", Kind: "api_key"}:                           "gpt-6.1-sol+api_key",
+		{Model: "gpt-6.1-sol", Provider: "pluxy/claude", Kind: "api_key"}: "gpt-6.1-sol@pluxy/claude+api_key",
+		{Model: "llama3:8b", Accounts: []string{"a"}}:                     "llama3:8b:a",
+		{Model: "llama3:8b", Kind: "api_key"}:                             "llama3:8b@+api_key",
+		{Model: "claude-opus-4-7@20260416"}:                               "claude-opus-4-7@20260416",
+		{Model: "llama3:8b"}:                                              "llama3:8b@",
+		{Model: "m+api_key"}:                                              "m+api_key@",
+		{Model: "x@pluxy/x", Accounts: []string{"a"}}:                     "x@pluxy/x@:a",
+		{Model: "llama3:8b", Provider: "pluxy/ollama"}:                    "llama3:8b@pluxy/ollama",
 	} {
 		if got := s.String(); got != want {
-			t.Errorf("%q %q %q written as %q, want %q", s.Model, s.Provider, s.Accounts, got, want)
+			t.Errorf("%q %q %q %q written as %q, want %q", s.Model, s.Provider, s.Kind, s.Accounts, got, want)
 		}
 	}
 }

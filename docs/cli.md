@@ -682,7 +682,7 @@ The fallback chains.
 
 ### `pluxy chain set <name> <step>...`
 
-Set a model name's fallback chain; a step is model[@provider][:account,account] (a model with a colon in its name ends with @: llama3:8b@; what follows the last @ is a provider only when it is an extension ID, so claude-opus-4-7@20260416 is a model).
+Set a model name's fallback chain; a step is `model[@provider][+kind][:account,account]`, where `kind` is the kind of access of an account: `oauth` (a subscription sign-in), `api_key`, or one an extension defines such as `service_account`, in lowercase letters, digits and underscores (a model with a colon, or a `+` and such a word at its end, ends with `@`: `llama3:8b@`; what follows the last `@` is a provider only when it is an extension ID, so `claude-opus-4-7@20260416` is a model).
 
 ### `pluxy chain remove <name>`
 
