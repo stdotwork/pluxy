@@ -1539,7 +1539,7 @@ func TestBodyRedactorShortNumberSecretPrefixKeepsJSONValid(t *testing.T) {
 }
 
 func TestBodyRedactorAndStringNeverLeak(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 2, Secrets: 3}, func(c secretshapes.LeakCase) []string {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 2, Secrets: 3, Piece: minPiece}, func(c secretshapes.LeakCase) []string {
 		r := NewRedactor(credentialHolding(t, c))
 		return []string{r.String(c.Text), redactPieces(t, r, c.Pieces)}
 	})

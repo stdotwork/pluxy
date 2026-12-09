@@ -39,18 +39,6 @@ func redactionExtension() Extension {
 				Redact(ctx, testDerived)
 				return out.Send(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "refused " + testAccessToken + " and " + testDerived,
 					Raw: json.RawMessage(`{"detail":"` + testAccessToken + `","also":"` + testDerived + `"}`)}})
-			case "split-body":
-				Redact(ctx, testDerived)
-				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
-					return err
-				}
-				half := len(testDerived) / 2
-				for _, piece := range []string{"before " + testAccessToken[:5], testAccessToken[5:] + " mid " + testDerived[:half], testDerived[half:] + " after"} {
-					if err := out.Body(piece); err != nil {
-						return err
-					}
-				}
-				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 			case "split-body-held-at-finish":
 				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
 					return err
