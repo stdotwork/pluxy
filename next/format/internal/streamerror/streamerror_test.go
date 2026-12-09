@@ -53,3 +53,18 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
+
+func TestHeldLimitDefaultsToTheReplyLimit(t *testing.T) {
+	var h Held
+	if e := h.Keep(llm.MaxNonStreamedReplyBytes); e != nil {
+		t.Fatalf("Keep(the reply limit) = %v, want nil", e)
+	}
+	e := h.Keep(1)
+	if e == nil || e.Code != llm.CodeUpstream || e.Message != "the upstream stream held more than 128 MiB of text that could not be sent yet, the limit for a streamed reply" {
+		t.Fatalf("Keep past the reply limit = %+v", e)
+	}
+	h.Release(1)
+	if e := h.Keep(1); e != nil {
+		t.Fatalf("Keep after Release = %v, want nil", e)
+	}
+}
