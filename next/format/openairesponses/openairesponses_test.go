@@ -398,6 +398,33 @@ func TestUpstreamFrameBeforeResponseCreatedKeepsUpstreamResponse(t *testing.T) {
 	}
 }
 
+func TestMetadataBeforeResponseCreatedKeepsUpstreamResponse(t *testing.T) {
+	stream := []string{
+		`{"type":"response.metadata","headers":{"x-codex-turn-state":"ts"}}`,
+		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","created_at":7,"status":"in_progress","model":"up","output":[]}}`,
+		`{"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","status":"completed","model":"up","output":[]}}`,
+	}
+	dec := NewStreamDecoder()
+	var events []llm.Event
+	for i, data := range stream {
+		evs, err := dec.Decode([]byte(data))
+		if err != nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+		events = append(events, evs...)
+	}
+	if len(events) == 0 || events[0].Type != llm.EventResponseStart || events[0].Response.ID != "resp_1" {
+		t.Fatalf("events %+v, want the upstream response resp_1 to start first", events)
+	}
+	if got := upstreamEvent(events[0].Raw); got != "response.created" {
+		t.Fatalf("response start raw %s, want the response.created frame", events[0].Raw)
+	}
+	want := strings.Join([]string{stream[1], stream[0], stream[2]}, "\n")
+	if got := strings.Join(messageFrames(t, stream), "\n"); got != want {
+		t.Errorf("client got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func messageFrames(t *testing.T, stream []string) []string {
 	t.Helper()
 	req, _ := ParseRequest([]byte(`{"model":"m","input":"hi","stream":true}`))
