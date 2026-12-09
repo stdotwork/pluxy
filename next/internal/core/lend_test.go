@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -44,5 +45,16 @@ func TestTheHomeLendsNoMoreAccountsThanADeviceTakes(t *testing.T) {
 	last := l.accounts()[link.MaxLentAccounts]
 	if last.Lent || last.Why == "" {
 		t.Errorf("the account over the limit = %+v, want not lent with a reason", last)
+	}
+}
+
+func TestTheHomeTellsAProviderThatCouldNotStartFromOneTurnedOff(t *testing.T) {
+	c := &Core{}
+	c.cur.Store(&snapshot{exts: map[string]*host.Managed{}, failed: map[string]string{"pluxy/broken": "exited"}})
+	if got := c.providerState("pluxy/broken"); got != providerDown {
+		t.Errorf("a provider that could not start = %d, want down", got)
+	}
+	if got := c.providerState("pluxy/off"); got != providerOff {
+		t.Errorf("a provider turned off = %d, want off", got)
 	}
 }

@@ -115,14 +115,18 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			continue
 		}
 		if !creds.Shared(rec) {
-			if g, release := l.c.lease(rec.Extension); g == nil {
-				l.failing[rec.ID] = fmt.Sprintf("its provider (%s) is not running here", rec.Extension)
+			switch l.c.providerState(rec.Extension) {
+			case providerDown:
 				delete(l.loans, rec.ID)
-				continue
-			} else {
-				release()
+				delete(l.notLent, rec.ID)
+				l.failing[rec.ID] = fmt.Sprintf("its provider (%s) could not start here", rec.Extension)
+				l.retry[rec.ID] = now.Add(relendRetry)
+				next = earliest(next, l.retry[rec.ID])
+			case providerOff:
+				l.refuse(rec, fmt.Sprintf("its provider (%s) is turned off or not installed here", rec.Extension))
+			default:
+				l.refuse(rec, fmt.Sprintf("its provider (%s) cannot lend accounts", rec.Extension))
 			}
-			l.refuse(rec, fmt.Sprintf("its provider (%s) cannot lend accounts", rec.Extension))
 			continue
 		}
 		cur, has := l.loans[rec.ID]
@@ -267,4 +271,21 @@ func (l *lender) accounts() []management.LentAccount {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.view)
+}
+
+const (
+	providerRunning = iota
+	providerDown
+	providerOff
+)
+
+func (c *Core) providerState(id string) int {
+	s := c.cur.Load()
+	switch {
+	case s == nil || c.opts.SafeMode || s.failed[id] != "":
+		return providerDown
+	case s.exts[id] == nil:
+		return providerOff
+	}
+	return providerRunning
 }
