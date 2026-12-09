@@ -274,19 +274,17 @@ func (l *RequestLog) store(e *requestEntry) {
 		return
 	}
 	defer root.Close()
-	f, tmp, err := private.CreateTemp(root, l.Dir, ".writing-")
-	if err != nil {
-		log.Printf("request log: %v", err)
-		return
+	data := l.format(e)
+	for n := range maxLogNameTries {
+		name := logFileName(e.url.Path, e.at, e.trace.id, n)
+		if !l.All {
+			name = "error-" + name
+		}
+		err = private.Write(root, l.Dir, ".writing-", name, data, private.WriteOptions{NoReplace: true, NoSync: true})
+		if !errors.Is(err, fs.ErrExist) {
+			break
+		}
 	}
-	_, err = f.Write(l.format(e))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = l.link(root, tmp, e)
-	}
-	_ = root.Remove(tmp)
 	if err != nil {
 		log.Printf("request log: %v", err)
 	}
@@ -524,18 +522,4 @@ func requestTrace(r *http.Request) (*http.Request, *trace) {
 		s.trace = t
 	}
 	return withTrace(r, t), t
-}
-
-func (l *RequestLog) link(root *os.Root, tmp string, e *requestEntry) error {
-	var err error
-	for n := range maxLogNameTries {
-		name := logFileName(e.url.Path, e.at, e.trace.id, n)
-		if !l.All {
-			name = "error-" + name
-		}
-		if err = root.Link(tmp, name); !errors.Is(err, fs.ErrExist) {
-			return err
-		}
-	}
-	return err
 }
