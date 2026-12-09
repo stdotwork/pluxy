@@ -27,6 +27,7 @@ var laterCommands = []string{
 	"POST /config/validate", "PUT /config",
 	"PATCH /client-keys/{id}",
 	"GET /pieces",
+	"GET /glance",
 }
 
 var noCommand = []string{

@@ -490,7 +490,11 @@ instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
 `capabilities/main.json`; unit tests check the three agree. The app's tray icon, its menu and the
 status line it shows are in `next/app/src-tauri/src/tray.rs`; the menu's remembered launches come
-from `launcher.rs`.
+from `launcher.rs`. The tray's live lines (who needs the person, the pooled quota, extensions'
+`tray` pieces) come from core's `GET /glance` and `GET /pieces?slot=tray`, worded in
+`tray_lines.rs`; `panel.rs` tells a light desktop panel from a dark one so the tray shows the brand
+icon that reads on it. On Linux the tray is a StatusNotifierItem of the app's own (tray-icon's
+`ksni` backend), not libappindicator, so its tooltip shows.
 
 Extension pages run in a sandboxed frame on a separate origin (`next/internal/pages`) and talk to
 the UI through the page channel in `next/ui/kit/extensions/channel.ts`; they never receive the

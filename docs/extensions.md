@@ -743,7 +743,8 @@ program. [`next/examples/pieces`](../next/examples/pieces) is a program with one
 ```
 
 - `slot` is where it goes (`home.card`, `account.detail`, `usage.chart`, `request.detail`,
-  `extension.detail` or `tools.connection`), and `shape` how it is drawn (`stat`,
+  `extension.detail`, `tools.connection` or `tray`, a line in the desktop app's tray menu:
+  `<title>: <value> <unit>`; `stat` only), and `shape` how it is drawn (`stat`,
   `meters`, `list`, `chart` or `annotations`).
 - With no `source`, the data comes from the program. A rules package with no program can show its
   own counts instead, with `"source": "counter"` and a `counter` such as `rule_matches`.
