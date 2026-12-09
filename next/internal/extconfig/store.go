@@ -115,7 +115,7 @@ func (st *Store) Change(id string, s *Schema, change Values) (Stored, error) {
 		return fail(err)
 	}
 	defer root.Close()
-	if err := private.WriteFile(root, filepath.Join(st.dir, pub), ".settings-", file, b); err != nil {
+	if err := private.Write(root, filepath.Join(st.dir, pub), ".settings-", file, b, private.WriteOptions{}); err != nil {
 		return fail(err)
 	}
 	return next, nil

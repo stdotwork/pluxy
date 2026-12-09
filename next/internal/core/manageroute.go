@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -31,7 +32,7 @@ func (c *Core) loadPublicKey() {
 		log.Printf("routing: %s is not a key core made: it is replaced, and accounts get new public IDs", path)
 	}
 	key := route.NewPublicKey()
-	if err := writePrivate(path, []byte(hex.EncodeToString(key)+"\n")); err != nil {
+	if err := private.WritePath(path, []byte(hex.EncodeToString(key)+"\n"), private.WriteOptions{}); err != nil {
 		log.Printf("error: routing: saving %s failed, so accounts' public IDs change at the next start: %v", path, err)
 	}
 	c.state.SetPublicKey(key)
