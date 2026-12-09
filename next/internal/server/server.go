@@ -705,6 +705,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 // encoding. A gzip body that expands past the limit is refused before it can reach the parser.
 // It returns false when the read ended before the body did: the client went away, or the
 // request's context ended.
+var errBodyStalled = &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestTimeout, Scope: llm.ScopeRequest,
+	Message: "the request body stopped arriving before it ended"}
+
 func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error, bool) {
 	// The read ends when the request's context does (the management API cancelled the request):
 	// the read deadline moves to now, which fails a read that waits for the client.
@@ -718,7 +721,7 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	set := make(chan struct{})
 	stop := context.AfterFunc(r.Context(), func() {
 		defer close(set)
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+		abortBodyRead(w, r)
 	})
 	defer func() {
 		if stop() {
@@ -738,6 +741,9 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	var reader io.Reader = r.Body
 	if strings.EqualFold(encoding, "gzip") {
 		zr, err := gzip.NewReader(r.Body)
+		if stalled(r, err) {
+			return nil, errBodyStalled, true
+		}
 		if err != nil && r.Context().Err() != nil {
 			return nil, nil, false // the read was cut short before the gzip header arrived
 		}
@@ -750,6 +756,9 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, io.NopCloser(reader), MaxRequestBody))
 	if err != nil {
+		if stalled(r, err) {
+			return nil, errBodyStalled, true
+		}
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is too large", Status: http.StatusRequestEntityTooLarge}, true
