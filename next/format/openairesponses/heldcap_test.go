@@ -1,6 +1,8 @@
 package openairesponses
 
 import (
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -90,6 +92,83 @@ func TestStreamWriterEndsAStreamThatKeepsMoreThanTheReplyLimit(t *testing.T) {
 		}
 		if last := log.events[len(log.events)-1]; !strings.HasPrefix(last, "event: response.output_text.delta\n") || !strings.Contains(last, `"delta":"tail"`) {
 			t.Fatalf("last event = %q, want the tail delta", last)
+		}
+	})
+}
+
+func TestNativeStreamWriterEndsAStreamThatKeepsMoreThanTheReplyLimit(t *testing.T) {
+	const items = 8
+	item := func(i int, text string) string {
+		return `{"id":"msg_` + strconv.Itoa(i) + `","type":"message","content":[{"type":"output_text","text":"` + text + `"}]}`
+	}
+	native := func(raw string) llm.Event { return llm.Event{Type: llm.EventNative, Raw: json.RawMessage(raw)} }
+	done := func(i int, text string) llm.Event {
+		return native(`{"type":"response.output_item.done","output_index":` + strconv.Itoa(i) + `,"item":` + item(i, text) + `}`)
+	}
+	text := strings.Repeat("a", llm.MaxNonStreamedReplyBytes/items-len(item(0, "")))
+	write := func(t *testing.T, w *StreamWriter, events ...llm.Event) {
+		t.Helper()
+		for _, ev := range events {
+			if err := w.Write(ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fill := func(t *testing.T, w *StreamWriter) {
+		t.Helper()
+		write(t, w, llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "up", Format: format},
+			Raw: json.RawMessage(`{"type":"response.created","response":{"id":"r1","status":"in_progress","output":[]}}`)})
+		for i := range items {
+			write(t, w, done(i, text))
+		}
+	}
+
+	t.Run("an item past the limit", func(t *testing.T) {
+		var log eventLog
+		w := NewStreamWriter(&log, llm.Request{Model: "m"})
+		fill(t, w)
+		if n := log.count("event: error"); n != 0 {
+			t.Fatalf("%d error events at the limit, want none", n)
+		}
+		write(t, w,
+			done(items, ""),
+			native(`{"type":"response.completed","response":{"id":"r1","status":"completed","output":[]}}`))
+		if n := log.count("event: error"); n != 1 {
+			t.Fatalf("%d error events, want 1", n)
+		}
+		last := log.events[len(log.events)-1]
+		if !strings.HasPrefix(last, "event: error\n") || !strings.Contains(last, `"message":"the upstream stream held more than 128 MiB of text that could not be sent yet, the limit for a streamed reply"`) {
+			t.Fatalf("last event = %q, want the error that the stream kept too much", last)
+		}
+	})
+
+	t.Run("at the limit, and again once a kept item is replaced", func(t *testing.T) {
+		var log eventLog
+		w := NewStreamWriter(&log, llm.Request{Model: "m"})
+		fill(t, w)
+		write(t, w,
+			done(0, ""),
+			done(items, text[len(item(items, "")):]),
+			native(`{"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"message"}]}}`))
+		if n := log.count("event: error"); n != 0 {
+			t.Fatalf("%d error events, want none", n)
+		}
+		if n := log.count("event: response.output_item.done\n"); n != items+2 {
+			t.Fatalf("%d items done, want %d", n, items+2)
+		}
+		if last := log.events[len(log.events)-1]; !strings.HasPrefix(last, "event: response.completed\n") {
+			t.Fatalf("last event = %q, want response.completed", last)
+		}
+	})
+
+	t.Run("nothing is kept when the client keeps the output", func(t *testing.T) {
+		var log eventLog
+		w := NewStreamWriter(&log, llm.Request{Model: "m"})
+		w.KeepOutput = true
+		fill(t, w)
+		write(t, w, done(items, text))
+		if n := log.count("event: error"); n != 0 {
+			t.Fatalf("%d error events, want none", n)
 		}
 	})
 }
