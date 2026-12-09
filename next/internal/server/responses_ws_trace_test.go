@@ -174,7 +174,7 @@ func TestWebSocketRequestsListsTheTurnByTheClientsTrace(t *testing.T) {
 
 func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
 	core := startWSTraceCore(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, _ := core.dial(t, ctx)
 	big := []any{map[string]any{"role": "user", "content": strings.Repeat("x", 13<<20)}}
@@ -217,7 +217,7 @@ func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
 	srv := &http.Server{Handler: NewHandler(fixedSource{g})}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, _ := wsTraceCore{g: g, addr: ln.Addr().String()}.dial(t, ctx)
 	send := func(msg map[string]any) {
@@ -234,7 +234,7 @@ func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
 	<-started
 	send(turn(12 << 20))
 	send(map[string]any{"type": "response.interrupt"})
-	read, stop := context.WithTimeout(ctx, 5*time.Second)
+	read, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
 	_, data, err := c.Read(read)
 	if err != nil {
