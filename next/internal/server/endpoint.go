@@ -476,8 +476,8 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: "the extension's endpoint reply does not start with its content type"})
 		return
 	}
-	if reply.Status != 0 && (reply.Status < 200 || reply.Status > 299) {
-		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension's endpoint reply has status %d, not a 2xx", reply.Status)})
+	if e := refuseReplyStatus(reply.Status); e != nil {
+		fail(e)
 		return
 	}
 	status := http.StatusOK
@@ -622,4 +622,11 @@ func headerValueOK(v string) bool {
 		}
 	}
 	return true
+}
+
+func refuseReplyStatus(status int) *llm.Error {
+	if status != 0 && (status < 200 || status > 299) {
+		return &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension's endpoint reply has status %d, not a 2xx", status)}
+	}
+	return nil
 }

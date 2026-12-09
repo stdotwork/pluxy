@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1522,6 +1523,13 @@ func (s *Stream) StartBody(format, contentType string) error {
 func (s *Stream) StartReply(format string, reply llm.EndpointReply) error {
 	if !llm.EndpointReplyStatusOK(reply.Status) {
 		return fmt.Errorf("sdk: endpoint reply status %d is not 200, 201, 202 or 204", reply.Status)
+	}
+	if len(reply.Headers) > 0 {
+		lower := make(map[string]string, len(reply.Headers))
+		for name, value := range reply.Headers {
+			lower[strings.ToLower(name)] = value
+		}
+		reply.Headers = lower
 	}
 	raw, err := json.Marshal(reply)
 	if err != nil {
