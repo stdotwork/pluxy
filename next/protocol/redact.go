@@ -947,7 +947,78 @@ func (r *Redactor) escapedContent(raw []byte) []byte {
 			inside = append(inside, charSpan(raw, whole, lo, hi))
 		}
 	}
-	return cutOut(raw, inside)
+	if len(inside) == 0 {
+		return raw
+	}
+	return cutOut(raw, apartFrom(raw, inside, innerQuotes(raw)))
+}
+
+func innerQuotes(raw []byte) []span {
+	d, spans, changed := unescapeLayer(view(raw), nil, true, jsonEscapes)
+	if !changed {
+		return nil
+	}
+	quotes := jsonQuotes(d, spans, 1)
+	slices.SortFunc(quotes, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	return quotes
+}
+
+func jsonQuotes(d string, spans []span, depth int) []span {
+	if depth > maxDepth || !json.Valid([]byte(d)) {
+		return nil
+	}
+	var quotes []span
+	for i := 0; i < len(d); i++ {
+		if d[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(d) && d[end] != '"' {
+			if d[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		quotes = append(quotes, spans[i], spans[end])
+		if content := d[i+1 : end]; strings.IndexByte(content, '\\') >= 0 {
+			if inner, innerSpans, ok := unescapeLayer(content, spans[i+1:end], true, jsonEscapes); ok {
+				quotes = append(quotes, jsonQuotes(inner, innerSpans, depth+1)...)
+			}
+		}
+		i = end
+	}
+	return quotes
+}
+
+func apartFrom(raw []byte, cuts, quotes []span) []span {
+	if len(quotes) == 0 {
+		return cuts
+	}
+	out := cuts[:0:0]
+	for _, c := range cuts {
+		var pieces []span
+		lo, split := c.lo(), false
+		for k := endsAfter(quotes, c.lo()); k < len(quotes) && quotes[k].lo() < c.hi(); k++ {
+			if q := quotes[k]; q.lo() > lo {
+				pieces = append(pieces, newSpan(lo, q.lo()))
+			}
+			lo, split = max(lo, quotes[k].hi()), true
+		}
+		if !split {
+			out = append(out, c)
+			continue
+		}
+		if lo < c.hi() {
+			pieces = append(pieces, newSpan(lo, c.hi()))
+		}
+		for _, p := range pieces {
+			if bytes.ContainsAny(raw[p.lo():p.hi()], `\%`) {
+				out = append(out, pieces...)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func cutOut(b []byte, cuts []span) []byte {
@@ -1108,10 +1179,8 @@ func (r *Redactor) redactJSON(b []byte, depth int, c around) []byte {
 
 func within(cuts []span, lo, hi int) []span {
 	var out []span
-	for _, c := range cuts {
-		if c.lo() < hi && lo < c.hi() {
-			out = append(out, newSpan(max(c.lo(), lo)-lo, min(c.hi(), hi)-lo))
-		}
+	for k := endsAfter(cuts, lo); k < len(cuts) && cuts[k].lo() < hi; k++ {
+		out = append(out, newSpan(max(cuts[k].lo(), lo)-lo, min(cuts[k].hi(), hi)-lo))
 	}
 	return out
 }
@@ -1163,10 +1232,8 @@ func (r *Redactor) cutsAcrossQuotes(b []byte, c around) []span {
 			off += k
 			p, q := off, off+len(f)
 			var touched []span
-			for _, sp := range strs {
-				if sp.lo() < q && p < sp.hi() {
-					touched = append(touched, sp)
-				}
+			for k := endsAfter(strs, p); k < len(strs) && strs[k].lo() < q; k++ {
+				touched = append(touched, strs[k])
 			}
 			if len(touched) == 0 || len(touched) == 1 && touched[0].lo() <= p && q <= touched[0].hi() || r.inWord(view(b), p, q, c) {
 				continue
