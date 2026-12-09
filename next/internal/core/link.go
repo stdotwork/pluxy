@@ -45,13 +45,12 @@ func (c *Core) startLink() {
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.home.OnLinkedChange(c.creds.SetSharing)
-	c.dropLeases(c.node.HomeID())
-	c.node.OnUnlinked(func() { c.dropLeases("") })
+	c.node.OnUnlinked(func() { c.setLeaseHome("") })
 	c.node.Start()
 }
 
-func (c *Core) dropLeases(keep string) {
-	if err := c.creds.DropLeased(keep); err != nil {
+func (c *Core) setLeaseHome(home string) {
+	if err := c.creds.SetLeaseHome(home); err != nil {
 		log.Printf("error: link: removing the accounts lent by a home this pluxy is no longer linked to: %v", err)
 	}
 }

@@ -85,19 +85,30 @@ func NewNode(path, endedPath string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath}, self: self, now: time.Now, ctx: ctx, stop: stop}
 	n.ended = n.loadEnded()
-	l, found, err := n.file.load()
-	if err == nil && !found {
-		return n
+	l, found, err := readLink(path)
+	if err != nil {
+		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
 	}
-	if err == nil && (l.Token == "" || l.Address == "" || l.HomeID == "") {
+	if found {
+		n.link, n.ended = &l, nil
+	}
+	return n
+}
+
+func readLink(path string) (homeLink, bool, error) {
+	l, found, err := jsonFile[homeLink]{path: path}.load()
+	if err == nil && found && (l.Token == "" || l.Address == "" || l.HomeID == "") {
 		err = errors.New("it names no home, address or token")
 	}
 	if err != nil {
-		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
-		return n
+		return homeLink{}, false, err
 	}
-	n.link, n.ended = &l, nil
-	return n
+	return l, found, nil
+}
+
+func LinkedHome(path string) string {
+	l, _, _ := readLink(path)
+	return l.HomeID
 }
 
 func (n *Node) loadEnded() *management.LinkEnded {
@@ -127,15 +138,6 @@ func (n *Node) OnUnlinked(f func()) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onUnlinked = f
-}
-
-func (n *Node) HomeID() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.link == nil {
-		return ""
-	}
-	return n.link.HomeID
 }
 
 func (n *Node) Start() {
