@@ -43,7 +43,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		if err != nil {
 			return builtBody{}, err
 		}
-		if !claude && req.Options.ReasoningEffort != "" {
+		if !claude && meta.ThinkingLevel == 0 && req.Options.ReasoningEffort != "" {
 			var applied bool
 			body, applied, err = geminigenerate.ApplyEffort(body, req.Model, req.Options.ReasoningEffort)
 			if err != nil {
@@ -82,7 +82,9 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 			inner["generationConfig"], _ = json.Marshal(gen)
 		}
 	}
-	if claude && !tr.Passthrough {
+	if meta.ThinkingLevel != 0 {
+		losses = applyThinkingLevel(inner, req, meta, claude, losses)
+	} else if claude && !tr.Passthrough {
 		losses = applyClaudeThinking(inner, req, meta, losses)
 	}
 	if claude {
@@ -117,12 +119,19 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		}
 	}
 	tr.Losses = losses
-	if req.DropPolicy == llm.DropReject && tr.Dropped() {
-		paths := tr.DroppedPaths()
-		return builtBody{}, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
-			Message: "Antigravity cannot carry parts of this request: " + strings.Join(paths, ", ")}
+	if err := refuseDropped(req, tr); err != nil {
+		return builtBody{}, err
 	}
 	return builtBody{inner: inner, tr: tr, added: added, webSearch: webSearch, image: meta.Image}, nil
+}
+
+func refuseDropped(req llm.Request, tr *llm.Translation) error {
+	if req.DropPolicy != llm.DropReject || !tr.Dropped() {
+		return nil
+	}
+	paths := tr.DroppedPaths()
+	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
+		Message: "Antigravity cannot carry parts of this request: " + strings.Join(paths, ", ")}
 }
 
 func searchable(req llm.Request, image bool) bool {
