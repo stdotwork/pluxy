@@ -176,3 +176,18 @@ func TestRouteAccountsThatDoNotOfferTheModel(t *testing.T) {
 		t.Errorf("route once: code=%d out:\n%s", code, out)
 	}
 }
+
+func TestRouteNamesTheKindOrTheProviderThatServesTheModel(t *testing.T) {
+	run, _ := routeServer(t, map[string]string{"m": `{"model":"m","order":[{"id":"s","name":"Sub","account":"acc_s","provider":"pluxy/claude","model":"m","pick":"only"}],
+"left_out":[
+{"id":"k","name":"Key","account":"acc_k","provider":"pluxy/claude","state":"ok","reason":"other_pool","why":"this model goes to pluxy/claude subscription accounts","rule":"pluxy/claude oauth"},
+{"id":"x","name":"Other","account":"acc_x","provider":"pluxy/codex","state":"ok","reason":"other_pool","why":"this model goes to pluxy/claude subscription accounts","rule":"pluxy/claude oauth"}]}`})
+	out, errOut, code := run("route", "m")
+	want := "left out:\n" +
+		"NAME PROVIDER REASON UNTIL DETAIL\n" +
+		"Key pluxy/claude other kind of access - this model goes to pluxy/claude subscription accounts\n" +
+		"Other pluxy/codex other provider - this model goes to pluxy/claude subscription accounts\n"
+	if code != exitOK || errOut != "" || !strings.HasSuffix(squeeze(out), want) {
+		t.Errorf("route m: code=%d err=%q out:\n%s\nwant the end (spacing squeezed):\n%s", code, errOut, out, want)
+	}
+}

@@ -152,6 +152,19 @@ func (r *Router) targets(steps []Step, accounts []*Account, served map[string][]
 	return r.targetsWhy(steps, accounts, served, nil)
 }
 
+func (r *Router) targetsAside(steps []Step, accounts []*Account, served map[string][]string) (out, aside []target) {
+	for i, s := range steps {
+		kept, others := onePool(s, r.stepMembers(s, i, accounts, served, nil), served)
+		out = append(out, kept...)
+		for _, t := range others {
+			if t.a.Extension == kept[0].a.Extension {
+				aside = append(aside, t)
+			}
+		}
+	}
+	return out, aside
+}
+
 func (r *Router) targetsWhy(steps []Step, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
 	var out []target
 	for i, s := range steps {
@@ -175,8 +188,17 @@ func (r *Router) stepTargets(s Step, i int, accounts []*Account, served map[stri
 }
 
 func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
+	kept, others := onePool(s, r.stepMembers(s, i, accounts, served, drop), served)
+	if drop != nil {
+		for _, t := range others {
+			drop(dropped{t, Miss{Reason: DropOtherPool, Rule: strings.TrimSpace(kept[0].a.Extension + " " + kept[0].a.kind())}})
+		}
+	}
+	return kept
+}
+
+func (r *Router) stepMembers(s Step, i int, accounts []*Account, served map[string][]string, drop func(dropped)) []target {
 	var out []target
-	listed := func(t target) bool { return len(t.a.Models) > 0 || served[t.a.ID] != nil }
 	for _, a := range accounts {
 		outside := s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID)
 		if outside && drop == nil {
@@ -199,19 +221,22 @@ func (r *Router) stepTargetsWhy(s Step, i int, accounts []*Account, served map[s
 			out = append(out, a.poolTargets(t, s, r.cfg.ForceModelPrefix)...)
 		}
 	}
-	if len(s.Accounts) == 0 && len(out) > 1 {
-		extension, kind := pool(out, listed)
-		other := func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind }
-		if drop != nil {
-			for _, t := range out {
-				if other(t) {
-					drop(dropped{t, Miss{Reason: DropOtherPool, Rule: strings.TrimSpace(extension + " " + kind)}})
-				}
-			}
-		}
-		out = slices.DeleteFunc(out, other)
-	}
 	return out
+}
+
+func onePool(s Step, out []target, served map[string][]string) (kept, others []target) {
+	if len(s.Accounts) > 0 || len(out) < 2 {
+		return out, nil
+	}
+	listed := func(t target) bool { return len(t.a.Models) > 0 || served[t.a.ID] != nil }
+	extension, kind := pool(out, listed)
+	other := func(t target) bool { return t.a.Extension != extension || t.a.kind() != kind }
+	for _, t := range out {
+		if other(t) {
+			others = append(others, t)
+		}
+	}
+	return slices.DeleteFunc(out, other), others
 }
 
 func pool(targets []target, listed func(target) bool) (extension, kind string) {
@@ -234,7 +259,7 @@ func pool(targets []target, listed func(target) bool) (extension, kind string) {
 	return first.a.Extension, chosen.a.kind()
 }
 
-func onePoolEach(targets []target) []target {
+func onePoolEach(targets []target) (kept, aside []target) {
 	byExtension := map[string][]target{}
 	for _, t := range targets {
 		byExtension[t.a.Extension] = append(byExtension[t.a.Extension], t)
@@ -243,7 +268,13 @@ func onePoolEach(targets []target) []target {
 	for extension, ts := range byExtension {
 		_, kinds[extension] = pool(ts, nil)
 	}
-	return slices.DeleteFunc(targets, func(t target) bool { return t.a.kind() != kinds[t.a.Extension] })
+	other := func(t target) bool { return t.a.kind() != kinds[t.a.Extension] }
+	for _, t := range targets {
+		if other(t) {
+			aside = append(aside, t)
+		}
+	}
+	return slices.DeleteFunc(targets, other), aside
 }
 
 func rotationKey(model string, chain bool, step int) string {
