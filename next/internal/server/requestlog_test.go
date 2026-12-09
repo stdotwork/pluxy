@@ -412,6 +412,7 @@ func TestRequestLogKeptWhenHandlerPanics(t *testing.T) {
 					t.Fatalf("the panic reached the caller as %v, want the same value %v", recovered, panicValue)
 				}
 
+				g.RequestLog.Wait()
 				entries, err := os.ReadDir(dir)
 				if err != nil {
 					t.Fatal(err)
@@ -458,10 +459,10 @@ func TestRequestLogErrorsOnlySkipsOKReply(t *testing.T) {
 
 func TestLogFileName(t *testing.T) {
 	at := time.Date(2026, 11, 9, 12, 0, 5, 0, time.UTC)
-	if got := logFileName("/v1beta/models/gemini-2.5:generateContent", at, "20261109120005-ab"); got != "v1beta-models-gemini-2.5-generateContent-2026-11-09T120005-20261109120005-ab.log" {
+	if got := logFileName("/v1beta/models/gemini-2.5:generateContent", at, "20261109120005-ab", 0); got != "v1beta-models-gemini-2.5-generateContent-2026-11-09T120005-20261109120005-ab.log" {
 		t.Fatalf("got %q", got)
 	}
-	long := logFileName("/"+strings.Repeat("a", 300), at, "20261109120005-0123456789abcdef")
+	long := logFileName("/"+strings.Repeat("a", 300), at, "20261109120005-0123456789abcdef", 0)
 	if len(long) > 160 || !IsErrorLogName("error-"+long) {
 		t.Fatalf("long path: %d bytes, %q", len(long), long)
 	}
@@ -518,6 +519,7 @@ func TestRequestLogAppearsWhole(t *testing.T) {
 		}
 	}()
 	l.write(e)
+	l.Wait()
 	close(stop)
 	wg.Wait()
 

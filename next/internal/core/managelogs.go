@@ -25,6 +25,7 @@ const (
 
 func (c *Core) handleLogs(m *server.Management) {
 	m.Handle("GET /request-error-logs", func(w http.ResponseWriter, r *http.Request) {
+		c.requestLogsWritten()
 		files, err := server.ErrorLogs(c.logs.Dir())
 		if err != nil {
 			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
@@ -33,6 +34,7 @@ func (c *Core) handleLogs(m *server.Management) {
 		respond.JSON(w, http.StatusOK, map[string]any{"files": files})
 	})
 	m.Handle("GET /request-error-logs/{name}", func(w http.ResponseWriter, r *http.Request) {
+		c.requestLogsWritten()
 		name := r.PathValue("name")
 		if !server.IsErrorLogName(name) {
 			writeLogsError(w, fmt.Errorf("%q is not an error log's name (error-<...>.log)", name))
@@ -41,6 +43,7 @@ func (c *Core) handleLogs(m *server.Management) {
 		c.serveLogFile(w, r, name)
 	})
 	m.Handle("GET /request-log-by-id/{id}", func(w http.ResponseWriter, r *http.Request) {
+		c.requestLogsWritten()
 		name := server.FindRequestLog(c.logs.Dir(), r.PathValue("id"))
 		if name == "" {
 			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
@@ -144,4 +147,10 @@ func writeLogsError(w http.ResponseWriter, err error) {
 		return
 	}
 	respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+}
+
+func (c *Core) requestLogsWritten() {
+	if s := c.cur.Load(); s != nil {
+		s.RequestLog.Wait()
+	}
 }

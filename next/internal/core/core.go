@@ -1308,8 +1308,11 @@ func (c *Core) Stop() {
 		log.Printf("removing the files of packages on trial: %v", err)
 	}
 	c.bgWG.Wait()
-	if s := c.cur.Load(); s != nil && s.pprof != nil {
-		s.pprof.close()
+	if s := c.cur.Load(); s != nil {
+		s.RequestLog.Wait()
+		if s.pprof != nil {
+			s.pprof.close()
+		}
 	}
 	c.creds.Close()
 	c.counts.Close()

@@ -1,0 +1,115 @@
+package server
+
+import (
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+func TestAuditRequestLogBodyUncapped(t *testing.T) {
+	u, _ := url.Parse("/v1/chat/completions")
+	l := &RequestLog{All: true, Redact: protocol.NewRedactor()}
+	body := []byte(strings.Repeat("x", 6<<20))
+	out := l.format(&requestEntry{at: time.Now(), method: "POST", url: u, headers: http.Header{}, body: body, trace: newTrace(),
+		reply: l.newCapture(), replyTitle: "RESPONSE"})
+	if len(out) > 2<<20 {
+		t.Errorf("a %d MiB request body is written to the log whole (%d MiB entry); the reply side is capped at %d KiB", len(body)>>20, len(out)>>20, (loggedHead+loggedTail)>>10)
+	}
+}
+
+func TestRequestLogCapsTheRequestBodyLikeTheReply(t *testing.T) {
+	for _, all := range []bool{true, false} {
+		l := &RequestLog{All: all, Redact: protocol.NewRedactor()}
+		body := "HEAD " + strings.Repeat("word ", 6<<20/5) + " TAIL"
+		got := string(l.cut([]byte(body)))
+		c := l.newCapture()
+		if len(got) > c.headLimit+c.tailLimit+100 || !strings.HasPrefix(got, "HEAD") || !strings.HasSuffix(got, "TAIL") ||
+			!strings.Contains(got, "bytes not logged") {
+			t.Errorf("all=%v: a 6 MiB body logged as %d bytes, starting %.20q", all, len(got), got)
+		}
+		if short := "small body"; string(l.cut([]byte(short))) != short {
+			t.Errorf("all=%v: a small body was changed", all)
+		}
+	}
+}
+
+func logEntry(path, id string, at time.Time) *requestEntry {
+	return &requestEntry{at: at, method: "POST", url: &url.URL{Path: path}, headers: http.Header{}, trace: &trace{id: id},
+		body: []byte("{}"), status: http.StatusOK, replyTitle: "RESPONSE"}
+}
+
+func TestRequestLogTrimsOncePerBatch(t *testing.T) {
+	dir := t.TempDir()
+	var trims atomic.Int32
+	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor(), Trim: func() {
+		trims.Add(1)
+		time.Sleep(20 * time.Millisecond)
+	}}
+	const n = 40
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() { l.write(logEntry("/v1/responses", newTrace().id, time.Now())) })
+	}
+	wg.Wait()
+	l.Wait()
+	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	if len(files) != n {
+		t.Fatalf("%d request logs, want %d", len(files), n)
+	}
+	if got := trims.Load(); got >= n {
+		t.Fatalf("the log folder was trimmed %d times for %d requests", got, n)
+	}
+}
+
+func TestRequestLogKeepsEntriesThatShareATraceAndSecond(t *testing.T) {
+	dir := t.TempDir()
+	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()}
+	id := newTrace().id
+	at := time.Now()
+	for range 3 {
+		l.write(logEntry("/"+strings.Repeat("a", 300), id, at))
+	}
+	l.Wait()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("%d request logs for three entries sharing a trace and second", len(entries))
+	}
+	for _, e := range entries {
+		if !IsErrorLogName("error-" + e.Name()) {
+			t.Errorf("%s is not a request log's name", e.Name())
+		}
+	}
+	if FindRequestLog(dir, id) == "" {
+		t.Fatal("the trace finds no request log")
+	}
+}
+
+func TestRequestLogWriteDoesNotWaitForTheDisk(t *testing.T) {
+	dir := t.TempDir()
+	release := make(chan struct{})
+	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor(), Trim: func() { <-release }}
+	l.write(logEntry("/v1/responses", newTrace().id, time.Now()))
+	done := make(chan struct{})
+	go func() {
+		l.write(logEntry("/v1/responses", newTrace().id, time.Now()))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a request waited for the log of the one before it")
+	}
+	close(release)
+	l.Wait()
+}
