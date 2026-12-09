@@ -679,6 +679,19 @@ func TestRedactorKeyWithInvalidUTF8(t *testing.T) {
 	}
 }
 
+func TestRedactorDataStringWithInvalidUTF8(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: "service_account", Data: json.RawMessage("{\"t\":\"abcdRcMI\xffxyz\"}")})
+	in, want := "x abcdRcMI\xffxyz and abcdRcMI%FFxyz", "x "+Redacted+" and "+Redacted
+	if got := r.String(in); got != want {
+		t.Errorf("String(%q) = %q, want %q", in, got, want)
+	}
+	for i := 0; i <= len(in); i++ {
+		if body := redactPieces(t, r, []string{in[:i], in[i:]}); body != want {
+			t.Errorf("cut at %d: body %q, want %q", i, body, want)
+		}
+	}
+}
+
 func TestBodyRedactorReachesEscapeChainsAsDeepAsString(t *testing.T) {
 	t.Parallel()
 	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
