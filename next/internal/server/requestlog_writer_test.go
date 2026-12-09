@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,6 +39,32 @@ func TestRequestLogCapsTheRequestBodyLikeTheReply(t *testing.T) {
 		if short := "small body"; string(l.cut([]byte(short))) != short {
 			t.Errorf("all=%v: a small body was changed", all)
 		}
+	}
+}
+
+func TestRequestLogCutsAWrittenBodyOnce(t *testing.T) {
+	dir := t.TempDir()
+	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()}
+	e := logEntry("/v1/responses", newTrace().id, time.Now())
+	body := strings.Repeat("word ", 6<<20/5)
+	e.body = []byte(body)
+	l.write(e)
+	l.Wait()
+	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	if len(files) != 1 {
+		t.Fatalf("request logs: %v", files)
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged := string(b)
+	_, after, ok := strings.Cut(logged, "\n[... ")
+	count, _, _ := strings.Cut(after, " bytes not logged ...]")
+	var n int
+	if _, err := fmt.Sscan(count, &n); !ok || err != nil || strings.Count(logged, "bytes not logged") != 1 ||
+		n < len(body)-loggedHead-loggedTail || n > len(body)-loggedHead-loggedTail+16 {
+		t.Fatalf("the body's gap is logged as %q (%d markers); %d bytes were left out", count, strings.Count(logged, "bytes not logged"), len(body)-loggedHead-loggedTail)
 	}
 }
 

@@ -145,6 +145,7 @@ type requestEntry struct {
 	client     netip.Addr
 	headers    http.Header
 	body       []byte
+	bodyCut    bool
 	trace      *trace
 	status     int
 	rHeaders   http.Header
@@ -161,7 +162,7 @@ func (l *RequestLog) write(e *requestEntry) {
 	if l == nil || !l.All && !e.failed() {
 		return
 	}
-	e.body = l.cut(e.body)
+	e.body, e.bodyCut = l.cut(e.body), true
 	l.slots() <- struct{}{}
 	l.mu.Lock()
 	l.queue = append(l.queue, e)
@@ -430,7 +431,11 @@ func (l *RequestLog) format(e *requestEntry) []byte {
 	b.WriteString("\n=== HEADERS ===\n")
 	writeHeaders(&b, e.headers)
 	b.WriteString("\n=== REQUEST BODY ===\n")
-	b.Write(l.cut(e.body))
+	body := e.body
+	if !e.bodyCut {
+		body = l.cut(body)
+	}
+	b.Write(body)
 	b.WriteString("\n\n")
 	if e.trace != nil {
 		e.trace.upstream.write(&b)
