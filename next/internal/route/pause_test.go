@@ -80,7 +80,7 @@ func TestAPausedProvidersAccountsAreLeftOutAsPaused(t *testing.T) {
 		{ID: "b", Extension: "pluxy/x", Settings: []byte(`{"base_url":"https://up.example"}`)}}
 	h := newHarness(t, noBlocks(Config{}), routed...)
 	h.failing([]string{"a", "b"}, 5, serverError)
-	h.run(h.req("m"))
+	h.r.state.failure(h.account("a"), "other", 0, &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: llm.ScopeModel, RetryAfterMS: (2 * time.Hour).Milliseconds(), QuotaWindowMinutes: 300}, h.now, 0)
 	e := wantPaused(t, h.run(h.req("m")))
 	if e.Routed == nil || len(e.Routed.LeftOut) != 2 {
 		t.Fatalf("routed = %+v, want both accounts left out", e.Routed)
