@@ -9,7 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-func leasedManager(t *testing.T, p *fakeProvider, c protocol.Credential) *Manager {
+func sharingManager(t *testing.T, p *fakeProvider, c protocol.Credential) *Manager {
 	t.Helper()
 	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
@@ -28,18 +28,18 @@ func signIn(expiresIn time.Duration) protocol.Credential {
 		ExpiresAt: time.Now().Add(expiresIn).Unix()}
 }
 
-func TestLeasedRenewalPoint(t *testing.T) {
+func TestSharedRenewalPoint(t *testing.T) {
 	for _, c := range []struct {
 		name               string
 		life               time.Duration
-		unleased, isLeased time.Duration
+		unshared, isShared time.Duration
 	}{
 		{"a long token renews 15 minutes before it expires", 2 * time.Hour, 2*time.Hour - 5*time.Minute, 2*time.Hour - 15*time.Minute},
 		{"a 20 minute token renews half way", 20 * time.Minute, 15 * time.Minute, 10 * time.Minute},
 		{"never later than the extension asks", 8 * time.Minute, 3 * time.Minute, 3 * time.Minute},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m := leasedManager(t, &fakeProvider{}, signIn(c.life))
+			m := sharingManager(t, &fakeProvider{lends: true}, signIn(c.life))
 			rec, _ := m.Record("acct")
 			exp := rec.Credential.ExpiresAt
 			issued := rec.UpdatedAt
@@ -47,12 +47,12 @@ func TestLeasedRenewalPoint(t *testing.T) {
 				d := time.Unix(got, 0).Sub(issued.Add(want))
 				return d > -2*time.Second && d < 2*time.Second
 			}
-			if got := m.renewAtFor(rec); !near(got, c.unleased) {
-				t.Errorf("not leased: renews at %s, want about %s after the sign-in (expires %s)", time.Unix(got, 0), c.unleased, time.Unix(exp, 0))
+			if got := m.renewAtFor(rec); !near(got, c.unshared) {
+				t.Errorf("not shared: renews at %s, want about %s after the sign-in (expires %s)", time.Unix(got, 0), c.unshared, time.Unix(exp, 0))
 			}
-			m.SetLeased("acct", true)
-			if got := m.renewAtFor(rec); !near(got, c.isLeased) {
-				t.Errorf("leased: renews at %s, want about %s after the sign-in (expires %s)", time.Unix(got, 0), c.isLeased, time.Unix(exp, 0))
+			m.SetSharing(true)
+			if got := m.renewAtFor(rec); !near(got, c.isShared) {
+				t.Errorf("shared: renews at %s, want about %s after the sign-in (expires %s)", time.Unix(got, 0), c.isShared, time.Unix(exp, 0))
 			}
 		})
 	}
@@ -64,23 +64,23 @@ func waitForARefresh(p *fakeProvider) {
 	}
 }
 
-func TestLeasedRenewsWithoutRequests(t *testing.T) {
+func TestSharedRenewsWithoutRequests(t *testing.T) {
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Add(time.Second).Unix()
 
-	p := &fakeProvider{}
-	m := leasedManager(t, p, c)
+	p := &fakeProvider{lends: true}
+	m := sharingManager(t, p, c)
 	time.Sleep(2500 * time.Millisecond)
 	if n := p.refreshCalls(); n != 0 {
-		t.Fatalf("an account not leased was renewed %d times with no request", n)
+		t.Fatalf("an account not shared was renewed %d times with no request", n)
 	}
-	if m.leaseWake != nil {
-		t.Fatal("the background renewal runs though no account is leased")
+	if m.shareWake != nil {
+		t.Fatal("the background renewal runs though no account is shared")
 	}
 
-	p = &fakeProvider{}
-	m = leasedManager(t, p, c)
-	m.SetLeased("acct", true)
+	p = &fakeProvider{lends: true}
+	m = sharingManager(t, p, c)
+	m.SetSharing(true)
 	waitForARefresh(p)
 	if n := p.refreshCalls(); n != 1 {
 		t.Fatalf("refresh calls = %d, want 1", n)
@@ -95,12 +95,12 @@ func TestLeasedRenewsWithoutRequests(t *testing.T) {
 	}
 }
 
-func TestLeasedRenewalBacksOffAfterAFailure(t *testing.T) {
+func TestSharedRenewalBacksOffAfterAFailure(t *testing.T) {
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Unix()
-	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "down"}}
-	m := leasedManager(t, p, c)
-	m.SetLeased("acct", true)
+	p := &fakeProvider{lends: true, fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "down"}}
+	m := sharingManager(t, p, c)
+	m.SetSharing(true)
 	waitForARefresh(p)
 	time.Sleep(2 * time.Second)
 	if n := p.refreshCalls(); n != 1 {
@@ -108,31 +108,28 @@ func TestLeasedRenewalBacksOffAfterAFailure(t *testing.T) {
 	}
 }
 
-func TestLeasedStopsWhenNoLongerLeased(t *testing.T) {
+func TestSharedStopsWhenNoLongerShared(t *testing.T) {
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Add(1500 * time.Millisecond).Unix()
-	p := &fakeProvider{}
-	m := leasedManager(t, p, c)
-	m.SetLeased("acct", true)
-	m.SetLeased("acct", false)
-	if m.Leased("acct") {
-		t.Fatal("still leased")
-	}
+	p := &fakeProvider{lends: true}
+	m := sharingManager(t, p, c)
+	m.SetSharing(true)
+	m.SetSharing(false)
 	time.Sleep(3 * time.Second)
 	if n := p.refreshCalls(); n != 0 {
-		t.Errorf("refresh calls = %d, want 0 once the account is no longer leased", n)
+		t.Errorf("refresh calls = %d, want 0 once the account is no longer shared", n)
 	}
 }
 
-func TestLeasedAccountAddedLater(t *testing.T) {
+func TestSharedAccountAddedLater(t *testing.T) {
 	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &fakeProvider{}
+	p := &fakeProvider{lends: true}
 	m := NewManager(store, single{p}, Options{})
 	t.Cleanup(m.Close)
-	m.SetLeased("late", true)
+	m.SetSharing(true)
 	time.Sleep(200 * time.Millisecond)
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Add(time.Second).Unix()
@@ -141,11 +138,11 @@ func TestLeasedAccountAddedLater(t *testing.T) {
 	}
 	waitForARefresh(p)
 	if n := p.refreshCalls(); n != 1 {
-		t.Errorf("refresh calls = %d, want 1 for an account signed in after it was marked leased", n)
+		t.Errorf("refresh calls = %d, want 1 for an account signed in after it was marked shared", n)
 	}
 }
 
-func TestLeasedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
+func TestSharedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "credentials")
 	store, err := Open(FileBackend{Dir: dir})
 	if err != nil {
@@ -159,14 +156,14 @@ func TestLeasedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.now = func() time.Time { return issued.Add(12 * time.Minute) }
-	m := NewManager(store, single{&fakeProvider{}}, Options{})
+	m := NewManager(store, single{&fakeProvider{lends: true}}, Options{})
 	t.Cleanup(m.Close)
 	label := "renamed"
 	rec, err := m.SetAccount("acct", nil, nil, &label)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.SetLeased("acct", true)
+	m.SetSharing(true)
 	if got, want := m.renewAtFor(rec), issued.Add(10*time.Minute).Unix(); got != want {
 		t.Errorf("after a label edit 12 minutes in, renews %ds after the sign-in, want %ds: half way through the token's life",
 			got-issued.Unix(), want-issued.Unix())
@@ -181,9 +178,9 @@ func TestLeasedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	m = NewManager(reopened, single{&fakeProvider{}}, Options{})
+	m = NewManager(reopened, single{&fakeProvider{lends: true}}, Options{})
 	t.Cleanup(m.Close)
-	m.SetLeased("acct", true)
+	m.SetSharing(true)
 	rec, _ = m.Record("acct")
 	if got, want := m.renewAtFor(rec), issued.Add(10*time.Minute).Unix(); got != want {
 		t.Errorf("after a restart, renews %ds after the sign-in, want %ds", got-issued.Unix(), want-issued.Unix())
@@ -199,7 +196,7 @@ func TestLeasedRenewalCountsFromWhenTheTokenWasIssued(t *testing.T) {
 	}
 }
 
-func TestLeasedRenewalOfARecordWithoutIssueTimeCountsFromItsLastUpdate(t *testing.T) {
+func TestSharedRenewalOfARecordWithoutIssueTimeCountsFromItsLastUpdate(t *testing.T) {
 	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
@@ -215,27 +212,31 @@ func TestLeasedRenewalOfARecordWithoutIssueTimeCountsFromItsLastUpdate(t *testin
 	old.IssuedAt = time.Time{}
 	store.recs["acct"] = old
 	store.now = func() time.Time { return issued.Add(12 * time.Minute) }
-	m := NewManager(store, single{&fakeProvider{}}, Options{})
+	m := NewManager(store, single{&fakeProvider{lends: true}}, Options{})
 	t.Cleanup(m.Close)
 	label := "renamed"
 	rec, err := m.SetAccount("acct", nil, nil, &label)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.SetLeased("acct", true)
+	m.SetSharing(true)
 	if got, want := m.renewAtFor(rec), issued.Add(10*time.Minute).Unix(); got != want {
 		t.Errorf("a record saved before issue times, edited 12 minutes in, renews %ds after the sign-in, want %ds",
 			got-issued.Unix(), want-issued.Unix())
 	}
 }
 
-func TestRemovedAccountIsNoLongerLeased(t *testing.T) {
-	m := leasedManager(t, &fakeProvider{}, signIn(time.Hour))
-	m.SetLeased("acct", true)
-	if err := m.Remove("acct"); err != nil {
-		t.Fatal(err)
+func TestASignInItsExtensionCannotLeaseIsNotShared(t *testing.T) {
+	c := signIn(time.Hour)
+	c.RefreshAt = time.Now().Add(time.Second).Unix()
+	p := &fakeProvider{}
+	m := sharingManager(t, p, c)
+	m.SetSharing(true)
+	if rec, _ := m.Record("acct"); m.Shared(rec) {
+		t.Fatal("shared, though its extension has no lease operation")
 	}
-	if m.Leased("acct") {
-		t.Error("the removed account is still leased, so an account added again under its ID would be too")
+	time.Sleep(2500 * time.Millisecond)
+	if n := p.refreshCalls(); n != 0 {
+		t.Errorf("refresh calls = %d, want 0: only sign-ins devices can be lent renew in the background", n)
 	}
 }

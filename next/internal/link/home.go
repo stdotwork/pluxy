@@ -47,9 +47,10 @@ type request struct {
 }
 
 type Home struct {
-	self   Self
-	now    func() time.Time
-	isNode func() bool
+	self     Self
+	now      func() time.Time
+	isNode   func() bool
+	onLinked func(bool)
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -86,6 +87,24 @@ func (h *Home) LinkBlocker() error {
 }
 
 func (h *Home) SetIsNode(f func() bool) { h.isNode = f }
+
+func (h *Home) OnLinkedChange(f func(linked bool)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onLinked = f
+	f(len(h.devices.list) > 0 || h.devices.broken != nil)
+}
+
+func (h *Home) putDevices(list []storedDevice) error {
+	was := len(h.devices.list) > 0
+	if err := h.devices.put(list); err != nil {
+		return err
+	}
+	if now := len(list) > 0; now != was && h.onLinked != nil {
+		h.onLinked(now)
+	}
+	return nil
+}
 
 func (h *Home) Active() bool {
 	h.mu.Lock()
@@ -266,7 +285,7 @@ func (h *Home) withdraw(r *request) error {
 		sum := hashOf(r.answer.Token)
 		devices := slices.DeleteFunc(slices.Clone(h.devices.list), func(d storedDevice) bool { return d.ID == r.view.CoreID && d.TokenSHA256 == sum })
 		if len(devices) != len(h.devices.list) {
-			if err := h.devices.put(devices); err != nil {
+			if err := h.putDevices(devices); err != nil {
 				return err
 			}
 			log.Printf("link: %s (%s) withdrew its request after it was approved, so it is unlinked", r.view.Name, r.view.CoreID)
@@ -310,7 +329,7 @@ func (h *Home) Approve(id string) (management.Device, error) {
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
 	devices := slices.DeleteFunc(slices.Clone(h.devices.list), func(o storedDevice) bool { return o.ID == d.ID })
 	devices = append(devices, d)
-	if err := h.devices.put(devices); err != nil {
+	if err := h.putDevices(devices); err != nil {
 		return management.Device{}, err
 	}
 	if c := h.conns[d.ID]; c != nil {
@@ -353,7 +372,7 @@ func (h *Home) Remove(id string) (management.Device, error) {
 		return management.Device{}, ErrNotFound
 	}
 	gone := h.devices.list[i]
-	if err := h.devices.put(slices.Delete(slices.Clone(h.devices.list), i, i+1)); err != nil {
+	if err := h.putDevices(slices.Delete(slices.Clone(h.devices.list), i, i+1)); err != nil {
 		h.mu.Unlock()
 		return management.Device{}, err
 	}
@@ -405,7 +424,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	devices[i].Version, devices[i].Address = hello.Version, c.address
 	seen := c.since
 	devices[i].LastSeen = &seen
-	if err := h.devices.put(devices); err != nil {
+	if err := h.putDevices(devices); err != nil {
 		log.Printf("error: %v", err)
 	}
 	for id, r := range h.requests {
@@ -434,7 +453,7 @@ func (h *Home) disconnected(id string, c *homeConn) {
 	devices := slices.Clone(h.devices.list)
 	seen := c.seen()
 	devices[i].LastSeen = &seen
-	if err := h.devices.put(devices); err != nil {
+	if err := h.putDevices(devices); err != nil {
 		log.Printf("error: %v", err)
 	}
 }

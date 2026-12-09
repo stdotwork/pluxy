@@ -603,7 +603,6 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
-| `PLUXY_TEST_LEASED_ACCOUNTS` | unset | For tests: account IDs, separated by commas, whose sign-ins core renews in the background as it will renew the sign-ins it shares with other devices: at the credential's `refresh_at`, and at the latest 15 minutes before it expires (half way through a shorter-lived token, counted from when core got it), with no request needed. Removing an account ends this for its ID, also for an account added again under it. |
 
 Pluxy's home also reads `XDG_DATA_HOME` and `HOME` (Linux and other Unix systems), `HOME` (macOS)
 and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue refresh (while `models.catalogue_refresh` is on)

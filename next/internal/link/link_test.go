@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -903,5 +904,35 @@ func TestALongAnswerFromAHomeIsCutBeforeItIsKept(t *testing.T) {
 	eventually(t, "the attempt fails", func() bool { e := n.Status().Ended; return e != nil && e.Why == management.EndedFailed })
 	if m := n.Status().Ended.Message; len([]rune(m)) > maxReason {
 		t.Fatalf("the device keeps a message of %d characters, want at most %d", len([]rune(m)), maxReason)
+	}
+}
+
+func TestTheHomeSaysWhetherAnyDeviceIsLinked(t *testing.T) {
+	p := newPair(t)
+	var seen []bool
+	p.home.OnLinkedChange(func(linked bool) { seen = append(seen, linked) })
+	p.approve(t, p.link(t).Match)
+	restarted := NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
+	t.Cleanup(restarted.Stop)
+	restarted.OnLinkedChange(func(linked bool) { seen = append(seen, linked) })
+	if _, err := p.home.Remove(nodeID); err != nil {
+		t.Fatal(err)
+	}
+	if want := []bool{false, true, true, false}; !slices.Equal(seen, want) {
+		t.Errorf("linked: %v, want %v (none at first, approved, still linked after a restart, removed)", seen, want)
+	}
+}
+
+func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
+	t.Cleanup(h.Stop)
+	var linked bool
+	h.OnLinkedChange(func(l bool) { linked = l })
+	if !linked {
+		t.Error("a home that cannot read its devices file says no device is linked, so the sign-ins its devices hold would lapse")
 	}
 }
