@@ -147,7 +147,7 @@ func TestChatClientTranslatedToResponses(t *testing.T) {
 
 func errorFor(status int, header http.Header, body string) *llm.Error {
 	resp := &http.Response{StatusCode: status, Status: http.StatusText(status), Header: header, Body: io.NopCloser(strings.NewReader(body))}
-	return upstreamError(resp, "grok-4.6")
+	return replyError(resp, "grok-4.6")
 }
 
 func TestErrorMapping(t *testing.T) {
@@ -177,7 +177,7 @@ func TestErrorMapping(t *testing.T) {
 		{"policy code", 403, none, `{"error":{"message":"Request blocked","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
 		{"policy code next to a type", 403, none, `{"error":{"message":"Request blocked","type":"invalid_request_error","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
 		{"policy code under a prose top-level code", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":{"message":"Request blocked","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
-		{"suspension that names the guidelines", 403, none, `{"error":"Your account has been suspended: content violates usage guidelines"}`, llm.CodePermission, llm.ScopeCredential, true, 0},
+		{"suspension that names the guidelines", 403, none, `{"error":"Your account has been suspended: content violates usage guidelines"}`, llm.CodeAccountClosed, llm.ScopeCredential, true, 0},
 		{"guidelines word in a prompt echo only", 403, none, `{"error":"Access denied","prompt":"content violates usage guidelines"}`, llm.CodePermission, llm.ScopeCredential, true, 0},
 		{"out of credits", 403, none, `{"code":"personal-team-blocked:spending-limit","error":"You have run out of credits or need a Grok subscription. Add credits at https://grok.com/?_s=usage or upgrade at https://grok.com/supergrok."}`, llm.CodeQuota, llm.ScopeCredential, true, 0},
 		{"out of credits in the message", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":"You have run out of credits or need a Grok subscription. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodeQuota, llm.ScopeCredential, true, 0},
