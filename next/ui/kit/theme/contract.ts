@@ -231,6 +231,8 @@ export const TOKENS = {
   "color.border": { light: "#e6e6e9", dark: "#242428" },
   "color.accent": { light: "#2f5bea", dark: "#4f7bff" },
   "color.accent-text": { light: "#ffffff", dark: "#0a0d1a" },
+  "color.brand-ink": { light: "#111010", dark: "#f2ead8" },
+  "color.brand-accent": { light: "#b88422", dark: "#e2a83b" },
   "color.message-action": {
     light: "var(--px-color-accent)",
     dark: "color-mix(in srgb, var(--px-color-accent) 85%, black)",
