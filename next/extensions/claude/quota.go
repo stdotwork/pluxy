@@ -79,7 +79,7 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := upstreamError(resp, "", false)
+		e := replyError(resp, "", false)
 		if e.Code == llm.CodeNotFound {
 			e.Scope = llm.ScopeEndpoint
 		}

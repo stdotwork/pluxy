@@ -1,0 +1,70 @@
+{
+  "max_tokens": 16384,
+  "messages": [
+    {
+      "content": [
+        {
+          "text": "Read main.go",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "content": [
+        {
+          "id": "cpa_tid_v1_Y2FsbDoxLmE",
+          "input": {
+            "path": "main.go"
+          },
+          "name": "fs_read_file",
+          "type": "tool_use"
+        }
+      ],
+      "role": "assistant"
+    },
+    {
+      "content": [
+        {
+          "cache_control": {
+            "ttl": "1h",
+            "type": "ephemeral"
+          },
+          "content": "package main",
+          "tool_use_id": "cpa_tid_v1_Y2FsbDoxLmE",
+          "type": "tool_result"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "model": "claude-opus-4-6",
+  "output_config": {
+    "effort": "medium"
+  },
+  "stream": false,
+  "thinking": {
+    "type": "adaptive"
+  },
+  "tools": [
+    {
+      "cache_control": {
+        "ttl": "1h",
+        "type": "ephemeral"
+      },
+      "description": "Read a file",
+      "input_schema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "fs_read_file"
+    }
+  ]
+}
