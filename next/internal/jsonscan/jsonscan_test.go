@@ -220,3 +220,32 @@ func TestAppendObjectMatchesObject(t *testing.T) {
 		t.Errorf("AppendObject into room allocated %v times", n)
 	}
 }
+
+func TestOffsetsLocateValues(t *testing.T) {
+	data := []byte(` {"a" : [1, {"b":"x"}] ,"c":"y","a":null} `)
+	members, ok := Object(data)
+	if !ok || len(members) != 3 {
+		t.Fatalf("Object = %d members, %v", len(members), ok)
+	}
+	for _, m := range members {
+		if string(data[m.Start:m.End]) != string(m.Value) {
+			t.Errorf("member %s: data[%d:%d] = %q, want %q", m.Key, m.Start, m.End, data[m.Start:m.End], m.Value)
+		}
+	}
+	array := []byte(` [ "x" , {"y":[1]},2 ] `)
+	spans, ok := ArraySpans(array)
+	elems, _ := Array(array)
+	if !ok || len(spans) != len(elems) || len(spans) != 3 {
+		t.Fatalf("ArraySpans = %v, %v; Array = %q", spans, ok, elems)
+	}
+	for i, sp := range spans {
+		if string(array[sp.Start:sp.End]) != string(elems[i]) {
+			t.Errorf("element %d: data[%d:%d] = %q, want %q", i, sp.Start, sp.End, array[sp.Start:sp.End], elems[i])
+		}
+	}
+	for _, bad := range []string{``, `{}`, `[1,]`, `[1 2]`, `[1] x`} {
+		if spans, ok := ArraySpans([]byte(bad)); ok || spans != nil {
+			t.Errorf("ArraySpans(%q) = %v, %v", bad, spans, ok)
+		}
+	}
+}

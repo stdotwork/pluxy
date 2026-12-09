@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -56,7 +54,7 @@ var beforeConfigRename = func() {}
 
 var errFileChanged = errors.New("the file changed while it was being written")
 
-func writeFileAtomicIf(path string, b []byte, unchanged func() bool) (err error) {
+func writeFileAtomicIf(path string, b []byte, unchanged func() bool) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -72,40 +70,17 @@ func writeFileAtomicIf(path string, b []byte, unchanged func() bool) (err error)
 		return err
 	}
 	defer root.Close()
-	f, tmp, err := private.CreateTemp(root, dir, "."+name+".")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = root.Remove(tmp)
-		}
-	}()
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Chmod(fi.Mode().Perm())
-	}
-	if err == nil {
-		err = private.CopyAccess(target, filepath.Join(dir, tmp))
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	beforeConfigRename()
-	if unchanged != nil && !unchanged() {
-		return errFileChanged
-	}
-	if err = root.Rename(tmp, name); err != nil {
-		return err
-	}
-	_ = private.SyncDir(root)
-	return nil
+	return private.Write(root, dir, "."+name+".", name, b, private.WriteOptions{
+		Mode:       fi.Mode().Perm(),
+		AccessFrom: target,
+		BeforePlace: func() error {
+			beforeConfigRename()
+			if unchanged != nil && !unchanged() {
+				return errFileChanged
+			}
+			return nil
+		},
+	})
 }
 
 func (c *Core) isYAML() bool { return server.IsYAML(c.opts.ConfigPath) }
@@ -199,25 +174,6 @@ func (c *Core) edit(change func(d *configdoc.Doc) error) func([]byte) ([]byte, e
 		}
 		return d.Bytes()
 	}
-}
-
-func readStrictJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	b, ok := manage.ReadBody(w, r)
-	return ok && decodeStrictJSON(w, b, v)
-}
-
-func decodeStrictJSON(w http.ResponseWriter, b []byte, v any) bool {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
-		return false
-	}
-	if dec.Decode(new(any)) != io.EOF {
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be one JSON object")
-		return false
-	}
-	return true
 }
 
 const stagedKeyFor = 10 * time.Minute
@@ -501,7 +457,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		var req struct {
 			Content *string `json:"content"`
 		}
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if req.Content == nil {
@@ -542,7 +498,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			Content  *string `json:"content"`
 			BaseHash string  `json:"base_hash"`
 		}
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if req.Content == nil {
@@ -637,7 +593,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		var req struct {
 			Label json.RawMessage `json:"label"`
 		}
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		var sent *string
@@ -729,7 +685,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		var req struct {
 			Value string `json:"value"`
 		}
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		var hash string
@@ -784,7 +740,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			configdoc.SettingsPatch
 			BaseHash string `json:"base_hash"`
 		}
-		if !decodeStrictJSON(w, b, &req) {
+		if !manage.DecodeJSON(w, b, &req) {
 			return
 		}
 		p := req.SettingsPatch

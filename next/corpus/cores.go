@@ -575,6 +575,8 @@ func exe(name string) string {
 	return name
 }
 
+const accountKey = "636f727075732d6163636f756e742d6b65792d666f722d7075626c69632d6964"
+
 func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []string, extra map[string]json.RawMessage, over *CoreOverride, managementKey string) (*Core, error) {
 	p, ok := Providers[provider]
 	if !ok || p.NewCore == nil {
@@ -609,6 +611,12 @@ func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []
 	path := filepath.Join(workDir, "config.json")
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(path, b, 0o600); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(workDir, "state"), 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(workDir, "state", "account-key"), []byte(accountKey+"\n"), 0o600); err != nil {
 		return nil, err
 	}
 	cmd := exec.Command(filepath.Join(binDir, exe("pluxy")), "-config", path)

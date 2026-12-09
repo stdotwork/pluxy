@@ -108,7 +108,7 @@ func (m *setupManager) saveRecord(tool string, r *toolRecord) error {
 	if err != nil {
 		return err
 	}
-	return private.WriteFile(root, d.Path, ".tmp-", name, append(b, '\n'))
+	return private.Write(root, d.Path, ".tmp-", name, append(b, '\n'), private.WriteOptions{})
 }
 
 func (m *setupManager) refreshClient(tool, home, coreURL string) {
@@ -279,34 +279,7 @@ func (t *toolFile) write(data []byte, mode fs.FileMode) error {
 		t.info, t.data = nil, nil
 		return private.SyncDir(t.root)
 	}
-	f, tmp, err := private.CreateTemp(t.root, t.dir, "."+t.name+".pluxy-")
-	if err != nil {
-		return err
-	}
-	done := false
-	defer func() {
-		if !done {
-			f.Close()
-			_ = t.root.Remove(tmp)
-		}
-	}()
-	if _, err := f.Write(data); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Chmod(mode); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := t.root.Rename(tmp, t.name); err != nil {
-		return err
-	}
-	done = true
-	if err := private.SyncDir(t.root); err != nil {
+	if err := private.Write(t.root, t.dir, "."+t.name+".pluxy-", t.name, data, private.WriteOptions{Mode: mode}); err != nil {
 		return err
 	}
 	return t.read()

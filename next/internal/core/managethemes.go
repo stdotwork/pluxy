@@ -1,8 +1,6 @@
 package core
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
@@ -208,7 +206,7 @@ func (c *Core) handleThemes(m *server.Management) {
 		var req struct {
 			ID *string `json:"id"`
 		}
-		if !readStrictJSONComplete(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if req.ID == nil {
@@ -253,28 +251,6 @@ func noSuchThemeMessage(id string) string {
 
 func uiMayHoldTheme(id string) bool {
 	return slices.Contains(builtInThemeIDs, id) || (strings.HasPrefix(id, builtInThemePublisher+"/") && strings.Count(id, "/") == 1)
-}
-
-func readStrictJSONComplete(w http.ResponseWriter, r *http.Request, v any) bool {
-	b, ok := manage.ReadBody(w, r)
-	if !ok {
-		return false
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
-		return false
-	}
-	switch err := dec.Decode(new(any)); {
-	case err == io.EOF:
-		return true
-	case err == nil:
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: unexpected trailing JSON value")
-	default:
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
-	}
-	return false
 }
 
 func validThemePart(s string) bool { return host.ValidThemeName(s) }
@@ -533,7 +509,7 @@ func (s *themeStore) put(pub, name, themeName string, raw []byte) (management.Th
 		return management.ThemeSummary{}, err
 	}
 	defer pubRoot.Close()
-	if err := private.WriteFile(pubRoot, filepath.Join(s.dir, pub), ".theme-", name+".json", raw); err != nil {
+	if err := private.Write(pubRoot, filepath.Join(s.dir, pub), ".theme-", name+".json", raw, private.WriteOptions{}); err != nil {
 		return management.ThemeSummary{}, err
 	}
 	return management.ThemeSummary{
@@ -648,5 +624,5 @@ func (s *themeStore) setCurrent(id string) error {
 		return err
 	}
 	defer top.Close()
-	return private.WriteFile(top, s.dir, ".current-", themeCurrentFile, []byte(id+"\n"))
+	return private.Write(top, s.dir, ".current-", themeCurrentFile, []byte(id+"\n"), private.WriteOptions{})
 }

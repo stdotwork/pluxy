@@ -75,8 +75,31 @@ func TestRecheckConnReturnsACloseTheFirstReadMissed(t *testing.T) {
 	}
 }
 
+func socketPair(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := l.Accept()
+		accepted <- c
+	}()
+	dialed, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := <-accepted
+	if theirs == nil {
+		t.Fatal("accept failed")
+	}
+	return dialed, theirs
+}
+
 func TestRecheckConnKeepsDataAndEOF(t *testing.T) {
-	ours, theirs := net.Pipe()
+	ours, theirs := socketPair(t)
 	conn := &recheckConn{Conn: ours, every: 20 * time.Millisecond}
 	defer conn.Close()
 	go func() {
