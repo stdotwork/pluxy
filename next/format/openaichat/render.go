@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/errstatus"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -1200,27 +1201,7 @@ func ErrorResponse(e *llm.Error) (int, []byte) {
 		body, _ := json.Marshal(map[string]any{"error": o})
 		return http.StatusTooManyRequests, body
 	}
-	status := e.Status
-	if status < 400 || status > 599 {
-		status = map[string]int{
-			llm.CodeInvalidRequest:       http.StatusBadRequest,
-			llm.CodeUnsupported:          http.StatusBadRequest,
-			llm.CodeAuth:                 http.StatusUnauthorized,
-			llm.CodePermission:           http.StatusForbidden,
-			llm.CodeAccountClosed:        http.StatusForbidden,
-			llm.CodeNotFound:             http.StatusNotFound,
-			llm.CodeRateLimit:            http.StatusTooManyRequests,
-			llm.CodeQuota:                http.StatusTooManyRequests,
-			llm.CodeUnavailable:          http.StatusServiceUnavailable,
-			llm.CodeExtensionUnavailable: http.StatusServiceUnavailable,
-		}[e.Code]
-		if status == 0 {
-			status = http.StatusBadGateway
-		}
-		if e.Code == llm.CodeInternal {
-			status = http.StatusInternalServerError
-		}
-	}
+	status := errstatus.HTTP(e)
 	typ := "server_error"
 	switch {
 	case status == http.StatusUnauthorized:

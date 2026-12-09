@@ -57,15 +57,6 @@ func webSearchTool(t llm.Tool) (tool json.RawMessage, skip bool, carried rawjson
 	return b, false, carried, true
 }
 
-func supportsWebSearch(model string) bool {
-	m := claudeName(model)
-	if m == "claude-mythos-preview" || strings.HasPrefix(m, "claude-mythos-preview-") {
-		return true
-	}
-	major, minor, ok := parseClaudeVersion(model)
-	return ok && (major > 4 || (major == 4 && minor >= 5))
-}
-
 func canonicalWebSearchTool(t llm.Tool) (tool json.RawMessage, skip bool, carried rawjson.WebSearchCarried, ok bool) {
 	if t.WebSearch != nil && t.WebSearch.Disabled {
 		return nil, true, carried, true
