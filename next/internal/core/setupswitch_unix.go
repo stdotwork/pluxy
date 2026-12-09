@@ -31,7 +31,7 @@ const (
 type systemCPA struct{}
 
 func (systemCPA) userSystemctl(ctx context.Context, args ...string) (string, error) {
-	sd, err := service.New(os.Getenv)
+	sd, err := service.NewSystemd(os.Getenv)
 	if err != nil {
 		return "", err
 	}
@@ -161,7 +161,7 @@ func startProcess(ctx context.Context, st cpaStart, logs, addr string) (int, err
 }
 
 func userScope(ctx context.Context) []string {
-	sd, err := service.New(os.Getenv)
+	sd, err := service.NewSystemd(os.Getenv)
 	if err != nil || sd.Check(ctx) != nil {
 		return nil
 	}
@@ -235,18 +235,4 @@ func waitForAnswer(ctx context.Context, addr string, alive func() error) error {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-}
-
-func (c *Core) runsAsService() bool {
-	sd, err := service.New(os.Getenv)
-	if err != nil {
-		return false
-	}
-	u, found, err := sd.ReadUnit()
-	if err != nil || !found {
-		return false
-	}
-	a, errA := filepath.Abs(u.Config)
-	b, errB := filepath.Abs(c.opts.ConfigPath)
-	return errA == nil && errB == nil && a == b
 }
