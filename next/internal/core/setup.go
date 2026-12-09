@@ -1196,12 +1196,21 @@ func cpaAccounts(config, authDir string) int {
 }
 
 func shortenHome(path, home string) string {
-	if path == home {
-		return "~"
+	if short, ok := underHome(path, home); ok {
+		return short
 	}
-	prefix := home + string(filepath.Separator)
-	if rest, ok := strings.CutPrefix(path, prefix); ok {
-		return "~/" + filepath.ToSlash(rest)
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		if short, ok := underHome(path, resolved); ok {
+			return short
+		}
 	}
 	return path
+}
+
+func underHome(path, home string) (string, bool) {
+	if path == home {
+		return "~", true
+	}
+	rest, ok := strings.CutPrefix(path, home+string(filepath.Separator))
+	return "~/" + filepath.ToSlash(rest), ok
 }
