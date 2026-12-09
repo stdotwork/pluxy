@@ -1,0 +1,84 @@
+package route
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+type homeCredentials struct {
+	err      *llm.Error
+	rejected []uint64
+}
+
+func (c *homeCredentials) Credential(context.Context, string, string) (*protocol.Credential, uint64, *llm.Error) {
+	if c.err != nil {
+		return nil, 0, c.err
+	}
+	return &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "lent"}, 7, nil
+}
+
+func (c *homeCredentials) Rejected(_ context.Context, _ string, version uint64) bool {
+	c.rejected = append(c.rejected, version)
+	return false
+}
+
+func TestALentAccountThatIsRefusedIsNeverTakenOut(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		lent bool
+		want string
+	}{
+		{"lent", true, HealthOK},
+		{"own", false, HealthNeedsLogin},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true, Lent: tc.lent}, Account{ID: "b"})
+			creds := &homeCredentials{}
+			h.r.UseCredentials(creds)
+			h.on("a", keyRefused())
+			for range 2 * h.r.state.takeOutAfter {
+				h.runOK("m")
+				h.now = h.now.Add(time.Minute)
+			}
+			if len(creds.rejected) == 0 {
+				t.Fatal("the account's refusal was never reported to its credentials")
+			}
+			got := h.r.state.Health(Account{ID: "a", Managed: true, Lent: tc.lent, Kind: protocol.CredentialOAuth}, h.now, Hold{})
+			if got.State != tc.want {
+				t.Fatalf("a after %d refusals = %+v, want %s", len(creds.rejected), got, tc.want)
+			}
+			if tc.lent && (got.Until != nil || got.Failures != nil) {
+				t.Fatalf("a lent account's refusals were counted: %+v", got)
+			}
+		})
+	}
+}
+
+func TestALentAccountWithoutACredentialDoesNotCool(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		lent bool
+		want string
+	}{
+		{"lent", true, HealthOK},
+		{"own", false, HealthCooling},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true, Lent: tc.lent}, Account{ID: "b"})
+			h.r.UseCredentials(&homeCredentials{err: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeCredential, Retryable: true, Message: "its home has not sent a new sign-in"}})
+			h.runOK("m")
+			h.wantAttempts("b")
+			got := h.healthOf("a")
+			if got.State != tc.want {
+				t.Fatalf("a after a credential error = %+v, want %s", got, tc.want)
+			}
+			if tc.lent && (got.Until != nil || got.Failures != nil) {
+				t.Fatalf("a lent account's credential error was counted: %+v", got)
+			}
+		})
+	}
+}
