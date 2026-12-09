@@ -204,8 +204,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
   makes it follow none, for login and token requests. Antigravity, Codex and `next/examples/oauth`
   use it; the other provider extensions still build their own clients and redirect checks. Codex's
-  code exchange and token renewal have no time limit of their own beyond the call's, so a renewal
-  the token endpoint answers slowly, after it already rotated the refresh token, is not lost.
+  token renewal and sign-in code exchange have no time limit of their own beyond the sign-in's or
+  the call's, so a renewal the token endpoint answers slowly, after it already rotated the refresh
+  token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.

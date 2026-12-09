@@ -81,16 +81,6 @@ type Request struct {
 
 type codeGrant struct{ challenge, redirect string }
 
-const deviceCallbackPath = "/deviceauth/callback"
-
-func (g codeGrant) accepts(redirect string) bool {
-	if g.redirect != deviceCallbackPath {
-		return g.redirect == redirect
-	}
-	u, err := url.Parse(redirect)
-	return err == nil && u.Path == deviceCallbackPath
-}
-
 type device struct {
 	userCode, verifier, code string
 	status                   string
@@ -276,7 +266,7 @@ func (s *Server) siwcToken(w http.ResponseWriter, r *http.Request) {
 		g, ok := s.codes[f.Get("code")]
 		delete(s.codes, f.Get("code"))
 		sum := sha256.Sum256([]byte(f.Get("code_verifier")))
-		if !ok || !g.accepts(f.Get("redirect_uri")) || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
+		if !ok || g.redirect != f.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
 			return
 		}
@@ -379,7 +369,7 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 	status := d.status
 	if status == "approved" {
 		sum := sha256.Sum256([]byte(d.verifier))
-		s.codes[d.code] = codeGrant{challenge: base64.RawURLEncoding.EncodeToString(sum[:]), redirect: deviceCallbackPath}
+		s.codes[d.code] = codeGrant{challenge: base64.RawURLEncoding.EncodeToString(sum[:]), redirect: "http://" + r.Host + "/deviceauth/callback"}
 	}
 	s.mu.Unlock()
 	switch status {
@@ -413,7 +403,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		g, ok := s.codes[f.Get("code")]
 		delete(s.codes, f.Get("code"))
 		sum := sha256.Sum256([]byte(f.Get("code_verifier")))
-		if !ok || !g.accepts(f.Get("redirect_uri")) || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
+		if !ok || g.redirect != f.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
 			s.mu.Unlock()
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
 			return
