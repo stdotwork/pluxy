@@ -60,7 +60,7 @@ func TestStreamingReplyLetsTheParsedRequestGo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: attempt}})
+			h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: attempt}}, nil)
 			body := `{"model":"m","max_tokens":5,"stream":` + map[bool]string{true: "true", false: "false"}[stream] +
 				`,"messages":[{"role":"user","content":"` + big + `"}]}`
 			r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))

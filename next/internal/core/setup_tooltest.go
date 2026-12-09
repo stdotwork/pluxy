@@ -279,7 +279,7 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 	defer finished.Close()
 	rec := &toolTestRecorder{}
 	start := time.Now()
-	server.WithClientIP(c.Config, server.NewHandler(c)).ServeHTTP(rec, req)
+	server.WithClientIP(c.Config, server.NewHandler(c, c.Bindings())).ServeHTTP(rec, req)
 	latency := time.Since(start).Milliseconds()
 	trace := rec.Header().Get(server.TraceHeader)
 	record := toolTestRecord(ctx, finished, trace)

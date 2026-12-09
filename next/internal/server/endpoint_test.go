@@ -41,7 +41,7 @@ func endpointHandlerOver(t *testing.T, accounts []route.Account, reply func(acco
 		t.Fatal(err)
 	}
 	cfg := &Config{ClientKeys: []string{"k"}}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}), &tried, &seen
+	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}, nil), &tried, &seen
 }
 
 func postEndpoint(h http.Handler, path, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -76,7 +76,7 @@ func endpointStreamHandler(t *testing.T, reply func(req llm.Request) route.Strea
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Info: servesGemini}})
+	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Info: servesGemini}}, nil)
 }
 
 func servesGemini(string) protocol.Info {
@@ -500,7 +500,7 @@ func TestEndpointFinishUsageIsRecordedAndPriced(t *testing.T) {
 			t.Cleanup(func() { store.Close() })
 			g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store,
 				Price: fixedPrice(usage.Price{Rates: usage.Rates{Input: 2, Output: 10}})}
-			w := postEndpoint(NewHandler(fixedSource{g}), c.path, c.body, nil)
+			w := postEndpoint(NewHandler(fixedSource{g}, nil), c.path, c.body, nil)
 			if w.Code != 200 {
 				t.Fatalf("status %d: %s", w.Code, w.Body)
 			}
