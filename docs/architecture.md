@@ -230,7 +230,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
   when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
   whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity and Claude relay their streams with `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
+  retryable only before any event was sent. Antigravity and Claude relay their streams with
+  `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
