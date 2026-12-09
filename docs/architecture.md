@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Quota from other services (`quota-readers`), a quota reader for Ollama Cloud and Z.ai accounts, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -539,6 +539,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
+| `next/extensions/quota-readers/quotareaderstest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |

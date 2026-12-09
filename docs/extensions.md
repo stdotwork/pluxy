@@ -60,6 +60,7 @@ and core logs how to take the new ones.
 | --- | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
 | Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that, once turned on in its settings, starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
+| Quota from other services (`pluxy/quota-readers`) | Accounts that only show quota, for Ollama Cloud and a Z.ai GLM Coding Plan, which pluxy does not route to | no |
 
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have
@@ -111,6 +112,23 @@ or why the account has none.
 | `window_choices` | empty | Which providers and accounts, as JSON text. Empty: every account whose usage shows a 5-hour window. Otherwise only those it names: `{"extensions": {"pluxy/claude": {"model": "...", "windows": {"<window ID>": "<model>"}}}, "accounts": {"<account ID>": {"enabled": false, "model": "..."}}}`. `"enabled": false` leaves a provider or an account out, an account's entry wins over its provider's, and a provider's `windows` limits it to those windows. Text that is not such JSON is refused by the program, which then does not run until the setting is changed. |
 
 A config's old `routing.ignition` becomes these settings ([config.md](config.md)).
+
+Quota from other services is a quota reader ([protocol.md](protocol.md)): a provider program with
+login and quota and no generation, so every account of it only shows its quota and takes no
+requests. It reads services pluxy does not route to. Each service has one login method that asks
+for one API key, and the login checks the key with the service's own quota call, keeps the key as
+the account's credential, and keeps the service in the account's settings (`service`, never a
+secret) and its name as the account's label.
+
+| Service (login method) | What it reads | Limits it shows |
+| --- | --- | --- |
+| Ollama Cloud API key (`ollama`) | `GET https://ollama.com/api/balance` with the key as a bearer token, as Ollama's [Balance](https://docs.ollama.com/api/balance) page documents it. A 401 is a refused key, a 403 a suspended account, a 503 an unavailable service, and a 429 waits as long as its `Retry-After` says | Included credit: what remains, the period's allowance and what is used, in US dollars, resetting when the period ends. Purchased credit: what remains. A legacy plan, whose `included` holds `session` and `weekly`, shows Session limit and Weekly limit by the share used (100 less `remaining_percent`) |
+| Z.ai GLM Coding Plan API key (`zai`) | `GET https://api.z.ai/api/monitor/usage/quota/limit` with the key alone in `Authorization`, as Z.ai's own usage script sends it. Z.ai's documentation has no such call, so this follows the script, [`query-usage.mjs`](https://github.com/zai-org/zai-coding-plugins/blob/main/plugins/glm-plan-usage/skills/usage-query-skill/scripts/query-usage.mjs) in `zai-org/zai-coding-plugins`, and reads only what it reads: `data.limits[]`, each with `type`, `percentage`, `currentValue` and `usage` | 5-hour token limit (`TOKENS_LIMIT`, by the share used) and Monthly MCP usage limit (`TIME_LIMIT`, by the share used, with what is used and its limit) |
+
+Ollama allows 10 balance reads a minute for each user. The script reads the China hosts too, so the
+Z.ai account's `base_url` setting may be `https://open.bigmodel.cn` or `https://dev.bigmodel.cn`
+(`https://api.z.ai` by default); any other host is refused. Neither service names a plan in these
+replies, so no plan is shown. Its test fake is `next/extensions/quota-readers/quotareaderstest`.
 
 ## The manifest
 
