@@ -274,7 +274,7 @@ export const TOKENS = {
   "color.chart-failure": { light: "var(--px-color-error)" },
   "color.chart-1": { light: "#cf6a49", dark: "#e08a6d" },
   "color.chart-2": { light: "#5b6bf5", dark: "#7684f7" },
-  "color.chart-3": { light: "#3b7bf5", dark: "#6c9eff" },
+  "color.chart-3": { light: "#1f9e89", dark: "#38ad96" },
   "color.chart-4": { light: "var(--px-color-text)" },
   "color.chart-5": { light: "#0f9a8b", dark: "#2dd4bf" },
   "color.chart-6": { light: "#a855f7", dark: "#b875f8" },
