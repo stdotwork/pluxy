@@ -253,12 +253,20 @@ struct Cached {
 
 pub type Roots = Option<Arc<Vec<ureq::tls::Certificate<'static>>>>;
 
+fn root_certs(roots: &Roots) -> ureq::tls::RootCerts {
+    match roots {
+        Some(c) => ureq::tls::RootCerts::Specific(c.clone()),
+        None => ureq::tls::RootCerts::PlatformVerifier,
+    }
+}
+
+fn tls(roots: &Roots) -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder()
+        .root_certs(root_certs(roots))
+        .build()
+}
+
 pub fn fetch(source: &str, roots: &Roots) -> Result<Vec<u8>, Problem> {
-    use ureq::tls::{RootCerts, TlsConfig};
-    let roots = match roots {
-        Some(c) => RootCerts::Specific(c.clone()),
-        None => RootCerts::WebPki,
-    };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(ureq::Proxy::try_from_env())
         .http_status_as_error(false)
@@ -267,7 +275,7 @@ pub fn fetch(source: &str, roots: &Roots) -> Result<Vec<u8>, Problem> {
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(Duration::from_secs(30)))
         .user_agent("pluxy-app")
-        .tls_config(TlsConfig::builder().root_certs(roots).build())
+        .tls_config(tls(roots))
         .build()
         .into();
     let mut resp = agent.get(source).call().map_err(|e| Problem {
@@ -310,11 +318,6 @@ pub fn download(
 }
 
 fn update_agent(roots: &Roots, https_only: bool, wait: Duration, total: Duration) -> ureq::Agent {
-    use ureq::tls::{RootCerts, TlsConfig};
-    let roots = match roots {
-        Some(c) => RootCerts::Specific(c.clone()),
-        None => RootCerts::WebPki,
-    };
     ureq::Agent::config_builder()
         .proxy(ureq::Proxy::try_from_env())
         .http_status_as_error(false)
@@ -326,7 +329,7 @@ fn update_agent(roots: &Roots, https_only: bool, wait: Duration, total: Duration
         .timeout_per_read(Some(wait))
         .timeout_global(Some(total))
         .user_agent("pluxy-app")
-        .tls_config(TlsConfig::builder().root_certs(roots).build())
+        .tls_config(tls(roots))
         .build()
         .into()
 }
@@ -1059,6 +1062,19 @@ mod tests {
         ] {
             assert!(https_url(refused).is_err(), "{refused}");
         }
+    }
+
+    #[test]
+    fn feeds_and_updates_trust_the_system_certificates_unless_a_test_authority_is_set() {
+        assert!(matches!(
+            root_certs(&None),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
+        let test = Some(Arc::new(Vec::new()));
+        assert!(matches!(
+            root_certs(&test),
+            ureq::tls::RootCerts::Specific(_)
+        ));
     }
 
     #[test]

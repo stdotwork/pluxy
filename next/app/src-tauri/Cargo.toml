@@ -54,7 +54,7 @@ url = "2"
 # ~3.5: the Windows client for the app's core (client.rs, `core_tcp::CoreConnector`, which checks
 # the core's own process accepted each connection) is written against ureq's unversioned transport
 # API, which changes in minor releases.
-ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
+ureq = { version = "~3.5", default-features = false, features = ["rustls", "platform-verifier"] }
 getrandom = "0.4"
 sha2 = "=0.11.1"
 # Release versions compare by semantic version precedence (src/release.rs).
