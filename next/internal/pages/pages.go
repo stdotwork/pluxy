@@ -12,11 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/mediatype"
 )
 
 // it goes into the policy, so nothing that could end a source expression.
@@ -43,24 +44,6 @@ func FingerprintKey(fingerprint string) string {
 
 func Path(id, fingerprint, file string) string {
 	return "/" + id + "/" + FingerprintKey(fingerprint) + "/" + file
-}
-
-var types = map[string]string{
-	".html":  "text/html; charset=utf-8",
-	".js":    "text/javascript; charset=utf-8",
-	".mjs":   "text/javascript; charset=utf-8",
-	".css":   "text/css; charset=utf-8",
-	".json":  "application/json",
-	".svg":   "image/svg+xml",
-	".png":   "image/png",
-	".jpg":   "image/jpeg",
-	".jpeg":  "image/jpeg",
-	".gif":   "image/gif",
-	".webp":  "image/webp",
-	".ico":   "image/x-icon",
-	".woff":  "font/woff",
-	".woff2": "font/woff2",
-	".txt":   "text/plain; charset=utf-8",
 }
 
 func CSP(folder string) string {
@@ -92,7 +75,7 @@ func Handler(lookup Lookup) http.Handler {
 			return
 		}
 		id, fp, file := parts[0]+"/"+parts[1], parts[2], parts[3]
-		kind, ok := types[strings.ToLower(path.Ext(file))]
+		kind, ok := mediatype.Of(file)
 		if !ok || !fs.ValidPath(file) {
 			http.NotFound(w, r)
 			return
