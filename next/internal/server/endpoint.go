@@ -476,6 +476,10 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: "the extension's endpoint reply does not start with its content type"})
 		return
 	}
+	if reply.Status != 0 && (reply.Status < 200 || reply.Status > 299) {
+		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension's endpoint reply has status %d, not a 2xx", reply.Status)})
+		return
+	}
 	if ev.Response.Format != ep.format {
 		// A reply for another endpoint must not reach this one's client.
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", ep.format, ev.Response.Format)})
@@ -490,9 +494,15 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Accel-Buffering", "no")
 	}
-	w.WriteHeader(http.StatusOK)
+	for name, value := range reply.Headers {
+		if llm.EndpointReplyHeaders[strings.ToLower(name)] && len(value) <= 1024 && !strings.ContainsAny(value, "\r\n") {
+			w.Header().Set(name, value)
+		}
+	}
+	status := cmp.Or(reply.Status, http.StatusOK)
+	w.WriteHeader(status)
 	if m != nil {
-		m.sent = http.StatusOK
+		m.sent = status
 	}
 	renamed := newReplyBody(t.replyModel, videoBase, reply.ContentType)
 	rc := http.NewResponseController(w)
@@ -513,7 +523,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			if json.Unmarshal(ev.Raw, &chunk) != nil {
 				e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "an endpoint reply's body piece is not a JSON string"}
 				logFailure(r, e)
-				m.fail(e, http.StatusOK)
+				m.fail(e, status)
 				return
 			}
 			data := []byte(chunk)
@@ -522,7 +532,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 				if data, err = decoded.next(chunk); err != nil {
 					e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary reply's body piece is not base64"}
 					logFailure(r, e)
-					m.fail(e, http.StatusOK)
+					m.fail(e, status)
 					return
 				}
 			}
@@ -532,12 +542,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 				}
 			}
 			if _, err := out.Write(data); err != nil {
-				m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK) // the client went away
+				m.fail(&llm.Error{Code: llm.CodeCancelled}, status)
 				return
 			}
 			if sse {
 				if err := flush(); err != nil {
-					m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK)
+					m.fail(&llm.Error{Code: llm.CodeCancelled}, status)
 					return
 				}
 			}
@@ -548,12 +558,12 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			if binary && decoded.pending != "" {
 				e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: "a binary reply's body ends inside a base64 group"}
 				logFailure(r, e)
-				m.fail(e, http.StatusOK)
+				m.fail(e, status)
 				return
 			}
 			if rest := renamed.rest(); len(rest) > 0 {
 				if _, err := out.Write(rest); err != nil {
-					m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK)
+					m.fail(&llm.Error{Code: llm.CodeCancelled}, status)
 					return
 				}
 			}
@@ -574,13 +584,13 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 				_, _ = fmt.Fprintf(out, "event: error\ndata: %s\n\n", body)
 				_ = flush()
 			}
-			m.fail(ev.Error, http.StatusOK)
+			m.fail(ev.Error, status)
 			return
 		default:
 			// Items have no place in an endpoint's reply; the extension broke the protocol.
 			e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("an endpoint reply carries a %s event", ev.Type)}
 			logFailure(r, e)
-			m.fail(e, http.StatusOK)
+			m.fail(e, status)
 			return
 		}
 	}

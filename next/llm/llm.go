@@ -300,7 +300,14 @@ type GeminiUploadReply struct {
 // which follows in native events, each a JSON string holding the next piece of the body.
 type EndpointReply struct {
 	ContentType string `json:"content_type"`
+	// Status is the reply's HTTP status: a 2xx, or 0 for 200.
+	Status int `json:"status,omitempty"`
+	// Headers are lower-case response headers; core passes only those in EndpointReplyHeaders.
+	Headers map[string]string `json:"headers,omitempty"`
 }
+
+// EndpointReplyHeaders are the headers of an endpoint reply that core sends to the client.
+var EndpointReplyHeaders = map[string]bool{"content-disposition": true}
 
 const (
 	ItemTypeMessage    = "message"

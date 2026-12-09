@@ -1514,7 +1514,12 @@ func (s *Stream) EndItem(index int) error {
 // StartBody starts the reply to an endpoint call: response.start with the reply's format (the
 // call's endpoint format) and the body's content type. The body follows with Body.
 func (s *Stream) StartBody(format, contentType string) error {
-	raw, err := json.Marshal(llm.EndpointReply{ContentType: contentType})
+	return s.StartReply(format, llm.EndpointReply{ContentType: contentType})
+}
+
+// StartReply is StartBody with the reply's status and headers as well.
+func (s *Stream) StartReply(format string, reply llm.EndpointReply) error {
+	raw, err := json.Marshal(reply)
 	if err != nil {
 		return err
 	}
