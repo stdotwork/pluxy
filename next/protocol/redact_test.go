@@ -642,6 +642,7 @@ func TestRedactorSecretAcrossAJSONQuote(t *testing.T) {
 		{[]string{`secretkey"`}, `{"a":"{\"b\":\"{\\\"c\\\":\\\"xx secret%6Bey\\\"}\"}"}`, `{"a":"{\"b\":\"{\\\"c\\\":\\\"xx [redacted]\\\"}\"}"}`},
 		{[]string{`k"`}, `{"a":"{\"b\":\"atk\"}"}`, `{"a":"{\"b\":\"atk\"}"}`},
 		{[]string{`ok"`}, `{"a":"{\"b\":\"look\"}"}`, `{"a":"{\"b\":\"look\"}"}`},
+		{[]string{"nabcdefgh"}, `{"a":"{\"b\":\"x\\nabcdefgh\"}"}`, `{"a":"{\"b\":\"x[redacted]\"}"}`},
 	} {
 		var cs []*Credential
 		for _, k := range c.keys {
