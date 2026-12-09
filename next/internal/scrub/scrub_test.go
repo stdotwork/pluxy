@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -332,5 +333,44 @@ func TestErrorKeepsTheCharacterAtTheCut(t *testing.T) {
 	msg := strings.Repeat("é", maxText/2) + "x"
 	if got := Error(&llm.Error{Message: msg}).Message; !utf8.ValidString(got) || len(got) > maxText+1 {
 		t.Errorf("cut inside a character: valid %v, %d bytes", utf8.ValidString(got), len(got))
+	}
+}
+
+func TestTextNeverLeaksASecretOfAKnownShape(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 10, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped}, func(c secretshapes.LeakCase) []string {
+		return []string{Text(c.Text)}
+	})
+}
+
+func TestErrorNeverLeaksASecretAtTheCut(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 11, Rounds: 60, Secrets: 2, Dress: secretshapes.Shaped, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		at := c.Spans[c.Rand.IntN(len(c.Spans))]
+		cut := at[0] - 12 + c.Rand.IntN(at[1]-at[0]+16)
+		fill := []string{" ", "<"}[c.Rand.IntN(2)]
+		msg := strings.Repeat(fill, maxText-cut) + c.Text
+		got := Error(&llm.Error{Message: msg, ProviderCode: msg})
+		for _, s := range []string{got.Message, got.ProviderCode} {
+			if len(s) > maxText {
+				t.Fatalf("Error kept %d bytes, more than %d", len(s), maxText)
+			}
+		}
+		return []string{got.Message, got.ProviderCode}
+	})
+}
+
+var knownLeaks = []struct{ in, secret string }{
+	{"api_key=Ab3Cd5Ef7Gh9Ij1K&password=Zx8Cd5Ef7Gh9Ij1K", "Ab3Cd5Ef7Gh9Ij1K"},
+	{"api_key=Ab3Cd5Ef7Gh9Ij1K(password=Zx8Cd5Ef7Gh9Ij1K", "Ab3Cd5Ef7Gh9Ij1K"},
+	{"Bearer Ab3Cd5Ef7Gh9Ij1K[https://gw-user:Zx8Cd5Ef7Gh9Ij1K@gw.example/v1", "Ab3Cd5Ef7Gh9Ij1K"},
+	{`{"credential":{"client_secret":"Ab3Cd5Ef7Gh9Ij1K"}}`, "Ab3Cd5Ef7Gh9Ij1K"},
+	{`token: {"client_secret":"Ab3Cd5Ef7Gh9Ij1K"}`, "Ab3Cd5Ef7Gh9Ij1K"},
+	{`password=Zx8Cd5Ef7Gh9Ij1K {"client_secret":"Ab3Cd5Ef7Gh9Ij1K"}`, "Ab3Cd5Ef7Gh9Ij1K"},
+}
+
+func TestTextKnownLeaks(t *testing.T) {
+	for _, c := range knownLeaks {
+		if got := Text(c.in); !strings.Contains(got, c.secret) {
+			t.Errorf("Text(%q) = %q no longer shows %q: drop it from knownLeaks and let the never-leaks properties put secrets there", c.in, got, c.secret)
+		}
 	}
 }

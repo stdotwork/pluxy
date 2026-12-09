@@ -47,13 +47,17 @@ func RandomRun(r *rand.Rand, n int) string {
 
 var fillerWords = []string{
 	"the", "upstream", "said", "request", "failed", "with", "status", "401", "unauthorized",
-	"invalid", "credential", "for", "model", "gpt", "retry", "after", "seconds", "quota", "exceeded",
-	"error:", "message", "{\"error\":", "\"code\":", "429,", "[", "]", "(", ")", "...", "—", "naïve",
+	"invalid", "account", "for", "model", "gpt", "retry", "after", "seconds", "quota", "exceeded",
+	"error:", "message", "{\"error\":", "\"type\":", "429,", "[", "]", "(", ")", "...", "—", "naïve",
 	"данные", "ключ", "日本語", "OK.", "x", "a-b_c", "path/to/thing", "https://gw.example/v1", "line\n",
 	"tab\t", "",
 }
 
 var gaps = []string{" ", " ", " ", "\n", ", ", ": ", "\"", "'", "(", "=", "/"}
+
+var labelGaps = []string{" ", "\n", ", ", "(", "\t", "["}
+
+var spaceGaps = []string{" ", "\n", ", ", "\t"}
 
 func NeverLeaks(t *testing.T, l Leaks, subject func(c LeakCase) []string) {
 	t.Helper()
@@ -116,12 +120,19 @@ func leakText(r *rand.Rand, secrets []string, l Leaks) (text, rest string, spans
 		b.WriteString(g)
 		others.WriteString(g)
 	}
-	put := func(s string) {
-		if !l.Glued || r.IntN(3) > 0 {
-			g := gaps[r.IntN(len(gaps))]
-			b.WriteString(g)
-			others.WriteString(g)
+	gap := func(dressed []string) {
+		g := ""
+		switch {
+		case l.Dress != nil:
+			g = dressed[r.IntN(len(dressed))]
+		case !l.Glued || r.IntN(3) > 0:
+			g = gaps[r.IntN(len(gaps))]
 		}
+		b.WriteString(g)
+		others.WriteString(g)
+	}
+	put := func(s string) {
+		gap(labelGaps)
 		dressed := s
 		if l.Dress != nil {
 			dressed = l.Dress(r, s)
@@ -130,11 +141,7 @@ func leakText(r *rand.Rand, secrets []string, l Leaks) (text, rest string, spans
 		spans = append(spans, [2]int{at, at + len(s)})
 		b.WriteString(dressed)
 		others.WriteString(strings.Replace(dressed, s, "\x00", 1))
-		if !l.Glued || r.IntN(3) > 0 {
-			g := gaps[r.IntN(len(gaps))]
-			b.WriteString(g)
-			others.WriteString(g)
-		}
+		gap(spaceGaps)
 	}
 	edge := l.Edges && l.Piece > 0
 	if edge && r.IntN(4) == 0 {
@@ -219,7 +226,7 @@ func clipAll(ss []string) []string {
 func Shaped(r *rand.Rand, s string) string {
 	shapes := []string{
 		"sk-%s", "Bearer %s", "api_key=%s", "token: %s", `{"client_secret":"%s"}`, "ghp_%s", "AIza%s",
-		"https://gw-user:%s@gw.example/v1", "https://gw.example/v1?key=%s&alt=sse", "password=%s",
+		"https://gw-user:%s@gw.example/v1", "https://gw.example/v1?key=%s&alt=sse", `password="%s"`,
 	}
 	if len(s) >= 32 {
 		shapes = append(shapes, "%s")

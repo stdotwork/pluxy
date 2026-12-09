@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -28,11 +29,15 @@ func TestSanitizeSummaryCutsAfterScrubbing(t *testing.T) {
 	if n := len([]rune(got)); n != maxSummary || !strings.HasSuffix(got, "...") {
 		t.Fatalf("sanitizeSummary of %d runes = %d runes %q, want %d ending in ...", len([]rune(long)), n, got, maxSummary)
 	}
-	key := "Bearer Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp9Oo8"
-	got = sanitizeSummary(strings.Repeat("a ", 120) + key)
-	if strings.Contains(got, "Zz9Yy8") {
-		t.Fatalf("sanitizeSummary cut before scrubbing: %q", got)
-	}
+}
+
+func TestSanitizeSummaryNeverLeaksASecretAtTheCut(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 12, Secrets: 2, Dress: secretshapes.Shaped, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		at := c.Spans[c.Rand.IntN(len(c.Spans))]
+		head := []rune(c.Text[:at[0]])
+		cut := max(0, len(head)-12+c.Rand.IntN(at[1]-at[0]+16))
+		return []string{sanitizeSummary(strings.Repeat("a ", max(0, maxSummary-cut)/2) + c.Text)}
+	})
 }
 
 func TestErrorSummarySanitizes(t *testing.T) {
