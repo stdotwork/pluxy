@@ -174,9 +174,18 @@ func ReplayOwnItems(body []byte) []byte {
 	if !mayHoldOwnItems(body) {
 		return body
 	}
-	top := rawjson.Object(body)
+	members, ok := jsonscan.Object(body)
+	if !ok {
+		return body
+	}
+	var input []byte
+	for _, m := range members {
+		if inputMember(m.Key) {
+			input = m.Value
+		}
+	}
 	var items []json.RawMessage
-	if top == nil || json.Unmarshal(top["input"], &items) != nil {
+	if json.Unmarshal(input, &items) != nil {
 		return body
 	}
 	items, changed := replayOwnItems(items)
@@ -195,30 +204,61 @@ func mayHoldOwnItems(raw []byte) bool {
 		bytes.Contains(raw, []byte(`\u`))
 }
 
+const replayedImageBytes = 8 << 20
+
 func replayOwnItems(items []json.RawMessage) ([]json.RawMessage, bool) {
-	out := make([]json.RawMessage, 0, len(items))
+	replayed := make([]json.RawMessage, len(items))
+	own := make([]bool, len(items))
 	changed := false
-	for _, raw := range items {
-		replayed, own := replayOwnItem(raw)
-		if !own {
-			out = append(out, raw)
+	for i, raw := range items {
+		replayed[i], own[i] = replayOwnItem(raw)
+		changed = changed || own[i]
+	}
+	if !changed {
+		return items, false
+	}
+	budget := replayedImageBytes
+	for i := len(items) - 1; i >= 0; i-- {
+		if replayed[i] == nil {
 			continue
 		}
-		changed = true
-		if replayed != nil {
-			out = append(out, replayed)
+		if budget -= len(replayed[i]); budget < 0 {
+			replayed[i] = nil
 		}
 	}
-	return out, changed
+	out := make([]json.RawMessage, 0, len(items))
+	var waiting []json.RawMessage
+	for i, raw := range items {
+		if own[i] {
+			if replayed[i] != nil {
+				waiting = append(waiting, replayed[i])
+			}
+			continue
+		}
+		if len(waiting) > 0 && !partOfToolCall(raw) {
+			out, waiting = append(out, waiting...), nil
+		}
+		out = append(out, raw)
+	}
+	return append(out, waiting...), true
+}
+
+func partOfToolCall(raw json.RawMessage) bool {
+	var item struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(raw, &item)
+	switch item.Type {
+	case "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output":
+		return true
+	}
+	return false
 }
 
 func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 	var item struct {
-		Type         string `json:"type"`
-		ID           string `json:"id"`
-		Status       string `json:"status"`
-		Result       string `json:"result"`
-		OutputFormat string `json:"output_format"`
+		Type string `json:"type"`
+		ID   string `json:"id"`
 	}
 	if json.Unmarshal(raw, &item) != nil {
 		return nil, false
@@ -232,8 +272,16 @@ func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 		if !strings.HasPrefix(item.ID, ownImagePrefix) {
 			return nil, false
 		}
-		mediaType, ok := ownImageMediaTypes[cmp.Or(item.OutputFormat, "png")]
-		if item.Status != "completed" || item.Result == "" || !ok {
+		var image struct {
+			Status       string `json:"status"`
+			Result       string `json:"result"`
+			OutputFormat string `json:"output_format"`
+		}
+		if json.Unmarshal(raw, &image) != nil {
+			return nil, true
+		}
+		mediaType, ok := ownImageMediaTypes[cmp.Or(image.OutputFormat, "png")]
+		if image.Status != "completed" || image.Result == "" || !ok || !llm.Base64Valid(image.Result) {
 			return nil, true
 		}
 		type inputImage struct {
@@ -241,14 +289,11 @@ func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 			ImageURL string `json:"image_url"`
 			Detail   string `json:"detail"`
 		}
-		msg, err := json.Marshal(struct {
+		msg, _ := json.Marshal(struct {
 			Type    string       `json:"type"`
 			Role    string       `json:"role"`
 			Content []inputImage `json:"content"`
-		}{"message", llm.RoleUser, []inputImage{{"input_image", "data:" + mediaType + ";base64," + item.Result, "auto"}}})
-		if err != nil {
-			return nil, true
-		}
+		}{"message", llm.RoleUser, []inputImage{{"input_image", "data:" + mediaType + ";base64," + image.Result, "auto"}}})
 		return msg, true
 	}
 	return nil, false
@@ -256,12 +301,22 @@ func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 
 var ownImageMediaTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
 
+func inputMember(key []byte) bool {
+	k, _ := jsonscan.Unquote(key)
+	return strings.EqualFold(k, "input")
+}
+
 func withInput(body []byte, items []json.RawMessage) (json.RawMessage, error) {
 	members, ok := jsonscan.Object(body)
 	if !ok {
 		return nil, errors.New("not a JSON object")
 	}
-	input := []byte{'['}
+	size := len(body)
+	for _, it := range items {
+		size += len(it) + 1
+	}
+	input := make([]byte, 0, size)
+	input = append(input, '[')
 	for i, it := range items {
 		if i > 0 {
 			input = append(input, ',')
@@ -269,13 +324,14 @@ func withInput(body []byte, items []json.RawMessage) (json.RawMessage, error) {
 		input = append(input, it...)
 	}
 	input = append(input, ']')
-	out := []byte{'{'}
+	out := make([]byte, 0, size+len(input))
+	out = append(out, '{')
 	for i, m := range members {
 		if i > 0 {
 			out = append(out, ',')
 		}
 		out = append(append(out, m.Key...), ':')
-		if k, _ := jsonscan.Unquote(m.Key); k == "input" {
+		if inputMember(m.Key) {
 			out = append(out, input...)
 		} else {
 			out = append(out, m.Value...)
