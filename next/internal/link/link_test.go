@@ -969,12 +969,3 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 		})
 	}
 }
-
-func homeIDOf(n *Node) string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.link == nil {
-		return ""
-	}
-	return n.link.HomeID
-}
