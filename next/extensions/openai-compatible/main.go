@@ -63,6 +63,8 @@ const (
 
 const anthropicVersion = "2023-06-01"
 
+const modelsMaxBody = 8 << 20
+
 var wires = map[string]wireInfo{
 	wireChat:      {llm.FormatOpenAIChat, "/chat/completions"},
 	wireResponses: {llm.FormatOpenAIResponses, "/responses"},
@@ -270,9 +272,15 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, upstreamError(resp, "")
 	}
-	raw, err := sdk.ReadReply(ctx, resp)
+	raw, err := bounded.ReadAll(resp.Body, modelsMaxBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream model list is larger than %d MiB", modelsMaxBody>>20), Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream model list: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
 	var payload struct {
 		Data   []json.RawMessage `json:"data"`

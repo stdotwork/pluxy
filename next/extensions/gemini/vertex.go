@@ -283,6 +283,9 @@ func fetchToken(ctx context.Context, sa *serviceAccount) (string, time.Time, err
 	}
 	defer resp.Body.Close()
 	raw, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
 	if errors.Is(err, bounded.ErrTooLarge) {
 		return "", time.Time{}, &llm.Error{Code: llm.CodeUpstream, Message: "service account token endpoint reply is larger than 1 MiB", Scope: llm.ScopeCredential, Retryable: true}
 	}

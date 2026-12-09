@@ -39,18 +39,21 @@ func TestReplyLimit(t *testing.T) {
 
 	cases := []struct {
 		name   string
+		model  string
 		format string
 		body   string
 	}{
-		{"compact", llm.FormatOpenAIResponsesCompact, `{"model":"gpt-5.4","input":[{"role":"user","content":"hi"}]}`},
-		{"inputTokens", llm.FormatOpenAIResponsesInputTokens, `{"model":"gpt-5.4","input":"hi"}`},
-		{"alphaSearch", llm.FormatCodexAlphaSearch, `{"query":"test"}`},
+		{"compact", "gpt-5.4", llm.FormatOpenAIResponsesCompact, `{"model":"gpt-5.4","input":[{"role":"user","content":"hi"}]}`},
+		{"inputTokens", "gpt-5.4", llm.FormatOpenAIResponsesInputTokens, `{"model":"gpt-5.4","input":"hi"}`},
+		{"alphaSearch", "gpt-5.4", llm.FormatCodexAlphaSearch, `{"query":"test"}`},
+		{"images", "gpt-image-2", llm.FormatOpenAIImagesGenerations, `{"model":"gpt-image-2","prompt":"p"}`},
+		{"images asked to stream", "gpt-image-2", llm.FormatOpenAIImagesGenerations, `{"model":"gpt-image-2","prompt":"p","stream":true}`},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			req := llm.Request{
-				Model:  "gpt-5.4",
+				Model:  tc.model,
 				Native: &llm.Native{Format: tc.format, Body: json.RawMessage(tc.body)},
 			}
 			s := ext.Endpoint(t.Context(), acct, req)

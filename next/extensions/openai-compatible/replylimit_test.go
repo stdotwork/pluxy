@@ -87,20 +87,6 @@ func TestReplyLimit(t *testing.T) {
 			},
 		},
 		{
-			name: "listModels",
-			run: func(t *testing.T) {
-				call := sdk.ModelsCall{
-					Account: protocol.Account{
-						ID:         "oaic-limit",
-						Settings:   settingsFor(wireChat),
-						Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
-					},
-				}
-				_, err := listModels(context.Background(), call)
-				checkErr(t, err)
-			},
-		},
-		{
 			name: "countTokens",
 			run: func(t *testing.T) {
 				ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: io.Discard})
@@ -138,5 +124,21 @@ func TestReplyLimit(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestModelListOverItsLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"`+strings.Repeat("m", modelsMaxBody)+`"}]}`)
+	}))
+	defer srv.Close()
+	settings, _ := json.Marshal(map[string]any{"base_url": srv.URL + "/v1", "wire_api": wireChat})
+	_, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{
+		ID: "oaic-limit", Settings: settings, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
+	}})
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeUpstream || e.Scope != llm.ScopeEndpoint || e.Message != "the upstream model list is larger than 8 MiB" {
+		t.Fatalf("err = %+v, want the model list's own limit", err)
 	}
 }
