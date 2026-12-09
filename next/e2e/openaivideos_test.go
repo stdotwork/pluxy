@@ -122,7 +122,7 @@ func TestOpenAIVideoStaysOnItsAccount(t *testing.T) {
 	}
 
 	status, header, body := resourceCall(t, base, http.MethodPost, "/v1/videos", "application/json", []byte(`{"model":"sora-test","prompt":"a lake"}`), "two")
-	if status != http.StatusOK || json.Unmarshal(body, &job) != nil || job.ID == "" || job.PollingURL != "https://host.example/api/v1/videos/"+job.ID {
+	if status != http.StatusOK || json.Unmarshal(body, &job) != nil || job.ID == "" || job.PollingURL != base+"/v1/videos/"+job.ID {
 		t.Fatalf("create: %d %s", status, body)
 	}
 	maker := header.Get("X-Pluxy-Account")

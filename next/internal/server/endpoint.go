@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -60,6 +61,7 @@ type endpoint struct {
 	binds      func(reply []byte) []binding
 	bindings   *resources.Store
 	geminiOnly bool
+	trusted    []netip.Prefix
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -430,6 +432,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
+	ep.trusted = g.Config.trusted
 	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 
@@ -489,7 +492,11 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	if m != nil {
 		m.sent = http.StatusOK
 	}
-	renamed := newReplyBody(t.replyModel, reply.ContentType)
+	videoBase := ""
+	if rewritesVideoURLs(ep.format) {
+		videoBase = clientOrigin(ep.trusted, r) + "/v1"
+	}
+	renamed := newReplyBody(t.replyModel, videoBase, reply.ContentType)
 	rc := http.NewResponseController(w)
 	// out is where the body goes: through keep-alive comments on a non-Gemini stream.
 	var out io.Writer = w
