@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -333,12 +334,12 @@ func readRegularInRoot(root *os.Root, name string, limit int64) ([]byte, error) 
 	if info.Size() > limit {
 		return nil, errThemeTooLarge
 	}
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	b, err := bounded.ReadAll(f, limit)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, errThemeTooLarge
+	}
 	if err != nil {
 		return nil, err
-	}
-	if int64(len(b)) > limit {
-		return nil, errThemeTooLarge
 	}
 	return b, nil
 }

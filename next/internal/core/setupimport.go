@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -18,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
@@ -593,8 +593,8 @@ func readImportConfig(path string) ([]byte, error) {
 	} else if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file", path)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxImportConfig+1))
-	if err == nil && len(b) > maxImportConfig {
+	b, err := bounded.ReadAll(f, maxImportConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
 		err = fmt.Errorf("%s is larger than %d MiB", path, maxImportConfig>>20)
 	}
 	return b, err
