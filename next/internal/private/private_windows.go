@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -435,8 +436,19 @@ func heldOpen(err error) bool {
 	return errors.Is(err, syscall.ERROR_ACCESS_DENIED) || errors.Is(err, errorSharingViolation)
 }
 
+func longPath(name string) string {
+	abs, err := filepath.Abs(name)
+	if err != nil || len(abs) < 248 || strings.HasPrefix(abs, `\\?\`) {
+		return name
+	}
+	if unc, ok := strings.CutPrefix(abs, `\\`); ok {
+		return `\\?\UNC\` + unc
+	}
+	return `\\?\` + abs
+}
+
 func openShared(name string) (*os.File, error) {
-	p, err := syscall.UTF16PtrFromString(name)
+	p, err := syscall.UTF16PtrFromString(longPath(name))
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: name, Err: err}
 	}
