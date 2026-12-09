@@ -294,8 +294,9 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			Note:     "Google offers no quota reading for Gemini or Vertex accounts; no 429 rate-limit reply has been seen for this account yet.",
 		})
 		return &protocol.Quota{
-			Limits: []protocol.QuotaLimit{},
-			Raw:    raw,
+			PlanTier: "api",
+			Limits:   []protocol.QuotaLimit{},
+			Raw:      raw,
 		}, nil
 	}
 
@@ -417,8 +418,9 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	})
 
 	return &protocol.Quota{
-		Limits: limits,
-		Raw:    raw,
+		PlanTier: "api",
+		Limits:   limits,
+		Raw:      raw,
 	}, nil
 }
 

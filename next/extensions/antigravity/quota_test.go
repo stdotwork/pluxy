@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -582,5 +583,33 @@ func TestQuotaBaseURLsOnlyUnderTest(t *testing.T) {
 	}
 	if len(q.Limits) != 3 || len(h1.Requests()) != 2 {
 		t.Errorf("with PLUXY_TEST_LOGIN_HOSTS=1: limits=%d h1=%d, want 3 and 2", len(q.Limits), len(h1.Requests()))
+	}
+}
+
+func TestQuotaPlanTier(t *testing.T) {
+	for _, tc := range []struct {
+		paidTier string
+		wantPlan string
+		wantTier string
+	}{
+		{"", "Free", "free"},
+		{"g1-pro-tier", "Pro", "20"},
+		{"g1-ultra-lite-tier", "Ultra Lite", "100"},
+		{"g1-ultra-tier", "Ultra", "200"},
+		{"standard-tier", "standard-tier", ""},
+	} {
+		srv := agtest.New(t)
+		srv.PaidTier = tc.paidTier
+		access, _ := srv.Grant()
+		q, err := readQuota(quotaAccount(srv, access))
+		if err != nil {
+			t.Fatalf("paidTier %q: %v", tc.paidTier, err)
+		}
+		if q.Plan != tc.wantPlan || q.PlanTier != tc.wantTier {
+			t.Errorf("paidTier %q: plan %q, tier %q; want %q, %q", tc.paidTier, q.Plan, q.PlanTier, tc.wantPlan, tc.wantTier)
+		}
+		if q.PlanTier != "" && !slices.Contains(protocol.PlanTiers, q.PlanTier) {
+			t.Errorf("paidTier %q: tier %q is not one of protocol.PlanTiers", tc.paidTier, q.PlanTier)
+		}
 	}
 }
