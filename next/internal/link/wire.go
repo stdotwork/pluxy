@@ -36,6 +36,7 @@ const (
 	maxBody       = 4 << 10
 	maxMessage    = 64 << 10
 	maxLeases     = 4 << 20
+	MaxLent       = maxLeases - 64<<10
 )
 
 const (
@@ -65,6 +66,7 @@ type message struct {
 type leasesMessage struct {
 	Type     string            `json:"type"`
 	Accounts []json.RawMessage `json:"accounts"`
+	Keep     []string          `json:"keep,omitempty"`
 }
 
 type peer struct {

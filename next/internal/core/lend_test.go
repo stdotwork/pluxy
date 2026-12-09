@@ -1,0 +1,29 @@
+package core
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/link"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"})}
+	t.Cleanup(c.home.Stop)
+	l := newLender(c)
+	l.loans["a"] = loan{raw: json.RawMessage(`{"id":"a"}`)}
+	l.failing["b"] = "the extension is starting"
+	l.notLent["c"] = "it needs a new sign-in here"
+	l.publish()
+	if !slices.Equal(l.kept, []string{"b"}) {
+		t.Errorf("kept = %q, want [b]", l.kept)
+	}
+	want := []management.LentAccount{{ID: "a", Lent: true}, {ID: "b", Why: "the home could not make a lease of it yet: the extension is starting"},
+		{ID: "c", Why: "it needs a new sign-in here"}}
+	if got := l.accounts(); !slices.Equal(got, want) {
+		t.Errorf("accounts = %+v, want %+v", got, want)
+	}
+}

@@ -889,11 +889,14 @@ func (m *Manager) PutLeased(home string, r Record) (Record, error) {
 	return m.putLeased(home, r)
 }
 
-func (m *Manager) SetLeased(home string, leases []Record) []error {
+func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	var errs []error
 	kept := map[string]bool{}
+	for _, id := range keep {
+		kept[id] = true
+	}
 	for _, r := range leases {
 		next, err := m.putLeased(home, r)
 		if err != nil {
@@ -916,9 +919,24 @@ func (m *Manager) SetLeased(home string, leases []Record) []error {
 }
 
 func sameLease(cur, r Record, a route.Account) bool {
-	return cur.State == StateActive && cur.Renewing == nil && sameCredential(cur.Credential, r.Credential) &&
-		reflect.DeepEqual(cur.Account, a) && maps.Equal(cur.Identity, r.Identity) &&
+	cc, rc := cur.Credential, r.Credential
+	cc.Data, rc.Data = compactJSON(cc.Data), compactJSON(rc.Data)
+	ca := cur.Account
+	ca.Settings, a.Settings = compactJSON(ca.Settings), compactJSON(a.Settings)
+	return cur.State == StateActive && cur.Renewing == nil && sameCredential(cc, rc) &&
+		reflect.DeepEqual(ca, a) && maps.Equal(cur.Identity, r.Identity) &&
 		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel
+}
+
+func compactJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return raw
+	}
+	return b.Bytes()
 }
 
 func (m *Manager) putLeased(home string, r Record) (Record, error) {

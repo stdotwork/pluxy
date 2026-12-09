@@ -182,11 +182,11 @@ func (h *Home) sendLeases(ctx context.Context, c *homeConn) {
 			return
 		case <-c.leases:
 		}
-		accounts := h.lending()
+		accounts, keep := h.lending()
 		if accounts == nil {
 			continue
 		}
-		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts}); err != nil {
+		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
 			c.end("")
 			return
 		}
