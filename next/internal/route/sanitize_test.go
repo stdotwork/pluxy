@@ -33,7 +33,12 @@ func TestSanitizeSummaryCutsAfterScrubbing(t *testing.T) {
 }
 
 func TestSanitizeSummaryNeverLeaksASecretAtTheCut(t *testing.T) {
-	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 12, Secrets: 2, Dress: secretshapes.Shaped, Avoid: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+	var seen string
+	var shift int
+	excuse := func(_ string, at [2]int) bool {
+		return at[0]+shift >= 0 && secretshapes.KnownScrubLeak(seen, [2]int{at[0] + shift, at[1] + shift})
+	}
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 12, Secrets: 2, Dress: secretshapes.Shaped, Excuse: excuse, Piece: 4}, func(c secretshapes.LeakCase) []string {
 		k := c.Rand.IntN(len(c.Dressed))
 		from, at := c.Dressed[k][0], c.Spans[k]
 		before := utf8.RuneCountInString(c.Text[from:at[0]]) + 1 + c.Rand.IntN(at[1]-at[0])
@@ -41,7 +46,8 @@ func TestSanitizeSummaryNeverLeaksASecretAtTheCut(t *testing.T) {
 		if pad < 2 {
 			t.Fatalf("the text before the secret is %d characters, too long to put the secret at the cut", before)
 		}
-		return []string{sanitizeSummary("a" + strings.Repeat(" ", pad-1) + c.Text[from:])}
+		seen, shift = "a"+strings.Repeat(" ", pad-1)+c.Text[from:], pad-from
+		return []string{sanitizeSummary(seen)}
 	})
 }
 
