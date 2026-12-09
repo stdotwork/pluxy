@@ -105,3 +105,22 @@ func TestStartReplyLowerCasesHeaderNames(t *testing.T) {
 		t.Fatal("the caller's map was changed")
 	}
 }
+
+func TestStartReplyPrefersTheLowerCaseName(t *testing.T) {
+	for range 20 {
+		var buf bytes.Buffer
+		s := &Stream{w: &buf}
+		reply := llm.EndpointReply{ContentType: "video/mp4", Headers: map[string]string{"Content-Disposition": "upper", "content-disposition": "lower"}}
+		if err := s.StartReply(llm.FormatOpenAIREST, reply); err != nil {
+			t.Fatal(err)
+		}
+		var r protocol.Reply
+		if err := protocol.ReadFrame(&buf, &r); err != nil {
+			t.Fatal(err)
+		}
+		var got llm.EndpointReply
+		if err := json.Unmarshal(r.Event.Response.Raw, &got); err != nil || got.Headers["content-disposition"] != "lower" {
+			t.Fatalf("raw = %s, %v", r.Event.Response.Raw, err)
+		}
+	}
+}
