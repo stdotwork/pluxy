@@ -620,11 +620,7 @@ func ReachedURL(r *http.Request) (string, error) {
 	if err != nil || r.Host == "" || u.Host != r.Host || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("the request's Host %q is not an address core can name", r.Host)
 	}
-	scheme := "http"
-	if r.TLS != nil || forwardedProto(r) == "https" {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host, nil
+	return clientScheme(r) + "://" + r.Host, nil
 }
 
 func jsonConfigError(b []byte, err error) error {

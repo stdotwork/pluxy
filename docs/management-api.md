@@ -56,8 +56,9 @@ A proxy on this machine that runs as root, as Tailscale Serve and Funnel do (tai
 on Linux), gets one more trust without `trusted_proxies`, on Linux only: core finds who opened the
 connection in `/proc/net/tcp` and `/proc/net/tcp6` and, when that is root, counts wrong keys by the
 last address in `X-Forwarded-For` (the tailnet device, or the Funnel caller), apart from the count of
-calls that address makes to core directly, and takes `X-Forwarded-Proto: https` for the address in
-setup snippets. A program of any other user that sends the same headers gets neither.
+calls that address makes to core directly. A program of any other user that sends the same headers does
+not get that count. `X-Forwarded-Proto: https` from any caller makes the address in setup snippets
+`https://`, since it only upgrades the scheme.
 Such calls still do not count as from this machine.
 
 **Wrong keys.** Five wrong keys in a row from one other-machine client block that client for 30
