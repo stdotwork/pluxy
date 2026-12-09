@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -41,7 +42,7 @@ type LogWriter struct {
 	draining bool
 	queued   uint64
 	settled  uint64
-	progress *sync.Cond
+	moved    chan struct{}
 	room     chan struct{}
 }
 
@@ -188,7 +189,7 @@ func (l *RequestLog) writer() *LogWriter {
 
 func (l *RequestLog) Wait() {
 	if l != nil {
-		l.writer().Wait()
+		_ = l.writer().Wait(context.Background())
 	}
 }
 
@@ -213,11 +214,11 @@ func (w *LogWriter) slots() chan struct{} {
 	return w.room
 }
 
-func (w *LogWriter) settledSome() *sync.Cond {
-	if w.progress == nil {
-		w.progress = sync.NewCond(&w.mu)
+func (w *LogWriter) settledMoved() chan struct{} {
+	if w.moved == nil {
+		w.moved = make(chan struct{})
 	}
-	return w.progress
+	return w.moved
 }
 
 func (w *LogWriter) drain() {
@@ -232,7 +233,7 @@ func (w *LogWriter) drain() {
 		}
 		w.mu.Unlock()
 		for _, q := range batch {
-			q.log.store(q.entry)
+			survive("writing a request log", func() { q.log.store(q.entry) })
 			<-w.room
 		}
 		var errorsOnly *RequestLog
@@ -242,27 +243,46 @@ func (w *LogWriter) drain() {
 			}
 		}
 		if errorsOnly != nil {
-			errorsOnly.keepNewestErrors()
+			survive("capping the error logs", errorsOnly.keepNewestErrors)
 		}
 		if newest := batch[len(batch)-1].log; newest.Trim != nil {
-			newest.Trim()
+			survive("trimming the logs folder", newest.Trim)
 		}
 		w.mu.Lock()
 		w.settled += uint64(len(batch))
-		w.settledSome().Broadcast()
+		close(w.settledMoved())
+		w.moved = nil
 		w.mu.Unlock()
 	}
 }
 
-func (w *LogWriter) Wait() {
+func survive(what string, f func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			log.Printf("request log: %s panicked, so it was skipped: %v", what, v)
+		}
+	}()
+	f()
+}
+
+func (w *LogWriter) Wait(ctx context.Context) error {
 	if w == nil {
-		return
+		return nil
 	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	for target := w.queued; w.settled < target; {
-		w.settledSome().Wait()
+	target := w.queued
+	for w.settled < target {
+		moved := w.settledMoved()
+		w.mu.Unlock()
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		w.mu.Lock()
 	}
+	w.mu.Unlock()
+	return nil
 }
 
 const maxLogNameTries = 100

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -194,8 +196,44 @@ func TestRequestLogCapsErrorLogsOfABatchThatEndsWithAFullLog(t *testing.T) {
 	}
 	full.write(logEntry("/v1/responses", newTrace().id, time.Now()))
 	close(release)
-	w.Wait()
+	_ = w.Wait(context.Background())
 	if files, _ := ErrorLogs(dir); len(files) != 1 {
 		t.Fatalf("%d error logs kept, want 1", len(files))
+	}
+}
+
+func TestRequestLogWriterSkipsAnEntryThatPanics(t *testing.T) {
+	dir := t.TempDir()
+	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()}
+	broken := logEntry("/v1/responses", newTrace().id, time.Now())
+	broken.url = nil
+	l.write(broken)
+	id := newTrace().id
+	l.write(logEntry("/v1/responses", id, time.Now()))
+	waited := make(chan struct{})
+	go func() {
+		l.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait did not return after an entry panicked")
+	}
+	if FindRequestLog(dir, id) == "" {
+		t.Fatal("the entry after the one that panicked was not written")
+	}
+}
+
+func TestRequestLogWaitEndsWithItsContext(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	w := &LogWriter{}
+	l := &RequestLog{Dir: t.TempDir(), All: true, Redact: protocol.NewRedactor(), Writer: w, Trim: func() { <-release }}
+	l.write(logEntry("/v1/responses", newTrace().id, time.Now()))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := w.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait on a stuck writer returned %v, want the context's deadline", err)
 	}
 }
