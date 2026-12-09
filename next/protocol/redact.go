@@ -937,6 +937,9 @@ func (r *Redactor) escapedContent(raw []byte) []byte {
 	if all {
 		return []byte(Redacted)
 	}
+	if len(cuts) == 0 {
+		return raw
+	}
 	bounds := charBounds(raw, newSpan(0, len(raw)))
 	inside := cuts[:0]
 	for _, c := range cuts {
@@ -960,9 +963,15 @@ func innerMarks(raw []byte) marks {
 	if d, spans, changed := unescapeLayer(view(raw), nil, true, jsonEscapes); changed {
 		m.add(d, spans, 1)
 	}
-	for _, l := range [][]span{m.quotes, m.escapes} {
-		slices.SortFunc(l, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	slices.SortFunc(m.quotes, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	slices.SortFunc(m.escapes, func(a, b span) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end)) })
+	outer := m.escapes[:0]
+	for _, u := range m.escapes {
+		if n := len(outer); n == 0 || u.lo() >= outer[n-1].hi() {
+			outer = append(outer, u)
+		}
 	}
+	m.escapes = outer
 	return m
 }
 
@@ -1279,7 +1288,8 @@ func charSpan(b []byte, str span, from, to int) span {
 }
 
 func charBounds(b []byte, str span) []int {
-	bounds := []int{str.lo()}
+	bounds := make([]int, 1, str.hi()-str.lo()+1)
+	bounds[0] = str.lo()
 	for i := str.lo(); i < str.hi(); {
 		n := 1
 		switch {
