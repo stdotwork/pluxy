@@ -16,6 +16,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func idTokenWithPlan(plan string) string {
@@ -126,12 +127,12 @@ func TestCodexClientVersionMatchesModelList(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var clientVersion, userAgent string
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				clientVersion = r.URL.Query().Get("client_version")
 				userAgent = r.Header.Get("User-Agent")
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, `{"models":[{"slug":"gpt-test"}]}`)
-			}))
+			})))
 			defer srv.Close()
 
 			raw, err := json.Marshal(map[string]string{
@@ -161,7 +162,7 @@ func TestCodexClientVersionMatchesModelList(t *testing.T) {
 
 func TestListModelsSubscriptionLive(t *testing.T) {
 	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/backend-api/codex/models" {
 			http.NotFound(w, r)
 			return
@@ -210,7 +211,7 @@ func TestListModelsSubscriptionLive(t *testing.T) {
 				}
 			]
 		}`)
-	}))
+	})))
 	defer srv.Close()
 
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/backend-api/codex"})
@@ -308,7 +309,7 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(tc.handler)
+			srv := httptest.NewServer(wirecasetest.Handler(tc.handler))
 			defer srv.Close()
 
 			settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
@@ -344,10 +345,10 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 
 	t.Run("siwc_skips_upstream", func(t *testing.T) {
 		var hits atomic.Int32
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hits.Add(1)
 			io.WriteString(w, `{"data":[{"id":"gpt-from-upstream"}]}`)
-		}))
+		})))
 		defer srv.Close()
 
 		settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
@@ -367,13 +368,13 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 }
 
 func TestListModelsLiveKeepsBuiltinFields(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"models": [
 			{"slug": "gpt-6.1-sol", "display_name": "Live Sol", "context_window": 123000,
 			 "input_modalities": ["text"], "available_in_plans": ["plus"]},
 			{"slug": "codex-live-only", "context_window": 1000, "available_in_plans": ["plus"]}
 		]}`)
-	}))
+	})))
 	defer srv.Close()
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL})
 	list, err := listModels(context.Background(), sdk.ModelsCall{
@@ -456,7 +457,7 @@ const openAIModelList = `{"object":"list","data":[
 
 func listAPIKeyModels(t *testing.T, ctx context.Context, handler http.HandlerFunc) *protocol.ModelList {
 	t.Helper()
-	srv := httptest.NewServer(handler)
+	srv := httptest.NewServer(wirecasetest.Handler(handler))
 	t.Cleanup(srv.Close)
 	settings, _ := json.Marshal(map[string]string{"base_url": srv.URL + "/v1/"})
 	list, err := listModels(ctx, sdk.ModelsCall{Account: protocol.Account{

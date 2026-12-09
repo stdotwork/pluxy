@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 // SkipSignature is the thought signature Gemini accepts on a function call it did not issue:
@@ -621,7 +622,7 @@ func media(p llm.Part) (map[string]any, string) {
 			if !mediainput.Base64(data) {
 				return nil, "its data is not valid base64"
 			}
-			if p.Type == llm.PartImage || strings.HasPrefix(mediaType, "image/") {
+			if p.Type == llm.PartImage || wirecase.HasTopType(mediaType, "image") {
 				if _, problem := mediainput.InlineImage(url, mediainput.GeminiImages); problem != "" {
 					return nil, problem
 				}

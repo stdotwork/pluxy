@@ -1,0 +1,22 @@
+@layer kit {
+  .brand-mark,
+  .brand-lockup {
+    display: block;
+    flex: none;
+    overflow: visible;
+    color: var(--px-color-brand-ink);
+  }
+
+  .brand-mark {
+    width: 18px;
+    height: 18px;
+  }
+
+  :is(.brand-mark, .brand-lockup) .brand-gold {
+    fill: var(--px-color-brand-accent);
+  }
+
+  :is(.brand-mark, .brand-lockup) .brand-gold-line {
+    stroke: var(--px-color-brand-accent);
+  }
+}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/media"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func MIME(format string) string {
@@ -30,8 +31,7 @@ func MIME(format string) string {
 }
 
 func Format(mediaType string) string {
-	mediaType = media.Type(mediaType)
-	switch mediaType {
+	switch wirecase.MediaType(mediaType) {
 	case "audio/wav":
 		return "wav"
 	case "audio/mpeg":
@@ -41,7 +41,11 @@ func Format(mediaType string) string {
 	case "audio/basic":
 		return "g711_ulaw"
 	}
-	return strings.TrimPrefix(mediaType, "audio/")
+	mediaType = media.Type(mediaType)
+	if top, sub, _ := strings.Cut(mediaType, "/"); top == "audio" {
+		return sub
+	}
+	return mediaType
 }
 
 func DataURL(mediaType, data string) string {
@@ -57,7 +61,7 @@ func Inline(p llm.Part) (mediaType, data string, ok bool) {
 		return "", "", false
 	}
 	mediaType = media.Type(mediaType)
-	if !strings.HasPrefix(mediaType, "audio/") {
+	if !wirecase.HasTopType(mediaType, "audio") {
 		return "", "", false
 	}
 	return mediaType, data, true

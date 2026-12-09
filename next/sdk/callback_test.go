@@ -235,6 +235,13 @@ func TestCallbackFallsBackToTheNextPort(t *testing.T) {
 	}
 }
 
+func portInUse(err error) bool {
+	if runtime.GOOS == "windows" {
+		return errors.Is(err, syscall.Errno(10048))
+	}
+	return errors.Is(err, syscall.EADDRINUSE)
+}
+
 func TestCallbackWithEveryPortBusy(t *testing.T) {
 	one, two := sdktest.HoldPort(t), sdktest.HoldPort(t)
 	for _, c := range []struct {
@@ -246,7 +253,7 @@ func TestCallbackWithEveryPortBusy(t *testing.T) {
 	} {
 		l, err := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: "/callback", State: signInState, Ports: c.ports})
 		var pe *sdk.CallbackPortError
-		if !errors.As(err, &pe) || !errors.Is(err, syscall.EADDRINUSE) || l == nil || l.Listening() {
+		if !errors.As(err, &pe) || !portInUse(err) || l == nil || l.Listening() {
 			t.Fatalf("ports %v: err %v, want a CallbackPortError for a port in use", c.ports, err)
 		}
 		if l.RedirectURI() != "http://localhost:"+strconv.Itoa(one)+"/callback" {

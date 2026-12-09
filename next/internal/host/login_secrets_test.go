@@ -19,7 +19,7 @@ func TestAddSecretsKeepsEveryBranch(t *testing.T) {
 		return []string{settingsSecret}
 	}}}
 	jsonObj := `{"token":"` + settingsSecret + `"}`
-	wants := map[string]pieces{
+	wants := map[string][]string{
 		"json":  protocol.AccountSecretsWith(protocol.Account{}, []string{settingsSecret}),
 		"key":   protocol.AccountSecrets(protocol.Account{Credential: &protocol.Credential{APIKey: apiKey}}),
 		"redir": protocol.AccountSecretsWith(protocol.Account{}, []string{redirect}),
@@ -37,8 +37,8 @@ func TestAddSecretsKeepsEveryBranch(t *testing.T) {
 			l := &LoginCall{ext: ext, ctx: context.Background(), secretInputs: map[string]bool{"sa": true, "k": true}}
 			l.addSecrets(input)
 			for _, s := range want {
-				if !slices.Contains(l.pieces, s) {
-					t.Errorf("pieces %q lack %q", l.pieces, s)
+				if !slices.Contains(l.pieces.secrets, s) {
+					t.Errorf("pieces %q lack %q", l.pieces.secrets, s)
 				}
 			}
 		})
@@ -48,8 +48,8 @@ func TestAddSecretsKeepsEveryBranch(t *testing.T) {
 		l.addSecrets(map[string]string{"sa": jsonObj, "k": apiKey, "url": redirect})
 		for n, want := range wants {
 			for _, s := range want {
-				if !slices.Contains(l.pieces, s) {
-					t.Errorf("%s: pieces %q lack %q", n, l.pieces, s)
+				if !slices.Contains(l.pieces.secrets, s) {
+					t.Errorf("%s: pieces %q lack %q", n, l.pieces.secrets, s)
 				}
 			}
 		}

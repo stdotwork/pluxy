@@ -53,7 +53,7 @@ func TestCredentialedRequestsDoNotFollowCrossOriginRedirects(t *testing.T) {
 			cred := googleLogin(p)
 			call := sdk.Call{ID: "c", Request: llm.Request{Model: "gemini-2.5-pro"}}
 			built := builtBody{inner: map[string]json.RawMessage{"contents": json.RawMessage(`[{"role":"user","parts":[{"text":"hi"}]}]`)}}
-			resp, err := sendGenerate(ctx, call, probeSettings(t, p), cred, readData(cred), built)
+			_, resp, err := sendGenerate(ctx, call, probeSettings(t, p), cred, readData(cred), built)
 			if err == nil {
 				resp.Body.Close()
 			}

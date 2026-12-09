@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const ReplyQuotaMinor = 51
@@ -24,7 +23,7 @@ func (e *Extension) takeQuota(account string, ev llm.Event, redact *liveRedactor
 	default:
 		return ev
 	}
-	clean, err := e.cleanQuota(q, func(s string) string { return protocol.RemovePieces(redact.String(s), p...) })
+	clean, err := e.cleanQuota(q, func(s string) string { return p.remove(redact.String(s)) })
 	if err != nil {
 		return ev
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -62,13 +61,28 @@ func replaceInstalled(t *testing.T) replacing {
 	if second.Fingerprint == p.Fingerprint {
 		t.Fatal("the two copies have the same fingerprint, so the test cannot tell them apart")
 	}
-	if _, err := second.Commit(); err != nil {
+	setAsideAsOlderCoresDid(t, root, second, p)
+	return replacing{in: in, root: root, recorded: p, staged: second, final: p.Dir(root)}
+}
+
+func setAsideAsOlderCoresDid(t *testing.T, root string, s *Staged, installed Installed) {
+	t.Helper()
+	aside := filepath.Join(s.dir, "replaced")
+	rel, err := filepath.Rel(root, aside)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(second.dir, journalFile)); err != nil {
-		t.Fatalf("no journal beside the set-aside copy: %v", err)
+	b, _ := json.Marshal(journal{ID: installed.ID, Version: installed.Version, Aside: rel})
+	if err := os.WriteFile(filepath.Join(s.dir, journalFile), b, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	return replacing{in: in, root: root, recorded: p, staged: second, final: p.Dir(root)}
+	if err := os.Rename(installed.Dir(root), aside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(s.dir, "pkg"), installed.Dir(root)); err != nil {
+		t.Fatal(err)
+	}
+	s.Folder = installed.Folder
 }
 
 func (r replacing) replayAndCheck(t *testing.T, wantRepair bool) {
@@ -106,24 +120,6 @@ func TestReplayPutsBackTheCopySetAsideBeforeTheNewOneMovedIn(t *testing.T) {
 	r.replayAndCheck(t, true)
 }
 
-func TestReplayPutsBackTheCopyAfterAFailedPutBack(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs a folder that refuses writes")
-	}
-	r := replaceInstalled(t)
-	if err := os.Chmod(r.staged.dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	putBack, err := r.staged.Undo()
-	if err := os.Chmod(r.staged.dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if !putBack || err == nil || !strings.Contains(err.Error(), "putting back") {
-		t.Fatalf("Undo in a read-only staging folder = %v, %v; want a failed put-back", putBack, err)
-	}
-	r.replayAndCheck(t, true)
-}
-
 func TestReplayKeepsTheCopyThatMatchesTheRecord(t *testing.T) {
 	r := replaceInstalled(t)
 	if err := SaveState(r.root, State{r.recorded.ID: r.staged.Installed}); err != nil {
@@ -150,17 +146,6 @@ func TestReplayPutsBackAPreviousVersion(t *testing.T) {
 	}
 	if fp, _ := host.Fingerprint(filepath.Join(r.final, host.ManifestFile)); fp != r.recorded.Fingerprint {
 		t.Errorf("the previous version's copy has fingerprint %q, want %q", fp, r.recorded.Fingerprint)
-	}
-}
-
-func TestKeepAndDiscardTakeTheJournalAway(t *testing.T) {
-	r := replaceInstalled(t)
-	r.staged.Keep()
-	if _, err := os.Stat(r.staged.dir); !os.IsNotExist(err) {
-		t.Errorf("after Keep the staging folder with its journal is still there: %v", err)
-	}
-	if repairs, _, err := ReplayStaging(r.root, State{}); err != nil || len(repairs) != 0 {
-		t.Errorf("replay after Keep: %q %v", repairs, err)
 	}
 }
 

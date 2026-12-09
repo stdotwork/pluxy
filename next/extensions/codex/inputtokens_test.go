@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type tokenCountRecorder struct {
@@ -60,12 +61,12 @@ func TestInputTokensAPIPassthrough(t *testing.T) {
 	)
 	var gotPath, gotAuth string
 	var gotBody []byte
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
 		gotBody, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		io.WriteString(w, reply)
-	}))
+	})))
 	defer srv.Close()
 	call := inputTokenCall(map[string]any{"base_url": srv.URL + "/v1"}, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: apiKey}, body)
 
@@ -73,7 +74,7 @@ func TestInputTokensAPIPassthrough(t *testing.T) {
 	if err := inputTokens(context.Background(), call, &rec); err != nil {
 		t.Fatalf("inputTokens: %v", err)
 	}
-	if rec.format != llm.FormatOpenAIResponsesInputTokens || rec.contentType != "application/json; charset=utf-8" || rec.finish == nil || rec.finish.Reason != llm.FinishStop {
+	if rec.format != llm.FormatOpenAIResponsesInputTokens || !strings.EqualFold(rec.contentType, "application/json; charset=utf-8") || rec.finish == nil || rec.finish.Reason != llm.FinishStop {
 		t.Fatalf("rec = %+v; want input-token format, the upstream content type, and stop", rec)
 	}
 	if got := rec.body.String(); got != reply {
@@ -95,10 +96,10 @@ func TestInputTokensRefusesSubscription(t *testing.T) {
 
 func TestInputTokensNamesTheRoutedModel(t *testing.T) {
 	var gotBody []byte
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotBody, _ = io.ReadAll(r.Body)
 		io.WriteString(w, `{"object":"response.input_tokens","input_tokens":3}`)
-	}))
+	})))
 	defer srv.Close()
 	call := inputTokenCall(map[string]any{"base_url": srv.URL + "/v1"}, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "made-up-key"}, `{"model":"client-alias","input":"hello"}`)
 

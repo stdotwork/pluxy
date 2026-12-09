@@ -35,8 +35,8 @@
   },
   "contributes": {
     "hooks": [
-      {"id": "gate-pass", "phase": "request", "mode": "gate", "on_error": "pass"},
-      {"id": "gate-refuse", "phase": "request", "mode": "gate", "on_error": "refuse"},
+      {"id": "gate-pass", "phase": "request", "mode": "gate", "on_error": "pass", "budget_ms": 1000},
+      {"id": "gate-refuse", "phase": "request", "mode": "gate", "on_error": "refuse", "budget_ms": 1000},
       {"id": "observe-last", "phase": "request", "mode": "observe", "fields": ["messages.last"]},
       {"id": "rewrite", "phase": "request", "mode": "transform", "formats": ["anthropic.messages", "openai.chat", "openai.responses"]},
       {"id": "skip-account", "phase": "attempt", "mode": "gate", "on_error": "pass"},

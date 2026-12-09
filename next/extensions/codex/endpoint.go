@@ -12,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const maxEndpointReply = 64 << 20
@@ -433,7 +434,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 	}
 	// Codex's native edits endpoint can ignore stream=true and answer with one JSON Images API
 	// document. A client that asked to stream gets the events OpenAI defines for it instead.
-	convert := stream && !strings.HasPrefix(ct, "text/event-stream")
+	convert := stream && !wirecase.IsEventStream(ct)
 	if convert {
 		ct = "text/event-stream"
 	}
@@ -445,7 +446,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 	bw := dst.(*sdk.BodyWriter)
 	if convert {
 		dst = &limitedBuffer{b: &kept, max: maxEndpointReply}
-	} else if !strings.HasPrefix(ct, "text/event-stream") {
+	} else if !wirecase.IsEventStream(ct) {
 		dst = io.MultiWriter(bw, &limitedBuffer{b: &kept, max: maxEndpointReply})
 	}
 	if _, err := io.Copy(dst, resp.Body); err != nil {

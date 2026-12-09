@@ -13,6 +13,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func wantError(t *testing.T, err error, code string, retryable bool) {
@@ -47,7 +48,7 @@ func hangUp(w http.ResponseWriter) {
 
 func loginServer(t *testing.T, answer func(w http.ResponseWriter)) string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w) }))
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { answer(w) })))
 	t.Cleanup(srv.Close)
 	return srv.URL
 }

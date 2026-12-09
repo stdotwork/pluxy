@@ -67,6 +67,13 @@ func ResultCode(e *llm.Error) string {
 	return "error"
 }
 
+func UsageCode(e *llm.Error) string {
+	if e.ProviderCode == ProviderPaused {
+		return ProviderPaused
+	}
+	return e.Code
+}
+
 const (
 	LeftBusy      = "busy"
 	LeftSkipped   = "skipped"

@@ -183,8 +183,9 @@ func (h *held) redactor() (*protocol.Redactor, bool) {
 
 func (e *Extension) holdAccount(a protocol.Account) ([]*protocol.Credential, uint64) {
 	rev := e.held.pkgRev.Load()
-	e.held.add(a.ID, a.Credential)
-	return append([]*protocol.Credential{a.Credential, e.holdSettings(a)}, e.held.packageSecrets()...), rev
+	c := e.secretOnly(a.Credential)
+	e.held.add(a.ID, c)
+	return append([]*protocol.Credential{c, e.holdSettings(a)}, e.held.packageSecrets()...), rev
 }
 
 func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {

@@ -15,6 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func geminiAPIKeyAccount(baseURL string) protocol.Account {
@@ -57,14 +58,14 @@ func TestGeminiClientEmbedPassthrough(t *testing.T) {
 		const upstreamReply = `{"embedding": {"values": [0.1, 0.2, 0.3, 0.4]}, "usageMetadata": {"promptTokenCount": 5}}`
 
 		var gotPath, gotKey, gotBody string
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotPath = r.URL.Path
 			gotKey = r.Header.Get("X-Goog-Api-Key")
 			b, _ := io.ReadAll(r.Body)
 			gotBody = string(b)
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, upstreamReply)
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		rec := &recorder{}
@@ -105,12 +106,12 @@ func TestGeminiClientEmbedPassthrough(t *testing.T) {
 
 		var gotPath string
 		var gotBody []byte
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotPath = r.URL.Path
 			gotBody, _ = io.ReadAll(r.Body)
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, upstreamReply)
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		rec := &recorder{}
@@ -154,7 +155,7 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 		var mu sync.Mutex
 		var paths []string
 		var bodies []map[string]any
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, _ := io.ReadAll(r.Body)
 			var b map[string]any
 			_ = json.Unmarshal(raw, &b)
@@ -169,7 +170,7 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 			} else {
 				io.WriteString(w, `{"embedding":{"values":[0.3,0.4]},"usageMetadata":{"promptTokenCount":4}}`)
 			}
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		settings := json.RawMessage(`{"base_url":"` + srv.URL + `","vertex":{"project":"p","location":"us-central1"}}`)
@@ -226,7 +227,7 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 		var mu sync.Mutex
 		var paths []string
 		var instanceCounts []int
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, _ := io.ReadAll(r.Body)
 			var req vertexPredictEmbedRequest
 			_ = json.Unmarshal(raw, &req)
@@ -241,7 +242,7 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 			} else {
 				io.WriteString(w, `{"predictions":[{"embeddings":{"values":[3.0,4.0],"statistics":{"token_count":3}}}]}`)
 			}
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		settings := json.RawMessage(`{"base_url":"` + srv.URL + `","vertex":{"project":"p","location":"us-central1"}}`)
@@ -284,7 +285,7 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 	t.Run("text-embedding-005 batches predict and splits on outputDimensionality", func(t *testing.T) {
 		var mu sync.Mutex
 		var instanceCounts []int
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, _ := io.ReadAll(r.Body)
 			var req vertexPredictEmbedRequest
 			_ = json.Unmarshal(raw, &req)
@@ -297,7 +298,7 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 			} else {
 				io.WriteString(w, `{"predictions":[{"embeddings":{"values":[0.3,0.4]}}]}`)
 			}
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		settings := json.RawMessage(`{"base_url":"` + srv.URL + `","vertex":{"project":"p","location":"us-central1"}}`)
@@ -331,9 +332,9 @@ func TestGeminiClientEmbedVertex(t *testing.T) {
 
 func TestGeminiClientEmbedRefusalsAndScope(t *testing.T) {
 	t.Run("non-text part on Vertex predict returns retryable credential-scoped unsupported", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Errorf("upstream should not be called: %s %s", r.Method, r.URL.Path)
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		settings := json.RawMessage(`{"base_url":"` + srv.URL + `","vertex":{"project":"p","location":"us-central1"}}`)
@@ -363,10 +364,10 @@ func TestGeminiClientEmbedRefusalsAndScope(t *testing.T) {
 	})
 
 	t.Run("bad upstream reply is ScopeRequest", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, `not json`)
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		call := sdk.Call{
@@ -392,10 +393,10 @@ func TestGeminiClientEmbedRefusalsAndScope(t *testing.T) {
 		t.Cleanup(func() { embeddingBodyChunkSize = prev })
 
 		const upstreamReply = `{"embedding":{"values":[0.125,0.25,0.5,1.0,1.5,2.5,3.5,4.5]},"usageMetadata":{"promptTokenCount":4}}`
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			io.WriteString(w, upstreamReply)
-		}))
+		})))
 		t.Cleanup(srv.Close)
 
 		rec := &recorder{}

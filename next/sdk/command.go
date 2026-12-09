@@ -65,8 +65,10 @@ func (s *server) command(conn net.Conn, call protocol.Call) {
 		return
 	}
 	defer cancel()
+	run := &commandRun{conn: conn, carry: map[string][]byte{}}
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
+		run.coreLeft()
 		cancel()
 	}()
 	var h CommandHandler
@@ -83,7 +85,6 @@ func (s *server) command(conn net.Conn, call protocol.Call) {
 		}}})
 		return
 	}
-	run := &commandRun{conn: conn, carry: map[string][]byte{}}
 	cmd := &Command{Name: call.Command.Name, Args: call.Command.Args, TTY: call.Command.TTY,
 		Stdout: &commandStream{run: run, frame: protocol.TypeCommandOut}, Stderr: &commandStream{run: run, frame: protocol.TypeCommandErr}}
 	code := runCommand(ctx, h, cmd)
@@ -121,6 +122,12 @@ type commandRun struct {
 }
 
 var errCommandEnded = errors.New("the command run has ended")
+
+func (r *commandRun) coreLeft() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failed = true
+}
 
 func (r *commandRun) send(frame protocol.CommandFrame) error {
 	if r.ended || r.failed {

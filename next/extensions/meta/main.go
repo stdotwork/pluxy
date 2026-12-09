@@ -20,6 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -43,6 +44,7 @@ func main() {
 		Models:       models,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"meta"}},
+		Credential:   &protocol.CredentialShape{Public: []string{"base_url"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "meta:", err)
@@ -156,7 +158,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return upstreamError(resp.StatusCode, raw, resp.Header, call.Request.Model, time.Now())
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, call.Request.Model)
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

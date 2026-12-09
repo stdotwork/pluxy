@@ -22,6 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 // endpoint is a client route served by endpoint calls (protocol minor version 7): a provider
@@ -222,10 +223,10 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 	keepBody(r, body)
 	fromForm := false
 	if ep.form {
-		switch mt := mediaType(r.Header.Get("Content-Type")); {
-		case mt == "application/json":
-		case mt == "multipart/form-data" || mt == "":
-			form, e := formJSON(r.Header.Get("Content-Type"), body)
+		switch ct := r.Header.Get("Content-Type"); {
+		case wirecase.IsMediaType(ct, "application/json"):
+		case wirecase.IsMediaType(ct, "multipart/form-data") || strings.TrimSpace(ct) == "":
+			form, e := formJSON(ct, body)
 			if e != nil {
 				f.writeError(w, e)
 				return
@@ -233,7 +234,7 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 			body, fromForm = form, true
 		default:
 			f.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
-				Message: fmt.Sprintf("Invalid request: unsupported Content-Type %q", mt)})
+				Message: fmt.Sprintf("Invalid request: unsupported Content-Type %q", ct)})
 			return
 		}
 	}
@@ -475,7 +476,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", ep.format, ev.Response.Format)})
 		return
 	}
-	sse := strings.HasPrefix(reply.ContentType, "text/event-stream")
+	sse := wirecase.IsEventStream(reply.ContentType)
 	comments := sse && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
 	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
 	var decoded base64Pieces

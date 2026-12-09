@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -110,36 +111,51 @@ func (c *Core) loadRouting(r *routing) {
 		_, ok := c.account(s, id)
 		return ok
 	}
-	secrets := c.accountSecrets()
+	clean := c.accountSecretsRemover(s)
 	for _, b := range doc.Blocks {
 		if b.Error != nil {
-			b.Error.Message = protocol.RemovePieces(scrub.Text(b.Error.Message), secrets...)
+			b.Error.Message = clean(scrub.Text(b.Error.Message))
 		}
 	}
 	for i := range doc.Bans {
-		doc.Bans[i].Why = protocol.RemovePieces(scrub.Text(doc.Bans[i].Why), secrets...)
+		doc.Bans[i].Why = clean(scrub.Text(doc.Bans[i].Why))
 		if e := doc.Bans[i].Error; e != nil {
-			e.Message = protocol.RemovePieces(scrub.Text(e.Message), secrets...)
+			e.Message = clean(scrub.Text(e.Message))
 		}
 	}
 	c.state.Load(doc.Blocks, time.Now(), known)
 	c.state.LoadBans(doc.Bans, time.Now(), known)
 }
 
-func (c *Core) accountSecrets() []string {
-	var out []string
-	add := func(a route.Account, cr *protocol.Credential) {
-		out = append(out, protocol.AccountSecrets(protocol.Account{Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})...)
+func (c *Core) accountSecretsRemover(s *snapshot) func(string) string {
+	byExtension := map[string][]string{}
+	add := func(extension string, a route.Account, cr *protocol.Credential) {
+		byExtension[extension] = append(byExtension[extension], protocol.AccountSecrets(protocol.Account{Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})...)
 	}
-	if s := c.cur.Load(); s != nil && s.Config != nil {
+	if s != nil && s.Config != nil {
 		for _, a := range s.Config.Accounts() {
-			add(a, a.Credential)
+			add(a.Extension, a, a.Credential)
 		}
 	}
 	for _, r := range c.creds.Records() {
-		add(r.Account, &r.Credential)
+		add(r.Extension, r.Account, &r.Credential)
 	}
-	return out
+	return func(text string) string {
+		for extension, secrets := range byExtension {
+			text = credentialShapeOf(s, extension).RemovePieces(text, secrets...)
+		}
+		return text
+	}
+}
+
+func credentialShapeOf(s *snapshot, extension string) *protocol.CredentialShape {
+	if s == nil {
+		return nil
+	}
+	if g := s.exts[extension]; g != nil {
+		return g.Info().Credential
+	}
+	return nil
 }
 
 func (c *Core) runRouting(ctx context.Context, r *routing) {
@@ -202,35 +218,8 @@ func (c *Core) saveRouting(r *routing) {
 	r.saved = b
 }
 
-func writePrivate(path string, b []byte) (err error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer func() {
-		if err != nil {
-			_ = os.Remove(tmp)
-		}
-	}()
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Chmod(0o600)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+func writePrivate(path string, b []byte) error {
+	return private.WritePath(path, b, private.WriteOptions{Mode: 0o600})
 }
 
 const readingTimeout = 30 * time.Second

@@ -11,33 +11,33 @@ import (
 func TestPiecesAddDedupOrder(t *testing.T) {
 	tests := []struct {
 		name string
-		base pieces
-		add  pieces
-		want pieces
+		base []string
+		add  []string
+		want []string
 	}{
 		{
 			name: "duplicates_empty_and_overlapping",
-			base: pieces{"fake-alpha-0001", "fake-beta-0002", ""},
-			add:  pieces{"fake-beta-0002", "fake-gamma-0003", "", "fake-gamma-0003", "fake-alpha-0001", "fake-delta-0004"},
-			want: pieces{"fake-alpha-0001", "fake-beta-0002", "", "fake-gamma-0003", "fake-delta-0004"},
+			base: []string{"fake-alpha-0001", "fake-beta-0002", ""},
+			add:  []string{"fake-beta-0002", "fake-gamma-0003", "", "fake-gamma-0003", "fake-alpha-0001", "fake-delta-0004"},
+			want: []string{"fake-alpha-0001", "fake-beta-0002", "", "fake-gamma-0003", "fake-delta-0004"},
 		},
 		{
 			name: "empty_base_with_duplicates",
 			base: nil,
-			add:  pieces{"fake-one-0001", "fake-two-0002", "fake-one-0001", ""},
-			want: pieces{"fake-one-0001", "fake-two-0002", ""},
+			add:  []string{"fake-one-0001", "fake-two-0002", "fake-one-0001", ""},
+			want: []string{"fake-one-0001", "fake-two-0002", ""},
 		},
 		{
 			name: "empty_add",
-			base: pieces{"fake-only-0001"},
+			base: []string{"fake-only-0001"},
 			add:  nil,
-			want: pieces{"fake-only-0001"},
+			want: []string{"fake-only-0001"},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := slices.Clone(tc.base).add(tc.add)
+			got := pieces{secrets: slices.Clone(tc.base)}.add(pieces{secrets: tc.add}).secrets
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("pieces.add result mismatch (got len %d, want len %d)", len(got), len(tc.want))
 			}
@@ -106,11 +106,11 @@ func BenchmarkAccountSecretsWith50k(b *testing.B) {
 }
 
 func BenchmarkPiecesAdd50k(b *testing.B) {
-	q := pieces(fakeSecretSlice(50_000))
+	q := pieces{secrets: fakeSecretSlice(50_000)}
 	b.ResetTimer()
 	for b.Loop() {
 		var p pieces
-		got := p.add(q)
+		got := p.add(q).secrets
 		if len(got) != 50_000 {
 			b.Fatalf("unexpected count: %d", len(got))
 		}

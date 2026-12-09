@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,10 +19,16 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
 const hookPackage = "pluxy-test/hooks"
+
+const (
+	gateBudget   = time.Second
+	pastBudgetMS = 1500
+)
 
 type hookRequest struct {
 	auth   string
@@ -294,13 +302,13 @@ func TestHookGatePastItsBudgetFollowsOnError(t *testing.T) {
 	u := newHookUpstream(t)
 	r := startHookRig(t, oneChatAccount(u))
 
-	r.configure(map[string]any{"gate_pass_sleep_ms": 800})
+	r.configure(map[string]any{"gate_pass_sleep_ms": pastBudgetMS})
 	status, _, text, took := r.chat(chatBody)
 	if status != http.StatusOK || !strings.Contains(text, "Done.") {
 		t.Fatalf("a request through a gate on_error pass that answered past its budget: %d %s", status, text)
 	}
-	if took < 150*time.Millisecond {
-		t.Errorf("the request took %v, want it to have waited for the gate's 200 ms budget", took)
+	if took < gateBudget {
+		t.Errorf("the request took %v, want it to have waited for the gate's %v budget", took, gateBudget)
 	}
 	if u.count() != 1 {
 		t.Fatalf("the upstream got %d requests, want 1", u.count())
@@ -312,7 +320,7 @@ func TestHookGatePastItsBudgetFollowsOnError(t *testing.T) {
 		t.Errorf("pluxy status gate-pass row: %v, want 1 call and 1 timeout", row)
 	}
 
-	r.configure(map[string]any{"gate_refuse_sleep_ms": 800})
+	r.configure(map[string]any{"gate_refuse_sleep_ms": pastBudgetMS})
 	status, header, text, _ := r.chat(chatBody)
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("a request through a gate on_error refuse that answered past its budget: %d %s", status, text)
@@ -341,7 +349,7 @@ func TestHookBreakerOpensAfterFiveTimeouts(t *testing.T) {
 	t.Run("on_error refuse", func(t *testing.T) {
 		u := newHookUpstream(t)
 		r := startHookRig(t, oneChatAccount(u))
-		r.configure(map[string]any{"gate_refuse_sleep_ms": 800})
+		r.configure(map[string]any{"gate_refuse_sleep_ms": pastBudgetMS})
 		for i := range 5 {
 			if status, _, text, _ := r.chat(chatBody); status != http.StatusServiceUnavailable {
 				t.Fatalf("request %d: %d %s", i+1, status, text)
@@ -384,7 +392,7 @@ func TestHookBreakerOpensAfterFiveTimeouts(t *testing.T) {
 	t.Run("on_error pass", func(t *testing.T) {
 		u := newHookUpstream(t)
 		r := startHookRig(t, oneChatAccount(u))
-		r.configure(map[string]any{"gate_pass_sleep_ms": 800})
+		r.configure(map[string]any{"gate_pass_sleep_ms": pastBudgetMS})
 		for i := range 5 {
 			if status, _, text, _ := r.chat(chatBody); status != http.StatusOK {
 				t.Fatalf("request %d: %d %s", i+1, status, text)
@@ -450,7 +458,11 @@ func TestHookHealthyGateServesEightyConcurrentStreams(t *testing.T) {
 			results <- result{status, body, err}
 		}()
 	}
-	r.wait("all 80 streams to pass the gates and reach the upstream", func() bool { return u.count() == streams })
+	r.wait("all 80 streams to pass the gates and reach the upstream", func() bool { return u.count() == streams || len(results) > 0 })
+	if len(results) > 0 {
+		res := <-results
+		t.Fatalf("a stream ended before the upstream answered: status %d err %v body %.300s", res.status, res.err, res.body)
+	}
 	close(u.hold)
 	for range streams {
 		res := <-results
@@ -614,6 +626,12 @@ func TestHookPackageWhoseProgramCannotStartRefusesRequests(t *testing.T) {
 			}
 		}},
 		{"program not executable", func(t *testing.T, program string) {
+			if runtime.GOOS == "windows" {
+				if out, err := exec.Command("icacls", program, "/deny", "*S-1-1-0:(X)").CombinedOutput(); err != nil {
+					t.Fatalf("icacls: %v: %s", err, out)
+				}
+				return
+			}
 			if err := os.Chmod(program, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -641,7 +659,7 @@ func TestHookPackageWhoseProgramCannotStartRefusesRequests(t *testing.T) {
 			}
 			stop()
 
-			program := filepath.Join(dir, "packages", "pluxy-test", "hooks", "0.1.0", "testhook")
+			program := filepath.Join(dir, "packages", "pluxy-test", "hooks", "0.1.0", testenv.Exe("testhook"))
 			if _, err := os.Stat(program); err != nil {
 				t.Fatalf("the installed program is not where the test expects it: %v", err)
 			}

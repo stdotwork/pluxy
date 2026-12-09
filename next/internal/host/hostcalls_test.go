@@ -219,7 +219,7 @@ func readFrames(t *testing.T, dir string) []protocol.AttachFrame {
 	t.Helper()
 	b, _ := os.ReadFile(filepath.Join(dir, "frames.log"))
 	var out []protocol.AttachFrame
-	for line := range strings.SplitSeq(strings.TrimRight(string(b), "\n"), "\n") {
+	for line := range strings.SplitSeq(wholeLines(b), "\n") {
 		if line == "" || line == "closed" {
 			continue
 		}

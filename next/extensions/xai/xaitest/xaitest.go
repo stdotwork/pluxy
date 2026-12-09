@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type Request struct {
@@ -65,7 +67,7 @@ const Email = "grok-user@example.com"
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{keys: map[string]bool{}, refresh: map[string]bool{}, devices: map[string]*device{}, videos: map[string]*videoJob{}}
-	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -160,7 +162,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && (r.URL.Path == "/v1/models" || s.ListModels && modelListPaths[r.URL.Path]) {
-		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		key, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 		s.mu.Lock()
 		if r.URL.Path == "/v1/models" {
 			s.models++
@@ -190,7 +192,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	key, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
 	ok := s.keys[key]
 	s.mu.Unlock()

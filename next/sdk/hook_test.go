@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,9 +98,16 @@ func (h *hookConn) wantClosed() {
 	h.t.Helper()
 	_ = h.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var b [1]byte
-	if _, err := h.conn.Read(b[:]); !errors.Is(err, io.EOF) && !errors.Is(err, syscall.ECONNRESET) {
+	if _, err := h.conn.Read(b[:]); !errors.Is(err, io.EOF) && !connReset(err) {
 		h.t.Fatalf("the connection: read error %v, want it closed", err)
 	}
+}
+
+func connReset(err error) bool {
+	if runtime.GOOS == "windows" {
+		return errors.Is(err, syscall.Errno(10054))
+	}
+	return errors.Is(err, syscall.ECONNRESET)
 }
 
 func hookExt(hooks map[string]HookHandler) Extension {

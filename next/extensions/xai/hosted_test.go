@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func sentBody(t *testing.T, req llm.Request) (map[string]any, *llm.Translation) {
@@ -197,7 +198,7 @@ func TestChatFunctionNamedWebSearchRoundTrip(t *testing.T) {
 			req := chatReq
 			req.Stream = stream
 			var received map[string]any
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, _ := io.ReadAll(r.Body)
 				_ = json.Unmarshal(raw, &received)
 				call := `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"clientfn_web_search","arguments":"{\"q\":\"x\"}","status":"completed"}`
@@ -218,7 +219,7 @@ func TestChatFunctionNamedWebSearchRoundTrip(t *testing.T) {
 				} {
 					io.WriteString(w, "data: "+ev+"\n\n")
 				}
-			}))
+			})))
 			defer srv.Close()
 			set, _ := json.Marshal(map[string]any{"base_url": srv.URL})
 			s := ext.Generate(t.Context(), protocol.Account{ID: "acct", Settings: set, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "local-fixture"}}, req)

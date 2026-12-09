@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/packages"
 )
 
 func archiveOf(t *testing.T, files []struct {
@@ -52,10 +54,18 @@ func TestFailedSameVersionReplaceKeepsTheInstalledCopy(t *testing.T) {
 		{"themes/dusk.json", `{"name": "Dawn"}`, 0o644},
 		{"themes/extra.json", `{"name": "Extra"}`, 0o644},
 	})
-	installed := filepath.Join(dir, "packages", "acme", "themes", "1.0.0", "themes")
+	pkgDir := filepath.Join(dir, "packages")
+	installed := func() string {
+		t.Helper()
+		st, _, err := packages.LoadState(pkgDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(st["acme/themes"].Dir(pkgDir), "themes")
+	}
 	themeName := func() string {
 		t.Helper()
-		b, err := os.ReadFile(filepath.Join(installed, "dusk.json"))
+		b, err := os.ReadFile(filepath.Join(installed(), "dusk.json"))
 		if err != nil {
 			t.Fatalf("the installed copy: %v", err)
 		}
@@ -72,8 +82,11 @@ func TestFailedSameVersionReplaceKeepsTheInstalledCopy(t *testing.T) {
 	if got := themeName(); got != `{"name": "Dusk"}` {
 		t.Errorf("after the failed replacement the installed theme is %s, want the copy installed before", got)
 	}
-	if _, err := os.Stat(filepath.Join(installed, "extra.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(installed(), "extra.json")); !os.IsNotExist(err) {
 		t.Errorf("the failed replacement's files are left in the installed copy: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(pkgDir, "acme", "themes", "*", "themes", "extra.json")); len(left) != 0 {
+		t.Errorf("the failed replacement's files are left in %v", left)
 	}
 	if left, _ := os.ReadDir(filepath.Join(dir, "packages", ".staging")); len(left) != 0 {
 		t.Errorf("staging folder after the failed replacement: %v", left)
@@ -87,6 +100,9 @@ func TestFailedSameVersionReplaceKeepsTheInstalledCopy(t *testing.T) {
 	}
 	if got := themeName(); got != `{"name": "Dawn"}` {
 		t.Errorf("after the replacement the installed theme is %s, want the new one", got)
+	}
+	if copies, _ := filepath.Glob(filepath.Join(pkgDir, "acme", "themes", "*")); len(copies) != 1 {
+		t.Errorf("after the replacement the package has the folders %v, want only the new copy's", copies)
 	}
 	if left, _ := os.ReadDir(filepath.Join(dir, "packages", ".staging")); len(left) != 0 {
 		t.Errorf("staging folder after the replacement: %v", left)

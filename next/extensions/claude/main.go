@@ -21,6 +21,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -49,6 +50,7 @@ func main() {
 		Check:        check,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"anthropic"}},
+		Credential:   &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}},
 		Endpoint:     endpoint,
 	})
 	if err != nil {
@@ -229,7 +231,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(llm.FormatAnthropicMessages, resp.Header)
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

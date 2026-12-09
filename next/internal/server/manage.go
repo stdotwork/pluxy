@@ -148,8 +148,8 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"remote management is off: the management API answers only this machine (management_allow_remote turns on other machines)")
 		return
 	}
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	token, ok := wirecase.Bearer(r.Header.Get("Authorization"))
+	if !ok {
 		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing management key")
 		return
 	}

@@ -24,8 +24,8 @@ panel for it. All three are in `next/`, and all new work goes there.
 it and anything else (old code, a comment, a branch, a PR description, a closed issue) disagree
 about what pluxy should do or look like, the direction wins. If `.private/AGENTS.md` exists, read it
 before starting: it points to the owner's fuller plan. [`docs/architecture.md`](docs/architecture.md)
-describes the code as it is today. The web panel's and desktop app's current UI are placeholders to
-be rebuilt from the direction, not a design to polish.
+describes the code as it is today. The web panel and the desktop app follow the direction too: where
+their UI and it disagree, change the UI to match.
 
 ## Which rules apply
 

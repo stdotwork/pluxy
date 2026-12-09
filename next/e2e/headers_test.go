@@ -450,7 +450,7 @@ access:
   api-keys:
     - "` + clientKey + `"
 oauth:
-  auth-dir: "` + authDir + `"
+  auth-dir: ` + strconv.Quote(authDir) + `
 observability:
   logs:
     request-log: true

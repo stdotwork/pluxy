@@ -36,6 +36,7 @@ func main() {
 		ModelLists:      []string{"codex.models"},
 		KeepsLiteOutput: true,
 		Catalogue:       &protocol.Catalogue{Providers: []string{"openai"}},
+		Credential:      &protocol.CredentialShape{Public: []string{"account_id", "plan_type", "siwc", "client_id", "device_id", "scope", "base_url"}, KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "codex:", err)

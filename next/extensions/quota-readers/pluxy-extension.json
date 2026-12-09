@@ -1,0 +1,15 @@
+{
+  "manifest_version": 0,
+  "id": "pluxy/quota-readers",
+  "version": "0.1.0",
+  "title": "Quota from other services",
+  "summary": "Shows the quota of Ollama Cloud and a Z.ai GLM Coding Plan beside your other accounts. It only reads quota and takes no requests.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "quota-readers",
+    "linux/arm64": "quota-readers",
+    "darwin/amd64": "quota-readers",
+    "darwin/arm64": "quota-readers",
+    "windows/amd64": "quota-readers.exe"
+  }
+}

@@ -114,7 +114,7 @@ const t = strings("addAccount", {
   onlyQuota: "Only show its quota",
   onlyQuotaHelp:
     "pluxy shows the account's quota and sends it no requests. You can change this later on its page.",
-  readerOnly: "pluxy only shows the quota of {provider} accounts, and sends them no requests.",
+  readerOnly: "Accounts of {provider} only show their quota; pluxy sends them no requests.",
 });
 
 interface MethodRow {
@@ -164,10 +164,14 @@ export function groupMethods(
     }));
 }
 
+function sentenceStart(label: string): string {
+  return /^\p{Lu}\p{Lu}/u.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
 export function methodWords(method: LoginMethod): string {
   if (method.kind === "api_key" && method.method !== "api_key") {
     const label = method.inputs?.[0]?.label;
-    return label ? t("pasteThe", { what: label.charAt(0).toLowerCase() + label.slice(1) }) : t("pasteToken");
+    return label ? t("pasteThe", { what: sentenceStart(label) }) : t("pasteToken");
   }
   return method.kind === "browser" || method.kind === "device" || method.kind === "api_key"
     ? t(method.kind)

@@ -10,8 +10,9 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 type ConnectFrame struct {
@@ -217,8 +218,7 @@ func decodeMessage(b []byte, path string, schema *ProtoSchema) (map[string]any, 
 }
 
 func isConnectProto(contentType string) (proto, enveloped bool) {
-	ct, _, _ := strings.Cut(contentType, ";")
-	switch strings.TrimSpace(ct) {
+	switch wirecase.MediaType(contentType) {
 	case "application/connect+proto":
 		return true, true
 	case "application/proto":

@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type sentRequest struct {
@@ -24,7 +25,7 @@ type sentRequest struct {
 func sendThroughGenerate(t *testing.T, accountID string, req llm.Request) sentRequest {
 	t.Helper()
 	var sent sentRequest
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		sent.header = r.Header.Clone()
 		if err := json.Unmarshal(raw, &sent.body); err != nil {
@@ -32,7 +33,7 @@ func sendThroughGenerate(t *testing.T, accountID string, req llm.Request) sentRe
 		}
 		w.WriteHeader(http.StatusBadRequest)
 		io.WriteString(w, `{"error":"fixture stop"}`)
-	}))
+	})))
 	defer srv.Close()
 	set, _ := json.Marshal(map[string]any{"base_url": srv.URL})
 	call := sdk.Call{Account: protocol.Account{ID: accountID, Settings: set, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "local-fixture"}}, Request: req}

@@ -33,7 +33,7 @@ func shownQuota() *protocol.Quota {
 func TestReplyQuotaReachesCoreWithoutTheAccountsSecrets(t *testing.T) {
 	var heard []heardQuota
 	e := quotaExt(ReplyQuotaMinor, &heard)
-	p := pieces{"sk-secret-value-1234"}
+	p := pieces{secrets: []string{"sk-secret-value-1234"}}
 	ev := e.takeQuota("work", llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{}, AccountQuota: shownQuota(),
 		AccountQuotaAt: 1_800_000_000_123}, nil, p)
 	if ev.AccountQuota != nil || ev.AccountQuotaAt != 0 {
@@ -67,7 +67,7 @@ func TestReplyQuotaIsTakenOnlyWhereTheProtocolPutsIt(t *testing.T) {
 			var heard []heardQuota
 			ev := tc.ev
 			ev.AccountQuota = shownQuota()
-			if got := quotaExt(tc.minor, &heard).takeQuota("work", ev, nil, nil); got.AccountQuota != nil {
+			if got := quotaExt(tc.minor, &heard).takeQuota("work", ev, nil, pieces{}); got.AccountQuota != nil {
 				t.Error("the event still carries the quota")
 			}
 			if len(heard) != tc.heard {
@@ -82,10 +82,10 @@ func TestReplyQuotaWithABadAmountIsDropped(t *testing.T) {
 	q := shownQuota()
 	nan := math.NaN()
 	q.Limits[0].UsedPercent = &nan
-	quotaExt(ReplyQuotaMinor, &heard).takeQuota("work", llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}, AccountQuota: q}, nil, nil)
+	quotaExt(ReplyQuotaMinor, &heard).takeQuota("work", llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}, AccountQuota: q}, nil, pieces{})
 	q = shownQuota()
 	q.Limits[0].ID = ""
-	quotaExt(ReplyQuotaMinor, &heard).takeQuota("work", llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}, AccountQuota: q}, nil, nil)
+	quotaExt(ReplyQuotaMinor, &heard).takeQuota("work", llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{}, AccountQuota: q}, nil, pieces{})
 	if len(heard) != 0 {
 		t.Fatalf("heard %+v, want nothing from readings the quota operation would refuse", heard)
 	}

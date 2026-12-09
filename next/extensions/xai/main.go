@@ -19,6 +19,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -37,7 +38,8 @@ const cliVersion = "1.0.46"
 func main() {
 	err := sdk.Serve(sdk.Extension{ID: id, Version: version, Generate: generate, Endpoint: endpoint,
 		LoginMethods: loginMethods, Login: login, Refresh: refresh, Lease: lease, Models: models, Check: check, Quota: quota,
-		Catalogue: &protocol.Catalogue{Providers: []string{"xai"}}})
+		Catalogue:  &protocol.Catalogue{Providers: []string{"xai"}},
+		Credential: &protocol.CredentialShape{Public: []string{"token_endpoint", "sub"}, KeyPrefixes: []string{"xai-"}}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "xai:", err)
 		os.Exit(1)
@@ -228,7 +230,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}
 		return e
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, &searchDecoder{streamDecoder: openairesponses.NewStreamDecoder(), filter: newSearchFilter(body)})
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -223,7 +224,10 @@ func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 	if !tunnelled {
 		t.Fatalf("the proxy saw no CONNECT %s with the proxy's credentials: %v", target, seen)
 	}
-	const sawServerCertificate = "x509: certificate is valid for example.com, *.example.com, not " + proxiedHost
+	sawServerCertificate := "x509: certificate is valid for example.com, *.example.com, not " + proxiedHost
+	if runtime.GOOS == "windows" {
+		sawServerCertificate = "x509: certificate signed by unknown authority"
+	}
 	if resp.StatusCode != http.StatusServiceUnavailable || errorCode(t, raw) != "unavailable" || !strings.Contains(string(raw), sawServerCertificate) {
 		t.Fatalf("through the tunnel: %d %s, want 503 unavailable with %q (the handshake reached the TLS server)", resp.StatusCode, raw, sawServerCertificate)
 	}

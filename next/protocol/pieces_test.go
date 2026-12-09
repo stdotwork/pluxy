@@ -31,14 +31,36 @@ func TestRemovePieces(t *testing.T) {
 	}
 }
 
-func TestRemovePiecesKeepsPublicPrefix(t *testing.T) {
+var vendorKeys = &CredentialShape{KeyPrefixes: []string{
+	"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-svcacct-",
+	"sk-admin-", "sk-proj-", "sk-kimi-", "sk-or-v1-", "sk-ant-", "xai-", "gsk_", "sk-",
+}}
+
+func TestRemovePiecesKeepsDeclaredPrefix(t *testing.T) {
 	const key = "sk-proj-Qx7Rv2Lm9Tz4Wp8Ys3Nk"
 	in := "project not found for key " + key[:20] + "..."
-	if got, want := RemovePieces(in, key), "project not found for key [redacted]"; got != want {
+	if got, want := vendorKeys.RemovePieces(in, key), "project not found for key [redacted]"; got != want {
 		t.Errorf("RemovePieces(%q) = %q, want %q", in, got, want)
 	}
-	if got := RemovePieces("the kimi-k2 model is busy", "sk-kimi-Ab3Cd5Ef7Gh9Ij1Kl3"); got != "the kimi-k2 model is busy" {
+	if got := vendorKeys.RemovePieces("the kimi-k2 model is busy", "sk-kimi-Ab3Cd5Ef7Gh9Ij1Kl3"); got != "the kimi-k2 model is busy" {
 		t.Errorf("a word of the prefix went: %q", got)
+	}
+}
+
+func TestRemovePiecesKeepsNoUndeclaredPrefix(t *testing.T) {
+	const key = "sk-proj-Qx7Rv2Lm9Tz4Wp8Ys3Nk"
+	in := "project not found"
+	for name, shape := range map[string]*CredentialShape{
+		"no shape":         nil,
+		"other prefix":     {KeyPrefixes: []string{"xai-"}},
+		"invalid prefixes": {KeyPrefixes: []string{"", "sk-proj-" + strings.Repeat("x", 25), "sk-proj!", "sk proj-"}},
+	} {
+		if got, want := shape.RemovePieces(in, key), "[redacted] not found"; got != want {
+			t.Errorf("%s: RemovePieces(%q) = %q, want %q", name, in, got, want)
+		}
+	}
+	if got, want := RemovePieces(in, key), "[redacted] not found"; got != want {
+		t.Errorf("package RemovePieces(%q) = %q, want %q", in, got, want)
 	}
 }
 
@@ -70,12 +92,12 @@ func TestRemovePiecesKeyFileLines(t *testing.T) {
 
 func TestRemovePiecesShortSecretKeepsPrefixPieces(t *testing.T) {
 	const key = "sk-proj-Qx7Rv2Lm9Tz4"
-	if got, want := RemovePieces("project not found", key), "[redacted] not found"; got != want {
+	if got, want := vendorKeys.RemovePieces("project not found", key), "[redacted] not found"; got != want {
 		t.Errorf("RemovePieces = %q, want %q", got, want)
 	}
 }
 
-func TestPublicKeyPrefix(t *testing.T) {
+func TestPublicKeyPrefixIsTheLongestDeclared(t *testing.T) {
 	const rest = "Qx7Rv2Lm9Tz4Wp8Ys3Nk"
 	for in, want := range map[string]int{
 		"sk-" + rest:               3,
@@ -98,7 +120,7 @@ func TestPublicKeyPrefix(t *testing.T) {
 		"sk-proj-Qx7Rv2Lm9Tz4Wp8":  0,
 		"sk-proj-Qx7Rv2Lm9Tz4Wp8Y": 8,
 	} {
-		if got := publicKeyPrefix(in); got != want {
+		if got := publicKeyPrefix(in, vendorKeys.keyPrefixes()); got != want {
 			t.Errorf("publicKeyPrefix(%q) = %d, want %d", in, got, want)
 		}
 	}
@@ -300,7 +322,7 @@ func TestRemovePiecesLongKeyWithPrefix(t *testing.T) {
 		"key Qx7Rv2Lm given":            "key [redacted] given",
 		"key sk-proj-Qx7Rv2Lm9Tz given": "key [redacted] given",
 	} {
-		if got := RemovePieces(in, key); got != want {
+		if got := vendorKeys.RemovePieces(in, key); got != want {
 			t.Errorf("RemovePieces(%q) = %q, want %q", in, got, want)
 		}
 	}

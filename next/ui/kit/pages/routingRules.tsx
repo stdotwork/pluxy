@@ -8,6 +8,7 @@ import { strings } from "../strings";
 import { Switch, useKit, useLoad } from "../ui";
 import { configText } from "./configStrings";
 import {
+  fromShown,
   numberText,
   parseNumber,
   type RuleDef,
@@ -149,12 +150,13 @@ export function FieldRule(props: RuleProps) {
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const value = settingAt(props.settings, def.key);
-  const savedText = def.kind === "number" ? numberText(value) : String(value ?? "");
+  const savedText = def.kind === "number" ? numberText(value, def.perShown) : String(value ?? "");
   const s = useSetting<string>(savedText, (text) => {
     if (def.kind === "text") return save(def.key, text.trim());
     const n = parseNumber(def, text);
-    return "error" in n ? n.error : save(def.key, n.value);
+    return "error" in n ? n.error : save(def.key, fromShown(n.value, def.perShown));
   });
+  const disabled = def.jsonOnly && props.format === "yaml" ? configText("jsonOnly") : undefined;
   const [draft, setDraft] = useState(s.value);
   useEffect(() => setDraft(s.value), [s.value]);
   const commit = () => {
@@ -174,12 +176,14 @@ export function FieldRule(props: RuleProps) {
         configKey={props.format && def.file[props.format]}
         saving={s.saving}
         error={s.error}
+        disabled={disabled}
       >
         <span class="routing-control-wrap">
           {def.kind === "number" ? (
             <input
               type="number"
               min={def.min}
+              max={def.max}
               step={def.whole ? undefined : "any"}
               data-slot="input"
               aria-label={words.name}

@@ -1,6 +1,7 @@
 import { Fragment } from "preact";
 import { useId, useState } from "preact/hooks";
 import { type Account, type Chain, problem, type ServedModel } from "../api";
+import type { Tagged } from "../host";
 import { ProviderMark, providerName, StatePane, tryAgainWord, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -24,6 +25,7 @@ import {
   stepsOf,
   withName,
 } from "./routing.helpers";
+import { same, sendOnVersion } from "./settingsWrite.rules";
 
 const t = strings("routing.fallbacks", {
   heading: "Fallbacks",
@@ -62,6 +64,10 @@ const t = strings("routing.fallbacks", {
   cancel: "Cancel",
   refused: "pluxy could not save this fallback: {message}",
   removeFailed: "pluxy could not remove this fallback: {message}",
+  changedElsewhere:
+    "This fallback was changed somewhere else since you opened it, so nothing was saved. The list now shows it as it is; save again to replace it with yours.",
+  removedElsewhere:
+    "This fallback was changed somewhere else since the list was read, so it was not removed. The list now shows it as it is.",
 });
 
 function Editor(props: {
@@ -237,7 +243,7 @@ function Editor(props: {
 }
 
 export function Fallbacks(props: {
-  chains: Loaded<{ chains: Chain[] }>;
+  chains: Loaded<Tagged<{ chains: Chain[] }>>;
   accounts: Account[];
   models?: ServedModel[];
   running?: ReadonlySet<string>;
@@ -257,15 +263,27 @@ export function Fallbacks(props: {
   const [why, setWhy] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [removeError, setRemoveError] = useState<string>();
+  const [base, setBase] = useState<{ etag?: string; steps?: Chain["steps"] }>({});
   const names = props.chains.data?.chains.map((c) => c.name) ?? [];
   const identities = props.accounts.flatMap(accountIdentities);
   const providers = servingProviders(props.accounts)
     .filter((id) => !props.running || props.running.has(id))
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
 
+  const stepsNow = (list: Chain[] | undefined, name: string) => list?.find((c) => c.name === name)?.steps;
   const open = (next: FallbackDraft) => {
     setWhy(undefined);
+    setBase({
+      etag: props.chains.data?.etag,
+      steps: next.existing ? stepsNow(props.chains.data?.chains, next.name) : undefined,
+    });
     setDraft(next);
+  };
+  const reread = async (name: string, was: Chain["steps"] | undefined, goneIsFine = false) => {
+    const r = await api.chains();
+    if (!r.body) return undefined;
+    const now = stepsNow(r.body.chains, name);
+    return { etag: r.body.etag, unchanged: same(now, was) || (goneIsFine && now === undefined), now };
   };
   const save = async () => {
     if (!draft) return;
@@ -273,7 +291,20 @@ export function Fallbacks(props: {
     if (bad) return setWhy(bad);
     setSaving(true);
     try {
-      const reply = await api.saveChain(draft.name.trim(), stepsOf(draft));
+      const name = draft.name.trim();
+      let fresh: Awaited<ReturnType<typeof reread>>;
+      const sent = await sendOnVersion({
+        etag: base.etag,
+        send: (ifMatch) => api.saveChain(name, stepsOf(draft), ifMatch),
+        reread: async () => (fresh = await reread(name, base.steps)),
+      });
+      if (sent.kind === "changed") {
+        setBase({ etag: fresh?.etag, steps: fresh?.now });
+        if (fresh?.now !== undefined && !draft.existing) setDraft({ ...draft, name, existing: true });
+        setWhy(t("changedElsewhere"));
+        return props.chains.reload();
+      }
+      const reply = sent.reply;
       if (reply.status === 401) return unauthorized();
       if (reply.status === 409) {
         setDraft(undefined);
@@ -289,7 +320,17 @@ export function Fallbacks(props: {
   };
   const remove = async (name: string) => {
     setRemoveError(undefined);
-    const reply = await api.deleteChain(name);
+    const shown = stepsNow(props.chains.data?.chains, name);
+    const sent = await sendOnVersion({
+      etag: props.chains.data?.etag,
+      send: (ifMatch) => api.deleteChain(name, ifMatch),
+      reread: () => reread(name, shown, true),
+    });
+    if (sent.kind === "changed") {
+      setRemoveError(t("removedElsewhere"));
+      return props.chains.reload();
+    }
+    const reply = sent.reply;
     if (reply.status === 401) return unauthorized();
     const error = reply.status === 404 ? undefined : problem(reply);
     if (error !== undefined) setRemoveError(t("removeFailed", { message: error }));

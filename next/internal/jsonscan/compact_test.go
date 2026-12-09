@@ -3,6 +3,7 @@ package jsonscan
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func FuzzAppendCompact(f *testing.F) {
 	f.Fuzz(func(t *testing.T, src []byte) {
 		var want bytes.Buffer
 		wantErr := json.Compact(&want, src)
-		got, ok := AppendCompact([]byte("pre"), src)
+		got, ok := AppendCompact([]byte("pre"), src, 0)
 		if ok != (wantErr == nil) {
 			t.Fatalf("%q: ok %v, json.Compact error %v", src, ok, wantErr)
 		}
@@ -27,4 +28,14 @@ func FuzzAppendCompact(f *testing.F) {
 			t.Fatalf("%q: appended %q to dst for invalid text", src, got)
 		}
 	})
+}
+
+func TestAppendCompactCountsTheEnclosingDepth(t *testing.T) {
+	src := []byte(strings.Repeat("[", 9998) + strings.Repeat("]", 9998))
+	if _, ok := AppendCompact(nil, src, 2); !ok {
+		t.Error("9998 levels inside 2 refused, want them kept: 10000 in all")
+	}
+	if _, ok := AppendCompact(nil, src, 3); ok {
+		t.Error("9998 levels inside 3 kept, want them refused: 10001 in all, deeper than encoding/json reads")
+	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type recordingTransport struct{ urls []string }
@@ -242,7 +243,7 @@ func TestABoundKeyStaysUnderItsAddressPath(t *testing.T) {
 	mux.HandleFunc("/tenant-r/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/tenant-b/steal", http.StatusFound)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(wirecasetest.Handler(mux))
 	t.Cleanup(srv.Close)
 
 	ext := startExtension(t)

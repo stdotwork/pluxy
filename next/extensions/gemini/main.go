@@ -22,6 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -45,6 +46,7 @@ func main() {
 		Check:        check,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"google"}, When: []protocol.CatalogueWhen{{Setting: "vertex", Providers: []string{"google-vertex"}}}},
+		Credential:   &protocol.CredentialShape{Public: []string{"client_email", "token_uri", "project_id"}},
 		Endpoint:     masked(endpoint),
 	})
 	if err != nil {
@@ -198,7 +200,7 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 
 func relayReply(ctx context.Context, resp *http.Response, send sender, mayRetry bool, req *llm.Request) (again bool, err error) {
 	defer resp.Body.Close()
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		if !mayRetry {
 			return false, relayStream(ctx, resp.Body, send, req.BodyReachesClient(llm.FormatGeminiGenerate, true))
 		}

@@ -838,6 +838,16 @@ impl Caller {
         self.send(method, path, Payload::from(body), None)
     }
 
+    pub fn call_if(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        if_match: Option<&str>,
+    ) -> Reply {
+        self.send_if(method, path, Payload::from(body), None, if_match)
+    }
+
     pub fn upload(&self, path: &str, data: &[u8]) -> Reply {
         self.send("POST", path, Payload::Gzip(data), None)
     }
@@ -866,6 +876,17 @@ impl Caller {
     }
 
     fn send(&self, method: &str, path: &str, payload: Payload, limit: Option<Duration>) -> Reply {
+        self.send_if(method, path, payload, limit, None)
+    }
+
+    fn send_if(
+        &self,
+        method: &str,
+        path: &str,
+        payload: Payload,
+        limit: Option<Duration>,
+        if_match: Option<&str>,
+    ) -> Reply {
         if self
             .gone
             .as_ref()
@@ -875,10 +896,14 @@ impl Caller {
         }
         let refused = |r: &Reply| r.status == 401;
         match (&self.client, &self.key, limit) {
-            (Some(c), Some(k), None) => k.send(|k| c.send(k, method, path, payload, None), refused),
-            (Some(c), Some(k), Some(l)) => {
-                k.send(|k| c.send(k, method, path, payload, Some(l)), refused)
-            }
+            (Some(c), Some(k), None) => k.send(
+                |k| c.send_if(k, method, path, payload, None, if_match),
+                refused,
+            ),
+            (Some(c), Some(k), Some(l)) => k.send(
+                |k| c.send_if(k, method, path, payload, Some(l), if_match),
+                refused,
+            ),
             (None, _, _) => Reply::failed(0, "unavailable", "the app is not connected to a core"),
             (_, None, _) => Reply::failed(401, "unauthorized", "not signed in"),
         }
@@ -987,13 +1012,24 @@ impl Caller {
     }
 
     pub fn call_or_retry(
-        mut self,
+        self,
         method: &str,
         path: &str,
         body: Option<&Value>,
         current: impl FnOnce() -> Caller,
     ) -> Reply {
-        let r = self.call(method, path, body);
+        self.call_if_or_retry(method, path, body, None, current)
+    }
+
+    pub fn call_if_or_retry(
+        mut self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        if_match: Option<&str>,
+        current: impl FnOnce() -> Caller,
+    ) -> Reply {
+        let r = self.call_if(method, path, body, if_match);
         if r.status != 401 {
             return r;
         }
@@ -1004,7 +1040,7 @@ impl Caller {
         if !same_core || now.key.is_none() || now.key == self.key {
             return r;
         }
-        now.call(method, path, body)
+        now.call_if(method, path, body, if_match)
     }
 }
 
@@ -2372,6 +2408,7 @@ impl Connection {
                     body: None,
                     error: reply.error,
                     details: None,
+                    etag: None,
                 })
             }
         }

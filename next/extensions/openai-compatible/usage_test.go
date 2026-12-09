@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func TestStreamFailureKeepsUsage(t *testing.T) {
@@ -21,7 +22,7 @@ func TestStreamFailureKeepsUsage(t *testing.T) {
 		text  = `{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":null}]}`
 		usage = `{"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[],"usage":{"prompt_tokens":9,"completion_tokens":2,"total_tokens":11}}`
 	)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scenario := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")[0]
 		if scenario == "broken" {
 			conn, buf, _ := w.(http.Hijacker).Hijack()
@@ -39,7 +40,7 @@ func TestStreamFailureKeepsUsage(t *testing.T) {
 		if scenario == "error" {
 			fmt.Fprint(w, `data: {"error":{"message":"overloaded","code":"server_busy"}}`+"\n\n")
 		}
-	}))
+	})))
 	t.Cleanup(up.Close)
 
 	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: testLog{t}})

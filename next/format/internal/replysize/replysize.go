@@ -1,6 +1,7 @@
 package replysize
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode/utf8"
 )
@@ -42,6 +43,12 @@ func escapeTables() (text, raw [256]uint8) {
 
 const lineSeparator, paragraphSeparator = "\u2028", "\u2029"
 
+// encoding/json writes an invalid UTF-8 byte as \ufffd before Go 1.27 and as a raw U+FFFD from Go 1.27 (https://go.dev/doc/go1.27#jsonv2).
+var invalidByteExtra = func() int {
+	b, _ := json.Marshal("\xff")
+	return len(b) - len(`""`) - 1
+}()
+
 func Text(s string) int {
 	n := len(s)
 	var seen byte
@@ -60,7 +67,7 @@ func Text(s string) int {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		switch {
 		case r == utf8.RuneError && size == 1:
-			n += 5
+			n += invalidByteExtra
 		case r == '\u2028' || r == '\u2029':
 			n += 3
 		}

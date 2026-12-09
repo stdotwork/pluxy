@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 const grokThinkingBody = `{"model":"m","max_tokens":64,"messages":[{"role":"user","content":"hi"},` +
@@ -33,11 +34,11 @@ func TestTaggedThinkingLeavesMessagesPassthrough(t *testing.T) {
 	}
 
 	var counted string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		counted = string(b)
 		http.NotFound(w, r)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	call := sdk.Call{
 		Account: protocol.Account{ID: "o", Settings: json.RawMessage(`{"base_url":"` + srv.URL + `","wire_api":"messages"}`),
