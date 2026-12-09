@@ -13,7 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 )
 
-func example(t *testing.T, withKeys bool) []byte {
+func example(t testing.TB, withKeys bool) []byte {
 	t.Helper()
 	b, err := os.ReadFile("testdata/config.example.yaml")
 	if err != nil {

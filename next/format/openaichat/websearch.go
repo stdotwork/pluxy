@@ -2,7 +2,6 @@ package openaichat
 
 import (
 	"encoding/json"
-	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -42,9 +41,4 @@ func parseWebSearchOptions(raw json.RawMessage) *llm.Tool {
 		WebSearch: ws,
 		Origin:    &llm.Origin{Format: format, Path: "web_search_options", Raw: append(json.RawMessage(nil), raw...)},
 	}
-}
-
-func isSearchModel(model string) bool {
-	m := strings.ToLower(strings.TrimSpace(model))
-	return strings.Contains(m, "-search-api") || strings.Contains(m, "-search-preview")
 }

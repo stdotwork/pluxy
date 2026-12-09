@@ -20,12 +20,13 @@ import (
 )
 
 type restRoute struct {
-	method  string
-	path    string
-	lookup  string
-	pinBy   func(body []byte) []binding
-	binds   func(reply []byte) []binding
-	refusal string
+	method    string
+	path      string
+	lookup    string
+	pinBy     func(body []byte) []binding
+	binds     func(reply []byte) []binding
+	refusal   string
+	videoURLs bool
 }
 
 var openAIRESTRoutes = []restRoute{
@@ -46,11 +47,11 @@ var openAIRESTRoutes = []restRoute{
 	{method: http.MethodDelete, path: "responses/{id}", lookup: kindResponse},
 	{method: http.MethodPost, path: "responses/{id}/cancel", lookup: kindResponse},
 	{method: http.MethodGet, path: "responses/{id}/input_items", lookup: kindResponse},
-	{method: http.MethodPost, path: "videos", pinBy: videoCreateSources, binds: madeVideo},
-	{method: http.MethodGet, path: "videos", binds: listedVideos},
+	{method: http.MethodPost, path: "videos", pinBy: videoCreateSources, binds: madeVideo, videoURLs: true},
+	{method: http.MethodGet, path: "videos", binds: listedVideos, videoURLs: true},
 	{method: http.MethodDelete, path: "videos/{id}", lookup: kindVideo},
 	{method: http.MethodGet, path: "videos/{id}/content", lookup: kindVideo},
-	{method: http.MethodPost, path: "videos/{id}/remix", lookup: kindVideo, binds: madeVideo},
+	{method: http.MethodPost, path: "videos/{id}/remix", lookup: kindVideo, binds: madeVideo, videoURLs: true},
 }
 
 var backgroundResponse = restRoute{method: http.MethodPost, path: "responses", pinBy: responseRefs, binds: madeResponse,
@@ -61,7 +62,7 @@ func (rt restRoute) pattern() string {
 }
 
 func (rt restRoute) endpoint(bindings *resources.Store) endpoint {
-	return endpoint{format: llm.FormatOpenAIREST, modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings}
+	return endpoint{format: llm.FormatOpenAIREST, modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings, videoURLs: rt.videoURLs}
 }
 
 func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint) {

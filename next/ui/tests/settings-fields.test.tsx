@@ -218,6 +218,62 @@ test("Logging: Keep history for (days) reads, saves, disables when usage is off,
   expect(yamlRow.textContent).toContain(YAML_REASON);
 });
 
+test("Logging: Keep history for (days) keeps the typed text on refusal and updates after a later save", async () => {
+  let refuse = true;
+  let savedDays = 90;
+  const w = world({
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/settings") {
+        return {
+          status: 200,
+          body: {
+            ...structuredClone(SETTINGS),
+            observability: {
+              ...structuredClone(SETTINGS.observability),
+              usage: { "usage-statistics-enabled": true, keep_days: savedDays },
+            },
+          },
+        };
+      }
+      if (c.method === "PATCH" && c.path === "/settings") {
+        if (refuse) {
+          return {
+            status: 400,
+            error: { code: "invalid_request", message: "keep_days must be at most 365" },
+          };
+        }
+        const next = (c.body as { observability?: { usage?: { keep_days?: number } } }).observability?.usage
+          ?.keep_days;
+        if (typeof next === "number") savedDays = next;
+        return {
+          status: 200,
+          body: {
+            ...structuredClone(SETTINGS),
+            observability: {
+              ...structuredClone(SETTINGS.observability),
+              usage: { "usage-statistics-enabled": true, keep_days: savedDays },
+            },
+          },
+        };
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.logging();
+  const days = inputOf(root, "Keep history for (days)");
+  expect(days.value).toBe("90");
+  await typeIn(days, "999");
+  await blur(days);
+  expect(days.value).toBe("999");
+  expect(row(root, "Keep history for (days)").textContent).toContain("keep_days must be at most 365");
+
+  refuse = false;
+  await typeIn(days, "30");
+  await blur(days);
+  expect(days.value).toBe("30");
+  expect(row(root, "Keep history for (days)").textContent).not.toContain("keep_days must be at most 365");
+});
+
 test("Updates: extension switches and model catalogue switch read, save, disable until check is on, and handle yaml / 409", async () => {
   const w = world();
   const { root } = await w.updates();

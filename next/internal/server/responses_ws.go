@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -619,6 +620,10 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 			m.finish(end)
 		}
 		if err := sw.Write(ev); err != nil {
+			if e := (*llm.Error)(nil); errors.As(err, &e) {
+				ev = llm.Event{Type: llm.EventError, Error: e}
+				continue
+			}
 			return false
 		}
 		if m != nil {

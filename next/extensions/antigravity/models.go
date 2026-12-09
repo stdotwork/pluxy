@@ -48,6 +48,7 @@ type modelMeta struct {
 	Thinking          bool
 	ThinkingBudget    int
 	MinThinkingBudget int
+	ThinkingLevel     int
 	WebSearch         bool
 	Image             bool
 	Retired           bool
@@ -155,6 +156,7 @@ type listedModel struct {
 	SupportsThinking  bool   `json:"supportsThinking"`
 	ThinkingBudget    int    `json:"thinkingBudget"`
 	MinThinkingBudget int    `json:"minThinkingBudget"`
+	ThinkingLevel     int    `json:"thinkingLevel"`
 	IsInternal        bool   `json:"isInternal"`
 	Disabled          bool   `json:"disabled"`
 }
@@ -274,6 +276,7 @@ func fetchModels(ctx context.Context, s settings, token, project string) *keptLi
 			Thinking:          l.SupportsThinking,
 			ThinkingBudget:    l.ThinkingBudget,
 			MinThinkingBudget: l.MinThinkingBudget,
+			ThinkingLevel:     l.ThinkingLevel,
 			WebSearch:         webSearch[id],
 			Image:             slices.Contains(m.OutputModalities, "image"),
 		}

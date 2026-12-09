@@ -26,6 +26,7 @@ import { Launch, type Step } from "./launch";
 import { TOOL_SESSIONS, toolSession } from "./platform-tools";
 import { DISPOSABLE_RUNNER, onDisposableRunner } from "./runner";
 import { SESSIONS, selectShard } from "./shards";
+import { CORE_FLAGS, expected, LIVE_MS, liveProblems } from "./tray-lines";
 import {
   CHAIN_MS,
   checkSteps,
@@ -622,6 +623,81 @@ async function windowAndTray() {
   }
 }
 
+const PERSONALIZE = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+
+async function trayLines() {
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  const p = makeProfile();
+  try {
+    say("starting the test core");
+    core = await startCore(CORE_FLAGS);
+    const local = windows ? join(process.env.LOCALAPPDATA as string, identifier) : p.dir;
+    mkdirSync(local, { recursive: true });
+    writeFileSync(
+      join(local, "connection.json"),
+      JSON.stringify({ mode: "local", url: core.base, key: core.key }),
+      { mode: 0o600 },
+    );
+    writeFileSync(join(p.dir, "window.json"), JSON.stringify({ close_behavior: "minimize-to-tray" }));
+    const light = windows ? regValue(PERSONALIZE, "SystemUsesLightTheme") : undefined;
+    const { app } = await owner(p, "tray");
+    const icon = await app.next("tray-icon", UP_MS);
+    if (windows) {
+      const want = light !== undefined && Number(light) !== 0 ? "light" : "dark";
+      check(
+        icon?.panel === want,
+        `the tray icon is for a ${icon?.panel} panel, but SystemUsesLightTheme is ${light ?? "not set"}: ${app.dump()}`,
+      );
+      say(`SystemUsesLightTheme ${light ?? "not set"}: the icon for a ${icon?.panel} panel`);
+      const flipped = want === "light" ? "dark" : "light";
+      const set = (v: string) =>
+        run("reg", ["add", PERSONALIZE, "/v", "SystemUsesLightTheme", "/t", "REG_DWORD", "/d", v, "/f"]);
+      try {
+        check(set(flipped === "light" ? "1" : "0").status === 0, "could not set SystemUsesLightTheme");
+        let followed = await app.next("tray-icon", 10_000);
+        while (followed && followed.panel !== flipped) followed = await app.next("tray-icon", 10_000);
+        check(
+          followed?.panel === flipped,
+          `the tray icon did not follow the taskbar to a ${flipped} panel: ${app.dump()}`,
+        );
+      } finally {
+        if (light === undefined) run("reg", ["delete", PERSONALIZE, "/v", "SystemUsesLightTheme", "/f"]);
+        else set(String(Number(light)));
+      }
+    } else {
+      check(icon, `the app set no tray icon: ${app.dump()}`);
+      skip("the menu bar tints its template icon itself: no panel variant to check");
+    }
+    const deadline = Date.now() + LIVE_MS;
+    let live: Step | undefined;
+    let left: string[] = ["the app reported no tray-live event"];
+    while (Date.now() < deadline) {
+      live = (await app.next("tray-live", 5_000)) ?? live;
+      if (!live) continue;
+      const want = await expected(core.base, core.key);
+      left = liveProblems(want, String(live.tooltip ?? ""), (live.lines as string[] | undefined) ?? []);
+      if (left.length === 0) {
+        say(
+          `tooltip ${JSON.stringify(live.tooltip)}, lines ${JSON.stringify(live.lines)}; /glance ${want.glance}`,
+        );
+        break;
+      }
+    }
+    for (const problem of left) check(false, `${problem} (last tray-live ${JSON.stringify(live)})`);
+    app.send("quit");
+    check((await app.exitWithin(30_000)) === 0, `the app did not quit cleanly: ${app.dump()}`);
+  } finally {
+    for (const l of launches) l.kill("SIGKILL");
+    if (core) {
+      const proc = core.proc;
+      proc.stdin?.end();
+      if (proc.exitCode === null) await new Promise((r) => proc.once("exit", r));
+    }
+    await Bun.sleep(500);
+    p.remove();
+  }
+}
+
 const TEST_ID = "dev.pluxy.desktop.test";
 const TEST_PRODUCT = "pluxy Test";
 const appVersion: string = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf8")).version;
@@ -965,8 +1041,8 @@ async function bundledCore() {
   }
 }
 
-async function startCore(): Promise<{ proc: ChildProcess; base: string; key: string }> {
-  const proc = spawn("go", ["run", "./e2e/panelcore"], {
+async function startCore(flags: string[] = []): Promise<{ proc: ChildProcess; base: string; key: string }> {
+  const proc = spawn("go", ["run", "./e2e/panelcore", ...flags], {
     cwd: join(app, ".."),
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -2263,6 +2339,7 @@ async function main() {
     ["single instance", singleInstance],
     ["login item", loginItem],
     ["window and tray", windowAndTray],
+    ["tray", trayLines],
     ["bundle", bundle],
     ["bundle release gate", bundleReleaseGate],
     ["bundle core", bundledCore],

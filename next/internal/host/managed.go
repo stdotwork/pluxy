@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/nostart"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -75,6 +76,12 @@ func ReadContents(manifestPath string) (*Contents, error) {
 	paths := []string{manifestPath}
 	if m.Runs() {
 		prog, err := m.Program()
+		if err != nil {
+			return nil, err
+		}
+		paths = append(paths, prog)
+	} else if _, ok := m.AppTool(); ok {
+		prog, err := m.AppProgram()
 		if err != nil {
 			return nil, err
 		}
@@ -145,6 +152,8 @@ type Managed struct {
 	starting  chan struct{}
 	leases    int
 	calls     int
+	holds     int
+	usedAt    time.Time
 	idleSeq   uint64
 	idle      *time.Timer
 	restart   *time.Timer
@@ -225,15 +234,9 @@ func (g *Managed) Refused() bool {
 	return g.refused
 }
 
-func (g *Managed) Running() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.ext != nil || g.starting != nil
-}
-
 func (g *Managed) Park() {
 	g.mu.Lock()
-	if g.resident || g.ext == nil || g.calls > 0 || g.draining || g.retired {
+	if g.resident || g.ext == nil || g.calls > 0 || g.holds > 0 || g.draining || g.retired {
 		g.mu.Unlock()
 		return
 	}
@@ -350,10 +353,14 @@ func (g *Managed) Release() {
 	}
 }
 
-func (g *Managed) beginCall() func() {
+func (g *Managed) beginCall(ctx context.Context) func() {
+	use := !nostart.In(ctx)
 	g.mu.Lock()
 	g.calls++
-	g.idleSeq++
+	if use {
+		g.idleSeq++
+		g.usedAt = time.Now()
+	}
 	g.mu.Unlock()
 	var once sync.Once
 	return func() {
@@ -361,13 +368,34 @@ func (g *Managed) beginCall() func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			g.calls--
+			if use {
+				g.usedAt = time.Now()
+			}
 			g.armIdle()
 		})
 	}
 }
 
+func (g *Managed) Hold(ctx context.Context) (context.Context, func(), bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ext == nil && g.starting == nil {
+		return ctx, nil, false
+	}
+	g.holds++
+	var once sync.Once
+	return nostart.With(ctx), func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.holds--
+			g.armIdle()
+		})
+	}, true
+}
+
 func (g *Managed) Generate(ctx context.Context, account protocol.Account, req llm.Request) *Stream {
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		end()
@@ -381,7 +409,7 @@ func (g *Managed) Generate(ctx context.Context, account protocol.Account, req ll
 }
 
 func (g *Managed) Hook(ctx context.Context, budget time.Duration, call protocol.HookCall, body []byte) (protocol.HookResult, []byte, *hooks.Error) {
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	defer end()
 	g.mu.Lock()
 	ext, starting := g.ext, g.starting != nil
@@ -399,7 +427,7 @@ func (g *Managed) Hook(ctx context.Context, budget time.Duration, call protocol.
 }
 
 func (g *Managed) Route(ctx context.Context, budget time.Duration, call protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	defer end()
 	g.mu.Lock()
 	ext, starting := g.ext, g.starting != nil
@@ -430,7 +458,7 @@ func (g *Managed) CountTokens(ctx context.Context, account protocol.Account, req
 	if !CountsTokens(g.info) {
 		return cannotCount(g.manifest.ID)
 	}
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		end()
@@ -447,7 +475,7 @@ func (g *Managed) Endpoint(ctx context.Context, account protocol.Account, req ll
 	if !ServesEndpoints(g.info) {
 		return servesNoEndpoints(g.manifest.ID, req)
 	}
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		end()
@@ -467,7 +495,7 @@ func (g *Managed) OpenSession(ctx context.Context, account protocol.Account, inf
 	if !g.Acquire() {
 		return nil, g.unavailable("generation %d is being replaced", g.generation)
 	}
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	release := func() {
 		end()
 		g.Release()
@@ -504,7 +532,7 @@ func (g *Managed) OpenSession(ctx context.Context, account protocol.Account, inf
 }
 
 func (g *Managed) Login(ctx context.Context, account protocol.Account, login protocol.Login) *LoginCall {
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		end()
@@ -518,7 +546,7 @@ func (g *Managed) Login(ctx context.Context, account protocol.Account, login pro
 }
 
 func (g *Managed) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e
@@ -568,6 +596,10 @@ func (g *Managed) ensure(ctx context.Context) (*Extension, *llm.Error) {
 			e.RetryAfterMS = wait.Milliseconds() + 1
 			g.mu.Unlock()
 			return nil, e
+		}
+		if nostart.In(ctx) {
+			g.mu.Unlock()
+			return nil, nostart.Refusal(fmt.Sprintf("extension %s %s is not running, and background work does not start it", g.manifest.ID, g.manifest.Version))
 		}
 		restart := g.state == StateCrashed
 		g.mu.Unlock()
@@ -660,7 +692,7 @@ func (g *Managed) now() time.Time {
 }
 
 func (g *Managed) running(ext *Extension, restart bool) {
-	g.ext, g.startedAt = ext, g.now()
+	g.ext, g.startedAt, g.usedAt = ext, g.now(), time.Now()
 	if g.draining {
 		g.setState(StateDraining)
 	} else {
@@ -763,16 +795,16 @@ func (g *Managed) armIdle() {
 		g.idle.Stop()
 		g.idle = nil
 	}
-	if g.policy.IdleStop <= 0 || g.ext == nil || g.calls > 0 || g.draining || g.retired || g.resident {
+	if g.policy.IdleStop <= 0 || g.ext == nil || g.calls > 0 || g.holds > 0 || g.draining || g.retired || g.resident {
 		return
 	}
 	seq := g.idleSeq
-	g.idle = time.AfterFunc(g.policy.IdleStop, func() { g.idleStop(seq) })
+	g.idle = time.AfterFunc(max(time.Until(g.usedAt.Add(g.policy.IdleStop)), 0), func() { g.idleStop(seq) })
 }
 
 func (g *Managed) idleStop(seq uint64) {
 	g.mu.Lock()
-	if seq != g.idleSeq || g.calls > 0 || g.ext == nil || g.draining || g.retired {
+	if seq != g.idleSeq || g.calls > 0 || g.holds > 0 || g.ext == nil || g.draining || g.retired {
 		g.mu.Unlock()
 		return
 	}

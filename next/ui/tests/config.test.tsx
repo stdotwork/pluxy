@@ -355,7 +355,7 @@ test("a refused PATCH puts the row back with core's reason", async () => {
   expect(all(r, "p").some((p) => attribute(p, "data-tone") === "danger")).toBe(true);
 });
 
-test("a number the field refuses goes back without calling core", async () => {
+test("a number the field refuses keeps the typed text without calling core", async () => {
   const w = world();
   const { root } = await w.logging();
   const before = w.calls.length;
@@ -364,7 +364,7 @@ test("a number the field refuses goes back without calling core", async () => {
   await blur(input);
   expect(w.calls.slice(before).filter((c) => c.method === "PATCH")).toHaveLength(0);
   const r = row(root, "Failed requests to keep");
-  expect((all(r, "input")[0] as FakeNode).value).toBe("10");
+  expect((all(r, "input")[0] as FakeNode).value).toBe("2.5");
   expect(r.textContent).toContain("Enter a whole number.");
 });
 

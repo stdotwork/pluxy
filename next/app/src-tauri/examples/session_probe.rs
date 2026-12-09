@@ -16,13 +16,15 @@ fn main() {
         ["portal"] => linux::portal(),
         ["owner", name] => linux::owner(name),
         ["tray", pid, action] => linux::tray(pid, action),
+        ["sni", pid] => linux::sni(pid),
+        ["settings-portal", scheme] => linux::settings_portal(scheme),
         ["adopt-core", cores, program] => adopt_core(cores, program),
         ["install-core", cores, source, version] => install_core(cores, source, version),
         #[cfg(debug_assertions)]
         ["trust-marker", home] => pluxy_app::trust::write_test_marker(std::path::Path::new(home))
             .map(|nonce| vec![format!("nonce={nonce}")]),
         _ => Err(
-            "usage: session_probe documents <file> | documents-delete <doc> | watcher | portal | owner <name> | tray <pid> <action> | trust-marker <home> | adopt-core <cores> <program> | install-core <cores> <source> <version>"
+            "usage: session_probe documents <file> | documents-delete <doc> | watcher | portal | owner <name> | tray <pid> <action> | sni <pid> | settings-portal <dark|light|none> | trust-marker <home> | adopt-core <cores> <program> | install-core <cores> <source> <version>"
                 .into(),
         ),
     };
@@ -63,15 +65,16 @@ fn install_core(cores: &str, source: &str, version: &str) -> Result<Vec<String>,
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::collections::HashMap;
     use std::fs::OpenOptions;
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::Path;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use gio::glib::variant::{Handle, ObjectPath};
-    use gio::glib::{timeout_future, MainContext, Variant, VariantTy};
+    use gio::glib::{timeout_future, MainContext, MainLoop, Variant, VariantTy};
     use gio::prelude::{ToVariant, UnixFDListExtManual};
     use gio::{
         bus_get_sync, BusType, Cancellable, DBusCallFlags, DBusConnection, DBusMessage,
@@ -87,6 +90,35 @@ mod linux {
     const WATCHER: &str = "org.kde.StatusNotifierWatcher";
     const ITEM: &str = "org.kde.StatusNotifierItem";
     const ITEM_PATH: &str = "/StatusNotifierItem";
+    const DESKTOP_PATH: &str = "/org/freedesktop/portal/desktop";
+    const SETTINGS: &str = "org.freedesktop.portal.Settings";
+    const APPEARANCE: &str = "org.freedesktop.appearance";
+    const COLOR_SCHEME: &str = "color-scheme";
+    const OPAQUE: u8 = 128;
+    const SAME_COLOR: u8 = 8;
+
+    const SETTINGS_XML: &str = r#"<node><interface name="org.freedesktop.portal.Settings">
+        <method name="ReadAll">
+            <arg type="as" name="namespaces" direction="in"/>
+            <arg type="a{sa{sv}}" name="value" direction="out"/>
+        </method>
+        <method name="Read">
+            <arg type="s" name="namespace" direction="in"/>
+            <arg type="s" name="key" direction="in"/>
+            <arg type="v" name="value" direction="out"/>
+        </method>
+        <method name="ReadOne">
+            <arg type="s" name="namespace" direction="in"/>
+            <arg type="s" name="key" direction="in"/>
+            <arg type="v" name="value" direction="out"/>
+        </method>
+        <signal name="SettingChanged">
+            <arg type="s" name="namespace"/>
+            <arg type="s" name="key"/>
+            <arg type="v" name="value"/>
+        </signal>
+        <property name="version" type="u" access="read"/>
+    </interface></node>"#;
 
     const ITEM_XML: &str = r#"<node><interface name="org.kde.StatusNotifierItem">
         <property name="Category" type="s" access="read"/>
@@ -292,19 +324,37 @@ mod linux {
         ])
     }
 
-    pub fn tray(pid: &str, action: &str) -> Lines {
-        use std::collections::HashMap;
+    struct Row {
+        id: i32,
+        label: String,
+        enabled: bool,
+    }
+
+    struct Item {
+        name: String,
+        path: String,
+    }
+
+    fn app_tray(conn: &DBusConnection, pid: &str) -> Result<Item, String> {
         let pid: u32 = pid.parse().map_err(|_| "invalid app pid")?;
-        let conn = session()?;
-        let item = MainContext::default().block_on(app_item(&conn, pid))?;
-        let (name, suffix) = item
-            .split_once('/')
-            .ok_or_else(|| format!("the app's tray item {item} has no object path"))?;
-        let path = format!("/{suffix}");
+        let item = MainContext::default().block_on(app_item(conn, pid))?;
+        Ok(match item.find('/') {
+            Some(at) => Item {
+                name: item[..at].to_string(),
+                path: item[at..].to_string(),
+            },
+            None => Item {
+                name: item,
+                path: ITEM_PATH.to_string(),
+            },
+        })
+    }
+
+    fn menu_path(conn: &DBusConnection, item: &Item) -> Result<String, String> {
         let (menu,) = call(
-            &conn,
-            name,
-            &path,
+            conn,
+            &item.name,
+            &item.path,
             "org.freedesktop.DBus.Properties",
             "Get",
             Some(&(ITEM, "Menu").to_variant()),
@@ -312,20 +362,24 @@ mod linux {
         )?
         .get::<(Variant,)>()
         .ok_or("Menu is not a variant")?;
-        let menu = menu
+        Ok(menu
             .get::<ObjectPath>()
-            .ok_or("Menu is not an object path")?;
-        let interface = "com.canonical.dbusmenu";
+            .ok_or("Menu is not an object path")?
+            .as_str()
+            .to_string())
+    }
+
+    fn menu_rows(conn: &DBusConnection, item: &Item, menu: &str) -> Result<Vec<Row>, String> {
         let layout = call(
-            &conn,
-            name,
-            menu.as_str(),
-            interface,
+            conn,
+            &item.name,
+            menu,
+            "com.canonical.dbusmenu",
             "GetLayout",
             Some(&(0i32, -1i32, Vec::<String>::new()).to_variant()),
             "(u(ia{sv}av))",
         )?;
-        fn walk(node: Variant, rows: &mut Vec<(i32, String, bool)>) -> Result<(), String> {
+        fn walk(node: Variant, rows: &mut Vec<Row>) -> Result<(), String> {
             let (id, props, children) = node
                 .get::<(i32, HashMap<String, Variant>, Vec<Variant>)>()
                 .ok_or("invalid dbusmenu layout")?;
@@ -337,7 +391,7 @@ mod linux {
                 .get("enabled")
                 .and_then(|v| v.get::<bool>())
                 .unwrap_or(true);
-            rows.push((id, label, enabled));
+            rows.push(Row { id, label, enabled });
             for child in children {
                 walk(child, rows)?;
             }
@@ -345,29 +399,264 @@ mod linux {
         }
         let mut rows = Vec::new();
         walk(layout.child_value(1), &mut rows)?;
-        let mut out = vec![format!("item={name}{path}")];
-        for (_, label, enabled) in &rows {
-            if !label.is_empty() {
-                out.push(format!("{label}={enabled}"));
+        Ok(rows)
+    }
+
+    pub fn tray(pid: &str, action: &str) -> Lines {
+        let conn = session()?;
+        let item = app_tray(&conn, pid)?;
+        let menu = menu_path(&conn, &item)?;
+        let rows = menu_rows(&conn, &item, &menu)?;
+        let mut out = vec![format!("item={}{}", item.name, item.path)];
+        for row in &rows {
+            if !row.label.is_empty() {
+                out.push(format!("{}={}", row.label, row.enabled));
             }
         }
         if action != "inspect" {
-            let (id, _, _) = rows
-                .iter()
-                .find(|(_, label, _)| label == action)
-                .ok_or_else(|| format!("tray has no {action:?} item: {rows:?}"))?;
+            let row = rows.iter().find(|r| r.label == action).ok_or_else(|| {
+                let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+                format!("tray has no {action:?} item: {labels:?}")
+            })?;
             call(
                 &conn,
-                name,
-                menu.as_str(),
-                interface,
+                &item.name,
+                &menu,
+                "com.canonical.dbusmenu",
                 "Event",
-                Some(&(*id, "clicked", 0i32.to_variant(), 0u32).to_variant()),
+                Some(&(row.id, "clicked", 0i32.to_variant(), 0u32).to_variant()),
                 "()",
             )?;
             out.push(format!("clicked={action}"));
         }
         Ok(out)
+    }
+
+    fn without_mnemonic(label: &str) -> String {
+        let mut plain = String::with_capacity(label.len());
+        let mut chars = label.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '_' {
+                plain.push(c);
+            } else if chars.peek() == Some(&'_') {
+                chars.next();
+                plain.push('_');
+            }
+        }
+        plain
+    }
+
+    type Pixmap = (i32, i32, Vec<u8>);
+
+    struct IconVerdict {
+        width: i32,
+        height: i32,
+        opaque: usize,
+        mean: [u8; 3],
+        spread: u8,
+    }
+
+    fn icon_verdict((width, height, argb): &Pixmap) -> Result<IconVerdict, String> {
+        let pixels = usize::try_from(i64::from(*width) * i64::from(*height))
+            .map_err(|_| format!("the icon is {width}x{height}"))?;
+        if pixels == 0 || argb.len() != pixels * 4 {
+            return Err(format!(
+                "the {width}x{height} icon carries {} bytes, not {}",
+                argb.len(),
+                pixels * 4
+            ));
+        }
+        let opaque: Vec<[u8; 3]> = argb
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] >= OPAQUE)
+            .map(|p| [p[1], p[2], p[3]])
+            .collect();
+        if opaque.is_empty() {
+            return Err(format!("the {width}x{height} icon has no opaque pixel"));
+        }
+        let mut mean = [0u8; 3];
+        for (c, m) in mean.iter_mut().enumerate() {
+            let sum: usize = opaque.iter().map(|p| usize::from(p[c])).sum();
+            *m = ((sum + opaque.len() / 2) / opaque.len()) as u8;
+        }
+        let spread = opaque
+            .iter()
+            .flat_map(|p| (0..3).map(move |c| p[c].abs_diff(mean[c])))
+            .max()
+            .unwrap_or(0);
+        Ok(IconVerdict {
+            width: *width,
+            height: *height,
+            opaque: opaque.len(),
+            mean,
+            spread,
+        })
+    }
+
+    pub fn sni(pid: &str) -> Lines {
+        let conn = session()?;
+        let item = app_tray(&conn, pid)?;
+        let (props,) = call(
+            &conn,
+            &item.name,
+            &item.path,
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            Some(&(ITEM,).to_variant()),
+            "(a{sv})",
+        )?
+        .get::<(HashMap<String, Variant>,)>()
+        .ok_or("GetAll answered with something else than properties")?;
+        let prop = |name: &str| {
+            props
+                .get(name)
+                .ok_or_else(|| format!("the item {}{} has no {name}", item.name, item.path))
+        };
+        let title = prop("Title")?
+            .get::<String>()
+            .ok_or("Title is not a string")?;
+        let tooltip = prop("ToolTip")?;
+        let (_, _, tip_title, description) = tooltip
+            .get::<(String, Vec<Pixmap>, String, String)>()
+            .ok_or_else(|| format!("ToolTip is a {}, not (sa(iiay)ss)", tooltip.type_()))?;
+        let icons = prop("IconPixmap")?;
+        let icons = icons
+            .get::<Vec<Pixmap>>()
+            .ok_or_else(|| format!("IconPixmap is a {}, not a(iiay)", icons.type_()))?;
+        let largest = icons
+            .iter()
+            .max_by_key(|(w, h, _)| i64::from(*w) * i64::from(*h))
+            .ok_or("IconPixmap holds no icon")?;
+        let icon = icon_verdict(largest)?;
+        let menu = menu_path(&conn, &item)?;
+        let rows: Vec<serde_json::Value> = menu_rows(&conn, &item, &menu)?
+            .iter()
+            .filter(|r| !r.label.is_empty())
+            .map(|r| serde_json::json!({"label": without_mnemonic(&r.label), "enabled": r.enabled}))
+            .collect();
+        let [r, g, b] = icon.mean;
+        Ok(vec![
+            format!("item={}{}", item.name, item.path),
+            format!("title={}", serde_json::json!(title)),
+            format!("tooltip_title={}", serde_json::json!(tip_title)),
+            format!("tooltip={}", serde_json::json!(description)),
+            format!("icons={}", icons.len()),
+            format!("icon_size={}x{}", icon.width, icon.height),
+            format!("icon_opaque={}", icon.opaque),
+            format!("icon_mono={}", icon.spread <= SAME_COLOR),
+            format!("icon_spread={}", icon.spread),
+            format!("icon_rgb=#{r:02x}{g:02x}{b:02x}"),
+            format!("menu={}", serde_json::Value::Array(rows)),
+        ])
+    }
+
+    fn scheme_of(word: &str) -> Option<u32> {
+        match word {
+            "none" => Some(0),
+            "dark" => Some(1),
+            "light" => Some(2),
+            _ => None,
+        }
+    }
+
+    pub fn settings_portal(first: &str) -> Lines {
+        let scheme =
+            Arc::new(AtomicU32::new(scheme_of(first).ok_or_else(|| {
+                format!("no colour scheme {first:?}: dark, light or none")
+            })?));
+        let conn = session()?;
+        let node = DBusNodeInfo::for_xml(SETTINGS_XML).map_err(|e| e.message().to_string())?;
+        let interface = node
+            .lookup_interface(SETTINGS)
+            .ok_or("the settings interface is missing")?;
+        let served = Arc::clone(&scheme);
+        conn.register_object(DESKTOP_PATH, &interface)
+            .method_call(move |_, _, _, _, method, params, call| {
+                let now = served.load(Ordering::SeqCst).to_variant();
+                match method {
+                    "ReadAll" => {
+                        let wanted = params
+                            .get::<(Vec<String>,)>()
+                            .map(|(n,)| n)
+                            .unwrap_or_default();
+                        let mut all: HashMap<String, HashMap<String, Variant>> = HashMap::new();
+                        if wanted.is_empty()
+                            || wanted
+                                .iter()
+                                .any(|n| n == APPEARANCE || n == "org.freedesktop.*")
+                        {
+                            all.insert(
+                                APPEARANCE.to_string(),
+                                HashMap::from([(COLOR_SCHEME.to_string(), now)]),
+                            );
+                        }
+                        call.return_value(Some(&(all,).to_variant()));
+                    }
+                    "Read" | "ReadOne" => match params.get::<(String, String)>() {
+                        Some((namespace, key))
+                            if namespace == APPEARANCE && key == COLOR_SCHEME =>
+                        {
+                            let value = if method == "Read" {
+                                Variant::from_variant(&now)
+                            } else {
+                                now
+                            };
+                            call.return_value(Some(&(value,).to_variant()));
+                        }
+                        _ => call.return_dbus_error(
+                            "org.freedesktop.portal.Error.NotFound",
+                            "this test portal serves only org.freedesktop.appearance color-scheme",
+                        ),
+                    },
+                    _ => call.return_dbus_error(
+                        "org.freedesktop.DBus.Error.UnknownMethod",
+                        &format!("this test portal has no {method}"),
+                    ),
+                }
+            })
+            .property(|_, _, _, _, _| 2u32.to_variant())
+            .build()
+            .map_err(|e| format!("cannot export {SETTINGS}: {}", e.message()))?;
+        let (granted,) = bus_call(&conn, "RequestName", &(DESKTOP, 4u32).to_variant(), "(u)")?
+            .get::<(u32,)>()
+            .ok_or("RequestName answered with something else than a code")?;
+        if granted != 1 {
+            let holder = owner_pid(&conn, DESKTOP)
+                .map(|p| format!("pid {p}"))
+                .unwrap_or_else(|e| e);
+            return Err(format!(
+                "cannot own {DESKTOP} (code {granted}): {holder} has it"
+            ));
+        }
+        println!("portal_pid={}", std::process::id());
+        println!("scheme={}", scheme.load(Ordering::SeqCst));
+        let changes = Arc::clone(&scheme);
+        let signals = conn.clone();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines() {
+                let Ok(line) = line else { break };
+                let Some(next) = scheme_of(line.trim()) else {
+                    println!("error=no colour scheme {line:?}");
+                    continue;
+                };
+                changes.store(next, Ordering::SeqCst);
+                match signals.emit_signal(
+                    None,
+                    DESKTOP_PATH,
+                    SETTINGS,
+                    "SettingChanged",
+                    Some(&(APPEARANCE, COLOR_SCHEME, next.to_variant()).to_variant()),
+                ) {
+                    Ok(()) => println!("scheme={next}"),
+                    Err(e) => println!("error=SettingChanged: {}", e.message()),
+                }
+            }
+            std::process::exit(0);
+        });
+        MainLoop::new(None, false).run();
+        Ok(vec![])
     }
 
     async fn registered_items(conn: &DBusConnection) -> Result<Vec<String>, String> {

@@ -10,12 +10,16 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/audioinput"
 	"github.com/stdotwork/pluxy/next/format/internal/clienttools"
 	mediainput "github.com/stdotwork/pluxy/next/format/internal/media"
+	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-const format = llm.FormatOpenAIChat
+const (
+	format            = llm.FormatOpenAIChat
+	maxChatCandidates = 128
+)
 
 type chatRequest struct {
 	Model               string            `json:"model"`
@@ -587,11 +591,12 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			out.Verbosity = v
 		}
 	}
+	caps := models.OpenAI(req.Model)
 	if n := req.Options.CandidateCount; !own && n > 1 {
 		switch {
 		case !opts.CandidateCount:
 			e.lose(llm.LossDropped, llm.CandidateCountPath(req), llm.CandidateCountUnsent)
-		case !supportsCandidateCount(req.Model):
+		case !caps.CandidateCount:
 			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("Chat Completions model %q does not support translated n > 1", req.Model))
 		case n > maxChatCandidates:
 			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("Chat Completions n must be at most %d", maxChatCandidates))
@@ -637,7 +642,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				e.lose(llm.LossDropped, p, "Chat Completions has no external_web_access setting for web_search_options")
 				continue
 			}
-			if !isSearchModel(req.Model) {
+			if !caps.WebSearch {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("Chat Completions model %q does not support web_search_options (only specialized search models such as gpt-5-search-api do)", req.Model))
 				continue
 			}

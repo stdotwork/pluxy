@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/nostart"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -34,6 +35,9 @@ type fakeProvider struct {
 	onInfo  func(n int)
 	infos   int
 	lends   bool
+	noStart []bool
+	stopped bool
+	refused int
 }
 
 func (p *fakeProvider) Info() protocol.Info {
@@ -66,7 +70,12 @@ func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account) (*protoc
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.stopped && nostart.In(ctx) {
+		p.refused++
+		return nil, nostart.Refusal("extension test/oauth is not running, and background work does not start it")
+	}
 	p.calls++
+	p.noStart = append(p.noStart, nostart.In(ctx))
 	if p.fail != nil {
 		return nil, p.fail
 	}

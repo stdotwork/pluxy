@@ -352,7 +352,7 @@ func TestMessagesToResponsesChatGemini(t *testing.T) {
 		"usage": {"input_tokens": 10, "output_tokens": 5}
 	}`)
 
-	nonStreamEvs, err := anthropicmessages.DecodeResponse(msgBody)
+	nonStreamEvs, err := anthropicmessages.DecodeResponse(msgBody, true)
 	if err != nil {
 		t.Fatalf("messages DecodeResponse: %v", err)
 	}
@@ -436,7 +436,7 @@ func TestMessagesToResponsesChatGemini(t *testing.T) {
 		})
 	}
 
-	directMsgEvs, err := anthropicmessages.DecodeResponse(msgBody)
+	directMsgEvs, err := anthropicmessages.DecodeResponse(msgBody, true)
 	if err != nil {
 		t.Fatalf("direct messages decode: %v", err)
 	}
@@ -671,7 +671,7 @@ func TestBadMetadataAndNonHTTPURLsNeverFailReply(t *testing.T) {
 		]}],
 		"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}
 	}`)
-	evs, err = anthropicmessages.DecodeResponse(badMsg)
+	evs, err = anthropicmessages.DecodeResponse(badMsg, true)
 	if err != nil {
 		t.Fatalf("bad messages citations failed: %v", err)
 	}
@@ -938,7 +938,7 @@ func TestSearchQueriesAcrossFormats(t *testing.T) {
 		{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com/oslo","title":"Oslo","encrypted_content":"E"}]},
 		{"type":"server_tool_use","id":"srvtoolu_2","name":"web_search","input":{"query":"bergen rain"}},
 		{"type":"web_search_tool_result","tool_use_id":"srvtoolu_2","content":[]},
-		{"type":"text","text":"Rain."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+		{"type":"text","text":"Rain."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`), true)
 	if err != nil {
 		t.Fatal(err)
 	}

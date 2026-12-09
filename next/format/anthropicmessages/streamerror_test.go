@@ -31,7 +31,7 @@ func TestErrorTypeDecidesTheCodeAndScope(t *testing.T) {
 			if !errors.As(err, &e) || e.Code != tc.code || e.Scope != tc.scope || e.ProviderCode != tc.typ || e.Retryable {
 				t.Fatalf("stream error = %+v, want %s on %q from %q, not retryable", e, tc.code, tc.scope, tc.typ)
 			}
-			_, err = DecodeResponse([]byte(frame))
+			_, err = DecodeResponse([]byte(frame), true)
 			if !errors.As(err, &e) || e.Code != tc.code || e.Scope != tc.scope {
 				t.Fatalf("response error = %+v, want %s on %q", e, tc.code, tc.scope)
 			}

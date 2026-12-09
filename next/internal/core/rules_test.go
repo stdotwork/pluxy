@@ -25,6 +25,7 @@ const (
 	rulesPackage  = "acme/rules"
 	requestsLog   = "requests.log"
 	nativesLog    = "natives.log"
+	checksLog     = "checks.log"
 	optionsLog    = "options.log"
 	noQuotaFile   = "no-quota"
 	rulesManifest = `{"manifest_version": 2, "id": "acme/rules", "version": "1.0.0", "title": "Acme rules", "summary": "Hides keys.",
@@ -35,6 +36,12 @@ const (
 
 func serveEchoFake() {
 	ext := sdk.Extension{ID: echoFakeID, Version: "0.0.0",
+		Check: func(_ context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
+			if err := appendLine(checksLog, []byte(call.Account.ID)); err != nil {
+				return nil, err
+			}
+			return &protocol.CheckResult{Detail: "checked " + call.Account.ID}, nil
+		},
 		Quota: func(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			used := 42.0
 			return &protocol.Quota{Plan: "fake", Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: &used, ResetsAt: 1798797600}}}, nil

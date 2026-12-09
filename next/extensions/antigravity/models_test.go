@@ -333,6 +333,27 @@ func TestListModelsReadsTheRecordedReply(t *testing.T) {
 	}
 }
 
+func TestListModelsReadsThinkingLevel(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+	srv := agtest.New(t)
+	srv.ModelsReply = agtest.RecordedModels
+	modelIDs(t, srv, "recorded", 0, "")
+
+	for _, tc := range []struct {
+		model string
+		want  int
+	}{
+		{"claude-opus-5-5-high", 3},
+		{"gemini-3.8-flash-low", 1},
+		{"claude-opus-4-6-thinking", 0},
+	} {
+		if got := metaFor("recorded", agtest.Project, srv.URL, tc.model).ThinkingLevel; got != tc.want {
+			t.Errorf("%s ThinkingLevel = %d, want %d", tc.model, got, tc.want)
+		}
+	}
+}
+
 func TestListModelsKeepsABoundedNumberOfLists(t *testing.T) {
 	clock := time.Now()
 	useModelsClock(t, &clock)
