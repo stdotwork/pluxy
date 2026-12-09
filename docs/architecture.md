@@ -394,7 +394,7 @@ match.
   retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
   until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
   so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
-  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
+  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once, unless its provider already refused to renew it. A prompt over
   the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
@@ -414,6 +414,10 @@ match.
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
   `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
+  renewal the provider refuses outright marks the record `reauth_required` and stops automatic renewals,
+  and requests keep using its access token until it expires, when core holds the account (`LastsUntil`,
+  checked at least once a minute); when a 401 started that renewal, core holds the account at once and
+  remembers, until it restarts, that the provider refused that token (`spent` in `manager.go`); a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
   core that stops before a save works leaves the old credential on disk. Before each renewal core
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
