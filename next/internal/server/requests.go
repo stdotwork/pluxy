@@ -16,14 +16,16 @@ import (
 )
 
 type Requests struct {
-	mu   sync.Mutex
-	open map[string]*running
+	mu    sync.Mutex
+	open  map[string]*running
+	added uint64
 }
 
 func NewRequests() *Requests { return &Requests{open: map[string]*running{}} }
 
 type running struct {
 	id       string
+	seq      uint64
 	start    time.Time
 	endpoint string
 	client   netip.Addr
@@ -77,6 +79,8 @@ func (q *Requests) beginTurn(r *http.Request, g *Generation, id string, start ti
 
 func (q *Requests) add(e *running) {
 	q.mu.Lock()
+	q.added++
+	e.seq = q.added
 	q.open[e.id] = e
 	q.mu.Unlock()
 }
@@ -141,7 +145,7 @@ func (q *Requests) List() []management.RunningRequest {
 	}
 	q.mu.Unlock()
 	slices.SortFunc(es, func(a, b *running) int {
-		return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.id, b.id))
+		return cmp.Or(a.start.Compare(b.start), cmp.Compare(a.seq, b.seq))
 	})
 	for _, e := range es {
 		out = append(out, e.view())

@@ -15,6 +15,7 @@ const t = strings("routing.rulesPage", {
   choosing: "Choosing an account",
   failing: "When an account fails",
   out: "When every account is out",
+  waiting: "While an answer is on its way",
   more: "More",
   mix: "Subscriptions and API keys",
   mixAbout:
@@ -105,12 +106,32 @@ export function RoutingRulesPage() {
                       format={core.format}
                       reload={core.reload}
                     />
+                    <Rule
+                      def={ruleDef("routing.pause_provider_after")}
+                      settings={data}
+                      format={core.format}
+                      reload={core.reload}
+                    />
+                    <Rule
+                      def={ruleDef("routing.max_provider_attempts")}
+                      settings={data}
+                      format={core.format}
+                      reload={core.reload}
+                    />
                   </div>
                 </details>
               </SettingGroup>
               <SettingGroup title={t("out")}>
                 <Rule
                   def={ruleDef("routing.cooldown.quota-response-mode")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
+              </SettingGroup>
+              <SettingGroup title={t("waiting")}>
+                <Rule
+                  def={ruleDef("routing.nonstream_keepalive_ms")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}

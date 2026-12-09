@@ -166,7 +166,7 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	if !ownerOnly(t, file) {
 		t.Errorf("%s has mode %v, want 0600", file, fi.Mode().Perm())
 	}
 	if b, _ := os.ReadFile(file); !strings.Contains(string(b), `"account": "a"`) || strings.Contains(string(b), `"account": "b"`) {

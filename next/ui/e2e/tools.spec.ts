@@ -242,14 +242,19 @@ test("a refused delete of the last key shows the same line", async ({ page }) =>
   const all = await core.mgmt<{ keys: { id: string }[] }>("GET", "/client-keys");
   const first = all.body.keys[0];
   await core.mgmt("DELETE", `/client-keys/${first?.id}`);
+  const statuses: number[] = [];
+  page.on("response", (r) => {
+    if (r.request().method() === "DELETE" && r.url().includes("/client-keys/")) statuses.push(r.status());
+  });
   const asked = page.waitForResponse(
-    (r) => r.request().method() === "DELETE" && r.url().includes("/client-keys/"),
+    (r) => r.request().method() === "DELETE" && r.url().includes("/client-keys/") && r.status() !== 412,
   );
   const last = keys(page).locator('[data-part="tool-key"]').nth(1);
   await openKeyMenu(last);
   await last.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await last.getByRole("button", { name: "Yes, delete", exact: true }).click();
   expect((await asked).status()).toBe(409);
+  expect(statuses).toEqual([412, 409]);
   await expect(last).toContainText("Add another key before deleting this one.");
 });
 

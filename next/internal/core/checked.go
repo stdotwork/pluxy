@@ -14,10 +14,11 @@ type checkedStore struct {
 	file  stateFile
 	mu    sync.Mutex
 	known map[string]*host.Checked
+	tried map[string]string
 }
 
 func newCheckedStore(dir string) *checkedStore {
-	k := &checkedStore{file: stateFile{path: filepath.Join(dir, checkedFile), version: 1, what: "extension checks"}}
+	k := &checkedStore{file: stateFile{path: filepath.Join(dir, checkedFile), version: 1, what: "extension checks"}, tried: map[string]string{}}
 	if !k.file.load(&k.known) || k.known == nil {
 		k.known = map[string]*host.Checked{}
 	}
@@ -30,11 +31,27 @@ func (k *checkedStore) get(path string) *host.Checked {
 	return k.known[path]
 }
 
-func (k *checkedStore) keep(exts map[string]*host.Managed, off []string) {
+func (k *checkedStore) triedBefore(path, fingerprint string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.tried[path] == fingerprint
+}
+
+func (k *checkedStore) markTried(path, fingerprint string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.tried[path] = fingerprint
+}
+
+func (k *checkedStore) keep(exts map[string]*host.Managed, off []string, offInfo map[string]*host.Checked) {
 	known := make(map[string]*host.Checked, len(exts)+len(off))
 	k.mu.Lock()
 	for _, path := range off {
-		if c := k.known[path]; c != nil {
+		c := offInfo[path]
+		if c == nil {
+			c = k.known[path]
+		}
+		if c != nil {
 			known[path] = c
 		}
 	}

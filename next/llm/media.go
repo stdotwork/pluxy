@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"mime"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 // Output media kinds (protocol minor version 33).
@@ -77,7 +79,7 @@ func SafeOutputMediaKind(mediaType string) (kind, problem string) {
 		return "", "invalid media type"
 	}
 	switch {
-	case base == "image/svg+xml":
+	case wirecase.IsMediaType(base, "image/svg+xml"):
 		return "", "image/svg+xml is not carried"
 	case outputImageTypes[base]:
 		return MediaImage, ""

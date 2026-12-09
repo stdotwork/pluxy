@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func TestXSearchRequests(t *testing.T) {
@@ -36,11 +37,11 @@ func TestXSearchRequests(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					var received []byte
-					srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						received, _ = io.ReadAll(r.Body)
 						w.WriteHeader(400)
 						io.WriteString(w, `{"error":"fixture stop"}`)
-					}))
+					})))
 					defer srv.Close()
 					set, _ := json.Marshal(map[string]any{"base_url": srv.URL, "inject_x_search": tc.inject})
 					cred := &protocol.Credential{Kind: kind, APIKey: "local-fixture", AccessToken: "local-fixture"}
@@ -122,10 +123,10 @@ func TestXSearchJSONReply(t *testing.T) {
 		for _, inject := range []bool{false, true} {
 			t.Run(fmt.Sprintf("native_%v_inject_%v", native, inject), func(t *testing.T) {
 				const reply = `{"id":"resp_search","model":"grok-4.6","object":"response","status":"completed","output":[{"type":"custom_tool_call","id":"trace","call_id":"xs_call_1","name":"x_keyword_search","input":"internal query"},{"type":"function_call","id":"real","call_id":"client_1","name":"x_keyword_search","arguments":"{}"},{"type":"x_search_call","id":"search","status":"completed"},{"type":"message","id":"msg","role":"assistant","content":[{"type":"output_text","text":"Answer","annotations":[{"type":"url_citation","url":"https://x.com/example/status/1","title":"source","start_index":0,"end_index":6}]}]}],"usage":{"input_tokens":11,"output_tokens":7}}`
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					io.WriteString(w, reply)
-				}))
+				})))
 				defer srv.Close()
 				body := `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"x_keyword_search"}`
 				if native {

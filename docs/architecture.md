@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Quota from other services (`quota-readers`), a quota reader for Ollama Cloud and Z.ai accounts, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -50,7 +50,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`); also runs desktop-app tool programs for core (`apptool.go`, `apptool_vault.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
-| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install that did not finish (`journal.go`) |
+| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
@@ -143,7 +143,7 @@ from the signature, the keys it trusts and the bundled registry's digest stamped
 unverified package only when the request says a person agreed, and disables installed packages an
 index revokes ([protocol.md](protocol.md#trust-tiers)). A new release must start and answer
 its handshake before core switches to it; the old one finishes its requests, and its files stay as the package's previous version.
-Core keeps one previous version per package. `pluxy ext rollback` and a rollback after a quarantine within 10 minutes of an install switch back to it through the same steps as an install (`next/internal/core/rollback.go`); a revocation is recorded on it (`next/internal/core/trust.go`). `state/updates.json` holds the last update check (`next/internal/core/updates.go`). Before an install sets the installed copy aside, it writes a journal beside it, and core's start reads the journals to put a copy back that an install left aside (`next/internal/packages/journal.go`).
+Core keeps one previous version per package. `pluxy ext rollback` and a rollback after a quarantine within 10 minutes of an install switch back to it through the same steps as an install (`next/internal/core/rollback.go`); a revocation is recorded on it (`next/internal/core/trust.go`). `state/updates.json` holds the last update check (`next/internal/core/updates.go`). An install never moves an installed copy: a copy of the same version goes in a folder of its own, named in the install record, and core removes the old folder once its program has exited. Core's start reads the journals older cores wrote beside a copy they set aside, and puts back a copy such an install left aside (`next/internal/packages/journal.go`).
 A package can also be installed as a trial (`next/internal/core/trial.go`): its files go under the
 packages folder's `.trial`, its record lives only in memory and is never written to
 `packages.json`, and core deletes `.trial` when it stops and when it starts. Keeping a trial copies
@@ -154,9 +154,10 @@ files are unchanged keeps its process.
 Core checks a package when it is installed, upgraded, turned on or its files change: it hashes the
 files, starts the program for its handshake and `describe`, stops it, and keeps the result with
 each file's size, modification time, inode and (on Linux and macOS) change time in
-`state/extensions.json` (`next/internal/host/checked.go`), also while the package is turned off, so a turned-off quota
-reader stays one; turning the package on checks it again. A core that starts with that record
-starts no provider and hashes no program: it runs a provider on the first call that needs it, and
+`state/extensions.json` (`next/internal/host/checked.go`). A package that is turned off is checked the same
+way whenever the record holds no check of its current files (it was installed, updated or replaced while off; one whose check fails is tried again when core
+starts or its files change, and a revoked one is never run), so a turned-off quota reader stays one; turning the package on checks it
+again. A core that starts with that record starts no provider and hashes no program: it runs a provider on the first call that needs it, and
 hashes its files again only when one of those changed. A first-use start that finds changed files
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
 checks keep their results in `state/checks.json` and run again only for a new or changed account,
@@ -201,7 +202,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   port, and fails if the credential arrives there.
 - `sdk.Redact(ctx, secret)` registers a secret a handler derived during a call. Before it writes a
   frame, the SDK removes the registered secrets and the call's credential (a session turn's also the
-  session's), with `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
+  session's, without the `data` members the `sdk.Extension`'s `Credential` declares public), with
+  `protocol.NewRedactor`, from what core's redactor covers in every `Stream` event
   (error text and codes, raw data, response and call IDs, usage and the like; the deltas and item
   names of generated events are left as they are, those of candidate events are not), from every
   error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
@@ -292,7 +294,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 `next/format/` has `ParseRequest`, `EncodeRequest`, `NewStreamDecoder`, `NewStreamWriter` and
 `NewAggregator`. A field one format cannot carry is reported as an `llm.Loss`, never dropped
 silently; `drop_policy` decides whether a loss refuses the request. URL schemes, data URLs and media
-types are matched case-insensitively through `next/format/internal/media/media.go`. When parser
+types are matched case-insensitively through `next/wirecase` and `next/format/internal/media/media.go`. When parser
 output changes for an existing body, raise `ParserVersion` in `next/format/format.go`
 (`TestParserVersion` fails until you do): an extension that parses the body itself declares the
 parser version it was built with, and core sends it the client's body only while the versions
@@ -539,11 +541,12 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
+| `next/extensions/quota-readers/quotareaderstest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
-| `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends |
+| `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |

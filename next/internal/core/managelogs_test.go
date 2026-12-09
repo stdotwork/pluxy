@@ -27,31 +27,9 @@ func TestDeleteLogsReportsPartialFailure(t *testing.T) {
 	_, _ = c.logs.Write([]byte("seed\n"))
 
 	logsDir := c.logs.Dir()
-	realDir := logsDir + ".real"
-	if err := os.Rename(logsDir, realDir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(logsDir, []byte("block"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = c.logs.Write([]byte(strings.Repeat("x", logfile.MaxFileSize) + "\n"))
-
-	if err := os.Remove(logsDir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(realDir, logsDir); err != nil {
-		t.Fatal(err)
-	}
-
+	mainLogCannotBeEmptied(t, c, logsDir)
 	rot := filepath.Join(logsDir, "main-2026-11-09T12-00-00.000.log")
 	if err := os.WriteFile(rot, []byte("old\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	mainPath := filepath.Join(logsDir, logfile.Main)
-	if err := os.Remove(mainPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(mainPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
 

@@ -129,7 +129,7 @@ func (m *meter) fail(e *llm.Error, status int) {
 		status = m.sent
 	}
 	ev := m.event(status, route.ResultCode(e))
-	ev.Failed, ev.ErrorCode, ev.Tokens = true, e.Code, usage.TokensOf(e.Usage)
+	ev.Failed, ev.ErrorCode, ev.Tokens = true, route.UsageCode(e), usage.TokensOf(e.Usage)
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
 	}

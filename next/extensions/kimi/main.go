@@ -23,6 +23,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -44,6 +45,7 @@ func main() {
 		Models:       models,
 		Quota:        quota,
 		Catalogue:    &protocol.Catalogue{Providers: []string{"moonshotai"}},
+		Credential:   &protocol.CredentialShape{Public: []string{"device_id"}, KeyPrefixes: []string{"sk-kimi-"}},
 		CountTokens:  countTokens,
 	})
 	if err != nil {
@@ -215,7 +217,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return upstreamError(resp, call.Request.Model)
 	}
 	dec := decoders[up.format]
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		if turn == nil {
 			return relayStream(ctx, resp.Body, send, dec.stream(), call.Request.BodyReachesClient(up.format, true))
 		}

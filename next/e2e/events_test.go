@@ -9,12 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -104,6 +104,7 @@ func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
 	cmd := exec.Command(filepath.Join(binDir, "pluxy"), "events", "--type", "package.changed")
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, env...)
 	cmd.Dir = t.TempDir()
+	testenv.Interruptible(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -174,10 +175,7 @@ func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
 		}
 	}
 
-	if runtime.GOOS == "windows" {
-		return
-	}
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+	if err := testenv.Interrupt(cmd.Process); err != nil {
 		t.Fatal(err)
 	}
 	waited := make(chan error, 1)

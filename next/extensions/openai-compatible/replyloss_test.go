@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type logBuffer struct {
@@ -60,7 +61,7 @@ func TestReplyLossLoggedOnlyWhenTheClientLosesTheCitations(t *testing.T) {
 		fmt.Fprintf(&responsesStream, "data: %s\n\n", ev)
 	}
 
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	up := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")[0] {
 		case "gemini-sse":
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -75,7 +76,7 @@ func TestReplyLossLoggedOnlyWhenTheClientLosesTheCitations(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, responsesStream.String())
 		}
-	}))
+	})))
 	t.Cleanup(up.Close)
 
 	var logs logBuffer

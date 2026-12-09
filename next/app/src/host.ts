@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { flushSync } from "preact/compat";
 import { type CoreEvent, isCoreEvent } from "../../ui/kit/events";
-import type { Feature, Host, Method, Reply } from "../../ui/kit/host";
+import type { CallOptions, Feature, Host, Method, Reply } from "../../ui/kit/host";
 import { plainError } from "./connectionCopy";
 
 export type Mode = "managed" | "local" | "remote";
@@ -196,7 +196,7 @@ export function appHost(
     features.add("followsCoreAddress");
   }
   return {
-    async call<T>(method: Method, path: string, body?: unknown): Promise<Reply<T>> {
+    async call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>> {
       try {
         if (method === "POST" && path === ROTATE) {
           let reply: Reply<T>;
@@ -210,7 +210,15 @@ export function appHost(
           connectionGet().then(refreshed, () => {});
           return reply;
         }
-        return withLogin(await invoke<Reply<T>>("core_call", { method, path, body: body ?? null, core }));
+        return withLogin(
+          await invoke<Reply<T>>("core_call", {
+            method,
+            path,
+            body: body ?? null,
+            core,
+            ...(options?.ifMatch === undefined ? {} : { ifMatch: options.ifMatch }),
+          }),
+        );
       } catch (e) {
         return { status: 0, error: { code: "unavailable", message: String(e) } };
       }

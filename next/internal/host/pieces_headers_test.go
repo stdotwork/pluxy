@@ -25,7 +25,7 @@ func TestPiecesRateLimitHeaders(t *testing.T) {
 		{"minus one", "pluxy1500key", "x-ratelimit-limit-tokens", "-1", "-1"},
 		{"text with a piece of the key", "sk-sweepSecretKey0123456789abcdefXYZ", "x-ratelimit-limit-tokens", "sk-sweepSecret", protocol.Redacted},
 	} {
-		p := pieces{tc.key}
+		p := pieces{secrets: []string{tc.key}}
 		h := map[string]string{tc.header: tc.value}
 		errEv := p.event(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Headers: h}})
 		check := func(where, got string) {

@@ -358,3 +358,39 @@ test("each call and upload names the core its host was made for, so the app neve
   expect(seen[0]?.args).toEqual({ method: "GET", path: "/status", body: null, core: null });
   Reflect.deleteProperty(globalThis, "window");
 });
+
+test("a call passes its If-Match to the app and hands back the ETag the app read, and a call without one sends no ifMatch", async () => {
+  const seen: { cmd: string; args: Record<string, unknown> }[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: (cmd: string, args: Record<string, unknown>) => {
+        seen.push({ cmd, args });
+        return Promise.resolve(
+          args.ifMatch === '"old"'
+            ? { status: 412, error: { code: "conflict", message: "stale" }, etag: '"new"' }
+            : { status: 200, body: { chains: [] }, etag: '"v1"' },
+        );
+      },
+      transformCallback: () => 1,
+    },
+  };
+  const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
+  const read = await host.call("GET", "/chains");
+  expect(read).toEqual({ status: 200, body: { chains: [] }, etag: '"v1"' });
+  const stale = await host.call("PUT", "/chains/main", { name: "main" }, { ifMatch: '"old"' });
+  expect(stale).toMatchObject({ status: 412, etag: '"new"' });
+  expect(seen[0]?.args).toEqual({
+    method: "GET",
+    path: "/chains",
+    body: null,
+    core: "http://127.0.0.1:8400",
+  });
+  expect(seen[1]?.args).toEqual({
+    method: "PUT",
+    path: "/chains/main",
+    body: { name: "main" },
+    core: "http://127.0.0.1:8400",
+    ifMatch: '"old"',
+  });
+  Reflect.deleteProperty(globalThis, "window");
+});

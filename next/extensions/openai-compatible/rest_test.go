@@ -16,6 +16,8 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 type restSeen struct {
@@ -27,14 +29,14 @@ func restUpstream(t *testing.T, handler http.HandlerFunc) (string, func() []rest
 	t.Helper()
 	var mu sync.Mutex
 	var seen []restSeen
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		seen = append(seen, restSeen{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.RawQuery, contentType: r.Header.Get("Content-Type"),
 			accept: r.Header.Get("Accept"), auth: r.Header.Get("Authorization"), body: body})
 		mu.Unlock()
 		handler(w, r)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	return srv.URL, func() []restSeen {
 		mu.Lock()
@@ -124,7 +126,7 @@ func TestOpenAIRESTSendsTheCallToItsURL(t *testing.T) {
 				got[0].contentType != tc.want.contentType || got[0].accept != tc.want.accept || got[0].auth != tc.want.auth || !bytes.Equal(got[0].body, tc.want.body) {
 				t.Fatalf("upstream got %+v, want %+v", got, tc.want)
 			}
-			if rec.format != llm.FormatOpenAIREST || rec.contentType != tc.ctype || !bytes.Equal(reply, tc.reply) || rec.finish == nil {
+			if rec.format != llm.FormatOpenAIREST || !strings.EqualFold(rec.contentType, tc.ctype) || !bytes.Equal(reply, tc.reply) || rec.finish == nil {
 				t.Fatalf("reply %q %q %q, want %q %q", rec.format, rec.contentType, reply, tc.ctype, tc.reply)
 			}
 		})
@@ -316,7 +318,7 @@ func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
 	rec, reply, err := runREST(t, restTestCall(base+"/v1", wireResponses, "gpt-test", false, create))
 	got := seen()
 	if err != nil || len(got) != 1 || got[0].method != http.MethodPost || got[0].path != "/v1/responses" ||
-		string(got[0].body) != `{"background":true,"input":"hi","model":"gpt-test"}` || rec.contentType != "application/json" || !strings.Contains(string(reply), "resp_1") {
+		string(got[0].body) != `{"background":true,"input":"hi","model":"gpt-test"}` || !wirecase.IsMediaType(rec.contentType, "application/json") || !strings.Contains(string(reply), "resp_1") {
 		t.Fatalf("a background create on a Responses wire: %v, upstream got %+v, reply %q", err, got, reply)
 	}
 }

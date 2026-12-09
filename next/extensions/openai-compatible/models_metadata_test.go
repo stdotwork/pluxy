@@ -12,14 +12,15 @@ import (
 
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func TestListModelsKeepsHostMetadata(t *testing.T) {
 	var body, query string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query = r.URL.RawQuery
 		io.WriteString(w, body)
-	}))
+	})))
 	defer srv.Close()
 	call := func() *protocol.ModelList {
 		t.Helper()

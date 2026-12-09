@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func xaiMediaPost(t *testing.T, base, path, contentType string, body []byte) (int, http.Header, []byte) {
@@ -155,7 +156,7 @@ func TestXAIMediaEndpoints(t *testing.T) {
 	t.Run("speech", func(t *testing.T) {
 		status, header, reply := xaiMediaPost(t, base, "/v1/audio/speech", "application/json",
 			[]byte(`{"model":"grok-tts","input":"hello there","voice":"alloy","response_format":"wav"}`))
-		if status != http.StatusOK || header.Get("Content-Type") != "audio/wav" || string(reply) != xaitest.AudioBytes("wav") {
+		if status != http.StatusOK || !wirecase.IsMediaType(header.Get("Content-Type"), "audio/wav") || string(reply) != xaitest.AudioBytes("wav") {
 			t.Fatalf("status %d %s: %q", status, header.Get("Content-Type"), reply)
 		}
 		up := last()

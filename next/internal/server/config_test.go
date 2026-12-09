@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -448,6 +449,9 @@ func TestConfigKnownKeysGetNoWarning(t *testing.T) {
 	}
 }
 
+// From Go 1.27 encoding/json names the list index in a field's path: accounts.0.priority (https://go.dev/doc/go1.27#jsonv2).
+var listIndex = regexp.MustCompile(`\.\d+\.`)
+
 func TestConfigJSONErrorsInTheFilesTerms(t *testing.T) {
 	for _, c := range []struct {
 		name, cfg string
@@ -468,8 +472,9 @@ func TestConfigJSONErrorsInTheFilesTerms(t *testing.T) {
 			if err == nil {
 				t.Fatal("ParseConfig = nil, want an error")
 			}
+			unindexed := listIndex.ReplaceAllString(err.Error(), ".")
 			for _, want := range c.want {
-				if !strings.Contains(err.Error(), want) {
+				if !strings.Contains(unindexed, want) {
 					t.Errorf("error %q lacks %q", err, want)
 				}
 			}

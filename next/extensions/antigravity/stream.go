@@ -17,6 +17,7 @@ type streamDecoder struct {
 	started bool
 	held    []byte
 	notice  *llm.Error
+	legs    legs
 }
 
 func newStreamDecoder(added placeholders) *streamDecoder {
@@ -27,13 +28,25 @@ func newStreamDecoder(added placeholders) *streamDecoder {
 }
 
 func (d *streamDecoder) Decode(data []byte) ([]llm.Event, error) {
-	frame := d.added.strip(unwrap(data))
+	out, err := d.dropContinuation()
+	if err != nil {
+		return out, err
+	}
+	frame, paused := d.legs.take(d.added.strip(unwrap(data)), d.StreamDecoder.Usage())
+	if paused {
+		return out, nil
+	}
 	if !d.started && d.held == nil {
 		if d.notice = noticeError(frame); d.notice != nil {
 			d.held = frame
-			return nil, nil
+			return out, nil
 		}
 	}
+	events, err := d.decodeFrame(frame)
+	return append(out, events...), err
+}
+
+func (d *streamDecoder) decodeFrame(frame []byte) ([]llm.Event, error) {
 	d.started = true
 	var out []llm.Event
 	if d.held != nil {
@@ -49,6 +62,9 @@ func (d *streamDecoder) Decode(data []byte) ([]llm.Event, error) {
 }
 
 func (d *streamDecoder) Close() ([]llm.Event, error) {
+	if d.pending() != "" {
+		return nil, nil
+	}
 	if d.notice != nil {
 		return nil, d.notice
 	}

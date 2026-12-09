@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const updaterID = "test/updater"
@@ -23,17 +25,17 @@ type updaterRelease struct {
 
 func updaterArchive(t *testing.T, r updaterRelease) []byte {
 	t.Helper()
-	prog, err := os.ReadFile(filepath.Join(binDir, "testext"))
+	prog, err := os.ReadFile(filepath.Join(binDir, testenv.Exe("testext")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{"manifest_version": 0, "id": updaterID, "version": r.version, "title": "Updater",
-		"protocol": []int{0}, "programs": map[string]string{platform: "testext"}})
+		"protocol": []int{0}, "programs": map[string]string{platform: testenv.Exe("testext")}})
 	files := []struct {
 		name string
 		mode int64
 		body []byte
-	}{{"pluxy-extension.json", 0o644, m}, {"testext", 0o755, prog}}
+	}{{"pluxy-extension.json", 0o644, m}, {testenv.Exe("testext"), 0o755, prog}}
 	if r.crashes {
 		files = append(files, struct {
 			name string

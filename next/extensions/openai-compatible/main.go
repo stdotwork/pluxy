@@ -25,6 +25,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/limitkind"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -34,7 +35,8 @@ const (
 
 func main() {
 	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall),
-		Catalogue: &protocol.Catalogue{Any: true}, PayloadChannel: "openai"}); err != nil {
+		Catalogue: &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
+		Credential: &protocol.CredentialShape{KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-or-v1-", "sk-kimi-", "sk-", "xai-", "gsk_"}}}); err != nil {
 		fmt.Fprintln(os.Stderr, "openai-compatible:", err)
 		os.Exit(1)
 	}
@@ -160,7 +162,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayStream(ctx, resp.Body, send, wire.format, call.Request.BodyReachesClient(wire.format, true))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

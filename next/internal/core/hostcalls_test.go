@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
@@ -935,5 +936,13 @@ func TestClientRequestRecordsTimeToFirstTokenAndAccountKind(t *testing.T) {
 	finished, _ := awaitEvent[usage.Event](t, sub, management.EventRequestFinished)
 	if finished.TTFTMS == nil || *finished.TTFTMS > finished.LatencyMS || finished.AccountKind != protocol.CredentialAPIKey || finished.CostMissing != usage.MissingTokens {
 		t.Errorf("event %+v", finished)
+	}
+}
+
+func TestHostGenerateRecordsAPausedProviderAsItsOwnCode(t *testing.T) {
+	g := &generation{}
+	paused := &llm.Error{Code: llm.CodeUnavailable, Status: 503, ProviderCode: route.ProviderPaused}
+	if got := g.record(time.Now(), protocol.Generated{}, paused).ErrorCode; got != route.ProviderPaused {
+		t.Errorf("error_code = %q, want %q", got, route.ProviderPaused)
 	}
 }

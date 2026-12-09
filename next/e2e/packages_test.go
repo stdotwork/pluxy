@@ -7,16 +7,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const platform = runtime.GOOS + "/" + runtime.GOARCH
@@ -41,11 +44,7 @@ func TestCommonAppManifestInstall(t *testing.T) {
 		// file busy" (a forked child briefly holds the file open for writing).
 		srv := codextest.New(t)
 		marker := filepath.Join(t.TempDir(), "app-was-run")
-		canary := []byte("#!/bin/sh\nprintf ran > '" + marker + "'\nexit 99\n")
-		control := filepath.Join(t.TempDir(), "app-canary")
-		if err := os.WriteFile(control, canary, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		control, canary := appCanary(t, marker)
 		if err := exec.Command(control).Run(); err == nil {
 			t.Fatal("canary should exit 99")
 		}
@@ -62,6 +61,9 @@ func TestCommonAppManifestInstall(t *testing.T) {
 				t.Fatal(err)
 			}
 			m = bytes.ReplaceAll(m, []byte("linux/amd64"), []byte(platform))
+			for _, p := range []string{"codex", "app-canary"} {
+				m = bytes.ReplaceAll(m, []byte(`"bin/`+p+`"`), []byte(`"bin/`+testenv.Exe(p)+`"`))
+			}
 			u := answeringUpstream(t)
 			index := writeRegistry(t, manifestArchive(t, m, canary), "")
 			if strings.HasPrefix(tc.File, "app-only-") && !tc.ProviderIndex {
@@ -138,14 +140,36 @@ func codexArchive(t *testing.T, version string) []byte {
 	t.Helper()
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": "pluxy/codex", "version": version, "protocol": []int{0},
-		"programs": map[string]string{platform: "bin/codex"},
+		"programs": map[string]string{platform: "bin/" + testenv.Exe("codex")},
 	})
 	return manifestArchive(t, m)
 }
 
-func manifestArchive(t *testing.T, m []byte, canary ...[]byte) []byte {
+func appCanary(t *testing.T, marker string) (string, map[string][]byte) {
 	t.Helper()
-	prog, err := os.ReadFile(filepath.Join(binDir, "codex", "codex"))
+	dir := t.TempDir()
+	control := filepath.Join(dir, "app-canary")
+	if runtime.GOOS == "windows" {
+		control = filepath.Join(dir, testenv.Program(t, dir, "app-canary", appCanaryEnv+"="+marker))
+	} else if err := os.WriteFile(control, []byte("#!/bin/sh\nprintf ran > '"+marker+"'\nexit 99\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for _, e := range entries {
+		if files[e.Name()], err = os.ReadFile(filepath.Join(dir, e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return control, files
+}
+
+func manifestArchive(t *testing.T, m []byte, canary ...map[string][]byte) []byte {
+	t.Helper()
+	prog, err := os.ReadFile(filepath.Join(binDir, "codex", testenv.Exe("codex")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,9 +181,12 @@ func manifestArchive(t *testing.T, m []byte, canary ...[]byte) []byte {
 		mode int64
 		body []byte
 	}
-	files := []archiveFile{{"pluxy-extension.json", 0o644, m}, {"bin/", 0o755, nil}, {"bin/codex", 0o755, prog}}
+	files := []archiveFile{{"pluxy-extension.json", 0o644, m}, {"bin/", 0o755, nil}, {"bin/" + testenv.Exe("codex"), 0o755, prog}}
 	if len(canary) > 0 {
-		files = append(files, archiveFile{"bin/app-canary", 0o755, canary[0]}, archiveFile{"app-pages/", 0o755, nil}, archiveFile{"app-pages/index.html", 0o644, []byte("<!doctype html><title>App only</title>")})
+		for _, name := range slices.Sorted(maps.Keys(canary[0])) {
+			files = append(files, archiveFile{"bin/" + name, 0o755, canary[0][name]})
+		}
+		files = append(files, archiveFile{"app-pages/", 0o755, nil}, archiveFile{"app-pages/index.html", 0o644, []byte("<!doctype html><title>App only</title>")})
 	}
 	for _, f := range files {
 		h := &tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: tar.TypeReg}
@@ -310,7 +337,7 @@ func TestInstallAndRemoveCodexWhileCoreRuns(t *testing.T) {
 	if p := installed.Package; p.ID != "pluxy/codex" || p.Version != "0.1.0" || !p.Enabled || p.SHA256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("installed package = %+v", p)
 	}
-	if _, err := os.Stat(filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", "codex")); err != nil {
+	if _, err := os.Stat(filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", testenv.Exe("codex"))); err != nil {
 		t.Fatalf("installed program: %v", err)
 	}
 	waitStatus(t, base, "codex running", codexRunning)
@@ -433,7 +460,7 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 			t.Fatalf("install: status %d", code)
 		}
 	})
-	prog := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", "codex")
+	prog := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", testenv.Exe("codex"))
 	b, err := os.ReadFile(prog)
 	if err != nil {
 		t.Fatal(err)
@@ -477,7 +504,7 @@ func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) 
 		t.Fatalf("install: status %d", code)
 	}
 	waitStatus(t, base, "codex running", codexRunning)
-	prog := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", "codex")
+	prog := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", testenv.Exe("codex"))
 	b, err := os.ReadFile(prog)
 	if err != nil {
 		t.Fatal(err)

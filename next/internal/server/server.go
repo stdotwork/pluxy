@@ -28,6 +28,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 // MaxRequestBody limits a client request body. The request travels to the extension in one
@@ -379,8 +380,8 @@ func authorized(cfg *Config, r *http.Request, googleKeys bool) bool {
 // clientToken returns the key the client sent: a bearer token, or else x-api-key; with
 // googleKeys (Gemini clients), else x-goog-api-key or the key query parameter.
 func clientToken(r *http.Request, googleKeys bool) string {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	token, ok := wirecase.Bearer(r.Header.Get("Authorization"))
+	if !ok {
 		token = r.Header.Get("X-Api-Key")
 	}
 	if token == "" && googleKeys {

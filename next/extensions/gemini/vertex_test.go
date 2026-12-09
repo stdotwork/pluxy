@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase/wirecasetest"
 )
 
 func vertexCall(t *testing.T, srv *geminitest.Server) sdk.Call {
@@ -266,7 +267,7 @@ func TestTokenFetchErrors(t *testing.T) {
 		}, llm.CodeAuth, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ts := httptest.NewServer(tc.handler)
+			ts := httptest.NewServer(wirecasetest.Handler(tc.handler))
 			defer ts.Close()
 			_, _, err := fetchToken(context.Background(), serviceAccountAt(t, ts.URL+"/token"))
 			var e *llm.Error

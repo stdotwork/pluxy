@@ -79,6 +79,29 @@ func TestPickPortFallsBackWhenTaken(t *testing.T) {
 	}
 }
 
+func TestFreePortIsOutsideTheRangeTheSystemHandsOut(t *testing.T) {
+	lo, hi := ephemeralPorts()
+	for range 20 {
+		p, err := freePort()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p >= lo && p <= hi || p < pickFrom || p >= pickTo {
+			t.Fatalf("free port %d: want one from %d to %d outside the system's %d to %d", p, pickFrom, pickTo-1, lo, hi)
+		}
+		if !portFree(p) {
+			t.Fatalf("free port %d is taken", p)
+		}
+	}
+}
+
+func TestFreePortFallsBackToAnyPortWhenTheRangeCoversItsChoices(t *testing.T) {
+	p, err := freePortOutside(1, 65535)
+	if err != nil || p <= 0 || !portFree(p) {
+		t.Fatalf("freePortOutside(1, 65535) = %d, %v; want a free port the system picked", p, err)
+	}
+}
+
 func TestWriteFirstConfigOnEveryAddress(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	fc, err := WriteFirstConfigOn(path, "0.0.0.0", 8400, "")

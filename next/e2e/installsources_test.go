@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -50,15 +52,15 @@ func codexFolder(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := `{"manifest_version": 0, "id": "pluxy/codex", "version": "0.1.0", "protocol": [0], "programs": {"` + platform + `": "bin/codex"}}`
+	m := `{"manifest_version": 0, "id": "pluxy/codex", "version": "0.1.0", "protocol": [0], "programs": {"` + platform + `": "bin/` + testenv.Exe("codex") + `"}}`
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), []byte(m), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prog, err := os.ReadFile(filepath.Join(binDir, "codex", "codex"))
+	prog, err := os.ReadFile(filepath.Join(binDir, "codex", testenv.Exe("codex")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "codex"), prog, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "bin", testenv.Exe("codex")), prog, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -141,6 +143,16 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		{"pluxy/codex", "folder " + filepath.Join(work, "codex"), []string{"./codex"}, "folder", "idle"},
 		{"acme/file-themes", "an uploaded package file", []string{"./file-themes.tar.gz"}, "file", "active"},
 	}
+	if runtime.GOOS == "windows" {
+		sources = slices.DeleteFunc(sources, func(s struct {
+			id, from string
+			args     []string
+			kind     string
+			state    string
+		}) bool {
+			return s.kind == "url" || s.kind == "github"
+		})
+	}
 	for _, s := range sources {
 		r := runCLIIn(t, work, cliEnv, append([]string{"ext", "install"}, s.args...)...)
 		if r.code != 6 || !strings.Contains(r.stderr, "is unverified and was not installed: run again with --sha256 ") {
@@ -198,8 +210,8 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 	if r := runCLIInAgreeing(t, work, cliEnv, "ext", "install", "--replace", "./codex"); r.code != 0 || !strings.Contains(r.stdout, "pluxy/codex 0.1.0 installed from folder") {
 		t.Fatalf("ext install --replace of the running provider at the same version: %s", r)
 	}
-	if _, err := os.Stat(filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "NOTES")); err != nil {
-		t.Errorf("the replaced copy lacks the changed folder's file: %v", err)
+	if notes, err := filepath.Glob(filepath.Join(pkgDir, "pluxy", "codex", "*", "NOTES")); err != nil || len(notes) != 1 {
+		t.Errorf("the replaced copy lacks the changed folder's file: %v %v", notes, err)
 	}
 	waitStatus(t, base, "codex running", codexRunning)
 	if code, body := askCodex(t, base); code != http.StatusOK || !strings.Contains(body, "Hello from the conformance kit.") {
@@ -236,5 +248,8 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 			t.Fatalf("package files after remove: %v", left)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the url and github sources were left out: on Windows, Go checks a server's certificate against the system store and ignores SSL_CERT_FILE, so pluxy cannot be made to trust the test's HTTPS server (https://pkg.go.dev/crypto/x509#SystemCertPool)")
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/devin/devintest"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const (
@@ -103,7 +104,7 @@ func (u *captureUpstream) received() []string {
 func tapPackage(t *testing.T, id, inner string) (string, func() []string) {
 	t.Helper()
 	dir := t.TempDir()
-	for name, from := range map[string]string{"frametap": filepath.Join(binDir, "frametap"), "inner": inner} {
+	for name, from := range map[string]string{testenv.Exe("frametap"): filepath.Join(binDir, testenv.Exe("frametap")), testenv.Exe("inner"): inner} {
 		b, err := os.ReadFile(from)
 		if err != nil {
 			t.Fatal(err)
@@ -113,7 +114,7 @@ func tapPackage(t *testing.T, id, inner string) (string, func() []string) {
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"manifest_version": 0, "id": id, "version": "0.1.0", "protocol": []int{0},
-		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "frametap"}})
+		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe("frametap")}})
 	manifest := filepath.Join(dir, "pluxy-extension.json")
 	if err := os.WriteFile(manifest, b, 0o644); err != nil {
 		t.Fatal(err)
@@ -143,7 +144,7 @@ func TestUpstreamCapture(t *testing.T) {
 	t.Parallel()
 	refusing, serving := newCaptureUpstream(t, true), newCaptureUpstream(t, false)
 	proxy := newHTTPProxy(t, true)
-	manifest, frames := tapPackage(t, "pluxy/openai-compatible", filepath.Join(binDir, "openai-compatible"))
+	manifest, frames := tapPackage(t, "pluxy/openai-compatible", filepath.Join(binDir, testenv.Exe("openai-compatible")))
 	headers := map[string]string{"X-Gateway-Key": gatewayKey, "X-Plain": "plain-header-value"}
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")

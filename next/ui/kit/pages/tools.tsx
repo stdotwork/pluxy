@@ -9,6 +9,7 @@ import {
   type SetupClient,
 } from "../api";
 import { Slot } from "../extensions/slot";
+import type { Reply, Tagged } from "../host";
 import { Icon } from "../icons";
 import {
   Phases,
@@ -37,6 +38,7 @@ import {
   useLoad,
   usePoll,
 } from "../ui";
+import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
 import {
   groupTools,
@@ -136,6 +138,8 @@ const t = strings("tools", {
   deleteFailed: "Could not delete the key. {reason}",
   noRename: "This pluxy cannot rename keys.",
   renameFailed: "Could not rename the key. {reason}",
+  keyChanged:
+    "This key was changed somewhere else since the list was read, so nothing was done. The list now shows it as it is.",
   once: "To see a key again, open its … menu and choose Show key.",
 });
 
@@ -1028,6 +1032,7 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
 
 function KeyRow(props: {
   item: ClientKey;
+  etag?: string;
   owners?: ReadonlyMap<string, string>;
   used?: number;
   only: boolean;
@@ -1130,10 +1135,28 @@ function KeyRow(props: {
     }
   }, [renaming, confirming]);
 
+  const guarded = <R,>(send: (ifMatch: string | undefined) => Promise<Reply<R>>, goneIsFine = false) =>
+    sendOnVersion({
+      etag: props.etag,
+      send,
+      reread: async () => {
+        const r = await api.clientKeys();
+        if (!r.body) return undefined;
+        const now = r.body.keys.find((k) => k.id === key.id);
+        const unchanged = now === undefined ? goneIsFine : (now.label ?? "") === (key.label ?? "");
+        return { etag: r.body.etag, unchanged };
+      },
+    });
+
   const rename = async (e: Event) => {
     e.preventDefault();
     setRenameError(undefined);
-    const reply = await api.renameClientKey(key.id, draft);
+    const sent = await guarded((ifMatch) => api.renameClientKey(key.id, draft, ifMatch));
+    if (sent.kind === "changed") {
+      setRenameError(t("keyChanged"));
+      return props.onStale();
+    }
+    const reply = sent.reply;
     if (reply.status === 401) return unauthorized();
     if (reply.status === 405) {
       returnFocus.current = true;
@@ -1164,8 +1187,15 @@ function KeyRow(props: {
     setDeleteError(undefined);
     setLastKey(false);
     setDeleting(true);
-    const reply = await api.deleteClientKey(key.id);
+    const sent = await guarded((ifMatch) => api.deleteClientKey(key.id, ifMatch), true);
     setDeleting(false);
+    if (sent.kind === "changed") {
+      returnFocus.current = true;
+      setConfirming(false);
+      setDeleteError(t("keyChanged"));
+      return props.onStale();
+    }
+    const reply = sent.reply;
     returnFocus.current = true;
     setConfirming(false);
     if (reply.status === 401) return unauthorized();
@@ -1362,7 +1392,7 @@ function KeyRow(props: {
 }
 
 function KeysSection(props: {
-  keys: Loaded<{ keys: ClientKey[] }>;
+  keys: Loaded<Tagged<{ keys: ClientKey[] }>>;
   week?: Map<string, number>;
   made: MadeKeys;
   owners?: ReadonlyMap<string, string>;
@@ -1447,6 +1477,7 @@ function KeysSection(props: {
                 <KeyRow
                   key={item.id}
                   item={item}
+                  etag={data.etag}
                   owners={props.owners}
                   used={props.week && (props.week.get(item.id) ?? 0)}
                   only={data.keys.length === 1}

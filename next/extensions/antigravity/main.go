@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -37,6 +36,7 @@ func main() {
 		Lease:        lease,
 		Models:       listModels,
 		Quota:        quota,
+		Credential:   &protocol.CredentialShape{Public: []string{"project_id"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "antigravity:", err)
@@ -140,42 +140,46 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 	replayed := replaySignatures(built.inner, scope)
 	tracked := &sentTracker{out: out}
 	for attempt := 0; ; attempt++ {
+		var body []byte
 		var resp *http.Response
-		resp, err = sendGenerate(ctx, call, s, c, data, built)
+		body, resp, err = sendGenerate(ctx, call, s, c, data, built)
 		if refusedSignature(asLLMError(err)) && len(replayed) > 0 {
 			signatures.drop(replayed)
 			replayed = nil
 			if built, err = buildBody(call.Request, meta); err != nil {
 				return err
 			}
-			resp, err = sendGenerate(ctx, call, s, c, data, built)
+			body, resp, err = sendGenerate(ctx, call, s, c, data, built)
 		}
 		if err == nil {
-			err = relayReply(ctx, resp, built, &signatureRecorder{out: tracked, scope: scope})
+			openNext := func(token string) (*http.Response, error) {
+				next, err := withContinuation(body, token)
+				if err != nil {
+					return nil, err
+				}
+				return post(ctx, call, s, c, next)
+			}
+			err = relayReply(ctx, resp, built, &signatureRecorder{out: tracked, scope: scope}, openNext)
 		}
 		wait, again := retryOnSameAccount(err)
 		if attempt > 0 || tracked.sent || !again {
 			return err
 		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
+		if err := sleep(ctx, wait); err != nil {
+			return err
 		}
 	}
 }
 
-func relayReply(ctx context.Context, resp *http.Response, built builtBody, out interface{ Send(llm.Event) error }) error {
-	defer resp.Body.Close()
-	var send interface{ Send(llm.Event) error } = &reporting{out: out, tr: built.tr}
+func relayReply(ctx context.Context, resp *http.Response, built builtBody, out sdk.EventSender, openNext func(token string) (*http.Response, error)) error {
+	var send sdk.EventSender = &reporting{out: out, tr: built.tr}
 	if built.webSearch {
 		send = newGroundingLinkRewriter(ctx, send)
 	}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return sdk.RelayStream(ctx, resp.Body, send, newStreamDecoder(built.added), sdk.StreamFailures(statusOptions("")))
+		return relayLegs(ctx, resp, send, newStreamDecoder(built.added), openNext)
 	}
+	defer resp.Body.Close()
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
@@ -206,11 +210,16 @@ func (t *sentTracker) Send(ev llm.Event) error {
 	return t.out.Send(ev)
 }
 
-func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) (*http.Response, error) {
+func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) ([]byte, *http.Response, error) {
 	body, err := envelope(built.inner, call.Request.Model, data.ProjectID, built.image, built.webSearch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	resp, err := post(ctx, call, s, c, body)
+	return body, resp, err
+}
+
+func post(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, body []byte) (*http.Response, error) {
 	stream := call.Request.Stream || streamOnly(call.Request.Model)
 	endpoint := s.BaseURL + "/v1internal:generateContent"
 	if stream {

@@ -19,6 +19,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const (
@@ -28,7 +30,15 @@ const (
 
 var binDir string
 
+const appCanaryEnv = "E2E_APP_CANARY_MARKER"
+
 func TestMain(m *testing.M) {
+	testenv.ApplyProgramEnv()
+	runFakeTool()
+	if marker := os.Getenv(appCanaryEnv); marker != "" {
+		_ = os.WriteFile(marker, []byte("ran"), 0o644)
+		os.Exit(99)
+	}
 	dir, err := os.MkdirTemp("", "pluxy-next-e2e-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -64,6 +74,8 @@ func ownHome(dir string) error {
 	}
 	os.Setenv("HOME", home)
 	os.Setenv("USERPROFILE", home)
+	os.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	os.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 	os.Unsetenv("PLUXY_HOME")
 	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 		os.Setenv(k, filepath.Join(home, strings.ToLower(strings.TrimPrefix(k, "XDG_"))))
@@ -90,7 +102,7 @@ func build(dir string) error {
 		{"frametap", "./frametap"},
 		{"cli-proxy-api", "./fakecpa"},
 	} {
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, b.out), b.pkg)
+		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, testenv.Exe(b.out)), b.pkg)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("building %s: %w", b.pkg, err)
@@ -115,7 +127,7 @@ func build(dir string) error {
 		"id":               "pluxy/openai-compatible",
 		"version":          "0.1.0",
 		"protocol":         []int{0},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "openai-compatible"},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe("openai-compatible")},
 	}
 	b, _ := json.Marshal(manifest)
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), b, 0o644); err != nil {
@@ -124,7 +136,7 @@ func build(dir string) error {
 	for id, name := range map[string]string{"example/oauth": "oauth", "pluxy/codex": "codex", "pluxy/claude": "claude", "pluxy/gemini": "gemini", "pluxy/kimi": "kimi", "pluxy/xai": "xai",
 		"pluxy/devin": "devin", "pluxy/meta": "meta", "pluxy/antigravity": "antigravity"} {
 		manifest["id"] = id
-		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: name}
+		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe(name)}
 		b, _ = json.Marshal(manifest)
 		if err := os.WriteFile(filepath.Join(dir, name, "pluxy-extension.json"), b, 0o644); err != nil {
 			return err
@@ -364,11 +376,22 @@ func startCoreArgv(t *testing.T, bin string, argv ...string) (string, *coreLog, 
 	return base, logs, err
 }
 
+func ownerOnly(t *testing.T, path string) bool {
+	t.Helper()
+	ok, err := testenv.PrivateFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
 func testHomeEnv(home string) []string {
 	xdg := filepath.Join(home, ".xdg")
 	return []string{
 		"HOME=" + home,
 		"USERPROFILE=" + home,
+		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
 		"XDG_CONFIG_HOME=" + filepath.Join(xdg, "config"),
 		"XDG_DATA_HOME=" + filepath.Join(xdg, "data"),
 		"XDG_STATE_HOME=" + filepath.Join(xdg, "state"),
@@ -392,7 +415,8 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 	cmd := exec.CommandContext(ctx, bin, argv...)
 	cmd.Env = env
 	cmd.Dir = dir
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	testenv.Interruptible(cmd)
+	cmd.Cancel = func() error { return testenv.Interrupt(cmd.Process) }
 	cmd.WaitDelay = 10 * time.Second
 	addr := make(chan string, 1)
 	// Core's stderr goes through a writer, so os/exec copies it on a goroutine of its own and

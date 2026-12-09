@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 const (
@@ -23,13 +25,13 @@ const (
 
 func settingsArchive(t *testing.T, version string) []byte {
 	t.Helper()
-	prog, err := os.ReadFile(filepath.Join(binDir, "testext"))
+	prog, err := os.ReadFile(filepath.Join(binDir, testenv.Exe("testext")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": settingsPackage, "version": version, "protocol": []int{0},
-		"programs": map[string]string{platform: "testext"},
+		"programs": map[string]string{platform: testenv.Exe("testext")},
 		"config": map[string]any{"version": 0, "schema": map[string]any{"type": "object", "properties": map[string]any{
 			"greeting":        map[string]any{"type": "string", "default": "hello"},
 			"unlock_phrase":   map[string]any{"type": "string", "writeOnly": true},
@@ -48,7 +50,7 @@ func settingsArchive(t *testing.T, version string) []byte {
 		name string
 		mode int64
 		body []byte
-	}{{"pluxy-extension.json", 0o644, m}, {"testext", 0o755, prog}, {"serve-attach", 0o644, nil}} {
+	}{{"pluxy-extension.json", 0o644, m}, {testenv.Exe("testext"), 0o755, prog}, {"serve-attach", 0o644, nil}} {
 		if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: f.mode, Size: int64(len(f.body)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}

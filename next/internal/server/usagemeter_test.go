@@ -350,3 +350,19 @@ func TestMeterAveragesTimeToFirstTokenOverTheRecordsThatHaveOne(t *testing.T) {
 		t.Fatalf("totals %+v", sum.Totals)
 	}
 }
+
+func TestMeterRecordsAPausedProviderAsItsOwnCode(t *testing.T) {
+	for _, c := range []struct {
+		err  *llm.Error
+		want string
+	}{
+		{&llm.Error{Code: llm.CodeUnavailable, Status: 503, ProviderCode: route.ProviderPaused}, route.ProviderPaused},
+		{&llm.Error{Code: llm.CodeUnavailable, Status: 503, ProviderCode: "service_unavailable"}, llm.CodeUnavailable},
+	} {
+		m, s := meterFor(t)
+		m.fail(c.err, 503)
+		if got := onlyEvent(t, s).ErrorCode; got != c.want {
+			t.Errorf("error_code for provider code %q = %q, want %q", c.err.ProviderCode, got, c.want)
+		}
+	}
+}

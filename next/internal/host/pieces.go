@@ -10,38 +10,61 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-type pieces []string
+type pieces struct {
+	shape   *protocol.CredentialShape
+	secrets []string
+}
+
+func (e *Extension) secretsOf(secrets []string) pieces {
+	return pieces{shape: e.info.Credential, secrets: secrets}
+}
 
 func (e *Extension) accountPieces(a protocol.Account) pieces {
 	var settings []string
 	if e.opts.SettingsSecrets != nil && len(a.Settings) > 0 {
 		settings = e.opts.SettingsSecrets(a.Settings)
 	}
-	return protocol.AccountSecretsWith(a, settings)
+	return e.secretsOf(protocol.AccountSecretsWith(a, settings))
+}
+
+func (e *Extension) secretOnly(c *protocol.Credential) *protocol.Credential {
+	return e.info.Credential.WithoutPublic(c)
 }
 
 func (p pieces) add(q pieces) pieces {
-	if len(q) == 0 {
+	if p.shape == nil {
+		p.shape = q.shape
+	}
+	if len(q.secrets) == 0 {
 		return p
 	}
-	seen := make(map[string]struct{}, len(p))
-	for _, s := range p {
+	seen := make(map[string]struct{}, len(p.secrets))
+	for _, s := range p.secrets {
 		seen[s] = struct{}{}
 	}
-	for _, s := range q {
+	for _, s := range q.secrets {
 		if _, ok := seen[s]; !ok {
 			seen[s] = struct{}{}
-			p = append(p, s)
+			p.secrets = append(p.secrets, s)
 		}
 	}
 	return p
 }
 
+func (p pieces) clone() pieces {
+	p.secrets = slices.Clone(p.secrets)
+	return p
+}
+
+func (p pieces) remove(s string) string {
+	return p.shape.RemovePieces(s, p.secrets...)
+}
+
 func (p pieces) lowerCase() pieces {
-	out := slices.Clone(p)
-	for _, s := range p {
+	out := p.clone()
+	for _, s := range p.secrets {
 		if l := asciiLower(s); l != s {
-			out = append(out, l)
+			out.secrets = append(out.secrets, l)
 		}
 	}
 	return out
@@ -57,7 +80,7 @@ func asciiLower(s string) string {
 }
 
 func (p pieces) event(ev llm.Event) llm.Event {
-	if len(p) == 0 {
+	if len(p.secrets) == 0 {
 		return ev
 	}
 	if ev.Response != nil && len(ev.Response.Headers) > 0 {
@@ -69,7 +92,7 @@ func (p pieces) event(ev llm.Event) llm.Event {
 		return ev
 	}
 	e := *ev.Error
-	e.Message = protocol.RemovePieces(e.Message, p...)
+	e.Message = p.remove(e.Message)
 	e.Raw = p.raw(e.Raw)
 	e.Headers = p.rateLimitHeaders(e.Headers)
 	ev.Error = &e
@@ -90,16 +113,16 @@ func (p pieces) rateLimitHeaders(h map[string]string) map[string]string {
 			out[k] = v
 			continue
 		}
-		out[k] = protocol.RemovePieces(v, p...)
+		out[k] = p.remove(v)
 	}
 	return out
 }
 
 func (p pieces) overlap(s string, start, end int) bool {
-	for _, secret := range p {
+	for _, secret := range p.secrets {
 		reach := protocol.PieceLen(secret) - 1
 		part := s[max(0, start-reach):min(len(s), end+reach)]
-		if protocol.RemovePieces(part, secret) != part {
+		if p.shape.RemovePieces(part, secret) != part {
 			return true
 		}
 	}
@@ -111,7 +134,7 @@ func (p pieces) raw(b json.RawMessage) json.RawMessage {
 		return b
 	}
 	if !json.Valid(b) {
-		if s := protocol.RemovePieces(string(b), p...); s != string(b) {
+		if s := p.remove(string(b)); s != string(b) {
 			return llm.RawJSON([]byte(s))
 		}
 		return b
@@ -131,7 +154,7 @@ func (p pieces) raw(b json.RawMessage) json.RawMessage {
 		}
 		var s string
 		if !objectKey(b, end+1) && json.Unmarshal(b[i:end+1], &s) == nil {
-			if c := protocol.RemovePieces(s, p...); c != s {
+			if c := p.remove(s); c != s {
 				enc, _ := json.Marshal(c)
 				out = append(append(out, b[last:i]...), enc...)
 				last = end + 1
@@ -159,7 +182,7 @@ func objectKey(b []byte, i int) bool {
 }
 
 func (p pieces) diagnostic(d protocol.Diagnostic, failed bool) protocol.Diagnostic {
-	if len(p) == 0 {
+	if len(p.secrets) == 0 {
 		return d
 	}
 	out := protocol.Diagnostic{UpstreamLeftOut: d.UpstreamLeftOut, Upstream: slices.Clone(d.Upstream)}
@@ -169,7 +192,7 @@ func (p pieces) diagnostic(d protocol.Diagnostic, failed bool) protocol.Diagnost
 		}
 		r := *x.Response
 		b := r.CapturedBody
-		head, end := protocol.RemovePieces(b.Body, p...), protocol.RemovePieces(b.BodyEnd, p...)
+		head, end := p.remove(b.Body), p.remove(b.BodyEnd)
 		b.BodySize -= int64(len(b.Body) + len(b.BodyEnd) - len(head) - len(end))
 		b.Body, b.BodyEnd = head, end
 		r.CapturedBody = b

@@ -228,7 +228,7 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	s.pieces = s.pieces.add(s.ext.accountPieces(account))
 	s.running = true
 	t.redact = s.ext.live(s.ext.redactorFor("session "+s.accountID, s.creds...), rev)
-	t.pieces = slices.Clone(s.pieces)
+	t.pieces = s.pieces.clone()
 	s.mu.Unlock()
 
 	select {

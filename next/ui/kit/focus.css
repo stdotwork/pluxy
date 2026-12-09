@@ -31,40 +31,9 @@
     font-weight: var(--px-font-weight-strong);
   }
 
-  .focus-mark {
-    position: relative;
-    flex: none;
+  .focus-brand .brand-mark {
     width: 20px;
     height: 20px;
-    border-radius: var(--r-small);
-    background: var(--px-color-message-action);
-  }
-
-  .focus-mark::before,
-  .focus-mark::after {
-    content: "";
-    position: absolute;
-    background: var(--px-color-message-action-foreground);
-    border-radius: 1px;
-  }
-
-  .focus-mark::before {
-    top: 6.5px;
-    width: 5px;
-    height: 5px;
-    background: transparent;
-    border-top: 1.75px solid var(--px-color-message-action-foreground);
-    border-right: 1.75px solid var(--px-color-message-action-foreground);
-    transform: rotate(45deg);
-    transform-origin: center;
-    left: 3.5px;
-  }
-
-  .focus-mark::after {
-    left: 10.5px;
-    bottom: 5px;
-    width: 5px;
-    height: 1.75px;
   }
 
   .focus-stage {

@@ -70,6 +70,7 @@ type snapshot struct {
 	fileTLS  server.TLSFiles
 	exts     map[string]*host.Managed
 	loaded   map[string]string
+	offInfo  map[string]*host.Checked
 	themes   []packageTheme
 	pkgs     packages.State
 	failed   map[string]string
@@ -301,7 +302,7 @@ func Start(opts Options) (*Core, error) {
 	return c, nil
 }
 
-func configSecrets(cfg *server.Config, localKey string) *protocol.Redactor {
+func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) *protocol.Redactor {
 	var cs []*protocol.Credential
 	for _, k := range []string{localKey, cfg.ManagementKey} {
 		if k != "" && !server.IsKeyHash(k) {
@@ -315,7 +316,7 @@ func configSecrets(cfg *server.Config, localKey string) *protocol.Redactor {
 		cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: f})
 	}
 	for _, a := range cfg.Accounts() {
-		cs = append(cs, a.Credential)
+		cs = append(cs, shape(a.Extension).WithoutPublic(a.Credential))
 		for _, f := range proxyurl.Password(a.ProxyURL) {
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: f})
 		}
@@ -644,6 +645,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 				return nil, err
 			}
 		}
+		next.offInfo = c.describeOff(pkgs, cfg.Extensions, rev)
 	}
 
 	attempt := func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
@@ -704,7 +706,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		next.Usage = c.usage
 	}
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg, c.localKey), Trim: c.logs.Trim}
+		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
@@ -797,6 +799,53 @@ func (c *Core) preparePackage(id string, spec extensionSpec, rev uint64, prev *s
 	}
 	pp.g, err = c.prepareExtension(spec, rev, prev, contents, known)
 	return pp, err
+}
+
+func (c *Core) describeOff(pkgs packages.State, extensions map[string]server.ExtensionConfig, rev uint64) map[string]*host.Checked {
+	described := map[string]*host.Checked{}
+	for _, in := range pkgs.Sorted() {
+		if in.Enabled || in.Revoked != "" {
+			continue
+		}
+		manifest := in.Manifest(c.pkgDir)
+		if k := c.checked.get(manifest); k != nil && k.Info != nil && k.Fingerprint == in.Fingerprint {
+			continue
+		}
+		if c.checked.triedBefore(manifest, in.Fingerprint) {
+			continue
+		}
+		k, err := c.checkOff(in, extensions[in.ID], rev)
+		if err != nil {
+			log.Printf("package %s %s not described: %v", in.ID, in.Version, err)
+		}
+		if k == nil {
+			c.checked.markTried(manifest, in.Fingerprint)
+			continue
+		}
+		described[manifest] = k
+	}
+	return described
+}
+
+func (c *Core) checkOff(in packages.Installed, cfg server.ExtensionConfig, rev uint64) (*host.Checked, error) {
+	m, err := host.LoadManifest(in.Manifest(c.pkgDir))
+	if err != nil || !m.Runs() {
+		return nil, err
+	}
+	contents, err := host.Inspect(in.Manifest(c.pkgDir), nil)
+	if err != nil {
+		return nil, err
+	}
+	if contents.Fingerprint != in.Fingerprint || contents.Manifest.ID != in.ID {
+		return nil, fmt.Errorf("its files changed since it was installed; install it again")
+	}
+	cfg.ID = in.ID
+	g, err := host.Check(contents, rev, policy(cfg), c.hostOptions(&in))
+	if err != nil {
+		return nil, err
+	}
+	defer g.Stop()
+	return g.Checked(), nil
 }
 
 func (c *Core) prepareHooks(next, prev *snapshot) error {
@@ -941,7 +990,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 				off = append(off, p.Manifest(c.pkgDir))
 			}
 		}
-		c.checked.keep(next.exts, off)
+		c.checked.keep(next.exts, off, next.offInfo)
 	}
 	u := next.Config.Usage
 	c.usage.SetLimits(u.MaxEvents, time.Duration(u.MaxAgeMS)*time.Millisecond)
@@ -1097,7 +1146,11 @@ func (c *Core) programInfo(s *snapshot, extension string) *protocol.Info {
 	if !ok {
 		return nil
 	}
-	k := c.checked.get(p.Manifest(c.pkgDir))
+	manifest := p.Manifest(c.pkgDir)
+	k := s.offInfo[manifest]
+	if k == nil {
+		k = c.checked.get(manifest)
+	}
 	if k == nil || k.Info == nil || k.Fingerprint != p.Fingerprint {
 		return nil
 	}

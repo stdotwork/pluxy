@@ -36,9 +36,20 @@ const t = strings("routing.rules", {
   limitResets: "Show tools when a limit resets",
   limitResetsAbout:
     'When every account is out until a reset, tools such as Codex show the AI service\'s "limit reached" message with its reset time.',
+  pauseAfter: "Pause an AI service after this many failures in a row",
+  pauseAfterAbout:
+    "Counts failures in a row at one AI service, on every account that reaches it the same way. pluxy then stops sending it requests for a minute, longer if it keeps failing (up to 5 minutes), and lets one request through first. 0 never pauses.",
+  providerAttempts: "Tries at one AI service per round",
+  providerAttemptsAbout:
+    "Failures at one AI service (an overload, a timeout, no answer) before a request moves on to its fallback, or fails. An account's own refusal, such as a used-up limit, does not count. 0: no limit.",
+  keepalive: "Keep a waiting answer open (seconds)",
+  keepaliveAbout:
+    "For a tool that does not stream, pluxy sends a blank line this often while the AI service works, so the tool does not give up. 0 sends nothing until the answer.",
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
   tooSmall: "Enter {min} or more.",
+  tooBig: "Enter {max} or less.",
+  tooFine: "Enter 0, or {least} or more.",
 });
 
 export type RuleKind = "strategy" | "switch" | "text" | "number";
@@ -48,8 +59,11 @@ export interface RuleDef {
   kind: RuleKind;
   file: Partial<Record<ConfigDocument["format"], string>>;
   min?: number;
+  max?: number;
   whole?: boolean;
   nullable?: boolean;
+  jsonOnly?: boolean;
+  perShown?: number;
 }
 
 export const RULES: readonly RuleDef[] = [
@@ -108,6 +122,31 @@ export const RULES: readonly RuleDef[] = [
     kind: "switch",
     file: { json: "routing.quota_response_mode", yaml: "routing.cooldown.quota-response-mode" },
   },
+  {
+    key: "routing.pause_provider_after",
+    kind: "number",
+    file: { json: "routing.pause_provider_after" },
+    min: 0,
+    whole: true,
+    jsonOnly: true,
+  },
+  {
+    key: "routing.max_provider_attempts",
+    kind: "number",
+    file: { json: "routing.max_provider_attempts" },
+    min: 0,
+    whole: true,
+    jsonOnly: true,
+  },
+  {
+    key: "routing.nonstream_keepalive_ms",
+    kind: "number",
+    file: { json: "routing.nonstream_keepalive_ms" },
+    min: 0,
+    max: 2_592_000,
+    jsonOnly: true,
+    perShown: 1000,
+  },
 ];
 
 export interface RuleWords {
@@ -133,6 +172,9 @@ const WORDS: Record<string, () => RuleWords> = {
     about: t("providerErrorAbout"),
   }),
   "routing.cooldown.quota-response-mode": () => ({ name: t("limitResets"), about: t("limitResetsAbout") }),
+  "routing.pause_provider_after": () => ({ name: t("pauseAfter"), about: t("pauseAfterAbout") }),
+  "routing.max_provider_attempts": () => ({ name: t("providerAttempts"), about: t("providerAttemptsAbout") }),
+  "routing.nonstream_keepalive_ms": () => ({ name: t("keepalive"), about: t("keepaliveAbout") }),
 };
 
 export const ruleWords = (key: string): RuleWords => (WORDS[key] ?? (() => ({ name: key, about: "" })))();
@@ -206,10 +248,14 @@ export function switchValue(key: string, on: boolean): boolean | string {
   return on;
 }
 
-export const numberText = (value: unknown) => (typeof value === "number" ? String(value) : "");
+export const numberText = (value: unknown, perShown = 1) =>
+  typeof value === "number" ? String(value / perShown) : "";
+
+export const fromShown = (shown: number | null, perShown = 1) =>
+  shown === null ? null : Math.round(shown * perShown);
 
 export function parseNumber(
-  def: Pick<RuleDef, "min" | "whole" | "nullable">,
+  def: Pick<RuleDef, "min" | "max" | "whole" | "nullable" | "perShown">,
   text: string,
 ): { value: number | null } | { error: string } {
   const s = text.trim();
@@ -218,5 +264,8 @@ export function parseNumber(
   if (!Number.isFinite(n)) return { error: t("notNumber") };
   if (def.whole && !Number.isInteger(n)) return { error: t("notWhole") };
   if (def.min !== undefined && n < def.min) return { error: t("tooSmall", { min: def.min }) };
+  if (def.max !== undefined && n > def.max) return { error: t("tooBig", { max: def.max }) };
+  if (def.perShown && n > 0 && n * def.perShown < 1)
+    return { error: t("tooFine", { least: 1 / def.perShown }) };
   return { value: n };
 }
