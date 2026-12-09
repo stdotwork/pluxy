@@ -155,10 +155,9 @@ pub fn path_problem(path: &str) -> Option<String> {
         return bad();
     }
     let bare = path.split('?').next().unwrap_or("");
-    if bare
-        .split('/')
-        .map(|s| s.to_ascii_lowercase().replace("%2e", "."))
-        .any(|s| s == "." || s == "..")
+    if percent_decoded(bare)
+        .split(|&b| b == b'/' || b == b'\\')
+        .any(|s| s == b"." || s == b"..")
     {
         return bad();
     }
@@ -175,6 +174,13 @@ pub const ROTATE: &str = "/management-key/rotate";
 
 pub fn native_only(path: &str) -> bool {
     let bare = path.split(['?', '#']).next().unwrap_or("");
+    percent_decoded(bare)
+        .split(|&b| b == b'/')
+        .find(|s| !s.is_empty() && *s != b".")
+        .is_some_and(|s| s.eq_ignore_ascii_case(b"management-key"))
+}
+
+fn percent_decoded(bare: &str) -> Vec<u8> {
     let bytes = bare.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -196,9 +202,6 @@ pub fn native_only(path: &str) -> bool {
         }
     }
     decoded
-        .split(|&b| b == b'/')
-        .find(|s| !s.is_empty() && *s != b".")
-        .is_some_and(|s| s.eq_ignore_ascii_case(b"management-key"))
 }
 
 pub fn certificates(pem: &[u8]) -> Result<Vec<Certificate<'static>>, String> {
@@ -834,6 +837,8 @@ mod tests {
     fn paths_stay_under_the_management_api() {
         assert_eq!(path_problem("/status"), None);
         assert_eq!(path_problem("/accounts/a%2Fb?x=1"), None);
+        assert_eq!(path_problem("/accounts/a..b%2F...c"), None);
+        assert_eq!(path_problem("/logs?q=..%2f"), None);
         for bad in [
             "status",
             "//evil.example/x",
@@ -843,6 +848,12 @@ mod tests {
             "/a/.%2e/x",
             "/a/%2e/x",
             "/a/./x",
+            "/a/..%2fb",
+            "/a/..%2Fb",
+            "/a/%2e%2e%2fb",
+            "/a%2f..%2fb",
+            "/a/..%5cb",
+            "/a/.%2f/x",
             "/a#frag",
             "/a\\b",
             "/a b",
