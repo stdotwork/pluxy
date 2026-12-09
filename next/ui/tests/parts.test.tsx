@@ -25,7 +25,7 @@ import {
   useWindows,
   type Windows,
 } from "../kit/parts";
-import { backWhen } from "../kit/parts/account";
+import { backWhen, providerName } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { failureWord, stateText } from "../kit/states";
 import { ConfirmButton, type Kit, KitContext, type Loaded, Switch } from "../kit/ui";
@@ -1255,4 +1255,9 @@ test("a failed limits read is read again when the page refreshes, and not before
   await settle();
   expect(calls).toEqual(["one", "one"]);
   await m.unmount();
+});
+
+test("a quota-only account is named after its own service", () => {
+  expect(providerName("pluxy/ollama-quota")).toBe("Ollama Cloud");
+  expect(providerName("pluxy/zai-quota")).toBe("Z.ai");
 });
