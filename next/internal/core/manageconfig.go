@@ -581,7 +581,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		keys := c.Config().ClientKeys
 		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
 		if i < 0 {
-			respond.Error(w, http.StatusNotFound, "not_found", "no client key has this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id))
 			return
 		}
 		log.Printf("management: client key %s shown to %s", id, server.ClientIP(r))
@@ -616,7 +616,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 			i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
 			if i < 0 {
-				return &editError{http.StatusNotFound, "not_found", "no client key in the config file has this ID"}
+				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id)}
 			}
 			masked = maskKey(keys[i])
 			return d.SetClientKeyLabel(id, label)
@@ -641,7 +641,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			case err != nil:
 				return err
 			case !found:
-				return &editError{http.StatusNotFound, "not_found", "no client key in the config file has this ID"}
+				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id)}
 			case left == 0:
 				return &editError{http.StatusConflict, "conflict", "this is the last client key, and without one anyone who reaches core can use it; add another key first"}
 			}

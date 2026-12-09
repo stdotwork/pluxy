@@ -98,7 +98,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 }
 
 var (
-	errNoAccount = errors.New("no such account")
+	errNoAccount = errors.New("no account")
 	errNoModel   = errors.New("no model to test with")
 	errQuotaOnly = errors.New("only shows its quota and takes no requests")
 )
