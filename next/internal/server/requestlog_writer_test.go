@@ -178,3 +178,24 @@ func TestRequestLogWaitCoversEarlierGenerations(t *testing.T) {
 		t.Fatal("the earlier generation's request log is missing after Wait")
 	}
 }
+
+func TestRequestLogCapsErrorLogsOfABatchThatEndsWithAFullLog(t *testing.T) {
+	dir := t.TempDir()
+	w := &LogWriter{}
+	release := make(chan struct{})
+	held := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor(), Writer: w, Trim: func() { <-release }}
+	errorsOnly := &RequestLog{Dir: dir, ErrorMaxFiles: 1, Redact: protocol.NewRedactor(), Writer: w}
+	full := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor(), Writer: w}
+	held.write(logEntry("/v1/responses", newTrace().id, time.Now()))
+	for range 2 {
+		e := logEntry("/v1/responses", newTrace().id, time.Now())
+		e.status = http.StatusBadGateway
+		errorsOnly.write(e)
+	}
+	full.write(logEntry("/v1/responses", newTrace().id, time.Now()))
+	close(release)
+	w.Wait()
+	if files, _ := ErrorLogs(dir); len(files) != 1 {
+		t.Fatalf("%d error logs kept, want 1", len(files))
+	}
+}

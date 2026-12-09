@@ -235,11 +235,16 @@ func (w *LogWriter) drain() {
 			q.log.store(q.entry)
 			<-w.room
 		}
-		newest := batch[len(batch)-1].log
-		if !newest.All {
-			newest.keepNewestErrors()
+		var errorsOnly *RequestLog
+		for _, q := range batch {
+			if !q.log.All {
+				errorsOnly = q.log
+			}
 		}
-		if newest.Trim != nil {
+		if errorsOnly != nil {
+			errorsOnly.keepNewestErrors()
+		}
+		if newest := batch[len(batch)-1].log; newest.Trim != nil {
 			newest.Trim()
 		}
 		w.mu.Lock()

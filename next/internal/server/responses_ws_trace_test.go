@@ -188,6 +188,9 @@ func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
 	if got := sendTurn(t, ctx, c, map[string]any{"type": "response.create", "model": "gpt-test", "input": []any{}}); isErrorMessage(got) {
 		t.Fatalf("a new conversation on the same socket failed: %s", got)
 	}
+	if files := logFilesOnceWritten(core.logDir, 3); len(files) != 3 {
+		t.Fatalf("request logs %v, want one per turn", files)
+	}
 }
 
 func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
