@@ -576,7 +576,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		switch typ {
 		case "response.subscription_usage":
 			return nil
-		case "response.metadata":
+		case "response.metadata", "codex.rate_limits":
 			if !s.codexClient {
 				return nil
 			}
