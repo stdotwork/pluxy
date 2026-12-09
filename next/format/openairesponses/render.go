@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/clienttools"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -479,6 +480,8 @@ type StreamWriter struct {
 	b          *builder
 	native     bool
 	ended      bool
+	failed     bool
+	held       streamerror.Held
 	seq        int
 	pending    []int
 	done       map[int]json.RawMessage
@@ -518,28 +521,39 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	return s.out(typ, data)
 }
 
+func (s *StreamWriter) keepDone(raw json.RawMessage) *llm.Error {
+	if s.KeepOutput {
+		return nil
+	}
+	var ev struct {
+		OutputIndex *int            `json:"output_index"`
+		Item        json.RawMessage `json:"item"`
+	}
+	var item struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(raw, &ev) != nil || json.Unmarshal(ev.Item, &item) != nil || item.Type == "" {
+		return nil
+	}
+	if ev.OutputIndex != nil {
+		s.held.Release(len(s.done[*ev.OutputIndex]))
+	}
+	if e := s.held.Keep(len(ev.Item)); e != nil {
+		return e
+	}
+	if ev.OutputIndex == nil {
+		s.unindexed = append(s.unindexed, ev.Item)
+		return nil
+	}
+	if s.done == nil {
+		s.done = map[int]json.RawMessage{}
+	}
+	s.done[*ev.OutputIndex] = ev.Item
+	return nil
+}
+
 func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMessage {
 	switch typ {
-	case "response.output_item.done":
-		var ev struct {
-			OutputIndex *int            `json:"output_index"`
-			Item        json.RawMessage `json:"item"`
-		}
-		var item struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(raw, &ev) != nil || json.Unmarshal(ev.Item, &item) != nil || item.Type == "" {
-			return raw
-		}
-		if ev.OutputIndex == nil {
-			s.unindexed = append(s.unindexed, ev.Item)
-			return raw
-		}
-		if s.done == nil {
-			s.done = map[int]json.RawMessage{}
-		}
-		s.done[*ev.OutputIndex] = ev.Item
-		return raw
 	case "response.completed", "response.incomplete", "response.failed":
 	default:
 		return raw
@@ -577,6 +591,14 @@ func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMes
 	return b
 }
 
+func (s *StreamWriter) overflow(e *llm.Error) error {
+	s.failed = true
+	if err := s.emit("error", errorFields(e)); err != nil {
+		return err
+	}
+	return e
+}
+
 func (s *StreamWriter) passthrough(typ string, raw json.RawMessage) error {
 	var n struct {
 		Seq *int `json:"sequence_number"`
@@ -588,6 +610,9 @@ func (s *StreamWriter) passthrough(typ string, raw json.RawMessage) error {
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
+	if s.failed {
+		return nil
+	}
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
 	}
@@ -600,6 +625,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			if !sse.ValidName(typ) {
 				s.b.lose("events", "an upstream event whose type is not an event name")
 				return nil
+			}
+			if typ == "response.output_item.done" {
+				if e := s.keepDone(raw); e != nil {
+					return s.overflow(e)
+				}
 			}
 			switch typ {
 			case "response.completed", "response.incomplete", "response.failed", "error":
@@ -654,6 +684,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			b.loseUnstarted(ev)
 			return nil
 		}
+		if e := s.held.Keep(len(ev.Delta)); e != nil {
+			return s.overflow(e)
+		}
 		it.text.WriteString(ev.Delta)
 		switch it.kind {
 		case llm.ItemMessage:
@@ -681,7 +714,11 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			return nil
 		}
 		if ev.Opaque != nil {
-			it.opaque = untagged(ev.Opaque.Data)
+			opaque := untagged(ev.Opaque.Data)
+			if e := s.held.Keep(len(opaque) - len(it.opaque)); e != nil {
+				return s.overflow(e)
+			}
+			it.opaque = opaque
 		}
 		if len(ev.Citations) > 0 {
 			it.citations = ev.Citations
