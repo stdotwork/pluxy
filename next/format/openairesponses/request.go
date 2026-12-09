@@ -57,6 +57,7 @@ var requestFields = []string{"model", "input", "instructions", "stream", "max_ou
 	"parallel_tool_calls", "tools", "tool_choice", "text", "reasoning"}
 
 func ParseRequest(body []byte) (llm.Request, error) {
+	body = ReplayOwnItems(body)
 	var in request
 	if err := json.Unmarshal(body, &in); err != nil {
 		return llm.Request{}, invalid("request body is not valid JSON: %v", err)
@@ -146,14 +147,6 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	err := json.Unmarshal(in.Input, &items)
 	if err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
-	}
-	if mayHoldOwnItems(in.Input) {
-		if replayed, changed := replayOwnItems(items); changed {
-			items = replayed
-			if req.Native.Body, err = withInput(body, items); err != nil {
-				return llm.Request{}, invalid("request body is not valid JSON: %v", err)
-			}
-		}
 	}
 	for i, raw := range items {
 		it, err := parseItem(raw, fmt.Sprintf("input[%d]", i))
@@ -249,10 +242,10 @@ func partOfToolCall(raw json.RawMessage) bool {
 	}
 	_ = json.Unmarshal(raw, &item)
 	switch item.Type {
-	case "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output":
+	case "function_call", "custom_tool_call", "local_shell_call", "shell_call", "computer_call", "apply_patch_call":
 		return true
 	}
-	return false
+	return strings.HasSuffix(item.Type, "_call_output")
 }
 
 func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
