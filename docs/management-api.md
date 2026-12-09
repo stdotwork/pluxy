@@ -1407,7 +1407,7 @@ turned off, removed, or its files change. Core's own sources are computed at eac
   points: by a reading's age, those of the last 24 hours in 12-minute slots, of the last 7 days in
   2-hour slots and older ones in 12-hour slots, keeping the lowest and the highest reading of each
   slot, then adds the newest reading as the last point. Readings dated after now are left out. With
-  nothing to draw (no reading in the last 30 days, or none with a percent) it is one series
+  nothing to draw (no reading in the last 30 days, or the newest has no limit with a percent) it is one series
   labelled `Used` with no points, and an error reading the readings comes as the piece's `error`.
 
 `suggestions` lists packages that a registry core reads (each configured registry, then the one

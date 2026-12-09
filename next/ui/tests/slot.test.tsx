@@ -16,6 +16,10 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
 });
 afterEach(async () => {
+  if (jest.isFakeTimers()) {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
   for (const u of unmounts.splice(0)) await u();
   restoreDom();
   if (hadHTMLElement) Object.defineProperty(globalThis, "HTMLElement", hadHTMLElement);
@@ -483,4 +487,24 @@ test("with core's events followed, a quota history piece is still read again at 
     });
   }
   jest.useRealTimers();
+});
+
+test("without core's events, a slot holding a quota history piece is still read every minute", async () => {
+  jest.useFakeTimers();
+  const history = piece({
+    package: "pluxy/quota-history",
+    id: "history",
+    shape: "chart",
+    source: "quota.history",
+    refresh_seconds: 300,
+    data: { kind: "line", unit: "%", series: [{ label: "5-hour", points: [[1_765_000_000, 10]] }] },
+  });
+  const w = world([{ slot: "account.detail", pieces: [history], suggestions: [] }]);
+  await w.mount(<Slot slot="account.detail" context={{ account: "a" }} title="From extensions" />);
+  const before = w.reads();
+  await act(async () => {
+    jest.advanceTimersByTime(61_000);
+  });
+  await settle();
+  expect(w.reads()).toBeGreaterThan(before);
 });

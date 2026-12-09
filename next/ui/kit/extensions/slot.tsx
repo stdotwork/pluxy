@@ -61,10 +61,11 @@ const POLLED_SOURCES: readonly string[] = ["program", "quota.history"];
 
 const polled = (p: Piece) => POLLED_SOURCES.includes(p.source);
 
-function pollMs(pieces: readonly Piece[]): number {
+function pollMs(pieces: readonly Piece[], followed: boolean): number {
   const fromPolled = pieces.filter(polled).map((p) => p.refresh_seconds * 1000);
+  const idle = followed ? [] : [IDLE_POLL_MS];
   if (fromPolled.length === 0) return IDLE_POLL_MS;
-  return Math.max(PIECES_POLL_FLOOR_MS, Math.min(...fromPolled));
+  return Math.max(PIECES_POLL_FLOOR_MS, Math.min(...fromPolled, ...idle));
 }
 
 function tierText(s: SlotSuggestion): string {
@@ -188,7 +189,7 @@ export function useSlot(slot: SlotId, context: PieceContext = {}) {
     if (Array.isArray(slots) && slots.includes(slot)) loaded.reload();
   });
   const pieces = loaded.data?.pieces ?? [];
-  usePoll(loaded.reload, pollMs(pieces), !followed || pieces.some(polled));
+  usePoll(loaded.reload, pollMs(pieces, followed), !followed || pieces.some(polled));
   return loaded;
 }
 
