@@ -409,26 +409,39 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	TakeThinkingSuffix(&sessReq)
 	s.nativeHeaders(&sessReq)
 
+	if mode == "" && s.lastMode == wsModeSession && jsonString(native["previous_response_id"]) == "" {
+		s.transcript.Reset()
+	}
 	var httpTurn openairesponses.TranscriptTurn
 	var httpReq llm.Request
+	parsed := false
+	parseWhole := func() *llm.Error {
+		req, err := openairesponses.ParseRequest(httpTurn.Body)
+		if err != nil {
+			return asLLMError(err)
+		}
+		markParsed(&req)
+		req.DropPolicy = g.Config.DropPolicy
+		TakeThinkingSuffix(&req)
+		s.nativeHeaders(&req)
+		httpReq, parsed = req, true
+		if mode == wsModeSession && g.Contributions != nil {
+			return g.requestPhase(turnCtx, s.r, contrib.EntryWebSocket, llm.FormatOpenAIResponses, &httpReq)
+		}
+		return nil
+	}
 	whole := mode != wsModeSession || s.transcript.Started()
 	if whole {
 		var e *llm.Error
-		if httpTurn, e = s.transcript.Next(native); e == nil {
-			if httpReq, err = openairesponses.ParseRequest(httpTurn.Body); err != nil {
-				e = asLLMError(err)
-			}
+		httpTurn, e = s.transcript.Next(native)
+		if e == nil && mode != wsModeSession {
+			e = parseWhole()
 		}
 		switch {
 		case e != nil && mode != wsModeSession:
 			return s.refuseTurn(turnTrace, e)
 		case e != nil:
-			whole, httpTurn, httpReq = false, openairesponses.TranscriptTurn{}, llm.Request{}
-		default:
-			markParsed(&httpReq)
-			httpReq.DropPolicy = g.Config.DropPolicy
-			TakeThinkingSuffix(&httpReq)
-			s.nativeHeaders(&httpReq)
+			whole, httpTurn = false, openairesponses.TranscriptTurn{}
 		}
 	}
 	if g.Contributions != nil {
@@ -471,6 +484,12 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		rr.Pin = s.pinned
 	}
 	overHTTP := func(ctx context.Context, ext string, a protocol.Account, req llm.Request) route.Stream {
+		if !httpTurn.Warmup && !parsed {
+			if e := parseWhole(); e != nil {
+				attempted("", nil, "")
+				return failedTurn(e)
+			}
+		}
 		attempted(wsModeHTTP, nil, "")
 		if httpTurn.Warmup {
 			return newWarmup(model)
@@ -650,6 +669,7 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				if chosen == wsModeSession && ev.Error.ProviderCode == openairesponses.CodeUpstreamWebsocketLost {
 					s.pinned = ranOn
 					s.epoch.Add(1)
+					s.transcript.Reset()
 				}
 				status, _ := openaichat.ErrorResponse(ev.Error)
 				m.fail(ev.Error, status)
@@ -698,12 +718,16 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	s.lastMode = wsModeHTTP
 	if chosen == wsModeSession {
 		s.lastMode = wsModeSession
-		if completed == nil {
-			completed = marshalItems(output)
-		}
+	}
+	if len(output) > 0 && !hasItems(completed) {
+		completed = marshalItems(output)
 	}
 	if completed == nil {
 		completed = json.RawMessage("[]")
+	}
+	if mode == wsModeSession && chosen == wsModeHTTP && s.session != nil {
+		s.session.Close()
+		s.session, s.sessionExt = nil, ""
 	}
 	switch {
 	case chosen == wsModeSession:
@@ -740,6 +764,11 @@ func liteTurn(req llm.Request) bool {
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(req.Native.Body, &m)
 	return openairesponses.LiteRequest(req.Native.Headers, m)
+}
+
+func hasItems(list json.RawMessage) bool {
+	var items []json.RawMessage
+	return json.Unmarshal(list, &items) == nil && len(items) > 0
 }
 
 func marshalItems(items []json.RawMessage) json.RawMessage {

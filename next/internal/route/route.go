@@ -659,11 +659,11 @@ func (c *call) attempts() llm.Event {
 					until = floor
 				}
 			}
-			prefer := c.req.Prefer != "" && c.prefers(a) && !tried[t.key()]
+			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID]
 			switch {
 			case full:
 				busy = true
-				preferBusy = preferBusy || prefer
+				preferBusy = preferBusy || prefer && until.IsZero()
 			case !until.IsZero():
 				r.state.want(a.ID, now)
 				if next.IsZero() || until.Before(next) {
@@ -686,9 +686,10 @@ func (c *call) attempts() llm.Event {
 				more = true
 			}
 		}
+		narrowed := false
 		switch {
 		case len(preferred) > 0:
-			cands = preferred
+			cands, narrowed = preferred, true
 		case preferBusy:
 			cands, next, nextReason = nil, time.Time{}, nil
 		}
@@ -707,6 +708,9 @@ func (c *call) attempts() llm.Event {
 				t = cands[i]
 			} else {
 				t, c.why = c.choose(cands, now)
+				if narrowed && c.req.Pin == "" {
+					c.why = WhySession
+				}
 			}
 			c.stay = target{}
 			c.again = nil
