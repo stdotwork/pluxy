@@ -121,6 +121,30 @@ func TestAChainStepNamingAQuotaOnlyAccountSkipsIt(t *testing.T) {
 	}
 }
 
+func TestAChainStepKindLeavesOutQuotaOnlyAccountsOfOtherKinds(t *testing.T) {
+	sub := quotaOnlyAccount("qsub", "m")
+	sub.Kind = protocol.CredentialOAuth
+	key := Account{ID: "key", Models: []ModelEntry{{Name: "m"}}, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk"}}
+	for _, c := range []struct {
+		kind string
+		left []string
+	}{
+		{protocol.CredentialAPIKey, nil},
+		{protocol.CredentialOAuth, []string{"qsub"}},
+	} {
+		h := newHarness(t, Config{Chains: map[string][]Step{"best": {{Model: "m", Kind: c.kind}}}}, sub, key)
+		var left []string
+		for _, l := range h.r.Plan(context.Background(), PlanRequest{Model: "best"}).LeftOut {
+			if l.State == LeftQuotaOnly {
+				left = append(left, l.ID)
+			}
+		}
+		if !slices.Equal(left, c.left) {
+			t.Errorf("step kind %s: quota_only left out = %v, want %v", c.kind, left, c.left)
+		}
+	}
+}
+
 func TestPlanShowsQuotaOnlyAccountsLeftOut(t *testing.T) {
 	h := newHarness(t, Config{}, Account{ID: "a"}, quotaOnlyAccount("q"), quotaOnlyAccount("other", "other-model"))
 	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})

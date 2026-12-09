@@ -195,6 +195,7 @@ var commandExamples = map[string][]example{
 	},
 	"chain set": {
 		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5@pluxy/claude gpt-6.1@pluxy/codex", "when Claude cannot answer, fall back to Codex"},
+		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5+oauth claude-sonnet-5-5+api_key", "use subscriptions first, then any API key account for that model"},
 		{"pluxy chain set claude-sonnet-5-5 claude-sonnet-5-5:account-3f2a9c1b7e40,account-a81d5c20f9b3", "a step can name the accounts to use"},
 	},
 	"chain remove": {
