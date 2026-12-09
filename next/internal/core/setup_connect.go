@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -247,12 +247,12 @@ func (t *toolFile) read() error {
 	if owned, err := ownedByUser(f); err != nil || !owned {
 		return cmpErr(err, refuseFile("%s belongs to another user than the one pluxy runs as", t.display))
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxClientConfig+1))
+	b, err := bounded.ReadAll(f, maxClientConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
+	}
 	if err != nil {
 		return err
-	}
-	if len(b) > maxClientConfig {
-		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
 	}
 	t.info, t.data = st, b
 	return nil
