@@ -22,6 +22,10 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 		Format:            llm.FormatAnthropicMessages,
 		RefusedOnOverload: true,
 		Refine: func(e *llm.Error, body sdk.StatusBody) {
+			e.ProviderCode = body.Type
+			if e.Code == llm.CodeNotFound {
+				e.Retryable = model != "" && strings.Contains(e.Message, model)
+			}
 			switch {
 			case cloudflareChallenge(status, body.Header, body.Raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
