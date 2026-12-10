@@ -47,8 +47,12 @@ func TestApplyEffort(t *testing.T) {
 			continue
 		}
 		var got, want map[string]json.RawMessage
-		_ = json.Unmarshal(out, &got)
-		_ = json.Unmarshal([]byte(c.want), &want)
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("%s %s: unmarshal output %s: %v", c.model, c.effort, out, err)
+		}
+		if err := json.Unmarshal([]byte(c.want), &want); err != nil {
+			t.Fatalf("%s %s: unmarshal want %s: %v", c.model, c.effort, c.want, err)
+		}
 		if !applied || len(got) != len(want)+2 {
 			t.Errorf("%s %s: applied %v, body %s; want %s", c.model, c.effort, applied, out, c.want)
 			continue
@@ -84,9 +88,10 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 
 func jsonEqual(a, b json.RawMessage) bool {
 	var x, y any
-	_ = json.Unmarshal(a, &x)
-	_ = json.Unmarshal(b, &y)
-	ja, _ := json.Marshal(x)
-	jb, _ := json.Marshal(y)
-	return string(ja) == string(jb)
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	ja, errA := json.Marshal(x)
+	jb, errB := json.Marshal(y)
+	return errA == nil && errB == nil && string(ja) == string(jb)
 }
