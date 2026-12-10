@@ -151,7 +151,8 @@ caller that sends no forwarding header counts as from this machine (above).
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
+  | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
+  | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
   | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
   | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
