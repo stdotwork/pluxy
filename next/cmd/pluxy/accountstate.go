@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -195,18 +194,17 @@ func runAccountUseReset(x *invocation) error {
 			return nil
 		}
 	}
+	requestID := x.opts.requestID
+	if requestID == "" {
+		requestID = protocol.NewResetRequestID()
+	}
 	var r management.UseResetReply
-	err := x.call(http.MethodPost, accountPath(id)+"/resets/use", nil, management.UseResetRequest{Reset: reset, RequestID: x.opts.requestID}, &r, func() {
+	err := x.call(http.MethodPost, accountPath(id)+"/resets/use", nil, management.UseResetRequest{Reset: reset, RequestID: requestID}, &r, func() {
 		printUseReset(x, r)
 	})
 	var ae *management.APIError
-	if errors.As(err, &ae) && ae.Status == http.StatusBadGateway {
-		var body struct {
-			RequestID string `json:"request_id"`
-		}
-		if json.Unmarshal(ae.Body, &body) == nil && body.RequestID != "" {
-			x.eprintf("The outcome is unknown: the provider may or may not have used the reset. Retry with the same request id, which never spends a second one: pluxy account use-reset %s %s --request-id %s\n", id, reset, body.RequestID)
-		}
+	if err != nil && (!errors.As(err, &ae) || ae.Status >= http.StatusInternalServerError) {
+		x.eprintf("The outcome is unknown: the provider may or may not have used the reset. Retry with the same request id, which never spends a second one: pluxy account use-reset %s %s --request-id %s\n", id, reset, requestID)
 	}
 	return err
 }

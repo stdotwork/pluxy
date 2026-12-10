@@ -914,8 +914,9 @@ Since 0.56. A banked reset is something an account holds and a person may spend 
 limits, such as a Codex rate-limit reset credit. pluxy shows the resets in the account's
 [quota](#quota) reading and spends one only when a person asks through the management API
 (`POST /accounts/{id}/resets/use`, [management-api.md](management-api.md)). Routing, background
-checks, hooks and host calls never spend one: the only caller of `use_reset` is that route, and core
-never retries a `use_reset` call itself.
+checks, hooks and host calls never spend one: the only caller of `use_reset` is that route. Core
+calls it again only once, with the same `request_id`, when the provider refused the account's
+credential (`auth`) and core renewed it.
 
 A quota reading lists each reset in `resets`:
 

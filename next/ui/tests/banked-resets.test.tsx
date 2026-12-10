@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaReply, type QuotaReset, type UseResetReply } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
-import { BankedResets, resultOf } from "../kit/pages/bankedResets";
+import { BankedResets, newRequestId, resultOf } from "../kit/pages/bankedResets";
 import { windowsOf } from "../kit/parts/hooks";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
@@ -34,7 +34,11 @@ interface Call {
   body?: unknown;
 }
 
-async function open(replies: Reply<unknown>[], resets: QuotaReset[] = [full, cooling]) {
+async function open(
+  replies: Reply<unknown>[],
+  resets: QuotaReset[] = [full, cooling],
+  who: Account = account,
+) {
   const calls: Call[] = [];
   const reads: (QuotaReply | null)[] = [];
   const host = {
@@ -47,7 +51,7 @@ async function open(replies: Reply<unknown>[], resets: QuotaReset[] = [full, coo
   const page = await mountIn(
     <KitContext.Provider value={kit}>
       <PrivacyContext.Provider value={privacyMasks(false)}>
-        <BankedResets account={account} name="Main" resets={resets} done={(q) => reads.push(q)} />
+        <BankedResets account={who} name="Main" resets={resets} done={(q) => reads.push(q)} />
       </PrivacyContext.Provider>
     </KitContext.Provider>,
   );
@@ -163,4 +167,23 @@ test("each outcome has its message", () => {
   expect(of("not_needed", "ignored")).toBe("Nothing to reset right now; the reset was not used.");
   expect(of("unavailable")).toBe("This reset can't be used now");
   expect(of("unavailable", "none left")).toBe("This reset can't be used now: none left");
+});
+
+test("a request id is made without crypto.randomUUID, which plain-HTTP pages lack", () => {
+  const saved = crypto.randomUUID;
+  Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+  try {
+    const a = newRequestId();
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(newRequestId()).not.toBe(a);
+  } finally {
+    Object.defineProperty(crypto, "randomUUID", { value: saved, configurable: true });
+  }
+});
+
+test("an account the home lends has no Use: its resets are used on the home", async () => {
+  const page = await open([reply({})], [full], { ...account, source: "home" });
+  expect(page.text()).toContain("Use it on your home pluxy");
+  const uses = all(page.root, "button").filter((b) => b.textContent === "Use");
+  expect(uses.map((b) => b.disabled)).toEqual([true]);
 });

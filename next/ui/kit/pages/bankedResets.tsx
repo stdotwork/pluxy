@@ -22,7 +22,15 @@ const t = strings("bankedResets", {
   notNeeded: "Nothing to reset right now; the reset was not used.",
   unavailable: "This reset can't be used now",
   unavailableWith: "This reset can't be used now: {message}",
+  onHome: "Use it on your home pluxy, which lends this account.",
 });
+
+export function newRequestId(): string {
+  const version = (x: number, i: number) => (i === 6 ? (x & 0x0f) | 0x40 : i === 8 ? (x & 0x3f) | 0x80 : x);
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  const h = Array.from(b, (x, i) => version(x, i).toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 
 type Result = { tone: "ok" | "info" | "warn"; text: string };
 
@@ -51,6 +59,7 @@ export function BankedResets(props: {
 }) {
   const [choosing, setChoosing] = useState<QuotaReset>();
   const [result, setResult] = useState<Result>();
+  const lent = props.account.source === "home";
   return (
     <section class="account-resets" aria-labelledby={`resets-${props.account.id}`}>
       <h3 id={`resets-${props.account.id}`}>{t("title")}</h3>
@@ -66,8 +75,9 @@ export function BankedResets(props: {
                 <span class="muted">{rich(t("expires"), { date: when(r.expires_at) })}</span>
               )}
               {!r.usable && r.reason && <span class="muted">{r.reason}</span>}
+              {lent && r.usable && <span class="muted">{t("onHome")}</span>}
             </span>
-            <Button disabled={!r.usable} onClick={() => setChoosing(r)}>
+            <Button disabled={!r.usable || lent} onClick={() => setChoosing(r)}>
               {t("use")}
             </Button>
           </li>
@@ -100,7 +110,7 @@ export function UseResetDialog(props: {
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const [requestId] = useState(() => crypto.randomUUID());
+  const [requestId] = useState(newRequestId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [unknown, setUnknown] = useState(false);

@@ -623,6 +623,14 @@ func ValidResetOutcome(outcome string) bool {
 	return false
 }
 
+// NewResetRequestID returns a new random request ID for a use_reset call: a UUID version 4.
+func NewResetRequestID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
 func ValidResetRequestID(id string) bool {
 	if len(id) < minResetRequestID || len(id) > maxResetRequestID {
 		return false

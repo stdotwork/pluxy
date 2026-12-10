@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -97,5 +98,20 @@ func TestUseResetNeedsASubscription(t *testing.T) {
 	_, e := spendReset(t, testAccount(srv, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test-key"}), "c1", "req-0001-aaaa")
 	if e == nil || e.Code != llm.CodeUnsupported || len(consumeRequests(srv)) != 0 {
 		t.Errorf("use_reset on an API key = %+v, want unsupported and no request", e)
+	}
+}
+
+func TestResetsFromKeepsAtMostTheLimitCoreTakes(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"credits":[`)
+	for i := range protocol.MaxQuotaResets + 5 {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"id":"c%d","status":"available"}`, i)
+	}
+	b.WriteString(`]}`)
+	if got := resetsFrom([]byte(b.String())); len(got) != protocol.MaxQuotaResets {
+		t.Fatalf("resetsFrom kept %d resets, want %d: more makes core refuse the whole quota reading", len(got), protocol.MaxQuotaResets)
 	}
 }
