@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
@@ -1156,7 +1157,7 @@ func installPackage(base, key, id string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		b, _ := bounded.ReadAll(resp.Body, 512)
 		return fmt.Errorf("install %s: status %d: %s", id, resp.StatusCode, b)
 	}
 	return nil
@@ -1175,7 +1176,7 @@ func disablePackage(base, key, id string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		body, _ := bounded.ReadAll(resp.Body, 512)
 		return fmt.Errorf("disable %s: status %d: %s", id, resp.StatusCode, body)
 	}
 	return nil

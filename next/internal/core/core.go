@@ -1122,9 +1122,10 @@ func (c *Core) routed(s *snapshot) []route.Account {
 		switch {
 		case r.Disabled:
 			held = route.HealthDisabled
+		case c.creds.Serves(r):
 		case r.State == cred.StateReauth:
 			held = route.HealthNeedsLogin
-		case !r.Usable():
+		default:
 			continue
 		}
 		if waiting, _ := c.creds.WaitingForHome(r, now); waiting && held == "" {

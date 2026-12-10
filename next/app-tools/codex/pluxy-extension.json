@@ -21,7 +21,7 @@
     "operations": [
       {
         "id": "preview",
-        "description": "Pin Codex's config.toml and its model catalog (by default ~/.codex/config.toml and ~/.codex/pluxy-model-catalog.json, or selected files, or files in a selected folder) and read their values back, never the key",
+        "description": "Pin Codex's config.toml and its model catalog (by default ~/.codex/config.toml and ~/.codex/pluxy-model-catalog.json, or selected files, or files in a selected folder) and read their values back, never the key; while ~/.codex does not exist yet (Codex has not run here), read nothing and name the folder Connect makes",
         "effect": "read",
         "input_schema": {
           "type": "object",
@@ -120,7 +120,7 @@
       },
       {
         "id": "apply",
-        "description": "Point Codex at pluxy: write pluxy's address, the client key, the model, remote compaction and the subagent settings into the previewed config.toml (keeping its comments and everything else in it), and the catalog's models, with the approval model, into the previewed model catalog. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "description": "Point Codex at pluxy: write pluxy's address, the client key, the model, remote compaction and the subagent settings into the previewed config.toml (keeping its comments and everything else in it), and the catalog's models, with the approval model, into the previewed model catalog. With create_folder, first make that folder, Codex's ~/.codex, as Codex makes it when it first runs (Codex has not run here yet). Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",
         "secrets": {
           "key": "value"
@@ -219,6 +219,11 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "create_folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
             },
             "base_url": {
               "type": "string",
