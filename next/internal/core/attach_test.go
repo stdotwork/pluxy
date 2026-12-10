@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -80,7 +81,7 @@ func writeSettingsFake(t *testing.T, dir, version string) {
 	t.Helper()
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": settingsFakeID, "version": version, "protocol": []int{protocol.Version},
-		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe("ext")},
 		"config": map[string]any{"version": 0, "schema": map[string]any{"type": "object", "properties": map[string]any{
 			"greeting": map[string]any{"type": "string", "default": "hello"},
 		}}},
@@ -97,17 +98,8 @@ func settingsLog(t *testing.T, dir string) []string {
 }
 
 func TestSnapshotSwapWaitsForASettingsChangeThatReadTheOldOne(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake extension is this test binary behind a symlink")
-	}
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	testenv.Program(t, dir, "ext")
 	writeSettingsFake(t, dir, "0.0.1")
 	cfg, _ := json.Marshal(map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{"fake-client-key-1"}, "management_key": "mgmt-key",

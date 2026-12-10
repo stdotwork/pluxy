@@ -97,6 +97,8 @@ type Core struct {
 	coreID         string
 	home           *link.Home
 	lender         *lender
+	leaseWakeMu    sync.Mutex
+	leaseWake      *time.Timer
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
@@ -293,6 +295,7 @@ func Start(opts Options) (*Core, error) {
 	c.startUpkeep()
 	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
+	c.wakeForLeases()
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
@@ -1113,15 +1116,20 @@ func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 func (c *Core) routed(s *snapshot) []route.Account {
 	accounts := c.configured(s)
 	all := s.Config.Accounts()
+	now := time.Now()
 	for _, r := range c.creds.Records() {
 		held := ""
 		switch {
 		case r.Disabled:
 			held = route.HealthDisabled
+		case c.creds.Serves(r):
 		case r.State == cred.StateReauth:
 			held = route.HealthNeedsLogin
-		case !r.Usable():
+		default:
 			continue
+		}
+		if waiting, _ := c.creds.WaitingForHome(r, now); waiting && held == "" {
+			held = route.HealthWaitingForHome
 		}
 		if s.exts[r.Extension] == nil {
 			continue
@@ -1133,7 +1141,7 @@ func (c *Core) routed(s *snapshot) []route.Account {
 			continue
 		}
 		a := r.Account
-		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
+		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
@@ -1184,6 +1192,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.wakeForLeases()
 	c.checkAccounts(s, inService(accounts))
 }
 
@@ -1274,6 +1283,11 @@ func policy(x server.ExtensionConfig) host.Policy {
 func (c *Core) Stop() {
 	c.stopLink()
 	c.bgCancel()
+	c.leaseWakeMu.Lock()
+	if c.leaseWake != nil {
+		c.leaseWake.Stop()
+	}
+	c.leaseWakeMu.Unlock()
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
 	}

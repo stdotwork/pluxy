@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -167,18 +167,18 @@ func isNotFound(err error) bool {
 func (c *Core) handleSignIns(m *server.Management) {
 	m.Handle("POST /setup/sign-ins/{from}/use", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		v, err := c.UseSignIn(r.Context(), m, r.PathValue("from"))
 		var ierr *server.ImportError
 		switch {
 		case errors.As(err, &ierr):
-			manage.WriteJSON(w, ierr.Status, ierr.Body)
+			respond.JSON(w, ierr.Status, ierr.Body)
 		case err != nil:
 			c.writeChangeError(w, err)
 		default:
-			manage.WriteJSON(w, http.StatusOK, v)
+			respond.JSON(w, http.StatusOK, v)
 		}
 	})
 }

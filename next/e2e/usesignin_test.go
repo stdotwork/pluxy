@@ -93,7 +93,7 @@ func (c signInCore) storedAccess(t *testing.T, id string) string {
 	return s.Credential.AccessToken
 }
 
-const signInAccount = "codex-person_example.invalid-acct-123"
+const usedSignInAccount = "codex-person_example.invalid-acct-123"
 
 func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	t.Parallel()
@@ -122,7 +122,7 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	}
 
 	code, out := c.use(t, "codex")
-	if code != http.StatusOK || out["account"] != signInAccount || out["removed"] != c.authPath() || out["connected"] == nil || out["problem"] != nil {
+	if code != http.StatusOK || out["account"] != usedSignInAccount || out["removed"] != c.authPath() || out["connected"] == nil || out["problem"] != nil {
 		t.Fatalf("use = %d %v", code, out)
 	}
 	if _, err := os.Stat(c.authPath()); !os.IsNotExist(err) {
@@ -136,7 +136,7 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 		Accounts []struct{ ID, Extension, State string }
 	}
 	manage(t, c.base, "GET", "/accounts", nil, &list)
-	if len(list.Accounts) != 1 || list.Accounts[0].ID != signInAccount || list.Accounts[0].Extension != "pluxy/codex" || list.Accounts[0].State != "active" {
+	if len(list.Accounts) != 1 || list.Accounts[0].ID != usedSignInAccount || list.Accounts[0].Extension != "pluxy/codex" || list.Accounts[0].State != "active" {
 		t.Errorf("accounts = %+v", list.Accounts)
 	}
 	manage(t, c.base, "GET", "/setup", nil, &setup)
@@ -150,10 +150,10 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	newer := codexAuthJSON("second")
 	c.writeAuth(t, newer)
-	if code, out := c.use(t, "codex"); code != http.StatusOK || out["account"] != signInAccount || out["removed"] != c.authPath() {
+	if code, out := c.use(t, "codex"); code != http.StatusOK || out["account"] != usedSignInAccount || out["removed"] != c.authPath() {
 		t.Fatalf("press with a newer sign-in than pluxy's = %d %v", code, out)
 	}
-	if got := c.storedAccess(t, signInAccount); got != accessOf(t, newer) {
+	if got := c.storedAccess(t, usedSignInAccount); got != accessOf(t, newer) {
 		t.Error("a sign-in Codex wrote after pluxy's did not replace pluxy's")
 	}
 
@@ -165,7 +165,7 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	if code, out := c.use(t, "codex"); code != http.StatusOK || out["removed"] != c.authPath() {
 		t.Fatalf("press with an older sign-in than pluxy's = %d %v", code, out)
 	}
-	if got := c.storedAccess(t, signInAccount); got != accessOf(t, newer) {
+	if got := c.storedAccess(t, usedSignInAccount); got != accessOf(t, newer) {
 		t.Error("a sign-in older than pluxy's replaced pluxy's")
 	}
 }
@@ -219,7 +219,7 @@ func TestUseCodexSignInLeavesTheFileWhenItCannot(t *testing.T) {
 	}
 	c.writeAuth(t, file)
 	code, out := c.use(t, "codex")
-	if problem, _ := out["problem"].(string); code != http.StatusOK || out["account"] != signInAccount || out["removed"] != nil || out["connected"] != nil ||
+	if problem, _ := out["problem"].(string); code != http.StatusOK || out["account"] != usedSignInAccount || out["removed"] != nil || out["connected"] != nil ||
 		!strings.Contains(problem, "could not point codex at pluxy") || !strings.Contains(problem, "stays") {
 		t.Errorf("a press whose connect fails (no Codex add-on) = %d %v, want the account added, a problem, and the file left", code, out)
 	}

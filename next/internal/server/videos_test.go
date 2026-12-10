@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,9 +109,11 @@ func getVideo(h http.Handler, id string, headers map[string]string) *httptest.Re
 	return w
 }
 
+var idempotencyKeys atomic.Int64
+
 func createVideo(t *testing.T, h http.Handler, path, body, pin string) (id, account string) {
 	t.Helper()
-	headers := map[string]string{"X-Idempotency-Key": "idem-1"}
+	headers := map[string]string{"X-Idempotency-Key": fmt.Sprintf("idem-%d", idempotencyKeys.Add(1))}
 	if pin != "" {
 		headers[PinHeader] = pin
 	}
@@ -143,7 +147,7 @@ func TestVideoPollGoesToTheAccountThatMadeIt(t *testing.T) {
 				t.Fatalf("%s: tried %v, reply names %q", path, tried, maker)
 			}
 			req := seen[0]
-			if req.Model != defaultVideoModel || req.Native.Headers["x-idempotency-key"] != "idem-1" || !strings.Contains(string(req.Native.Body), `"a lake"`) {
+			if req.Model != defaultVideoModel || !strings.HasPrefix(req.Native.Headers["x-idempotency-key"], "idem-") || !strings.Contains(string(req.Native.Body), `"a lake"`) {
 				t.Fatalf("%s: create request = %+v %+v", path, req, req.Native)
 			}
 			for range 3 {
@@ -345,5 +349,27 @@ func TestVideoPollSearchGoesPastAnAccountThatFailed(t *testing.T) {
 	w := getVideo(NewHandler(src, nil), "job-1", nil)
 	if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 1 {
 		t.Fatalf("a request-scoped failure: got %d %s after %v, want 400 from the first account only", w.Code, w.Body, tried)
+	}
+}
+
+func TestVideoCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
+	for _, path := range []string{"/v1/videos/generations", "/v1/videos/edits", "/v1/videos/extensions"} {
+		t.Run(path, func(t *testing.T) {
+			u := newVideoUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+			u.create = func(account string) *llm.Error {
+				if account != "a" {
+					return nil
+				}
+				return &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "upstream response header timeout after 2s"}
+			}
+			src := &swapSource{}
+			first := videoAccount("a", protocol.CredentialAPIKey)
+			first.Priority = 10
+			src.g.Store(videoGeneration(t, u, nil, first, videoAccount("b", protocol.CredentialAPIKey)))
+			w := postEndpoint(NewHandler(src, nil), path, `{"prompt":"a cat","video":{"url":"https://example.com/v.mp4"}}`, nil)
+			if tried, _ := u.take(); w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
+				t.Fatalf("got %d %s after %v, want an error after a alone", w.Code, w.Body, tried)
+			}
+		})
 	}
 }
