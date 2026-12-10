@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +21,8 @@ type fakeStrategy struct {
 	calls     []protocol.RouteStrategyRequest
 	answer    func(protocol.RouteStrategyRequest) ([]string, time.Duration, error)
 	fallbacks int
+	previews  bool
+	previewed []protocol.RouteStrategyRequest
 }
 
 func (s *fakeStrategy) Name() string { return s.name }
@@ -29,15 +34,25 @@ func (s *fakeStrategy) Order(_ context.Context, req protocol.RouteStrategyReques
 
 func (s *fakeStrategy) Fallback(string) { s.fallbacks++ }
 
+func (s *fakeStrategy) Previews() bool { return s.previews }
+
+func (s *fakeStrategy) PreviewOrder(_ context.Context, req protocol.RouteStrategyRequest) ([]string, error) {
+	s.previewed = append(s.previewed, req)
+	order, _, err := s.answer(req)
+	return order, err
+}
+
 type fakeVirtual struct {
-	name     string
-	accepted int
-	calls    []protocol.RouteModelRequest
-	answer   func(protocol.RouteModelRequest) ([]string, json.RawMessage, error)
-	fallback string
-	prompt   bool
-	fellBack []string
-	rejected []string
+	name      string
+	accepted  int
+	calls     []protocol.RouteModelRequest
+	answer    func(protocol.RouteModelRequest) ([]string, json.RawMessage, error)
+	fallback  string
+	prompt    bool
+	fellBack  []string
+	rejected  []string
+	previews  bool
+	previewed []protocol.RouteModelRequest
 }
 
 func (v *fakeVirtual) Name() string {
@@ -55,6 +70,12 @@ func (v *fakeVirtual) NeedsPrompt() bool     { return v.prompt }
 func (v *fakeVirtual) Fallback(why string)   { v.fellBack = append(v.fellBack, why) }
 func (v *fakeVirtual) Rejected(why string)   { v.rejected = append(v.rejected, why) }
 func (v *fakeVirtual) Accepted()             { v.accepted++ }
+func (v *fakeVirtual) Previews() bool        { return v.previews }
+func (v *fakeVirtual) PreviewTargets(_ context.Context, req protocol.RouteModelRequest) ([]string, error) {
+	v.previewed = append(v.previewed, req)
+	targets, _, err := v.answer(req)
+	return targets, err
+}
 func (v *fakeVirtual) Targets(_ context.Context, req protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
 	v.calls = append(v.calls, req)
 	return v.answer(req)
@@ -337,7 +358,7 @@ func TestVirtualModelsAreListedUnlessARealModelOrChainHasTheName(t *testing.T) {
 	if len(v.calls) != 0 {
 		t.Errorf("a real model's request went to the router")
 	}
-	if p := h.r.Plan(context.Background(), PlanRequest{Model: "auto"}); p.Virtual != "acme/auto/auto" || p.Strategy != "" || p.Affinity || len(p.Order) != 0 {
+	if p := h.r.Plan(context.Background(), PlanRequest{Model: "auto"}); p.Virtual != "acme/auto/auto" || p.Strategy != h.r.picker.strategy || !p.Affinity || len(p.Order) != 0 || len(p.Chain) != 0 {
 		t.Errorf("plan = %+v", p)
 	}
 }
@@ -413,5 +434,146 @@ func TestSessionStateStaysWithTheRouterThatWroteIt(t *testing.T) {
 		if len(k.tenant)+len(k.router)+len(k.model) > 64 {
 			t.Errorf("a session key holds %d bytes of text", len(k.tenant)+len(k.router)+len(k.model))
 		}
+	}
+}
+
+func TestPlanAsksAStrategyOnlyForAPreview(t *testing.T) {
+	h := newHarness(t, Config{Strategy: "acme/pace/reverse"}, accts("a", "b", "c")...)
+	s := &fakeStrategy{name: "acme/pace/reverse", previews: true}
+	s.answer = func(req protocol.RouteStrategyRequest) ([]string, time.Duration, error) {
+		order, _, _ := reversed(req)
+		return order, 5 * time.Second, nil
+	}
+	h.r.UseRouters(&Routers{Strategy: s})
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if got := planned(p); !slices.Equal(got, []chosen{{"c", s.name}, {"b", s.name}, {"a", WhyOnlyFree}}) {
+		t.Errorf("plan %v", got)
+	}
+	if len(s.previewed) != 1 || len(s.calls) != 0 || s.fallbacks != 0 {
+		t.Fatalf("previews %d, calls %d, fallbacks %d; want one preview and nothing else", len(s.previewed), len(s.calls), s.fallbacks)
+	}
+	if req := s.previewed[0]; req.Reason != protocol.RouteFirst || len(req.Candidates) != 3 {
+		t.Errorf("preview %+v", req)
+	}
+	h.runOK("m")
+	h.wantAttempts("c")
+	if len(s.calls) != 1 {
+		t.Errorf("the request after the plan asked the strategy %d times; want 1, as the plan kept no order", len(s.calls))
+	}
+	h.r.Plan(context.Background(), PlanRequest{Model: "m"})
+	if len(s.previewed) != 1 {
+		t.Errorf("the plan asked again while the request's order was valid: %d previews", len(s.previewed))
+	}
+}
+
+func TestPlanPreviewsAVirtualModelWithTheSessionsState(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	v := &fakeVirtual{previews: true, prompt: true, answer: func(req protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		if req.Reason == protocol.RouteContinuation {
+			return []string{"big", "small"}, json.RawMessage(`{"model":"big"}`), nil
+		}
+		return []string{"small", "big"}, json.RawMessage(`{"model":"small"}`), nil
+	}}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+	h.run(Request{LLM: llm.Request{Model: "auto"}, Tenant: "client", Session: "s1"})
+	sessions := maps.Clone(h.r.state.routerSessions().m)
+
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "auto", Session: "s1"})
+	if p.Virtual != v.Name() || p.Fallback || !slices.Equal(stepModels(p.Chain), []string{"big", "small"}) {
+		t.Errorf("virtual %q fallback %v chain %v", p.Virtual, p.Fallback, p.Chain)
+	}
+	if p.Bound == nil || p.Bound.ID != "small-1" || p.Bound.Model != "small" || p.Bound.Account != h.public("small-1") || !p.Bound.Expires.Equal(h.now.Add(time.Hour)) {
+		t.Errorf("bound %+v", p.Bound)
+	}
+	if len(p.Order) == 0 || p.Order[0].ID != "small-1" || p.Order[0].Pick != WhySession || p.Order[0].Step != 2 {
+		t.Errorf("order %+v", p.Order)
+	}
+	if len(v.previewed) != 1 {
+		t.Fatalf("previews = %d", len(v.previewed))
+	}
+	if req := v.previewed[0]; req.Reason != protocol.RouteContinuation || req.Previous != "small" || string(req.State) != `{"model":"small"}` || req.Prompt != "" {
+		t.Errorf("preview %+v", req)
+	}
+	if len(v.calls) != 1 || v.accepted != 1 || len(v.rejected) != 0 || len(v.fellBack) != 0 {
+		t.Errorf("calls %d accepted %d rejected %v fell back %v; want only the request's", len(v.calls), v.accepted, v.rejected, v.fellBack)
+	}
+	if !reflect.DeepEqual(sessions, h.r.state.routerSessions().m) {
+		t.Error("the plan changed the router's sessions")
+	}
+
+	fresh := h.r.Plan(context.Background(), PlanRequest{Model: "auto", Session: "other"})
+	if fresh.Bound != nil || v.previewed[1].Reason != protocol.RouteUser || len(v.previewed[1].State) != 0 || !slices.Equal(stepModels(fresh.Chain), []string{"small", "big"}) {
+		t.Errorf("a session core does not know: bound %+v, preview %+v, chain %v", fresh.Bound, v.previewed[1], fresh.Chain)
+	}
+
+	v.previews = false
+	old := h.r.Plan(context.Background(), PlanRequest{Model: "auto", Session: "s1"})
+	if old.Virtual != v.Name() || len(old.Order) != 0 || len(old.Chain) != 0 || len(v.previewed) != 2 {
+		t.Errorf("a program that answers no previews: %+v, previews %d", old, len(v.previewed))
+	}
+}
+
+func stepModels(steps []Step) []string {
+	var out []string
+	for _, s := range steps {
+		out = append(out, s.Model)
+	}
+	return out
+}
+
+func TestPlanOfAVirtualModelThatGivesNoModelsKeepsTheRoutingSettingsAndTheSession(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		v    *fakeVirtual
+	}{
+		{"a program that answers no previews", &fakeVirtual{}},
+		{"a preview that fails, with no fallback", &fakeVirtual{previews: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{MaxAttempts: 3}, modelAccounts()...)
+			tc.v.answer = func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return []string{"small"}, nil, nil
+			}
+			h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": tc.v}})
+			h.run(Request{LLM: llm.Request{Model: "auto"}, Tenant: "client", Session: "s1"})
+			tc.v.answer = func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return nil, nil, errors.New("down")
+			}
+			p := h.r.Plan(context.Background(), PlanRequest{Model: "auto", Session: "s1"})
+			if p.Virtual != tc.v.Name() || len(p.Chain) != 0 || len(p.Order) != 0 || p.Session != "s1" {
+				t.Fatalf("plan %+v", p)
+			}
+			if p.Strategy != h.r.picker.strategy || !p.Affinity || p.TriesAtMost != 3 {
+				t.Errorf("strategy %q affinity %v tries %d; want core's settings", p.Strategy, p.Affinity, p.TriesAtMost)
+			}
+			if p.Bound == nil || p.Bound.ID != "small-1" || p.Bound.Model != "small" {
+				t.Errorf("bound %+v, want small-1, where the session's request went", p.Bound)
+			}
+		})
+	}
+}
+
+func TestPlanTakesTheSessionsAccountAndRouterStateFromOneClientKey(t *testing.T) {
+	h := newHarness(t, Config{}, modelAccounts()...)
+	n := 0
+	v := &fakeVirtual{previews: true, answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+		n++
+		return []string{"small", "big"}, json.RawMessage(fmt.Sprintf(`{"n":%d}`, n)), nil
+	}}
+	h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": v}})
+	h.run(Request{LLM: llm.Request{Model: "auto"}, Tenant: "first", Session: "s1"})
+	h.now = h.now.Add(time.Minute)
+	for _, id := range []string{"small-1", "small-2", "big-1"} {
+		h.on(id, fail(llm.Error{Code: llm.CodeInvalidRequest, Status: 400, Message: "bad"}))
+	}
+	h.run(Request{LLM: llm.Request{Model: "auto"}, Tenant: "second", Session: "s1"})
+
+	p := h.r.Plan(context.Background(), PlanRequest{Model: "auto", Session: "s1"})
+	if p.Bound == nil || p.Bound.ID != "small-1" {
+		t.Fatalf("bound %+v, want small-1 from the first client key, the only one with an account", p.Bound)
+	}
+	req := v.previewed[0]
+	if req.Reason != protocol.RouteContinuation || string(req.State) != `{"n":1}` || req.Failed != nil {
+		t.Errorf("preview %+v state %s; want the first client key's continuation, not the second's failure", req, req.State)
 	}
 }
