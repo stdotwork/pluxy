@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `next/quotereader`, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `next/quotereader`, Quota history (`quota-history`), a chart piece for each account's page with no program, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -42,7 +42,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets. A listening package's subscription (`SubscribeKept`) is not ended when a management key change disconnects the management streams |
-| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.finished` and `pieces.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect, which runs the tool's add-on from `next/app-tools` through `host.AppTool` (`setup*.go`, `setup_connect.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.finished` and `pieces.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`, and `quotahistorychart.go` for the quota history chart) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect, which runs the tool's add-on from `next/app-tools` through `host.AppTool` (`setup*.go`, `setup_connect.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`), packages' strategies and virtual models (`routers.go`) |
@@ -401,11 +401,15 @@ match.
   (`next/internal/core/configaccounts.go`): `configdoc`'s `SetAccount` splices the changed members
   into a JSON file and leaves every other byte as it was.
 - A failure before the reply starts moves to another account only when the extension marks it
-  retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
-  until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
-  so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
-  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
-  the context window fails that request alone and blocks nothing.
+  retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`,
+  over HTTP and on its upstream WebSocket alike, until its first content, for at most 5 seconds
+  (counted on the WebSocket from sending the request) or 48 events
+  (`next/extensions/codex/bootstrap.go`), so an overload, rate limit or used-up quota the upstream
+  sends inside a stream it has opened reaches core before anything else and moves to another
+  account, as does one that arrives after the 5 seconds when nothing was sent yet. A WebSocket
+  client sees `response.created`, and can interrupt, only once the hold ends. A 401 on a sign-in
+  account first renews the credential and retries once, unless its provider already refused to
+  renew it. A prompt over the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
   upstream (an account's failures in one request count once until the upstream answers it, so a
@@ -424,6 +428,10 @@ match.
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
   `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
+  renewal the provider refuses outright marks the record `reauth_required` and stops automatic renewals,
+  and requests keep using its access token until it expires, when core holds the account (`LastsUntil`,
+  checked at least once a minute); when a 401 started that renewal, core holds the account at once and
+  remembers, until it restarts, that the provider refused that token (`spent` in `manager.go`); a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
   core that stops before a save works leaves the old credential on disk. Before each renewal core
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
@@ -445,6 +453,8 @@ match.
   the right account first. A call that makes a resource sets `route.Request.Once`: routing then
   sends it to no other account, and not again, after an error that does not show the upstream left
   it undone.
+  A video create with an idempotency key is answered once per client key, path and key
+  (`next/internal/server/createonce.go`): a retry waits for or replays the first create's reply.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in

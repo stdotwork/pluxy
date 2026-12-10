@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -549,7 +550,15 @@ func planName(user []byte, userErr *llm.Error, settings []byte, settingsErr *llm
 	if d := field(settings, settingsErr, "subscription_tier_display", "subscriptionTierDisplay"); d != "" {
 		return d
 	}
-	return field(user, userErr, "subscriptionTier", "subscription_tier")
+	tier := field(user, userErr, "subscriptionTier", "subscription_tier")
+	return cmp.Or(userTierNames[tier], tier)
+}
+
+var userTierNames = map[string]string{
+	"Free":         "Free",
+	"GrokPro":      "SuperGrok",
+	"SuperGrokPro": "SuperGrok Heavy",
+	"XBasic":       "X Basic",
 }
 
 func planFromAllowance(primary, fallback *billing) string {
