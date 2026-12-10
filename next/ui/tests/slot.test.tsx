@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -16,6 +16,10 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
 });
 afterEach(async () => {
+  if (jest.isFakeTimers()) {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
   for (const u of unmounts.splice(0)) await u();
   restoreDom();
   if (hadHTMLElement) Object.defineProperty(globalThis, "HTMLElement", hadHTMLElement);
@@ -450,4 +454,57 @@ test("a slot never shows the pieces read for the place it showed before, even wh
   await settle();
   expect(w.calls.at(-1)?.path).toBe("/pieces?slot=extension.detail&package=acme%2Fb");
   expect(m.text()).not.toContain("From A");
+});
+
+test("with core's events followed, a quota history piece is still read again at its refresh", async () => {
+  jest.useFakeTimers();
+  const history = piece({
+    package: "pluxy/quota-history",
+    package_title: "Quota history",
+    id: "history",
+    title: "Quota history",
+    shape: "chart",
+    source: "quota.history",
+    refresh_seconds: 300,
+    data: { kind: "line", unit: "%", series: [{ label: "5-hour", points: [[1_765_000_000, 10]] }] },
+  });
+  const meters = piece({ id: "m", source: "quota.account", shape: "meters", data: { items: [] } });
+  for (const [shown, polls] of [
+    [history, true],
+    [meters, false],
+  ] as const) {
+    const w = world([{ slot: "account.detail", pieces: [shown], suggestions: [] }]);
+    await w.mount(<Slot slot="account.detail" context={{ account: "a" }} title="From extensions" />);
+    await w.emit({ type: "ready", data: {} });
+    const before = w.reads();
+    await act(async () => {
+      jest.advanceTimersByTime(300_000);
+    });
+    await settle();
+    expect({ source: shown.source, readAgain: w.reads() > before }).toEqual({
+      source: shown.source,
+      readAgain: polls,
+    });
+  }
+  jest.useRealTimers();
+});
+
+test("without core's events, a slot holding a quota history piece is still read every minute", async () => {
+  jest.useFakeTimers();
+  const history = piece({
+    package: "pluxy/quota-history",
+    id: "history",
+    shape: "chart",
+    source: "quota.history",
+    refresh_seconds: 300,
+    data: { kind: "line", unit: "%", series: [{ label: "5-hour", points: [[1_765_000_000, 10]] }] },
+  });
+  const w = world([{ slot: "account.detail", pieces: [history], suggestions: [] }]);
+  await w.mount(<Slot slot="account.detail" context={{ account: "a" }} title="From extensions" />);
+  const before = w.reads();
+  await act(async () => {
+    jest.advanceTimersByTime(61_000);
+  });
+  await settle();
+  expect(w.reads()).toBeGreaterThan(before);
 });

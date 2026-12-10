@@ -133,6 +133,10 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	body, _, err = fitEffort(body, call.Account.ID, req)
+	if err != nil {
+		return err
+	}
 	m, err := decodeObject(body)
 	if err != nil {
 		return err
