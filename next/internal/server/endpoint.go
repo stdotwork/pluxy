@@ -364,7 +364,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
 	rr.Once = c.once || ep.format == llm.FormatOpenAIREST && notIdempotent(r.Method)
 	var served atomic.Pointer[route.Attempt]
+	outcome := createOutcomeOf(r)
 	rr.Attempting = func(a route.Attempt) {
+		outcome.attempt()
 		t.attempt(a)
 		m.attempt(a, t.id)
 		served.Store(&a)
@@ -452,6 +454,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	r, t := requestTrace(r)
 	defer stream.Close()
 	fail := func(e *llm.Error) {
+		createOutcomeOf(r).failed(e)
 		logFailure(r, e)
 		m.fail(e, f.writeError(w, t.explained(e)))
 	}

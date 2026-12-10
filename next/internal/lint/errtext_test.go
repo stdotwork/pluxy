@@ -70,7 +70,6 @@ var errtextAllowed = map[string]int{
 	"extensions/kimi/main.go":              1,
 	"extensions/meta/main.go":              1,
 	"extensions/openai-compatible/main.go": 1,
-	"extensions/xai/main.go":               1,
 	"internal/configdoc/doc.go":            1,
 	"internal/server/config.go":            1,
 	"sdk/statuserror.go":                   1,

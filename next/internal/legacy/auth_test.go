@@ -914,7 +914,7 @@ func (p *signInProvider) Login(context.Context, protocol.Account, protocol.Login
 	return &signInCall{grant: p.grant}
 }
 
-func (p *signInProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *signInProvider) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "not used"}
 }
 
