@@ -1,0 +1,148 @@
+{
+  "case": "corpus: openai-chat/openai-compatible/stream-text-with-usage#0",
+  "format": "openai.chat",
+  "parsed": {
+    "model": "gpt-test",
+    "stream": true,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Say hello"
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "openai.chat",
+          "path": "messages[0]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "openai.chat",
+      "raw": {
+        "x_vendor_field": {
+          "keep": true
+        }
+      }
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Say hello",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "stream": true
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "x_vendor_field",
+          "detail": "no place for it in anthropic.messages"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Say hello"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "x_vendor_field",
+          "detail": "no place for it in gemini.generate_content"
+        }
+      ]
+    },
+    "openai.chat": {
+      "body": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "Say hello"
+          }
+        ],
+        "model": "gpt-test",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "x_vendor_field": {
+          "keep": true
+        }
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "gpt-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Say hello",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": true
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "x_vendor_field",
+          "detail": "no place for it in openai.responses"
+        }
+      ]
+    }
+  }
+}

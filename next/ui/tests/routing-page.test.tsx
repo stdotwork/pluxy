@@ -296,6 +296,77 @@ test("with a config.yaml the rules a config.yaml cannot hold are shown turned of
   expect(strategyRow && attr(strategyRow, "data-disabled")).toBeUndefined();
 });
 
+test("upstream time limits show defaults when absent and saved values when set", async () => {
+  const defaults = await mountRules();
+  const header = byLabel(defaults.root, "input", "Wait for an AI service to start answering (seconds)");
+  const idle = byLabel(defaults.root, "input", "Longest pause while an answer is coming in (seconds)");
+  const total = byLabel(defaults.root, "input", "Longest total time for an answer (seconds)");
+  expect([header.value, idle.value, total.value]).toEqual(["60", "300", "600"]);
+  for (const key of ["routing.timeouts.header_ms", "routing.timeouts.idle_ms", "routing.timeouts.total_ms"])
+    expect(defaults.text()).toContain(key);
+  await defaults.unmount();
+
+  const saved = await mountRules({
+    "GET /settings": ok(settings({ timeouts: { header_ms: 15000, idle_ms: 90000, total_ms: 0 } })),
+  });
+  expect([
+    byLabel(saved.root, "input", "Wait for an AI service to start answering (seconds)").value,
+    byLabel(saved.root, "input", "Longest pause while an answer is coming in (seconds)").value,
+    byLabel(saved.root, "input", "Longest total time for an answer (seconds)").value,
+  ]).toEqual(["15", "90", "0"]);
+  await saved.unmount();
+
+  const partial = await mountRules({
+    "GET /settings": ok(settings({ timeouts: { header_ms: 15000 } })),
+  });
+  expect([
+    byLabel(partial.root, "input", "Wait for an AI service to start answering (seconds)").value,
+    byLabel(partial.root, "input", "Longest pause while an answer is coming in (seconds)").value,
+    byLabel(partial.root, "input", "Longest total time for an answer (seconds)").value,
+  ]).toEqual(["15", "300", "600"]);
+});
+
+test("upstream time limits send nested routing.timeouts patches in milliseconds and refuse out-of-range input", async () => {
+  const page = await mountRules();
+  const header = byLabel(page.root, "input", "Wait for an AI service to start answering (seconds)");
+  const idle = byLabel(page.root, "input", "Longest pause while an answer is coming in (seconds)");
+  const total = byLabel(page.root, "input", "Longest total time for an answer (seconds)");
+
+  await enter(header, "-1");
+  expect(page.text()).toContain("Enter 0 or more.");
+  await enter(idle, "0.0005");
+  expect(page.text()).toContain("Enter 0, or 0.001 or more.");
+  await enter(total, "3000000");
+  expect(page.text()).toContain("Enter 2592000 or less.");
+  expect(page.changes()).toEqual([]);
+
+  await enter(header, "15");
+  await enter(idle, "1.5");
+  await enter(total, "0");
+  expect(page.changes().map((c) => c.body)).toEqual([
+    { routing: { timeouts: { header_ms: 15000 } } },
+    { routing: { timeouts: { idle_ms: 1500 } } },
+    { routing: { timeouts: { total_ms: 0 } } },
+  ]);
+});
+
+test("with a config.yaml the upstream time limit rows are shown turned off, saying why", async () => {
+  const page = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
+  for (const label of [
+    "Wait for an AI service to start answering (seconds)",
+    "Longest pause while an answer is coming in (seconds)",
+    "Longest total time for an answer (seconds)",
+  ]) {
+    const row = all(page.root, "div").find(
+      (d) =>
+        attr(d, "data-part") === "setting-row" &&
+        all(d, "input").some((i) => attr(i, "aria-label") === label),
+    );
+    expect(row && attr(row, "data-disabled")).toBe("");
+    expect(row?.textContent).toContain("Your settings file is a CLIProxyAPI config.yaml");
+  }
+});
+
 test("a core on Soonest reset first shows that choice and its sentence", async () => {
   const page = await mountRules({ "GET /settings": ok(settings({ strategy: "soonest-reset" })) });
   expect(page.text()).toContain("Soonest reset first");
@@ -1638,4 +1709,123 @@ test("the page's Refresh reads the route again", async () => {
   });
   await settle();
   expect(routeCalls(page.calls).length).toBeGreaterThan(before);
+});
+
+async function askSession(page: { root: FakeNode }, session: string) {
+  const input = all(preview(page.root), "input")[1];
+  if (!input) throw new Error("no conversation field");
+  input.value = session;
+  await act(async () => {
+    input.dispatchEvent(new Event("change"));
+  });
+  await settle();
+}
+
+test("a conversation's account is named and put first, and one with no account says it follows the order", async () => {
+  const expires = new Date(Date.now() + 45 * 60_000).toISOString();
+  const page = await mount({
+    "GET /route?model=claude-x": ok(plan({ affinity: true, order: [step("a2"), step("a1")] })),
+    "GET /route?model=claude-x&session=conv-1": ok(
+      plan({
+        affinity: true,
+        session: "conv-1",
+        bound: { id: "a1", account: "acc_a1", model: "claude-x-0", expires },
+        order: [step("a1", { pick: "session" }), step("a2")],
+      }),
+    ),
+    "GET /route?model=claude-x&session=conv-2": ok(
+      plan({ affinity: true, session: "conv-2", order: [step("a2"), step("a1")] }),
+    ),
+  });
+  await ask(page, "claude-x");
+  await askSession(page, "conv-1");
+  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&session=conv-1");
+  expect(stepNames(page.root)).toEqual(["a1", "a2"]);
+  const text = preview(page.root).textContent;
+  expect(text).toContain(
+    "Conversation conv-1 is on a1 (claude-x-0) until in 45m, so its next request tries that account first.",
+  );
+  expect(text).toContain("This conversation's account");
+  expect(text).not.toContain("A conversation already under way");
+  await askSession(page, "conv-2");
+  expect(preview(page.root).textContent).toContain(
+    "Conversation conv-2 has no account of its own for claude-x. Only its own is looked up here",
+  );
+});
+
+test("an order a package strategy gave when asked names it on each row it placed", async () => {
+  const page = await mount({
+    "GET /route?model=claude-x": ok(
+      plan({
+        decided_by: "acme/pace/weekly",
+        order: [step("a2", { pick: "acme/pace/weekly" }), step("a1", { pick: "only-free" })],
+      }),
+    ),
+  });
+  await ask(page, "claude-x");
+  const text = preview(page.root).textContent;
+  expect(text).toContain("acme/pace/weekly put the first group in this order when asked just now.");
+  expect(text).not.toContain("This is the order it falls back to.");
+  expect(text).toContain("Ordered by acme/pace/weekly");
+  expect(stepNames(page.root)).toEqual(["a2", "a1"]);
+});
+
+test("a virtual model that answered shows the models it would try as steps, and its fallback when it gave none", async () => {
+  const chained = plan({
+    model: "auto",
+    virtual: "acme/auto/auto",
+    chain: [{ model: "fast-m" }, { model: "strong-m" }],
+    order: [
+      step("f1", { step: 1, pick: "only", model: "fast-m" }),
+      step("s1", { step: 2, pick: "only", model: "strong-m" }),
+    ],
+  });
+  const page = await mount({ "GET /route?model=auto": ok(chained) });
+  await ask(page, "auto");
+  expect(answer(page.root)).toBe(
+    "A request for auto goes to f1 first, then 1 more account, across 2 fallback steps.",
+  );
+  expect(preview(page.root).textContent).toContain(
+    "auto is a virtual model: asked just now, acme/auto/auto would try these models in turn.",
+  );
+  expect(text(preview(page.root), "h4").slice(0, 2)).toEqual(["Step 1: fast-m", "Step 2: strong-m"]);
+  await page.unmount();
+
+  const fell = await mount({
+    "GET /route?model=auto": ok({
+      ...chained,
+      fallback: true,
+      chain: [{ model: "fast-m" }],
+      order: [step("f1", { step: 1, pick: "only", model: "fast-m" })],
+    }),
+  });
+  await ask(fell, "auto");
+  expect(preview(fell.root).textContent).toContain(
+    "auto is a virtual model: acme/auto/auto gave no model an account serves, or could not be asked just now, so a request goes to its fallback model.",
+  );
+});
+
+test("a virtual model core could not ask still names the conversation's account, with session affinity on", async () => {
+  const expires = new Date(Date.now() + 45 * 60_000).toISOString();
+  const page = await mount({
+    "GET /route?model=auto": ok(plan({ model: "auto", virtual: "acme/auto/auto", affinity: true })),
+    "GET /route?model=auto&session=conv-3": ok(
+      plan({
+        model: "auto",
+        virtual: "acme/auto/auto",
+        affinity: true,
+        session: "conv-3",
+        bound: { id: "s1", account: "acc_s1", model: "strong-m", expires },
+      }),
+    ),
+  });
+  await ask(page, "auto");
+  await askSession(page, "conv-3");
+  const text = preview(page.root).textContent;
+  expect(answer(page.root)).toBe(
+    "auto is a virtual model: acme/auto/auto picks the real model for each request, so there is no fixed order.",
+  );
+  expect(text).toContain("Conversation conv-3 is on s1 (strong-m) until in 45m.");
+  expect(text).not.toContain("is off");
+  expect(text).not.toContain("can't take a request");
 });

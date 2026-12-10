@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 54
+const Minor = 55
 
 // CredentialShapeMinor is the minor version that adds what a provider declares about its
 // credentials (Info.Credential).
@@ -666,9 +666,10 @@ func WriteFrame(w io.Writer, v any) error {
 			}
 		}
 	}
-	var buf bytes.Buffer
+	buf := getBuffer()
+	defer putBuffer(buf)
 	buf.Write(make([]byte, 4))
-	b, err := encodeFrame(&buf, v)
+	b, err := encodeFrame(buf, v)
 	if err != nil {
 		return err
 	}
@@ -695,7 +696,7 @@ const spliceMin = 4 << 10
 
 const objectsAroundNativeBody = 3
 
-const maxPooled = 4 << 20
+const maxPooled = 4 * MaxPiece
 
 var spliceMark = []byte(`"` + rand.Text() + `"`)
 

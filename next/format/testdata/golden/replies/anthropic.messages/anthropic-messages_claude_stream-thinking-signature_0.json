@@ -1,0 +1,672 @@
+{
+  "case": "anthropic-messages/claude/stream-thinking-signature#0",
+  "format": "anthropic.messages",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "msg_corpus",
+        "model": "claude-test-upstream",
+        "format": "anthropic.messages"
+      },
+      "raw": {
+        "type": "message_start",
+        "message": {
+          "id": "msg_corpus",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "model": "claude-test-upstream",
+          "stop_reason": null,
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 14,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "output_tokens": 1
+          }
+        }
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "reasoning"
+      },
+      "raw": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "thinking",
+          "thinking": "",
+          "signature": ""
+        }
+      }
+    },
+    {
+      "type": "reasoning.delta",
+      "index": 0,
+      "delta": "17 is not divisible by 2, 3 or 5.",
+      "raw": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "thinking_delta",
+          "thinking": "17 is not divisible by 2, 3 or 5."
+        }
+      }
+    },
+    {
+      "type": "reasoning.delta",
+      "index": 0,
+      "delta": " The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+      "raw": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "thinking_delta",
+          "thinking": " The square root of 17 is below 5, so checking 2, 3 and 5 is enough."
+        }
+      }
+    },
+    {
+      "type": "native",
+      "index": 0,
+      "raw": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "signature_delta",
+          "signature": "EqQBCgIYAhIMc2lnbmF0dXJlLWNvcnB1cy1mYWtl"
+        }
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 0,
+      "opaque": {
+        "format": "anthropic.messages",
+        "data": "EqQBCgIYAhIMc2lnbmF0dXJlLWNvcnB1cy1mYWtl"
+      },
+      "raw": {
+        "type": "content_block_stop",
+        "index": 0
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 1,
+      "item": {
+        "kind": "message"
+      },
+      "raw": {
+        "type": "content_block_start",
+        "index": 1,
+        "content_block": {
+          "type": "text",
+          "text": ""
+        }
+      }
+    },
+    {
+      "type": "text.delta",
+      "index": 1,
+      "delta": "Yes, 17 is prime.",
+      "raw": {
+        "type": "content_block_delta",
+        "index": 1,
+        "delta": {
+          "type": "text_delta",
+          "text": "Yes, 17 is prime."
+        }
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 1,
+      "raw": {
+        "type": "content_block_stop",
+        "index": 1
+      }
+    },
+    {
+      "type": "native",
+      "index": 0,
+      "raw": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "end_turn",
+          "stop_sequence": null
+        },
+        "usage": {
+          "output_tokens": 48
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "end_turn"
+      },
+      "usage": {
+        "input_tokens": 14,
+        "output_tokens": 48,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "raw": {
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "input_tokens": 14,
+          "output_tokens": 48
+        }
+      },
+      "raw": {
+        "type": "message_stop"
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "stream": [
+        {
+          "type": "message_start",
+          "message": {
+            "id": "msg_corpus",
+            "type": "message",
+            "role": "assistant",
+            "content": [],
+            "model": "claude-test-upstream",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 14,
+              "cache_read_input_tokens": 0,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 1
+            }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "type": "thinking",
+            "thinking": "",
+            "signature": ""
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "thinking_delta",
+            "thinking": "17 is not divisible by 2, 3 or 5."
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "thinking_delta",
+            "thinking": " The square root of 17 is below 5, so checking 2, 3 and 5 is enough."
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "signature_delta",
+            "signature": "EqQBCgIYAhIMc2lnbmF0dXJlLWNvcnB1cy1mYWtl"
+          }
+        },
+        {
+          "type": "content_block_stop",
+          "index": 0
+        },
+        {
+          "type": "content_block_start",
+          "index": 1,
+          "content_block": {
+            "type": "text",
+            "text": ""
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 1,
+          "delta": {
+            "type": "text_delta",
+            "text": "Yes, 17 is prime."
+          }
+        },
+        {
+          "type": "content_block_stop",
+          "index": 1
+        },
+        {
+          "type": "message_delta",
+          "delta": {
+            "stop_reason": "end_turn",
+            "stop_sequence": null
+          },
+          "usage": {
+            "output_tokens": 48
+          }
+        },
+        {
+          "type": "message_stop"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "stream": [
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "17 is not divisible by 2, 3 or 5.",
+                    "thought": true
+                  }
+                ],
+                "role": "model"
+              },
+              "index": 0
+            }
+          ],
+          "modelVersion": "claude-test-upstream",
+          "responseId": "msg_corpus"
+        },
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": " The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+                    "thought": true
+                  }
+                ],
+                "role": "model"
+              },
+              "index": 0
+            }
+          ],
+          "modelVersion": "claude-test-upstream",
+          "responseId": "msg_corpus"
+        },
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "Yes, 17 is prime."
+                  }
+                ],
+                "role": "model"
+              },
+              "index": 0
+            }
+          ],
+          "modelVersion": "claude-test-upstream",
+          "responseId": "msg_corpus"
+        },
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "claude-test-upstream",
+          "responseId": "msg_corpus",
+          "usageMetadata": {
+            "candidatesTokenCount": 48,
+            "promptTokenCount": 14,
+            "totalTokenCount": 62
+          }
+        }
+      ],
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "content.signature",
+          "detail": "a thinking signature only a Messages upstream can check"
+        }
+      ]
+    },
+    "openai.chat": {
+      "stream": [
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "reasoning_content": "17 is not divisible by 2, 3 or 5."
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "reasoning_content": " The square root of 17 is below 5, so checking 2, 3 and 5 is enough."
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "content": "Yes, 17 is prime."
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {},
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [],
+          "usage": {
+            "prompt_tokens": 14,
+            "completion_tokens": 48,
+            "total_tokens": 62,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          }
+        },
+        "[DONE]"
+      ]
+    },
+    "openai.responses": {
+      "stream": [
+        {
+          "response": {
+            "background": false,
+            "created_at": 0,
+            "error": null,
+            "id": "msg_corpus",
+            "model": "m",
+            "object": "response",
+            "output": [],
+            "status": "in_progress"
+          },
+          "sequence_number": 1,
+          "type": "response.created"
+        },
+        {
+          "response": {
+            "created_at": 0,
+            "id": "msg_corpus",
+            "model": "m",
+            "object": "response",
+            "output": [],
+            "status": "in_progress"
+          },
+          "sequence_number": 2,
+          "type": "response.in_progress"
+        },
+        {
+          "item": {
+            "id": "rs_msg_corpus_0",
+            "status": "in_progress",
+            "summary": [],
+            "type": "reasoning"
+          },
+          "output_index": 0,
+          "sequence_number": 3,
+          "type": "response.output_item.added"
+        },
+        {
+          "item_id": "rs_msg_corpus_0",
+          "output_index": 0,
+          "part": {
+            "text": "",
+            "type": "summary_text"
+          },
+          "sequence_number": 4,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_part.added"
+        },
+        {
+          "delta": "17 is not divisible by 2, 3 or 5.",
+          "item_id": "rs_msg_corpus_0",
+          "output_index": 0,
+          "sequence_number": 5,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_text.delta"
+        },
+        {
+          "delta": " The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+          "item_id": "rs_msg_corpus_0",
+          "output_index": 0,
+          "sequence_number": 6,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_text.delta"
+        },
+        {
+          "item_id": "rs_msg_corpus_0",
+          "output_index": 0,
+          "sequence_number": 7,
+          "summary_index": 0,
+          "text": "17 is not divisible by 2, 3 or 5. The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+          "type": "response.reasoning_summary_text.done"
+        },
+        {
+          "item_id": "rs_msg_corpus_0",
+          "output_index": 0,
+          "part": {
+            "text": "17 is not divisible by 2, 3 or 5. The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+            "type": "summary_text"
+          },
+          "sequence_number": 8,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_part.done"
+        },
+        {
+          "item": {
+            "encrypted_content": "EqQBCgIYAhIMc2lnbmF0dXJlLWNvcnB1cy1mYWtl",
+            "id": "rs_msg_corpus_0",
+            "summary": [
+              {
+                "text": "17 is not divisible by 2, 3 or 5. The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+                "type": "summary_text"
+              }
+            ],
+            "type": "reasoning"
+          },
+          "output_index": 0,
+          "sequence_number": 9,
+          "type": "response.output_item.done"
+        },
+        {
+          "item": {
+            "content": [],
+            "id": "msg_msg_corpus_0",
+            "role": "assistant",
+            "status": "in_progress",
+            "type": "message"
+          },
+          "output_index": 1,
+          "sequence_number": 10,
+          "type": "response.output_item.added"
+        },
+        {
+          "content_index": 0,
+          "item_id": "msg_msg_corpus_0",
+          "output_index": 1,
+          "part": {
+            "annotations": [],
+            "logprobs": [],
+            "text": "",
+            "type": "output_text"
+          },
+          "sequence_number": 11,
+          "type": "response.content_part.added"
+        },
+        {
+          "content_index": 0,
+          "delta": "Yes, 17 is prime.",
+          "item_id": "msg_msg_corpus_0",
+          "logprobs": [],
+          "output_index": 1,
+          "sequence_number": 12,
+          "type": "response.output_text.delta"
+        },
+        {
+          "content_index": 0,
+          "item_id": "msg_msg_corpus_0",
+          "logprobs": [],
+          "output_index": 1,
+          "sequence_number": 13,
+          "text": "Yes, 17 is prime.",
+          "type": "response.output_text.done"
+        },
+        {
+          "content_index": 0,
+          "item_id": "msg_msg_corpus_0",
+          "output_index": 1,
+          "part": {
+            "annotations": [],
+            "logprobs": [],
+            "text": "Yes, 17 is prime.",
+            "type": "output_text"
+          },
+          "sequence_number": 14,
+          "type": "response.content_part.done"
+        },
+        {
+          "item": {
+            "content": [
+              {
+                "annotations": [],
+                "logprobs": [],
+                "text": "Yes, 17 is prime.",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_msg_corpus_0",
+            "role": "assistant",
+            "status": "completed",
+            "type": "message"
+          },
+          "output_index": 1,
+          "sequence_number": 15,
+          "type": "response.output_item.done"
+        },
+        {
+          "response": {
+            "background": false,
+            "created_at": 0,
+            "error": null,
+            "id": "msg_corpus",
+            "model": "m",
+            "object": "response",
+            "output": [
+              {
+                "encrypted_content": "EqQBCgIYAhIMc2lnbmF0dXJlLWNvcnB1cy1mYWtl",
+                "id": "rs_msg_corpus_0",
+                "summary": [
+                  {
+                    "text": "17 is not divisible by 2, 3 or 5. The square root of 17 is below 5, so checking 2, 3 and 5 is enough.",
+                    "type": "summary_text"
+                  }
+                ],
+                "type": "reasoning"
+              },
+              {
+                "content": [
+                  {
+                    "annotations": [],
+                    "logprobs": [],
+                    "text": "Yes, 17 is prime.",
+                    "type": "output_text"
+                  }
+                ],
+                "id": "msg_msg_corpus_0",
+                "role": "assistant",
+                "status": "completed",
+                "type": "message"
+              }
+            ],
+            "status": "completed",
+            "usage": {
+              "input_tokens": 14,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 48,
+              "output_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "total_tokens": 62
+            }
+          },
+          "sequence_number": 16,
+          "type": "response.completed"
+        }
+      ]
+    }
+  }
+}

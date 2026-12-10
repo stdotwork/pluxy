@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/routers"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -28,6 +29,9 @@ func serveFakeRoutes() {
 	flaw := os.Getenv("PLUXY_CONFORMANCE_ROUTE_FLAW")
 	router, kind, _ := strings.Cut(flaw, ":")
 	order := func(_ context.Context, call *sdk.StrategyCall) (*sdk.StrategyResult, error) {
+		if call.Preview != (call.Request.ID == "") {
+			return nil, fmt.Errorf("preview is %v with the request %q: core sends a request on every call but a preview", call.Preview, call.Request.ID)
+		}
 		ids := make([]string, 0, len(call.Candidates))
 		for _, c := range call.Candidates {
 			ids = append(ids, c.ID)
@@ -52,7 +56,10 @@ func serveFakeRoutes() {
 	model := func(wantsPrompt bool) sdk.VirtualModelHandler {
 		id := map[bool]string{true: "pick", false: "plain"}[wantsPrompt]
 		return func(_ context.Context, call *sdk.VirtualModelCall) (*sdk.VirtualModelResult, error) {
-			if (call.Prompt != "") != wantsPrompt {
+			if call.Preview != (call.Request.ID == "") {
+				return nil, fmt.Errorf("preview is %v with the request %q: core sends a request on every call but a preview", call.Preview, call.Request.ID)
+			}
+			if (call.Prompt != "") != (wantsPrompt && !call.Preview) {
 				return nil, fmt.Errorf("the prompt is %q, and the model wants it: %v", call.Prompt, wantsPrompt)
 			}
 			if call.Reason == protocol.RouteContinuation && len(call.State) == 0 {
@@ -89,17 +96,10 @@ func serveFakeRoutes() {
 
 func fakeRoutesManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\nexport PLUXY_CONFORMANCE_TEST_MODE=routes PLUXY_CONFORMANCE_ROUTE_FLAW=%q\nexec %q\n", flaw, self)
-	if err := os.WriteFile(filepath.Join(dir, "ext.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=routes", "PLUXY_CONFORMANCE_ROUTE_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/routes","version":"0.1.0","title":"Fake routers","summary":"Routers for the conformance kit's tests.",
-		"protocol":[0],"programs":{%q:"ext.sh"},"contributes":{"routing":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, fakeRouting)
+		"protocol":[0],"programs":{%q:%q},"contributes":{"routing":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, program, fakeRouting)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -296,5 +296,41 @@ func TestCheckOrderAndTargetsFailWhatTheSDKCannotSend(t *testing.T) {
 	atLimit := json.RawMessage(`"` + strings.Repeat("x", protocol.MaxRouteState-2) + `"`)
 	if err := checkTargets(protocol.RouteResult{Targets: []string{"1", "2", "3", "4", "5", "6", "7", "8"}, State: atLimit}, 0, budget); err != nil {
 		t.Errorf("eight targets and state at the limit: %v", err)
+	}
+}
+
+func TestPreviewProbesSendNoRequestAndCatchARouterThatFailsThem(t *testing.T) {
+	answer := func(_ int, call protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+		if call.Strategy != nil {
+			return protocol.RouteResult{Type: protocol.TypeRouteResult, Order: []string{call.Strategy.Candidates[0].ID}}, nil
+		}
+		return protocol.RouteResult{Type: protocol.TypeRouteResult, Targets: []string{"m"}}, nil
+	}
+	c := &fakeRouteCaller{answer: answer}
+	if err := checkStrategyPreview(c, routers.StrategyDecl{ID: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkModelPreview(c, routers.ModelDecl{ID: "auto", Needs: []string{routers.NeedsPrompt}}); err != nil {
+		t.Fatal(err)
+	}
+	for i, call := range c.calls {
+		if !call.Preview {
+			t.Errorf("call %d is not a preview", i)
+		}
+		if s := call.Strategy; s != nil && (s.Request.ID != "" || len(s.Candidates) < 2) {
+			t.Errorf("strategy preview %+v", s)
+		}
+		if m := call.Model; m != nil && (m.Request.ID != "" || m.Prompt != "") {
+			t.Errorf("virtual model preview %+v", m)
+		}
+	}
+	failing := &fakeRouteCaller{answer: func(int, protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+		return protocol.RouteResult{Type: protocol.TypeRouteResult, Error: "no previews here"}, nil
+	}}
+	if err := checkStrategyPreview(failing, routers.StrategyDecl{ID: "s"}); err == nil || !strings.Contains(err.Error(), "strategy s, a preview") {
+		t.Errorf("a strategy that fails previews: %v", err)
+	}
+	if err := checkModelPreview(failing, routers.ModelDecl{ID: "auto"}); err == nil || !strings.Contains(err.Error(), "virtual model auto, a preview") {
+		t.Errorf("a virtual model that fails previews: %v", err)
 	}
 }
