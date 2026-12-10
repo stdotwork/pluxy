@@ -130,7 +130,7 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 	}
 	res := protocol.ResetResult{Outcome: outcome}
 	if n := int(reply.WindowsReset.v); reply.WindowsReset.ok && n > 0 {
-		res.Message = fmt.Sprintf("%d limits reset", n)
+		res.Message = fmt.Sprintf("limits reset: %d", n)
 	}
 	return res, nil
 }

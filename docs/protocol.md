@@ -947,7 +947,7 @@ idempotency key, so the same `request_id` again never spends a second reset. The
 `reset.result`, or an `error`:
 
 ```json
-{"type": "reset.result", "reset_result": {"outcome": "used", "message": "2 limits reset"}}
+{"type": "reset.result", "reset_result": {"outcome": "used", "message": "limits reset: 2"}}
 ```
 
 | `outcome` | Meaning |

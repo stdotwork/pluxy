@@ -163,7 +163,7 @@ func TestUseResetPostsTheGrantToTheOrganization(t *testing.T) {
 	srv.SetCedarEmber(grantBlock)
 	acct := subscriptionAccount(srv)
 	res, e := spend(t, acct, "g-session", "req-0001-abcd")
-	if e != nil || res.Outcome != protocol.ResetUsed || res.Message != "1 resets left" {
+	if e != nil || res.Outcome != protocol.ResetUsed || res.Message != "resets left: 1" {
 		t.Fatalf("result = %+v, error %+v, want used with the count left", res, e)
 	}
 	claims := srv.Claims()
