@@ -105,7 +105,8 @@ function Provider(props: {
   const live = first ? first.accounts.filter((a) => !a.disabled && !a.quota_only).length : 0;
   const aside = pools.slice(1).reduce((n, p) => n + p.accounts.filter((a) => !a.disabled).length, 0);
   const servingNow = servingKind(s.accounts.filter((a) => a.extension === id));
-  const signIn = count === 0 ? s.setup.found.sign_ins.find((x) => x.provider === id) : undefined;
+  const found = s.setup.found.sign_ins.find((x) => x.provider === id);
+  const signIn = found?.movable || count === 0 ? found : undefined;
   const { api, unauthorized } = useKit();
   const [using, setUsing] = useState(false);
   const [usedNote, setUsedNote] = useState<{ tone: "ok" | "danger"; text: string }>();

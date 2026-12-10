@@ -146,14 +146,40 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 		t.Errorf("second press = %d %v, want 404", code, out)
 	}
 
-	c.writeAuth(t, codexAuthJSON("second"))
-	before := c.storedAccess(t, signInAccount)
+	time.Sleep(20 * time.Millisecond)
+	newer := codexAuthJSON("second")
+	c.writeAuth(t, newer)
 	if code, out := c.use(t, "codex"); code != http.StatusOK || out["account"] != signInAccount || out["removed"] != c.authPath() {
-		t.Fatalf("press with the account already in pluxy = %d %v", code, out)
+		t.Fatalf("press with a newer sign-in than pluxy's = %d %v", code, out)
 	}
-	if got := c.storedAccess(t, signInAccount); got != before {
-		t.Error("taking a sign-in pluxy already has replaced pluxy's credential")
+	if got := c.storedAccess(t, signInAccount); got != accessOf(t, newer) {
+		t.Error("a sign-in Codex wrote after pluxy's did not replace pluxy's")
 	}
+
+	c.writeAuth(t, codexAuthJSON("third"))
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(c.authPath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.use(t, "codex"); code != http.StatusOK || out["removed"] != c.authPath() {
+		t.Fatalf("press with an older sign-in than pluxy's = %d %v", code, out)
+	}
+	if got := c.storedAccess(t, signInAccount); got != accessOf(t, newer) {
+		t.Error("a sign-in older than pluxy's replaced pluxy's")
+	}
+}
+
+func accessOf(t *testing.T, file []byte) string {
+	t.Helper()
+	var f struct {
+		Tokens struct {
+			AccessToken string `json:"access_token"`
+		} `json:"tokens"`
+	}
+	if err := json.Unmarshal(file, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f.Tokens.AccessToken
 }
 
 func TestUseCodexSignInLeavesTheFileWhenItCannot(t *testing.T) {
