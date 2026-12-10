@@ -101,7 +101,7 @@ func newSetupManager(statePath string, coreTarget func() (string, bool), inUse b
 }
 
 func (m *setupManager) load() {
-	b, err := os.ReadFile(m.statePath)
+	b, err := private.ReadFile(m.statePath)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(bytes.TrimSpace(b)) == 0 {
 		return
 	}
@@ -624,7 +624,7 @@ func (c *Core) handleSetup(m *server.Management) {
 			keys := c.Config().ClientKeys
 			i := slices.IndexFunc(keys, func(k string) bool { return c.keyView(k).ID == keyID })
 			if i < 0 {
-				respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key with id %q", keyID))
+				respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID))
 				return
 			}
 			v := c.keyView(keys[i])

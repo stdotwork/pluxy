@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -313,6 +314,16 @@ func rotationKey(model string, chain bool, step int) string {
 	return modelKey(model) + "\x00" + strconv.Itoa(step)
 }
 
+var ErrUnserved = errors.New("unserved")
+
+type unservedError struct {
+	msg string
+}
+
+func (e unservedError) Error() string { return e.msg }
+
+func (e unservedError) Is(target error) bool { return target == ErrUnserved }
+
 func (r *Router) CheckSteps(ctx context.Context, steps []Step) error {
 	known, creds := r.knownSnapshot()
 	accounts := r.routed(known)
@@ -322,20 +333,20 @@ func (r *Router) CheckSteps(ctx context.Context, steps []Step) error {
 		for _, id := range s.Accounts {
 			switch {
 			case !slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id }):
-				return fmt.Errorf("step %d, %s: no account %q", i+1, s, id)
+				return unservedError{fmt.Sprintf("step %d, %s: no account %q", i+1, s, id)}
 			case slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id && a.QuotaOnly }):
-				return fmt.Errorf("step %d, %s: account %q only shows its quota, so pluxy sends it no requests", i+1, s, id)
+				return unservedError{fmt.Sprintf("step %d, %s: account %q only shows its quota, so pluxy sends it no requests", i+1, s, id)}
 			case s.Kind != "" && slices.ContainsFunc(known, func(a *Account) bool { return a.ID == id && a.kind() != s.Kind }):
-				return fmt.Errorf("step %d, %s: account %q is not %s", i+1, s, id, kindAccount(s.Kind))
+				return unservedError{fmt.Sprintf("step %d, %s: account %q is not %s", i+1, s, id, kindAccount(s.Kind))}
 			case !slices.ContainsFunc(targets, func(t target) bool { return t.a.ID == id }):
-				return fmt.Errorf("step %d, %s: account %q does not serve it", i+1, s, id)
+				return unservedError{fmt.Sprintf("step %d, %s: account %q does not serve it", i+1, s, id)}
 			}
 		}
 		if serving, _ := split(targets); len(serving) == 0 {
 			if s.Kind != "" {
-				return fmt.Errorf("step %d, %s: no %s account serves it", i+1, s, kindLabel(s.Kind))
+				return unservedError{fmt.Sprintf("step %d, %s: no %s account serves it", i+1, s, kindLabel(s.Kind))}
 			}
-			return fmt.Errorf("step %d, %s: no account serves it", i+1, s)
+			return unservedError{fmt.Sprintf("step %d, %s: no account serves it", i+1, s)}
 		}
 	}
 	return nil

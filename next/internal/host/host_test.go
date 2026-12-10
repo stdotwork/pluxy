@@ -55,6 +55,11 @@ func fakeExtension(mode string) {
 		credentialShapeFake(minor)
 		return
 	}
+	if m, ok := strings.CutPrefix(mode, "endpoint-reply-"); ok {
+		minor, _ := strconv.Atoi(m)
+		endpointReplyFake(minor)
+		return
+	}
 	if strings.HasPrefix(mode, "listen") {
 		listenFake(mode)
 		return

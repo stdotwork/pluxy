@@ -26,6 +26,7 @@ type uploadUpstream struct {
 	accounts []string
 	calls    []llm.Request
 	received map[string][]byte
+	status   int
 }
 
 func (u *uploadUpstream) reply(account string, req llm.Request) []llm.Event {
@@ -54,7 +55,9 @@ func (u *uploadUpstream) reply(account string, req llm.Request) []llm.Event {
 		}
 	}
 	raw, _ := json.Marshal(reply)
-	return jsonReply(llm.FormatGeminiREST, string(raw))
+	evs := jsonReply(llm.FormatGeminiREST, string(raw))
+	evs[0].Response.Raw, _ = json.Marshal(llm.EndpointReply{ContentType: "application/json", Status: u.status})
+	return evs
 }
 
 func uploadHandler(t *testing.T, log *RequestLog) (http.Handler, *uploadUpstream, heldNames, *Config) {
@@ -262,6 +265,18 @@ func TestUploadIDsStayOutOfRequestLogs(t *testing.T) {
 		}
 		if strings.Contains(string(raw), id) {
 			t.Errorf("%s holds the open upload's id %s:\n%s", filepath.Base(name), id, raw)
+		}
+	}
+}
+
+func TestUploadReplyStatusOutsideTheSuccessRangeIsRefused(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusFound} {
+		h, up, _, _ := uploadHandler(t, nil)
+		up.status = status
+		w := uploadRequest(h, "http://pluxy.example.test:8318/upload/v1beta/files?key=k", `{"file":{"displayName":"notes"}}`, map[string]string{
+			"X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "Content-Type": "application/json"})
+		if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "not a 2xx") {
+			t.Errorf("status %d: got %d %s", status, w.Code, w.Body)
 		}
 	}
 }
