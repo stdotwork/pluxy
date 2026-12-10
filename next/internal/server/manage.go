@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -302,7 +303,16 @@ func (m *Management) view(r cred.Record) AccountView {
 	a.ID, a.Managed, a.Kind, a.Lent = r.ID, true, r.Credential.Kind, r.Home != ""
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)
 	waiting, _ := m.creds.WaitingForHome(r, time.Now())
-	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, WaitingForHome: waiting, Why: r.Reason}, m.Redactor)
+	why := r.Reason
+	until, lasts := m.creds.LastsUntil(r)
+	until = until.UTC()
+	if lasts {
+		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
+	}
+	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, WaitingForHome: waiting, Why: why}, m.Redactor)
+	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
+		v.ServesUntil = &until
+	}
 	a.Name = r.Name()
 	v.Settings, v.SettingsInexact = m.shownSettings(a)
 	v.Check = m.check(r.ID)

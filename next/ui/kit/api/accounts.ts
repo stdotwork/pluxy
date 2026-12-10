@@ -22,6 +22,7 @@ export interface Account {
   label?: string;
   version?: number;
   expires_at?: number;
+  serves_until?: string;
   refreshable: boolean;
   renewal_error?: { code: string; message: string };
   created_at?: string;
