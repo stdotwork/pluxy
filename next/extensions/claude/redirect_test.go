@@ -15,10 +15,7 @@ import (
 func trustProbe(t *testing.T, p sdktest.RedirectProbe) {
 	t.Helper()
 	original := client
-	client = &http.Client{
-		Transport:     sdk.Upstream(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: p.RootCAs}}),
-		CheckRedirect: original.CheckRedirect,
-	}
+	client = sdk.NewClient(sdk.TuneTransport(func(t *http.Transport) { t.TLSClientConfig = &tls.Config{RootCAs: p.RootCAs} }))
 	t.Cleanup(func() { client = original })
 }
 

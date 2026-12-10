@@ -1,0 +1,44 @@
+{
+  "max_tokens": 64000,
+  "messages": [
+    {
+      "content": [
+        {
+          "text": "Return JSON",
+          "type": "text"
+        },
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "\u003csystem-reminder\u003e\nMid-conversation rule.\n\u003c/system-reminder\u003e",
+          "type": "text"
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "model": "claude-sonnet-4-6",
+  "output_config": {
+    "effort": "low",
+    "format": {
+      "schema": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "type": "json_schema"
+    }
+  },
+  "stream": false,
+  "thinking": {
+    "type": "adaptive"
+  }
+}

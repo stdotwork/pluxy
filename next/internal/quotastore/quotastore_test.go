@@ -561,6 +561,17 @@ func TestConcurrentUse(t *testing.T) {
 	}
 }
 
+func TestHistoryKeepsNoResets(t *testing.T) {
+	r := clone(Reading{Account: "a", Quota: &protocol.Quota{Resets: []protocol.QuotaReset{{ID: "r1", Usable: true}}}})
+	if len(r.Quota.Resets) != 0 {
+		t.Errorf("clone kept resets %+v", r.Quota.Resets)
+	}
+	parsed, ok := parse([]byte(`{"account":"a","quota":{"limits":[],"resets":[{"id":"r1","usable":true}]}}`))
+	if !ok || len(parsed.Quota.Resets) != 0 {
+		t.Errorf("parse = %+v, %v, want no resets", parsed, ok)
+	}
+}
+
 func BenchmarkHistoryOfOneAccountAmongTwenty(b *testing.B) {
 	o := Options{Dir: filepath.Join(b.TempDir(), "state"), Now: func() time.Time { return start }}
 	var data bytes.Buffer
