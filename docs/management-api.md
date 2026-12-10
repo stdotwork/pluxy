@@ -562,7 +562,7 @@ Optional query parameters:
 - `model`: the model the tool starts with (trimmed, at most 240 characters of valid UTF-8, no control
   characters, else 400 `invalid_request`). Without `model`, core chooses the best match among the
   models `GET /models` lists (sorted by name): a model made for the tool (for Claude Code, one whose
-  name holds `claude-opus`, `claude-sonnet`, `claude`, `opus` or `sonnet`; for Codex, `codex` or
+  name holds `claude-opus`, `claude-sonnet` or `claude`; for Codex, `codex` or
   `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
   realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
   `streamGenerateContent`). When core serves no chat model, `model` is left out and the files hold `<model-id>`.
@@ -572,32 +572,53 @@ Errors: 400 `invalid_request` for a caller on another machine whose `Host` heade
 
 ### Connect and disconnect a coding tool
 
-`POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core: core writes into the
-tool's settings file the settings `GET /setup/clients/{tool}/paste` shows, with core's own address, a
-client key made for the tool, and the model the tool starts with, and keeps the file as it was.
+`POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core, with core's own
+address, a client key made for the tool and the model the tool starts with. Core does not write the
+tool's files itself: it runs the tool's add-on, the same program the desktop app runs to connect it
+(`pluxy/claude-code` for `claude-code`, `pluxy/codex-setup` for `codex`), on core's machine, as the
+user core runs as, with the same input the app's form sends, so both write the same file. The add-on
+keeps the files as they were, to put them back.
 
 - An optional JSON body takes `label` (names the key made for the tool, as `POST /client-keys` does;
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
-  valid UTF-8, no control characters, else 400 `invalid_request`). Without `model`, core picks the
-  best match among the models it serves; when core serves no chat model, it writes no placeholder
-  and leaves any existing model setting alone.
-- Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml`), in the home
-  folder of the user core runs as. Every other setting in the file stays as written; Claude Code's
-  `ANTHROPIC_API_KEY` and the pluxy provider's `env_key` and `requires_openai_auth` in Codex's config
-  are taken out, since they would send another credential.
-- A missing folder is made `0700` and a missing file `0600`; a file that holds a key afterwards is
-  readable by its owner alone. When the file already holds a client key core holds, that key stays and
-  none is made.
-- 404 `not_found` for a tool core does not connect. 422 `refused` for a file the tool's writer in the
-  desktop app would refuse: a link where the folder or the file is, anything but a file, a folder or
-  file another user owns, or a file over 2 MiB; then nothing is written and no key made.
+  valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
+  model of its Opus, Sonnet and Haiku; without it, the tool keeps the models it has, and a tool not yet
+  pointed at pluxy gets Claude Code's own models, or the best match among the models core serves when
+  core serves none of those. For Codex, `model` must be one core serves that Codex has a template for;
+  without it, the tool keeps its model when its model catalog or the models core serves list it, else
+  core picks the best match. Codex
+  also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
+  that Codex has a template for; 422 `refused` when there is none ("add an account first").
+- Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
+  in the home folder of the user core runs as. Every other setting in the file stays as written;
+  settings that would send another credential are taken out.
+- When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
+  `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
+  revoked, when its files changed since it was installed, or when it cannot run with this core.
+- When the tool's file or its folder is a link, the add-on changes the file the link leads to,
+  names that file in `files`, and keeps the link (on Windows it refuses a link).
+- 404 `not_found` for a tool core does not connect. 422 `refused` for a file the add-on refuses (a
+  link on Windows, a file that is not the tool's settings, a setting it does not recognise); then no file is
+  written, and a key made for the connect is removed again. 503 `unavailable` when the add-on cannot
+  be run (the key made for the connect is then removed again), and when it stops, is cancelled or
+  answers in a way core cannot read after the call was sent: then whether it wrote is unknown, and
+  the key stays.
+- 409 `conflict` when an earlier pluxy connected the tool and kept the file as it was itself: this
+  pluxy cannot put that file back, so it stops counting the tool as connected, keeps that record as
+  `state/tools/<id>.earlier.json` (the file as it was is in its `files[].original`, base64-encoded)
+  and asks for the file to be changed by hand. A connect after that works, and treats the file as it
+  then is as the one to put back.
+- A connect again keeps the client key the last connect made, while core still holds it.
 
-`POST /setup/clients/{tool}/disconnect` puts back what `connect` changed: the file as it was before
-the first connect when it still holds what the connect wrote, else (it changed since) each setting the
-connect changed and nobody changed since (including `model` and Claude Code's `ANTHROPIC_DEFAULT_*`
-settings); a file or folder the connect made goes. The client key the connect made goes too, unless
-another connected tool sends it or it is the last client key. 409 `conflict` when core did not connect
-the tool, so it keeps nothing to put back.
+`POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
+it was before the first connect when nobody changed it since (`restored`), else each setting the
+connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
+The client key the connect made goes too, unless another connected tool sends it or it is the last
+client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back, and
+when the add-on keeps no copy of the files as they were (its state was lost or is for other files,
+or an earlier pluxy connected the tool, as above): core then stops counting the tool as connected and
+changes no file, and the client key stays until it is removed. Change the file by hand before
+connecting again: a connect treats the file as it then is as the one to put back.
 
 The reply to connect and disconnect has:
 
@@ -607,10 +628,11 @@ The reply to connect and disconnect has:
 | `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect; `restored`, `merged`, `removed` or `unchanged` for a disconnect |
 | `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
-| `model` | A connect's: the model written for the tool to start with; left out when core served no chat model and none was asked for, and on disconnect |
+| `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with); left out on disconnect |
 
-Core keeps each connect's record, the files as they were among it, in `state/tools/<id>.json`,
-readable by core's user alone, and logs which files it changed, never a key.
+Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
+core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
+which files changed, never a key.
 
 ### Test a coding tool
 

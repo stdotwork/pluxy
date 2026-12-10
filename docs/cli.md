@@ -471,7 +471,7 @@ Print what to paste into a client tool's config to point it at core. A tool plux
 
 ### `pluxy client connect <tool>`
 
-Point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was.
+Point a client tool on core's machine at core: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was.
 
 | Flag | What it does |
 | --- | --- |
