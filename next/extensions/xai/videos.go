@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -63,17 +64,25 @@ type openAIVideoErr struct {
 }
 
 type xaiVideoStatus struct {
-	Status   string `json:"status"`
-	Progress int    `json:"progress"`
-	Model    string `json:"model"`
+	Status   string  `json:"status"`
+	Progress float64 `json:"progress"`
+	Model    string  `json:"model"`
 	Video    *struct {
 		URL      string      `json:"url"`
 		Duration json.Number `json:"duration"`
 	} `json:"video"`
-	Error *struct {
+	Error json.RawMessage `json:"error"`
+}
+
+func (st xaiVideoStatus) failure() (code, message string) {
+	var e struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
-	} `json:"error"`
+	}
+	if json.Unmarshal(st.Error, &e) != nil {
+		_ = json.Unmarshal(st.Error, &e.Message)
+	}
+	return strings.TrimSpace(e.Code), strings.TrimSpace(e.Message)
 }
 
 func isVideoFormat(format string) bool {
@@ -269,7 +278,7 @@ func openAIVideoCreate(ctx context.Context, call sdk.Call, in llm.OpenAIREST, ou
 	if err != nil {
 		return err
 	}
-	hreq, err := newVideoRequest(ctx, s, tg, http.MethodPost, "/videos/generations", xaiBody, call.Request.Native.Headers["x-idempotency-key"])
+	hreq, err := newVideoRequest(ctx, s, tg, http.MethodPost, "/videos/generations", xaiBody, "")
 	if err != nil {
 		return err
 	}
@@ -543,7 +552,7 @@ func formatOpenAIVideoStatus(id string, reply []byte) ([]byte, error) {
 		ID:       id,
 		Object:   "video",
 		Model:    st.Model,
-		Progress: st.Progress,
+		Progress: int(st.Progress),
 	}
 	if st.Video != nil && strings.TrimSpace(st.Video.Duration.String()) != "" {
 		v.Seconds = strings.TrimSpace(st.Video.Duration.String())
@@ -565,25 +574,14 @@ func formatOpenAIVideoStatus(id string, reply []byte) ([]byte, error) {
 		}
 	case "failed":
 		v.Status = "failed"
-		code, msg := "video_failed", "video generation failed"
-		if st.Error != nil {
-			if strings.TrimSpace(st.Error.Code) != "" {
-				code = st.Error.Code
-			}
-			if strings.TrimSpace(st.Error.Message) != "" {
-				msg = st.Error.Message
-			}
-		}
-		v.Error = &openAIVideoErr{Code: code, Message: msg}
+		code, msg := st.failure()
+		v.Error = &openAIVideoErr{Code: cmp.Or(code, "video_failed"), Message: cmp.Or(msg, "video generation failed")}
 	case "expired":
 		v.Status = "failed"
-		msg := "the video expired"
-		if st.Error != nil && strings.TrimSpace(st.Error.Message) != "" {
-			msg = st.Error.Message
-		}
-		v.Error = &openAIVideoErr{Code: "video_expired", Message: msg}
+		_, msg := st.failure()
+		v.Error = &openAIVideoErr{Code: "video_expired", Message: cmp.Or(msg, "the video expired")}
 	default:
-		v.Status = st.Status
+		v.Status = "in_progress"
 	}
 	return json.Marshal(v)
 }
@@ -592,9 +590,6 @@ func openAIVideoContent(ctx context.Context, call sdk.Call, id, rawQuery string,
 	q, err := url.ParseQuery(rawQuery)
 	if err != nil {
 		return badRequest("invalid query string")
-	}
-	if variant := strings.TrimSpace(q.Get("variant")); variant != "" && variant != "video" {
-		return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "xAI has no thumbnail or spritesheet"}
 	}
 	rid := strings.TrimPrefix(id, openAIVideoPrefix)
 	if rid == "" {
@@ -607,6 +602,9 @@ func openAIVideoContent(ctx context.Context, call sdk.Call, id, rawQuery string,
 	reply, err := pollXAIVideo(ctx, s, tg, rid)
 	if err != nil {
 		return err
+	}
+	if variant := strings.TrimSpace(q.Get("variant")); variant != "" && variant != "video" {
+		return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "xAI has no thumbnail or spritesheet"}
 	}
 	var st xaiVideoStatus
 	if json.Unmarshal(reply, &st) != nil {
@@ -622,12 +620,12 @@ func openAIVideoContent(ctx context.Context, call sdk.Call, id, rawQuery string,
 	}
 	rawURL := strings.TrimSpace(st.Video.URL)
 	parsed, err := url.Parse(rawURL)
-	if err != nil || !wirecase.HasScheme(rawURL, "http", "https") || parsed.Host == "" {
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "upstream video url must be http or https"}
+	if err != nil || parsed.Host == "" || !(wirecase.HasScheme(rawURL, "https") || wirecase.HasScheme(rawURL, "http") && wirecase.HasScheme(tg.base, "http")) {
+		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, Message: "the video's download URL is not https"}
 	}
-	dlReq, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	dlReq, err := http.NewRequestWithContext(sdk.WithoutAccountHeaders(ctx), http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "bad video download url: " + err.Error()}
+		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, Message: "bad video download url: " + err.Error()}
 	}
 	dlReq.Header.Set("User-Agent", "pluxy-xai/"+version)
 	resp, err := client.Do(dlReq)
@@ -635,11 +633,15 @@ func openAIVideoContent(ctx context.Context, call sdk.Call, id, rawQuery string,
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err), Message: "video download failed: " + err.Error()}
+		return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeRequest, Retryable: sdk.Retryable(err), Message: "video download failed: " + err.Error()}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Status: resp.StatusCode,
+	switch {
+	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound:
+		return &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Scope: llm.ScopeRequest,
+			Message: fmt.Sprintf("the video's download URL has expired (status %d)", resp.StatusCode)}
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, Status: resp.StatusCode,
 			Message: fmt.Sprintf("video download returned status %d", resp.StatusCode)}
 	}
 	replyType := strings.TrimSpace(resp.Header.Get("Content-Type"))
@@ -661,7 +663,7 @@ func openAIVideoContent(ctx context.Context, call sdk.Call, id, rawQuery string,
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading video content: " + err.Error()}
+		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, Message: "reading video content: " + err.Error()}
 	}
 	if enc != nil {
 		if err := enc.Close(); err != nil {
@@ -747,7 +749,7 @@ func openAIVideoRemix(ctx context.Context, call sdk.Call, id string, in llm.Open
 	if err != nil {
 		return err
 	}
-	hreq, err := newVideoRequest(ctx, s, tg, http.MethodPost, "/videos/edits", editBody, call.Request.Native.Headers["x-idempotency-key"])
+	hreq, err := newVideoRequest(ctx, s, tg, http.MethodPost, "/videos/edits", editBody, "")
 	if err != nil {
 		return err
 	}

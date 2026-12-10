@@ -283,7 +283,7 @@ func TestOpenAIVideos(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(ext.Stop)
-	maker := protocol.Account{ID: "maker", Settings: fake.Settings(), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: fake.Key()}}
+	maker := protocol.Account{ID: "maker", Headers: map[string]string{"X-Account-Secret": "s3cret"}, Settings: fake.Settings(), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: fake.Key()}}
 	other := protocol.Account{ID: "other", Settings: fake.Settings(), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: fake.Key()}}
 
 	var mpBuf bytes.Buffer
@@ -307,7 +307,7 @@ func TestOpenAIVideos(t *testing.T) {
 		Path:   "videos",
 		Body:   json.RawMessage("null"),
 		Raw:    &llm.OpenAIRESTRaw{ContentType: mw.FormDataContentType(), Data: base64.StdEncoding.EncodeToString(mpBuf.Bytes())},
-	}, map[string]string{"x-idempotency-key": "idem-mp"})
+	}, nil)
 	if e != nil {
 		t.Fatalf("multipart create: %+v", e)
 	}
@@ -322,7 +322,7 @@ func TestOpenAIVideos(t *testing.T) {
 		t.Fatalf("multipart create reply = %s", reply)
 	}
 	sent := fake.Requests()[len(fake.Requests())-1]
-	if sent.Method != http.MethodPost || sent.Path != "/v1/videos/generations" || sent.Header.Get("x-idempotency-key") != "idem-mp" {
+	if sent.Method != http.MethodPost || sent.Path != "/v1/videos/generations" || sent.Header.Get("X-Account-Secret") != "s3cret" {
 		t.Errorf("multipart create sent %s %s %v", sent.Method, sent.Path, sent.Header)
 	}
 	sameJSON(t, "multipart xAI body", sent.Body,
@@ -389,8 +389,8 @@ func TestOpenAIVideos(t *testing.T) {
 		t.Fatalf("content bytes = %q (err %v), want %q", gotBytes, derr, xaitest.VideoBytes)
 	}
 	downloads := fake.VideoDownloads()
-	if len(downloads) != 1 || downloads[0].Header.Get("Authorization") != "" {
-		t.Fatalf("video downloads = %+v, want 1 download without Authorization", downloads)
+	if len(downloads) != 1 || downloads[0].Header.Get("Authorization") != "" || downloads[0].Header.Get("X-Account-Secret") != "" {
+		t.Fatalf("video downloads = %+v, want 1 download without Authorization or the account's headers", downloads)
 	}
 
 	_, _, e = openAIRESTCall(t, ext, maker, "", llm.OpenAIREST{
