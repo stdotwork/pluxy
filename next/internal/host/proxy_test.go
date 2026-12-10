@@ -243,7 +243,7 @@ func TestRefreshUnexpectedReplyHidesProxyPassword(t *testing.T) {
 	defer ext.Stop()
 	account := protocol.Account{ID: "a", ProxyURL: "http://alice:" + pass + "@127.0.0.1:3128",
 		Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "refresh-token-0123456789"}}
-	_, lerr := ext.Refresh(context.Background(), account)
+	_, lerr := ext.Refresh(context.Background(), account, protocol.RefreshScheduled)
 	if lerr == nil || lerr.Code != llm.CodeExtensionProtocol || !strings.Contains(lerr.Message, "odd-"+protocol.Redacted) {
 		t.Fatalf("error %+v, want a protocol error naming the reply with the password removed", lerr)
 	}
