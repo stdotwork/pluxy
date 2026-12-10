@@ -262,6 +262,10 @@ func calledName(fun ast.Expr) string {
 		if pkg, ok := f.X.(*ast.Ident); ok && pkg.Name == "respond" {
 			return f.Sel.Name
 		}
+	case *ast.Ident:
+		if f.Name == "importError" {
+			return f.Name
+		}
 	}
 	return ""
 }
