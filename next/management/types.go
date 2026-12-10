@@ -658,6 +658,14 @@ type SetupSignIn struct {
 	Provider string `json:"provider"`
 	From     string `json:"from"`
 	Label    string `json:"label"`
+	Movable  bool   `json:"movable,omitempty"`
+}
+
+type SignInMoved struct {
+	Account   string            `json:"account"`
+	Removed   string            `json:"removed,omitempty"`
+	Connected *ClientConnection `json:"connected,omitempty"`
+	Problem   string            `json:"problem,omitempty"`
 }
 
 type SetupImport struct {

@@ -130,6 +130,7 @@ func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) 
 	m.Handle("POST /logins/{id}/input", m.input)
 	m.Handle("DELETE /logins/{id}", m.cancel)
 	m.Handle("POST /vertex/import", m.importFile("vertex"))
+	m.Handle("POST /codex/import", m.importFile("codex"))
 	m.Handle("POST /accounts/import", m.importAuthFile)
 	return m
 }
@@ -1021,20 +1022,6 @@ func writeManagementError(w http.ResponseWriter, status int, code, msg string) {
 }
 
 func writeCredError(w http.ResponseWriter, err error) {
-	var running *cred.LoginRunningError
-	var le *llm.Error
-	switch {
-	case errors.As(err, &running):
-		writeJSON(w, http.StatusConflict, management.ErrorBody{Error: management.ErrorDetail{Code: "login_running", Message: err.Error(), Login: running.Login}})
-	case errors.As(err, &le):
-		writeManagementError(w, http.StatusBadGateway, le.Code, le.Message)
-	case errors.Is(err, cred.ErrNotFound):
-		writeManagementError(w, http.StatusNotFound, "not_found", err.Error())
-	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
-		writeManagementError(w, http.StatusConflict, "conflict", err.Error())
-	case errors.Is(err, cred.ErrInvalid):
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
-	default:
-		writeManagementError(w, http.StatusInternalServerError, "internal", err.Error())
-	}
+	e := credImportError(err)
+	writeJSON(w, e.Status, e.Body)
 }
