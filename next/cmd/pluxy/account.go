@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -1466,7 +1467,7 @@ func runAccountImport(x *invocation) error {
 	var name string
 	var err error
 	if path == "-" {
-		raw, err = io.ReadAll(io.LimitReader(x.stdin, maxImportFile+1))
+		raw, err = bounded.ReadAll(x.stdin, maxImportFile)
 	} else {
 		var st os.FileInfo
 		if st, err = os.Stat(path); err != nil {
@@ -1483,14 +1484,14 @@ func runAccountImport(x *invocation) error {
 			return err
 		}
 		defer f.Close()
-		raw, err = io.ReadAll(io.LimitReader(f, maxImportFile+1))
+		raw, err = bounded.ReadAll(f, maxImportFile)
 		name = filepath.Base(path)
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return fmt.Errorf("%s is larger than the 1 MiB core reads", dash(path))
 	}
 	if err != nil {
 		return err
-	}
-	if len(raw) > maxImportFile {
-		return fmt.Errorf("%s is larger than the 1 MiB core reads", dash(path))
 	}
 	if serviceAccountKey(raw) {
 		form, err := management.NewMultipartBody("file", "service-account.json", raw, nil)
