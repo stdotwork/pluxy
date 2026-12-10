@@ -1735,12 +1735,12 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				fmt.Sprintf("use-max-completion-tokens on %d of %d models: it now applies to all of them", maxCompletion, modelCount))
 		}
 	case "codex":
-		ws, err := boolean_(field(g, k, "websockets"), path+".websockets")
-		if err != nil {
-			return nil, err
-		}
-		if ws {
-			settings["websockets"] = true
+		if v := field(g, k, "websockets"); value(v) != nil {
+			ws, err := boolean_(v, path+".websockets")
+			if err != nil {
+				return nil, err
+			}
+			settings["websockets"] = ws
 		}
 		search, err := boolean_(field(g, k, "alpha-search"), path+".alpha-search")
 		if err != nil {
