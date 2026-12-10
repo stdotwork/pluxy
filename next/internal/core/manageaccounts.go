@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
@@ -310,7 +309,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		return
 	}
 	if req.RequestID == "" {
-		req.RequestID = newRequestID()
+		req.RequestID = protocol.NewResetRequestID()
 	}
 	if rec, ok := c.loginRecord(id); ok && rec.Home != "" {
 		manage.WriteError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
@@ -330,7 +329,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		return
 	}
 	defer c.resetting.Delete(id)
-	ctx := r.Context()
+	ctx := context.WithoutCancel(r.Context())
 	var res *protocol.ResetResult
 	for try := 0; ; try++ {
 		cr, version, err := c.credential(ctx, a)
@@ -363,13 +362,6 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		}
 	}
 	manage.WriteJSON(w, http.StatusOK, reply)
-}
-
-func newRequestID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 func writeResetError(w http.ResponseWriter, e *llm.Error, requestID string) {

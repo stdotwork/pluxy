@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type fakeAccountCore struct {
@@ -1579,7 +1580,12 @@ func TestCLIAccountUseResetPrintsTheRequestIDOfAnUnknownOutcome(t *testing.T) {
 	f := newFakeAccountCore(t)
 	f.resetStatus = http.StatusBadGateway
 	_, errOut, code := f.run("account", "use-reset", "work", "cr-1", "--yes")
-	if code == 0 || !strings.Contains(errOut, "--request-id req-from-core-1") {
-		t.Fatalf("use-reset on a 502: code=%d err=%q, want the request id to retry with", code, errOut)
+	calls := f.resetsSent()
+	if len(calls) != 1 {
+		t.Fatalf("use-reset on a 502 sent %v, want one call", calls)
+	}
+	sent, _ := calls[0]["request_id"].(string)
+	if code == 0 || !protocol.ValidResetRequestID(sent) || !strings.Contains(errOut, "--request-id "+sent) {
+		t.Fatalf("use-reset on a 502: code=%d err=%q sent %q, want the request id the CLI sent, to retry with", code, errOut, sent)
 	}
 }

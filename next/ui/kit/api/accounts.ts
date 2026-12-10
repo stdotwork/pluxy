@@ -12,7 +12,7 @@ export interface AccountError {
 export interface Account {
   id: string;
   public_id?: string;
-  source: "config" | "login";
+  source: "config" | "login" | "home";
   extension?: string;
   kind?: string;
   state: string;

@@ -39,6 +39,9 @@ func resetsFrom(body []byte) []protocol.QuotaReset {
 	}
 	var out []protocol.QuotaReset
 	for _, c := range list.Credits {
+		if len(out) == protocol.MaxQuotaResets {
+			break
+		}
 		if c.ID == "" || c.Status != "available" && c.Status != "redeeming" {
 			continue
 		}
