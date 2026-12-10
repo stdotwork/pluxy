@@ -47,6 +47,7 @@ const TokenLifetime = 8 * 3600
 
 type Request struct {
 	Prefix string
+	Query  string
 	Header http.Header
 	Body   []byte
 }
@@ -60,6 +61,8 @@ type Server struct {
 	ProfileStatus  int
 	DenySignIn     bool
 	TokenDown      bool
+	ClaimResult    string
+	ClaimStatus    int
 
 	mu       sync.Mutex
 	n        int
@@ -71,13 +74,22 @@ type Server struct {
 	renewals int
 	listings int
 	oauth    []Request
+	cedar    map[string]any
+	seenIDs  map[string]bool
+	claims   []Claim
+}
+
+type Claim struct {
+	Org    string
+	Header http.Header
+	Body   []byte
 }
 
 type codeGrant struct{ challenge, redirect, state string }
 
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
-	s := &Server{codes: map[string]codeGrant{}, refresh: map[string]bool{}, access: map[string]bool{}, apiKeys: map[string]bool{}}
+	s := &Server{codes: map[string]codeGrant{}, refresh: map[string]bool{}, access: map[string]bool{}, apiKeys: map[string]bool{}, seenIDs: map[string]bool{}}
 	s.Server = httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(s.serve)))
 	t.Cleanup(s.Close)
 	return s
@@ -179,6 +191,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.token(w, r)
 	case (p == "/api/oauth/usage" || p == "/api/oauth/profile") && r.Method == http.MethodGet:
 		s.account(w, r)
+	case strings.HasPrefix(p, "/api/organizations/") && strings.HasSuffix(p, "/reset_rate_limits") && r.Method == http.MethodPost:
+		s.claim(w, r, strings.TrimSuffix(strings.TrimPrefix(p, "/api/organizations/"), "/reset_rate_limits"))
 	case strings.HasSuffix(p, "/v1/models") && r.Method == http.MethodGet:
 		s.models(w, r)
 	case strings.HasSuffix(p, "/v1/messages") && r.Method == http.MethodPost:
@@ -304,10 +318,13 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	s.oauth = append(s.oauth, Request{Prefix: r.URL.Path, Header: r.Header.Clone()})
+	s.oauth = append(s.oauth, Request{Prefix: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone()})
 	bearer, found := wirecase.Bearer(r.Header.Get("Authorization"))
 	ok := found && s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
 	usage, profile, status := s.Usage, s.Profile, s.ProfileStatus
+	if s.cedar != nil && r.URL.Path == "/api/oauth/usage" && r.URL.Query().Get("cedar_ember") == "1" {
+		usage = s.withCedar(usage)
+	}
 	s.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid bearer token")
@@ -329,6 +346,85 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	io.WriteString(w, body)
+}
+
+func (s *Server) withCedar(usage string) string {
+	if usage == "" {
+		usage = DefaultUsage
+	}
+	var body map[string]any
+	if json.Unmarshal([]byte(usage), &body) != nil {
+		return usage
+	}
+	body["cedar_ember"] = s.cedar
+	b, _ := json.Marshal(body)
+	return string(b)
+}
+
+func (s *Server) SetCedarEmber(block string) {
+	var v map[string]any
+	if err := json.Unmarshal([]byte(block), &v); err != nil {
+		panic("claudetest: bad cedar_ember block: " + err.Error())
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cedar = v
+}
+
+func (s *Server) Claims() []Claim {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Claim(nil), s.claims...)
+}
+
+func (s *Server) claim(w http.ResponseWriter, r *http.Request, org string) {
+	body, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.claims = append(s.claims, Claim{Org: org, Header: r.Header.Clone(), Body: body})
+	bearer, found := wirecase.Bearer(r.Header.Get("Authorization"))
+	if !found || !s.access[bearer] || !strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20") {
+		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid bearer token")
+		return
+	}
+	if s.ClaimStatus != 0 {
+		apiError(w, s.ClaimStatus, "api_error", "reset refused")
+		return
+	}
+	var in struct {
+		Program   string `json:"program"`
+		GrantID   string `json:"grant_id"`
+		RequestID string `json:"request_id"`
+	}
+	if json.Unmarshal(body, &in) != nil || in.Program != "cedar_ember" || in.GrantID == "" || in.RequestID == "" || r.Header.Get("Content-Type") != "application/json" {
+		apiError(w, http.StatusBadRequest, "invalid_request_error", "bad reset request")
+		return
+	}
+	reply := map[string]any{"result": cmp.Or(s.ClaimResult, "reset")}
+	grants, _ := s.cedar["grants"].([]any)
+	var grant map[string]any
+	for _, g := range grants {
+		if m, ok := g.(map[string]any); ok && m["id"] == in.GrantID {
+			grant = m
+		}
+	}
+	left, _ := grant["resets_left"].(float64)
+	switch {
+	case s.seenIDs[in.RequestID]:
+		reply["result"] = "already_used"
+	case grant == nil:
+		reply["result"], reply["reason"] = "unavailable", "no such grant"
+	case s.ClaimResult != "" && s.ClaimResult != "reset":
+		reply["reason"] = "refused by the test server"
+	case left < 1:
+		reply["result"], reply["reason"] = "unavailable", "no resets left"
+	default:
+		s.seenIDs[in.RequestID] = true
+		grant["resets_left"] = left - 1
+		reply["resets_left"] = left - 1
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(reply)
 }
 
 func StreamText(w http.ResponseWriter, pieces ...string) {
