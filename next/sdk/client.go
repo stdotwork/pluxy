@@ -49,8 +49,9 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 //
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared
 // without regard to case) and port (80 for http and 443 for https when the URL has none), at most
-// 5 times. Go carries x-api-key, x-goog-api-key and a request body to another host, so a redirect
-// there would send the account's credential away. A redirect it refuses is not an error: the
+// 5 times, and for a request whose context carries a key's address (WithKeyAddress) only to a URL
+// KeyRedirect allows. Go carries x-api-key, x-goog-api-key and a request body to another host, so a
+// redirect there would send the account's credential away. A redirect it refuses is not an error: the
 // 3xx reply is returned as it is, and StatusError reports it.
 func NewClient(opts ...ClientOption) *http.Client {
 	var cfg clientConfig
@@ -75,7 +76,7 @@ func NewClient(opts ...ClientOption) *http.Client {
 }
 
 func sameOriginRedirects(req *http.Request, via []*http.Request) error {
-	if !sameOrigin(via[0].URL, req.URL) {
+	if !sameOrigin(via[0].URL, req.URL) || !KeyRedirect(req) {
 		return http.ErrUseLastResponse
 	}
 	if len(via) > maxRedirects {
