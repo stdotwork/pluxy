@@ -3,7 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"io"
 	"io/fs"
 	"log"
@@ -85,26 +85,26 @@ func (c *Core) handleThemes(m *server.Management) {
 	m.Handle("GET /themes", func(w http.ResponseWriter, r *http.Request) {
 		reply, err := c.themes.list()
 		if err != nil {
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 
 	m.Handle("GET /themes/{publisher}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		pub, name := r.PathValue("publisher"), r.PathValue("name")
 		if _, err := parseThemeParts(pub, name); err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		raw, err := c.themes.get(pub, name)
 		switch {
 		case errors.Is(err, fs.ErrNotExist), errors.Is(err, errNotRegular), errors.Is(err, errNotTheme):
-			manage.WriteError(w, http.StatusNotFound, "not_found", "no stored theme has this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", "no stored theme has this ID")
 		case errors.Is(err, errThemeTooLarge):
-			manage.WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", "stored theme exceeds 256 KiB")
+			respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", "stored theme exceeds 256 KiB")
 		case err != nil:
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -119,7 +119,7 @@ func (c *Core) handleThemes(m *server.Management) {
 		}
 		t, found := c.themes.packageTheme(id)
 		if !found {
-			manage.WriteError(w, http.StatusNotFound, "not_found", "no enabled package has a theme with this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", "no enabled package has a theme with this ID")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -134,10 +134,10 @@ func (c *Core) handleThemes(m *server.Management) {
 		}
 		pkg := r.PathValue("publisher") + "/" + r.PathValue("name")
 		if _, found := c.themes.packageTheme(id); !found && r.Method == http.MethodDelete {
-			manage.WriteError(w, http.StatusNotFound, "not_found", "no enabled package has a theme with this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", "no enabled package has a theme with this ID")
 			return
 		}
-		manage.WriteError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf(
+		respond.Error(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf(
 			"%s is a package's theme ID, and package themes are read only. Disable or remove package %s to take its themes away, or store a copy under an ID of your own, such as my/%s",
 			id, pkg, r.PathValue("theme")))
 	}
@@ -148,11 +148,11 @@ func (c *Core) handleThemes(m *server.Management) {
 		pub, name := r.PathValue("publisher"), r.PathValue("name")
 		id, err := parseThemeParts(pub, name)
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		if slices.Contains(builtInThemeIDs, id) {
-			manage.WriteError(w, http.StatusUnprocessableEntity, "refused",
+			respond.Error(w, http.StatusUnprocessableEntity, "refused",
 				fmt.Sprintf("%s is a built-in theme's ID. Use an ID of your own, such as my/%s, and add it again", id, name))
 			return
 		}
@@ -161,42 +161,42 @@ func (c *Core) handleThemes(m *server.Management) {
 		if err != nil {
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
-				manage.WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("theme body exceeds %d KiB", maxThemeBytes>>10))
+				respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("theme body exceeds %d KiB", maxThemeBytes>>10))
 				return
 			}
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "reading request body: "+err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "reading request body: "+err.Error())
 			return
 		}
 		themeName, ok := parseThemeObject(raw)
 		if !ok {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "theme body must be one valid UTF-8 JSON object")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "theme body must be one valid UTF-8 JSON object")
 			return
 		}
 		summary, err := c.themes.put(pub, name, themeName, raw)
 		switch {
 		case errors.Is(err, errThemeLimit):
-			manage.WriteError(w, http.StatusUnprocessableEntity, "refused", err.Error())
+			respond.Error(w, http.StatusUnprocessableEntity, "refused", err.Error())
 		case errors.Is(err, errNotRegular):
-			manage.WriteError(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("publisher %q is a file, not a folder", pub))
+			respond.Error(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("publisher %q is a file, not a folder", pub))
 		case err != nil:
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
-			manage.WriteJSON(w, http.StatusOK, summary)
+			respond.JSON(w, http.StatusOK, summary)
 		}
 	})
 
 	m.Handle("DELETE /themes/{publisher}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		pub, name := r.PathValue("publisher"), r.PathValue("name")
 		if _, err := parseThemeParts(pub, name); err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		err := c.themes.remove(pub, name)
 		switch {
 		case errors.Is(err, fs.ErrNotExist), errors.Is(err, errNotRegular):
-			manage.WriteError(w, http.StatusNotFound, "not_found", "no stored theme has this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", "no stored theme has this ID")
 		case err != nil:
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
@@ -206,25 +206,25 @@ func (c *Core) handleThemes(m *server.Management) {
 		var req struct {
 			ID *string `json:"id"`
 		}
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		if req.ID == nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send the theme ID as id")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send the theme ID as id")
 			return
 		}
 		if *req.ID != "" && !selectableThemeID(*req.ID) {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *req.ID))
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *req.ID))
 			return
 		}
 		err := c.themes.setCurrent(*req.ID)
 		switch {
 		case errors.Is(err, errNoSuchTheme):
-			manage.WriteError(w, http.StatusNotFound, "not_found", noSuchThemeMessage(*req.ID))
+			respond.Error(w, http.StatusNotFound, "not_found", noSuchThemeMessage(*req.ID))
 		case err != nil:
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
-			manage.WriteJSON(w, http.StatusOK, management.ThemeSelection{ID: *req.ID})
+			respond.JSON(w, http.StatusOK, management.ThemeSelection{ID: *req.ID})
 		}
 	})
 }
@@ -232,7 +232,7 @@ func (c *Core) handleThemes(m *server.Management) {
 func packageThemeID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("publisher") + "/" + r.PathValue("name") + "/" + r.PathValue("theme")
 	if !validPackageThemeID(id) {
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("a package theme ID is the package ID and the theme's name, publisher/name/theme, with the theme's name matching ^[a-z0-9-]{1,%d}$", maxThemePartLen))
+		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("a package theme ID is the package ID and the theme's name, publisher/name/theme, with the theme's name matching ^[a-z0-9-]{1,%d}$", maxThemePartLen))
 		return "", false
 	}
 	return id, true
