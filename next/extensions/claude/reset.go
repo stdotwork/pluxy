@@ -216,7 +216,7 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 	case outcome == protocol.ResetUnavailable:
 		res.Message = sdk.UpstreamText(reply.Reason)
 	case outcome == protocol.ResetUsed && reply.ResetsLeft.ok:
-		res.Message = fmt.Sprintf("%d resets left", int(reply.ResetsLeft.v))
+		res.Message = fmt.Sprintf("resets left: %d", int(reply.ResetsLeft.v))
 	case outcome == protocol.ResetUsed && len(reply.Cleared) > 0:
 		res.Message = "cleared " + sdk.UpstreamText(strings.Join(clearedLimits(reply.Cleared), ", "))
 	}

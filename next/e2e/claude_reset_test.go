@@ -38,7 +38,7 @@ func TestClaudeUseResetThroughCore(t *testing.T) {
 	if code := manage(t, base, "POST", "/accounts/max/resets/use", map[string]any{"reset": "weekend"}, &used); code != http.StatusOK {
 		t.Fatalf("use: status %d, %+v", code, used)
 	}
-	if used.Outcome != "used" || used.Message != "1 resets left" || len(used.RequestID) < 8 || used.Quota == nil ||
+	if used.Outcome != "used" || used.Message != "resets left: 1" || len(used.RequestID) < 8 || used.Quota == nil ||
 		len(used.Quota.Quota.Resets) != 2 || used.Quota.Quota.Resets[0].Left != 1 {
 		t.Errorf("reply = %+v, want used with a request id and a quota showing one use fewer", used)
 	}
