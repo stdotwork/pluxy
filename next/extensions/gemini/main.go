@@ -35,20 +35,21 @@ const defaultBaseURL = "https://generativelanguage.googleapis.com"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:           id,
-		Version:      version,
-		Generate:     masked(generate),
-		LoginMethods: loginMethods,
-		Login:        login,
-		LoginFile:    loginFile,
-		Lease:        lease,
-		CountTokens:  masked(countTokens),
-		Models:       listModels,
-		Check:        check,
-		Quota:        quota,
-		Catalogue:    &protocol.Catalogue{Providers: []string{"google"}, When: []protocol.CatalogueWhen{{Setting: "vertex", Providers: []string{"google-vertex"}}}},
-		Credential:   &protocol.CredentialShape{Public: []string{"client_email", "token_uri", "project_id"}},
-		Endpoint:     masked(endpoint),
+		ID:              id,
+		Version:         version,
+		Generate:        masked(generate),
+		LoginMethods:    loginMethods,
+		Login:           login,
+		LoginFile:       loginFile,
+		Lease:           lease,
+		CountTokens:     masked(countTokens),
+		Models:          listModels,
+		Check:           check,
+		Quota:           quota,
+		Catalogue:       &protocol.Catalogue{Providers: []string{"google"}, When: []protocol.CatalogueWhen{{Setting: "vertex", Providers: []string{"google-vertex"}}}},
+		Credential:      &protocol.CredentialShape{Public: []string{"client_email", "token_uri", "project_id"}},
+		Endpoint:        masked(endpoint),
+		EndpointFormats: []string{llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIResponsesCompact, llm.FormatGeminiREST, llm.FormatGeminiInteractions},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gemini:", err)

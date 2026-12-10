@@ -76,6 +76,14 @@ func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
 	}
 }
 
+func (g *Generation) keepToServers(rr *route.Request, format string) {
+	also := rr.Extensions
+	rr.Extensions = func(extension string) bool {
+		formats := g.info(extension).EndpointFormats
+		return (also == nil || also(extension)) && (len(formats) == 0 || slices.Contains(formats, format))
+	}
+}
+
 func (g *Generation) keepToGemini(rr *route.Request, uses string) {
 	rr.Extensions = func(extension string) bool {
 		return host.PayloadChannel(g.info(extension), extension) == geminiChannel

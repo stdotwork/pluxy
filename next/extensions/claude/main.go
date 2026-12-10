@@ -39,20 +39,21 @@ const oauthBeta = "oauth-2025-04-20"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:           id,
-		Version:      version,
-		Generate:     generate,
-		LoginMethods: loginMethods,
-		Login:        login,
-		Refresh:      refresh,
-		Lease:        lease,
-		CountTokens:  countTokens,
-		Models:       listModels,
-		Check:        check,
-		Quota:        quota,
-		Catalogue:    &protocol.Catalogue{Providers: []string{"anthropic"}},
-		Credential:   &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}},
-		Endpoint:     endpoint,
+		ID:              id,
+		Version:         version,
+		Generate:        generate,
+		LoginMethods:    loginMethods,
+		Login:           login,
+		Refresh:         refresh,
+		Lease:           lease,
+		CountTokens:     countTokens,
+		Models:          listModels,
+		Check:           check,
+		Quota:           quota,
+		Catalogue:       &protocol.Catalogue{Providers: []string{"anthropic"}},
+		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}},
+		Endpoint:        endpoint,
+		EndpointFormats: []string{llm.FormatOpenAIResponsesCompact},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude:", err)

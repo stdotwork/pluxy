@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 55
+const Minor = 59
+
+// EndpointFormatsMinor is the minor version that adds the endpoint formats a provider serves
+// (Info.EndpointFormats).
+const EndpointFormatsMinor = 59
 
 // CredentialShapeMinor is the minor version that adds what a provider declares about its
 // credentials (Info.Credential).
@@ -327,6 +331,10 @@ type Info struct {
 	// upstream's keys start with (minor version 54); nil: every value is secret and no key has a
 	// public prefix.
 	Credential *CredentialShape `json:"credential,omitempty"`
+	// EndpointFormats are the native formats of the endpoint calls the extension serves (minor
+	// version 59), such as openai.images.generations: core sends an endpoint call only to
+	// accounts of extensions that list its format, or that list none.
+	EndpointFormats []string `json:"endpoint_formats,omitempty"`
 }
 
 // CredentialShape is what a provider declares about its credentials (minor version 54).

@@ -337,6 +337,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		g.keepToGemini(&rr, "")
 	}
 	g.keepToHolders(&rr, owners)
+	g.keepToServers(&rr, ep.format)
 	if boundPin {
 		rr.Pin = bound.Account
 	}
