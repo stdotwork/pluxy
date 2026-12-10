@@ -4,8 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"io/fs"
 	"log"
 	"maps"
@@ -18,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
@@ -163,22 +163,22 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 	led.Merge(res.Ledger)
 	var imported []legacy.AuthFile
 	if p.folder != nil {
-		reserved := map[string]bool{}
-		for _, a := range c.Config().Accounts() {
-			reserved[strings.ToLower(a.ID)] = true
-		}
+		var planned []string
 		var store legacy.Creator = c.creds
 		if req.DryRun {
 			for id, item := range res.Accounts {
 				if !p.skipped[id] && item != "" {
-					reserved[strings.ToLower(id)] = true
+					planned = append(planned, id)
 				}
 			}
 			store = &dryStore{have: c.creds.Records()}
 		}
 		files, taken := c.withoutTurnedOff(p.folder.Files, turnedOff)
 		var more []legacy.Skipped
-		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool { return reserved[strings.ToLower(id)] })
+		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool {
+			pub := c.state.PublicID(id)
+			return c.creds.ConfigTaken(id) || slices.ContainsFunc(planned, func(p string) bool { return c.holds(p, id) || c.holds(p, pub) })
+		})
 		taken = append(taken, more...)
 		if err != nil {
 			done := map[string]bool{}
@@ -593,8 +593,8 @@ func readImportConfig(path string) ([]byte, error) {
 	} else if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file", path)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxImportConfig+1))
-	if err == nil && len(b) > maxImportConfig {
+	b, err := bounded.ReadAll(f, maxImportConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
 		err = fmt.Errorf("%s is larger than %d MiB", path, maxImportConfig>>20)
 	}
 	return b, err
@@ -603,7 +603,7 @@ func readImportConfig(path string) ([]byte, error) {
 func (c *Core) handleSetupImport(m *server.Management) {
 	m.Handle("POST /setup/import", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupImportRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		rep, err := c.ImportCPA(req)
@@ -611,6 +611,6 @@ func (c *Core) handleSetupImport(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, rep)
+		respond.JSON(w, http.StatusOK, rep)
 	})
 }

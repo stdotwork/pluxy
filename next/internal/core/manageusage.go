@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/jsonerr"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
@@ -73,7 +73,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		case "key":
 			sum.By, sum.Breakdown = by, sum.Keys
 		}
-		manage.WriteJSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
+		respond.JSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
 	})
 	m.Handle("GET /usage/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -120,7 +120,7 @@ func (c *Core) handleUsage(m *server.Management) {
 				page.Events[i].AccountName = names[e.Account]
 			}
 		}
-		manage.WriteJSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
+		respond.JSON(w, http.StatusOK, management.UsageEventsReply{Enabled: c.Config().Usage.On(), Page: page})
 	})
 	m.Handle("GET /usage/export", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -151,33 +151,33 @@ func (c *Core) handleUsage(m *server.Management) {
 		if err != nil {
 			var tooBig *http.MaxBytesError
 			if errors.As(err, &tooBig) {
-				manage.WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("request body is over %d MiB: send the records in smaller batches", maxImportBody>>20))
+				respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("request body is over %d MiB: send the records in smaller batches", maxImportBody>>20))
 				return
 			}
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "request body: "+err.Error())
 			return
 		}
 		var body management.UsageImport
 		if err := json.Unmarshal(raw, &body); err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+jsonerr.Text(err, &body))
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "request body must be {\"events\": [usage records]}: "+jsonerr.Text(err, &body))
 			return
 		}
 		if len(body.Events) > maxUsagePage {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("at most %d records per request", maxUsagePage))
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("at most %d records per request", maxUsagePage))
 			return
 		}
 		res, err := c.usage.Import(body.Events)
 		switch {
 		case errors.Is(err, usage.ErrMemoryOnly):
-			manage.WriteError(w, http.StatusConflict, "unsupported", err.Error())
+			respond.Error(w, http.StatusConflict, "unsupported", err.Error())
 		case errors.Is(err, usage.ErrStoreClosed):
-			manage.WriteError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
+			respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		case errors.Is(err, usage.ErrInvalidRecord):
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		case err != nil:
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
-			manage.WriteJSON(w, http.StatusOK, res)
+			respond.JSON(w, http.StatusOK, res)
 		}
 	})
 }
@@ -243,5 +243,5 @@ func parseSinceDuration(v string) (time.Duration, bool) {
 }
 
 func writeUsageError(w http.ResponseWriter, err error) {
-	manage.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
+	respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 }

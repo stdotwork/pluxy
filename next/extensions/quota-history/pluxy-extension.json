@@ -1,0 +1,21 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/quota-history",
+  "version": "0.1.0",
+  "title": "Quota history",
+  "summary": "How each account's limits filled and reset over the last 30 days.",
+  "contributes": {
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "account.detail",
+        "id": "history",
+        "title": "Quota history",
+        "summary": "How this account's limits filled and reset over the last 30 days.",
+        "shape": "chart",
+        "source": "quota.history",
+        "refresh_seconds": 300
+      }
+    ]
+  }
+}

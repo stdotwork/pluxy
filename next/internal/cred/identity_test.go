@@ -72,7 +72,7 @@ func (p scriptedLoginProvider) Login(ctx context.Context, _ protocol.Account, _ 
 	return scriptedLoginCall{ctx: ctx, reply: p.reply}
 }
 
-func (p scriptedLoginProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p scriptedLoginProvider) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	return nil, &llm.Error{Code: llm.CodeUnsupported}
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 const grammar = "start: patch\npatch: /.+/"
@@ -144,7 +145,7 @@ func replyStream(t *testing.T, requestBody, upstream string) ([]string, error) {
 	}
 	var out bytes.Buffer
 	w := openairesponses.NewStreamWriter(&out, req)
-	err = relayStream(context.Background(), strings.NewReader(upstream), bridgeSender{b: patch, next: writerSender{w}}, openairesponses.NewStreamDecoder())
+	err = sdk.RelayStream(context.Background(), strings.NewReader(upstream), bridgeSender{b: patch, next: writerSender{w}}, openairesponses.NewStreamDecoder())
 	return summarize(t, &out), err
 }
 

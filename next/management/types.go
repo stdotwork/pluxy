@@ -215,16 +215,18 @@ const (
 	ActionCheckProvider = route.ActionCheckProvider
 	ActionWait          = route.ActionWait
 	ActionTurnOn        = route.ActionTurnOn
+	ActionCheckHome     = route.ActionCheckHome
 )
 
 const (
-	HealthOK         = route.HealthOK
-	HealthCooling    = route.HealthCooling
-	HealthExhausted  = route.HealthExhausted
-	HealthNeedsLogin = route.HealthNeedsLogin
-	HealthBanned     = route.HealthBanned
-	HealthDisabled   = route.HealthDisabled
-	HealthBroken     = route.HealthBroken
+	HealthOK             = route.HealthOK
+	HealthCooling        = route.HealthCooling
+	HealthExhausted      = route.HealthExhausted
+	HealthNeedsLogin     = route.HealthNeedsLogin
+	HealthWaitingForHome = route.HealthWaitingForHome
+	HealthBanned         = route.HealthBanned
+	HealthDisabled       = route.HealthDisabled
+	HealthBroken         = route.HealthBroken
 
 	SourceProvider   = route.SourceProvider
 	SourceBackoff    = route.SourceBackoff
@@ -244,6 +246,7 @@ type Account struct {
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
+	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
 	Refreshable     bool               `json:"refreshable"`
 	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
 	CreatedAt       *time.Time         `json:"created_at,omitempty"`

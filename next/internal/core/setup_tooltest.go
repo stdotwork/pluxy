@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/events"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/usage"
@@ -426,12 +426,12 @@ func extractToolTestError(status int, body []byte) string {
 func (c *Core) handleToolTest(m *server.Management) {
 	m.Handle("POST /setup/clients/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		var req management.ClientTestRequest
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		model, err := checkClientModel(req.Model)
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		res, err := c.TestClient(r.Context(), r.PathValue("id"), strings.TrimSpace(req.KeyID), model)
@@ -439,6 +439,6 @@ func (c *Core) handleToolTest(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, management.ClientTestReply{Result: res})
+		respond.JSON(w, http.StatusOK, management.ClientTestReply{Result: res})
 	})
 }
