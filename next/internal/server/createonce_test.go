@@ -172,3 +172,37 @@ func TestVideoCreateReplayKeepsItsOwnCORSHeaders(t *testing.T) {
 		t.Fatalf("replay CORS origin = %v, headers %v", got, again.Header())
 	}
 }
+
+func TestVideoCreateThatDidNotRunCanBeRetried(t *testing.T) {
+	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	failures := 1
+	u.create = func(string) *llm.Error {
+		if failures > 0 {
+			failures--
+			return &llm.Error{Code: llm.CodeExtensionUnavailable, Message: "the extension is restarting"}
+		}
+		return nil
+	}
+	h := createOnceHandler(t, u)
+	key := map[string]string{"X-Idempotency-Key": "k-restart"}
+	first := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"x"}`, "k", key)
+	again := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"x"}`, "k", key)
+	if first.Code < 500 || again.Code != http.StatusOK || again.Header().Get(replayedHeader) != "" || creates(u) != 1 {
+		t.Fatalf("first %d %s, retry %d %v, %d creates", first.Code, first.Body, again.Code, again.Header(), creates(u))
+	}
+}
+
+func TestVideoCreateMultipartRetryWithAnotherBoundaryIsTheSameRequest(t *testing.T) {
+	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	h := createOnceHandler(t, u)
+	form := func(boundary string) *httptest.ResponseRecorder {
+		body := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ngrok-imagine-video\r\n--" + boundary +
+			"\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\na lake\r\n--" + boundary + "--\r\n"
+		return postWithKey(h, context.Background(), "/v1/videos", body, "k", map[string]string{
+			"Idempotency-Key": "k-form", "Content-Type": "multipart/form-data; boundary=" + boundary})
+	}
+	first, again := form("aaaa1111"), form("bbbb2222")
+	if first.Code != http.StatusOK || again.Code != http.StatusOK || again.Body.String() != first.Body.String() || creates(u) != 1 {
+		t.Fatalf("first %d %s, retry %d %s, %d creates", first.Code, first.Body, again.Code, again.Body, creates(u))
+	}
+}
