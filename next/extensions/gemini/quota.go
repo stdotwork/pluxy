@@ -204,10 +204,14 @@ func parseQuotaNumber(raw json.RawMessage) *float64 {
 	return nil
 }
 
-func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parsed *googleError, hasParsed bool, model string, redact *protocol.Redactor, now time.Time) {
+func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parsed *googleError, hasParsed bool, model, token string, now time.Time) {
 	acctID := accountIDFromContext(ctx)
 	if acctID == "" {
 		return
+	}
+	var redact *protocol.Redactor
+	if token != "" {
+		redact = sdk.NewRedactor(&protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token})
 	}
 	var g googleError
 	if hasParsed && parsed != nil {

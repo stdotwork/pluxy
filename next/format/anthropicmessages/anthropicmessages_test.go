@@ -1782,7 +1782,7 @@ func TestParseRequestOutputConfigFormat(t *testing.T) {
 			t.Errorf("responses body = %s, want text.format json_schema", respBody)
 		}
 
-		gemBody, gemLosses, err := geminigenerate.EncodeRequest(req)
+		gemBody, gemLosses, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

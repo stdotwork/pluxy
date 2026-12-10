@@ -29,7 +29,7 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	}
 	switch call.Method {
 	case "api_key":
-		return apiKeyLogin(ctx, set, call.Input["api_key"])
+		return apiKeyLogin(ctx, call, set)
 	case serviceAccountMethod:
 		return serviceAccountLogin(ctx, set, call.Input[serviceAccountMethod])
 	}
@@ -40,45 +40,27 @@ func refused(msg string) *llm.Error {
 	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
 }
 
-func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "enter an API key", Scope: llm.ScopeRequest}
-	}
-	grant := &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}
+func apiKeyLogin(ctx context.Context, call sdk.LoginCall, set settings) (*protocol.Grant, error) {
+	opts := []sdk.KeyOption{sdk.KeyClient(authClient), sdk.RefusalMessage("Google refused the key")}
 	if set.Vertex != nil {
-		return grant, nil
+		return sdk.APIKeyLogin(ctx, call, nil, nil, opts...)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/v1beta/models?pageSize=1", nil)
-	if err != nil {
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
-	}
-	req.Header.Set("X-Goog-Api-Key", key)
-	req, sent := sdk.TrackSend(req)
-	resp, err := tokenClient.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	probe := func(ctx context.Context, key string) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/v1beta/models?pageSize=1", nil)
+		if err != nil {
+			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 		}
-		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach the Gemini API: " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint}
+		req.Header.Set("X-Goog-Api-Key", key)
+		return req, nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
-		return grant, nil
+	return sdk.APIKeyLogin(ctx, call, probe, keyAccepted, append(opts, sdk.KeyService("the Gemini API"))...)
+}
+
+func keyAccepted(r sdk.KeyReply) error {
+	if r.Status >= 200 && r.Status <= 299 {
+		return nil
 	}
-	e := upstreamError(resp, "")
-	if e.Code == llm.CodeAuth || e.Code == llm.CodePermission || e.Code == llm.CodeAccountClosed {
-		return nil, refused("Google refused the key")
-	}
-	if e.Status >= 500 {
-		e.Retryable = false
-	}
-	r := protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key})
-	e = r.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-	e.Message = sdk.UpstreamText(e.Message, key)
-	e.ProviderCode = sdk.LoginCode(e.ProviderCode)
-	e.Raw = nil
-	return nil, e
+	return statusError(context.Background(), r.Status, r.Header, r.Body, "", "")
 }
 
 func serviceAccountLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {

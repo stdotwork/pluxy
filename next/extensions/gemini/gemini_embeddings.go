@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -78,15 +77,6 @@ func geminiEmbedTo(ctx context.Context, call sdk.Call, out sender, format string
 		return err
 	}
 	send := &reporting{out: out, known: knownNames(call.Account)}
-	if t.token != "" {
-		send.redact = protocolRedactor(t.token)
-		defer func() {
-			var e *llm.Error
-			if errors.As(err, &e) {
-				err = send.redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
-	}
 
 	if s.Vertex == nil {
 		reqBody, err := geminiAPIPassthroughBody(call.Request.Native.Body, rawMap, model, isBatch)

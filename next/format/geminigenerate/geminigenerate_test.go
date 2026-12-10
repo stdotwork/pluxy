@@ -524,7 +524,7 @@ func TestFunctionResponseWithMoreThanContentIsWhole(t *testing.T) {
 	if !it.IsError || it.Output != "permission denied" {
 		t.Fatalf("tool result = %+v, want the error value as output and is_error", it)
 	}
-	body, _, err := EncodeRequest(req)
+	body, _, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

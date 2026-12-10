@@ -29,11 +29,15 @@ func TestCandidateCountDowngradeKeepsSameFormatBody(t *testing.T) {
 			func(m map[string]any) any { return m["n"] }},
 		{"gemini 1", "1", func() (llm.Request, error) {
 			return geminigenerate.ParseRequest("gemini-2.5-flash", false, []byte(gemini("1")))
-		}, geminigenerate.EncodeRequest,
+		}, func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		},
 			func(m map[string]any) any { return m["generationConfig"].(map[string]any)["candidateCount"] }},
 		{"gemini 3", "3", func() (llm.Request, error) {
 			return geminigenerate.ParseRequest("gemini-2.5-flash", false, []byte(gemini("3")))
-		}, geminigenerate.EncodeRequest,
+		}, func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		},
 			func(m map[string]any) any { return m["generationConfig"].(map[string]any)["candidateCount"] }},
 	}
 	for _, c := range cases {
@@ -67,7 +71,7 @@ func TestCandidateCountDowngradeStillReportedAcrossFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	down, _ := downgradeCandidateCount(CandidatesMinor-1, "old", req)
-	_, losses, err := geminigenerate.EncodeRequest(down)
+	_, losses, err := geminigenerate.EncodeRequestWith(down, geminigenerate.EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

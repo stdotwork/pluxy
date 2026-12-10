@@ -11,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func TestTokenEndpointErrorTextIsBounded(t *testing.T) {
@@ -53,7 +54,7 @@ func TestAPIKeyLoginErrorTextIsBoundedAndScrubbed(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"bad request for ` + key + " " + jwt + " " + strings.Repeat("filler ", 50000) + `"}}`))
 	}))
 	defer srv.Close()
-	_, err := apiKeyLogin(context.Background(), settings{BaseURL: srv.URL}, key)
+	_, err := apiKeyLogin(context.Background(), sdk.LoginCall{Input: map[string]string{"api_key": key}}, settings{BaseURL: srv.URL})
 	var e *llm.Error
 	if !errors.As(err, &e) {
 		t.Fatalf("err = %v, want an *llm.Error", err)
