@@ -12,11 +12,13 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func TestMain(m *testing.M) {
+	testenv.ApplyProgramEnv()
 	switch os.Getenv("PLUXY_CONFORMANCE_TEST_MODE") {
 	case "minor-23":
 		serveFakeModels(23)
@@ -132,18 +134,10 @@ func serveFakeModels(minor int) {
 
 func fakeCapabilitiesManifest(t *testing.T, mode string) string {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	wrapper := filepath.Join(dir, "ext.sh")
-	script := fmt.Sprintf("#!/bin/sh\nexport PLUXY_CONFORMANCE_TEST_MODE=%s\nexec %q\n", mode, self)
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE="+mode)
 	platform := runtime.GOOS + "/" + runtime.GOARCH
-	manifest := fmt.Sprintf(`{"manifest_version":0,"id":"test/cap","version":"0.1.0","protocol":[0],"programs":{%q:"ext.sh"}}`, platform)
+	manifest := fmt.Sprintf(`{"manifest_version":0,"id":"test/cap","version":"0.1.0","protocol":[0],"programs":{%q:%q}}`, platform, program)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)

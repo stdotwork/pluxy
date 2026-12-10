@@ -120,7 +120,7 @@ func TestWriteFileAtomicWritesThroughSymlink(t *testing.T) {
 	if b, err := os.ReadFile(target); err != nil || string(b) != "through the link" {
 		t.Errorf("target holds %q, %v", b, err)
 	}
-	if fi, err := os.Stat(target); err != nil || fi.Mode().Perm() != 0o640 {
+	if fi, err := os.Stat(target); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o640 {
 		t.Errorf("target mode = %v, %v; want 0640", fi.Mode().Perm(), err)
 	}
 	if names := dirNames(t, realDir); len(names) != 1 {

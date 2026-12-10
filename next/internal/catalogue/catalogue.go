@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -285,12 +285,12 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("catalogue refresh: status %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRefreshBytes+1))
+	raw, err := bounded.ReadAll(resp.Body, maxRefreshBytes)
+	if errors.Is(err, bounded.ErrTooLarge) || (err == nil && len(raw) == 0) {
+		return errors.New("catalogue refresh: empty or oversized response body")
+	}
 	if err != nil {
 		return err
-	}
-	if len(raw) == 0 || len(raw) > maxRefreshBytes {
-		return errors.New("catalogue refresh: empty or oversized response body")
 	}
 
 	newETag := strings.TrimSpace(resp.Header.Get("ETag"))

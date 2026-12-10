@@ -736,7 +736,7 @@ func (b *failingBackend) Save(r Record) error {
 	return b.Backend.Save(r)
 }
 
-func TestRejectedGrantSaveFailureIsReported(t *testing.T) {
+func TestRejectedGrantThatCannotBeSavedServesAndIsSavedLater(t *testing.T) {
 	b := &failingBackend{Backend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
 	store, err := openStore(t, b)
 	if err != nil {
@@ -761,8 +761,27 @@ func TestRejectedGrantSaveFailureIsReported(t *testing.T) {
 	if err := <-refreshed; err == nil {
 		t.Error("Refresh succeeded although the provider refused the grant")
 	}
-	if c, _, e := m.Credential(context.Background(), provID, "acct"); e == nil || e.Code != llm.CodeAuth {
-		t.Errorf("Credential after the unrecorded refusal = %v, %v; want code auth", c, e)
+	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "a" {
+		t.Errorf("Credential after the unsaved refusal = %v, %v; want the unexpired a", c, e)
+	}
+	rec, _ := store.Get("acct")
+	if rec.State != StateReauth {
+		t.Errorf("state in memory %q, want %q", rec.State, StateReauth)
+	}
+	if m.Rejected(context.Background(), "acct", rec.Version) || p.refreshCalls() != 1 {
+		t.Errorf("refresh calls = %d, want 1: no renewal after the refusal", p.refreshCalls())
+	}
+	b.fail.Store(false)
+	deadline := time.Now().Add(10 * time.Second)
+	for len(store.Unsaved()) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the refusal was not saved once the disk worked again")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	recs, _, err := b.Load()
+	if err != nil || len(recs) != 1 || recs[0].State != StateReauth {
+		t.Errorf("saved records %+v, %v; want acct in state %q", recs, err, StateReauth)
 	}
 }
 

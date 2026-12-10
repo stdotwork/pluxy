@@ -3,7 +3,7 @@ package core
 import (
 	"crypto/tls"
 	"encoding/json"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -75,7 +75,7 @@ func TestStatusCarriesTheManagementAPIVersion(t *testing.T) {
 
 func TestManagementOversizedBodyIs413(t *testing.T) {
 	h, _ := startManagementCore(t, managementTestConfig)
-	tooBig := strings.Repeat("x", manage.MaxBody+1)
+	tooBig := strings.Repeat("x", respond.MaxBody+1)
 	for _, call := range []struct{ method, path string }{
 		{http.MethodPost, "/packages"},
 		{http.MethodPatch, "/extensions/pluxy/claude/config"},

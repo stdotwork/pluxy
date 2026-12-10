@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
@@ -24,30 +25,30 @@ const codeFileRequired = "file_required"
 
 func (m *Management) importFile(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxManagementBody)
-		if err := r.ParseMultipartForm(maxManagementBody); err != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, respond.MaxBody)
+		if err := r.ParseMultipartForm(respond.MaxBody); err != nil {
 			var tooBig *http.MaxBytesError
 			if errors.As(err, &tooBig) {
-				writeManagementError(w, http.StatusRequestEntityTooLarge, "invalid_request", "request body is too large")
+				respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", "request body is too large")
 				return
 			}
-			writeManagementError(w, http.StatusBadRequest, codeFileRequired, "file required: send multipart/form-data with the credential file in the field file")
+			respond.Error(w, http.StatusBadRequest, codeFileRequired, "file required: send multipart/form-data with the credential file in the field file")
 			return
 		}
 		defer r.MultipartForm.RemoveAll()
 		if len(r.MultipartForm.File["file"]) > 1 {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", "send one credential file in the field file, not several")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send one credential file in the field file, not several")
 			return
 		}
 		file, _, err := r.FormFile("file")
 		if err != nil {
-			writeManagementError(w, http.StatusBadRequest, codeFileRequired, "file required")
+			respond.Error(w, http.StatusBadRequest, codeFileRequired, "file required")
 			return
 		}
 		defer file.Close()
 		data, err := io.ReadAll(file)
 		if err != nil {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", "failed to read file: "+err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "failed to read file: "+err.Error())
 			return
 		}
 		options := map[string]string{}
@@ -61,10 +62,10 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 		}
 		reply, ierr := m.ImportFile(r.Context(), name, data, options, time.Time{})
 		if ierr != nil {
-			writeJSON(w, ierr.Status, ierr.Body)
+			respond.JSON(w, ierr.Status, ierr.Body)
 			return
 		}
-		writeJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	}
 }
 

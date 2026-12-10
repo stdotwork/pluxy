@@ -75,7 +75,7 @@ func sendEndpointRequest(ctx context.Context, req *http.Request, model string) (
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
-		e := upstreamError(resp, model)
+		e := replyError(resp, model)
 		if e.Code == llm.CodeNotFound && !e.Retryable {
 			e.Scope = llm.ScopeRequest
 		}
@@ -128,6 +128,10 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	native.Format = llm.FormatOpenAIResponses
 	req.Native = &native
 	body, _, err := buildBody(req)
+	if err != nil {
+		return err
+	}
+	body, _, err = fitEffort(body, call.Account.ID, req)
 	if err != nil {
 		return err
 	}

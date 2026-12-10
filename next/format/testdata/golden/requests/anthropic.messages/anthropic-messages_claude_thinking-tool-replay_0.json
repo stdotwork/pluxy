@@ -1,0 +1,692 @@
+{
+  "case": "corpus: anthropic-messages/claude/thinking-tool-replay#0",
+  "format": "anthropic.messages",
+  "parsed": {
+    "model": "claude-test",
+    "stream": false,
+    "items": [
+      {
+        "type": "message",
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "You are a weather assistant.",
+            "origin": {
+              "format": "anthropic.messages",
+              "path": "system[0]"
+            }
+          },
+          {
+            "type": "text",
+            "text": "Use the tools when asked.",
+            "origin": {
+              "format": "anthropic.messages",
+              "path": "system[1]",
+              "raw": {
+                "cache_control": {
+                  "type": "ephemeral",
+                  "ttl": "1h"
+                }
+              }
+            }
+          }
+        ],
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "system"
+        }
+      },
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is the weather in Paris?"
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[0]"
+        }
+      },
+      {
+        "type": "reasoning",
+        "text": "The user wants the weather, so I should call get_weather for Paris.",
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[1].content[0]",
+          "raw": {
+            "signature": "EqQBCgIYAhIMdGhpbmtpbmctcmVwbGF5LWZha2U="
+          }
+        }
+      },
+      {
+        "type": "native",
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[1].content[1]",
+          "raw": {
+            "type": "redacted_thinking",
+            "data": "EmwKAhgBEmRmYWtlLXJlZGFjdGVkLXRoaW5raW5n"
+          }
+        }
+      },
+      {
+        "type": "tool_call",
+        "call_id": "toolu_01A",
+        "name": "get_weather",
+        "arguments": "{\"city\":\"Paris\"}",
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[1].content[2]"
+        }
+      },
+      {
+        "type": "tool_result",
+        "content": [
+          {
+            "type": "text",
+            "text": "18 C, sunny",
+            "origin": {
+              "format": "anthropic.messages",
+              "path": "messages[2].content[0].content[0]",
+              "raw": {
+                "cache_control": {
+                  "type": "ephemeral"
+                }
+              }
+            }
+          }
+        ],
+        "call_id": "toolu_01A",
+        "output": "18 C, sunny",
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[2].content[0]"
+        }
+      },
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Thanks",
+            "origin": {
+              "format": "anthropic.messages",
+              "path": "messages[2].content[1]"
+            }
+          }
+        ],
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[2]"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Get the weather for a city.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        },
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "tools[0]",
+          "raw": {
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        }
+      }
+    ],
+    "options": {
+      "max_output_tokens": 1024,
+      "tool_choice": {
+        "mode": "auto"
+      },
+      "reasoning_effort": "medium"
+    },
+    "origin": {
+      "format": "anthropic.messages",
+      "raw": {
+        "metadata": {
+          "user_id": "corpus-user"
+        },
+        "thinking": {
+          "budget_tokens": 2048
+        },
+        "top_k": 5
+      }
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Paris?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "signature": "EqQBCgIYAhIMdGhpbmtpbmctcmVwbGF5LWZha2U=",
+                "thinking": "The user wants the weather, so I should call get_weather for Paris.",
+                "type": "thinking"
+              },
+              {
+                "type": "redacted_thinking",
+                "data": "EmwKAhgBEmRmYWtlLXJlZGFjdGVkLXRoaW5raW5n"
+              },
+              {
+                "id": "toolu_01A",
+                "input": {
+                  "city": "Paris"
+                },
+                "name": "get_weather",
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "cache_control": {
+                      "type": "ephemeral"
+                    },
+                    "text": "18 C, sunny",
+                    "type": "text"
+                  }
+                ],
+                "tool_use_id": "toolu_01A",
+                "type": "tool_result"
+              },
+              {
+                "text": "Thanks",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "metadata": {
+          "user_id": "corpus-user"
+        },
+        "model": "claude-test",
+        "stream": false,
+        "system": [
+          {
+            "text": "You are a weather assistant.",
+            "type": "text"
+          },
+          {
+            "cache_control": {
+              "type": "ephemeral",
+              "ttl": "1h"
+            },
+            "text": "Use the tools when asked.",
+            "type": "text"
+          }
+        ],
+        "thinking": {
+          "budget_tokens": 2048
+        },
+        "tool_choice": {
+          "type": "auto"
+        },
+        "tools": [
+          {
+            "cache_control": {
+              "type": "ephemeral"
+            },
+            "description": "Get the weather for a city.",
+            "input_schema": {
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            },
+            "name": "get_weather"
+          }
+        ],
+        "top_k": 5
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "reasoning_effort",
+          "detail": "Messages takes a thinking budget, which depends on the model"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "What is the weather in Paris?"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "parts": [
+              {
+                "functionCall": {
+                  "args": {
+                    "city": "Paris"
+                  },
+                  "id": "toolu_01A",
+                  "name": "get_weather"
+                },
+                "thoughtSignature": "skip_thought_signature_validator"
+              }
+            ],
+            "role": "model"
+          },
+          {
+            "parts": [
+              {
+                "functionResponse": {
+                  "id": "toolu_01A",
+                  "name": "get_weather",
+                  "response": {
+                    "result": "18 C, sunny"
+                  }
+                }
+              },
+              {
+                "text": "Thanks"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {
+          "maxOutputTokens": 1024
+        },
+        "model": "claude-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "systemInstruction": {
+          "parts": [
+            {
+              "text": "You are a weather assistant."
+            },
+            {
+              "text": "Use the tools when asked."
+            }
+          ]
+        },
+        "toolConfig": {
+          "functionCallingConfig": {
+            "mode": "AUTO"
+          }
+        },
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Get the weather for a city.",
+                "name": "get_weather",
+                "parametersJsonSchema": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "reasoning_effort",
+          "detail": "GenerateContent takes thinking settings, which depend on the model"
+        },
+        {
+          "kind": "dropped",
+          "path": "tools[0].cache_control",
+          "detail": "no place for it in gemini.generate_content"
+        },
+        {
+          "kind": "dropped",
+          "path": "system[1].cache_control",
+          "detail": "no place for it in gemini.generate_content"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[1].content[0]",
+          "detail": "GenerateContent cannot replay reasoning from another provider"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[1].content[1]",
+          "detail": "GenerateContent has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[2].content[0].content[0].cache_control",
+          "detail": "no place for it in gemini.generate_content"
+        },
+        {
+          "kind": "dropped",
+          "path": "metadata",
+          "detail": "no place for it in gemini.generate_content"
+        },
+        {
+          "kind": "dropped",
+          "path": "thinking",
+          "detail": "no place for it in gemini.generate_content"
+        },
+        {
+          "kind": "dropped",
+          "path": "top_k",
+          "detail": "no place for it in gemini.generate_content"
+        }
+      ]
+    },
+    "openai.chat": {
+      "body": {
+        "model": "claude-test",
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              {
+                "type": "text",
+                "text": "You are a weather assistant."
+              },
+              {
+                "type": "text",
+                "text": "Use the tools when asked."
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "What is the weather in Paris?"
+          },
+          {
+            "role": "assistant",
+            "reasoning_content": "The user wants the weather, so I should call get_weather for Paris.",
+            "tool_calls": [
+              {
+                "id": "toolu_01A",
+                "type": "function",
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Paris\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "18 C, sunny",
+            "tool_call_id": "toolu_01A"
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "Thanks"
+              }
+            ]
+          }
+        ],
+        "stream": false,
+        "max_tokens": 1024,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Get the weather for a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "reasoning_effort": "medium"
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "tools[0].cache_control",
+          "detail": "no place for it in openai.chat"
+        },
+        {
+          "kind": "dropped",
+          "path": "system[1].cache_control",
+          "detail": "no place for it in openai.chat"
+        },
+        {
+          "kind": "approximated",
+          "path": "messages[1].content[0]",
+          "detail": "reasoning summary sent as the next assistant message's reasoning_content"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[1].content[0].signature",
+          "detail": "no place for it in openai.chat"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[1].content[1]",
+          "detail": "Chat Completions has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[2].content[0].content[0].cache_control",
+          "detail": "no place for it in openai.chat"
+        },
+        {
+          "kind": "dropped",
+          "path": "metadata",
+          "detail": "no place for it in openai.chat"
+        },
+        {
+          "kind": "dropped",
+          "path": "thinking",
+          "detail": "no place for it in openai.chat"
+        },
+        {
+          "kind": "dropped",
+          "path": "top_k",
+          "detail": "no place for it in openai.chat"
+        }
+      ]
+    },
+    "openai.responses": {
+      "body": {
+        "model": "claude-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "You are a weather assistant.",
+                "type": "input_text"
+              },
+              {
+                "text": "Use the tools when asked.",
+                "type": "input_text"
+              }
+            ],
+            "role": "system",
+            "type": "message"
+          },
+          {
+            "content": [
+              {
+                "text": "What is the weather in Paris?",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          },
+          {
+            "arguments": "{\"city\":\"Paris\"}",
+            "call_id": "toolu_01A",
+            "name": "get_weather",
+            "type": "function_call"
+          },
+          {
+            "call_id": "toolu_01A",
+            "output": [
+              {
+                "text": "18 C, sunny",
+                "type": "input_text"
+              }
+            ],
+            "type": "function_call_output"
+          },
+          {
+            "content": [
+              {
+                "text": "Thanks",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": false,
+        "max_output_tokens": 1024,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get the weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "reasoning": {
+          "effort": "medium"
+        }
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "tools[0].cache_control",
+          "detail": "no place for it in openai.responses"
+        },
+        {
+          "kind": "dropped",
+          "path": "system[1].cache_control",
+          "detail": "no place for it in openai.responses"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[1].content[0]",
+          "detail": "Responses cannot replay reasoning from another provider"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[1].content[1]",
+          "detail": "Responses has no such item"
+        },
+        {
+          "kind": "dropped",
+          "path": "messages[2].content[0].content[0].cache_control",
+          "detail": "no place for it in openai.responses"
+        },
+        {
+          "kind": "dropped",
+          "path": "metadata",
+          "detail": "no place for it in openai.responses"
+        },
+        {
+          "kind": "dropped",
+          "path": "thinking",
+          "detail": "no place for it in openai.responses"
+        },
+        {
+          "kind": "dropped",
+          "path": "top_k",
+          "detail": "no place for it in openai.responses"
+        }
+      ]
+    }
+  }
+}
