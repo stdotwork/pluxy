@@ -172,7 +172,7 @@ caller that sends no forwarding header counts as from this machine (above).
   | 502 | `home_unreachable` | `POST /link`: nothing answered at the home's address |
   | 502 | `home_refused` | `POST /link`: the home refused the link request for another reason (`message` gives the home's), or did not answer as a pluxy home |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
-  | 503 | `unavailable` | The program of the package that declares a command cannot start; or a home cannot read `state/devices.json` (the `/devices` calls); or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); try again |
+  | 503 | `unavailable` | The program of the package that declares a command cannot start; or a home cannot read `state/devices.json` (the `/devices` calls); or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); or the request logs were still being written after 5 seconds (the request log routes); try again |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
@@ -1326,9 +1326,9 @@ either way.
 | --- | --- |
 | `GET /logs` | `{"lines", "line-count", "latest-timestamp"}`: core's log lines. `after` is a time in Unix seconds (pass back `latest-timestamp` to read only newer lines); `limit` is 1 to 10000 (default 1000); a value that is not valid is 400 `invalid_request`. Without `after` the reply is the newest `limit` lines; with it, the oldest `limit` lines written after that time. Lines written together share one time, so a page that ends inside them holds the rest of them and can have a few more than `limit`; a line with no time of its own counts as written with the line before it. `latest-timestamp` is the time of the newest line returned, in seconds with milliseconds, or `after` itself when no line is returned. Reading on from it misses no line |
 | `DELETE /logs` | Empties `main.log` and deletes its rotated files; request and error logs stay. Replies `{"removed": n}`, the rotated files deleted. When a file cannot be deleted or emptied it still tries the rest, then answers 500 `internal` with how many it deleted |
-| `GET /request-error-logs` | `{"files": [{"name", "size", "modified"}]}`: the error logs, newest first; `size` in bytes, `modified` in Unix seconds |
+| `GET /request-error-logs` | `{"files": [{"name", "size", "modified"}]}`: the error logs, newest first; `size` in bytes, `modified` in Unix seconds. This route and the two below first wait until core has written the request logs it is writing: 503 `unavailable` when that takes more than 5 seconds |
 | `GET /request-error-logs/{name}` | One error log (`error-<...>.log`) as a plain-text download. With `format=json` the reply is `{"name", "size", "content"}`, and a file larger than 2 MiB is 413 `log_too_large`. 400 `invalid_request` for a name that is not an error log's (`error-<...>.log`); 404 `not_found` when there is no such file or the name is a link, not a regular file |
-| `GET /request-log-by-id/{id}` | The request log of the request with that trace ID, in the same two forms. 404 `not_found` when no request log has it, and for an ID that is not a trace ID's shape |
+| `GET /request-log-by-id/{id}` | The request log of the request with that trace ID, in the same two forms. When several logs have it (the turns of one Responses WebSocket share the socket's trace ID), the newest. 404 `not_found` when no request log has it, and for an ID that is not a trace ID's shape |
 
 ## Requests
 
@@ -1552,8 +1552,12 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
   (`X-CPA-TRACE-ID`): the time in UTC (`YYYYMMDDhhmmss`), a hyphen and 16 random hexadecimal digits,
   such as `20261109061500-3f9a0c2e5b7d4e18`. It is there also when no account was tried (a body that
   does not parse, no account for the model, every account blocked). A reply refused for its client key
-  (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, and none of the
+  (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, which each of its turns'
+  usage event, request log and `GET /requests` entry carry; the handshake has none of the
   `X-Pluxy-*` headers.
+- A client request body may be at most 24 MiB (413). On a Responses WebSocket a larger message
+  closes the socket (close code 1009), and a turn whose conversation, merged with the socket's earlier
+  turns, is larger gets an `error` message with status 413, and the socket stays open.
 - Once a request has gone to an account, its reply has `X-Pluxy-Account` (its public ID),
   `X-Pluxy-Provider`, `X-Pluxy-Model` (the name sent upstream, left out for an endpoint that takes no
   model) and `X-Pluxy-Attempts`. An error from an account's refusal carries them too, for the last

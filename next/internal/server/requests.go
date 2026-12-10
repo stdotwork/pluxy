@@ -67,12 +67,13 @@ func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.
 	return r.WithContext(ctx), t, e
 }
 
-func (q *Requests) beginTurn(r *http.Request, g *Generation, id string, start time.Time, model string, cancel context.CancelFunc) *running {
+func (q *Requests) beginTurn(r *http.Request, g *Generation, t *trace, start time.Time, model string, cancel context.CancelFunc) *running {
 	if q == nil {
 		return nil
 	}
-	e := &running{id: id, start: start, endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, false)),
+	e := &running{id: t.id, start: start, endpoint: r.URL.Path, client: ClientIP(r), keyID: g.keyIDOf(clientToken(r, false)),
 		cancel: cancel, format: llm.FormatOpenAIResponses, model: model, stream: true}
+	t.running = e
 	q.add(e)
 	return e
 }
