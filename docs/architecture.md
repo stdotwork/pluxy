@@ -202,11 +202,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
   only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
-  makes it follow none, for login and token requests. Antigravity, Codex, xAI and `next/examples/oauth`
-  use it; the other provider extensions still build their own clients and redirect checks. Codex's
-  token renewal and sign-in code exchange have no time limit of their own beyond the sign-in's or
-  the call's, so a renewal the token endpoint answers slowly, after it already rotated the refresh
-  token, is not lost.
+  makes it follow none, for login and token requests. Antigravity, Codex, xAI and
+  `next/examples/oauth` use it; the other provider extensions still build their own clients and
+  redirect checks. Codex's token renewal and sign-in code exchange have no time limit of their own
+  beyond the sign-in's or the call's, so a renewal the token endpoint answers slowly, after it
+  already rotated the refresh token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
@@ -261,8 +261,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   over, and sends each poll with the call's context. It removes the device code from every error,
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
-  is replaced by one that wraps nothing. Codex's and xAI's device sign-ins poll with it, Codex
-  taking 403 and 404 as "not approved yet", as the official Codex client does.
+  is replaced by one that wraps nothing. Codex's and xAI's device sign-ins poll with it; Codex
+  takes 403 and 404 as "not approved yet", as the official Codex client does.
 - `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
   127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
   before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL
@@ -404,7 +404,7 @@ match.
   retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
   until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
   so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
-  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once, unless its provider already refused to renew it. A prompt over
+  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
   the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
@@ -424,10 +424,6 @@ match.
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
   `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
-  renewal the provider refuses outright marks the record `reauth_required` and stops automatic renewals,
-  and requests keep using its access token until it expires, when core holds the account (`LastsUntil`,
-  checked at least once a minute); when a 401 started that renewal, core holds the account at once and
-  remembers, until it restarts, that the provider refused that token (`spent` in `manager.go`); a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
   core that stops before a save works leaves the old credential on disk. Before each renewal core
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
