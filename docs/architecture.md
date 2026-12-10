@@ -444,6 +444,8 @@ match.
   the right account first. A call that makes a resource sets `route.Request.Once`: routing then
   sends it to no other account, and not again, after an error that does not show the upstream left
   it undone.
+  A video create with an idempotency key is answered once per client key, path and key
+  (`next/internal/server/createonce.go`): a retry waits for or replays the first create's reply.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
