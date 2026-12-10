@@ -40,10 +40,12 @@ func refused(msg string) *llm.Error {
 	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
 }
 
+const vertexKeyProbeModel = "gemini-3.8-flash"
+
 func apiKeyLogin(ctx context.Context, call sdk.LoginCall, set settings) (*protocol.Grant, error) {
 	opts := []sdk.KeyOption{sdk.KeyClient(authClient), sdk.RefusalMessage("Google refused the key")}
 	if set.Vertex != nil {
-		return sdk.APIKeyLogin(ctx, call, nil, nil, opts...)
+		return sdk.APIKeyLogin(ctx, call, vertexKeyProbe(set), vertexKeyAccepted, append(opts, sdk.KeyService("Vertex AI"))...)
 	}
 	probe := func(ctx context.Context, key string) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/v1beta/models?pageSize=1", nil)
@@ -56,11 +58,39 @@ func apiKeyLogin(ctx context.Context, call sdk.LoginCall, set settings) (*protoc
 	return sdk.APIKeyLogin(ctx, call, probe, keyAccepted, append(opts, sdk.KeyService("the Gemini API"))...)
 }
 
+func vertexKeyProbe(set settings) sdk.KeyProbe {
+	return func(ctx context.Context, key string) (*http.Request, error) {
+		t, err := set.Vertex.resolve(ctx, set.BaseURL, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}, vertexKeyProbeModel, ":countTokens")
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.url, strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
+		if err != nil {
+			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+		}
+		req.Header.Set("Content-Type", "application/json")
+		t.authorize(req.Header)
+		return req, nil
+	}
+}
+
 func keyAccepted(r sdk.KeyReply) error {
+	return probeReply(r, "")
+}
+
+func vertexKeyAccepted(r sdk.KeyReply) error {
+	err := probeReply(r, vertexKeyProbeModel)
+	if e, ok := err.(*llm.Error); ok && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota || (e.Code == llm.CodeNotFound && e.Retryable)) {
+		return nil
+	}
+	return err
+}
+
+func probeReply(r sdk.KeyReply, model string) error {
 	if r.Status >= 200 && r.Status <= 299 {
 		return nil
 	}
-	return statusError(context.Background(), r.Status, r.Header, r.Body, "", "")
+	return statusError(context.Background(), r.Status, r.Header, r.Body, model, "")
 }
 
 func serviceAccountLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {
