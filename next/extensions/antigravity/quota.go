@@ -33,20 +33,9 @@ func (s settings) quotaHosts() []string {
 }
 
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	s, err := readSettings(call.Account.Settings)
+	s, c, project, err := cloudAccount(call.Account, "only an Antigravity login has a plan to report")
 	if err != nil {
 		return nil, err
-	}
-	c := call.Account.Credential
-	if c != nil && c.Kind != protocol.CredentialOAuth {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "only an Antigravity login has a plan to report", Scope: llm.ScopeCredential}
-	}
-	if c == nil || c.AccessToken == "" {
-		return nil, &llm.Error{Code: llm.CodeAuth, Message: "the account has no Antigravity login", Scope: llm.ScopeCredential}
-	}
-	data := readData(c)
-	if data.ProjectID == "" {
-		return nil, &llm.Error{Code: llm.CodeAuth, Message: "the account's login names no Google Cloud project; log in again", Scope: llm.ScopeCredential}
 	}
 	h := http.Header{"User-Agent": {s.UserAgent}}
 
@@ -54,13 +43,14 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		winHost   string
 		winBody   []byte
 		winLimits []protocol.QuotaLimit
+		winResets []protocol.QuotaReset
 		firstErr  error
 	)
 	for _, host := range s.quotaHosts() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		status, body, err := cloudCode(ctx, host+"/v1internal:retrieveUserQuotaSummary", c.AccessToken, h, map[string]string{"project": data.ProjectID})
+		status, body, err := cloudCode(ctx, host+"/v1internal:retrieveUserQuotaSummary", c.AccessToken, h, map[string]string{"project": project})
 		if err == nil && status != http.StatusOK {
 			err = quotaFailure(status, body)
 		}
@@ -78,7 +68,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			continue
 		}
 		if winHost == "" || len(summary.Groups) > 0 {
-			winHost, winBody, winLimits = host, body, summary.limits()
+			var buckets map[string][]string
+			winHost, winBody = host, body
+			winLimits, buckets = summary.limits()
+			winResets = summary.resets(buckets, time.Now())
 		}
 		if len(summary.Groups) > 0 {
 			break
@@ -87,7 +80,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if winHost == "" {
 		return nil, firstErr
 	}
-	q := &protocol.Quota{Limits: winLimits}
+	q := &protocol.Quota{Limits: winLimits, Resets: winResets}
 	raw := map[string]json.RawMessage{"usage": winBody}
 
 	switch status, profile, err := cloudCode(ctx, winHost+"/v1internal:loadCodeAssist", c.AccessToken, h, map[string]any{"metadata": map[string]any{"ideType": "ANTIGRAVITY"}}); {
@@ -101,6 +94,25 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	q.Raw, _ = json.Marshal(raw)
 	return q, nil
+}
+
+func cloudAccount(acct protocol.Account, unsupported string) (settings, *protocol.Credential, string, error) {
+	s, err := readSettings(acct.Settings)
+	if err != nil {
+		return settings{}, nil, "", err
+	}
+	c := acct.Credential
+	if c != nil && c.Kind != protocol.CredentialOAuth {
+		return settings{}, nil, "", &llm.Error{Code: llm.CodeUnsupported, Message: unsupported, Scope: llm.ScopeCredential}
+	}
+	if c == nil || c.AccessToken == "" {
+		return settings{}, nil, "", &llm.Error{Code: llm.CodeAuth, Message: "the account has no Antigravity login", Scope: llm.ScopeCredential}
+	}
+	data := readData(c)
+	if data.ProjectID == "" {
+		return settings{}, nil, "", &llm.Error{Code: llm.CodeAuth, Message: "the account's login names no Google Cloud project; log in again", Scope: llm.ScopeCredential}
+	}
+	return s, c, data.ProjectID, nil
 }
 
 func quotaFailure(status int, body []byte) *llm.Error {
@@ -196,6 +208,8 @@ type quotaSummary struct {
 			ResetTime2        string       `json:"reset_time"`
 		} `json:"buckets"`
 	} `json:"groups"`
+	BankedResets  json.RawMessage `json:"bankedResets"`
+	BankedResets2 json.RawMessage `json:"banked_resets"`
 }
 
 type bucketKind struct{ key, label string }
@@ -232,8 +246,9 @@ func slug(s string) string {
 	return strings.Trim(nonAlnum.ReplaceAllString(strings.ToLower(s), "_"), "_")
 }
 
-func (qs *quotaSummary) limits() []protocol.QuotaLimit {
+func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 	var out []protocol.QuotaLimit
+	buckets := map[string][]string{}
 	seen := map[string]int{}
 	for gi, g := range qs.Groups {
 		group := firstNonEmpty(g.DisplayName, g.DisplayName2)
@@ -257,9 +272,10 @@ func (qs *quotaSummary) limits() []protocol.QuotaLimit {
 		}
 
 		type item struct {
-			limit protocol.QuotaLimit
-			order int
-			label string
+			limit    protocol.QuotaLimit
+			order    int
+			label    string
+			bucketID string
 		}
 		var items []item
 		for bi, b := range g.Buckets {
@@ -307,7 +323,7 @@ func (qs *quotaSummary) limits() []protocol.QuotaLimit {
 			case known && kind == weekly:
 				order = 1
 			}
-			items = append(items, item{l, order, label})
+			items = append(items, item{l, order, label, bucketID})
 		}
 		sort.SliceStable(items, func(i, j int) bool {
 			if items[i].order != items[j].order {
@@ -321,10 +337,13 @@ func (qs *quotaSummary) limits() []protocol.QuotaLimit {
 				l.ID += "_" + strconv.Itoa(n+1)
 			}
 			seen[it.limit.ID]++
+			if it.bucketID != "" {
+				buckets[it.bucketID] = append(buckets[it.bucketID], l.ID)
+			}
 			out = append(out, l)
 		}
 	}
-	return out
+	return out, buckets
 }
 
 func firstNonEmpty(ss ...string) string {
