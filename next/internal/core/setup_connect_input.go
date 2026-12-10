@@ -51,7 +51,7 @@ func codexImportInput(served []connectModel) map[string]any {
 	return map[string]any{"models": models}
 }
 
-func codexConnectInput(settings json.RawMessage, imported []json.RawMessage, model string, suggest func([]string) string) (map[string]any, error) {
+func codexConnectInput(settings json.RawMessage, createFolder any, imported []json.RawMessage, model string, suggest func([]string) string) (map[string]any, error) {
 	var rb codexReadBack
 	if err := json.Unmarshal(settings, &rb); err != nil {
 		return nil, fmt.Errorf("reading what Codex's add-on read back: %w", err)
@@ -101,13 +101,17 @@ func codexConnectInput(settings json.RawMessage, imported []json.RawMessage, mod
 		}
 		entries = append(entries, m)
 	}
-	return map[string]any{
+	input := map[string]any{
 		"model":             model,
 		"approval_model":    rb.ApprovalModel,
 		"remote_compaction": rb.RemoteCompaction,
 		"agents":            agents,
 		"models":            entries,
-	}, nil
+	}
+	if createFolder != nil {
+		input["create_folder"] = createFolder
+	}
+	return input, nil
 }
 
 func catalogSlug(raw json.RawMessage) string {

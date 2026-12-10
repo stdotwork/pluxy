@@ -18,7 +18,7 @@ export function connectInputFor(c: Case): { input: unknown; import_input?: unkno
   if (c.tool === "codex") {
     let f = codex.withImported(codex.fromFile(c.settings as codex.ReadBack), c.imported ?? []);
     if (c.model) f = { ...f, model: c.model };
-    return { import_input: codex.importInput(c.served), input: codex.connectInput(f) };
+    return { import_input: codex.importInput(c.served), input: codex.connectInput(f, c.create_folder) };
   }
   let f = claude.fromFile(c.settings as claude.ReadBack);
   if (c.settings.state === "not-configured") {

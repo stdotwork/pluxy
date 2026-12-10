@@ -42,6 +42,7 @@ const t = strings("parts.status", {
   limitUsedUp: "Its limit is used up.",
   backItself: "It comes back by itself.",
   signInEnded: "{provider} ended its sign-in.",
+  servesUntil: "pluxy still sends it requests until its sign-in runs out {clock}.",
   keyEnded: "{provider} no longer accepts its key.",
   configKey: "{provider} refused its key. Change it in pluxy's settings file.",
   closedBy: "{provider} closed or suspended it.",
@@ -247,7 +248,9 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     case "needs_login": {
       const next = ms(a.health?.next_check);
       const parked = a.health?.failures !== undefined;
+      const lasts = parked ? undefined : ms(a.serves_until);
       const evidence = join(
+        lasts !== undefined && lasts > now ? t("servesUntil", { clock: clockAt(lasts, now) }) : undefined,
         refusedTimes(a),
         next !== undefined && next > now
           ? t("triesAgainAt", { clock: clockAt(next, now) })

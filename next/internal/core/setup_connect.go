@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/manage"
@@ -242,12 +242,12 @@ func (t *toolFile) read() error {
 	if owned, err := ownedByUser(f); err != nil || !owned {
 		return cmpErr(err, refuseFile("%s belongs to another user than the one pluxy runs as", t.display))
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxClientConfig+1))
+	b, err := bounded.ReadAll(f, maxClientConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
+	}
 	if err != nil {
 		return err
-	}
-	if len(b) > maxClientConfig {
-		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
 	}
 	t.info, t.data = st, b
 	return nil
@@ -468,12 +468,9 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 			return nil, "", fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
 		suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
-		input, err := codexConnectInput(p.Settings, found.Models, model, suggest)
+		input, err := codexConnectInput(p.Settings, p.CreateFolder, found.Models, model, suggest)
 		if err != nil {
 			return nil, "", err
-		}
-		if p.CreateFolder != nil {
-			input["create_folder"] = p.CreateFolder
 		}
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil
