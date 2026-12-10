@@ -350,7 +350,7 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string) (*host.A
 	if err != nil {
 		return nil, &editError{http.StatusConflict, "conflict", err.Error()}
 	}
-	b, err := os.ReadFile(program)
+	b, err := private.ReadFile(program)
 	if err != nil {
 		return nil, err
 	}
