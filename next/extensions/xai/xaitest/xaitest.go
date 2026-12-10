@@ -41,16 +41,19 @@ type Server struct {
 	ListModels   bool
 	ModelsStatus int
 
-	mu       sync.Mutex
-	n        int
-	keys     map[string]bool
-	refresh  map[string]bool
-	devices  map[string]*device
-	requests []Request
-	models   int
-	lists    []Request
-	videos   map[string]*videoJob
+	mu             sync.Mutex
+	n              int
+	keys           map[string]bool
+	refresh        map[string]bool
+	devices        map[string]*device
+	requests       []Request
+	models         int
+	lists          []Request
+	videos         map[string]*videoJob
+	videoDownloads []Request
 }
+
+var VideoBytes = []byte("\x00\x00\x00\x18ftypmp42\x00xaitest-video")
 
 type videoJob struct {
 	key, model string
@@ -135,11 +138,24 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+func (s *Server) VideoDownloads() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Request(nil), s.videoDownloads...)
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if s.Answer != nil && s.Answer(w, r) {
 		return
 	}
 	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/video-files/"):
+		s.mu.Lock()
+		s.videoDownloads = append(s.videoDownloads, Request{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone()})
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write(VideoBytes)
+		return
 	case r.URL.Path == "/.well-known/openid-configuration":
 		writeJSON(w, http.StatusOK, map[string]string{"issuer": s.URL, "device_authorization_endpoint": s.URL + "/oauth2/device/code", "token_endpoint": s.URL + "/oauth2/token"})
 		return
@@ -284,7 +300,7 @@ func (s *Server) video(w http.ResponseWriter, r *http.Request, key string, req R
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "done", "progress": 100, "model": job.model,
-			"video": map[string]any{"url": "https://vidgen.x.ai/xai-vidgen-bucket/xai-video-" + kind + ".mp4", "duration": 8, "respect_moderation": true}})
+			"video": map[string]any{"url": s.URL + "/video-files/" + kind + ".mp4", "duration": 8, "respect_moderation": true}})
 	default:
 		http.NotFound(w, r)
 	}
