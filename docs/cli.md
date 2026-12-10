@@ -268,7 +268,7 @@ changes nothing.
 
 ### `pluxy status`
 
-Core's state: config versions, extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply
@@ -400,6 +400,13 @@ A step's `state` is `done`, `skipped` (by a person, earlier or with `--cpa skip`
 ### `pluxy setup skip <step>`
 
 Record that a first-run setup step is skipped, so `pluxy setup` and the panel do not ask about it again: `switch`, `install`, `accounts` or `tools`. Another word exits 2 and sends nothing. With `--json`, it prints core's reply, the whole setup, as [`POST /setup/skip`](management-api.md) does.
+
+### `pluxy setup use-sign-in <from>`
+
+Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
+it: `codex` (Codex's `~/.codex/auth.json`). It prints the account that now holds the sign-in, the file
+it removed, the tool it connected, and any step that failed and what to do; see
+[`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
 
 ### `pluxy setup scan`
 
@@ -575,7 +582,7 @@ that file: the command is refused (`in_config`) and nothing is written.
 
 ### `pluxy account import <file>`
 
-Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input).
+Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI `auth.json` (with `tokens` or an `auth_mode`) as a Codex account through [`POST /codex/import`](management-api.md), any other file as a CLIProxyAPI credential file (- reads a service account key or an `auth.json` from standard input). An imported `auth.json` is a copy: Codex keeps renewing its own, and the two sign each other out. To move Codex's sign-in into pluxy instead, use `pluxy setup use-sign-in codex`.
 
 ### `pluxy account list`
 
@@ -607,7 +614,21 @@ Send one small request through an account. An account that only shows its quota 
 
 ### `pluxy account quota <id>`
 
-An account's usage windows, as its provider reports them: it asks the provider now.
+An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now.
+
+### `pluxy account use-reset <id> <reset>`
+
+Spend one of an account's banked resets, which resets some of its usage limits and cannot be undone.
+`pluxy account quota <id>` lists the resets under `resets:`, each with the `<reset>` id to give here.
+Without `--yes` it asks `Use reset "<label>" on <id>? It cannot be undone. [y/N]` on a terminal, and
+refuses to run without one: add `--yes`. It prints the outcome and how many resets are left. When
+the provider's answer is lost (exit 1 with a 502), the command prints a request id: run it again with
+`--request-id <id>`, which never spends a second reset.
+
+| Flag | What it does |
+| --- | --- |
+| `--request-id <id>` | the `id` a failed attempt printed, to retry it: the same id never spends a second reset |
+| `--yes` | use the reset without asking |
 
 ### `pluxy account quota-history <id>`
 

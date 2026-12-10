@@ -671,6 +671,7 @@ export const PARTS = [
   "setup-step",
   "setup-foot",
   "setup-found-row",
+  "setup-found-sign-in",
   "setup-pick",
   "setup-provider",
   "setup-pool",

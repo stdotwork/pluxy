@@ -4,21 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
-	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -33,9 +27,6 @@ const (
 const defaultBaseURL = "https://api.anthropic.com"
 
 const anthropicVersion = "2023-06-01"
-
-// oauthBeta is the beta Anthropic requires with an OAuth access token.
-const oauthBeta = "oauth-2025-04-20"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
@@ -110,44 +101,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	return s, nil
 }
 
-// client has no timeouts after the connection is made: a long generation is not a failure, and
-// cancellation comes from the call's context. It follows a redirect only to the same scheme and
-// host, since Go keeps x-api-key on a redirect to another host.
-var client = &http.Client{
-	Transport: sdk.Upstream(&http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 30 * time.Second,
-		ForceAttemptHTTP2:   true,
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
-	}),
-	CheckRedirect: sameOrigin,
-}
-
-func sameOrigin(req *http.Request, via []*http.Request) error {
-	first := via[0].URL
-	if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
-		return http.ErrUseLastResponse
-	}
-	if !sdk.KeyRedirect(req) {
-		return http.ErrUseLastResponse
-	}
-	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
-	}
-	return nil
-}
-
-func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, error) {
-	bound, err := sdk.BoundKey(cred)
-	if err != nil {
-		return req, err
-	}
-	if err := sdk.KeyAt(req.URL, bound); err != nil {
-		return req, err
-	}
-	return req.WithContext(sdk.WithKeyAddress(req.Context(), bound)), setAuth(req.Header, cred)
-}
+var client = sdk.NewClient()
 
 func accountSettings(account protocol.Account) (settings, error) {
 	s, err := readSettings(account.Settings)
@@ -162,54 +116,6 @@ func accountSettings(account protocol.Account) (settings, error) {
 		s.BaseURL = bound
 	}
 	return s, nil
-}
-
-func setAuth(h http.Header, cred *protocol.Credential) error {
-	switch {
-	case cred == nil:
-	case cred.Kind == protocol.CredentialAPIKey && isOAuthToken(cred.APIKey):
-		bearer(h, cred.APIKey)
-		return nil
-	case cred.Kind == protocol.CredentialAPIKey && cred.APIKey != "":
-		h.Set("X-Api-Key", cred.APIKey)
-		return nil
-	case cred.Kind == protocol.CredentialOAuth && cred.AccessToken != "":
-		bearer(h, cred.AccessToken)
-		return nil
-	}
-	return &llm.Error{Code: llm.CodeAuth, Message: "the account has no usable credential; add an API key or log in again", Scope: llm.ScopeCredential}
-}
-
-func bearer(h http.Header, token string) {
-	h.Set("Authorization", "Bearer "+token)
-	h.Set("Anthropic-Beta", withBeta(h.Get("Anthropic-Beta"), oauthBeta))
-}
-
-func isOAuthToken(key string) bool {
-	return strings.Contains(key, "sk-ant-oat")
-}
-
-func isSetupToken(c *protocol.Credential) bool {
-	switch {
-	case c == nil:
-		return false
-	case c.Kind == protocol.CredentialAPIKey:
-		return isOAuthToken(c.APIKey)
-	}
-	return c.Kind == protocol.CredentialOAuth && c.RefreshToken == "" && isOAuthToken(c.AccessToken)
-}
-
-func withBeta(list, beta string) string {
-	var out []string
-	for _, b := range strings.Split(list, ",") {
-		if b = strings.TrimSpace(b); b != "" {
-			out = append(out, b)
-		}
-	}
-	if !slices.Contains(out, beta) {
-		out = append(out, beta)
-	}
-	return strings.Join(out, ",")
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
@@ -233,7 +139,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(llm.FormatAnthropicMessages, resp.Header)
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return relayStream(ctx, resp.Body, send, call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true))
+		return sdk.RelayStream(ctx, resp.Body, send, anthropicmessages.NewStreamDecoder(), sdk.ReportLosses(call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true)))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
@@ -308,7 +214,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
-		return nil, fail(upstreamError(resp, call.Request.Model, s.ModelLevelCooling))
+		return nil, fail(replyError(resp, call.Request.Model, s.ModelLevelCooling))
 	}
 	return resp, nil
 }
@@ -345,7 +251,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "the upstream has no model list to check the key with", Scope: llm.ScopeCredential}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, upstreamError(resp, "", s.ModelLevelCooling)
+		return nil, replyError(resp, "", s.ModelLevelCooling)
 	}
 	var list struct {
 		Data []json.RawMessage `json:"data"`
@@ -410,378 +316,4 @@ func isAnthropicBase(baseURL string) bool {
 	}
 	port := u.Port()
 	return port == "" || port == "443"
-}
-
-func buildBody(req llm.Request) ([]byte, *llm.Translation, error) {
-	return buildBodyWithTTL(req, cacheTTL5m)
-}
-
-func buildBodyWithTTL(req llm.Request, cacheTTL string) ([]byte, *llm.Translation, error) {
-	return buildBodyWith(req, cacheTTL, serviceOptions(anthropicmessages.EncodeOptions{}, req, defaultBaseURL))
-}
-
-// Only Anthropic's own API is known to take a service tier: a third-party host may refuse a
-// field it does not list.
-func serviceOptions(opts anthropicmessages.EncodeOptions, req llm.Request, baseURL string) anthropicmessages.EncodeOptions {
-	anthropic := isAnthropicBase(baseURL)
-	opts.ServiceTier = anthropic
-	opts.FastMode = anthropic || req.SourceFormat() == llm.FormatOpenAIResponses
-	opts.WebSearch = anthropic
-	opts.CodeExecution = anthropic
-	opts.StructuredOutputRules = anthropic
-	return opts
-}
-
-func buildBodyWith(req llm.Request, cacheTTL string, opts anthropicmessages.EncodeOptions) ([]byte, *llm.Translation, error) {
-	return buildBodyFor(req, settings{CacheTTL: cacheTTL}, opts)
-}
-
-func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOptions) ([]byte, *llm.Translation, error) {
-	cacheTTL := s.CacheTTL
-	tr := &llm.Translation{To: llm.FormatAnthropicMessages}
-	if n := req.Native; n != nil {
-		tr.From = n.Format
-		if n.Format == llm.FormatAnthropicMessages {
-			tr.Passthrough = true
-			body := n.Body
-			var losses []llm.Loss
-			if suf := req.Options.ThinkingSuffix; suf != "" {
-				var err error
-				if body, losses, _, err = anthropicmessages.ApplyEffortReport(body, req.Model, suf); err != nil {
-					return nil, nil, err
-				}
-			}
-			body, err := fixBody(body)
-			if err != nil {
-				return nil, nil, err
-			}
-			if s.RebuildMidSystemMessage {
-				if body, err = moveSystemMessages(body); err != nil {
-					return nil, nil, err
-				}
-			}
-			var foreign, repaired, fitted, sampling, cached []llm.Loss
-			if body, foreign, err = anthropicmessages.DropForeignThinking(body, req.Model); err != nil {
-				return nil, nil, err
-			}
-			if body, repaired, err = anthropicmessages.RepairTurns(body, req.Model); err != nil {
-				return nil, nil, err
-			}
-			if body, fitted, err = anthropicmessages.FitThinking(body, req.Model); err != nil {
-				return nil, nil, err
-			}
-			if body, sampling, err = anthropicmessages.DropRefusedSampling(body, req.Model); err != nil {
-				return nil, nil, err
-			}
-			var upstream []llm.Loss
-			if body, upstream, err = fitPassthrough(n.Body, body, req.Model, s.listedOutput); err != nil {
-				return nil, nil, err
-			}
-			if body, cached, err = fitCacheBreakpoints(body, cacheTTL, !anthropicmessages.IsClaudeCode(n.Headers)); err != nil {
-				return nil, nil, err
-			}
-			for _, l := range slices.Concat(losses, foreign, repaired, fitted, sampling, upstream, cached) {
-				tr.Losses = llm.AddLoss(tr.Losses, l)
-			}
-			if err := refuseDrops(req, tr); err != nil {
-				return nil, nil, err
-			}
-			return body, tr, nil
-		}
-	}
-	body, losses, err := anthropicmessages.EncodeRequestWith(req, opts)
-	if err != nil {
-		return nil, nil, err
-	}
-	if n, ok := maxOutputTokens(req.Model, s.listedOutput); ok && req.Options.MaxOutputTokens == nil {
-		if body, err = setField(body, "max_tokens", n); err != nil {
-			return nil, nil, err
-		}
-	}
-	var clamped []llm.Loss
-	if body, clamped, err = clampMaxTokens(body, req.Model, s.listedOutput); err != nil {
-		return nil, nil, err
-	}
-	losses = append(losses, clamped...)
-	if body, losses, cacheTTL, err = applyClientCache(body, req, losses, cacheTTL); err != nil {
-		return nil, nil, err
-	}
-	if body, err = addCacheBreakpointsTTL(body, cacheTTL); err != nil {
-		return nil, nil, err
-	}
-	if body, err = fixBody(body); err != nil {
-		return nil, nil, err
-	}
-	effort := req.Options.ReasoningEffort
-	if s := req.Options.ThinkingSuffix; s != "" {
-		effort = s
-	}
-	var more []llm.Loss
-	if effort != "" {
-		var applied bool
-		body, more, applied, err = anthropicmessages.ApplyEffortReport(body, req.Model, effort)
-		if err != nil {
-			return nil, nil, err
-		}
-		if applied {
-			losses = slices.DeleteFunc(losses, func(l llm.Loss) bool { return l.Path == "reasoning_effort" })
-		}
-	}
-	var summary, fitted, dropped []llm.Loss
-	var carried bool
-	if body, summary, carried, err = anthropicmessages.ApplySummary(body, req.Model, req); err != nil {
-		return nil, nil, err
-	}
-	if carried {
-		losses = slices.DeleteFunc(losses, func(l llm.Loss) bool { return l.Path == "reasoning" })
-	}
-	if body, fitted, err = anthropicmessages.FitThinking(body, req.Model); err != nil {
-		return nil, nil, err
-	}
-	if body, dropped, err = anthropicmessages.DropRefusedSampling(body, req.Model); err != nil {
-		return nil, nil, err
-	}
-	var schemas []llm.Loss
-	if body, schemas, err = fitTranslated(body, req.Model); err != nil {
-		return nil, nil, err
-	}
-	if body, err = askInterleavedThinking(body); err != nil {
-		return nil, nil, err
-	}
-	for _, l := range slices.Concat(more, summary, fitted, dropped, schemas) {
-		losses = llm.AddLoss(losses, l)
-	}
-	tr.Losses = losses
-	if err := refuseDrops(req, tr); err != nil {
-		return nil, nil, err
-	}
-	if s.RebuildMidSystemMessage {
-		if body, err = moveSystemMessages(body); err != nil {
-			return nil, nil, err
-		}
-	}
-	return body, tr, nil
-}
-
-func refuseDrops(req llm.Request, tr *llm.Translation) error {
-	if req.DropPolicy == llm.DropReject && tr.Dropped() {
-		paths := tr.DroppedPaths()
-		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
-			Message: "Anthropic Messages cannot carry parts of this request: " + strings.Join(paths, ", ")}
-	}
-	return nil
-}
-
-func setField(body []byte, key string, v any) ([]byte, error) {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	m[key] = raw
-	return json.Marshal(m)
-}
-
-type reporting struct {
-	*sdk.Stream
-	tr      *llm.Translation
-	headers map[string]string
-	names   map[string]string
-	account string
-	calls   *openairesponses.CustomCallCheck
-}
-
-func (r *reporting) Send(ev llm.Event) error {
-	if ev.Type == llm.EventResponseStart && ev.Response != nil {
-		info := *ev.Response
-		info.Translation = r.tr
-		info.Headers = r.headers
-		ev.Response = &info
-	}
-	if ev.Type == llm.EventItemStart && ev.Item != nil && ev.Item.Kind == llm.ItemToolCall {
-		if name, ok := r.names[ev.Item.Name]; ok {
-			item := *ev.Item
-			item.Name = name
-			ev.Item = &item
-		}
-	}
-	if err := r.calls.Check(ev); err != nil {
-		return err
-	}
-	rememberSearchResults(ev.Raw, r.account)
-	return r.Stream.Send(ev)
-}
-
-func replyNames(req llm.Request, tr *llm.Translation) map[string]string {
-	if tr.Passthrough {
-		return nil
-	}
-	back := map[string]string{}
-	for from, to := range anthropicmessages.ToolNames(req) {
-		back[to] = from
-	}
-	return back
-}
-
-func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Event) error }, bodyReaches bool) error {
-	r := sse.NewReader(body)
-	dec := anthropicmessages.NewStreamDecoder()
-	defer func() {
-		for _, l := range llm.ReplyLosses(dec.Losses(), bodyReaches) {
-			fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
-		}
-	}()
-	for {
-		e, err := r.Next()
-		eof := err == io.EOF
-		var events []llm.Event
-		switch {
-		case eof:
-			events, err = dec.Close()
-			if err != nil {
-				return err
-			}
-		case err != nil:
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
-		default:
-			events, err = dec.Decode([]byte(e.Data))
-			if err != nil {
-				return llm.MarkContextOverflow(err)
-			}
-		}
-		for _, ev := range events {
-			if err := out.Send(ev); err != nil {
-				return err
-			}
-			if ev.Terminal() {
-				return nil
-			}
-		}
-		if eof {
-			return nil
-		}
-	}
-}
-
-func upstreamError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
-	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-	var parsed struct {
-		Error struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &parsed)
-	e := &llm.Error{
-		Status:       resp.StatusCode,
-		Message:      parsed.Error.Message,
-		ProviderCode: parsed.Error.Type,
-		Headers:      llm.ExtractRateLimitHeaders(llm.FormatAnthropicMessages, resp.Header),
-	}
-	if e.Message == "" {
-		e.Message = fmt.Sprintf("upstream returned %s", resp.Status)
-	}
-	if json.Valid(raw) {
-		e.Raw = raw
-	}
-	switch s := resp.StatusCode; {
-	case cloudflareChallenge(s, resp.Header, raw):
-		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
-		e.Message = cloudflareChallengeMessage
-	case s >= 300 && s < 400:
-		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
-		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
-	case isAccountClosed(s, parsed.Error.Type, e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
-	case s == http.StatusPaymentRequired || creditBalanceTooLow(s, e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case s == http.StatusUnauthorized:
-		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden && sdk.RefusesModel(e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
-	case s == http.StatusForbidden:
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case s == http.StatusNotFound:
-		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		// Anthropic names the model when it does not have it: then it did not run the request,
-		// and another account may serve the model.
-		e.Retryable = model != "" && strings.Contains(e.Message, model)
-	case s == http.StatusTooManyRequests:
-		var wait time.Duration
-		e.Code, e.Scope, wait, e.QuotaWindowMinutes = rateLimit(resp.Header, raw, modelLevelCooling, time.Now())
-		e.Retryable = true
-		if model == "" && e.Scope == llm.ScopeModel {
-			e.Scope = llm.ScopeCredential
-		}
-		if !(e.Code == llm.CodeQuota && e.Scope == llm.ScopeCredential) && fastCredits(raw) {
-			e.Scope = llm.ScopeRequest
-		}
-		e.RetryAfterMS = int64((wait + time.Millisecond - 1) / time.Millisecond)
-	case s == http.StatusServiceUnavailable || s == 529:
-		// 529 is Anthropic's overloaded_error: the request was refused, not run.
-		e.Code, e.Scope, e.Retryable = llm.CodeUnavailable, llm.ScopeEndpoint, true
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
-	case s >= 500:
-		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
-	default:
-		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
-		_ = llm.MarkContextOverflow(e)
-	}
-	return e
-}
-
-const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
-
-func cloudflareChallenge(status int, h http.Header, body []byte) bool {
-	if status >= 500 {
-		return false
-	}
-	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
-		return true
-	}
-	if json.Valid(body) {
-		return false
-	}
-	text := strings.ToLower(string(body))
-	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
-		if strings.Contains(text, marker) {
-			return true
-		}
-	}
-	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
-}
-
-func creditBalanceTooLow(status int, msg string) bool {
-	return status == http.StatusBadRequest && strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), "your credit balance is too low")
-}
-
-func isAccountClosed(status int, errType, msg string) bool {
-	if strings.EqualFold(strings.TrimSpace(errType), "account_deactivated") {
-		return true
-	}
-	if status != http.StatusBadRequest && status != http.StatusUnauthorized && status != http.StatusForbidden {
-		return false
-	}
-	m := strings.ToLower(msg)
-	for _, s := range []string{
-		"organization has been disabled",
-		"account has been disabled",
-		"account has been deactivated",
-		"this account is deactivated",
-		"your account has been suspended",
-		"credential has been disabled",
-		"user has been disabled",
-		"account_deactivated",
-	} {
-		if strings.Contains(m, s) {
-			return true
-		}
-	}
-	return false
 }

@@ -236,6 +236,7 @@ func TestSettingsSecretIsRedacted(t *testing.T) {
 	if all := logs.waitFor(t, `account "tokened": check failed: unavailable: upstream unreachable`); strings.Contains(all, secret) {
 		t.Errorf("core logged the settings secret; log:\n%s", all)
 	}
+	manage(t, base, "GET", "/request-error-logs", nil, nil)
 	files := 0
 	_ = filepath.WalkDir(filepath.Join(filepath.Dir(path), "logs"), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {

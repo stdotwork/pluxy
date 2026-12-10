@@ -55,6 +55,11 @@ func fakeExtension(mode string) {
 		credentialShapeFake(minor)
 		return
 	}
+	if m, ok := strings.CutPrefix(mode, "endpoint-reply-"); ok {
+		minor, _ := strconv.Atoi(m)
+		endpointReplyFake(minor)
+		return
+	}
 	if strings.HasPrefix(mode, "listen") {
 		listenFake(mode)
 		return
@@ -151,6 +156,12 @@ func fakeExtension(mode string) {
 	if minor, ok := strings.CutPrefix(mode, "plan-tier-"); ok {
 		n, _ := strconv.Atoi(minor)
 		planTierFake(n)
+		return
+	}
+	if rest, ok := strings.CutPrefix(mode, "reset-"); ok {
+		minor, variant, _ := strings.Cut(rest, "-")
+		n, _ := strconv.Atoi(minor)
+		resetFake(n, variant)
 		return
 	}
 	if mode == "models-from-17" {
