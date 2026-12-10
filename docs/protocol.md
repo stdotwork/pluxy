@@ -1408,7 +1408,17 @@ is sent as code `extension_timeout`, status `504`, scope `endpoint` and retryabl
 handler has sent an event or has made a later upstream request. A request the handler sends through
 `sdk.TrackSend` is the exception once any of it may have been written: the handler's own error
 stands, so a request the upstream may have run (such as an xAI video create) is not moved to
-another account. Once a response byte has arrived, a timeout ends the stream or request with an
+another account. Core keeps to that rule for every call that makes something upstream, whatever the
+extension marks: an `openai.rest` or `gemini.rest` call whose client method is `POST` or `PATCH`, an
+`xai.videos.generations`, `xai.videos.edits` or `xai.videos.extensions` call, and a
+`gemini.interactions` request with `"background": true` go to another account, or to the same one
+again, only after an error that shows the upstream did not run them: an upstream status from 400 to
+499; code `invalid_request`, `auth`, `permission`, `account_closed`, `not_found`, `rate_limit`,
+`quota`, `unsupported` or `extension_unavailable`; or an error the extension marks retryable (such
+as a refused connection), as it may only when the upstream certainly did not run the call, unless
+its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`. Any other
+error, a timeout included, reaches the client, since none of these providers takes an idempotency
+key on such a call and a second attempt could make the file, batch or job twice. Once a response byte has arrived, a timeout ends the stream or request with an
 error instead; a `total_ms` that fires after the response headers is not retry-safe either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
@@ -1929,7 +1939,7 @@ stored one with it; keep the old refresh token when the provider did not send a 
 
 | Failure | Report |
 | --- | --- |
-| The provider refused the grant itself (OAuth `invalid_grant`): only a new login helps. | Code `auth`, scope `credential`, not retryable. Core marks the account as needing a new login. |
+| The provider refused the grant itself (OAuth `invalid_grant`): only a new login helps. | Code `auth`, scope `credential`, not retryable. Core marks the account as needing a new login and sends no more refreshes for it on its own. Until the credential's `expires_at` passes, requests keep using its `access_token`; one with no `expires_at`, or one whose refresh core sent because the upstream refused that `access_token`, is held at once. |
 | The request never reached the token endpoint (connection refused, host name not found, TLS handshake failed). | Code `unavailable`, scope `endpoint`, retryable. Core keeps the credential and tries again later. |
 | The token endpoint answered 5xx, or the request was sent and then failed (the connection was reset or timed out, or the reply could not be read). | Code `unavailable` (or `upstream`), scope `endpoint`, not retryable, with `retry_after_ms` when known. Core keeps the credential and tries again later. |
 | The token endpoint rate limited the call (429). | Code `rate_limit`, retryable, with `retry_after_ms` when known. Core keeps the credential and tries again later. |

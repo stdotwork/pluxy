@@ -495,6 +495,13 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 		}
 		return llm.Item{Type: llm.ItemTypeMessage, ID: head.ID, Role: head.Role, Content: parts, TextContent: textContent,
 			Origin: rawjson.Origin(format, path, m, append([]string{"role", "content"}, itemBookkeeping...), nil)}, nil
+	case "agent_message":
+		parts, textContent, err := parseAgentMessageContent(m["content"], path+".content")
+		if err != nil {
+			return llm.Item{}, err
+		}
+		return llm.Item{Type: llm.ItemTypeMessage, ID: head.ID, Role: llm.RoleUser, Content: parts, TextContent: textContent,
+			Origin: &llm.Origin{Format: format, Path: path, Raw: append(json.RawMessage(nil), raw...)}}, nil
 	case "function_call":
 		var c struct {
 			CallID    string `json:"call_id"`
@@ -540,4 +547,42 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 			Origin: rawjson.Origin(format, path, m, append([]string{"summary"}, itemBookkeeping...), nil)}, nil
 	}
 	return llm.Item{Type: llm.ItemTypeNative, ID: head.ID, Origin: &llm.Origin{Format: format, Path: path, Raw: append(json.RawMessage(nil), raw...)}}, nil
+}
+
+func parseAgentMessageContent(raw json.RawMessage, path string) ([]llm.Part, bool, error) {
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil, false, nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return []llm.Part{{Type: llm.PartText, Text: s}}, true, nil
+	}
+	var rawParts []json.RawMessage
+	if err := json.Unmarshal(raw, &rawParts); err != nil {
+		return nil, false, fmt.Errorf("content must be a string or a list of parts")
+	}
+	parts := make([]llm.Part, 0, len(rawParts))
+	for i, rp := range rawParts {
+		pp := fmt.Sprintf("%s[%d]", path, i)
+		m := rawjson.Object(rp)
+		var p struct {
+			Type             string `json:"type"`
+			Text             string `json:"text"`
+			EncryptedContent string `json:"encrypted_content"`
+		}
+		if m == nil || json.Unmarshal(rp, &p) != nil {
+			return nil, false, fmt.Errorf("content[%d] must be an object", i)
+		}
+		switch p.Type {
+		case "input_text":
+			parts = append(parts, llm.Part{Type: llm.PartText, Text: p.Text,
+				Origin: rawjson.Origin(format, pp, m, []string{"type", "text"}, nil)})
+		case "encrypted_content":
+			parts = append(parts, llm.Part{Type: llm.PartText, Text: p.EncryptedContent,
+				Origin: rawjson.Origin(format, pp, m, []string{"type", "encrypted_content"}, nil)})
+		default:
+			return nil, false, fmt.Errorf("content[%d]: unsupported part type %q", i, p.Type)
+		}
+	}
+	return parts, false, nil
 }

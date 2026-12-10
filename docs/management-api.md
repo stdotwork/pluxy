@@ -587,7 +587,8 @@ keeps the files as they were, to put them back.
   also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
   that Codex has a template for; 422 `refused` when there is none ("add an account first").
 - Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
-  in the home folder of the user core runs as. Every other setting in the file stays as written;
+  in the home folder of the user core runs as. When the tool's folder (`~/.claude`, `~/.codex`) does
+  not exist yet (the tool has not run on the machine), its add-on makes it. Every other setting in the file stays as written;
   settings that would send another credential are taken out.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
@@ -1053,7 +1054,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `public_id` | The short stable ID client replies name the account by, never an email address or a label: `acc_` and 8 hex digits, a keyed digest of the ID. An ID of that shape is its own `public_id`. The key is made at the first start and kept in `state/account-key` beside the config. `X-Pluxy-Account`, the header a request pins an account by, takes either ID |
 | `source` | `config` for an account set in the config, `login` for one added by a login, `home` for one your home lends this device |
 | `edit_in_file` | For an account set in the config whose fields `PATCH` cannot write, why: core runs on a CLIProxyAPI `config.yaml`, so they change only in that file. Absent otherwise |
-| `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back), and its label |
+| `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back; pluxy sends no more automatic renewals for it (a refresh by hand still works), and it still serves requests with its access token until `expires_at`, unless the renewal was tried because the provider refused that token: then it is held at once), and its label |
 | `disabled`, `reason` | Whether a person turned it off (an account set in the config too: see `PATCH /accounts/{id}`); why it needs a new sign-in |
 | `health` | The account's state in one word (below) |
 | `priority`, `weight`, `quota_only`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `endpoint`, `proxy_url`, `headers`, `timeouts` | Its routing fields. `proxy_url` and secret header values are shown with placeholders. `quota_only` is `true` for an account that only shows its quota, which every account of a quota reader does |
@@ -1062,6 +1063,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `check` | The result of core's last account check: `state` (`checking`, `ok`, `failed`, `not_checked`), `detail`, `error` and `at`. Absent while core has none |
 | `quota` | `{"fetched_at", "source", "quota"}`, the last quota reading of the account ([Quota readings](#quota-readings)): `source` is `check` for a reading core asked the provider for (`GET /accounts/{id}/quota`, routing, a package), and `reply` for one a reply the account served showed, merged into the one before. Kept across restarts until the account is removed, and absent for an account never read. The list reads nothing from providers to fill it |
 | `created_at`, `updated_at`, `version`, `expires_at`, `refreshable`, `renewal_error` | The credential's record for an account added by a login |
+| `serves_until` | For an account added by a login whose renewal the provider refused (`reauth_required`) and that still serves requests with its access token, when that token expires and routing holds it. Absent otherwise |
 
 `health`:
 
@@ -1075,7 +1077,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `ok` | Serving | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
 | `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check or any usage reading finds it has room |
-| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
+| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row. After a refused renewal the account keeps serving until its access token expires (`serves_until`), and `why` ends with that time; when a refused request started the renewal, it is held at once | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
 | `banned` | The provider closed or suspended the account, or refused it (no credit, no access) three times in a row | When a check at `next_check` finds it works again, or when a person enables it or signs in again |
 | `disabled` | Turned off by a person | When a person enables it |
 | `broken` | Its credential file cannot be read; `why` names the file | When the file is fixed or replaced and core restarts, or the account is removed |
@@ -1241,7 +1243,8 @@ account's `upstream_model` when it differs, the `served_model` the upstream repl
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
 `tokens`. `error_code` is the failure's error code (`rate_limit`, `unavailable`, ...), or
 `provider_paused` when the request failed because pluxy had paused its provider (see
-[`routing.pause_provider_after`](config.md#routing)).
+[`routing.pause_provider_after`](config.md#routing)); such a request that no account took has that
+`provider` and no `account`.
 
 `ttft_ms`, the time to first token, runs from when core received the request to when the first part
 of the model's output (text, reasoning, tool call input or generated media) reached core, retries

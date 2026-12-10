@@ -403,7 +403,7 @@ match.
   retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
   until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
   so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
-  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once. A prompt over
+  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once, unless its provider already refused to renew it. A prompt over
   the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
@@ -423,6 +423,10 @@ match.
   `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`; errors carry `tried` and `left_out`.
 - Credentials: `next/internal/cred`. One core holds a credentials folder at a time, through its
   `.lock` file. Requests keep using a credential that is due for renewal while it is still valid; a
+  renewal the provider refuses outright marks the record `reauth_required` and stops automatic renewals,
+  and requests keep using its access token until it expires, when core holds the account (`LastsUntil`,
+  checked at least once a minute); when a 401 started that renewal, core holds the account at once and
+  remembers, until it restarts, that the provider refused that token (`spent` in `manager.go`); a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
   core that stops before a save works leaves the old credential on disk. Before each renewal core
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
@@ -441,7 +445,9 @@ match.
   the expiry the upstream gave, and the least recently used of the 10,000 kept goes first. Core
   keeps the store in `state/bindings.json` (`next/internal/core/bindings.go`), saved within 2
   seconds after a binding is added, moves or goes, and at a stop, so a call after a restart goes to
-  the right account first.
+  the right account first. A call that makes a resource sets `route.Request.Once`: routing then
+  sends it to no other account, and not again, after an error that does not show the upstream left
+  it undone.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
@@ -578,7 +584,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/quotereader/quotereadertest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
-| `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
+| `next/format/formattest` | Loads the corpus's client requests and recorded upstream replies for format tests, and runs the split-point and fuzz checks |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
 | `next/sdk/testhost.go` | A host for running an extension in a test |

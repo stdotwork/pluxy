@@ -30,6 +30,10 @@ func TestMain(m *testing.M) {
 			os.Exit(3)
 		}
 	}
+	if os.Getenv("TESTENV_PROGRAM_WAITS") != "" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 
@@ -103,5 +107,31 @@ func TestInterruptReachesTheProgramAsCtrlC(t *testing.T) {
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("the program after Interrupt: %v, want it to see os.Interrupt and exit 0", err)
+	}
+}
+
+func TestProcessExistsUntilKillProcess(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self)
+	cmd.Env = append(os.Environ(), "TESTENV_PROGRAM_WAITS=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	if !ProcessExists(pid) {
+		t.Errorf("ProcessExists(%d) = false for a running child", pid)
+	}
+	if err := KillProcess(pid); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	if ProcessExists(pid) {
+		t.Errorf("ProcessExists(%d) = true after the child was killed and waited for", pid)
+	}
+	if ProcessExists(0) {
+		t.Error("ProcessExists(0) = true")
 	}
 }
