@@ -125,7 +125,7 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	body = cleanToolSchemas(body)
-	body = fixTurns(body, s.Vertex != nil, call.Request.Stream, !tr.Passthrough)
+	body = fixTurns(body, s.Vertex != nil, !tr.Passthrough)
 	send := &reporting{out: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
 	if !tr.Passthrough {
 		// Gemini's function arguments are a protobuf Struct, so an integer parameter comes
@@ -137,7 +137,7 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	if err != nil {
 		return err
 	}
-	if s.Vertex != nil && !vertexCallIDs(tr.From) {
+	if s.Vertex != nil && vertexDropsCallIDs(tr.From) {
 		body = stripCallIDs(body)
 	}
 	model := accountModel(call.Account.ID, s, call.Request.Model)

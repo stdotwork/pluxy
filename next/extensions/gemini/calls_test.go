@@ -41,7 +41,7 @@ func TestFixTurnsOrdersNativeFunctionResponses(t *testing.T) {
 					Parts json.RawMessage `json:"parts"`
 				} `json:"contents"`
 			}
-			out := fixTurns(body, false, false, false)
+			out := fixTurns(body, false, false)
 			if err := json.Unmarshal(out, &got); err != nil || len(got.Contents) != 3 {
 				t.Fatalf("fixTurns gave %s (%v)", out, err)
 			}
@@ -51,7 +51,7 @@ func TestFixTurnsOrdersNativeFunctionResponses(t *testing.T) {
 		})
 	}
 	body := []byte(`{"contents":[` + user + "," + calls + `,{"role":"user","parts":[{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}},{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]}]}`)
-	if out := fixTurns(body, false, false, false); string(out) != string(body) {
+	if out := fixTurns(body, false, false); string(out) != string(body) {
 		t.Errorf("an ordered body changed: %s", out)
 	}
 }
@@ -65,7 +65,7 @@ func TestNativeUnansweredCallIsSentAsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := fixTurns(body, false, false, !tr.Passthrough); string(out) != native {
+	if out := fixTurns(body, false, !tr.Passthrough); string(out) != native {
 		t.Errorf("a native body changed: %s", out)
 	}
 }
