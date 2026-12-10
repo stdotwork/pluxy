@@ -614,8 +614,23 @@ func TestWebSearchEmptyUserLocationDropped(t *testing.T) {
 	}
 }
 
-func TestCountryCodesSetHas249Entries(t *testing.T) {
-	if n := len(rawjson.CountryCodes); n != 249 {
-		t.Fatalf("len(CountryCodes) = %d, want 249", n)
+func TestCountryCodesAreValidISOAlpha2(t *testing.T) {
+	if len(rawjson.CountryCodes) == 0 {
+		t.Fatal("CountryCodes is empty")
+	}
+	for code := range rawjson.CountryCodes {
+		if len(code) != 2 || code[0] < 'A' || code[0] > 'Z' || code[1] < 'A' || code[1] > 'Z' {
+			t.Errorf("CountryCodes entry %q is not a two-letter uppercase ISO 3166-1 alpha-2 code", code)
+		}
+	}
+	for _, want := range []string{"US", "GB", "FR", "DE", "JP", "NO", "AU", "BR", "IN", "CN", "AQ", "VA"} {
+		if !rawjson.IsCountryCode(want) {
+			t.Errorf("IsCountryCode(%q) = false, want true", want)
+		}
+	}
+	for _, reject := range []string{"", "U", "USA", "us", "gb", "UK", "EU", "XX", "ZZ", "AA", "QM", "XA", "12"} {
+		if rawjson.IsCountryCode(reject) {
+			t.Errorf("IsCountryCode(%q) = true, want false", reject)
+		}
 	}
 }
