@@ -208,12 +208,20 @@ type Source interface {
 
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
-func NewHandler(src Source) http.Handler {
-	return newHandler(src, resources.New(resources.DefaultMax, resourceLifetimes), newOpenUploads())
+func NewHandler(src Source, bindings *resources.Store) http.Handler {
+	if bindings == nil {
+		bindings = NewBindings()
+	}
+	return newHandler(src, bindings, newOpenUploads())
+}
+
+func NewBindings() *resources.Store {
+	return resources.New(resources.DefaultMax, resourceLifetimes)
 }
 
 func newHandler(src Source, bindings *resources.Store, uploads *openUploads) http.Handler {
 	mux := http.NewServeMux()
+	once := newCreateOnce()
 	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
@@ -279,11 +287,19 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	}
 	for path, ep := range endpointRoutes {
 		ep.bindings = bindings
-		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
+		h := func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) }
+		if ep.creates {
+			h = once.wrap(h)
+		}
+		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, h)
 	}
 	for _, rt := range openAIRESTRoutes {
 		ep := rt.endpoint(bindings)
-		serveClient(rt.pattern(), clientFormat{}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) })
+		h := func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) }
+		if rt.createsVideo {
+			h = once.wrap(h)
+		}
+		serveClient(rt.pattern(), clientFormat{}, h)
 	}
 	retrieve := videoRetrieveEndpoint
 	retrieve.bindings = bindings

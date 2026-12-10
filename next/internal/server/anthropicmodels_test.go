@@ -36,7 +36,7 @@ func listHandler(t *testing.T, list *protocol.ModelList) http.Handler {
 	router.UseCatalog(func(context.Context, route.Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 		return list, nil
 	})
-	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}})
+	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}}, nil)
 }
 
 func nativeEntry(entry string) *protocol.NativeModel {
@@ -306,7 +306,7 @@ func TestAnthropicModelListBuildsNothingWithoutAReadList(t *testing.T) {
 	router.UseCatalogue(func(_ string, _ json.RawMessage, id string) (protocol.Model, bool) {
 		return protocol.Model{ID: id, Capabilities: &protocol.ModelCapabilities{Vision: true, Reasoning: true, ReasoningLevels: []string{"high"}}}, true
 	})
-	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}})
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}}, nil)
 	p := getAnthropicPage(t, h, "")
 	caps := map[string]json.RawMessage{}
 	for i, id := range p.ids() {

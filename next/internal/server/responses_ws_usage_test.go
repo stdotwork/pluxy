@@ -138,7 +138,7 @@ func TestWebSocketTurnRecordedBeforeLastMessage(t *testing.T) {
 				}
 				return nil
 			}}
-			srv := &http.Server{Handler: NewHandler(src)}
+			srv := &http.Server{Handler: NewHandler(src, nil)}
 			go srv.Serve(spy)
 			t.Cleanup(func() { srv.Close() })
 

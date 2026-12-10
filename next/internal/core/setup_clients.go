@@ -19,6 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -49,8 +50,8 @@ func readClientFile(path string) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file", path)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxClientConfig+1))
-	if err == nil && len(b) > maxClientConfig {
+	b, err := bounded.ReadAll(f, maxClientConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
 		err = fmt.Errorf("%s is larger than %d bytes", path, maxClientConfig)
 	}
 	return b, err

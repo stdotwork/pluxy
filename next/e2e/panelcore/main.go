@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
@@ -52,7 +53,7 @@ func main() {
 	pieces := flag.Bool("pieces", false, "install Secret guard (packed by pluxy-pack, with its pieces) and test/pieces, whose program serves a good and a bad home card (not with -first-run or -prepare)")
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
-	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools (not with -demo, -first-run or -prepare)")
+	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools, 30 days of quota readings for the accounts with quota, and pluxy/quota-history to install from the bundled registry (not with -demo, -first-run or -prepare)")
 	store := flag.Bool("store", false, "fill the Extensions page: a signed registry (test, whose key core trusts), an unsigned one (community) and the bundled one with packages to find, try and install, three install sources on disk (folder, package file, git repository; printed under \"store\"), sunset-themes installed with an update offered, jo/count installed unverified and pluxy/quota-alerts installed (not with -first-run or -prepare)")
 	commands := flag.Bool("commands", false, "also install pluxy/example-count, whose command example-count the panel's command palette lists and runs (not with -first-run or -prepare)")
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
@@ -139,7 +140,11 @@ func prepareOnly(dir string) error {
 	if err := buildBinary(root, testext, "./e2e/testext"); err != nil {
 		return err
 	}
-	index, err := writeRegistry(dir, "bundled", testext, filepath.Join(root, "ui"), nil)
+	clients, err := clientAddOns(root)
+	if err != nil {
+		return err
+	}
+	index, err := writeRegistry(dir, "bundled", testext, filepath.Join(root, "ui"), clients)
 	if err != nil {
 		return err
 	}
@@ -187,10 +192,16 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, lis
 	}
 	var packed []packedPackage
 	var storeCfg *storeSetup
-	if pieces || store {
-		names := []string{"secret-guard"}
-		if store {
-			names = storeBundled
+	if pieces || store || pool {
+		var names []string
+		switch {
+		case store:
+			names = slices.Clone(storeBundled)
+		case pieces:
+			names = []string{"secret-guard"}
+		}
+		if pool && !slices.Contains(names, "quota-history") {
+			names = append(names, "quota-history")
 		}
 		if packed, err = packExtensions(root, dir, names...); err != nil {
 			return err
@@ -204,6 +215,11 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, lis
 			return err
 		}
 	}
+	clients, err := clientAddOns(root)
+	if err != nil {
+		return err
+	}
+	packed = append(packed, clients...)
 	index, err := writeRegistry(dir, "registry", testext, filepath.Join(root, "ui"), packed)
 	if err != nil {
 		return err
@@ -292,6 +308,9 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, lis
 	switch {
 	case setup != nil && setup.pool:
 		if err := seedPool(base, mgmtKey, setup); err != nil {
+			return err
+		}
+		if err := appendPoolQuotaHistory(dir, setup); err != nil {
 			return err
 		}
 	case setup != nil:
@@ -618,17 +637,164 @@ type packedPackage struct {
 }
 
 func packExtensions(root, dir string, names ...string) ([]packedPackage, error) {
-	tool := filepath.Join(dir, "pluxy-pack"+exe)
-	if err := buildBinary(root, tool, "./cmd/pluxy-pack"); err != nil {
+	return pack(root, dir, "packed-"+strings.Join(names, "-"), []string{"-extensions", strings.Join(names, ",")}, func(string, json.RawMessage) bool { return true })
+}
+
+func clientAddOns(root string) ([]packedPackage, error) {
+	programs := os.Getenv("PLUXY_CLIENT_PROGRAMS")
+	if programs == "" {
+		if _, err := exec.LookPath("cargo"); err != nil {
+			fmt.Fprintln(os.Stderr, "panelcore: cargo is not on PATH and PLUXY_CLIENT_PROGRAMS is not set, so the coding-tool add-ons are not bundled: connecting a tool answers 409")
+			return nil, nil
+		}
+	}
+	scratch, err := os.MkdirTemp("", "pluxy-panelcore-clients-")
+	if err != nil {
 		return nil, err
 	}
-	out := filepath.Join(dir, "packed-"+strings.Join(names, "-"))
-	cmd := exec.Command(tool, "-out", out, "-extensions", strings.Join(names, ","))
+	defer os.RemoveAll(scratch)
+	if programs == "" {
+		if programs, err = buildClientPrograms(root, scratch); err != nil {
+			return nil, err
+		}
+	}
+	key, err := clientsKey(root, programs)
+	if err != nil {
+		return nil, err
+	}
+	out := filepath.Join(goCache(), "pluxy-panelcore-clients", key)
+	if _, err := os.Stat(filepath.Join(out, "bundled", "index.json")); err != nil {
+		packed := filepath.Join(scratch, "packed")
+		if err := runPack(root, scratch, packed, []string{"-extensions", "secret-guard", "-clients", programs}); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(packed, out); err != nil {
+			if _, statErr := os.Stat(filepath.Join(out, "bundled", "index.json")); statErr != nil {
+				return nil, err
+			}
+		}
+	}
+	return readPacked(out, func(_ string, offer json.RawMessage) bool {
+		var listed struct {
+			Kind string `json:"kind"`
+		}
+		return json.Unmarshal(offer, &listed) == nil && listed.Kind == "client"
+	})
+}
+
+func goCache() string {
+	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		return strings.TrimSpace(string(out))
+	}
+	return os.TempDir()
+}
+
+func clientsKey(root, programs string) (string, error) {
+	h := sha256.New()
+	var files []string
+	for _, pattern := range []string{
+		filepath.Join(root, "app-tools", "*", "pluxy-extension.json"),
+		filepath.Join(root, "cmd", "pluxy-pack", "*.go"),
+		filepath.Join(programs, "*", "*"),
+	} {
+		matched, err := filepath.Glob(pattern)
+		if err != nil {
+			return "", err
+		}
+		files = append(files, matched...)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s/%s %d\n", filepath.Base(filepath.Dir(f)), filepath.Base(f), len(b))
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24], nil
+}
+
+func buildClientPrograms(root, dir string) (string, error) {
+	manifests, err := filepath.Glob(filepath.Join(root, "app-tools", "*", "pluxy-extension.json"))
+	if err != nil {
+		return "", err
+	}
+	var bins []string
+	for _, path := range manifests {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		var m struct {
+			Kind string `json:"kind"`
+			App  struct {
+				Programs map[string]string `json:"programs"`
+			} `json:"app"`
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return "", fmt.Errorf("%s: %w", path, err)
+		}
+		if prog := m.App.Programs[platform]; m.Kind == "client" && prog != "" {
+			bins = append(bins, strings.TrimSuffix(filepath.Base(prog), exe))
+		}
+	}
+	target := filepath.Join(goCache(), "pluxy-apptools-target")
+	args := []string{"build", "--release", "--locked"}
+	for _, b := range bins {
+		args = append(args, "--bin", b)
+	}
+	cmd := exec.Command("cargo", args...)
+	cmd.Dir = filepath.Join(root, "app-tools")
+	cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("building the coding-tool add-ons: %w", err)
+	}
+	programs := filepath.Join(dir, "client-programs")
+	into := filepath.Join(programs, runtime.GOOS+"-"+runtime.GOARCH)
+	if err := os.MkdirAll(into, 0o755); err != nil {
+		return "", err
+	}
+	for _, b := range bins {
+		body, err := os.ReadFile(filepath.Join(target, "release", b+exe))
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(into, b+exe), body, 0o755); err != nil {
+			return "", err
+		}
+	}
+	return programs, nil
+}
+
+func pack(root, dir, name string, args []string, keep func(id string, offer json.RawMessage) bool) ([]packedPackage, error) {
+	out := filepath.Join(dir, name)
+	if err := runPack(root, dir, out, args); err != nil {
+		return nil, err
+	}
+	return readPacked(out, keep)
+}
+
+func runPack(root, dir, out string, args []string) error {
+	tool := filepath.Join(dir, "pluxy-pack"+exe)
+	if _, err := os.Stat(tool); err != nil {
+		if err := buildBinary(root, tool, "./cmd/pluxy-pack"); err != nil {
+			return err
+		}
+	}
+	cmd := exec.Command(tool, append([]string{"-out", out}, args...)...)
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("packing %s: %w", strings.Join(names, ", "), err)
+		return fmt.Errorf("pluxy-pack %s: %w", strings.Join(args, " "), err)
 	}
+	return nil
+}
+
+func readPacked(out string, keep func(id string, offer json.RawMessage) bool) ([]packedPackage, error) {
 	bundled := filepath.Join(out, "bundled")
 	b, err := os.ReadFile(filepath.Join(bundled, "index.json"))
 	if err != nil {
@@ -643,6 +809,9 @@ func packExtensions(root, dir string, names ...string) ([]packedPackage, error) 
 	var packed []packedPackage
 	for _, id := range slices.Sorted(maps.Keys(ix.Packages)) {
 		offer := ix.Packages[id]
+		if !keep(id, offer) {
+			continue
+		}
 		var listed struct {
 			Releases []struct {
 				Artifacts map[string]struct {
@@ -997,7 +1166,7 @@ func installPackage(base, key, id string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		b, _ := bounded.ReadAll(resp.Body, 512)
 		return fmt.Errorf("install %s: status %d: %s", id, resp.StatusCode, b)
 	}
 	return nil
@@ -1016,7 +1185,7 @@ func disablePackage(base, key, id string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		body, _ := bounded.ReadAll(resp.Body, 512)
 		return fmt.Errorf("disable %s: status %d: %s", id, resp.StatusCode, body)
 	}
 	return nil

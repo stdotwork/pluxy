@@ -59,9 +59,52 @@ pub fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     write_private_with_nonce(path, data, random_key)
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn write_private_from(path: &Path, reader: &mut impl Read) -> io::Result<()> {
+    write_private_inner(path, |f| io::copy(reader, f).map(drop), random_key)
+}
+
 fn write_private_with_nonce(
     path: &Path,
     data: &[u8],
+    nonce: impl FnMut() -> String,
+) -> io::Result<()> {
+    write_private_inner(path, |f| f.write_all(data), nonce)
+}
+
+fn create_unique_private(
+    dir: &Path,
+    #[cfg(unix)] folder: &fs::File,
+    mut next_name: impl FnMut() -> std::ffi::OsString,
+) -> io::Result<(PathBuf, File)> {
+    loop {
+        let tmp = dir.join(next_name());
+        #[cfg(unix)]
+        let made = create_temp(folder, &tmp);
+        #[cfg(windows)]
+        let made = create_temp(&tmp);
+        match made {
+            Ok(f) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Err(e) = f.set_permissions(fs::Permissions::from_mode(0o600)) {
+                        drop(f);
+                        let _ = fs::remove_file(&tmp);
+                        return Err(e);
+                    }
+                }
+                return Ok((tmp, f));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn write_private_inner(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
     mut nonce: impl FnMut() -> String,
 ) -> io::Result<()> {
     let parent = path
@@ -73,27 +116,18 @@ fn write_private_with_nonce(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     #[cfg(unix)]
     let folder = fs::File::open(parent)?;
-    let (tmp, mut f) = loop {
-        let mut name = name.to_os_string();
-        name.push(format!(".{}.tmp", nonce()));
-        let tmp = parent.join(name);
+    let (tmp, mut f) = create_unique_private(
+        parent,
         #[cfg(unix)]
-        let made = create_temp(&folder, &tmp);
-        #[cfg(windows)]
-        let made = create_temp(&tmp);
-        match made {
-            Ok(f) => break (tmp, f),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    };
+        &folder,
+        || {
+            let mut n = name.to_os_string();
+            n.push(format!(".{}.tmp", nonce()));
+            n
+        },
+    )?;
     let result = (|| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            f.set_permissions(fs::Permissions::from_mode(0o600))?;
-        }
-        f.write_all(data)?;
+        write(&mut f)?;
         f.sync_all()?;
         drop(f);
         #[cfg(unix)]
@@ -110,6 +144,17 @@ fn write_private_with_nonce(
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+pub(crate) fn create_private_temp(dir: &Path, prefix: &str) -> io::Result<(PathBuf, File)> {
+    #[cfg(unix)]
+    let folder = fs::File::open(dir)?;
+    create_unique_private(
+        dir,
+        #[cfg(unix)]
+        &folder,
+        || format!("{prefix}-{}.tmp", random_key()).into(),
+    )
 }
 
 /// The rename (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`): when another program has path open,
@@ -234,7 +279,7 @@ pub fn core_config(program: &File, name: &Path, dir: &Path) -> Result<PathBuf, S
     prepare_config(dir, |path| init_config(program, name, path))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub fn run_core(
     program: &File,
     name: &Path,
@@ -243,13 +288,21 @@ pub fn run_core(
 ) -> Result<crate::background::Ran, crate::background::Stopped> {
     use crate::background::{Ran, Stopped};
     use crate::timed::{drain, wait, Waited};
-    use std::os::unix::process::CommandExt;
     let mut cmd = core_command(program, name)?;
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+    cmd.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use crate::owned::windows::Io;
+        cmd.stdin(Io::Null).stdout(Io::Piped).stderr(Io::Piped);
+    }
     let mut child = start_when_free(BUSY_PAUSE, || cmd.spawn())
         .map_err(|e| format!("starting {}: {e}", name.display()))?;
     let out = drain(child.stdout.take());
@@ -1543,6 +1596,54 @@ mod tests {
         assert_eq!(ran.stdout, b"said\n");
         assert_eq!(ran.stderr, b"complained\n");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_run_within_its_limit_returns_its_exit_code_and_both_streams() {
+        use std::ffi::OsStr;
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let cmd = Path::new(&root).join("System32").join("cmd.exe");
+        let ran = run_core(
+            &File::open(&cmd).unwrap(),
+            &cmd,
+            &[
+                OsStr::new("/d"),
+                OsStr::new("/c"),
+                OsStr::new("(echo said)& (echo complained 1>&2)& exit /b 3"),
+            ],
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert_eq!(ran.code, Some(3));
+        assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "said");
+        assert_eq!(String::from_utf8_lossy(&ran.stderr).trim(), "complained");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_windows_run_past_its_limit_times_out() {
+        use std::ffi::OsStr;
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let cmd = Path::new(&root).join("System32").join("cmd.exe");
+        let started = Instant::now();
+        let outcome = run_core(
+            &File::open(&cmd).unwrap(),
+            &cmd,
+            &[
+                OsStr::new("/d"),
+                OsStr::new("/c"),
+                OsStr::new("ping -n 30 127.0.0.1 >nul"),
+            ],
+            Duration::from_millis(500),
+        );
+        let took = started.elapsed();
+        assert!(
+            matches!(outcome, Err(crate::background::Stopped::TimedOut)),
+            "{:?}",
+            outcome.map(|r| r.code)
+        );
+        assert!(took < Duration::from_secs(8), "took {took:?}");
     }
 
     #[test]

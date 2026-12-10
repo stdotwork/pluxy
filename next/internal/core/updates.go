@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -318,14 +319,14 @@ func (c *Core) startUpkeep() {
 
 func (c *Core) handleUpdates(m *server.Management) {
 	m.Handle("GET /packages/updates", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.Updates())
+		respond.JSON(w, http.StatusOK, c.Updates())
 	})
 	m.Handle("POST /packages/updates/check", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.CheckUpdates(r.Context()))
+		respond.JSON(w, http.StatusOK, c.CheckUpdates(r.Context()))
 	})
 	m.Handle("POST /packages/{publisher}/{name}/update", func(w http.ResponseWriter, r *http.Request) {
 		var req management.UpdateRequest
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		v, err := c.InstallUpdate(r.Context(), manage.PackageID(r), req)
@@ -337,11 +338,11 @@ func (c *Core) handleUpdates(m *server.Management) {
 			manage.WritePackage(w, v, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, management.PackageReply{Package: v, Notice: notice})
+		respond.JSON(w, http.StatusOK, management.PackageReply{Package: v, Notice: notice})
 	})
 	m.Handle("POST /packages/{publisher}/{name}/pin", func(w http.ResponseWriter, r *http.Request) {
 		var req management.PinRequest
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		v, err := c.Pin(r.Context(), manage.PackageID(r), req)

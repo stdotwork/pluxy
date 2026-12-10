@@ -1,0 +1,760 @@
+{
+  "case": "gemini-generate/gemini-api-key/trailing-function-call#0",
+  "format": "gemini.generate_content",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "resp-corpus",
+        "model": "gemini-corpus-upstream",
+        "format": "gemini.generate_content"
+      },
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "thinking...",
+                  "thought": true
+                }
+              ]
+            },
+            "index": 0
+          }
+        ],
+        "modelVersion": "gemini-corpus-upstream",
+        "responseId": "resp-corpus"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "reasoning"
+      }
+    },
+    {
+      "type": "reasoning.delta",
+      "index": 0,
+      "delta": "thinking..."
+    },
+    {
+      "type": "item.end",
+      "index": 0,
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Hello"
+                }
+              ]
+            },
+            "index": 0
+          }
+        ],
+        "modelVersion": "gemini-corpus-upstream",
+        "responseId": "resp-corpus"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 1,
+      "item": {
+        "kind": "message"
+      }
+    },
+    {
+      "type": "text.delta",
+      "index": 1,
+      "delta": "Hello"
+    },
+    {
+      "type": "text.delta",
+      "index": 1,
+      "delta": " world",
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": " world"
+                },
+                {
+                  "text": "",
+                  "thoughtSignature": "CiQB0e2Kb7sigA1"
+                }
+              ]
+            },
+            "index": 0
+          }
+        ],
+        "modelVersion": "gemini-corpus-upstream",
+        "responseId": "resp-corpus"
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 1
+    },
+    {
+      "type": "item.start",
+      "index": 2,
+      "item": {
+        "kind": "reasoning"
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 2,
+      "opaque": {
+        "format": "gemini.generate_content",
+        "data": "CiQB0e2Kb7sigA1"
+      }
+    },
+    {
+      "type": "native",
+      "index": 0,
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": ""
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 40,
+          "cachedContentTokenCount": 8,
+          "candidatesTokenCount": 12,
+          "thoughtsTokenCount": 20,
+          "totalTokenCount": 72
+        },
+        "modelVersion": "gemini-corpus-upstream",
+        "responseId": "resp-corpus"
+      }
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "STOP"
+      },
+      "usage": {
+        "input_tokens": 40,
+        "output_tokens": 32,
+        "cached_input_tokens": 8,
+        "reasoning_tokens": 20,
+        "raw": {
+          "promptTokenCount": 40,
+          "cachedContentTokenCount": 8,
+          "candidatesTokenCount": 12,
+          "thoughtsTokenCount": 20,
+          "totalTokenCount": 72
+        }
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "stream": [
+        {
+          "message": {
+            "content": [],
+            "id": "resp-corpus",
+            "model": "gemini-corpus-upstream",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          },
+          "type": "message_start"
+        },
+        {
+          "content_block": {
+            "thinking": "",
+            "type": "thinking"
+          },
+          "index": 0,
+          "type": "content_block_start"
+        },
+        {
+          "delta": {
+            "thinking": "thinking...",
+            "type": "thinking_delta"
+          },
+          "index": 0,
+          "type": "content_block_delta"
+        },
+        {
+          "index": 0,
+          "type": "content_block_stop"
+        },
+        {
+          "content_block": {
+            "text": "",
+            "type": "text"
+          },
+          "index": 1,
+          "type": "content_block_start"
+        },
+        {
+          "delta": {
+            "text": "Hello",
+            "type": "text_delta"
+          },
+          "index": 1,
+          "type": "content_block_delta"
+        },
+        {
+          "delta": {
+            "text": " world",
+            "type": "text_delta"
+          },
+          "index": 1,
+          "type": "content_block_delta"
+        },
+        {
+          "index": 1,
+          "type": "content_block_stop"
+        },
+        {
+          "content_block": {
+            "thinking": "",
+            "type": "thinking"
+          },
+          "index": 2,
+          "type": "content_block_start"
+        },
+        {
+          "delta": {
+            "signature": "CiQB0e2Kb7sigA1",
+            "type": "signature_delta"
+          },
+          "index": 2,
+          "type": "content_block_delta"
+        },
+        {
+          "index": 2,
+          "type": "content_block_stop"
+        },
+        {
+          "delta": {
+            "stop_reason": "end_turn",
+            "stop_sequence": null
+          },
+          "type": "message_delta",
+          "usage": {
+            "cache_read_input_tokens": 8,
+            "input_tokens": 32,
+            "output_tokens": 32,
+            "output_tokens_details": {
+              "thinking_tokens": 20
+            }
+          }
+        },
+        {
+          "type": "message_stop"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "stream": [
+        {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [
+                  {
+                    "text": "thinking...",
+                    "thought": true
+                  }
+                ]
+              },
+              "index": 0
+            }
+          ],
+          "modelVersion": "gemini-corpus-upstream",
+          "responseId": "resp-corpus"
+        },
+        {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [
+                  {
+                    "text": "Hello"
+                  }
+                ]
+              },
+              "index": 0
+            }
+          ],
+          "modelVersion": "gemini-corpus-upstream",
+          "responseId": "resp-corpus"
+        },
+        {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [
+                  {
+                    "text": " world"
+                  },
+                  {
+                    "text": "",
+                    "thoughtSignature": "CiQB0e2Kb7sigA1"
+                  }
+                ]
+              },
+              "index": 0
+            }
+          ],
+          "modelVersion": "gemini-corpus-upstream",
+          "responseId": "resp-corpus"
+        },
+        {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [
+                  {
+                    "text": ""
+                  }
+                ]
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 40,
+            "cachedContentTokenCount": 8,
+            "candidatesTokenCount": 12,
+            "thoughtsTokenCount": 20,
+            "totalTokenCount": 72
+          },
+          "modelVersion": "gemini-corpus-upstream",
+          "responseId": "resp-corpus"
+        }
+      ]
+    },
+    "openai.chat": {
+      "stream": [
+        {
+          "id": "resp-corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "gemini-corpus-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "resp-corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "gemini-corpus-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "reasoning_content": "thinking..."
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "resp-corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "gemini-corpus-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "content": "Hello"
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "resp-corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "gemini-corpus-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "content": " world"
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "resp-corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "gemini-corpus-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {},
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "resp-corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "gemini-corpus-upstream",
+          "choices": [],
+          "usage": {
+            "prompt_tokens": 40,
+            "completion_tokens": 32,
+            "total_tokens": 72,
+            "prompt_tokens_details": {
+              "cached_tokens": 8
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 20
+            }
+          }
+        },
+        "[DONE]"
+      ]
+    },
+    "openai.responses": {
+      "stream": [
+        {
+          "response": {
+            "background": false,
+            "created_at": 0,
+            "error": null,
+            "id": "resp-corpus",
+            "model": "m",
+            "object": "response",
+            "output": [],
+            "status": "in_progress"
+          },
+          "sequence_number": 1,
+          "type": "response.created"
+        },
+        {
+          "response": {
+            "created_at": 0,
+            "id": "resp-corpus",
+            "model": "m",
+            "object": "response",
+            "output": [],
+            "status": "in_progress"
+          },
+          "sequence_number": 2,
+          "type": "response.in_progress"
+        },
+        {
+          "item": {
+            "id": "rs_resp-corpus_0",
+            "status": "in_progress",
+            "summary": [],
+            "type": "reasoning"
+          },
+          "output_index": 0,
+          "sequence_number": 3,
+          "type": "response.output_item.added"
+        },
+        {
+          "item_id": "rs_resp-corpus_0",
+          "output_index": 0,
+          "part": {
+            "text": "",
+            "type": "summary_text"
+          },
+          "sequence_number": 4,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_part.added"
+        },
+        {
+          "delta": "thinking...",
+          "item_id": "rs_resp-corpus_0",
+          "output_index": 0,
+          "sequence_number": 5,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_text.delta"
+        },
+        {
+          "item_id": "rs_resp-corpus_0",
+          "output_index": 0,
+          "sequence_number": 6,
+          "summary_index": 0,
+          "text": "thinking...",
+          "type": "response.reasoning_summary_text.done"
+        },
+        {
+          "item_id": "rs_resp-corpus_0",
+          "output_index": 0,
+          "part": {
+            "text": "thinking...",
+            "type": "summary_text"
+          },
+          "sequence_number": 7,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_part.done"
+        },
+        {
+          "item": {
+            "encrypted_content": "",
+            "id": "rs_resp-corpus_0",
+            "summary": [
+              {
+                "text": "thinking...",
+                "type": "summary_text"
+              }
+            ],
+            "type": "reasoning"
+          },
+          "output_index": 0,
+          "sequence_number": 8,
+          "type": "response.output_item.done"
+        },
+        {
+          "item": {
+            "content": [],
+            "id": "msg_resp-corpus_0",
+            "role": "assistant",
+            "status": "in_progress",
+            "type": "message"
+          },
+          "output_index": 1,
+          "sequence_number": 9,
+          "type": "response.output_item.added"
+        },
+        {
+          "content_index": 0,
+          "item_id": "msg_resp-corpus_0",
+          "output_index": 1,
+          "part": {
+            "annotations": [],
+            "logprobs": [],
+            "text": "",
+            "type": "output_text"
+          },
+          "sequence_number": 10,
+          "type": "response.content_part.added"
+        },
+        {
+          "content_index": 0,
+          "delta": "Hello",
+          "item_id": "msg_resp-corpus_0",
+          "logprobs": [],
+          "output_index": 1,
+          "sequence_number": 11,
+          "type": "response.output_text.delta"
+        },
+        {
+          "content_index": 0,
+          "delta": " world",
+          "item_id": "msg_resp-corpus_0",
+          "logprobs": [],
+          "output_index": 1,
+          "sequence_number": 12,
+          "type": "response.output_text.delta"
+        },
+        {
+          "content_index": 0,
+          "item_id": "msg_resp-corpus_0",
+          "logprobs": [],
+          "output_index": 1,
+          "sequence_number": 13,
+          "text": "Hello world",
+          "type": "response.output_text.done"
+        },
+        {
+          "content_index": 0,
+          "item_id": "msg_resp-corpus_0",
+          "output_index": 1,
+          "part": {
+            "annotations": [],
+            "logprobs": [],
+            "text": "Hello world",
+            "type": "output_text"
+          },
+          "sequence_number": 14,
+          "type": "response.content_part.done"
+        },
+        {
+          "item": {
+            "content": [
+              {
+                "annotations": [],
+                "logprobs": [],
+                "text": "Hello world",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_resp-corpus_0",
+            "role": "assistant",
+            "status": "completed",
+            "type": "message"
+          },
+          "output_index": 1,
+          "sequence_number": 15,
+          "type": "response.output_item.done"
+        },
+        {
+          "item": {
+            "id": "rs_resp-corpus_1",
+            "status": "in_progress",
+            "summary": [],
+            "type": "reasoning"
+          },
+          "output_index": 2,
+          "sequence_number": 16,
+          "type": "response.output_item.added"
+        },
+        {
+          "item_id": "rs_resp-corpus_1",
+          "output_index": 2,
+          "part": {
+            "text": "",
+            "type": "summary_text"
+          },
+          "sequence_number": 17,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_part.added"
+        },
+        {
+          "item_id": "rs_resp-corpus_1",
+          "output_index": 2,
+          "sequence_number": 18,
+          "summary_index": 0,
+          "text": "",
+          "type": "response.reasoning_summary_text.done"
+        },
+        {
+          "item_id": "rs_resp-corpus_1",
+          "output_index": 2,
+          "part": {
+            "text": "",
+            "type": "summary_text"
+          },
+          "sequence_number": 19,
+          "summary_index": 0,
+          "type": "response.reasoning_summary_part.done"
+        },
+        {
+          "item": {
+            "encrypted_content": "CiQB0e2Kb7sigA1",
+            "id": "rs_resp-corpus_1",
+            "summary": [
+              {
+                "text": "",
+                "type": "summary_text"
+              }
+            ],
+            "type": "reasoning"
+          },
+          "output_index": 2,
+          "sequence_number": 20,
+          "type": "response.output_item.done"
+        },
+        {
+          "response": {
+            "background": false,
+            "created_at": 0,
+            "error": null,
+            "id": "resp-corpus",
+            "model": "m",
+            "object": "response",
+            "output": [
+              {
+                "id": "rs_resp-corpus_0",
+                "summary": [
+                  {
+                    "text": "thinking...",
+                    "type": "summary_text"
+                  }
+                ],
+                "type": "reasoning"
+              },
+              {
+                "content": [
+                  {
+                    "annotations": [],
+                    "logprobs": [],
+                    "text": "Hello world",
+                    "type": "output_text"
+                  }
+                ],
+                "id": "msg_resp-corpus_0",
+                "role": "assistant",
+                "status": "completed",
+                "type": "message"
+              },
+              {
+                "encrypted_content": "CiQB0e2Kb7sigA1",
+                "id": "rs_resp-corpus_1",
+                "summary": [
+                  {
+                    "text": "",
+                    "type": "summary_text"
+                  }
+                ],
+                "type": "reasoning"
+              }
+            ],
+            "status": "completed",
+            "usage": {
+              "input_tokens": 40,
+              "input_tokens_details": {
+                "cached_tokens": 8
+              },
+              "output_tokens": 32,
+              "output_tokens_details": {
+                "reasoning_tokens": 20
+              },
+              "total_tokens": 72
+            }
+          },
+          "sequence_number": 21,
+          "type": "response.completed"
+        }
+      ]
+    }
+  }
+}

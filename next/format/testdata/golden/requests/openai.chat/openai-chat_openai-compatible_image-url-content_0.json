@@ -1,0 +1,157 @@
+{
+  "case": "corpus: openai-chat/openai-compatible/image-url-content#0",
+  "format": "openai.chat",
+  "parsed": {
+    "model": "gpt-test",
+    "stream": false,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this?",
+            "origin": {
+              "format": "openai.chat",
+              "path": "messages[0].content[0]"
+            }
+          },
+          {
+            "type": "image",
+            "url": "data:image/png;base64,iVBORw0KGgo=",
+            "origin": {
+              "format": "openai.chat",
+              "path": "messages[0].content[1]"
+            }
+          }
+        ],
+        "origin": {
+          "format": "openai.chat",
+          "path": "messages[0]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "openai.chat"
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is this?",
+                "type": "text"
+              },
+              {
+                "source": {
+                  "data": "iVBORw0KGgo=",
+                  "media_type": "image/png",
+                  "type": "base64"
+                },
+                "type": "image"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "stream": false
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "What is this?"
+              },
+              {
+                "inlineData": {
+                  "data": "iVBORw0KGgo=",
+                  "mimeType": "image/png"
+                }
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ]
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "gpt-test",
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "What is this?"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,iVBORw0KGgo="
+                }
+              }
+            ]
+          }
+        ],
+        "stream": false
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "gpt-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "What is this?",
+                "type": "input_text"
+              },
+              {
+                "detail": "auto",
+                "image_url": "data:image/png;base64,iVBORw0KGgo=",
+                "type": "input_image"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": false
+      }
+    }
+  }
+}

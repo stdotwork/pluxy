@@ -2,13 +2,15 @@ package openairesponses
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/responsesinput"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -55,6 +57,7 @@ var requestFields = []string{"model", "input", "instructions", "stream", "max_ou
 	"parallel_tool_calls", "tools", "tool_choice", "text", "reasoning"}
 
 func ParseRequest(body []byte) (llm.Request, error) {
+	body = ReplayOwnItems(body)
 	var in request
 	if err := json.Unmarshal(body, &in); err != nil {
 		return llm.Request{}, invalid("request body is not valid JSON: %v", err)
@@ -145,14 +148,6 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	if err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
 	}
-	if mayHoldOwnItems(in.Input) {
-		sent := len(items)
-		if items = slices.DeleteFunc(items, madeByPluxy); len(items) < sent {
-			if req.Native.Body, err = withInput(top, items); err != nil {
-				return llm.Request{}, invalid("request body is not valid JSON: %v", err)
-			}
-		}
-	}
 	for i, raw := range items {
 		it, err := parseItem(raw, fmt.Sprintf("input[%d]", i))
 		if err != nil {
@@ -163,24 +158,34 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	return req, nil
 }
 
-// WithoutOwnItems returns body without the image_generation_call and web_search_call items pluxy
-// made for an earlier reply, which a client sends back in input, and without item references to
-// them. A body that holds none, or that
-// is not a JSON object with an input list, is returned as it is.
-func WithoutOwnItems(body []byte) []byte {
+// ReplayOwnItems returns body with the items pluxy made for an earlier reply, which a client sends
+// back in input, made fit for an upstream: each completed image_generation_call becomes a user
+// message holding its image as an input_image, and web_search_call items and item references to
+// pluxy's items are left out. The other members of body keep their order and bytes. A body that
+// holds none, or that is not a JSON object with an input list, is returned as it is.
+func ReplayOwnItems(body []byte) []byte {
 	if !mayHoldOwnItems(body) {
 		return body
 	}
-	top := rawjson.Object(body)
+	members, ok := jsonscan.Object(body)
+	if !ok {
+		return body
+	}
+	var input []byte
+	for _, m := range members {
+		if inputMember(m.Key) {
+			input = m.Value
+		}
+	}
 	var items []json.RawMessage
-	if top == nil || json.Unmarshal(top["input"], &items) != nil {
+	if json.Unmarshal(input, &items) != nil {
 		return body
 	}
-	sent := len(items)
-	if items = slices.DeleteFunc(items, madeByPluxy); len(items) == sent {
+	items, changed := replayOwnItems(items)
+	if !changed {
 		return body
 	}
-	out, err := withInput(top, items)
+	out, err := withInput(body, items)
 	if err != nil {
 		return body
 	}
@@ -192,38 +197,140 @@ func mayHoldOwnItems(raw []byte) bool {
 		bytes.Contains(raw, []byte(`\u`))
 }
 
-func madeByPluxy(raw json.RawMessage) bool {
+const replayedImageBytes = 8 << 20
+
+func replayOwnItems(items []json.RawMessage) ([]json.RawMessage, bool) {
+	replayed := make([]json.RawMessage, len(items))
+	own := make([]bool, len(items))
+	changed := false
+	for i, raw := range items {
+		replayed[i], own[i] = replayOwnItem(raw)
+		changed = changed || own[i]
+	}
+	if !changed {
+		return items, false
+	}
+	budget := replayedImageBytes
+	for i := len(items) - 1; i >= 0; i-- {
+		if replayed[i] == nil {
+			continue
+		}
+		if budget -= len(replayed[i]); budget < 0 {
+			replayed[i] = nil
+		}
+	}
+	out := make([]json.RawMessage, 0, len(items))
+	var waiting []json.RawMessage
+	for i, raw := range items {
+		if own[i] {
+			if replayed[i] != nil {
+				waiting = append(waiting, replayed[i])
+			}
+			continue
+		}
+		if len(waiting) > 0 && !partOfToolCall(raw) {
+			out, waiting = append(out, waiting...), nil
+		}
+		out = append(out, raw)
+	}
+	return append(out, waiting...), true
+}
+
+func partOfToolCall(raw json.RawMessage) bool {
+	var item struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(raw, &item)
+	switch item.Type {
+	case "function_call", "custom_tool_call", "local_shell_call", "shell_call", "computer_call", "apply_patch_call":
+		return true
+	}
+	return strings.HasSuffix(item.Type, "_call_output")
+}
+
+func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 	var item struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
 	}
 	if json.Unmarshal(raw, &item) != nil {
-		return false
+		return nil, false
 	}
 	switch item.Type {
 	case itemWebSearch:
-		return strings.HasPrefix(item.ID, ownSearchPrefix)
-	case itemImageGeneration:
-		return strings.HasPrefix(item.ID, ownImagePrefix)
+		return nil, strings.HasPrefix(item.ID, ownSearchPrefix)
 	case "item_reference":
-		return strings.HasPrefix(item.ID, ownSearchPrefix) || strings.HasPrefix(item.ID, ownImagePrefix)
+		return nil, strings.HasPrefix(item.ID, ownSearchPrefix) || strings.HasPrefix(item.ID, ownImagePrefix)
+	case itemImageGeneration:
+		if !strings.HasPrefix(item.ID, ownImagePrefix) {
+			return nil, false
+		}
+		var image struct {
+			Status       string `json:"status"`
+			Result       string `json:"result"`
+			OutputFormat string `json:"output_format"`
+		}
+		if json.Unmarshal(raw, &image) != nil {
+			return nil, true
+		}
+		mediaType, ok := ownImageMediaTypes[cmp.Or(image.OutputFormat, "png")]
+		if image.Status != "completed" || image.Result == "" || !ok || !llm.Base64Valid(image.Result) {
+			return nil, true
+		}
+		type inputImage struct {
+			Type     string `json:"type"`
+			ImageURL string `json:"image_url"`
+			Detail   string `json:"detail"`
+		}
+		msg, _ := json.Marshal(struct {
+			Type    string       `json:"type"`
+			Role    string       `json:"role"`
+			Content []inputImage `json:"content"`
+		}{"message", llm.RoleUser, []inputImage{{"input_image", "data:" + mediaType + ";base64," + image.Result, "auto"}}})
+		return msg, true
 	}
-	return false
+	return nil, false
 }
 
-func withInput(top map[string]json.RawMessage, items []json.RawMessage) (json.RawMessage, error) {
-	body := make(map[string]any, len(top))
-	for k, v := range top {
-		body[k] = v
+var ownImageMediaTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+
+func inputMember(key []byte) bool {
+	k, _ := jsonscan.Unquote(key)
+	return strings.EqualFold(k, "input")
+}
+
+func withInput(body []byte, items []json.RawMessage) (json.RawMessage, error) {
+	members, ok := jsonscan.Object(body)
+	if !ok {
+		return nil, errors.New("not a JSON object")
 	}
-	body["input"] = items
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(body); err != nil {
-		return nil, err
+	size := len(body)
+	for _, it := range items {
+		size += len(it) + 1
 	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	input := make([]byte, 0, size)
+	input = append(input, '[')
+	for i, it := range items {
+		if i > 0 {
+			input = append(input, ',')
+		}
+		input = append(input, it...)
+	}
+	input = append(input, ']')
+	out := make([]byte, 0, size+len(input))
+	out = append(out, '{')
+	for i, m := range members {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = append(append(out, m.Key...), ':')
+		if inputMember(m.Key) {
+			out = append(out, input...)
+		} else {
+			out = append(out, m.Value...)
+		}
+	}
+	return append(out, '}'), nil
 }
 
 func parseTool(raw json.RawMessage, path string) llm.Tool {
@@ -388,6 +495,13 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 		}
 		return llm.Item{Type: llm.ItemTypeMessage, ID: head.ID, Role: head.Role, Content: parts, TextContent: textContent,
 			Origin: rawjson.Origin(format, path, m, append([]string{"role", "content"}, itemBookkeeping...), nil)}, nil
+	case "agent_message":
+		parts, textContent, err := parseAgentMessageContent(m["content"], path+".content")
+		if err != nil {
+			return llm.Item{}, err
+		}
+		return llm.Item{Type: llm.ItemTypeMessage, ID: head.ID, Role: llm.RoleUser, Content: parts, TextContent: textContent,
+			Origin: &llm.Origin{Format: format, Path: path, Raw: append(json.RawMessage(nil), raw...)}}, nil
 	case "function_call":
 		var c struct {
 			CallID    string `json:"call_id"`
@@ -433,4 +547,42 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 			Origin: rawjson.Origin(format, path, m, append([]string{"summary"}, itemBookkeeping...), nil)}, nil
 	}
 	return llm.Item{Type: llm.ItemTypeNative, ID: head.ID, Origin: &llm.Origin{Format: format, Path: path, Raw: append(json.RawMessage(nil), raw...)}}, nil
+}
+
+func parseAgentMessageContent(raw json.RawMessage, path string) ([]llm.Part, bool, error) {
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil, false, nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return []llm.Part{{Type: llm.PartText, Text: s}}, true, nil
+	}
+	var rawParts []json.RawMessage
+	if err := json.Unmarshal(raw, &rawParts); err != nil {
+		return nil, false, fmt.Errorf("content must be a string or a list of parts")
+	}
+	parts := make([]llm.Part, 0, len(rawParts))
+	for i, rp := range rawParts {
+		pp := fmt.Sprintf("%s[%d]", path, i)
+		m := rawjson.Object(rp)
+		var p struct {
+			Type             string `json:"type"`
+			Text             string `json:"text"`
+			EncryptedContent string `json:"encrypted_content"`
+		}
+		if m == nil || json.Unmarshal(rp, &p) != nil {
+			return nil, false, fmt.Errorf("content[%d] must be an object", i)
+		}
+		switch p.Type {
+		case "input_text":
+			parts = append(parts, llm.Part{Type: llm.PartText, Text: p.Text,
+				Origin: rawjson.Origin(format, pp, m, []string{"type", "text"}, nil)})
+		case "encrypted_content":
+			parts = append(parts, llm.Part{Type: llm.PartText, Text: p.EncryptedContent,
+				Origin: rawjson.Origin(format, pp, m, []string{"type", "encrypted_content"}, nil)})
+		default:
+			return nil, false, fmt.Errorf("content[%d]: unsupported part type %q", i, p.Type)
+		}
+	}
+	return parts, false, nil
 }

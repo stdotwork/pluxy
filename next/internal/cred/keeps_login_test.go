@@ -217,7 +217,7 @@ type unknownOutcome struct {
 	sent []string
 }
 
-func (p *unknownOutcome) Refresh(_ context.Context, a protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *unknownOutcome) Refresh(_ context.Context, a protocol.Account, _ string) (*protocol.Credential, *llm.Error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, a.Credential.RefreshToken)

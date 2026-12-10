@@ -18,6 +18,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
@@ -72,22 +73,13 @@ func programPackage(t *testing.T) string {
 
 func programPackageWith(t *testing.T, fields map[string]any) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the package's program is a shell script")
-	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	manifest := map[string]any{"manifest_version": 2, "version": "1.0.0", "summary": "Keeps state.",
-		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"}}
+		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Program(t, dir, "ext")}}
 	maps.Copy(manifest, fields)
 	m, _ := json.Marshal(manifest)
-	for name, body := range map[string]string{"pluxy-extension.json": string(m), "ext": "#!/bin/sh\nexec '" + self + "' \"$@\"\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), m, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }
@@ -177,25 +169,17 @@ func TestHostStateSurvivesARestartAndGoesWithThePackage(t *testing.T) {
 }
 
 func TestHostStateOfARemovedPackageStaysGoneWhenItsFilesCannotBeDeleted(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root writes to a folder it has no write permission on")
-	}
 	path, pkgDir := hostCoreConfig(t)
 	folder := programPackage(t)
 	c := startHostCore(t, path)
 	installProgram(t, c.Core, folder)
 	mustHost[struct{}](t, c.Core, statePackage, protocol.HostStatePut, protocol.StatePut{Key: "k", Value: json.RawMessage(`"old"`)})
 	publisher := filepath.Join(pkgDir, ".state", "coretest")
-	if err := os.Chmod(filepath.Join(publisher, "state"), 0o500); err != nil {
-		t.Fatal(err)
-	}
+	testenv.LockFolder(t, filepath.Join(publisher, "state"))
 	t.Cleanup(func() {
-		_ = filepath.WalkDir(publisher, func(p string, d os.DirEntry, err error) error {
-			if err == nil && d.IsDir() {
-				_ = os.Chmod(p, 0o700)
-			}
-			return nil
-		})
+		if _, err := os.Lstat(publisher); err == nil {
+			testenv.UnlockTree(t, publisher)
+		}
 	})
 	if err := c.RemovePackage(statePackage, false); err != nil {
 		t.Fatal(err)
@@ -206,15 +190,7 @@ func TestHostStateOfARemovedPackageStaysGoneWhenItsFilesCannotBeDeleted(t *testi
 	}
 	c.stop()
 
-	entries, err := os.ReadDir(publisher)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if err := os.Chmod(filepath.Join(publisher, e.Name()), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	testenv.UnlockTree(t, publisher)
 	c = startHostCore(t, path)
 	if got := mustHost[protocol.StateValue](t, c.Core, statePackage, protocol.HostStateGet, protocol.StateKey{Key: "k"}); got.Found {
 		t.Fatalf("after a restart the package found the state of the one removed: %+v", got)

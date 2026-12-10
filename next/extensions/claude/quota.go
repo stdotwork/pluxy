@@ -305,7 +305,7 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 }
 
 // Monthly list prices in US dollars: https://claude.com/pricing
-var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Max 20x": "200"}
+var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Ultra": "200"}
 
 func planOf(profile json.RawMessage) (plan, tier string) {
 	var p struct {
@@ -329,7 +329,7 @@ func planOf(profile json.RawMessage) (plan, tier string) {
 	case organization == "claude_team" && lower(o.SubscriptionStatus) == "active":
 		plan = "Team"
 	case strings.HasSuffix(rateLimits, "claude_max_20x"):
-		plan = "Max 20x"
+		plan = "Ultra"
 	case strings.HasSuffix(rateLimits, "claude_max_5x"):
 		plan = "Max 5x"
 	case p.Account.HasClaudeMax.on():

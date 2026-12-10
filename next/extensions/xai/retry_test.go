@@ -116,6 +116,28 @@ func stubWait(t *testing.T, cancel context.CancelFunc, limit int32) {
 }
 
 func TestDevicePollStopsWhenItMayHaveRun(t *testing.T) {
+	srv := xaitest.New(t)
+	var polls atomic.Int32
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/oauth2/token" {
+			return false
+		}
+		polls.Add(1)
+		sdktest.HangUp(w)
+		return true
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stubWait(t, cancel, 3)
+	set, _ := readSettings(srv.Settings())
+	_, err := deviceLogin(ctx, set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+	sdktest.WantError(t, err, llm.CodeUnavailable, false)
+	if n := polls.Load(); n != 1 {
+		t.Errorf("%d polls reached xAI, want 1", n)
+	}
+}
+
+func TestDevicePollOutlastsAServerError(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		answer func(w http.ResponseWriter)
@@ -126,27 +148,25 @@ func TestDevicePollStopsWhenItMayHaveRun(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			io.WriteString(w, `{"error":"authorization_pending"}`)
 		}},
-		{"hung up", sdktest.HangUp},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv := xaitest.New(t)
 			var polls atomic.Int32
 			srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-				if r.URL.Path != "/oauth2/token" {
+				if r.URL.Path != "/oauth2/token" || polls.Add(1) > 2 {
 					return false
 				}
-				polls.Add(1)
 				c.answer(w)
 				return true
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			stubWait(t, cancel, 3)
+			stubWait(t, func() {}, 100)
 			set, _ := readSettings(srv.Settings())
-			_, err := deviceLogin(ctx, set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-			sdktest.WantError(t, err, llm.CodeUnavailable, false)
-			if n := polls.Load(); n != 1 {
-				t.Errorf("%d polls reached xAI, want 1", n)
+			g, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+			if err != nil || g == nil || g.Credential.AccessToken == "" {
+				t.Fatalf("sign-in after two 503 polls: %v", err)
+			}
+			if n := polls.Load(); n != 3 {
+				t.Errorf("%d polls reached xAI, want 3", n)
 			}
 		})
 	}

@@ -17,6 +17,8 @@ export const TIER_STEPS = ["500", "200", "api", "100", "80", "50", "30", "20", "
 
 export type TierStep = (typeof TIER_STEPS)[number];
 
+const BETWEEN_STEPS: readonly string[] = ["15", "8", "5"];
+
 const LADDER: readonly { price: number; step: TierStep }[] = [
   { price: 500, step: "500" },
   { price: 200, step: "200" },
@@ -72,8 +74,7 @@ const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
     { match: /^(claude\s+)?pro$/, name: "Pro", price: 20 },
     { match: /^(claude\s+)?max$/, name: "Max", price: 100, pro: { times: 5 } },
     { match: /^(claude\s+)?max\s*5x$/, name: "Max 5x", price: 100, pro: { times: 5 } },
-    { match: /^(claude\s+)?max\s*20x$/, name: "Max 20x", price: 200, pro: { times: 20 } },
-    { match: /^(claude\s+)?ultra$/, name: "Ultra", price: 200, pro: { times: 10, weekly: true } },
+    { match: /^(claude\s+)?(ultra|max\s*20x)$/, name: "Ultra", price: 200, pro: { times: 10, weekly: true } },
     { match: /^(claude\s+)?team$/, name: "Team", price: 30 },
     { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
@@ -173,9 +174,11 @@ export function planLook(input: {
   const plan = normal(input.plan);
   const own = planProvider(input.provider);
   const told = isTierStep(input.tier) ? input.tier : undefined;
+  const toldPrice =
+    input.tier !== undefined && BETWEEN_STEPS.includes(input.tier) ? Number(input.tier) : undefined;
   const known = (own ? PLANS[own] : ANY_PLAN).find((p) => p.match.test(plan));
   if (known) return looked({ name: known.name, price: known.price, told, own, pro: known.pro });
-  return looked({ name: input.plan.trim(), price: input.price, told, own });
+  return looked({ name: input.plan.trim(), price: input.price ?? toldPrice, told, own });
 }
 
 function priceStep(price: PlanPrice): TierStep | undefined {
