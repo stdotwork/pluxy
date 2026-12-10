@@ -666,9 +666,10 @@ func WriteFrame(w io.Writer, v any) error {
 			}
 		}
 	}
-	var buf bytes.Buffer
+	buf := getBuffer()
+	defer putBuffer(buf)
 	buf.Write(make([]byte, 4))
-	b, err := encodeFrame(&buf, v)
+	b, err := encodeFrame(buf, v)
 	if err != nil {
 		return err
 	}
@@ -695,7 +696,7 @@ const spliceMin = 4 << 10
 
 const objectsAroundNativeBody = 3
 
-const maxPooled = 4 << 20
+const maxPooled = 4 * MaxPiece
 
 var spliceMark = []byte(`"` + rand.Text() + `"`)
 
