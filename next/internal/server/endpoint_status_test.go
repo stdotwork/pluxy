@@ -36,7 +36,7 @@ func postMetered(t *testing.T, evs []llm.Event) (*httptest.ResponseRecorder, usa
 	}
 	t.Cleanup(func() { store.Close() })
 	g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store}
-	w := postEndpoint(NewHandler(fixedSource{g}), "/v1/responses/compact", `{"model":"gpt-x","input":"hi"}`, nil)
+	w := postEndpoint(NewHandler(fixedSource{g}, nil), "/v1/responses/compact", `{"model":"gpt-x","input":"hi"}`, nil)
 	return w, onlyEvent(t, store)
 }
 
