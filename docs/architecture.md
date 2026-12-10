@@ -492,7 +492,11 @@ The management API ([management-api.md](management-api.md)) is the one control s
 registered in `next/internal/server/manage.go` (accounts and logins), `next/internal/manage` (core's
 state, packages, models, the event stream and extension commands) and `next/internal/core` (`management.go`, which builds
 the `manage` routes and calls the `manage*.go` files for the rest); types and the Go client are in
-`next/management`. The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy`: `cli.go` holds the command table and its flags,
+`next/management`. Management replies, and those of the link routes a home core serves, are written
+through `next/internal/manage/respond`, and JSON request bodies read through it; usage import, theme
+upload and file import read their own bodies, for their own size limits. Errors take the shape
+management-api.md's Errors rule gives; `TestManagementErrorTable` checks each code the management
+routes write is in its table (the link routes' codes are in link.md). The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy`: `cli.go` holds the command table and its flags,
 each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
 how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or

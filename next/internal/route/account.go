@@ -36,6 +36,7 @@ type Account struct {
 	Kind           string               `json:"-"`
 	Extension      string               `json:"-"`
 	Held           string               `json:"-"`
+	Lent           bool                 `json:"-"`
 
 	gen      uint64
 	rev      uint64

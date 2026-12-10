@@ -73,7 +73,7 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 				return fmt.Sprintf("%s refused core's local key, %s: it is not the core of %s, or it does not take the local key from this address. Pass --key or set PLUXY_MANAGEMENT_KEY", targetURL, core.LocalKeyPath(configPath), configPath)
 			}
 			return fmt.Sprintf("wrong management key for %s. Check --key, PLUXY_MANAGEMENT_KEY, or --config <file>", targetURL)
-		case ae.Status == http.StatusConflict && ae.Code == "conflict" && strings.Contains(ae.Message, "is set in core's config"):
+		case ae.Status == http.StatusConflict && ae.Code == "in_config":
 			acct := ""
 			if cmd != nil && strings.HasPrefix(cmd.words, "account ") && len(pos) > 0 {
 				acct = pos[0]

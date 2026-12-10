@@ -30,3 +30,13 @@ func TestUpstreamErrorRules(t *testing.T) {
 		})
 	}
 }
+
+func TestPromptTooLongIsAContextOverflow(t *testing.T) {
+	const msg = "This model's maximum prompt length is 131072 but the request contains 200000 tokens."
+	for _, status := range []int{400, 413} {
+		e := errorFor(status, http.Header{}, `{"code":"Client specified an invalid argument","error":"`+msg+`"}`)
+		if e.ProviderCode != llm.ProviderContextLengthExceeded || e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest || e.Status != 400 || e.Retryable {
+			t.Errorf("%d: %+v, want a request-scoped 400 context_length_exceeded", status, e)
+		}
+	}
+}
