@@ -697,7 +697,7 @@ func TestNextTurnReplayAcrossAllTargets(t *testing.T) {
 			return openaichat.EncodeRequest(r)
 		}},
 		{"gemini", func(r llm.Request) ([]byte, []llm.Loss, error) {
-			return geminigenerate.EncodeRequest(r)
+			return geminigenerate.EncodeRequestWith(r, geminigenerate.EncodeOptions{})
 		}},
 	}
 
@@ -817,7 +817,9 @@ func TestMessagesUnencryptedWebSearchReplay(t *testing.T) {
 		name   string
 		encode func(llm.Request) ([]byte, []llm.Loss, error)
 	}{
-		{"gemini", geminigenerate.EncodeRequest},
+		{"gemini", func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		}},
 		{"responses", openairesponses.EncodeRequest},
 		{"chat", openaichat.EncodeRequest},
 	}

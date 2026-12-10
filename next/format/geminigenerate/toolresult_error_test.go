@@ -18,7 +18,7 @@ func TestFunctionResponseError(t *testing.T) {
 	if it.Type != llm.ItemTypeToolResult || !it.IsError || it.Output != "disk full" {
 		t.Fatalf("tool result = %+v, want the error value as output and is_error", it)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

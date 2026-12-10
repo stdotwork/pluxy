@@ -937,7 +937,7 @@ func TestCodeExecutionNextTurnReplay(t *testing.T) {
 		t.Fatalf("ParseRequest on replayed Gemini reply: %v", err)
 	}
 
-	gBody, _, err := geminigenerate.EncodeRequest(req)
+	gBody, _, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{})
 	if err != nil {
 		t.Fatalf("EncodeRequest -> gemini: %v", err)
 	}

@@ -235,10 +235,8 @@ func fetchVertexModels(ctx context.Context, accountID string, s settings, cred *
 		if sa, token, _, err = serviceAccountAccess(cred); err != nil {
 			return nil, modelsRead(ctx, accountID, cred, "the service account key is not usable")
 		}
-		if sa != nil {
-			if token, err = tokens.get(ctx, sa); err != nil {
-				return nil, modelsRead(ctx, accountID, cred, "no access token for the service account")
-			}
+		if token, err = accessToken(ctx, sa, token); err != nil {
+			return nil, modelsRead(ctx, accountID, cred, "no access token for the service account")
 		}
 		authorize = func(h http.Header) { h.Set("Authorization", "Bearer "+token) }
 		if host == "" {
@@ -286,7 +284,7 @@ func fetchVertexModels(ctx context.Context, accountID string, s settings, cred *
 		return page.NextPageToken, nil
 	})
 	if sa != nil && status == http.StatusUnauthorized {
-		tokens.invalidate(sa, token)
+		tokens.invalidate(ctx, sa, token)
 	}
 	if reason == "" && len(models) == 0 {
 		reason = "the list holds no Gemini models"
