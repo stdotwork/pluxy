@@ -159,7 +159,7 @@ func extensionRunError(err error, name string, byName, started bool, t target) e
 		switch ae.Status {
 		case http.StatusNotFound:
 			if byName {
-				return extensionRefusal{message: fmt.Sprintf("unknown command %q", name), code: "not_found"}
+				return extensionRefusal{message: fmt.Sprintf("unknown command %q", name), code: "invalid_request"}
 			}
 			return extensionRefusal{message: ae.Message, code: "not_found"}
 		case http.StatusConflict:
@@ -212,7 +212,7 @@ func runExtensionName(args []string, stdout, stderr io.Writer, getenv func(strin
 		return int(es)
 	}
 	var refused extensionRefusal
-	if errors.As(err, &refused) && refused.code == "not_found" && !asJSON {
+	if errors.As(err, &refused) && refused.code == "invalid_request" && !asJSON {
 		fmt.Fprintf(stderr, "pluxy: unknown command %q; %s\n", name, unknownCommandNext(name))
 		return exitCode(err, false)
 	}
