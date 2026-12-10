@@ -244,6 +244,7 @@ type Account struct {
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
+	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
 	Refreshable     bool               `json:"refreshable"`
 	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
 	CreatedAt       *time.Time         `json:"created_at,omitempty"`

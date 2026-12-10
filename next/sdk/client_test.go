@@ -110,6 +110,21 @@ func TestNewClientRedirects(t *testing.T) {
 			t.Errorf("StatusError of the refused redirect: code %s status %d, want upstream 502", e.Code, e.Status)
 		}
 	})
+	t.Run("a redirect outside the key's address is returned as the reply", func(t *testing.T) {
+		ctx := WithKeyAddress(context.Background(), origin.URL+"/along")
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.URL+"/along", strings.NewReader("payload"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := NewClient().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusTemporaryRedirect || resp.Header.Get("Location") != "/landed" {
+			t.Errorf("got %d to %q, want the 307 to /landed", resp.StatusCode, resp.Header.Get("Location"))
+		}
+	})
 	t.Run("NoRedirects returns a redirect to the same origin too", func(t *testing.T) {
 		resp, err := post(NewClient(NoRedirects()), "/along")
 		if err != nil {

@@ -59,6 +59,9 @@ type LoginHandler func(ctx context.Context, call LoginCall, s *LoginSession) (*p
 type RefreshCall struct {
 	ID      string
 	Account protocol.Account
+	// Reason is why core renews the credential: protocol.RefreshScheduled, RefreshExpiry,
+	// RefreshRejected or RefreshManual. Empty from a core below minor version 56.
+	Reason string
 }
 
 // RefreshHandler renews a credential and returns the new one, whole: core replaces the stored
@@ -92,7 +95,7 @@ type UseResetCall struct {
 }
 
 // UseResetHandler spends the banked reset call.Reset names on call.Account (protocol minor
-// version 56), with call.Reset.RequestID as the provider's idempotency key: the same request ID
+// version 57), with call.Reset.RequestID as the provider's idempotency key: the same request ID
 // again never spends a second reset. Return the outcome the provider reported; an outcome that
 // is not one of protocol.ResetUsed, ResetAlreadyUsed, ResetNotNeeded and ResetUnavailable is sent
 // as code internal. An *llm.Error is sent as it is, any other error as code internal; an error
@@ -199,7 +202,7 @@ type Extension struct {
 	Refresh      RefreshHandler
 	// Lease, when set, answers lease calls (protocol minor version 52).
 	Lease LeaseHandler
-	// UseReset, when set, spends a banked reset (protocol minor version 56).
+	// UseReset, when set, spends a banked reset (protocol minor version 57).
 	UseReset UseResetHandler
 	// Session, when set, holds sessions (protocol minor version 1).
 	Session SessionHandler
@@ -985,7 +988,7 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
 	}()
-	c := RefreshCall{ID: call.ID}
+	c := RefreshCall{ID: call.ID, Reason: call.RefreshReason}
 	if call.Account != nil {
 		c.Account = *call.Account
 	}

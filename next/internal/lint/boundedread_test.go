@@ -11,7 +11,6 @@ func init() {
 		name:     "boundedread",
 		fix:      "io.ReadAll of an io.LimitReader cuts a larger body short without a word: use bounded.ReadAll (next/bounded), which reports it",
 		exempt:   []string{"bounded"},
-		allowed:  boundedreadAllowed,
 		minFiles: 300,
 		find:     limitedReadAlls,
 	})
@@ -41,24 +40,6 @@ func limitedReadAlls(f *source) []ast.Node {
 		return true
 	})
 	return out
-}
-
-var boundedreadAllowed = map[string]int{
-	"cmd/pluxy/account.go":            2,
-	"e2e/panelcore/demo.go":           1,
-	"e2e/panelcore/main.go":           2,
-	"examples/oauth/main.go":          1,
-	"internal/catalogue/catalogue.go": 1,
-	"internal/configdoc/redact.go":    1,
-	"internal/core/managelogs.go":     1,
-	"internal/core/managethemes.go":   1,
-	"internal/core/setup_clients.go":  1,
-	"internal/core/setup_connect.go":  1,
-	"internal/core/setupimport.go":    1,
-	"internal/host/contributes.go":    1,
-	"internal/legacy/auth.go":         1,
-	"internal/pages/pages.go":         1,
-	"management/client.go":            1,
 }
 
 func TestBoundedreadRuleFindsTheHandWrittenForm(t *testing.T) {

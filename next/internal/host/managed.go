@@ -545,13 +545,13 @@ func (g *Managed) Login(ctx context.Context, account protocol.Account, login pro
 	return l
 }
 
-func (g *Managed) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+func (g *Managed) Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e
 	}
-	return ext.Refresh(ctx, account)
+	return ext.Refresh(ctx, account, reason)
 }
 
 func (g *Managed) unavailable(msg string, args ...any) *llm.Error {

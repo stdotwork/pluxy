@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func keeperSchema(t *testing.T) *extconfig.Schema {
@@ -299,20 +300,13 @@ func TestAMovedIgnitionTurnsChatWarmingOffOnlyInAKeeperItStarted(t *testing.T) {
 func TestAMoveWhoseSettingsWriteFailsLeavesTheKeeperOffAndTurnsChatWarmingOffNextTime(t *testing.T) {
 	k := newMovingKeeper(t, true, false, nil)
 	k.writeIgnition(t, map[string]any{"enabled": true, "start_hour": 6})
-	if os.Geteuid() == 0 {
-		t.Skip("root writes into a read-only folder, so the settings write cannot be made to fail")
-	}
 	publisher := filepath.Join(k.c.pkgDir, ".settings", strings.Split(k.pkg, "/")[0])
 	if err := os.MkdirAll(publisher, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(publisher, 0o500); err != nil {
-		t.Fatal(err)
-	}
+	unlock := testenv.LockFolder(t, publisher)
 	k.c.moveSettingsHeld(context.Background())
-	if err := os.Chmod(publisher, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	unlock()
 	if p := k.c.cur.Load().pkgs[k.pkg]; p.Enabled {
 		t.Fatal("the package was turned on although its settings could not be written")
 	}

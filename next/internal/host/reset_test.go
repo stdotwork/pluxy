@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -84,7 +82,7 @@ func resetAccount(id string) protocol.Account {
 }
 
 func TestQuotaKeepsCleanedResets(t *testing.T) {
-	ext := startResetFake(t, "reset-56")
+	ext := startResetFake(t, "reset-57")
 	q, e := ext.Quota(context.Background(), resetAccount("a"))
 	if e != nil {
 		t.Fatal(e)
@@ -101,18 +99,18 @@ func TestQuotaKeepsCleanedResets(t *testing.T) {
 	}
 }
 
-func TestQuotaDropsResetsBelowMinor56(t *testing.T) {
-	ext := startResetFake(t, "reset-55")
+func TestQuotaDropsResetsBelowMinor57(t *testing.T) {
+	ext := startResetFake(t, "reset-56")
 	q, e := ext.Quota(context.Background(), resetAccount("a"))
 	if e != nil || len(q.Resets) != 0 {
-		t.Errorf("quota = %+v, %+v, want no resets from an extension below minor 56", q, e)
+		t.Errorf("quota = %+v, %+v, want no resets from an extension below minor 57", q, e)
 	}
 }
 
 func TestQuotaRefusesBadResets(t *testing.T) {
 	for _, variant := range []string{"many", "noid", "longid"} {
 		t.Run(variant, func(t *testing.T) {
-			ext := startResetFake(t, "reset-56-"+variant)
+			ext := startResetFake(t, "reset-57-"+variant)
 			if _, e := ext.Quota(context.Background(), resetAccount("a")); e == nil || e.Code != llm.CodeExtensionProtocol {
 				t.Errorf("quota with %s resets = %+v, want extension_protocol", variant, e)
 			}
@@ -121,7 +119,7 @@ func TestQuotaRefusesBadResets(t *testing.T) {
 }
 
 func TestUseResetOutcomes(t *testing.T) {
-	ext := startResetFake(t, "reset-56")
+	ext := startResetFake(t, "reset-57")
 	if !UsesResets(ext.Info()) {
 		t.Fatalf("info = %+v, want UsesResets", ext.Info())
 	}
@@ -139,7 +137,7 @@ func TestUseResetOutcomes(t *testing.T) {
 }
 
 func TestUseResetRefusesAnOutcomeOutsideTheFour(t *testing.T) {
-	ext := startResetFake(t, "reset-56")
+	ext := startResetFake(t, "reset-57")
 	_, e := ext.UseReset(context.Background(), resetAccount("spent"), protocol.ResetUse{ID: "r1", RequestID: "req-12345678"})
 	if e == nil || e.Code != llm.CodeExtensionProtocol {
 		t.Errorf("an outcome of spent = %+v, want extension_protocol", e)

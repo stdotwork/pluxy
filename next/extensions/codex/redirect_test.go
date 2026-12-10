@@ -14,7 +14,7 @@ import (
 
 func trustProbe(t *testing.T, p sdktest.RedirectProbe) {
 	t.Helper()
-	originals := map[**http.Client]*http.Client{&client: client, &loginClient: loginClient, &authClient: authClient}
+	originals := map[**http.Client]*http.Client{&client: client, &authClient: authClient}
 	for slot, original := range originals {
 		trusting := *original
 		trusting.Transport = sdk.Upstream(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: p.RootCAs}})

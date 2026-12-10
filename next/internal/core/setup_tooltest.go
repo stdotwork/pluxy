@@ -213,7 +213,7 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 
 	var fileData []byte
 	if settingsPath := toolSettingsPath(id); settingsPath != "" {
-		f, openErr := openToolFile(userHomeDir(), settingsPath, false)
+		f, openErr := openToolFile(userHomeDir(), settingsPath)
 		if openErr != nil {
 			if keyID == "" {
 				return management.ClientTestResult{}, fileError(openErr)

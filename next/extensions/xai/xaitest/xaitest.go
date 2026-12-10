@@ -402,7 +402,7 @@ const (
 		`"creditUsagePercent":42.5,"productUsage":[{"product":"grok-build","usagePercent":30}]}}`
 	BillingBody = `{"config":{"monthlyLimit":{"val":"15000"},"used":{"val":"16000"},"onDemandCap":{"val":"5000"},` +
 		`"prepaidBalance":{"val":"2500"},"billingPeriodStart":"2026-11-01T00:00:00Z","billingPeriodEnd":"2026-12-01T00:00:00Z"}}`
-	UserBody     = `{"subscriptionTier":"SUBSCRIPTION_TIER_SUPER_GROK_PRO"}`
+	UserBody     = `{"subscriptionTier":"SuperGrokPro"}`
 	SettingsBody = `{"subscription_tier_display":"SuperGrok"}`
 )
 
