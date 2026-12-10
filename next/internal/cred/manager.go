@@ -30,7 +30,7 @@ type Providers interface {
 type Provider interface {
 	Info() protocol.Info
 	Login(ctx context.Context, account protocol.Account, login protocol.Login) LoginCall
-	Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error)
+	Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error)
 }
 
 type LoginCall interface {
@@ -90,6 +90,9 @@ type Manager struct {
 	leaseMu            sync.Mutex
 	leaseHome          string
 	shareWake          chan struct{}
+	askHome            func(id string) bool
+	refused            map[string]refusal
+	leaseCh            chan struct{}
 	lapsing            map[string]chan struct{}
 	spent              map[string]spentToken
 }
@@ -103,6 +106,7 @@ type flight struct {
 	version uint64
 	noting  bool
 	noStart bool
+	reason  string
 	done    chan struct{}
 	rec     Record
 	err     *llm.Error
@@ -130,7 +134,7 @@ func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
 		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{},
-		lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}}
+		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -381,7 +385,7 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 			m.renewLater(rec)
 		}
 	} else if m.due(rec) {
-		r, e := m.renew(ctx, rec, false)
+		r, e := m.renew(ctx, rec, false, m.timedReason(rec.Credential))
 		now = m.now()
 		switch {
 		case e == nil && (r.Registration != rec.Registration || r.Extension != extension):
@@ -424,6 +428,9 @@ func (m *Manager) waitingError(rec Record, now time.Time) *llm.Error {
 
 func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool {
 	rec, ok := m.store.Get(id)
+	if ok && rec.Home != "" {
+		return m.askForLease(ctx, rec, version)
+	}
 	if !ok || rec.State == StateReauth || !m.Refreshable(rec) {
 		return false
 	}
@@ -437,7 +444,7 @@ func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool 
 	if recent {
 		return false
 	}
-	r, e := m.renew(ctx, rec, false)
+	r, e := m.renew(ctx, rec, false, protocol.RefreshRejected)
 	if rejectedGrant(e) && r.Registration == rec.Registration && r.State == StateReauth {
 		m.mu.Lock()
 		m.spent[id] = spentToken{reg: r.Registration, cred: r.Credential}
@@ -460,7 +467,7 @@ func (m *Manager) Refresh(ctx context.Context, id string) (Record, error) {
 	if rec.Disabled {
 		return rec, fmt.Errorf("%w: account %q is disabled", ErrConflict, id)
 	}
-	r, e := m.renew(ctx, rec, true)
+	r, e := m.renew(ctx, rec, true, protocol.RefreshManual)
 	if e != nil {
 		return r, e
 	}
@@ -514,7 +521,7 @@ func (m *Manager) retryAt(r Record) time.Time {
 	return time.Time{}
 }
 
-func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *llm.Error) {
+func (m *Manager) renew(ctx context.Context, seen Record, force bool, reason string) (Record, *llm.Error) {
 	for {
 		m.mu.Lock()
 		cur, ok := m.store.Get(seen.ID)
@@ -546,7 +553,7 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool) (Record, *
 				m.mu.Unlock()
 				return cur, e
 			}
-			f = m.startFlight(cur, nostart.In(ctx))
+			f = m.startFlight(cur, nostart.In(ctx), reason)
 		}
 		m.mu.Unlock()
 		select {
@@ -571,24 +578,31 @@ func (m *Manager) renewLater(seen Record) {
 	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {
 		return
 	}
-	m.startFlight(cur, false)
+	m.startFlight(cur, false, m.timedReason(cur.Credential))
 }
 
-func (m *Manager) startFlight(cur Record, noStart bool) *flight {
-	f := &flight{version: cur.Version, noting: cur.Renewing == nil, noStart: noStart, done: make(chan struct{})}
+func (m *Manager) timedReason(c protocol.Credential) string {
+	if c.ExpiresAt != 0 && c.ExpiresAt-int64(refreshLead/time.Second) <= m.now().Unix() {
+		return protocol.RefreshExpiry
+	}
+	return protocol.RefreshScheduled
+}
+
+func (m *Manager) startFlight(cur Record, noStart bool, reason string) *flight {
+	f := &flight{version: cur.Version, noting: cur.Renewing == nil, noStart: noStart, reason: reason, done: make(chan struct{})}
 	m.flights[cur.ID] = f
 	m.wg.Add(1)
 	go m.runRenewal(cur, f)
 	return f
 }
 
-func (m *Manager) refresh(p Provider, acct protocol.Account, noStart bool) (*protocol.Credential, *llm.Error) {
+func (m *Manager) refresh(p Provider, acct protocol.Account, f *flight) (*protocol.Credential, *llm.Error) {
 	ctx, cancel := context.WithTimeout(m.ctx, refreshTimeout)
 	defer cancel()
-	if noStart {
+	if f.noStart {
 		ctx = nostart.With(ctx)
 	}
-	cred, perr := p.Refresh(ctx, acct)
+	cred, perr := p.Refresh(ctx, acct, f.reason)
 	if perr != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && m.ctx.Err() == nil {
 		return nil, &llm.Error{Code: llm.CodeExtensionTimeout, Scope: llm.ScopeEndpoint,
 			Message: fmt.Sprintf("the extension did not finish the refresh within %s", llm.WholeSeconds(refreshTimeout))}
@@ -631,7 +645,7 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 		}
 		cur = claimed
 		acct := protocol.Account{ID: cur.ID, Settings: cur.Account.Settings, Credential: &cur.Credential, ProxyURL: cur.Account.ProxyURL, Headers: cur.Account.Headers}
-		cred, perr := m.refresh(p, acct, f.noStart)
+		cred, perr := m.refresh(p, acct, f)
 		rec, e = m.apply(cur, earlier, cred, perr)
 	}
 	m.mu.Lock()
@@ -1072,6 +1086,9 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			log.Printf("credentials: account %s: its home %s sent a new lease", route.LogName(next.ID, next.Name()), home)
 			m.changed()
 			m.credentialChanged(next.ID)
+			m.mu.Lock()
+			m.leaseArrivedLocked()
+			m.mu.Unlock()
 			return next, nil
 		}
 		m.mu.Lock()
@@ -1085,6 +1102,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		next, err := m.store.Create(rec)
 		if err == nil {
 			delete(m.renewals, next.ID)
+			m.leaseArrivedLocked()
 		}
 		m.mu.Unlock()
 		if errors.Is(err, ErrExists) {
@@ -1203,6 +1221,7 @@ func (m *Manager) remove(id string) error {
 	}
 	m.mu.Lock()
 	delete(m.renewals, id)
+	delete(m.refused, id)
 	delete(m.spent, id)
 	m.wakeExpiryLocked(id)
 	for _, l := range m.logins {

@@ -28,8 +28,9 @@ const (
 )
 
 var notRouted = map[string]string{
-	"needs_login": "the account needs a new sign-in",
-	"broken":      "the account cannot be used",
+	"needs_login":      "the account needs a new sign-in",
+	"broken":           "the account cannot be used",
+	"waiting_for_home": "the account waits for its home to send a new sign-in",
 }
 
 type windowHost interface {
