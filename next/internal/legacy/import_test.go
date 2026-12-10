@@ -703,6 +703,7 @@ func TestImportedClaudeSetupTokenIsASignIn(t *testing.T) {
 claude-api-key:
   - {api-key: " sk-ant-oat01-fake "}
   - {api-key: sk-ant-api03-fake}
+  - {api-key: gw-sk-ant-oat01-fake}
 `)
 	accounts := asJSON(t, res.Config["extensions"]).(map[string]any)[Claude].(map[string]any)["accounts"].([]any)
 	var creds []any
@@ -712,6 +713,7 @@ claude-api-key:
 	want := []any{
 		map[string]any{"kind": "oauth", "access_token": "sk-ant-oat01-fake"},
 		map[string]any{"kind": "api_key", "api_key": "sk-ant-api03-fake"},
+		map[string]any{"kind": "api_key", "api_key": "gw-sk-ant-oat01-fake"},
 	}
 	if !reflect.DeepEqual(creds, want) {
 		t.Errorf("credentials = %v, want the setup token as a sign-in and the key as an API key", creds)
