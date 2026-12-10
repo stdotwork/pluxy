@@ -1912,10 +1912,12 @@ from an error, and from the program's output while the call runs, as for a login
 ```
 
 Since 0.55, and only to an extension that reports `protocol_minor` 55 or more, `refresh_reason` says why
-core renews the credential, for a provider whose token endpoint takes the reason: `scheduled` (its
-`refresh_at` has come), `expiry` (its `access_token` expires within 5 minutes or has expired),
-`rejected` (the upstream refused it) or `manual` (someone asked for a renewal through the
-management API). An extension that does not know the value treats it as absent.
+core renews the credential, for a provider whose token endpoint takes the reason: `scheduled` (the
+time core renews it at has come: its `refresh_at`, or an earlier one for a sign-in it
+[shares](#lease)), `expiry` (its `expires_at` is within 5 minutes or past), `rejected` (the upstream
+refused it) or `manual` (someone asked for a renewal through the management API). A renewal already
+running when another reason comes up carries the reason of the one that started it. An extension that
+does not know the value treats it as absent.
 
 The reply is one frame: `refresh.done` with the renewed credential, whole (core replaces the
 stored one with it; keep the old refresh token when the provider did not send a new one), or an

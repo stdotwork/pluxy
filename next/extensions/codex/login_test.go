@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/sdktest"
@@ -66,6 +68,25 @@ func TestRefreshSendsWhatTheOfficialClientSends(t *testing.T) {
 		if len(got) != 1 || !maps.Equal(got[0], wantBody) {
 			t.Errorf("reason %q: renewal bodies %v, want one %v", reason, got, wantBody)
 		}
+	}
+}
+
+func TestSlowRenewalEndsAsUnavailable(t *testing.T) {
+	srv := codextest.New(t)
+	srv.RefreshDelay = time.Minute
+	defer func(d time.Duration) { refreshTimeout = d }(refreshTimeout)
+	refreshTimeout = 50 * time.Millisecond
+	access, refreshToken, _ := srv.Grant()
+	_, err := refresh(context.Background(), sdk.RefreshCall{Account: testAccount(srv, subscription(access, refreshToken))})
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeUnavailable || e.Scope != llm.ScopeEndpoint || e.Retryable {
+		t.Errorf("err = %v, want a non-retryable unavailable error for the endpoint", err)
+	}
+}
+
+func TestSignInWithoutAnAccountIsRefused(t *testing.T) {
+	if _, err := grantFrom(&tokenResponse{AccessToken: "a", RefreshToken: "r"}, nil); err == nil {
+		t.Error("a sign-in that names no ChatGPT account was accepted")
 	}
 }
 
