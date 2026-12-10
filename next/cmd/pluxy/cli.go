@@ -65,6 +65,7 @@ type opts struct {
 	linkFor                                        time.Duration
 	linkName                                       string
 	requestID                                      string
+	session                                        string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {

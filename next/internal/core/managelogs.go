@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
 	"math"
 	"mime"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -118,13 +118,13 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
 			return
 		}
-		content, err := io.ReadAll(io.LimitReader(f, maxJSONLogBytes+1))
-		if err != nil {
-			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "could not read log content"}})
+		content, err := bounded.ReadAll(f, maxJSONLogBytes)
+		if errors.Is(err, bounded.ErrTooLarge) {
+			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
 			return
 		}
-		if len(content) > maxJSONLogBytes {
-			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
+		if err != nil {
+			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "could not read log content"}})
 			return
 		}
 		manage.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "size": len(content), "content": string(content)})

@@ -27,11 +27,26 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 56
+const Minor = 57
+
+// RefreshReasonMinor is the minor version that adds why core renews a credential to a refresh
+// call (Call.RefreshReason).
+const RefreshReasonMinor = 56
+
+// Why core renews a credential, in a refresh call's RefreshReason: the time core renews it at
+// has come (RefreshScheduled), its access token expires within minutes or has expired
+// (RefreshExpiry), the upstream refused it (RefreshRejected), or someone asked for a renewal
+// (RefreshManual). A renewal already running carries the reason of the trigger that started it.
+const (
+	RefreshScheduled = "scheduled"
+	RefreshExpiry    = "expiry"
+	RefreshRejected  = "rejected"
+	RefreshManual    = "manual"
+)
 
 // ResetMinor is the minor version that adds banked resets: a quota reading's Resets and the
 // use_reset operation.
-const ResetMinor = 56
+const ResetMinor = 57
 
 // CredentialShapeMinor is the minor version that adds what a provider declares about its
 // credentials (Info.Credential).
@@ -98,7 +113,7 @@ const (
 	// OpLease turns an account's stored credential into a lease (minor version 52): what calls
 	// need and nothing that renews or re-creates the sign-in.
 	OpLease = "lease"
-	// OpUseReset spends one banked reset of an account (minor version 56). Core sends it only
+	// OpUseReset spends one banked reset of an account (minor version 57). Core sends it only
 	// when a person asks through the management API.
 	OpUseReset = "use_reset"
 )
@@ -138,7 +153,7 @@ const (
 	TypeLoginFileResult = "login_file.result"
 	// TypeLeaseDone answers a lease call (minor version 52).
 	TypeLeaseDone = "lease.done"
-	// TypeResetResult answers a use_reset call (minor version 56).
+	// TypeResetResult answers a use_reset call (minor version 57).
 	TypeResetResult = "reset.result"
 )
 
@@ -194,8 +209,11 @@ type Call struct {
 	// 49): an event whose raw would not fit one frame may send that raw first in raw.part events,
 	// and then go without it.
 	RawParts bool `json:"raw_parts,omitempty"`
-	// Reset is the reset a use_reset call spends (minor version 56).
+	// Reset is the reset a use_reset call spends (minor version 57).
 	Reset *ResetUse `json:"reset,omitempty"`
+	// RefreshReason is why core renews the credential, on a refresh call (minor version 56): one
+	// of RefreshScheduled, RefreshExpiry, RefreshRejected and RefreshManual.
+	RefreshReason string `json:"refresh_reason,omitempty"`
 }
 
 // AttachFrame is a frame on an attach connection after the attach call (minor version 39). Each
@@ -601,14 +619,14 @@ const (
 	ResetUnavailable = "unavailable"
 )
 
-// ResetUse is what a use_reset call spends (minor version 56). RequestID is the idempotency key
+// ResetUse is what a use_reset call spends (minor version 57). RequestID is the idempotency key
 // the extension sends to the provider: the same RequestID again never spends a second reset.
 type ResetUse struct {
 	ID        string `json:"id"`
 	RequestID string `json:"request_id"`
 }
 
-// ResetResult answers a use_reset call (minor version 56). Outcome is one of ResetUsed,
+// ResetResult answers a use_reset call (minor version 57). Outcome is one of ResetUsed,
 // ResetAlreadyUsed, ResetNotNeeded and ResetUnavailable.
 type ResetResult struct {
 	Outcome string `json:"outcome"`
@@ -717,7 +735,7 @@ type Reply struct {
 	File       *FileAccount `json:"file,omitempty"`
 	Quota      *Quota       `json:"quota,omitempty"`
 	Diagnostic *Diagnostic  `json:"diagnostic,omitempty"`
-	// ResetResult is a reset.result's answer (minor version 56).
+	// ResetResult is a reset.result's answer (minor version 57).
 	ResetResult *ResetResult `json:"reset_result,omitempty"`
 }
 
@@ -739,9 +757,10 @@ func WriteFrame(w io.Writer, v any) error {
 			}
 		}
 	}
-	var buf bytes.Buffer
+	buf := getBuffer()
+	defer putBuffer(buf)
 	buf.Write(make([]byte, 4))
-	b, err := encodeFrame(&buf, v)
+	b, err := encodeFrame(buf, v)
 	if err != nil {
 		return err
 	}
@@ -768,7 +787,7 @@ const spliceMin = 4 << 10
 
 const objectsAroundNativeBody = 3
 
-const maxPooled = 4 << 20
+const maxPooled = 4 * MaxPiece
 
 var spliceMark = []byte(`"` + rand.Text() + `"`)
 

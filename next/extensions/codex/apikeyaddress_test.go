@@ -48,9 +48,9 @@ func TestAPIKeyLoginBindsGatewayAddress(t *testing.T) {
 		t.Errorf("account settings base_url: KeyAddress = (%q, %v), want (%q, true)", bound, ok, srv.URL+"/backend-api/codex")
 	}
 
-	old := loginClient.Transport
-	t.Cleanup(func() { loginClient.Transport = old })
-	loginClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	old := authClient.Transport
+	t.Cleanup(func() { authClient.Transport = old })
+	authClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != "https://api.openai.com/v1/models" {
 			t.Errorf("default login checked %s", r.URL)
 		}

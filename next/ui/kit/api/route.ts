@@ -62,14 +62,25 @@ export interface ProviderOff {
   accounts: string[];
 }
 
+export interface RouteBound {
+  id: string;
+  name?: string;
+  account: string;
+  model: string;
+  expires: string;
+}
+
 export interface RoutePlan {
   model: string;
   account?: string;
+  session?: string;
   virtual?: string;
+  fallback?: boolean;
   chain?: ChainStep[];
   strategy: string;
   decided_by?: string;
   affinity: boolean;
+  bound?: RouteBound;
   tries_at_most?: number;
   order: RouteStep[];
   left_out: RouteLeftOut[];
@@ -77,9 +88,10 @@ export interface RoutePlan {
 }
 
 export const routeApi = (host: Host) => ({
-  route: (model: string, account?: string) => {
+  route: (model: string, account?: string, session?: string) => {
     const query = new URLSearchParams({ model });
     if (account) query.set("account", account);
+    if (session) query.set("session", session);
     return host.call<unknown>("GET", `/route?${query}`);
   },
 });
