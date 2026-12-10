@@ -1,0 +1,15 @@
+{
+  "manifest_version": 0,
+  "id": "pluxy/ollama-quota",
+  "version": "0.1.0",
+  "title": "Ollama Cloud",
+  "summary": "Shows the quota of an Ollama Cloud account beside your other accounts. It only reads quota and takes no requests.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "ollama-quota",
+    "linux/arm64": "ollama-quota",
+    "darwin/amd64": "ollama-quota",
+    "darwin/arm64": "ollama-quota",
+    "windows/amd64": "ollama-quota.exe"
+  }
+}

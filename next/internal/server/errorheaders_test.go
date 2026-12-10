@@ -41,7 +41,7 @@ func TestRetryAfterOnUnavailable(t *testing.T) {
 }
 
 func TestClientKeyRefusalSaysDoNotRetry(t *testing.T) {
-	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}}})
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}}}, nil)
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/chat/completions"},
 		{http.MethodPost, "/v1/responses"},
@@ -122,7 +122,7 @@ func (s *swapSource) Acquire() (*Generation, func()) { return s.g.Load(), func()
 func TestClientKeyRefusalOnOpenWebSocket(t *testing.T) {
 	src := &swapSource{}
 	src.g.Store(&Generation{Config: &Config{ClientKeys: []string{"k"}}})
-	srv := httptest.NewServer(NewHandler(src))
+	srv := httptest.NewServer(NewHandler(src, nil))
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

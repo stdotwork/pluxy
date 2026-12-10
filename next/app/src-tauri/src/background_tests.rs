@@ -102,6 +102,7 @@ struct Systemd {
     calls: Vec<(String, PathBuf)>,
     refuse: Option<String>,
     restarts: u32,
+    logs: Option<String>,
 }
 
 impl Systemd {
@@ -113,7 +114,7 @@ impl Systemd {
             ),
             None => (Value::Null, Value::Null),
         };
-        serde_json::json!({
+        let mut out = serde_json::json!({
             "installed": self.unit.is_some(),
             "unit": "/home/someone/.config/systemd/user/pluxy.service",
             "program": program,
@@ -124,8 +125,11 @@ impl Systemd {
             "enabled": self.unit.is_some(),
             "starts_at_boot": self.unit.is_some(),
             "answering": self.core.is_some(),
-        })
-        .to_string()
+        });
+        if let Some(logs) = &self.logs {
+            out["logs"] = Value::String(logs.clone());
+        }
+        out.to_string()
     }
 
     fn reply(&self, code: i32) -> Ran {
@@ -296,16 +300,24 @@ impl Place {
     }
 
     fn version(&self, n: u32) -> String {
-        let p = self.dir.join(format!("program-{n}"));
-        fs::write(
-            &p,
-            format!("#!/bin/sh\necho 'version {n} only stands in' >&2\nexit 1\n"),
-        )
-        .unwrap();
-        {
+        #[cfg(unix)]
+        let p = {
             use std::os::unix::fs::PermissionsExt;
+            let p = self.dir.join(format!("program-{n}"));
+            fs::write(
+                &p,
+                format!("#!/bin/sh\necho 'version {n} only stands in' >&2\nexit 1\n"),
+            )
+            .unwrap();
             fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+            p
+        };
+        #[cfg(windows)]
+        let p = {
+            let p = self.dir.join(format!("program-{n}.exe"));
+            fs::write(&p, format!("MZ version {n} only stands in")).unwrap();
+            p
+        };
         self.adopt(&p)
     }
 
@@ -681,9 +693,17 @@ fn the_row_reads_systemd_for_the_apps_config() {
     assert_eq!(
         c.background_query().background_row(),
         background::View::On {
-            logs: background::LOGS
+            logs: background::LOGS.into()
         }
     );
+    sd.lock().unwrap().logs = Some(r"C:\Users\a\AppData\Local\pluxy\logs\service.log".into());
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::On {
+            logs: r"C:\Users\a\AppData\Local\pluxy\logs\service.log".into()
+        }
+    );
+    sd.lock().unwrap().logs = None;
     sd.lock().unwrap().unit = Some((p.program(&a), "/home/someone/.pluxy/config.json".into()));
     assert!(matches!(
         c.background_query().background_row(),
@@ -717,10 +737,12 @@ fn turning_it_on_lets_go_of_the_apps_socket_and_turning_it_off_runs_pluxy_in_the
 
     c.set_background(true).unwrap();
     assert_eq!(c.core_pid(), None);
+    #[cfg(target_os = "linux")]
     assert!(
         !std::path::Path::new(&format!("/proc/{child}")).exists(),
         "the app's pluxy still runs"
     );
+    let _ = child;
     let core = core_of(&mut c);
     assert_eq!((core.state, core.background), ("running", true));
     assert_eq!(answers(&c), 200);

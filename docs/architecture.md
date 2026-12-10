@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Quota from other services (`quota-readers`), a quota reader for Ollama Cloud and Z.ai accounts, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `next/quotereader`, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -70,7 +70,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Both sides read the connection's messages through one loop that hands each type to its handler (`wire.go`), and keep their files through `store.go`. Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing beyond why its last link ended |
 | `service` | Core as the user's background service, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`), through one `Manager` (`manager.go`). On Linux a systemd user service: writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` (`systemd.go`). On Windows a sign-in task in Task Scheduler (`task.go`, `task_windows.go`) that runs `pluxy service run`, which starts core again whenever it stops and writes `logs/service.log` (`supervise.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
-| `secretshapes` | The table of secret shapes both redactors are tested against |
+| `secretshapes` | The table of secret shapes both redactors are tested against, and `NeverLeaks`, the never-leaks property the redaction tests share: seeded random secrets at random places in random text, cut at random points, checked absent from each output; and `ScrubLeaks`, the classes of text `scrub` is known to leak from, with examples: a shape property lets a secret through only when its place in the text is in one of them |
 | `scrub` | Removes secret values (tokens and keys by shape, labelled values) from provider error text and keeps its words |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
@@ -435,7 +435,10 @@ match.
 - Resources an upstream keeps for an account (files, caches, batches, background jobs):
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
-  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
+  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first. Core
+  keeps the store in `state/bindings.json` (`next/internal/core/bindings.go`), saved within 2
+  seconds after a binding is added, moves or goes, and at a stop, so a call after a restart goes to
+  the right account first.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
@@ -460,7 +463,8 @@ match.
   404 naming one of its files or its previous response is skipped the same way.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
-  needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also
+  needs a redaction test against `next/internal/secretshapes/shapes.go` and its `NeverLeaks`
+  property (`next/internal/secretshapes/neverleaks.go`). Provider error text is also
   scrubbed of secret shapes by `next/internal/scrub` where it enters core (`host.normalizeEvent`)
   and where core keeps or serves it (routing's summaries and saved state, saved sign-in refusals,
   `GET /logs`, notifications); a new place that keeps or serves it uses `scrub.Text`.
@@ -568,7 +572,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `next/extensions/quota-readers/quotareaderstest` | Ollama Cloud's balance and Z.ai's quota limit calls |
+| `next/quotereader/quotereadertest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |

@@ -79,6 +79,7 @@ type Node struct {
 	ended      *management.LinkEnded
 	cancelConn context.CancelFunc
 	onHome     func(home string)
+	onLeases   func(home string, accounts []json.RawMessage, keep []string)
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
@@ -138,6 +139,12 @@ func (n *Node) OnHomeChange(f func(home string)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onHome = f
+}
+
+func (n *Node) OnLeases(f func(home string, accounts []json.RawMessage, keep []string)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onLeases = f
 }
 
 func (n *Node) Start() {
@@ -489,7 +496,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 		return false, homeUnreachable(err)
 	}
 	defer ws.CloseNow()
-	ws.SetReadLimit(maxMessage)
+	ws.SetReadLimit(maxLeases)
 	if err := wsjson.Write(dctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS}); err != nil {
 		return false, homeUnreachable(err)
 	}
@@ -528,15 +535,29 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			}
 		}
 	}()
-	err = p.serve(sctx, n.fromHome(p), nil)
+	err = p.serve(sctx, n.fromHome(p, l), nil)
 	if gone := (*goneError)(nil); errors.As(err, &gone) {
 		return true, err
 	}
 	return true, homeUnreachable(err)
 }
 
-func (n *Node) fromHome(p *peer) handlers {
+func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 	return handlers{
+		msgLeases: func(_ context.Context, raw json.RawMessage) error {
+			var m leasesMessage
+			if err := json.Unmarshal(raw, &m); err != nil {
+				log.Printf("error: link: the home's accounts message cannot be read, so the accounts it lends stay as they were: %v", err)
+				return nil
+			}
+			n.mu.Lock()
+			f, current := n.onLeases, n.link == l
+			n.mu.Unlock()
+			if f != nil && current {
+				f(l.HomeID, m.Accounts, m.Keep)
+			}
+			return nil
+		},
 		msgUnlinked: on(func(_ context.Context, m message) error {
 			_ = p.ws.Close(websocket.StatusNormalClosure, "")
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
