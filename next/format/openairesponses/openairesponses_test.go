@@ -393,8 +393,23 @@ func TestUpstreamFrameBeforeResponseCreatedKeepsUpstreamResponse(t *testing.T) {
 	if got := upstreamEvent(start.Raw); got != "response.created" {
 		t.Fatalf("response start raw %s, want the response.created frame", start.Raw)
 	}
-	if got, want := strings.Join(messageFrames(t, stream), "\n"), strings.Join(stream[1:], "\n"); got != want {
+	want := strings.Join([]string{stream[1], stream[0], stream[2], stream[3], stream[4], stream[5]}, "\n")
+	if got := strings.Join(messageFrames(t, stream), "\n"); got != want {
 		t.Errorf("client got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCodexRateLimitsReachMessageClientsOnly(t *testing.T) {
+	stream := []string{
+		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","created_at":7,"status":"in_progress","model":"up","output":[]}}`,
+		`{"type":"codex.rate_limits","plan_type":"plus","rate_limits":{"primary":{"used_percent":12}}}`,
+		`{"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","status":"completed","model":"up","output":[]}}`,
+	}
+	if got := strings.Join(messageFrames(t, stream), "\n"); got != strings.Join(stream, "\n") {
+		t.Errorf("message client got:\n%s\nwant:\n%s", got, strings.Join(stream, "\n"))
+	}
+	if out := strings.Join(writeNative(t, stream), "\n"); strings.Contains(out, "codex.rate_limits") {
+		t.Errorf("SSE client got a codex.rate_limits frame:\n%s", out)
 	}
 }
 
