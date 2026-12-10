@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/resources"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 func TestResourceBindingsSurviveARestart(t *testing.T) {
@@ -20,8 +21,8 @@ func TestResourceBindingsSurviveARestart(t *testing.T) {
 	r.core.Stop()
 
 	file := filepath.Join(StateDir(r.core.opts.ConfigPath), bindingsFile)
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("%s: %v %v, want a file with mode 0600", file, info, err)
+	if private, err := testenv.PrivateFile(file); err != nil || !private {
+		t.Fatalf("%s: private %v, %v", file, private, err)
 	}
 	time.Sleep(100 * time.Millisecond)
 	c, err := Start(Options{ConfigPath: r.core.opts.ConfigPath})
