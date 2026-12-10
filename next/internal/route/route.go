@@ -1187,8 +1187,6 @@ func (c *call) searchGoesOn(e *llm.Error) bool {
 	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
 }
 
-// MayHaveRun reports whether a call that failed with e may still have run upstream, so that
-// running it again could do its work twice.
 func MayHaveRun(e *llm.Error) bool {
 	if e == nil || e.Status >= 400 && e.Status < 500 {
 		return false

@@ -87,7 +87,7 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 			select {
 			case <-e.done:
 			case <-r.Context().Done():
-				clientFormat{}.writeError(w, &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
+				clientFormat{}.writeError(w, cancelledError())
 				return
 			}
 			if e.kept {
