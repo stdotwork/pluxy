@@ -263,7 +263,7 @@ func (s *State) prunePauses(cutoff time.Time) {
 func (p *pause) error(now time.Time) *llm.Error {
 	wait := max(p.until.Sub(now), time.Second)
 	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: ProviderPaused,
-		RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
+		Paused: p.provider, RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
 		Message: fmt.Sprintf("%s failed %d times in a row (%s), so pluxy holds back its accounts; it tries again in %s",
 			shortProvider(p.provider), p.fails, pauseCause(p.reason), llm.WholeSeconds(wait))}
 }

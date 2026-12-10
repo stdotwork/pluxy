@@ -1241,7 +1241,8 @@ account's `upstream_model` when it differs, the `served_model` the upstream repl
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
 `tokens`. `error_code` is the failure's error code (`rate_limit`, `unavailable`, ...), or
 `provider_paused` when the request failed because pluxy had paused its provider (see
-[`routing.pause_provider_after`](config.md#routing)).
+[`routing.pause_provider_after`](config.md#routing)); such a request that no account took has that
+`provider` and no `account`.
 
 `ttft_ms`, the time to first token, runs from when core received the request to when the first part
 of the model's output (text, reasoning, tool call input or generated media) reached core, retries
