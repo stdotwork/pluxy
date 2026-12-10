@@ -73,6 +73,8 @@ func healthFix(id, action string) string {
 		return "pluxy account enable " + id
 	case management.ActionWait:
 		return "wait, or: pluxy account clear " + id
+	case management.ActionCheckHome:
+		return "check that your home is online: pluxy link status"
 	}
 	return "-"
 }

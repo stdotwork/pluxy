@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/quotastore"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -71,14 +71,14 @@ func (c *Core) handleQuotaHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	kept, err := c.quotaHistory(id, since, until)
 	if err != nil {
-		manage.WriteError(w, http.StatusInternalServerError, "internal", "reading the quota history: "+err.Error())
+		respond.Error(w, http.StatusInternalServerError, "internal", "reading the quota history: "+err.Error())
 		return
 	}
 	out := management.QuotaHistoryReply{Account: id, Readings: make([]management.QuotaReply, 0, len(kept))}
 	for _, k := range kept {
 		out.Readings = append(out.Readings, management.QuotaReply{FetchedAt: k.At.UTC(), Source: k.Source, Quota: k.Quota})
 	}
-	manage.WriteJSON(w, http.StatusOK, out)
+	respond.JSON(w, http.StatusOK, out)
 }
 
 func historyRange(q url.Values, now time.Time) (since, until time.Time, err error) {

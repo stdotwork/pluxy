@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
@@ -76,4 +77,27 @@ func cleanText(s string) string {
 		s = string(r[:300]) + "…"
 	}
 	return s
+}
+
+func (c *Core) wakeForLeases() {
+	now := time.Now()
+	var next time.Time
+	for _, r := range c.creds.Records() {
+		if _, at := c.creds.WaitingForHome(r, now); at.After(now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	c.leaseWakeMu.Lock()
+	defer c.leaseWakeMu.Unlock()
+	if c.leaseWake != nil {
+		c.leaseWake.Stop()
+	}
+	if next.IsZero() || c.bgCtx.Err() != nil {
+		return
+	}
+	c.leaseWake = time.AfterFunc(time.Until(next)+10*time.Millisecond, func() {
+		if c.bgCtx.Err() == nil {
+			c.accountsChanged()
+		}
+	})
 }

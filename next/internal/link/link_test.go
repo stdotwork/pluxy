@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
@@ -467,14 +468,14 @@ func TestAHostileHomeCannotRushOrSpoofTheDevice(t *testing.T) {
 	match := "amber-otter-maple"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "evil\x1b[2J", Link: management.LinkOpen})
+		respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "evil\x1b[2J", Link: management.LinkOpen})
 	})
 	mux.HandleFunc("POST "+requestsPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusAccepted, askReply{ID: "abc", Secret: "def", Match: match, ExpiresAt: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)})
+		respond.JSON(w, http.StatusAccepted, askReply{ID: "abc", Secret: "def", Match: match, ExpiresAt: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)})
 	})
 	mux.HandleFunc("GET "+requestsPath+"/abc", func(w http.ResponseWriter, _ *http.Request) {
 		gets.Add(1)
-		writeJSON(w, http.StatusOK, answer{State: answerPending})
+		respond.JSON(w, http.StatusOK, answer{State: answerPending})
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -503,13 +504,13 @@ func TestAHomesErrorTextIsCleanedAndItsCoreIDChecked(t *testing.T) {
 	coreID := homeID
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, management.Descriptor{CoreID: coreID, Name: "h", Link: management.LinkOpen})
+		respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: coreID, Name: "h", Link: management.LinkOpen})
 	})
 	mux.HandleFunc("POST "+requestsPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusAccepted, askReply{ID: "abc", Secret: "def", Match: "amber-otter-maple", ExpiresAt: time.Now().Add(time.Minute)})
+		respond.JSON(w, http.StatusAccepted, askReply{ID: "abc", Secret: "def", Match: "amber-otter-maple", ExpiresAt: time.Now().Add(time.Minute)})
 	})
 	mux.HandleFunc("GET "+requestsPath+"/abc", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusTeapot, "x\ny", "ok\nlink: linked to server-x\x1b[2J")
+		respond.Error(w, http.StatusTeapot, "x\ny", "ok\nlink: linked to server-x\x1b[2J")
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -590,7 +591,7 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 		t.Run(code.String(), func(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
-				writeJSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkClosed})
+				respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkClosed})
 			})
 			mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
 				ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
@@ -887,13 +888,13 @@ func TestALinkedDeviceShowsNoEndedFromBefore(t *testing.T) {
 func TestALongAnswerFromAHomeIsCutBeforeItIsKept(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkOpen})
+		respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkOpen})
 	})
 	mux.HandleFunc("POST "+requestsPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusAccepted, askReply{ID: "req1", Secret: "secret1", Match: "amber-otter-maple", ExpiresAt: time.Now().Add(time.Minute)})
+		respond.JSON(w, http.StatusAccepted, askReply{ID: "req1", Secret: "secret1", Match: "amber-otter-maple", ExpiresAt: time.Now().Add(time.Minute)})
 	})
 	mux.HandleFunc("GET "+requestsPath+"/req1", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, answer{State: strings.Repeat("x", 4000)})
+		respond.JSON(w, http.StatusOK, answer{State: strings.Repeat("x", 4000)})
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
