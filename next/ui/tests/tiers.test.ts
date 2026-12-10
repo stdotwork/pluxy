@@ -64,9 +64,9 @@ describe("a plan's look from its provider and name", () => {
     [
       "pluxy/claude",
       "max  20x",
-      "Max 20x",
+      "Ultra",
       "200",
-      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+      "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
     ],
     ["pluxy/claude", "Team", "Team", "30", "Claude Team: a subscription of about US$30 a month"],
     ["pluxy/claude", "API", "API", "api", "Claude API: paid per use, with an API key"],

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/internal/uipiece"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -48,20 +49,13 @@ func serveFakePieces() {
 
 func startFakePieces(t *testing.T, flaw string) (*kit, *host.Extension) {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\nexport PLUXY_CONFORMANCE_TEST_MODE=pieces PLUXY_CONFORMANCE_PIECES_FLAW=%q\nexec %q\n", flaw, self)
-	if err := os.WriteFile(filepath.Join(dir, "ext.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=pieces", "PLUXY_CONFORMANCE_PIECES_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/pieces","version":"0.1.0","title":"Fake pieces","summary":"Pieces for the conformance kit's tests.",
-		"protocol":[0],"programs":{%q:"ext.sh"},"contributes":{"pieces":[
+		"protocol":[0],"programs":{%q:%q},"contributes":{"pieces":[
 		{"slot":"home.card","id":"today","title":"Today","shape":"stat"},
 		{"slot":"account.detail","id":"account","title":"Account","shape":"meters","source":"program"},
-		{"slot":"usage.chart","id":"pool","title":"Pool","shape":"meters","source":"quota.pool"}]}}`, runtime.GOOS+"/"+runtime.GOARCH)
+		{"slot":"usage.chart","id":"pool","title":"Pool","shape":"meters","source":"quota.pool"}]}}`, runtime.GOOS+"/"+runtime.GOARCH, program)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)

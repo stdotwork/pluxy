@@ -73,19 +73,15 @@ func TestCustomToolBecomesFunction(t *testing.T) {
 		{"type":"function","name":"run_shell","description":`+jsonString("run\n\n"+customInstructions+"\n\nThe input must follow this lark grammar:\nx")+`,"parameters":`+customParameters+`}]}`)
 }
 
-func TestFunctionSchemaInlined(t *testing.T) {
+func TestFunctionSchemaNormalized(t *testing.T) {
 	got := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"f","parameters":{
 		"type":"object","$defs":{"C":{"type":"string","enum":["a","b"]}},"properties":{"c":{"$ref":"#/$defs/C"}}}}]}`)
 	sameJSON(t, "schema", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"tools":[{"type":"function","name":"f","parameters":{
-		"type":"object","properties":{"c":{"type":"string","enum":["a","b"]}}}}]}`)
+		"type":"object","$defs":{"C":{"type":"string","enum":["a","b"]}},"properties":{"c":{"$ref":"#/$defs/C"}}}}]}`)
 	got = responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"f","parameters":{
 		"type":"object","definitions":{"N":{"type":"integer"}},"properties":{"xs":{"type":"array","items":{"$ref":"#/definitions/N"}}}}}]}`)
-	if strings.Contains(string(got), "definitions") || strings.Contains(string(got), "$ref") {
-		t.Errorf("definitions or $ref left: %s", got)
-	}
-	if !strings.Contains(string(got), `"items":{"type":"integer"}`) {
-		t.Errorf("array $ref not inlined: %s", got)
-	}
+	sameJSON(t, "definitions renamed", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"tools":[{"type":"function","name":"f","parameters":{
+		"type":"object","$defs":{"N":{"type":"integer"}},"properties":{"xs":{"type":"array","items":{"$ref":"#/$defs/N"}}}}}]}`)
 }
 
 func TestToolLimit(t *testing.T) {

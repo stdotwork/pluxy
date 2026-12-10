@@ -30,6 +30,7 @@ type restUpstream struct {
 	calls       []llm.OpenAIREST
 	reqs        []llm.Request
 	missing     func(account string) bool
+	timeout     func(account string) bool
 	content     []byte
 	pause       time.Duration
 	refuse      func(account string) bool
@@ -94,6 +95,9 @@ func (u *restUpstream) endpoint(_ context.Context, _ string, a protocol.Account,
 	if u.missing != nil && u.missing(a.ID) {
 		return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Status: http.StatusNotFound,
 			Message: "Not Found", Raw: json.RawMessage(`{"detail":"Not Found"}`)})
+	}
+	if u.timeout != nil && u.timeout(a.ID) {
+		return restFail(&llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "timed out"})
 	}
 	reply := func(body string) route.Stream { return &events{evs: restReply("application/json", body)} }
 	made := func(prefix string) string {
@@ -336,7 +340,7 @@ func TestOpenAIFilesStayOnTheirAccount(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("a", 0), restAccount("b", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 
 	for _, maker := range []string{"a", "b"} {
 		upload, contentType := multipartBody(t, map[string]string{"purpose": "batch"}, []byte("{\"custom_id\":\"1\"}\n\x00\xff"))
@@ -413,7 +417,7 @@ func TestOpenAIUploadsAndBatchesStayOnTheirAccount(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("a", 10), restAccount("b", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	pinB := map[string]string{PinHeader: state.PublicID("b")}
 
 	upload := replyID(t, restCall(h, http.MethodPost, "/v1/uploads", "application/json", []byte(`{"filename":"in.jsonl","purpose":"batch","bytes":3,"mime_type":"text/jsonl"}`), pinB))
@@ -456,7 +460,7 @@ func TestOpenAIRESTFindsAResourceCoreDoesNotKnow(t *testing.T) {
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("a", 10), restAccount("b", 0),
 		route.Account{ID: "chat", Extension: "pluxy/claude", Models: []route.ModelEntry{{Name: "claude-x"}}}))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	u.owner["batch_elsewhere"] = "team-b"
 
 	w := restCall(h, http.MethodGet, "/v1/batches/batch_elsewhere", "", nil, nil)
@@ -484,7 +488,7 @@ func TestOpenAIRESTAfterItsAccountIsGone(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("old", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	id := replyID(t, restCall(h, http.MethodPost, "/v1/files", "text/plain", []byte("x"), nil))
 	u.take()
 
@@ -502,7 +506,7 @@ func TestOpenAIRESTCreateOnAHostWithoutTheResource(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("a", 10), restAccount("b", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 
 	w := restCall(h, http.MethodPost, "/v1/uploads", "application/json", []byte(`{"filename":"f"}`), nil)
 	if tried, _ := u.take(); w.Code != http.StatusOK || !slices.Equal(tried, []string{"a", "b"}) {
@@ -518,11 +522,37 @@ func TestOpenAIRESTCreateOnAHostWithoutTheResource(t *testing.T) {
 	}
 }
 
+func TestOpenAIRESTCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, path string
+		body               []byte
+		wantTried          []string
+		wantOK             bool
+	}{
+		{"create", http.MethodPost, "/v1/files", []byte("x"), []string{"a"}, false},
+		{"retrieve", http.MethodGet, "/v1/files/file-elsewhere", nil, []string{"a", "b"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newRESTUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+			u.owner["file-elsewhere"] = "team-b"
+			u.timeout = func(account string) bool { return account == "a" }
+			src := &swapSource{}
+			src.g.Store(restGeneration(t, u, nil, route.NewState(), restAccount("a", 10), restAccount("b", 0)))
+			h := NewHandler(src, nil)
+			w := restCall(h, tc.method, tc.path, "text/plain", tc.body, nil)
+			tried, _ := u.take()
+			if !slices.Equal(tried, tc.wantTried) || (w.Code == http.StatusOK) != tc.wantOK {
+				t.Fatalf("%d %s after %v, want ok=%v after %v", w.Code, w.Body, tried, tc.wantOK, tc.wantTried)
+			}
+		})
+	}
+}
+
 func TestOpenAIRESTRefusesAnIDThatIsNotOneSegment(t *testing.T) {
 	u := newRESTUpstream(map[string]string{"a": "team-a"})
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, nil, restAccount("a", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	for _, path := range []string{"/v1/files/a%2Fb", "/v1/files/a%2F..%2F..%2Fmodels/content", "/v1/files/..%5c..%5cadmin", "/v1/files/..%5C..%5Cadmin/content", "/v1/batches/a%5Cb", "/v1/batches/" + strings.Repeat("x", 600)} {
 		w := restCall(h, http.MethodGet, path, "", nil, nil)
 		if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 0 {
@@ -537,7 +567,7 @@ func TestOpenAIRESTStreamHasNoKeepAliveComments(t *testing.T) {
 	u.pause = 30 * time.Millisecond
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, nil, restAccount("a", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	u.owner["file-stream"] = "team-a"
 	w := restCall(h, http.MethodGet, "/v1/files/file-stream/content?stream=true", "", nil, nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" || w.Body.String() != "data: one\n\ndata: two\n\n" {
@@ -570,7 +600,7 @@ func TestGeneratePinsToTheAccountThatHoldsItsFiles(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, gen, state, restAccount("a", 10), restAccount("b", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	onB := replyID(t, restCall(h, http.MethodPost, "/v1/files", "text/plain", []byte("x"), map[string]string{PinHeader: state.PublicID("b")}))
 	onA := replyID(t, restCall(h, http.MethodPost, "/v1/files", "text/plain", []byte("x"), map[string]string{PinHeader: state.PublicID("a")}))
 	u.take()

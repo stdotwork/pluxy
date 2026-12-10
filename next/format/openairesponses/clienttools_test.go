@@ -1110,3 +1110,179 @@ func TestLoadedDeferredToolIsNotALoss(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentMessageTranslation(t *testing.T) {
+	am1 := `{"type":"agent_message","id":"am_1","author":"/root","recipient":"/root/worker","content":[{"type":"input_text","text":"task from parent"}],"internal_chat_message_metadata_passthrough":{"k":"v"}}`
+	am2 := `{"type":"agent_message","id":"am_2","author":"/root/worker","recipient":"/root","content":[{"type":"encrypted_content","encrypted_content":"plaintext reply mislabelled"}]}`
+	body := `{"model":"m","input":[{"type":"message","role":"user","content":"initial prompt"},` + am1 + `,` + am2 + `]}`
+	req := parse(t, body)
+
+	t.Run("anthropic", func(t *testing.T) {
+		b, losses, err := anthropicmessages.EncodeRequest(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			Messages []struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		mustJSON(t, b, &out)
+		var userTexts []string
+		for _, m := range out.Messages {
+			if m.Role != "user" {
+				continue
+			}
+			var s string
+			if json.Unmarshal(m.Content, &s) == nil {
+				userTexts = append(userTexts, s)
+				continue
+			}
+			var blocks []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(m.Content, &blocks) == nil {
+				for _, blk := range blocks {
+					if blk.Type == "text" {
+						userTexts = append(userTexts, blk.Text)
+					}
+				}
+			}
+		}
+		joined := strings.Join(userTexts, "\n")
+		for _, want := range []string{"initial prompt", "task from parent", "plaintext reply mislabelled"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("anthropic user texts %q lack %q (body: %s)", joined, want, b)
+			}
+		}
+		for _, wantPath := range []string{"input[1].author", "input[1].recipient", "input[1].internal_chat_message_metadata_passthrough", "input[2].author", "input[2].recipient"} {
+			if lossAt(losses, wantPath) == nil {
+				t.Errorf("losses lack %q: %+v", wantPath, losses)
+			}
+		}
+		for _, badPath := range []string{"input[1].content", "input[1].type", "input[1].id", "input[2].content"} {
+			if l := lossAt(losses, badPath); l != nil {
+				t.Errorf("unexpected loss %+v", *l)
+			}
+		}
+	})
+
+	t.Run("gemini", func(t *testing.T) {
+		b, _, err := geminigenerate.EncodeRequest(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			Contents []struct {
+				Role  string `json:"role"`
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"contents"`
+		}
+		mustJSON(t, b, &out)
+		var userTexts []string
+		for _, c := range out.Contents {
+			if c.Role != "user" {
+				continue
+			}
+			for _, p := range c.Parts {
+				userTexts = append(userTexts, p.Text)
+			}
+		}
+		joined := strings.Join(userTexts, "\n")
+		for _, want := range []string{"initial prompt", "task from parent", "plaintext reply mislabelled"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("gemini user texts %q lack %q (body: %s)", joined, want, b)
+			}
+		}
+	})
+
+	t.Run("responses", func(t *testing.T) {
+		b, losses, err := openairesponses.EncodeRequest(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(losses) != 0 {
+			t.Errorf("responses losses = %+v, want none", losses)
+		}
+		var out struct {
+			Input []json.RawMessage `json:"input"`
+		}
+		mustJSON(t, b, &out)
+		if len(out.Input) != 3 {
+			t.Fatalf("input len = %d, want 3: %s", len(out.Input), b)
+		}
+		if string(out.Input[1]) != am1 {
+			t.Errorf("input[1] = %s, want %s", out.Input[1], am1)
+		}
+		if string(out.Input[2]) != am2 {
+			t.Errorf("input[2] = %s, want %s", out.Input[2], am2)
+		}
+	})
+
+	t.Run("unknown part type", func(t *testing.T) {
+		bad := `{"model":"m","input":[{"type":"agent_message","author":"/root","recipient":"/root/w","content":[{"type":"bogus","text":"x"}]}]}`
+		if _, err := openairesponses.ParseRequest([]byte(bad)); err == nil {
+			t.Error("ParseRequest accepted unknown agent_message content part type")
+		}
+	})
+}
+
+func TestCollaborationToolEncryptedFunctionArgs(t *testing.T) {
+	body := `{"model":"m","stream":true,"tools":[
+		{"type":"namespace","name":"collaboration","tools":[
+			{"type":"function","name":"spawn_agent","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true}}}},
+			{"type":"function","name":"send_message","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true}}}},
+			{"type":"function","name":"followup_task","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true}}}},
+			{"type":"function","name":"close_agent","parameters":{"type":"object"}}
+		]},
+		` + mcpNamespace + `
+	],"input":"go"}`
+	req := parse(t, body)
+	tg := targets()[0]
+
+	for _, name := range []string{"spawn_agent", "send_message", "followup_task"} {
+		t.Run(name, func(t *testing.T) {
+			events := replyEvents(tg, req, "collaboration__"+name, `{"message":"hello"}`)
+			got := stream(t, req, events)
+			added := eventOf(got, "response.output_item.added")["item"].(map[string]any)
+			wantFields(t, "added", added, map[string]any{
+				"type": "function_call", "namespace": "collaboration", "name": name, "encrypted_function_args": []any{},
+			})
+			done := eventOf(got, "response.output_item.done")["item"].(map[string]any)
+			wantFields(t, "done", done, map[string]any{
+				"type": "function_call", "namespace": "collaboration", "name": name, "encrypted_function_args": []any{},
+			})
+			final := outputItem(t, eventOf(got, "response.completed")["response"].(map[string]any))
+			wantFields(t, "final", final, map[string]any{
+				"type": "function_call", "namespace": "collaboration", "name": name, "encrypted_function_args": []any{},
+			})
+			agg := outputItem(t, aggregate(t, req, events))
+			wantFields(t, "aggregate", agg, map[string]any{
+				"type": "function_call", "namespace": "collaboration", "name": name, "encrypted_function_args": []any{},
+			})
+		})
+	}
+
+	for _, tc := range []struct {
+		sent, ns, name string
+	}{
+		{"collaboration__close_agent", "collaboration", "close_agent"},
+		{"mcp__linear__create_issue", "mcp__linear__", "create_issue"},
+	} {
+		t.Run(tc.sent, func(t *testing.T) {
+			events := replyEvents(tg, req, tc.sent, `{}`)
+			done := eventOf(stream(t, req, events), "response.output_item.done")["item"].(map[string]any)
+			wantFields(t, "done", done, map[string]any{
+				"type": "function_call", "namespace": tc.ns, "name": tc.name, "encrypted_function_args": nil,
+			})
+			agg := outputItem(t, aggregate(t, req, events))
+			wantFields(t, "aggregate", agg, map[string]any{
+				"type": "function_call", "namespace": tc.ns, "name": tc.name, "encrypted_function_args": nil,
+			})
+		})
+	}
+}
