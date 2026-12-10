@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -55,7 +53,11 @@ func TestQuotaPlanTier(t *testing.T) {
 		{"plan-tier-37", "api", "api"},
 		{"plan-tier-37", "free", "free"},
 		{"plan-tier-37", "20", "20"},
+		{"plan-tier-37", "15", "15"},
+		{"plan-tier-37", "8", "8"},
+		{"plan-tier-37", "5", "5"},
 		{"plan-tier-37", "25", ""},
+		{"plan-tier-37", "300", ""},
 		{"plan-tier-37", "Max", ""},
 		{"plan-tier-37", "", ""},
 		{"plan-tier-36", "200", ""},

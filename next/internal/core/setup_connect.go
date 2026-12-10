@@ -1,14 +1,14 @@
 package core
 
 import (
-	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"io/fs"
 	"log"
 	"net/http"
@@ -19,45 +19,35 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
 const (
-	toolRecordFormat = 0
+	toolRecordFormat = 1
 	toolRecordsDir   = "tools"
+	toolDataDir      = "tool-data"
 )
 
-type toolRecord struct {
-	Format int              `json:"format"`
-	Tool   string           `json:"tool"`
-	At     time.Time        `json:"at"`
-	KeyID  string           `json:"key_id,omitempty"`
-	Files  []toolRecordFile `json:"files"`
+var clientPackages = map[string]string{
+	"claude-code": "pluxy/claude-code",
+	"codex":       "pluxy/codex-setup",
 }
 
-type toolRecordFile struct {
-	Path       string      `json:"path"`
-	Existed    bool        `json:"existed"`
-	Mode       fs.FileMode `json:"mode,omitempty"`
-	MadeFolder bool        `json:"made_folder,omitempty"`
-	Original   []byte      `json:"original,omitempty"`
-	Applied    []byte      `json:"applied"`
+type toolRecord struct {
+	Format int       `json:"format"`
+	Tool   string    `json:"tool"`
+	At     time.Time `json:"at"`
+	KeyID  string    `json:"key_id,omitempty"`
 }
 
 func connectable(tool string) bool {
-	s, ok := ClientSnippetFor(tool, "", "", "")
-	if !ok || len(s.Files) == 0 {
-		return false
-	}
-	for _, f := range s.Files {
-		if _, ok := toolFormats[f.Path]; !ok {
-			return false
-		}
-	}
-	return true
+	_, ok := clientPackages[tool]
+	return ok
 }
 
 func (m *setupManager) toolsDir() private.Dir {
@@ -76,7 +66,7 @@ func (m *setupManager) record(tool string) (*toolRecord, error) {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("reading what pluxy kept of connecting %s: %v", tool, err)
 	}
-	if r.Format != toolRecordFormat || r.Tool != tool {
+	if r.Format > toolRecordFormat || r.Tool != tool {
 		return nil, fmt.Errorf("what pluxy kept of connecting %s has format %d; this pluxy does not read it", tool, r.Format)
 	}
 	return &r, nil
@@ -111,6 +101,20 @@ func (m *setupManager) saveRecord(tool string, r *toolRecord) error {
 	return private.Write(root, d.Path, ".tmp-", name, append(b, '\n'), private.WriteOptions{})
 }
 
+func (m *setupManager) setRecordAside(tool string) (string, error) {
+	d := m.toolsDir()
+	root, err := d.OpenRoot(false)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	aside := tool + ".earlier.json"
+	if err := root.Rename(tool+".json", aside); err != nil {
+		return "", err
+	}
+	return filepath.Join(d.Path, aside), private.SyncDir(root)
+}
+
 func (m *setupManager) refreshClient(tool, home, coreURL string) {
 	spec, ok := clientSpecByID(tool)
 	if !ok {
@@ -142,12 +146,11 @@ type toolFile struct {
 	dir     string
 	name    string
 	root    *os.Root
-	made    bool
 	info    fs.FileInfo
 	data    []byte
 }
 
-func openToolFile(home, display string, create bool) (*toolFile, error) {
+func openToolFile(home, display string) (*toolFile, error) {
 	if home == "" || !filepath.IsAbs(home) {
 		return nil, errors.New("pluxy does not know the home folder of the user it runs as")
 	}
@@ -160,22 +163,14 @@ func openToolFile(home, display string, create bool) (*toolFile, error) {
 	t := &toolFile{display: display, dir: filepath.Join(home, filepath.FromSlash(dirRel)), name: name}
 	fi, err := os.Lstat(t.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		if !create {
-			return t, nil
-		}
-		mkErr := os.Mkdir(t.dir, 0o700)
-		if mkErr != nil && !errors.Is(mkErr, fs.ErrExist) {
-			return nil, mkErr
-		}
-		t.made = mkErr == nil
-		fi, err = os.Lstat(t.dir)
+		return t, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return nil, refuseFile("%s is a link: pluxy changes only a folder that is itself in the home folder", folder)
+		return nil, refuseFile("%s is a link: pluxy reads only a folder that is itself in the home folder", folder)
 	case !fi.IsDir():
 		return nil, refuseFile("%s is not a folder", folder)
 	}
@@ -228,7 +223,7 @@ func (t *toolFile) read() error {
 	}
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
-		return refuseFile("%s is a link: pluxy changes only a file that is itself in the folder", t.display)
+		return refuseFile("%s is a link: pluxy reads only a file that is itself in the folder", t.display)
 	case !fi.Mode().IsRegular():
 		return refuseFile("%s is not a file", t.display)
 	}
@@ -247,74 +242,20 @@ func (t *toolFile) read() error {
 	if owned, err := ownedByUser(f); err != nil || !owned {
 		return cmpErr(err, refuseFile("%s belongs to another user than the one pluxy runs as", t.display))
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxClientConfig+1))
+	b, err := bounded.ReadAll(f, maxClientConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
+	}
 	if err != nil {
 		return err
-	}
-	if len(b) > maxClientConfig {
-		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
 	}
 	t.info, t.data = st, b
 	return nil
 }
 
-func (t *toolFile) write(data []byte, mode fs.FileMode) error {
-	if t.root == nil {
-		return fmt.Errorf("the folder of %s is gone", t.display)
-	}
-	was, wasInfo := t.data, t.info
-	if err := t.read(); err != nil {
-		return err
-	}
-	if (wasInfo == nil) != (t.info == nil) || wasInfo != nil && (!os.SameFile(wasInfo, t.info) || !bytes.Equal(was, t.data)) {
-		return fmt.Errorf("%s changed while pluxy was changing it; try again", t.display)
-	}
-	if data == nil {
-		if t.info == nil {
-			return nil
-		}
-		if err := t.root.Remove(t.name); err != nil {
-			return err
-		}
-		t.info, t.data = nil, nil
-		return private.SyncDir(t.root)
-	}
-	if err := private.Write(t.root, t.dir, "."+t.name+".pluxy-", t.name, data, private.WriteOptions{Mode: mode}); err != nil {
-		return err
-	}
-	return t.read()
-}
-
-func (t *toolFile) narrow(mode fs.FileMode) error {
-	if t.root == nil || t.info == nil {
-		return fmt.Errorf("%s is gone", t.display)
-	}
-	f, err := t.root.OpenFile(t.name, os.O_RDONLY|readNoWait, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(t.info, st) {
-		return fmt.Errorf("%s changed while pluxy was changing it; try again", t.display)
-	}
-	return f.Chmod(mode)
-}
-
 func (t *toolFile) close() {
 	if t.root != nil {
 		t.root.Close()
-	}
-}
-
-func (t *toolFile) undoFolder() {
-	if t.made {
-		t.close()
-		t.root = nil
-		_ = os.Remove(t.dir)
 	}
 }
 
@@ -343,7 +284,26 @@ func fileError(err error) error {
 	if errors.As(err, &no) {
 		return &editError{http.StatusUnprocessableEntity, "refused", no.why}
 	}
+	var te *host.AppToolError
+	if errors.As(err, &te) {
+		switch {
+		case te.Unknown:
+			return &editError{http.StatusServiceUnavailable, "unavailable", te.Message}
+		case te.Code == "cancelled":
+			return err
+		case te.Code == "incompatible":
+			return &editError{http.StatusConflict, "conflict", te.Message}
+		case slices.Contains([]string{"invalid_request", "refused", "conflict", "not_found", "permission"}, te.Code):
+			return &editError{http.StatusUnprocessableEntity, "refused", te.Message}
+		}
+		return &editError{http.StatusServiceUnavailable, "unavailable", te.Message}
+	}
 	return err
+}
+
+func knownRefusal(err error) bool {
+	var te *host.AppToolError
+	return errors.As(err, &te) && !te.Unknown
 }
 
 func (c *Core) clientNow(tool, home, coreURL string) management.SetupClient {
@@ -359,8 +319,181 @@ func (c *Core) clientNow(tool, home, coreURL string) management.SetupClient {
 	return list[0]
 }
 
+func (c *Core) clientTool(ctx context.Context, tool, name, home string) (*host.AppTool, error) {
+	pkg := clientPackages[tool]
+	in, ok := c.cur.Load().pkgs[pkg]
+	if !ok {
+		if _, err := c.Install(ctx, InstallRequest{ID: pkg, Registry: server.BundledRegistry, Enable: true}); err != nil {
+			return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+				"pluxy connects %s with its add-on %s, which is not installed, and it could not be installed from the packages that come with pluxy (%v): install it with pluxy ext install %s", name, pkg, err, pkg)}
+		}
+		if in, ok = c.cur.Load().pkgs[pkg]; !ok {
+			return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s was installed and is gone again; try again", pkg)}
+		}
+	}
+	switch {
+	case in.Revoked != "":
+		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s %s was revoked (%s): update it to connect %s", pkg, in.Version, in.Revoked, name)}
+	case !in.Enabled:
+		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s is turned off: turn it on to connect %s (pluxy ext enable %s)", pkg, name, pkg)}
+	}
+	manifest := in.Manifest(c.pkgDir)
+	m, err := host.LoadManifest(manifest)
+	if err != nil {
+		return nil, err
+	}
+	app, ok := m.AppTool()
+	if !ok {
+		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s is not a coding-tool add-on", pkg)}
+	}
+	program, err := m.AppProgram()
+	if err != nil {
+		return nil, &editError{http.StatusConflict, "conflict", err.Error()}
+	}
+	b, err := os.ReadFile(program)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(b)
+	if fp, err := host.Fingerprint(manifest); err != nil || fp != in.Fingerprint {
+		return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf("%s changed since it was installed: install it again", pkg)}
+	}
+	pub, pname, _ := strings.Cut(pkg, "/")
+	return &host.AppTool{
+		ID:            pkg,
+		Dir:           in.Dir(c.pkgDir),
+		Program:       program,
+		ProgramSHA256: hex.EncodeToString(sum[:]),
+		SHA256:        in.SHA256,
+		App:           *app,
+		Home:          home,
+		Data:          filepath.Join(filepath.Dir(c.setup.statePath), toolDataDir, pub, pname),
+		Log:           log.Writer(),
+	}, nil
+}
+
+type toolPreview struct {
+	Applied      bool            `json:"applied"`
+	Targets      []toolTarget    `json:"targets"`
+	Edited       []bool          `json:"edited"`
+	Settings     json.RawMessage `json:"settings"`
+	CreateFolder any             `json:"create_folder"`
+}
+
+type toolTarget struct {
+	Target string  `json:"target"`
+	SHA256 *string `json:"sha256"`
+	raw    json.RawMessage
+}
+
+func (t *toolTarget) UnmarshalJSON(b []byte) error {
+	var v struct {
+		Target string  `json:"target"`
+		SHA256 *string `json:"sha256"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	t.Target, t.SHA256, t.raw = v.Target, v.SHA256, slices.Clone(b)
+	return nil
+}
+
+func (t toolTarget) MarshalJSON() ([]byte, error) { return t.raw, nil }
+
+type toolOutcome struct {
+	Outcome string   `json:"outcome"`
+	Changed []string `json:"changed"`
+}
+
+func previewTool(ctx context.Context, tool *host.AppTool, input map[string]any) (toolPreview, error) {
+	raw, err := tool.Call(ctx, "preview", input, nil)
+	if err != nil {
+		return toolPreview{}, err
+	}
+	var p toolPreview
+	if err := json.Unmarshal(raw, &p); err != nil || len(p.Targets) == 0 {
+		return toolPreview{}, fmt.Errorf("%s gave a preview pluxy cannot read: %v", tool.ID, cmp.Or[error](err, errors.New("no files")))
+	}
+	return p, nil
+}
+
+func callTool(ctx context.Context, tool *host.AppTool, op string, input map[string]any, secrets map[string]string) (toolOutcome, error) {
+	raw, err := tool.Call(ctx, op, input, secrets)
+	if err != nil {
+		return toolOutcome{}, err
+	}
+	var o toolOutcome
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return toolOutcome{}, fmt.Errorf("%s gave a reply to %s pluxy cannot read: %v", tool.ID, op, err)
+	}
+	return o, nil
+}
+
+func homePath(home, p string) string {
+	if unc, ok := strings.CutPrefix(p, `\\?\UNC\`); ok {
+		p = `\\` + unc
+	}
+	p = strings.TrimPrefix(p, `\\?\`)
+	for _, h := range []string{home, evalOr(home)} {
+		if rel, err := filepath.Rel(h, p); err == nil && filepath.IsLocal(rel) {
+			return "~/" + filepath.ToSlash(rel)
+		}
+	}
+	return filepath.ToSlash(p)
+}
+
+func evalOr(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview) (map[string]any, string, error) {
+	served := c.ServedModels(ctx)
+	switch id {
+	case "codex":
+		models := make([]connectModel, len(served))
+		for i, m := range served {
+			models[i] = connectModel{ID: m.ID, Upstream: m.Upstream, DisplayName: m.DisplayName, Extension: m.Extension}
+		}
+		raw, err := tool.Call(ctx, "import", codexImportInput(models), nil)
+		if err != nil {
+			return nil, "", err
+		}
+		var found struct {
+			Models []json.RawMessage `json:"models"`
+		}
+		if err := json.Unmarshal(raw, &found); err != nil {
+			return nil, "", fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
+		}
+		suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
+		input, err := codexConnectInput(p.Settings, p.CreateFolder, found.Models, model, suggest)
+		if err != nil {
+			return nil, "", err
+		}
+		chosen, _ := input["model"].(string)
+		return input, chosen, nil
+	case "claude-code":
+		ids := make([]string, len(served))
+		for i, m := range served {
+			ids[i] = m.ID
+		}
+		input, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, model)
+		if err != nil {
+			return nil, "", err
+		}
+		startup, _ := input["startup_model"].(string)
+		if m, ok := input[startup].(string); ok && slices.Contains(claudeRoles, startup) {
+			startup = m
+		}
+		return input, startup, nil
+	}
+	return nil, "", fmt.Errorf("pluxy has no connect form for %s", id)
+}
+
 func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (management.ClientConnection, error) {
-	id, _, err := canonicalTool(tool)
+	id, client, err := canonicalTool(tool)
 	if err != nil {
 		return management.ClientConnection{}, err
 	}
@@ -377,122 +510,84 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
-	paths, _ := ClientSnippetFor(id, baseURL, "<client-key>", "")
-	files := make([]*toolFile, 0, len(paths.Files))
-	defer func() {
-		for _, f := range files {
-			f.close()
-		}
-	}()
-	fail := func(err error) (management.ClientConnection, error) {
-		for _, f := range files {
-			f.undoFolder()
-		}
+	prog, err := c.clientTool(ctx, id, client.Name, home)
+	if err != nil {
+		return management.ClientConnection{}, err
+	}
+	p, err := previewTool(ctx, prog, map[string]any{"base_url": baseURL})
+	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
-	for _, p := range paths.Files {
-		f, err := openToolFile(home, p.Path, true)
-		if err != nil {
-			return fail(err)
-		}
-		files = append(files, f)
+	if rec != nil && rec.Format < toolRecordFormat && !p.Applied {
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name, true)
+	}
+	input, model, err := c.connectInput(ctx, prog, id, model, p)
+	if err != nil {
+		return management.ClientConnection{}, fileError(err)
 	}
 
 	key, keyID, made := "", "", false
-	if t := toolFormats[paths.Files[0].Path].token(files[0].data); t != "" {
-		if i := slices.IndexFunc(c.Config().ClientKeys, func(k string) bool { return sameSecret(k, t) }); i >= 0 {
-			key = c.Config().ClientKeys[i]
-			if rec != nil && rec.KeyID == c.keyID(key) {
-				keyID = rec.KeyID
-			}
+	if rec != nil && rec.KeyID != "" {
+		if i := slices.IndexFunc(c.Config().ClientKeys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
+			key, keyID = c.Config().ClientKeys[i], rec.KeyID
 		}
 	}
 	if key == "" {
 		key = "sk-" + newKey()
-		label := cmp.Or(label, paths.Name)
-		err := c.WriteConfig("management API: client key for "+paths.Name, c.edit(func(d *configdoc.Doc) error {
+		label := cmp.Or(label, client.Name)
+		err := c.WriteConfig("management API: client key for "+client.Name, c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
 				return err
 			}
 			return d.SetClientKeyLabel(c.keyID(key), label)
 		}))
 		if err != nil {
-			return fail(err)
+			return management.ClientConnection{}, err
 		}
 		keyID, made = c.keyID(key), true
 	}
-	dropKey := func() {
+	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID}
+	undo := func() {
 		if made {
+			_ = c.setup.saveRecord(id, rec)
 			c.removeClientKey(keyID, true)
 		}
 	}
-
-	model, _ = c.clientModel(ctx, id, model)
-	snip, _ := clientSnippet(id, baseURL, key, model)
-	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID}
-	outs := make([][]byte, len(files))
-	for i, f := range files {
-		out, err := toolFormats[snip.Files[i].Path].apply(f.data, snip.Files[i].Content)
-		if err != nil {
-			dropKey()
-			return fail(err)
-		}
-		outs[i] = out
-		rf := toolRecordFile{Path: f.display, Existed: f.info != nil, Original: f.data, Applied: out, MadeFolder: f.made}
-		if f.info != nil {
-			rf.Mode = f.info.Mode().Perm()
-		}
-		if rec != nil {
-			if j := slices.IndexFunc(rec.Files, func(o toolRecordFile) bool { return o.Path == f.display }); j >= 0 {
-				o := rec.Files[j]
-				rf.Existed, rf.Original, rf.Mode, rf.MadeFolder = o.Existed, o.Original, o.Mode, o.MadeFolder
-			}
-		}
-		next.Files = append(next.Files, rf)
-	}
 	if err := c.setup.saveRecord(id, next); err != nil {
-		dropKey()
-		return fail(err)
+		undo()
+		return management.ClientConnection{}, err
+	}
+	input["targets"] = p.Targets
+	input["base_url"] = baseURL
+	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
+	if err != nil {
+		if knownRefusal(err) {
+			undo()
+			return management.ClientConnection{}, fileError(err)
+		}
+		var te *host.AppToolError
+		if errors.As(err, &te) {
+			return management.ClientConnection{}, fileError(err)
+		}
+		return management.ClientConnection{}, &editError{http.StatusServiceUnavailable, "unavailable",
+			err.Error() + "; whether it wrote the files is unknown, so the client key it was given stays"}
 	}
 	reply := management.ClientConnection{KeyMade: made, Model: model}
-	for i, f := range files {
-		change := management.ClientFileChanged
+	for _, t := range p.Targets {
+		change := management.ClientFileUnchanged
 		switch {
-		case f.info == nil:
+		case !slices.Contains(out.Changed, t.Target):
+		case t.SHA256 == nil:
 			change = management.ClientFileCreated
-		case bytes.Equal(f.data, outs[i]):
-			change = management.ClientFileUnchanged
+		default:
+			change = management.ClientFileChanged
 		}
-		mode := fs.FileMode(0o600)
-		if f.info != nil {
-			mode = f.info.Mode().Perm() &^ 0o077
-		}
-		var err error
-		switch {
-		case change != management.ClientFileUnchanged:
-			err = f.write(outs[i], mode)
-		case f.info.Mode().Perm()&0o077 != 0:
-			err = f.narrow(mode)
-		}
-		if err != nil {
-			for j := range i {
-				back := next.Files[j]
-				if !back.Existed {
-					_ = files[j].write(nil, 0)
-				} else {
-					_ = files[j].write(back.Original, back.Mode)
-				}
-			}
-			_ = c.setup.saveRecord(id, rec)
-			dropKey()
-			return fail(err)
-		}
-		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: f.display, Change: change})
+		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
 	}
 	if rec != nil && rec.KeyID != "" && rec.KeyID != keyID && !c.keyInRecords(rec.KeyID) {
 		c.removeClientKey(rec.KeyID, false)
 	}
-	log.Printf("setup: connected %s: %s; pluxy keeps the file as it was, for disconnect", paths.Name, joinPaths(reply.Files))
+	log.Printf("setup: connected %s with %s: %s; its add-on keeps the files as they were, for disconnect", client.Name, prog.ID, joinPaths(reply.Files))
 	coreURL := coreAddress(listen, tlsEnable)
 	c.setup.refreshClient(id, home, coreURL)
 	v := c.keyView(key)
@@ -501,7 +596,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	return reply, nil
 }
 
-func (c *Core) DisconnectClient(tool string) (management.ClientConnection, error) {
+func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
 		return management.ClientConnection{}, err
@@ -519,82 +614,70 @@ func (c *Core) DisconnectClient(tool string) (management.ClientConnection, error
 			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, cfg.Files[0].Path)}
 	}
 	home := userHomeDir()
-	files := make([]*toolFile, 0, len(rec.Files))
-	defer func() {
-		for _, f := range files {
-			f.close()
-		}
-	}()
-	type step struct {
-		out    []byte
-		mode   fs.FileMode
-		change string
+	prog, err := c.clientTool(ctx, id, client.Name, home)
+	if err != nil {
+		return management.ClientConnection{}, err
 	}
-	steps := make([]step, len(rec.Files))
-	for i, rf := range rec.Files {
-		format, ok := toolFormats[rf.Path]
-		if !ok {
-			return management.ClientConnection{}, fileError(fmt.Errorf("pluxy does not know how to put back %s", rf.Path))
-		}
-		f, err := openToolFile(home, rf.Path, false)
-		if err != nil {
-			return management.ClientConnection{}, fileError(err)
-		}
-		files = append(files, f)
-		var original []byte
-		if rf.Existed {
-			original = rf.Original
-			if original == nil {
-				original = []byte{}
-			}
-		}
-		if f.info == nil {
-			steps[i] = step{change: management.ClientFileUnchanged}
-			continue
-		}
-		out, err := format.clear(original, rf.Applied, f.data)
-		if err != nil {
-			return management.ClientConnection{}, fileError(err)
-		}
-		st := step{out: out, mode: f.info.Mode().Perm(), change: management.ClientFileMerged}
-		switch {
-		case out == nil:
-			st.change = management.ClientFileRemoved
-		case bytes.Equal(out, f.data):
-			st.change = management.ClientFileUnchanged
-		case rf.Existed && bytes.Equal(out, original):
-			st.change, st.mode = management.ClientFileRestored, rf.Mode
-		}
-		steps[i] = st
+	listen, tlsEnable := c.setupCoreTarget()
+	baseURL, err := server.LocalURL(listen, tlsEnable)
+	if err != nil {
+		return management.ClientConnection{}, &editError{http.StatusInternalServerError, "internal", "core's own address is not known: " + err.Error()}
+	}
+	p, err := previewTool(ctx, prog, map[string]any{"base_url": baseURL})
+	if err != nil {
+		return management.ClientConnection{}, fileError(err)
+	}
+	if !p.Applied {
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name, rec.Format < toolRecordFormat)
+	}
+	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
+	if err != nil {
+		return management.ClientConnection{}, fileError(err)
 	}
 	reply := management.ClientConnection{}
-	for i, f := range files {
-		if st := steps[i]; st.change != management.ClientFileUnchanged {
-			if err := f.write(st.out, st.mode); err != nil {
-				return management.ClientConnection{}, fileError(err)
+	for i, t := range p.Targets {
+		change := management.ClientFileUnchanged
+		if slices.Contains(out.Changed, t.Target) {
+			_, statErr := os.Lstat(t.Target)
+			switch {
+			case errors.Is(statErr, fs.ErrNotExist):
+				change = management.ClientFileRemoved
+			case i < len(p.Edited) && p.Edited[i]:
+				change = management.ClientFileMerged
+			default:
+				change = management.ClientFileRestored
 			}
 		}
-		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: rec.Files[i].Path, Change: steps[i].change})
+		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
 	}
 	if err := c.setup.saveRecord(id, nil); err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
-	for i, f := range files {
-		if rec.Files[i].MadeFolder && f.root != nil {
-			f.close()
-			f.root = nil
-			_ = os.Remove(f.dir)
-		}
-	}
 	if rec.KeyID != "" && !c.keyInRecords(rec.KeyID) {
 		reply.KeyRemoved = c.removeClientKey(rec.KeyID, false)
 	}
-	log.Printf("setup: disconnected %s: %s", client.Name, joinPaths(reply.Files))
-	listen, tlsEnable := c.setupCoreTarget()
+	log.Printf("setup: disconnected %s with %s: %s", client.Name, prog.ID, joinPaths(reply.Files))
 	coreURL := coreAddress(listen, tlsEnable)
 	c.setup.refreshClient(id, home, coreURL)
 	reply.Client = c.clientNow(id, home, coreURL)
 	return reply, nil
+}
+
+func (c *Core) forgetConnect(id, name string, earlier bool) error {
+	cfg, _ := ClientSnippetFor(id, "", "", "")
+	why := "its add-on keeps no copy of these files as they were before pluxy connected it"
+	if earlier {
+		kept, err := c.setup.setRecordAside(id)
+		if err != nil {
+			return err
+		}
+		why = fmt.Sprintf("an earlier pluxy connected it and kept the file as it was itself, which this pluxy cannot put back; that copy is kept, base64-encoded in files[].original, in %s", kept)
+	} else if err := c.setup.saveRecord(id, nil); err != nil {
+		return err
+	}
+	log.Printf("setup: %s is no longer counted as connected by pluxy: %s", name, why)
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, cfg.Files[0].Path)}
 }
 
 func (c *Core) keyInRecords(id string) bool {
@@ -648,14 +731,14 @@ func (c *Core) handleConnect(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	}
 	m.Handle("POST /setup/clients/{id}/connect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
 			Model string `json:"model"`
 		}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		label := ""
@@ -667,7 +750,7 @@ func (c *Core) handleConnect(m *server.Management) {
 		}
 		model, err := checkClientModel(req.Model)
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		v, err := c.ConnectClient(r.Context(), r.PathValue("id"), label, model)
@@ -675,10 +758,10 @@ func (c *Core) handleConnect(m *server.Management) {
 	})
 	m.Handle("POST /setup/clients/{id}/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
-		v, err := c.DisconnectClient(r.PathValue("id"))
+		v, err := c.DisconnectClient(r.Context(), r.PathValue("id"))
 		reply(w, v, err)
 	})
 	c.handleToolTest(m)

@@ -21,7 +21,7 @@ func moveSystemMessages(body []byte) ([]byte, error) {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		}
-		if json.Unmarshal(raw, &msg) == nil && strings.EqualFold(strings.TrimSpace(msg.Role), "system") {
+		if json.Unmarshal(raw, &msg) == nil && msg.Role == "system" {
 			moved = append(moved, textBlocks(msg.Content)...)
 			continue
 		}

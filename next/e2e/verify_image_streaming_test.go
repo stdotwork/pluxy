@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 // Codex's native edits endpoint ignores stream=true and answers with one JSON Images API
@@ -137,7 +139,6 @@ func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 }
 
 func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
-	const replyLimit = 64 << 20
 	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/models" {
 			http.NotFound(w, r)
@@ -150,7 +151,7 @@ func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		pad := bytes.Repeat([]byte{' '}, 1<<20)
-		for written := 0; written < replyLimit; written += len(pad) {
+		for written := 0; written < llm.MaxNonStreamedReplyBytes; written += len(pad) {
 			if _, err := w.Write(pad); err != nil {
 				return
 			}
@@ -189,10 +190,8 @@ func TestVerifyStreamingImageEditJSONOverReplyLimitFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "event: image_edit.completed") {
-		t.Fatalf("reply over %d MiB limit was converted to image_edit.completed: %s", replyLimit>>20, raw)
-	}
-	if !strings.Contains(string(raw), "event: error\n") {
-		t.Fatalf("reply over %d MiB limit did not emit an error event (status %d): %s", replyLimit>>20, resp.StatusCode, raw)
+	if strings.Contains(string(raw), "image_edit.completed") || resp.StatusCode != http.StatusBadGateway ||
+		!strings.Contains(string(raw), "the upstream reply is larger than 128 MiB") {
+		t.Fatalf("a reply over the 128 MiB limit: status %d: %.500s", resp.StatusCode, raw)
 	}
 }

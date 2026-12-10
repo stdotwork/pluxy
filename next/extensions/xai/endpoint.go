@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -26,6 +24,8 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			return videos(ctx, call, out)
 		}
 		switch call.Request.Native.Format {
+		case llm.FormatOpenAIREST:
+			return openAIRESTVideos(ctx, call, out)
 		case llm.FormatOpenAIResponsesCompact:
 			return compact(ctx, call, out)
 		case llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits:
@@ -77,7 +77,7 @@ func sendEndpointRequest(ctx context.Context, req *http.Request, model string) (
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
-		e := upstreamError(resp, model)
+		e := replyError(resp, model)
 		if e.Code == llm.CodeNotFound && !e.Retryable {
 			e.Scope = llm.ScopeRequest
 		}
@@ -130,6 +130,10 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	native.Format = llm.FormatOpenAIResponses
 	req.Native = &native
 	body, _, err := buildBody(req)
+	if err != nil {
+		return err
+	}
+	body, _, err = fitEffort(body, call.Account.ID, req)
 	if err != nil {
 		return err
 	}
@@ -189,18 +193,15 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	defer resp.Body.Close()
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame+1))
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "reading compaction reply: " + err.Error()}
+		return err
 	}
 	var r struct {
 		Usage json.RawMessage `json:"usage"`
 	}
-	if len(reply) > protocol.MaxFrame || json.Unmarshal(reply, &r) != nil || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
-		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream compaction reply is not a JSON object within the size limit"}
+	if json.Unmarshal(reply, &r) != nil || !bytes.HasPrefix(bytes.TrimSpace(reply), []byte("{")) {
+		return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Message: "the upstream compaction reply is not a JSON object"}
 	}
 	usage := usageFrom(r.Usage)
 	if err := out.StartBody(llm.FormatOpenAIResponsesCompact, "application/json"); err != nil {

@@ -5,38 +5,105 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key, pinned_read, targets};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Json, Merge, Pin, Selection, Target, Transactions,
+    backup_call, data_dir, json_leaves, Json, Merge, Pin, Selection, Target, Transactions, Vault,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const SET: &str = "codex";
 
 const CATALOG: usize = 1;
 
+const FILES: [&str; 2] = ["config.toml", catalog::FILE];
+
 struct Codex;
 
-fn codex_home() -> Result<PathBuf, Error> {
-    std::env::var_os("HOME")
+fn default_files(home: Option<OsString>) -> Result<(PathBuf, [PathBuf; 2]), Error> {
+    let home = home
         .filter(|h| !h.is_empty())
-        .map(|h| PathBuf::from(h).join(".codex"))
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
+        .map(PathBuf::from)
+        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))?;
+    let folder = home.join(".codex");
+    let files = FILES.map(|name| folder.join(name));
+    Ok((folder, files))
+}
+
+fn absent(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+}
+
+fn unmade(folder: &Path, files: &[PathBuf; 2]) -> Result<Value, Error> {
+    let parent = folder.parent().unwrap_or(folder);
+    let real = std::fs::canonicalize(parent)
+        .map_err(|e| Error::unavailable(format!("{}: {e}", parent.display())))?;
+    let dir = real.join(".codex");
+    Ok(Value::Array(
+        FILES
+            .iter()
+            .zip(files)
+            .map(|(name, file)| {
+                json!({
+                    "selected": file,
+                    "link": null,
+                    "target": dir.join(name),
+                    "identity": {"link": null, "parent": null, "file": null},
+                    "sha256": null,
+                })
+            })
+            .collect(),
+    ))
+}
+
+enum Default {
+    Files([Selection; 2]),
+    Unmade { folder: PathBuf, targets: Value },
+}
+
+fn default_selections(home: Option<OsString>) -> Result<Default, Error> {
+    let (folder, files) = default_files(home)?;
+    if absent(&folder) {
+        let targets = unmade(&folder, &files)?;
+        return Ok(Default::Unmade { folder, targets });
+    }
+    Ok(Default::Files(files.map(Selection::File)))
+}
+
+fn make_folder(folder: &Path) -> Result<bool, Error> {
+    match std::fs::create_dir(folder) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(Error::unavailable(format!("{}: {e}", folder.display()))),
+    }
+}
+
+fn unmade_refusal(op: &str) -> Error {
+    match op {
+        "clear" | "restore" => Error::invalid_request(format!(
+            "{SET} is not applied to these targets: Codex's folder does not exist yet"
+        )),
+        _ => Error::invalid_request(
+            "Codex's folder does not exist yet, so there are no configuration files to back up or restore; Connect makes it",
+        ),
+    }
+}
+
+fn is_unmade(input: &Value) -> bool {
+    input["targets"].as_array().is_some_and(|ts| {
+        ts.iter()
+            .any(|t| t["identity"].get("parent").is_some_and(Value::is_null))
+    })
 }
 
 const CHANGED: &str = "a configuration file";
 
 const TARGETS: &str = "targets holds config.toml and the model catalog";
 
-fn selections(input: &Value) -> Result<[Selection; 2], Error> {
+fn selections(input: &Value, home: Option<OsString>) -> Result<Default, Error> {
     match input.get("targets") {
-        None => {
-            let home = codex_home()?;
-            Ok([
-                Selection::File(home.join("config.toml")),
-                Selection::File(home.join(catalog::FILE)),
-            ])
-        }
-        Some(_) => targets::<_, 2>(input, TARGETS, Selection::from_json),
+        None => default_selections(home),
+        Some(_) => targets::<_, 2>(input, TARGETS, Selection::from_json).map(Default::Files),
     }
 }
 
@@ -205,9 +272,112 @@ fn settings(
     ))
 }
 
+fn preview(
+    vault: &dyn Vault,
+    data: PathBuf,
+    input: &Value,
+    home: Option<OsString>,
+) -> Result<Value, Error> {
+    let base_url = input["base_url"].as_str();
+    let sels = match selections(input, home)? {
+        Default::Files(sels) => sels,
+        Default::Unmade { folder, targets } => {
+            return Ok(json!({
+                "set": SET,
+                "targets": targets,
+                "applied": false,
+                "edited": [false, false],
+                "settings": settings_of(None, None, base_url),
+                "create_folder": folder,
+            }))
+        }
+    };
+    let tx = Transactions::new(vault, data);
+    let (mut v, [config, catalog]) = pinned_read(CHANGED, || {
+        let v = tx.preview(SET, &sels)?;
+        let (_, a) = Target::resolve(&sels[0])?.read_now()?;
+        let (_, b) = Target::resolve(&sels[1])?.read_now()?;
+        Ok((v, [a, b]))
+    })?;
+    v["settings"] = settings_of(config.as_deref(), catalog.as_deref(), base_url);
+    Ok(v)
+}
+
+fn apply(
+    vault: &dyn Vault,
+    data: PathBuf,
+    input: &Value,
+    secrets: &Map<String, Value>,
+    home: Option<OsString>,
+) -> Result<Value, Error> {
+    let key = input["key"]
+        .as_str()
+        .and_then(|r| secrets.get(r))
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::invalid_request("key names no secret the app delivered"))?;
+    let Some(asked) = input.get("create_folder") else {
+        let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;
+        let sels = [pins[0].selection.clone(), pins[1].selection.clone()];
+        let (s, models, approval) = settings(input, key, &sels)?;
+        return write(vault, data, &pins, &s, &models, &approval);
+    };
+    let (folder, files) = default_files(home)?;
+    let sels = files.clone().map(Selection::File);
+    let (s, models, approval) = settings(input, key, &sels)?;
+    let expected = unmade(&folder, &files)?;
+    if *asked != json!(folder) || input["targets"] != expected {
+        return Err(Error::invalid_request(
+            "create_folder is Codex's folder in the home folder, and targets the preview's targets in it",
+        ));
+    }
+    let made = make_folder(&folder)?;
+    let r = (|| {
+        let mut pins = Vec::with_capacity(2);
+        for (i, sel) in sels.iter().enumerate() {
+            let p = Target::resolve(sel)?.pin;
+            if json!(p.target) != expected[i]["target"] || p.link.is_some() || p.sha256.is_some() {
+                return Err(Error::invalid_request(format!(
+                    "{} changed since it was read: read the settings again",
+                    folder.display()
+                )));
+            }
+            pins.push(p);
+        }
+        let pins: [Pin; 2] = pins.try_into().expect("two files");
+        write(vault, data, &pins, &s, &models, &approval)
+    })();
+    if r.is_err() && made {
+        let _ = std::fs::remove_dir(&folder);
+    }
+    r
+}
+
+fn write(
+    vault: &dyn Vault,
+    data: PathBuf,
+    pins: &[Pin; 2],
+    s: &config::Settings,
+    models: &[catalog::Model],
+    approval: &str,
+) -> Result<Value, Error> {
+    Transactions::new(vault, data).apply(
+        SET,
+        pins,
+        &|i, _, before| {
+            if i == 0 {
+                config::apply(before, s).map(Some)
+            } else {
+                catalog::apply(before, models, approval).map(Some)
+            }
+        },
+        &Checked,
+        &mut |_| {},
+    )
+}
+
 fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
-    let home = codex_home()?;
-    let home = home.parent().unwrap_or(Path::new("/"));
+    let (folder, _) = default_files(std::env::var_os("HOME"))?;
+    let home = folder.parent().unwrap_or(Path::new("/"));
     match target {
         "cli" => Ok(json!({"client": "Codex", "kind": "terminal", "program": "codex", "args": []})),
         "app" => match program.filter(|p| p.starts_with('/')) {
@@ -231,6 +401,10 @@ fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
 impl Handler for Codex {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
+        let home = || std::env::var_os("HOME");
+        if !matches!(call.op.as_str(), "preview" | "apply") && is_unmade(input) {
+            return Err(unmade_refusal(&call.op));
+        }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
             if let Some(r) = backup_call(call, &tx, SET, &leaves) {
@@ -238,48 +412,9 @@ impl Handler for Codex {
             }
         }
         match call.op.as_str() {
-            "preview" => {
-                let sels = selections(input)?;
-                let tx = Transactions::new(call, data_dir()?);
-                let (mut v, [config, catalog]) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sels)?;
-                    let (_, a) = Target::resolve(&sels[0])?.read_now()?;
-                    let (_, b) = Target::resolve(&sels[1])?.read_now()?;
-                    Ok((v, [a, b]))
-                })?;
-                v["settings"] = settings_of(
-                    config.as_deref(),
-                    catalog.as_deref(),
-                    input["base_url"].as_str(),
-                );
-                Ok(v)
-            }
+            "preview" => preview(call, data_dir()?, input, home()),
             "import" => catalog::import(&input["models"]),
-            "apply" => {
-                let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;
-                let key = input["key"]
-                    .as_str()
-                    .and_then(|r| call.secrets.get(r))
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| {
-                        Error::invalid_request("key names no secret the app delivered")
-                    })?;
-                let sels = [pins[0].selection.clone(), pins[1].selection.clone()];
-                let (s, models, approval) = settings(input, key, &sels)?;
-                Transactions::new(call, data_dir()?).apply(
-                    SET,
-                    &pins,
-                    &|i, _, before| {
-                        if i == 0 {
-                            config::apply(before, &s).map(Some)
-                        } else {
-                            catalog::apply(before, &models, &approval).map(Some)
-                        }
-                    },
-                    &Checked,
-                    &mut |_| {},
-                )
-            }
+            "apply" => apply(call, data_dir()?, input, &call.secrets, home()),
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
                 &targets::<_, 2>(input, TARGETS, Pin::from_json)?,

@@ -1,0 +1,1409 @@
+{
+  "case": "corpus: openai-responses/codex/tool-schema-rules#0",
+  "format": "openai.responses",
+  "parsed": {
+    "model": "gpt-test",
+    "stream": true,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Use the tool"
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "openai.responses",
+          "path": "input"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "mcp_search",
+        "description": "Search",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^\\p{L}[\\p{L}\\p{N}_]*$"
+            },
+            "raw": {
+              "type": "string",
+              "pattern": "^[^\\0]*$"
+            },
+            "slug": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+$"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\P{L}"
+              }
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            },
+            "ratio": {
+              "type": "number",
+              "exclusiveMinimum": -1e+30,
+              "exclusiveMaximum": 1.5
+            },
+            "mode": {
+              "type": "string",
+              "description": "What to do.",
+              "oneOf": [
+                {
+                  "const": "list",
+                  "description": "Meaning of list"
+                },
+                {
+                  "const": "get",
+                  "description": "Meaning of get"
+                },
+                {
+                  "const": "create",
+                  "description": "Meaning of create"
+                },
+                {
+                  "const": "update",
+                  "description": "Meaning of update"
+                },
+                {
+                  "const": "delete",
+                  "description": "Meaning of delete"
+                },
+                {
+                  "const": "archive",
+                  "description": "Meaning of archive"
+                },
+                {
+                  "const": "restore",
+                  "description": "Meaning of restore"
+                },
+                {
+                  "const": "export",
+                  "description": "Meaning of export"
+                }
+              ]
+            },
+            "level": {
+              "anyOf": [
+                {
+                  "const": 1,
+                  "description": "Meaning of 1"
+                },
+                {
+                  "const": 2,
+                  "description": "Meaning of 2"
+                },
+                {
+                  "const": 3,
+                  "description": "Meaning of 3"
+                },
+                {
+                  "const": 4,
+                  "description": "Meaning of 4"
+                },
+                {
+                  "const": 5,
+                  "description": "Meaning of 5"
+                },
+                {
+                  "const": 6,
+                  "description": "Meaning of 6"
+                },
+                {
+                  "const": 7,
+                  "description": "Meaning of 7"
+                },
+                {
+                  "const": 8,
+                  "description": "Meaning of 8"
+                }
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "export",
+                "restore",
+                "archive",
+                "delete",
+                "update",
+                "create",
+                "get",
+                "list"
+              ],
+              "oneOf": [
+                {
+                  "const": "list",
+                  "description": "Meaning of list"
+                },
+                {
+                  "const": "get",
+                  "description": "Meaning of get"
+                },
+                {
+                  "const": "create",
+                  "description": "Meaning of create"
+                },
+                {
+                  "const": "update",
+                  "description": "Meaning of update"
+                },
+                {
+                  "const": "delete",
+                  "description": "Meaning of delete"
+                },
+                {
+                  "const": "archive",
+                  "description": "Meaning of archive"
+                },
+                {
+                  "const": "restore",
+                  "description": "Meaning of restore"
+                },
+                {
+                  "const": "export",
+                  "description": "Meaning of export"
+                }
+              ]
+            },
+            "few": {
+              "type": "string",
+              "oneOf": [
+                {
+                  "const": "list",
+                  "description": "Meaning of list"
+                },
+                {
+                  "const": "get",
+                  "description": "Meaning of get"
+                },
+                {
+                  "const": "create",
+                  "description": "Meaning of create"
+                }
+              ]
+            },
+            "shape": {
+              "oneOf": [
+                {
+                  "const": "a",
+                  "type": "string"
+                },
+                {
+                  "const": "get",
+                  "description": "Meaning of get"
+                },
+                {
+                  "const": "create",
+                  "description": "Meaning of create"
+                },
+                {
+                  "const": "update",
+                  "description": "Meaning of update"
+                },
+                {
+                  "const": "delete",
+                  "description": "Meaning of delete"
+                },
+                {
+                  "const": "archive",
+                  "description": "Meaning of archive"
+                },
+                {
+                  "const": "restore",
+                  "description": "Meaning of restore"
+                },
+                {
+                  "const": "export",
+                  "description": "Meaning of export"
+                }
+              ]
+            },
+            "nested": {
+              "type": "object",
+              "properties": {
+                "inner": {
+                  "type": "string",
+                  "pattern": "\\p{N}"
+                }
+              }
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "patternProperties": {
+            "^\\p{L}+$": {
+              "type": "string"
+            },
+            "^x-": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "origin": {
+          "format": "openai.responses",
+          "path": "tools[0]"
+        }
+      },
+      {
+        "name": "plain",
+        "description": "Needs nothing",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "q": {
+              "type": "string",
+              "pattern": "^[a-z]+$",
+              "minimum": 1
+            }
+          }
+        },
+        "origin": {
+          "format": "openai.responses",
+          "path": "tools[1]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "openai.responses"
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Use the tool",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "stream": true,
+        "tools": [
+          {
+            "description": "Search",
+            "input_schema": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^\\p{L}+$": {
+                  "type": "string"
+                },
+                "^x-": {
+                  "type": "string"
+                }
+              },
+              "properties": {
+                "few": {
+                  "type": "string",
+                  "oneOf": [
+                    {
+                      "const": "list",
+                      "description": "Meaning of list"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    }
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "export",
+                    "restore",
+                    "archive",
+                    "delete",
+                    "update",
+                    "create",
+                    "get",
+                    "list"
+                  ],
+                  "oneOf": [
+                    {
+                      "const": "list",
+                      "description": "Meaning of list"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    },
+                    {
+                      "const": "update",
+                      "description": "Meaning of update"
+                    },
+                    {
+                      "const": "delete",
+                      "description": "Meaning of delete"
+                    },
+                    {
+                      "const": "archive",
+                      "description": "Meaning of archive"
+                    },
+                    {
+                      "const": "restore",
+                      "description": "Meaning of restore"
+                    },
+                    {
+                      "const": "export",
+                      "description": "Meaning of export"
+                    }
+                  ]
+                },
+                "level": {
+                  "anyOf": [
+                    {
+                      "const": 1,
+                      "description": "Meaning of 1"
+                    },
+                    {
+                      "const": 2,
+                      "description": "Meaning of 2"
+                    },
+                    {
+                      "const": 3,
+                      "description": "Meaning of 3"
+                    },
+                    {
+                      "const": 4,
+                      "description": "Meaning of 4"
+                    },
+                    {
+                      "const": 5,
+                      "description": "Meaning of 5"
+                    },
+                    {
+                      "const": 6,
+                      "description": "Meaning of 6"
+                    },
+                    {
+                      "const": 7,
+                      "description": "Meaning of 7"
+                    },
+                    {
+                      "const": 8,
+                      "description": "Meaning of 8"
+                    }
+                  ]
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 18446744073709551615
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "What to do.",
+                  "oneOf": [
+                    {
+                      "const": "list",
+                      "description": "Meaning of list"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    },
+                    {
+                      "const": "update",
+                      "description": "Meaning of update"
+                    },
+                    {
+                      "const": "delete",
+                      "description": "Meaning of delete"
+                    },
+                    {
+                      "const": "archive",
+                      "description": "Meaning of archive"
+                    },
+                    {
+                      "const": "restore",
+                      "description": "Meaning of restore"
+                    },
+                    {
+                      "const": "export",
+                      "description": "Meaning of export"
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^\\p{L}[\\p{L}\\p{N}_]*$"
+                },
+                "nested": {
+                  "type": "object",
+                  "properties": {
+                    "inner": {
+                      "type": "string",
+                      "pattern": "\\p{N}"
+                    }
+                  }
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": -9223372036854775808,
+                  "maximum": 9223372036854775807
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "\\P{L}"
+                  }
+                },
+                "ratio": {
+                  "type": "number",
+                  "exclusiveMinimum": -1e+30,
+                  "exclusiveMaximum": 1.5
+                },
+                "raw": {
+                  "type": "string",
+                  "pattern": "^[^\\0]*$"
+                },
+                "shape": {
+                  "oneOf": [
+                    {
+                      "const": "a",
+                      "type": "string"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    },
+                    {
+                      "const": "update",
+                      "description": "Meaning of update"
+                    },
+                    {
+                      "const": "delete",
+                      "description": "Meaning of delete"
+                    },
+                    {
+                      "const": "archive",
+                      "description": "Meaning of archive"
+                    },
+                    {
+                      "const": "restore",
+                      "description": "Meaning of restore"
+                    },
+                    {
+                      "const": "export",
+                      "description": "Meaning of export"
+                    }
+                  ]
+                },
+                "slug": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+$"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "name": "mcp_search"
+          },
+          {
+            "description": "Needs nothing",
+            "input_schema": {
+              "properties": {
+                "q": {
+                  "type": "string",
+                  "pattern": "^[a-z]+$",
+                  "minimum": 1
+                }
+              },
+              "type": "object"
+            },
+            "name": "plain"
+          }
+        ]
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Use the tool"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Search",
+                "name": "mcp_search",
+                "parametersJsonSchema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^\\p{L}[\\p{L}\\p{N}_]*$"
+                    },
+                    "raw": {
+                      "type": "string",
+                      "pattern": "^[^\\0]*$"
+                    },
+                    "slug": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]+$"
+                    },
+                    "paths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "\\P{L}"
+                      }
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 18446744073709551615
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": -9223372036854775808,
+                      "maximum": 9223372036854775807
+                    },
+                    "ratio": {
+                      "type": "number",
+                      "exclusiveMinimum": -1e+30,
+                      "exclusiveMaximum": 1.5
+                    },
+                    "mode": {
+                      "type": "string",
+                      "description": "What to do.",
+                      "oneOf": [
+                        {
+                          "const": "list",
+                          "description": "Meaning of list"
+                        },
+                        {
+                          "const": "get",
+                          "description": "Meaning of get"
+                        },
+                        {
+                          "const": "create",
+                          "description": "Meaning of create"
+                        },
+                        {
+                          "const": "update",
+                          "description": "Meaning of update"
+                        },
+                        {
+                          "const": "delete",
+                          "description": "Meaning of delete"
+                        },
+                        {
+                          "const": "archive",
+                          "description": "Meaning of archive"
+                        },
+                        {
+                          "const": "restore",
+                          "description": "Meaning of restore"
+                        },
+                        {
+                          "const": "export",
+                          "description": "Meaning of export"
+                        }
+                      ]
+                    },
+                    "level": {
+                      "anyOf": [
+                        {
+                          "const": 1,
+                          "description": "Meaning of 1"
+                        },
+                        {
+                          "const": 2,
+                          "description": "Meaning of 2"
+                        },
+                        {
+                          "const": 3,
+                          "description": "Meaning of 3"
+                        },
+                        {
+                          "const": 4,
+                          "description": "Meaning of 4"
+                        },
+                        {
+                          "const": 5,
+                          "description": "Meaning of 5"
+                        },
+                        {
+                          "const": 6,
+                          "description": "Meaning of 6"
+                        },
+                        {
+                          "const": 7,
+                          "description": "Meaning of 7"
+                        },
+                        {
+                          "const": 8,
+                          "description": "Meaning of 8"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "export",
+                        "restore",
+                        "archive",
+                        "delete",
+                        "update",
+                        "create",
+                        "get",
+                        "list"
+                      ],
+                      "oneOf": [
+                        {
+                          "const": "list",
+                          "description": "Meaning of list"
+                        },
+                        {
+                          "const": "get",
+                          "description": "Meaning of get"
+                        },
+                        {
+                          "const": "create",
+                          "description": "Meaning of create"
+                        },
+                        {
+                          "const": "update",
+                          "description": "Meaning of update"
+                        },
+                        {
+                          "const": "delete",
+                          "description": "Meaning of delete"
+                        },
+                        {
+                          "const": "archive",
+                          "description": "Meaning of archive"
+                        },
+                        {
+                          "const": "restore",
+                          "description": "Meaning of restore"
+                        },
+                        {
+                          "const": "export",
+                          "description": "Meaning of export"
+                        }
+                      ]
+                    },
+                    "few": {
+                      "type": "string",
+                      "oneOf": [
+                        {
+                          "const": "list",
+                          "description": "Meaning of list"
+                        },
+                        {
+                          "const": "get",
+                          "description": "Meaning of get"
+                        },
+                        {
+                          "const": "create",
+                          "description": "Meaning of create"
+                        }
+                      ]
+                    },
+                    "shape": {
+                      "oneOf": [
+                        {
+                          "const": "a",
+                          "type": "string"
+                        },
+                        {
+                          "const": "get",
+                          "description": "Meaning of get"
+                        },
+                        {
+                          "const": "create",
+                          "description": "Meaning of create"
+                        },
+                        {
+                          "const": "update",
+                          "description": "Meaning of update"
+                        },
+                        {
+                          "const": "delete",
+                          "description": "Meaning of delete"
+                        },
+                        {
+                          "const": "archive",
+                          "description": "Meaning of archive"
+                        },
+                        {
+                          "const": "restore",
+                          "description": "Meaning of restore"
+                        },
+                        {
+                          "const": "export",
+                          "description": "Meaning of export"
+                        }
+                      ]
+                    },
+                    "nested": {
+                      "type": "object",
+                      "properties": {
+                        "inner": {
+                          "type": "string",
+                          "pattern": "\\p{N}"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "patternProperties": {
+                    "^\\p{L}+$": {
+                      "type": "string"
+                    },
+                    "^x-": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              {
+                "description": "Needs nothing",
+                "name": "plain",
+                "parametersJsonSchema": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string",
+                      "pattern": "^[a-z]+$",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "gpt-test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Use the tool"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "mcp_search",
+              "description": "Search",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^\\p{L}[\\p{L}\\p{N}_]*$"
+                  },
+                  "raw": {
+                    "type": "string",
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+$"
+                  },
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "\\P{L}"
+                    }
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": -9223372036854775808,
+                    "maximum": 9223372036854775807
+                  },
+                  "ratio": {
+                    "type": "number",
+                    "exclusiveMinimum": -1e+30,
+                    "exclusiveMaximum": 1.5
+                  },
+                  "mode": {
+                    "type": "string",
+                    "description": "What to do.",
+                    "oneOf": [
+                      {
+                        "const": "list",
+                        "description": "Meaning of list"
+                      },
+                      {
+                        "const": "get",
+                        "description": "Meaning of get"
+                      },
+                      {
+                        "const": "create",
+                        "description": "Meaning of create"
+                      },
+                      {
+                        "const": "update",
+                        "description": "Meaning of update"
+                      },
+                      {
+                        "const": "delete",
+                        "description": "Meaning of delete"
+                      },
+                      {
+                        "const": "archive",
+                        "description": "Meaning of archive"
+                      },
+                      {
+                        "const": "restore",
+                        "description": "Meaning of restore"
+                      },
+                      {
+                        "const": "export",
+                        "description": "Meaning of export"
+                      }
+                    ]
+                  },
+                  "level": {
+                    "anyOf": [
+                      {
+                        "const": 1,
+                        "description": "Meaning of 1"
+                      },
+                      {
+                        "const": 2,
+                        "description": "Meaning of 2"
+                      },
+                      {
+                        "const": 3,
+                        "description": "Meaning of 3"
+                      },
+                      {
+                        "const": 4,
+                        "description": "Meaning of 4"
+                      },
+                      {
+                        "const": 5,
+                        "description": "Meaning of 5"
+                      },
+                      {
+                        "const": 6,
+                        "description": "Meaning of 6"
+                      },
+                      {
+                        "const": 7,
+                        "description": "Meaning of 7"
+                      },
+                      {
+                        "const": 8,
+                        "description": "Meaning of 8"
+                      }
+                    ]
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "export",
+                      "restore",
+                      "archive",
+                      "delete",
+                      "update",
+                      "create",
+                      "get",
+                      "list"
+                    ],
+                    "oneOf": [
+                      {
+                        "const": "list",
+                        "description": "Meaning of list"
+                      },
+                      {
+                        "const": "get",
+                        "description": "Meaning of get"
+                      },
+                      {
+                        "const": "create",
+                        "description": "Meaning of create"
+                      },
+                      {
+                        "const": "update",
+                        "description": "Meaning of update"
+                      },
+                      {
+                        "const": "delete",
+                        "description": "Meaning of delete"
+                      },
+                      {
+                        "const": "archive",
+                        "description": "Meaning of archive"
+                      },
+                      {
+                        "const": "restore",
+                        "description": "Meaning of restore"
+                      },
+                      {
+                        "const": "export",
+                        "description": "Meaning of export"
+                      }
+                    ]
+                  },
+                  "few": {
+                    "type": "string",
+                    "oneOf": [
+                      {
+                        "const": "list",
+                        "description": "Meaning of list"
+                      },
+                      {
+                        "const": "get",
+                        "description": "Meaning of get"
+                      },
+                      {
+                        "const": "create",
+                        "description": "Meaning of create"
+                      }
+                    ]
+                  },
+                  "shape": {
+                    "oneOf": [
+                      {
+                        "const": "a",
+                        "type": "string"
+                      },
+                      {
+                        "const": "get",
+                        "description": "Meaning of get"
+                      },
+                      {
+                        "const": "create",
+                        "description": "Meaning of create"
+                      },
+                      {
+                        "const": "update",
+                        "description": "Meaning of update"
+                      },
+                      {
+                        "const": "delete",
+                        "description": "Meaning of delete"
+                      },
+                      {
+                        "const": "archive",
+                        "description": "Meaning of archive"
+                      },
+                      {
+                        "const": "restore",
+                        "description": "Meaning of restore"
+                      },
+                      {
+                        "const": "export",
+                        "description": "Meaning of export"
+                      }
+                    ]
+                  },
+                  "nested": {
+                    "type": "object",
+                    "properties": {
+                      "inner": {
+                        "type": "string",
+                        "pattern": "\\p{N}"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "patternProperties": {
+                  "^\\p{L}+$": {
+                    "type": "string"
+                  },
+                  "^x-": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "plain",
+              "description": "Needs nothing",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string",
+                    "pattern": "^[a-z]+$",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "gpt-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Use the tool",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "name": "mcp_search",
+            "description": "Search",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^\\p{L}[\\p{L}\\p{N}_]*$"
+                },
+                "raw": {
+                  "type": "string",
+                  "pattern": "^[^\\0]*$"
+                },
+                "slug": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "\\P{L}"
+                  }
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 18446744073709551615
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": -9223372036854775808,
+                  "maximum": 9223372036854775807
+                },
+                "ratio": {
+                  "type": "number",
+                  "exclusiveMinimum": -1e+30,
+                  "exclusiveMaximum": 1.5
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "What to do.",
+                  "oneOf": [
+                    {
+                      "const": "list",
+                      "description": "Meaning of list"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    },
+                    {
+                      "const": "update",
+                      "description": "Meaning of update"
+                    },
+                    {
+                      "const": "delete",
+                      "description": "Meaning of delete"
+                    },
+                    {
+                      "const": "archive",
+                      "description": "Meaning of archive"
+                    },
+                    {
+                      "const": "restore",
+                      "description": "Meaning of restore"
+                    },
+                    {
+                      "const": "export",
+                      "description": "Meaning of export"
+                    }
+                  ]
+                },
+                "level": {
+                  "anyOf": [
+                    {
+                      "const": 1,
+                      "description": "Meaning of 1"
+                    },
+                    {
+                      "const": 2,
+                      "description": "Meaning of 2"
+                    },
+                    {
+                      "const": 3,
+                      "description": "Meaning of 3"
+                    },
+                    {
+                      "const": 4,
+                      "description": "Meaning of 4"
+                    },
+                    {
+                      "const": 5,
+                      "description": "Meaning of 5"
+                    },
+                    {
+                      "const": 6,
+                      "description": "Meaning of 6"
+                    },
+                    {
+                      "const": 7,
+                      "description": "Meaning of 7"
+                    },
+                    {
+                      "const": 8,
+                      "description": "Meaning of 8"
+                    }
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "export",
+                    "restore",
+                    "archive",
+                    "delete",
+                    "update",
+                    "create",
+                    "get",
+                    "list"
+                  ],
+                  "oneOf": [
+                    {
+                      "const": "list",
+                      "description": "Meaning of list"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    },
+                    {
+                      "const": "update",
+                      "description": "Meaning of update"
+                    },
+                    {
+                      "const": "delete",
+                      "description": "Meaning of delete"
+                    },
+                    {
+                      "const": "archive",
+                      "description": "Meaning of archive"
+                    },
+                    {
+                      "const": "restore",
+                      "description": "Meaning of restore"
+                    },
+                    {
+                      "const": "export",
+                      "description": "Meaning of export"
+                    }
+                  ]
+                },
+                "few": {
+                  "type": "string",
+                  "oneOf": [
+                    {
+                      "const": "list",
+                      "description": "Meaning of list"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    }
+                  ]
+                },
+                "shape": {
+                  "oneOf": [
+                    {
+                      "const": "a",
+                      "type": "string"
+                    },
+                    {
+                      "const": "get",
+                      "description": "Meaning of get"
+                    },
+                    {
+                      "const": "create",
+                      "description": "Meaning of create"
+                    },
+                    {
+                      "const": "update",
+                      "description": "Meaning of update"
+                    },
+                    {
+                      "const": "delete",
+                      "description": "Meaning of delete"
+                    },
+                    {
+                      "const": "archive",
+                      "description": "Meaning of archive"
+                    },
+                    {
+                      "const": "restore",
+                      "description": "Meaning of restore"
+                    },
+                    {
+                      "const": "export",
+                      "description": "Meaning of export"
+                    }
+                  ]
+                },
+                "nested": {
+                  "type": "object",
+                  "properties": {
+                    "inner": {
+                      "type": "string",
+                      "pattern": "\\p{N}"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "patternProperties": {
+                "^\\p{L}+$": {
+                  "type": "string"
+                },
+                "^x-": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          {
+            "type": "function",
+            "name": "plain",
+            "description": "Needs nothing",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "q": {
+                  "type": "string",
+                  "pattern": "^[a-z]+$",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

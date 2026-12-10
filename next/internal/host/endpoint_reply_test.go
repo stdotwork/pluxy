@@ -73,7 +73,7 @@ func TestEndpointCallStripsStatusAndHeadersBelowMinor55(t *testing.T) {
 	}
 	ev = endpointReplyStart(t, protocol.EndpointStatusMinor, "ok")
 	if ev.Type != llm.EventResponseStart || !strings.Contains(string(ev.Response.Raw), `"status":202`) || !strings.Contains(string(ev.Response.Raw), "content-disposition") {
-		t.Fatalf("minor 55: %+v", ev)
+		t.Fatalf("minor %d: %+v", protocol.EndpointStatusMinor, ev)
 	}
 }
 

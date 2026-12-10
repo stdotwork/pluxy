@@ -61,6 +61,7 @@ type endpoint struct {
 	bindings   *resources.Store
 	geminiOnly bool
 	videoURLs  bool
+	creates    bool
 }
 
 // compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
@@ -69,7 +70,7 @@ type endpoint struct {
 var compactEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesCompact,
 	headers: openairesponses.Headers,
-	tidy:    openairesponses.WithoutOwnItems,
+	tidy:    openairesponses.ReplayOwnItems,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		if string(body["stream"]) == "true" {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
@@ -116,7 +117,7 @@ var alphaSearchEndpoint = endpoint{
 var inputTokensEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesInputTokens,
 	headers: openairesponses.Headers,
-	tidy:    openairesponses.WithoutOwnItems,
+	tidy:    openairesponses.ReplayOwnItems,
 	estimate: func(body []byte) ([]byte, *llm.Error) {
 		req, err := openairesponses.ParseRequest(body)
 		if err != nil {
@@ -275,7 +276,7 @@ func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generatio
 		}
 	}
 	routeEndpoint(w, r, g, ep, endpointCall{arrived: arrived, body: body, model: model, stream: string(fields["stream"]) == "true", pin: pin,
-		uses: usedResources(ep.format, body)})
+		uses: usedResources(ep.format, body), once: ep.creates || ep.format == llm.FormatGeminiInteractions && backgroundRequested(body)})
 }
 
 type endpointCall struct {
@@ -289,6 +290,7 @@ type endpointCall struct {
 	uses       []binding
 	forgets    bool
 	refusal    string
+	once       bool
 }
 
 func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
@@ -360,8 +362,11 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	rr.AnyModel = ep.modelOptional || namesJob
 	rr.EveryKind = ep.lookup != "" || namesJob
 	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
+	rr.Once = c.once || ep.format == llm.FormatOpenAIREST && notIdempotent(r.Method)
 	var served atomic.Pointer[route.Attempt]
+	outcome := createOutcomeOf(r)
 	rr.Attempting = func(a route.Attempt) {
+		outcome.attempt()
 		t.attempt(a)
 		m.attempt(a, t.id)
 		served.Store(&a)
@@ -449,6 +454,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	r, t := requestTrace(r)
 	defer stream.Close()
 	fail := func(e *llm.Error) {
+		createOutcomeOf(r).failed(e)
 		logFailure(r, e)
 		m.fail(e, f.writeError(w, t.explained(e)))
 	}

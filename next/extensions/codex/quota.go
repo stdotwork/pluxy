@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -56,13 +58,16 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := statusError(resp, "", false)
+		e := replyError(resp, "", false)
 		if e.Code == llm.CodeNotFound {
 			e.Scope = llm.ScopeEndpoint
 		}
 		return nil, e
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUsageBody))
+	body, err := bounded.ReadAll(resp.Body, maxUsageBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the usage reply is larger than %d MiB", maxUsageBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -100,14 +105,9 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			}
 		}
 	}
-	if b := optionalQuotaJSON(ctx, base+"/wham/rate-limit-reset-credits", s, a); b != nil {
+	if b := optionalQuotaJSON(ctx, base+resetCreditsPath, s, a); b != nil {
 		raw["reset_credits"] = b
-		var credits struct {
-			Available number `json:"available_count"`
-		}
-		if json.Unmarshal(b, &credits) == nil && credits.Available.ok && credits.Available.v >= 0 {
-			q.Limits = append(q.Limits, protocol.QuotaLimit{ID: "reset_credits", Label: "Manual resets", Remaining: &credits.Available.v, Unit: "resets"})
-		}
+		q.Resets = resetsFrom(b)
 	}
 	q.PlanTier = planTiers[strings.ToLower(strings.TrimSpace(q.Plan))]
 	q.Raw, _ = json.Marshal(raw)
@@ -133,8 +133,8 @@ func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a accou
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUsageBody+1))
-	if err != nil || len(body) > maxUsageBody {
+	body, err := bounded.ReadAll(resp.Body, maxUsageBody)
+	if err != nil {
 		return nil
 	}
 	var object map[string]json.RawMessage
@@ -146,7 +146,7 @@ func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a accou
 
 var planTiers = map[string]string{
 	"free": "free", "guest": "free", "free_workspace": "free",
-	"go": "10", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
+	"go": "8", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
 	"team": "30", "business": "30",
 }
 

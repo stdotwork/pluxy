@@ -9,6 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/next/conformance"
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func TestConformance(t *testing.T) {
@@ -78,6 +79,12 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 				key = srv.IssueToken("text")
 			}
 			return conformance.LoginSetup{Account: testAccount(srv, nil), Input: map[string]string{"api_key": key}}
+		case cliFileMethod:
+			tokens := signedIn()
+			if !approve {
+				tokens["id_token"], tokens["account_id"] = "", ""
+			}
+			return conformance.LoginSetup{Account: testAccount(srv, nil), Input: map[string]string{cliFileInput: cliAuth(t, tokens, nil)}}
 		}
 	case conformance.LoginAbandoned:
 		return conformance.LoginSetup{Account: testAccount(srv, nil)}
@@ -97,7 +104,7 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 
 func browserUser(t *testing.T, p protocol.Prompt) map[string]string {
 	t.Helper()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := sdk.NewClient(sdk.NoRedirects())
 	resp, err := client.Get(p.URL)
 	if err != nil {
 		t.Fatalf("opening the sign-in URL: %v", err)

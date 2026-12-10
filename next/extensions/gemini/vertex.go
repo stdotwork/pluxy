@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -190,14 +190,17 @@ type tokenEntry struct {
 
 var tokens = &tokenCache{entries: map[string]*tokenEntry{}}
 
-const tokenLead = 5 * time.Minute
+const (
+	tokenLead = 5 * time.Minute
+	leaseLead = 20 * time.Minute
+)
 
 func (c *tokenCache) get(ctx context.Context, sa *serviceAccount) (string, error) {
-	token, _, err := c.grant(ctx, sa)
+	token, _, err := c.grant(ctx, sa, tokenLead)
 	return token, err
 }
 
-func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount) (string, time.Time, error) {
+func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount, lead time.Duration) (string, time.Time, error) {
 	e := c.enter(sa)
 	defer c.leave(e)
 	select {
@@ -206,7 +209,7 @@ func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount) (string, tim
 		return "", time.Time{}, ctx.Err()
 	}
 	defer func() { <-e.turn }()
-	if e.token != "" && time.Until(e.expires) > tokenLead {
+	if e.token != "" && time.Until(e.expires) > lead {
 		return e.token, e.expires, nil
 	}
 	token, expires, err := fetchToken(ctx, sa)
@@ -282,7 +285,13 @@ func fetchToken(ctx context.Context, sa *serviceAccount) (string, time.Time, err
 		return "", time.Time{}, &llm.Error{Code: llm.CodeUnavailable, Message: "service account token endpoint unreachable: " + err.Error(), Scope: llm.ScopeCredential, Retryable: true}
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return "", time.Time{}, &llm.Error{Code: llm.CodeUpstream, Message: "service account token endpoint reply is larger than 1 MiB", Scope: llm.ScopeCredential, Retryable: true}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", time.Time{}, ctx.Err()
@@ -387,7 +396,7 @@ func lease(ctx context.Context, call sdk.LeaseCall) (*protocol.Credential, error
 	if err != nil {
 		return nil, err
 	}
-	token, expires, err := tokens.grant(ctx, sa)
+	token, expires, err := tokens.grant(ctx, sa, leaseLead)
 	if err != nil {
 		return nil, err
 	}

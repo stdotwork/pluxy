@@ -105,7 +105,7 @@ With `--json` the `code` of an error is one of:
 | `invalid_request` | The command line is invalid (exit 2), or a 400 from core |
 | `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, an extension command (exit 5; 2 for an extension command) |
 | `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
-| `conflict`, `refused`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
+| `conflict`, `in_config`, `refused`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
 | `logging_off` | File logging is off (`pluxy logs`, `pluxy logs clear`) |
 | `unreachable` | No core answered (exit 3) |
 | `waiting` | A sign-in waits for a person (exit 7) |
@@ -401,6 +401,13 @@ A step's `state` is `done`, `skipped` (by a person, earlier or with `--cpa skip`
 
 Record that a first-run setup step is skipped, so `pluxy setup` and the panel do not ask about it again: `switch`, `install`, `accounts` or `tools`. Another word exits 2 and sends nothing. With `--json`, it prints core's reply, the whole setup, as [`POST /setup/skip`](management-api.md) does.
 
+### `pluxy setup use-sign-in <from>`
+
+Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
+it: `codex` (Codex's `~/.codex/auth.json`). It prints the account that now holds the sign-in, the file
+it removed, the tool it connected, and any step that failed and what to do; see
+[`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
+
 ### `pluxy setup scan`
 
 Look for client tools, sign-ins and existing setups again.
@@ -471,7 +478,7 @@ Print what to paste into a client tool's config to point it at core. A tool plux
 
 ### `pluxy client connect <tool>`
 
-Point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was.
+Point a client tool on core's machine at core: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was.
 
 | Flag | What it does |
 | --- | --- |
@@ -571,11 +578,11 @@ Change an account: disabled (true or false), label (its name), priority, weight,
 For an account set in core's config file, core writes the change into that account's entry in the
 file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
 change only in the file. When core runs on a CLIProxyAPI `config.yaml`, its accounts change only in
-that file: the command is refused with a conflict and nothing is written.
+that file: the command is refused (`in_config`) and nothing is written.
 
 ### `pluxy account import <file>`
 
-Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input).
+Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI `auth.json` (with `tokens` or an `auth_mode`) as a Codex account through [`POST /codex/import`](management-api.md), any other file as a CLIProxyAPI credential file (- reads a service account key or an `auth.json` from standard input). An imported `auth.json` is a copy: Codex keeps renewing its own, and the two sign each other out. To move Codex's sign-in into pluxy instead, use `pluxy setup use-sign-in codex`.
 
 ### `pluxy account list`
 
@@ -607,7 +614,21 @@ Send one small request through an account. An account that only shows its quota 
 
 ### `pluxy account quota <id>`
 
-An account's usage windows, as its provider reports them: it asks the provider now.
+An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now.
+
+### `pluxy account use-reset <id> <reset>`
+
+Spend one of an account's banked resets, which resets some of its usage limits and cannot be undone.
+`pluxy account quota <id>` lists the resets under `resets:`, each with the `<reset>` id to give here.
+Without `--yes` it asks `Use reset "<label>" on <id>? It cannot be undone. [y/N]` on a terminal, and
+refuses to run without one: add `--yes`. It prints the outcome and how many resets are left. When
+the provider's answer is lost (exit 1 with a 502), the command prints a request id: run it again with
+`--request-id <id>`, which never spends a second reset.
+
+| Flag | What it does |
+| --- | --- |
+| `--request-id <id>` | the `id` a failed attempt printed, to retry it: the same id never spends a second reset |
+| `--yes` | use the reset without asking |
 
 ### `pluxy account quota-history <id>`
 
@@ -685,7 +706,7 @@ can be reached.
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other pool, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. For a virtual model it names the package's router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
+The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other kind of access or other provider, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. With `--session <id>` it answers for a request of that session: it says which account and upstream model the session is bound to and until when, and puts that account first when it is free (only the session's own binding counts, not its parent's). Under a package's routing strategy it shows the order the strategy gives when asked now, marked with its name, and says the strategy is asked again when the request arrives; when the strategy cannot be asked, it says the strategy picks when the request arrives and shows pluxy's own order. For a virtual model it shows the real models the package's router would try when asked now, numbered as chain steps (with `--session`, as that session's next request would get them; a router that reads the prompt sees none), its fallback model when the router gives no model an account serves or cannot be asked, and otherwise names the router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
 
 | Flag | What it does |
 | --- | --- |

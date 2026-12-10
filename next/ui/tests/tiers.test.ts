@@ -64,9 +64,9 @@ describe("a plan's look from its provider and name", () => {
     [
       "pluxy/claude",
       "max  20x",
-      "Max 20x",
+      "Ultra",
       "200",
-      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+      "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
     ],
     ["pluxy/claude", "Team", "Team", "30", "Claude Team: a subscription of about US$30 a month"],
     ["pluxy/claude", "API", "API", "api", "Claude API: paid per use, with an API key"],
@@ -208,6 +208,30 @@ describe("a plan's step from core and its explanation", () => {
         about: "Grok SuperGrok Heavy: a subscription of about US$300 a month",
       },
     ]);
+  });
+});
+
+test("a price tier core names that has no step of its own takes the nearest step and keeps its price", () => {
+  const look = (provider: string, plan: string, tier: string) => planLook({ provider, plan, tier });
+  expect(look("pluxy/meta", "Everyday Usage", "5")).toEqual({
+    name: "Everyday Usage",
+    step: "3",
+    about: "Everyday Usage: a subscription of about US$5 a month",
+  });
+  expect(look("pluxy/meta", "High Usage", "15")).toEqual({
+    name: "High Usage",
+    step: "20",
+    about: "High Usage: a subscription of about US$15 a month",
+  });
+  expect(look("pluxy/codex", "go", "8")).toEqual({
+    name: "go",
+    step: "10",
+    about: "ChatGPT go: a subscription of about US$8 a month",
+  });
+  expect(look("pluxy/antigravity", "Plus", "5")).toEqual({
+    name: "Plus",
+    step: "3",
+    about: "Gemini Plus: a subscription of about US$5 a month",
   });
 });
 

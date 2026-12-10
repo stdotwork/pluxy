@@ -163,18 +163,37 @@ func TestThinkingEffort(t *testing.T) {
 	}
 }
 
-func TestParseRequestSystemMessage(t *testing.T) {
-	for _, role := range []string{"system", "System", " SYSTEM "} {
-		req, err := ParseRequest([]byte(`{"model":"m","messages":[{"role":"user","content":"hi"},{"role":` + strconv.Quote(role) + `,"content":"Rules"}]}`))
+func TestParseRequestRoles(t *testing.T) {
+	for _, c := range []struct {
+		role     string
+		wantRole string
+	}{
+		{"user", llm.RoleUser},
+		{"assistant", llm.RoleAssistant},
+		{"system", llm.RoleSystem},
+		{" system", ""},
+		{"System", ""},
+		{"SYSTEM", ""},
+		{" SYSTEM ", ""},
+		{"User", ""},
+		{" User ", ""},
+	} {
+		body := `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":` + strconv.Quote(c.role) + `,"content":"Rules"}]}`
+		req, err := ParseRequest([]byte(body))
+		if c.wantRole == "" {
+			var e *llm.Error
+			want := fmt.Sprintf("messages[1]: unsupported role %q", c.role)
+			if !asError(err, &e) || e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest || e.Message != want {
+				t.Errorf("role %q: got err %v, want invalid_request %q", c.role, err, want)
+			}
+			continue
+		}
 		if err != nil {
-			t.Fatalf("role %q: %v", role, err)
+			t.Fatalf("role %q: %v", c.role, err)
 		}
-		if len(req.Items) != 2 || req.Items[1].Role != llm.RoleSystem {
-			t.Errorf("role %q: items %+v, want the second a system item", role, req.Items)
+		if len(req.Items) != 2 || req.Items[1].Role != c.wantRole {
+			t.Errorf("role %q: items %+v, want second item role %q", c.role, req.Items, c.wantRole)
 		}
-	}
-	if _, err := ParseRequest([]byte(`{"model":"m","messages":[{"role":" User ","content":"x"}]}`)); err == nil {
-		t.Error("role \" User \": accepted, want it refused as before")
 	}
 }
 

@@ -4,11 +4,13 @@ export const PACKAGE = "pluxy/grok-setup";
 export const CLIENT = "Grok Build";
 export const WINDOW = 200000;
 export const MODELS_MAX = 256;
+export const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 export interface Entry {
   model: string;
   name: string | null;
   context_window: number | null;
+  reasoning_efforts?: string[] | null;
 }
 
 export interface ReadBack {
@@ -26,6 +28,7 @@ export interface Row {
   model: string;
   name: string;
   window: number;
+  efforts: string[];
   on: boolean;
 }
 
@@ -35,20 +38,54 @@ export function rowsOf(r: ReadBack): Row[] {
     model: m.model,
     name: m.name ?? m.model,
     window: m.context_window ?? WINDOW,
+    efforts: m.reasoning_efforts ?? [],
     on: true,
   }));
 }
 
 export const modelOf = (r: ReadBack): string => (r.state === "refused" ? "" : (r.model ?? ""));
 
-export function withServed(rows: Row[], served: { id: string; display_name?: string }[]): Row[] {
+export interface Served {
+  id: string;
+  display_name?: string;
+  context_length?: number;
+  capabilities?: { reasoning_levels?: string[] };
+}
+
+const effortsOf = (m: Served) => (m.capabilities?.reasoning_levels ?? []).filter((e) => EFFORTS.includes(e));
+
+export function withServed(rows: Row[], served: Served[]): Row[] {
   return [
-    ...rows,
+    ...rows.map((r) => {
+      const m = served.find((s) => s.id === r.model);
+      return m ? { ...r, efforts: effortsOf(m) } : r;
+    }),
     ...served
       .filter((m) => !rows.some((r) => r.model === m.id))
-      .map((m) => ({ model: m.id, name: m.display_name || m.id, window: WINDOW, on: true })),
+      .map((m) => ({
+        model: m.id,
+        name: m.display_name || m.id,
+        window:
+          Number.isInteger(m.context_length) && (m.context_length as number) > 0
+            ? (m.context_length as number)
+            : WINDOW,
+        efforts: effortsOf(m),
+        on: true,
+      })),
   ];
 }
+
+export const inputOf = (rows: Row[], model: string) => ({
+  model: model.trim(),
+  models: rows
+    .filter((r) => r.on)
+    .map((r) => ({
+      model: r.model,
+      name: r.name === r.model ? "" : r.name,
+      context_window: r.window,
+      reasoning_efforts: r.efforts,
+    })),
+});
 
 export const WINDOW_MAX = 100000000;
 

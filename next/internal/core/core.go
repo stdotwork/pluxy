@@ -96,9 +96,13 @@ type Core struct {
 	opts           Options
 	coreID         string
 	home           *link.Home
+	lender         *lender
+	leaseWakeMu    sync.Mutex
+	leaseWake      *time.Timer
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
+	resetting      sync.Map
 	pkgDir         string
 	registryClient *http.Client
 
@@ -127,7 +131,8 @@ type Core struct {
 	lists   *stateFile
 	off     *turnedOff
 
-	routing *routing
+	routing  *routing
+	bindings *bindings
 
 	commandSlots commandSlots
 	gateUploads  atomic.Int32
@@ -194,6 +199,7 @@ func Start(opts Options) (*Core, error) {
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey()}
+	c.lender = newLender(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -259,6 +265,7 @@ func Start(opts Options) (*Core, error) {
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.off = newTurnedOff(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
+	c.bindings = openBindings(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.signedTimes = newSignedTimes(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
@@ -289,6 +296,7 @@ func Start(opts Options) (*Core, error) {
 	c.startUpkeep()
 	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
+	c.wakeForLeases()
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
@@ -929,7 +937,7 @@ func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, 
 		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint {
 			if g.Refused() {
 				known = nil
-			} else if g.State() != host.StateQuarantined {
+			} else if !g.InQuarantine() {
 				return g, nil
 			}
 		}
@@ -1058,6 +1066,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()
+	c.lender.poke()
 	c.publishConfigChange(next, prev, why)
 }
 
@@ -1108,15 +1117,20 @@ func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 func (c *Core) routed(s *snapshot) []route.Account {
 	accounts := c.configured(s)
 	all := s.Config.Accounts()
+	now := time.Now()
 	for _, r := range c.creds.Records() {
 		held := ""
 		switch {
 		case r.Disabled:
 			held = route.HealthDisabled
+		case c.creds.Serves(r):
 		case r.State == cred.StateReauth:
 			held = route.HealthNeedsLogin
-		case !r.Usable():
+		default:
 			continue
+		}
+		if waiting, _ := c.creds.WaitingForHome(r, now); waiting && held == "" {
+			held = route.HealthWaitingForHome
 		}
 		if s.exts[r.Extension] == nil {
 			continue
@@ -1128,7 +1142,7 @@ func (c *Core) routed(s *snapshot) []route.Account {
 			continue
 		}
 		a := r.Account
-		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
+		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
@@ -1171,6 +1185,7 @@ func inService(accounts []route.Account) []route.Account {
 
 func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
+	defer c.lender.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()
@@ -1178,6 +1193,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.wakeForLeases()
 	c.checkAccounts(s, inService(accounts))
 }
 
@@ -1194,9 +1210,11 @@ func (c *Core) reserved(id string) bool {
 
 func (c *Core) takenByConfig(id string) bool {
 	s := c.cur.Load()
-	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool {
-		return strings.EqualFold(a.ID, id) || c.state.PublicID(a.ID) == id
-	})
+	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool { return c.holds(a.ID, id) })
+}
+
+func (c *Core) holds(held, id string) bool {
+	return strings.EqualFold(held, id) || c.state.PublicID(held) == id
 }
 
 func sameAccount(old, cur *route.Account) bool {
@@ -1268,6 +1286,11 @@ func policy(x server.ExtensionConfig) host.Policy {
 func (c *Core) Stop() {
 	c.stopLink()
 	c.bgCancel()
+	c.leaseWakeMu.Lock()
+	if c.leaseWake != nil {
+		c.leaseWake.Stop()
+	}
+	c.leaseWakeMu.Unlock()
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
 	}
@@ -1405,13 +1428,13 @@ func (p provider) Login(ctx context.Context, account protocol.Account, login pro
 	return &leasedLogin{LoginCall: g.Login(ctx, account, login), release: release}
 }
 
-func (p provider) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p provider) Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	g, release := p.c.lease(p.id)
 	if g == nil {
 		return nil, unavailableEvent(p.id).Error
 	}
 	defer release()
-	return g.Refresh(ctx, account)
+	return g.Refresh(ctx, account, reason)
 }
 
 func (p provider) LoginFile(ctx context.Context, existing *protocol.Account, login protocol.Login) (*protocol.FileAccount, *llm.Error) {

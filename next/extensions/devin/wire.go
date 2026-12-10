@@ -10,6 +10,7 @@ import (
 	"math"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -127,12 +128,12 @@ func readFrame(r io.Reader) (end bool, payload []byte, err error) {
 		if err != nil {
 			return false, nil, fmt.Errorf("compressed Connect frame: %w", err)
 		}
-		payload, err = io.ReadAll(io.LimitReader(zr, maxInflated+1))
+		payload, err = bounded.ReadAll(zr, maxInflated)
+		if errors.Is(err, bounded.ErrTooLarge) {
+			return false, nil, fmt.Errorf("compressed Connect frame inflates past %d bytes", maxInflated)
+		}
 		if err != nil {
 			return false, nil, fmt.Errorf("compressed Connect frame: %w", err)
-		}
-		if len(payload) > maxInflated {
-			return false, nil, fmt.Errorf("compressed Connect frame inflates past %d bytes", maxInflated)
 		}
 	}
 	return flags&flagEnd != 0, payload, nil

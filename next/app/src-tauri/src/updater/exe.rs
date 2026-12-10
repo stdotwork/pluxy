@@ -196,12 +196,16 @@ fn check_program(staging: &Path) -> Result<(), String> {
 
 pub(super) fn stage(
     installed: &Path,
-    bytes: Vec<u8>,
+    downloaded: &Path,
+    digest: &str,
     _version: &str,
     dir: &Path,
 ) -> Result<Staged, String> {
+    let file = fs::File::open(downloaded).map_err(|e| format!("{}: {e}", downloaded.display()))?;
+    let mut reader = super::HashingReader::new(file);
     let staging = Stage::new(dir, installed)?;
-    set::unpack(&bytes, staging.path(), &program_name())?;
+    set::unpack(&mut reader, staging.path(), &program_name())?;
+    reader.finish(downloaded, digest)?;
     check_program(staging.path())?;
     Ok(Staged {
         digest: set::digest(staging.path(), &program_name())?,
@@ -603,8 +607,15 @@ pub(super) mod tests {
         v
     }
 
+    fn write_download(tmp: &Path, bytes: &[u8]) -> (PathBuf, String) {
+        let p = tmp.join("download.tar.gz");
+        fs::write(&p, bytes).unwrap();
+        (p, super::super::sha256(bytes))
+    }
+
     fn ready(folder: &Path, dir: &Path, v: &str) -> (Staged, Pending) {
-        let staged = stage(folder, payload(&program_bytes(v)), v, dir).unwrap();
+        let (dl, dl_sha) = write_download(folder.parent().unwrap(), &payload(&program_bytes(v)));
+        let staged = stage(folder, &dl, &dl_sha, v, dir).unwrap();
         let from = super::super::keep(dir, folder, "0.1.0", &digest(folder).unwrap()).unwrap();
         let to = Pinned {
             version: "0.2.0".into(),
@@ -640,15 +651,25 @@ pub(super) mod tests {
             ("not MZ", b"\x7fELF".to_vec()),
         ] {
             assert!(!is_program(&b), "{what}");
-            let e = stage(&folder, payload(&b), "0.2.0", &dir).err().unwrap();
+            let (dl, dl_sha) = write_download(&tmp, &payload(&b));
+            let e = stage(&folder, &dl, &dl_sha, "0.2.0", &dir).err().unwrap();
             assert!(e.contains("not a Windows program"), "{what}: {e}");
         }
         let no_core = set::tests::targz(&[
             (EXE.as_bytes(), b'0', 0o755, &program_bytes("new"), ""),
             (b"bundled/", b'5', 0o755, b"", ""),
         ]);
-        let e = stage(&folder, no_core, "0.2.0", &dir).err().unwrap();
+        let (dl, dl_sha) = write_download(&tmp, &no_core);
+        let e = stage(&folder, &dl, &dl_sha, "0.2.0", &dir).err().unwrap();
         assert!(e.contains("holds no pluxy.exe"), "{e}");
+        let mut with_tail = payload(&program_bytes("new"));
+        let expected_sha = super::super::sha256(&with_tail);
+        with_tail.extend_from_slice(b"trailing");
+        let (dl, _) = write_download(&tmp, &with_tail);
+        let e = stage(&folder, &dl, &expected_sha, "0.2.0", &dir)
+            .err()
+            .unwrap();
+        assert!(e.contains("changed while it was staged"), "{e}");
         assert_eq!(names(&folder), set_names());
         fs::remove_dir_all(&tmp).unwrap();
     }
@@ -827,9 +848,10 @@ pub(super) mod tests {
         let tmp = super::super::tests::temp("exe-drop");
         let dir = tmp.join("updates");
         let folder = fixture(&tmp, "old");
-        drop(stage(&folder, payload(&program_bytes("new")), "0.2.0", &dir).unwrap());
+        let (dl, dl_sha) = write_download(&tmp, &payload(&program_bytes("new")));
+        drop(stage(&folder, &dl, &dl_sha, "0.2.0", &dir).unwrap());
         assert_eq!(names(&folder), set_names(), "dropped as made: removed");
-        let staged = stage(&folder, payload(&program_bytes("new")), "0.2.0", &dir).unwrap();
+        let staged = stage(&folder, &dl, &dl_sha, "0.2.0", &dir).unwrap();
         let hooked = hook_staging(&folder, swap_folder);
         drop(staged);
         drop(hooked);
@@ -848,22 +870,12 @@ pub(super) mod tests {
     fn a_stage_that_cannot_be_recorded_leaves_nothing() {
         let tmp = super::super::tests::temp("exe-norecord");
         let folder = fixture(&tmp, "old");
+        let (dl, dl_sha) = write_download(&tmp, &payload(&program_bytes("new")));
         fs::write(tmp.join("updates"), b"not a folder").unwrap();
-        assert!(stage(
-            &folder,
-            payload(&program_bytes("new")),
-            "0.2.0",
-            &tmp.join("updates")
-        )
-        .is_err());
+        assert!(stage(&folder, &dl, &dl_sha, "0.2.0", &tmp.join("updates")).is_err());
         assert_eq!(names(&folder), set_names());
         let hooked = hook_staging(&folder, swap_folder);
-        let r = stage(
-            &folder,
-            payload(&program_bytes("new")),
-            "0.2.0",
-            &tmp.join("updates"),
-        );
+        let r = stage(&folder, &dl, &dl_sha, "0.2.0", &tmp.join("updates"));
         drop(hooked);
         assert!(r.is_err());
         assert_eq!(
