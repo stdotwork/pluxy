@@ -933,7 +933,7 @@ func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, 
 		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint {
 			if g.Refused() {
 				known = nil
-			} else if g.State() != host.StateQuarantined {
+			} else if !g.InQuarantine() {
 				return g, nil
 			}
 		}
