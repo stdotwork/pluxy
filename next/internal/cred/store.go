@@ -76,6 +76,14 @@ func (r *Record) setLabel(label string) {
 
 func (r Record) Usable() bool { return r.State == StateActive && !r.Disabled }
 
+func (r Record) lastsUntil(now time.Time) (time.Time, bool) {
+	c := r.Credential
+	if r.State != StateReauth || keyless(c) || c.ExpiresAt <= now.Unix() {
+		return time.Time{}, false
+	}
+	return time.Unix(c.ExpiresAt, 0), true
+}
+
 type Broken struct {
 	ID   string
 	Path string

@@ -93,6 +93,11 @@ func Losses(o *llm.Origin, to string) []llm.Loss {
 		return nil
 	}
 	m := Object(o.Raw)
+	if o.Format == llm.FormatOpenAIResponses && isAgentMessage(m) {
+		for _, k := range []string{"type", "id", "status", "content"} {
+			delete(m, k)
+		}
+	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -118,6 +123,11 @@ var replyMetadataKeys = map[string][]string{
 func replyMetadata(format, key string, v json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(v)
 	return slices.Contains(replyMetadataKeys[format], key) && len(trimmed) > 0 && trimmed[0] == '['
+}
+
+func isAgentMessage(m map[string]json.RawMessage) bool {
+	t, ok := Text(m["type"])
+	return ok && t == "agent_message"
 }
 
 func Text(raw json.RawMessage) (string, bool) {
