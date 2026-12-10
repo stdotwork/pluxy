@@ -90,6 +90,7 @@ const t = strings("requests", {
   colResult: "Result",
   extension: "Extension",
   noAccount: "No account took it",
+  noAccountAt: "{provider}: no account took it",
   noPrice: "No price",
   notCharged: "{amount} at API prices, covered by your subscription",
   charged: "{amount}, charged to an API key",
@@ -674,6 +675,13 @@ function RequestLine(props: {
                   {account}
                 </span>
                 {detour && <WordChip title={note}>{detour}</WordChip>}
+              </>
+            ) : e.provider ? (
+              <>
+                <ProviderMark extension={e.provider} size="small" />
+                <span class="req-account-none">
+                  {t("noAccountAt", { provider: providerName(e.provider) })}
+                </span>
               </>
             ) : (
               <span class="req-account-none">{t("noAccount")}</span>

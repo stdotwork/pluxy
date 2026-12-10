@@ -1,5 +1,5 @@
 #![cfg(debug_assertions)]
-use pluxy_app::release_config::{validate, ReleaseInputs};
+use pluxy_app::release_config::{validate, validate_with_trust, ReleaseInputs};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 
@@ -1520,5 +1520,267 @@ fn release_config_checks_app_bundle_info_plist() {
         Some("Info.plist: test build marker/identity"),
     );
     case("the clean bundle again", Some(PLIST.as_bytes()), None);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+fn minisign_public_key(public: &[u8; 32]) -> String {
+    use base64::Engine;
+    let mut key_id = [0u8; 8];
+    getrandom::fill(&mut key_id).unwrap();
+    let mut id_rev = key_id;
+    id_rev.reverse();
+    let id = pluxy_app::artifact::hex(&id_rev).to_ascii_uppercase();
+    let mut raw = Vec::with_capacity(42);
+    raw.extend_from_slice(b"Ed");
+    raw.extend_from_slice(&key_id);
+    raw.extend_from_slice(public);
+    let blob = base64::engine::general_purpose::STANDARD.encode(raw);
+    let text = format!("untrusted comment: minisign public key: {id}\n{blob}\n");
+    base64::engine::general_purpose::STANDARD.encode(text)
+}
+
+#[test]
+fn release_config_accepts_production_updater_key_and_refuses_bad_ones() {
+    let f = Fixture::new();
+    if cfg!(feature = "artifact-test-trust") || cfg!(feature = "native-test") {
+        return;
+    }
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).unwrap();
+    let public = ed25519_dalek::SigningKey::from_bytes(&seed).verifying_key();
+    let key = minisign_public_key(public.as_bytes());
+    getrandom::fill(&mut seed).unwrap();
+    let other_public = ed25519_dalek::SigningKey::from_bytes(&seed).verifying_key();
+    let other_key = minisign_public_key(other_public.as_bytes());
+
+    let prod_trust = serde_json::to_vec(
+        &json!({"roots": [], "updater": {"kind": "production", "public_key": key}}),
+    )
+    .unwrap();
+    let other_prod_trust = serde_json::to_vec(
+        &json!({"roots": [], "updater": {"kind": "production", "public_key": other_key}}),
+    )
+    .unwrap();
+    let empty_trust = br#"{"roots":[],"updater":null}"#;
+    let receipt = env!("PLUXY_BUILD_RECEIPT").as_bytes();
+    let mut app_body = receipt.to_vec();
+    app_body.resize(65530, 0);
+    app_body.extend_from_slice(&prod_trust);
+
+    let reset = || {
+        f.clean();
+        fs::write(&f.inputs.compiled_trust, &prod_trust).unwrap();
+        fs::write(&f.inputs.packaged_trust, &prod_trust).unwrap();
+        fs::write(f.inputs.bundled_trust.join("production.json"), &prod_trust).unwrap();
+        fs::write(&f.inputs.artifacts[0], elf(&app_body)).unwrap();
+    };
+    reset();
+    validate_with_trust(&f.inputs, &prod_trust).unwrap();
+
+    let mut wrong = Vec::new();
+    f.clean();
+    fs::write(&f.inputs.packaged_trust, &prod_trust).unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled null with packaged holding a key",
+        validate(&f.inputs),
+        Some("differs from compiled trust"),
+    );
+    f.clean();
+    fs::write(f.inputs.bundled_trust.join("production.json"), &prod_trust).unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled null with bundled holding a key",
+        validate(&f.inputs),
+        Some("differs from compiled trust"),
+    );
+    f.clean();
+    fs::write(&f.inputs.compiled_trust, &prod_trust).unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled null with compiled snapshot holding a key",
+        validate(&f.inputs),
+        Some("differs from compiled trust"),
+    );
+    f.clean();
+    fs::write(
+        &f.inputs.compiled_trust,
+        br#"{ "roots": [], "updater": null }"#,
+    )
+    .unwrap();
+    expect_on(
+        &mut wrong,
+        "compiled trust byte mismatch",
+        validate(&f.inputs),
+        Some("compiled trust snapshot mismatch"),
+    );
+    reset();
+
+    for (case, bytes) in [
+        ("different production updater key", &other_prod_trust[..]),
+        ("empty updater when key is compiled", &empty_trust[..]),
+    ] {
+        for path in [&f.inputs.compiled_trust, &f.inputs.packaged_trust] {
+            fs::write(path, bytes).unwrap();
+            expect_on(
+                &mut wrong,
+                case,
+                validate_with_trust(&f.inputs, &prod_trust),
+                Some("differs from compiled trust"),
+            );
+            reset();
+        }
+        fs::write(f.inputs.bundled_trust.join("production.json"), bytes).unwrap();
+        expect_on(
+            &mut wrong,
+            case,
+            validate_with_trust(&f.inputs, &prod_trust),
+            Some("differs from compiled trust"),
+        );
+        reset();
+    }
+
+    let mut eof_body = receipt.to_vec();
+    eof_body.resize(65530, 0);
+    eof_body.push(b'"');
+    eof_body.extend_from_slice(key.as_bytes());
+    fs::write(&f.inputs.artifacts[0], elf(&eof_body)).unwrap();
+    expect_on(
+        &mut wrong,
+        "allowed key at EOF",
+        validate_with_trust(&f.inputs, &prod_trust),
+        None,
+    );
+    reset();
+
+    let mut extended_body = receipt.to_vec();
+    extended_body.resize(65530, 0);
+    extended_body.extend_from_slice(key.as_bytes());
+    extended_body.extend_from_slice(b"AAAA");
+    fs::write(&f.inputs.artifacts[0], elf(&extended_body)).unwrap();
+    expect_on(
+        &mut wrong,
+        "allowed key followed by AAAA",
+        validate_with_trust(&f.inputs, &prod_trust),
+        Some("updater key or signature"),
+    );
+    reset();
+
+    let folder = f.dir.join("pluxy");
+    let exe = pe(&app_body);
+    tree(
+        &folder,
+        &[
+            ("pluxy-app.exe", &exe),
+            ("trust/app-package-trust.json", &prod_trust),
+        ],
+    );
+    let mut folder_inputs = f.inputs.clone();
+    folder_inputs.artifacts = vec![folder.clone()];
+    validate_with_trust(&folder_inputs, &prod_trust).unwrap();
+
+    let mut other_body = receipt.to_vec();
+    other_body.resize(65530, 0);
+    other_body.extend_from_slice(other_key.as_bytes());
+    fs::write(&f.inputs.artifacts[0], elf(&other_body)).unwrap();
+    expect_on(
+        &mut wrong,
+        "a different minisign key in the executable",
+        validate_with_trust(&f.inputs, &prod_trust),
+        Some("updater key or signature"),
+    );
+    reset();
+
+    let escaped_other = format!(
+        r#"{{"roots":[],"updater":{{"kind":"production","public_key":"\u0064{}"}}}}"#,
+        other_key.strip_prefix('d').unwrap()
+    );
+    tree(
+        &folder,
+        &[
+            ("pluxy-app.exe", &exe),
+            ("trust/other.json", escaped_other.as_bytes()),
+        ],
+    );
+    expect_on(
+        &mut wrong,
+        "an escaped different minisign key in a bundle trust JSON",
+        validate_with_trust(&folder_inputs, &prod_trust),
+        Some("updater key or signature"),
+    );
+
+    let test_updater =
+        serde_json::to_vec(&json!({"roots": [], "updater": {"kind": "test", "public_key": key}}))
+            .unwrap();
+    let garbage_updater = serde_json::to_vec(
+        &json!({"roots": [], "updater": {"kind": "production", "public_key": "garbage"}}),
+    )
+    .unwrap();
+    let prod_root = serde_json::to_vec(&json!({
+        "roots": [{
+            "kind": "production",
+            "publisher": "pluxy",
+            "source": "https://example.invalid/index.json",
+            "key_id": "prod",
+            "public_key": pluxy_app::artifact::hex(public.as_bytes())
+        }],
+        "updater": null
+    }))
+    .unwrap();
+    for (case, bytes, reason) in [
+        ("test updater kind", &test_updater, "test root"),
+        (
+            "garbage production updater key",
+            &garbage_updater,
+            pluxy_app::trust::INVALID_PRODUCTION_TRUST,
+        ),
+        (
+            "non-empty production roots",
+            &prod_root,
+            pluxy_app::trust::INVALID_PRODUCTION_TRUST,
+        ),
+    ] {
+        for path in [&f.inputs.compiled_trust, &f.inputs.packaged_trust] {
+            fs::write(path, bytes).unwrap();
+            expect_on(
+                &mut wrong,
+                case,
+                validate_with_trust(&f.inputs, &prod_trust),
+                Some(reason),
+            );
+            reset();
+        }
+    }
+    fs::write(
+        f.inputs.bundled_trust.join("production.json"),
+        &test_updater,
+    )
+    .unwrap();
+    expect_on(
+        &mut wrong,
+        "bundled trust with test updater kind",
+        validate_with_trust(&f.inputs, &prod_trust),
+        Some("test root"),
+    );
+    reset();
+
+    f.config(|v| v["plugins"] = json!({"updater": {"pubkey": key}}));
+    expect_on(
+        &mut wrong,
+        "plugins.updater still refused with production updater key",
+        validate_with_trust(&f.inputs, &prod_trust),
+        Some(pluxy_app::release_config::UPDATER_PLUGIN_MUST_BE_EMPTY),
+    );
+    reset();
+
+    f.config(|v| v["bundle"]["createUpdaterArtifacts"] = json!(true));
+    expect_on(
+        &mut wrong,
+        "bundle.createUpdaterArtifacts still refused with production updater key",
+        validate_with_trust(&f.inputs, &prod_trust),
+        Some(pluxy_app::release_config::UPDATER_ARTIFACTS_MUST_BE_OFF),
+    );
+    reset();
+    validate_with_trust(&f.inputs, &prod_trust).unwrap();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }

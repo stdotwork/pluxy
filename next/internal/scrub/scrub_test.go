@@ -3,10 +3,15 @@ package scrub
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -332,5 +337,91 @@ func TestErrorKeepsTheCharacterAtTheCut(t *testing.T) {
 	msg := strings.Repeat("é", maxText/2) + "x"
 	if got := Error(&llm.Error{Message: msg}).Message; !utf8.ValidString(got) || len(got) > maxText+1 {
 		t.Errorf("cut inside a character: valid %v, %d bytes", utf8.ValidString(got), len(got))
+	}
+}
+
+func TestTextNeverLeaksASecretOfAKnownShape(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 10, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Excuse: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		return []string{Text(c.Text)}
+	})
+}
+
+func TestErrorNeverLeaksASecretAtTheCut(t *testing.T) {
+	var seen string
+	var shift int
+	excuse := func(_ string, at [2]int) bool {
+		return at[0]+shift >= 0 && secretshapes.KnownScrubLeak(seen, [2]int{min(at[0]+shift, len(seen)), min(at[1]+shift, len(seen))})
+	}
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 11, Rounds: 40, Secrets: 2, Dress: secretshapes.Shaped, Excuse: excuse, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		k := c.Rand.IntN(len(c.Dressed))
+		from, at := c.Dressed[k][0], c.Spans[k]
+		cut := at[0] + 1 + c.Rand.IntN(at[1]-at[0]-1)
+		fill := []string{".", ".", ".", "<", "<", " "}[c.Rand.IntN(6)]
+		msg := strings.Repeat(fill, maxText-(cut-from)-1) + "(" + c.Text[from:]
+		seen, shift = capped(msg), maxText-cut
+		var got string
+		if c.Rand.IntN(2) == 0 {
+			got = Error(&llm.Error{Message: msg}).Message
+		} else {
+			got = Error(&llm.Error{ProviderCode: msg}).ProviderCode
+		}
+		if len(got) > maxText {
+			t.Fatalf("Error kept %d bytes, more than %d", len(got), maxText)
+		}
+		return []string{got}
+	})
+}
+
+func TestTextKnownLeaks(t *testing.T) {
+	for _, class := range secretshapes.ScrubLeaks {
+		for _, ex := range class.Examples {
+			i := strings.Index(ex.In, ex.Secret)
+			if at := [2]int{i, i + len(ex.Secret)}; !class.Near(ex.In, at) || !secretshapes.KnownScrubLeak(ex.In, at) {
+				t.Errorf("class %q does not excuse its own example %q", class.Name, ex.In)
+			}
+			if got := Text(ex.In); !strings.Contains(got, ex.Secret) {
+				t.Errorf("Text(%q) = %q no longer shows %q: if no example of %q leaks any more, delete the class from secretshapes.ScrubLeaks so the never-leaks properties stop excusing leaks there", ex.In, got, ex.Secret, class.Name)
+			}
+		}
+	}
+}
+
+func TestScrubLeakModelMatchesScrub(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "scrub.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, d := range file.Decls {
+		if f, ok := d.(*ast.FuncDecl); ok && f.Name.Name == "once" {
+			ast.Inspect(f.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "ReplaceAll") {
+						order = append(order, sel.X.(*ast.Ident).Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+	var model []string
+	for _, p := range secretshapes.ScrubPasses {
+		model = append(model, p.Name)
+	}
+	if !slices.Equal(order, model) {
+		t.Fatalf("once runs %v, secretshapes.ScrubPasses models %v", order, model)
+	}
+	compiled := map[string]string{
+		"userinfo": userinfo.String(), "queryValue": queryValue.String(), "cookieLine": cookieLine.String(),
+		"authLine": authLine.String(), "passLine": passLine.String(), "labelled": labelled.String(),
+		"scheme": scheme.String(), "tokenShape": tokenShape.String(), "opaque": opaque.String(),
+	}
+	for _, p := range secretshapes.ScrubPasses {
+		if compiled[p.Name] != p.Pattern {
+			t.Errorf("secretshapes models %s as %q, scrub has %q", p.Name, p.Pattern, compiled[p.Name])
+		}
+	}
+	if nextParam.String() != secretshapes.ScrubNextParam {
+		t.Errorf("secretshapes models nextParam as %q, scrub has %q", secretshapes.ScrubNextParam, nextParam.String())
 	}
 }

@@ -40,7 +40,7 @@ func testHandler(t *testing.T, cfg *Config, reply func(req llm.Request) []llm.Ev
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}})
+	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}}, nil)
 }
 
 func hello(llm.Request) []llm.Event {

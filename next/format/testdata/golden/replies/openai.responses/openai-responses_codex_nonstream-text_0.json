@@ -1,0 +1,208 @@
+{
+  "case": "openai-responses/codex/nonstream-text#0",
+  "format": "openai.responses",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "resp_corpus",
+        "model": "gpt-test-upstream",
+        "created": 1700000000,
+        "format": "openai.responses"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "message"
+      }
+    },
+    {
+      "type": "text.delta",
+      "index": 0,
+      "delta": "Hello there"
+    },
+    {
+      "type": "item.end",
+      "index": 0
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "completed"
+      },
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 2,
+        "cached_input_tokens": 0,
+        "reasoning_tokens": 0,
+        "raw": {
+          "input_tokens": 5,
+          "output_tokens": 2,
+          "total_tokens": 7,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        }
+      },
+      "raw": {
+        "id": "resp_corpus",
+        "object": "response",
+        "created_at": 1700000000,
+        "status": "completed",
+        "model": "gpt-test-upstream",
+        "output": [
+          {
+            "id": "msg_corpus",
+            "type": "message",
+            "status": "completed",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Hello there",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "input_tokens": 5,
+          "output_tokens": 2,
+          "total_tokens": 7,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "instructions": "Be brief.",
+        "x_vendor_field": "kept"
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "body": {
+        "content": [
+          {
+            "text": "Hello there",
+            "type": "text"
+          }
+        ],
+        "id": "resp_corpus",
+        "model": "gpt-test-upstream",
+        "role": "assistant",
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "type": "message",
+        "usage": {
+          "input_tokens": 5,
+          "output_tokens": 2,
+          "output_tokens_details": {
+            "thinking_tokens": 0
+          }
+        }
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Hello there"
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "gpt-test-upstream",
+        "responseId": "resp_corpus",
+        "usageMetadata": {
+          "candidatesTokenCount": 2,
+          "promptTokenCount": 5,
+          "totalTokenCount": 7
+        }
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "id": "resp_corpus",
+        "object": "chat.completion",
+        "created": 1700000000,
+        "model": "gpt-test-upstream",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hello there"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 5,
+          "completion_tokens": 2,
+          "total_tokens": 7,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        }
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "id": "resp_corpus",
+        "object": "response",
+        "created_at": 1700000000,
+        "status": "completed",
+        "model": "gpt-test-upstream",
+        "output": [
+          {
+            "id": "msg_corpus",
+            "type": "message",
+            "status": "completed",
+            "role": "assistant",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Hello there",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "input_tokens": 5,
+          "output_tokens": 2,
+          "total_tokens": 7,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "instructions": "Be brief.",
+        "x_vendor_field": "kept"
+      }
+    }
+  }
+}
