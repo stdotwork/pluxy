@@ -52,6 +52,7 @@ type Home struct {
 	now      func() time.Time
 	isNode   func() bool
 	onLinked func(bool)
+	onAsk    func(device, account string)
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -107,6 +108,12 @@ func (h *Home) putDevices(list []storedDevice) error {
 		h.onLinked(now)
 	}
 	return nil
+}
+
+func (h *Home) OnAsk(f func(device, account string)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onAsk = f
 }
 
 func (h *Home) Lend(accounts []json.RawMessage, keep []string) {
