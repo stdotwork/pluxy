@@ -356,8 +356,22 @@ func (b *builder) callItem(it *item, status string, done bool) obj {
 	o := obj{"id": it.id, "type": "function_call", "status": status, "arguments": arguments, "call_id": it.callID, "name": it.name}
 	if it.ref != nil {
 		o["name"], o["namespace"] = it.ref.Name, it.ref.Namespace
+		if collaborationPlaintextArgs(it.ref) {
+			o["encrypted_function_args"] = []any{}
+		}
 	}
 	return o
+}
+
+func collaborationPlaintextArgs(ref *clienttools.Ref) bool {
+	if ref == nil || ref.Namespace != "collaboration" {
+		return false
+	}
+	switch ref.Name {
+	case "spawn_agent", "send_message", "followup_task":
+		return true
+	}
+	return false
 }
 
 func (b *builder) customInput(it *item) (string, bool) {
