@@ -208,6 +208,12 @@
       "reason": "The new core's Claude quota reads present no client identity of their own, as the account's requests do not (README: Claude, Quota); the panel pins claude-cli's User-Agent. The want pins that none is set (Go's default shows)."
     },
     {
+      "path": "upstream[0].path",
+      "kind": "intended",
+      "reason": "The new core's usage read asks for banked resets, as Claude Code does (cedar_ember=1), so the usage request carries a query; the panel's request has none.",
+      "want": "/api/oauth/usage?cedar_ember=1"
+    },
+    {
       "path": "upstream[*].headers.Anthropic-Version",
       "kind": "intended",
       "reason": "The new core sends the API version header the extension's requests carry; the panel's pinned set has none.",

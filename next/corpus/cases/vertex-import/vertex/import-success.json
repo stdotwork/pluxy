@@ -1,5 +1,5 @@
 {
-  "description": "Importing a Vertex service account key: the account is added with the default location us-central1.",
+  "description": "Importing a Vertex service account key: the account is added with the default location, global in the new core and us-central1 in today's core.",
   "source": [
     "core/internal/api/handlers/management/vertex_import.go ImportVertexCredential",
     "core/internal/api/server_management.go POST /v0/management/vertex/import"
@@ -19,11 +19,11 @@
     {
       "path": "client.body",
       "kind": "intended",
-      "reason": "Different management API by design: the new core keeps a login's account in its credential store, not an auth folder, so the reply names the account (account) where today's core names the saved file (auth-file); status, project_id, email and location are as today's.",
+      "reason": "Different management API by design: the new core keeps a login's account in its credential store, not an auth folder, so the reply names the account (account) where today's core names the saved file (auth-file). A key imported without a location gets Google's global endpoint, as a Vertex auth file without one does in today's core, where its import route writes us-central1. Status, project_id and email are as today's.",
       "want": {
         "account": "vertex-corpus-project",
         "email": "corpus-1@corpus-project.iam.gserviceaccount.com",
-        "location": "us-central1",
+        "location": "global",
         "project_id": "corpus-project",
         "status": "ok"
       }

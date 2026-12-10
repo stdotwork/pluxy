@@ -15,7 +15,7 @@ type jsonFile[T any] struct{ path string }
 
 func (f jsonFile[T]) load() (T, bool, error) {
 	var v T
-	b, err := os.ReadFile(f.path)
+	b, err := private.ReadFile(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return v, false, nil
 	}

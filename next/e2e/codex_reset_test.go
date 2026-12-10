@@ -65,7 +65,7 @@ func TestCodexUseResetThroughCore(t *testing.T) {
 	if code := manage(t, base, "POST", "/accounts/chatgpt/resets/use", map[string]any{"reset": "c1"}, &used); code != http.StatusOK {
 		t.Fatalf("use: status %d, %+v", code, used)
 	}
-	if used.Outcome != "used" || used.Message != "2 limits reset" || len(used.RequestID) < 8 || used.Quota == nil || len(used.Quota.Quota.Resets) != 1 || used.Quota.Quota.Resets[0].ID != "c2" {
+	if used.Outcome != "used" || used.Message != "limits reset: 2" || len(used.RequestID) < 8 || used.Quota == nil || len(used.Quota.Quota.Resets) != 1 || used.Quota.Quota.Resets[0].ID != "c2" {
 		t.Errorf("reply = %+v, want used with a request id and a quota showing only c2", used)
 	}
 	if n := srv.ConsumeCalls(); n != 1 {

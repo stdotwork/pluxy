@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const journalFile = "journal.json"
@@ -123,14 +124,14 @@ func replay(root *os.Root, dir, folder string, j journal, st State) (string, err
 		if err != nil {
 			return "", err
 		}
-		if err := root.Rename(final, failed); err != nil {
+		if err := private.Rename(root, final, failed); err != nil {
 			return "", err
 		}
 	}
 	if err := root.MkdirAll(filepath.Dir(final), 0o755); err != nil {
 		return "", err
 	}
-	if err := root.Rename(j.Aside, final); err != nil {
+	if err := private.Rename(root, j.Aside, final); err != nil {
 		return "", err
 	}
 	why := "its folder was missing"

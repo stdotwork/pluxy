@@ -170,7 +170,7 @@ func fingerprint(access, refresh string) string {
 
 func (c *Core) loadTurnedOff() map[string][]switchAccount {
 	out := map[string][]switchAccount{}
-	b, err := os.ReadFile(filepath.Join(StateDir(c.opts.ConfigPath), switchBackName))
+	b, err := private.ReadFile(filepath.Join(StateDir(c.opts.ConfigPath), switchBackName))
 	if err != nil || json.Unmarshal(b, &out) != nil || out == nil {
 		return map[string][]switchAccount{}
 	}
@@ -487,7 +487,7 @@ func (a *authFile) read() (map[string]any, []byte, fs.FileInfo, error) {
 		if !want.Mode().IsRegular() {
 			return nil, nil, nil, fmt.Errorf("%s is not a plain file", name)
 		}
-		f, err = os.Open(filepath.Join(a.folder, name))
+		f, err = private.Open(filepath.Join(a.folder, name))
 	default:
 		return nil, nil, nil, fmt.Errorf("%s is not a plain file", name)
 	}

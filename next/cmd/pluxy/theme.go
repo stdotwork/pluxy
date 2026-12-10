@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -53,7 +53,7 @@ func runThemeShow(x *invocation) error {
 }
 
 func runThemeAdd(x *invocation) error {
-	raw, err := os.ReadFile(x.args[0])
+	raw, err := private.ReadFile(x.args[0])
 	if err != nil {
 		return missingFile(err, x.args[0], "a theme JSON file")
 	}

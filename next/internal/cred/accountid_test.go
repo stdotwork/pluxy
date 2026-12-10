@@ -60,7 +60,7 @@ func TestSetAccountLabel(t *testing.T) {
 	if r, err := m.SetAccount("work", nil, nil, label("")); err != nil || r.Label != "jane@example.test" {
 		t.Fatalf("SetAccount label \"\" = %+v, %v; want the provider's label", r, err)
 	}
-	if _, err := m.SetAccount("nobody", nil, nil, label("x")); err != ErrNotFound {
+	if _, err := m.SetAccount("nobody", nil, nil, label("x")); !errors.Is(err, ErrNotFound) || err.Error() != `no account "nobody"` {
 		t.Fatalf("SetAccount of an unknown account: %v", err)
 	}
 

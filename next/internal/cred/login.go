@@ -111,17 +111,24 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 		}
 	}
 	ext := req.Extension
-	if rec, ok := m.store.Get(id); ok && req.Reauth && ext == "" {
+	rec, stored := m.store.Get(id)
+	if stored && req.Reauth && ext == "" {
 		ext = rec.Extension
 	}
 	if ext == "" {
 		running := m.provs.Running()
 		switch len(running) {
 		case 0:
+			if req.Reauth && !stored {
+				return LoginView{}, noAccount(id)
+			}
 			return LoginView{}, fmt.Errorf("%w: no extension runs to log in with", ErrConflict)
 		case 1:
 			ext = running[0]
 		default:
+			if req.Reauth && !stored {
+				return LoginView{}, noAccount(id)
+			}
 			return LoginView{}, fmt.Errorf("%w: name the extension to log in with (extension): %s run", ErrInvalid, strings.Join(running, ", "))
 		}
 	}
@@ -160,7 +167,7 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 		return LoginView{}, ErrExists
 	case !exists && req.Reauth:
 		m.mu.Unlock()
-		return LoginView{}, ErrNotFound
+		return LoginView{}, noAccount(id)
 	case exists && rec.Home != "":
 		m.mu.Unlock()
 		return LoginView{}, leasedError(id)
@@ -456,7 +463,7 @@ func (m *Manager) LoginInput(id string, input map[string]string) error {
 	m.mu.Unlock()
 	switch {
 	case !ok:
-		return ErrNotFound
+		return noSignIn(id)
 	case !pending:
 		return fmt.Errorf("%w: login %s has finished", ErrConflict, id)
 	case call == nil:
@@ -476,7 +483,7 @@ func (m *Manager) CancelLogin(id string) error {
 	defer m.mu.Unlock()
 	l, ok := m.logins[id]
 	if !ok {
-		return ErrNotFound
+		return noSignIn(id)
 	}
 	l.cancel()
 	return nil

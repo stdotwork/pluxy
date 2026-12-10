@@ -233,7 +233,7 @@ func (t *AppTool) checkProgram() error {
 	if err != nil || !filepath.IsAbs(t.Program) || !filepath.IsLocal(rel) {
 		return &AppToolError{Code: "incompatible", Message: fmt.Sprintf("%s: its program is not a file inside its package folder", t.ID)}
 	}
-	f, err := os.Open(t.Program)
+	f, err := private.Open(t.Program)
 	if err != nil {
 		return &AppToolError{Code: "extension_unavailable", Message: fmt.Sprintf("%s: %v", t.ID, err)}
 	}
