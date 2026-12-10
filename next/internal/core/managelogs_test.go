@@ -108,7 +108,7 @@ func TestRequestLogRoutesAnswer503WhileTheWriterIsStuck(t *testing.T) {
 	c.cur.Load().RequestLog.Trim = func() { <-release }
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"no-such-model","messages":[{"role":"user","content":"hi"}]}`))
 	req.Header.Set("Authorization", "Bearer fake-client-key-1")
-	server.NewHandler(c).ServeHTTP(httptest.NewRecorder(), req)
+	server.NewHandler(c, nil).ServeHTTP(httptest.NewRecorder(), req)
 	for _, path := range []string{"/request-error-logs", "/request-error-logs/error-v1-chat-completions-2026-11-09T061500-20261109061500-3f9a0c2e5b7d4e18.log", "/request-log-by-id/20261109061500-3f9a0c2e5b7d4e18"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		get := httptest.NewRequestWithContext(ctx, http.MethodGet, management.Prefix+path, nil)
