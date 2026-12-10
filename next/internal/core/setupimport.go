@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"io/fs"
 	"log"
 	"maps"
@@ -114,7 +115,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 			"pluxy runs on a config.yaml, which it already reads with CLIProxyAPI's key names; an import writes pluxy's JSON config (pluxy init writes one)"}
 	}
 
-	cur, err := os.ReadFile(c.opts.ConfigPath)
+	cur, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 	}

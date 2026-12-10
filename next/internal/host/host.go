@@ -22,6 +22,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -473,7 +474,7 @@ func processState(pid int) []string {
 	}
 	var out []string
 	proc := "/proc/" + strconv.Itoa(pid) + "/"
-	if b, err := os.ReadFile(proc + "stat"); err == nil {
+	if b, err := private.ReadFile(proc + "stat"); err == nil {
 		// The command name in parentheses may hold spaces; the state is the first field after it.
 		if i := bytes.LastIndexByte(b, ')'); i >= 0 {
 			if f := strings.Fields(string(b[i+1:])); len(f) > 0 {
@@ -481,7 +482,7 @@ func processState(pid int) []string {
 			}
 		}
 	}
-	if b, err := os.ReadFile(proc + "wchan"); err == nil {
+	if b, err := private.ReadFile(proc + "wchan"); err == nil {
 		if w := strings.TrimSpace(string(b)); w != "" {
 			out = append(out, "wchan "+w)
 		}

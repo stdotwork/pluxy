@@ -93,7 +93,7 @@ func fileHash(b []byte) string {
 type configView = management.Config
 
 func (c *Core) configView() (configView, error) {
-	b, err := os.ReadFile(c.opts.ConfigPath)
+	b, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return configView{}, err
 	}
@@ -110,7 +110,7 @@ func (c *Core) configView() (configView, error) {
 
 func (c *Core) scrub(msg string, docs ...[]byte) string {
 	var secrets []string
-	if b, err := os.ReadFile(c.opts.ConfigPath); err == nil {
+	if b, err := private.ReadFile(c.opts.ConfigPath); err == nil {
 		docs = append(docs, b)
 	}
 	for _, b := range docs {
@@ -345,7 +345,7 @@ func (c *Core) settingsFor(r *http.Request) settingsView {
 		t := tlsView(snap.fileTLS)
 		v.TLSAfterRestart = &t
 	}
-	if b, err := os.ReadFile(c.opts.ConfigPath); err == nil {
+	if b, err := private.ReadFile(c.opts.ConfigPath); err == nil {
 		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != snap.Config.Listen && file.Listen != v.Listen {
 			v.ListenAfterRestart = file.Listen
 		}
@@ -418,7 +418,7 @@ func (c *Core) checkOnDisk(check versionCheck) error {
 	if check == nil {
 		return nil
 	}
-	cur, err := os.ReadFile(c.opts.ConfigPath)
+	cur, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return &editError{http.StatusInternalServerError, "internal", "reading the config file: " + err.Error()}
 	}
@@ -493,7 +493,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "send the document as content")
 			return
 		}
-		cur, _ := os.ReadFile(c.opts.ConfigPath)
+		cur, _ := private.ReadFile(c.opts.ConfigPath)
 		b, err := c.redactor.Restore([]byte(*req.Content), cur, c.isYAML())
 		if errors.Is(err, configdoc.ErrStale) {
 			respond.Error(w, http.StatusConflict, "conflict", err.Error())

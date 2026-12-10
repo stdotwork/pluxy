@@ -106,7 +106,7 @@ func New(opts Options) *Catalogue {
 	c.prices = mergePrices(basePrices, nil)
 
 	if c.statePath != "" {
-		if raw, err := os.ReadFile(c.statePath); err == nil && len(raw) > 0 {
+		if raw, err := private.ReadFile(c.statePath); err == nil && len(raw) > 0 {
 			if diskModels, diskPrices, meta, _, err := parseCatalogueJSON(raw, nil); err == nil && len(diskModels) > 0 {
 				c.byProvider = mergeProviders(c.base, diskModels)
 				c.prices = mergePrices(c.basePrices, diskPrices)

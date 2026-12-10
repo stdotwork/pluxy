@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -45,7 +44,7 @@ func newTurnedOff(stateDir string) *turnedOff {
 
 func readTurnedOff(path string) (map[string]bool, error) {
 	ids := map[string]bool{}
-	b, err := os.ReadFile(path)
+	b, err := private.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ids, nil
 	}

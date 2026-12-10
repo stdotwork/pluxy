@@ -5,7 +5,6 @@ package host
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"syscall"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
@@ -14,7 +13,7 @@ import (
 const wsaeConnRefused = syscall.Errno(10061)
 
 func ownedByMe(dir string, _ fs.FileInfo) bool {
-	f, err := os.Open(dir)
+	f, err := private.Open(dir)
 	if err != nil {
 		return false
 	}
