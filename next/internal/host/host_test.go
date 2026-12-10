@@ -153,6 +153,12 @@ func fakeExtension(mode string) {
 		planTierFake(n)
 		return
 	}
+	if rest, ok := strings.CutPrefix(mode, "reset-"); ok {
+		minor, variant, _ := strings.Cut(rest, "-")
+		n, _ := strconv.Atoi(minor)
+		resetFake(n, variant)
+		return
+	}
 	if mode == "models-from-17" {
 		modelsFrom(17)
 		return

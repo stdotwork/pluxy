@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 54
+const Minor = 56
+
+// ResetMinor is the minor version that adds banked resets: a quota reading's Resets and the
+// use_reset operation.
+const ResetMinor = 56
 
 // CredentialShapeMinor is the minor version that adds what a provider declares about its
 // credentials (Info.Credential).
@@ -94,6 +98,9 @@ const (
 	// OpLease turns an account's stored credential into a lease (minor version 52): what calls
 	// need and nothing that renews or re-creates the sign-in.
 	OpLease = "lease"
+	// OpUseReset spends one banked reset of an account (minor version 56). Core sends it only
+	// when a person asks through the management API.
+	OpUseReset = "use_reset"
 )
 
 const (
@@ -131,6 +138,8 @@ const (
 	TypeLoginFileResult = "login_file.result"
 	// TypeLeaseDone answers a lease call (minor version 52).
 	TypeLeaseDone = "lease.done"
+	// TypeResetResult answers a use_reset call (minor version 56).
+	TypeResetResult = "reset.result"
 )
 
 const (
@@ -185,6 +194,8 @@ type Call struct {
 	// 49): an event whose raw would not fit one frame may send that raw first in raw.part events,
 	// and then go without it.
 	RawParts bool `json:"raw_parts,omitempty"`
+	// Reset is the reset a use_reset call spends (minor version 56).
+	Reset *ResetUse `json:"reset,omitempty"`
 }
 
 // AttachFrame is a frame on an attach connection after the attach call (minor version 39). Each
@@ -573,6 +584,58 @@ var PlanTiers = []string{"500", "200", "api", "100", "80", "50", "30", "20", "10
 
 type QuotaLimit = llm.QuotaLimit
 
+type QuotaReset = llm.QuotaReset
+
+const (
+	MaxQuotaResets    = 100
+	MaxResetIDBytes   = 256
+	MaxResetMessage   = 300
+	minResetRequestID = 8
+	maxResetRequestID = 64
+)
+
+const (
+	ResetUsed        = "used"
+	ResetAlreadyUsed = "already_used"
+	ResetNotNeeded   = "not_needed"
+	ResetUnavailable = "unavailable"
+)
+
+// ResetUse is what a use_reset call spends (minor version 56). RequestID is the idempotency key
+// the extension sends to the provider: the same RequestID again never spends a second reset.
+type ResetUse struct {
+	ID        string `json:"id"`
+	RequestID string `json:"request_id"`
+}
+
+// ResetResult answers a use_reset call (minor version 56). Outcome is one of ResetUsed,
+// ResetAlreadyUsed, ResetNotNeeded and ResetUnavailable.
+type ResetResult struct {
+	Outcome string `json:"outcome"`
+	Message string `json:"message,omitempty"`
+}
+
+func ValidResetOutcome(outcome string) bool {
+	switch outcome {
+	case ResetUsed, ResetAlreadyUsed, ResetNotNeeded, ResetUnavailable:
+		return true
+	}
+	return false
+}
+
+func ValidResetRequestID(id string) bool {
+	if len(id) < minResetRequestID || len(id) > maxResetRequestID {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 // Diagnostic is what a captured call reports about its upstream exchanges (minor version 13),
 // for core's request log. Secrets are removed from it before it is sent.
 type Diagnostic struct {
@@ -646,6 +709,8 @@ type Reply struct {
 	File       *FileAccount `json:"file,omitempty"`
 	Quota      *Quota       `json:"quota,omitempty"`
 	Diagnostic *Diagnostic  `json:"diagnostic,omitempty"`
+	// ResetResult is a reset.result's answer (minor version 56).
+	ResetResult *ResetResult `json:"reset_result,omitempty"`
 }
 
 // ErrFrameTooLarge is returned for a frame longer than MaxFrame.

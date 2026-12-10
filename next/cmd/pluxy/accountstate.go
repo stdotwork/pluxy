@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -172,4 +173,71 @@ func formatCapabilities(c *protocol.ModelCapabilities) string {
 		return "-"
 	}
 	return strings.Join(parts, ",")
+}
+
+func runAccountUseReset(x *invocation) error {
+	id, reset := x.args[0], x.args[1]
+	if !x.opts.yes && !x.prompts() {
+		return usageError{"using a reset cannot be undone: add --yes, or run it on a terminal to be asked"}
+	}
+	if !x.opts.yes {
+		label := reset
+		var q management.QuotaReply
+		if _, err := x.client.Call(x.ctx, http.MethodGet, accountPath(id)+"/quota", nil, nil, &q); err == nil && q.Quota != nil {
+			for _, r := range q.Quota.Resets {
+				if r.ID == reset {
+					label = resetName(r)
+				}
+			}
+		}
+		if !confirm(x.stdin, x.stderr, fmt.Sprintf("Use reset %q on %s? It cannot be undone. [y/N]: ", x.errCell(label), x.errCell(id))) {
+			x.eprintf("No reset was used.\n")
+			return nil
+		}
+	}
+	var r management.UseResetReply
+	err := x.call(http.MethodPost, accountPath(id)+"/resets/use", nil, management.UseResetRequest{Reset: reset, RequestID: x.opts.requestID}, &r, func() {
+		printUseReset(x, r)
+	})
+	var ae *management.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusBadGateway {
+		var body struct {
+			RequestID string `json:"request_id"`
+		}
+		if json.Unmarshal(ae.Body, &body) == nil && body.RequestID != "" {
+			x.eprintf("The outcome is unknown: the provider may or may not have used the reset. Retry with the same request id, which never spends a second one: pluxy account use-reset %s %s --request-id %s\n", id, reset, body.RequestID)
+		}
+	}
+	return err
+}
+
+func printUseReset(x *invocation, r management.UseResetReply) {
+	line := map[string]string{
+		protocol.ResetUsed:        "reset used",
+		protocol.ResetAlreadyUsed: "reset already used by this request",
+		protocol.ResetNotNeeded:   "nothing needed a reset; none was used",
+		protocol.ResetUnavailable: "the reset cannot be used; none was used",
+	}[r.Outcome]
+	if r.Message != "" {
+		line += ": " + r.Message
+	}
+	x.printf("%s\n", x.cell(cmpOr(line, r.Outcome)))
+	if r.Quota == nil || r.Quota.Quota == nil {
+		return
+	}
+	if usable := countUsable(r.Quota.Quota.Resets); len(r.Quota.Quota.Resets) == 0 {
+		x.printf("resets left: 0\n")
+	} else {
+		x.printf("resets left: %d usable of %d\n", usable, len(r.Quota.Quota.Resets))
+	}
+}
+
+func countUsable(resets []protocol.QuotaReset) int {
+	n := 0
+	for _, r := range resets {
+		if r.Usable {
+			n++
+		}
+	}
+	return n
 }
