@@ -102,12 +102,15 @@ const t = strings("codex", {
   appNote: "Codex has no Linux app of its own: the full path of the program to start.",
   launchApp: "Start Codex App",
   appCwd: "Choose a folder above first: the app starts there.",
+  firstRun:
+    "Codex has not run here yet. You can connect it now: Connect makes Codex's folder and puts pluxy's settings in it.",
 });
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 
 interface Preview extends ToolPreview {
   settings: ReadBack;
+  create_folder?: string;
 }
 
 const toggle = (list: string[], v: string, on: boolean, order: readonly string[]) =>
@@ -309,7 +312,8 @@ export function CodexPage() {
       }
       return r;
     });
-  const input = () => connectInput(form);
+  const unmade = s.preview?.create_folder;
+  const input = () => connectInput(form, unmade);
   const slugs = form.models.map((m) => m.slug);
   const held =
     form.models.length === 0
@@ -329,7 +333,8 @@ export function CodexPage() {
   ].flat();
   const lines = st && (
     <>
-      {st.provider !== "pluxy" && st.state !== "configured" && (
+      {unmade && !s.stale && <p>{t("firstRun")}</p>}
+      {!unmade && st.provider !== "pluxy" && st.state !== "configured" && (
         <p class="muted">{t("providerChange", { provider: st.provider ?? "openai" })}</p>
       )}
       {st.profile && <Notice tone="warn">{t("profile", { profile: st.profile })}</Notice>}

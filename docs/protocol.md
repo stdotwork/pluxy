@@ -1930,7 +1930,7 @@ stored one with it; keep the old refresh token when the provider did not send a 
 
 | Failure | Report |
 | --- | --- |
-| The provider refused the grant itself (OAuth `invalid_grant`): only a new login helps. | Code `auth`, scope `credential`, not retryable. Core marks the account as needing a new login. |
+| The provider refused the grant itself (OAuth `invalid_grant`): only a new login helps. | Code `auth`, scope `credential`, not retryable. Core marks the account as needing a new login and sends no more refreshes for it on its own. Until the credential's `expires_at` passes, requests keep using its `access_token`; one with no `expires_at`, or one whose refresh core sent because the upstream refused that `access_token`, is held at once. |
 | The request never reached the token endpoint (connection refused, host name not found, TLS handshake failed). | Code `unavailable`, scope `endpoint`, retryable. Core keeps the credential and tries again later. |
 | The token endpoint answered 5xx, or the request was sent and then failed (the connection was reset or timed out, or the reply could not be read). | Code `unavailable` (or `upstream`), scope `endpoint`, not retryable, with `retry_after_ms` when known. Core keeps the credential and tries again later. |
 | The token endpoint rate limited the call (429). | Code `rate_limit`, retryable, with `retry_after_ms` when known. Core keeps the credential and tries again later. |

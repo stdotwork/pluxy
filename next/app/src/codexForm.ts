@@ -85,7 +85,8 @@ export const withImported = (form: Form, found: readonly Model[]): Form => ({
   models: [...form.models, ...found.filter((f) => !form.models.some((h) => h.slug === f.slug))],
 });
 
-export const connectInput = (form: Form) => ({
+export const connectInput = (form: Form, createFolder?: unknown) => ({
+  ...(createFolder ? { create_folder: createFolder } : {}),
   model: form.model.trim(),
   approval_model: form.approval,
   remote_compaction: form.compaction,
