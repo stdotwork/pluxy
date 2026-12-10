@@ -85,7 +85,11 @@ func (g *Generation) keepToServers(rr *route.Request, format string) {
 	rr.Extensions = func(extension string) bool {
 		return (also == nil || also(extension)) && serves(extension)
 	}
-	if rr.Only == "" && g.Router != nil && slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return !serves(a.Extension) }) {
+	model := rr.LLM.Model
+	mayServe := func(a route.Account) bool {
+		return model == "" || len(a.Models) == 0 || slices.ContainsFunc(a.Models, func(m route.ModelEntry) bool { return m.Name == model || m.Alias == model })
+	}
+	if rr.Only == "" && g.Router != nil && slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return !serves(a.Extension) && mayServe(a) }) {
 		rr.Only = "only an account whose extension serves " + format + " can serve it"
 	}
 }
