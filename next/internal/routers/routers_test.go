@@ -3,6 +3,7 @@ package routers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/breaker"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -793,5 +795,108 @@ func TestClipKeepsTheFirstCharacters(t *testing.T) {
 	}
 	if clip("short") != "short" {
 		t.Error("a short text changed")
+	}
+}
+
+func TestPreviewsChangeNothingCoreKeeps(t *testing.T) {
+	info := &contrib.Info{ID: "req-7", Entry: contrib.EntryGenerate, Format: "openai.chat", Model: "auto", Header: http.Header{"User-Agent": {"curl/9"}}}
+	ctx := contrib.WithInfo(context.Background(), info)
+	results := []struct {
+		name   string
+		answer func(protocol.RouteCall) (protocol.RouteResult, *hooks.Error)
+		ok     bool
+	}{
+		{"an answer", func(call protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+			if call.Strategy != nil {
+				return protocol.RouteResult{Order: []string{"b", "a"}}, nil
+			}
+			return protocol.RouteResult{Targets: []string{"gpt"}}, nil
+		}, true},
+		{"an error in the result", func(protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+			return protocol.RouteResult{Error: "the table is on fire"}, nil
+		}, false},
+		{"a timeout", func(protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+			return protocol.RouteResult{}, hooks.Errorf(hooks.TimedOut, "no answer in 200ms")
+		}, false},
+		{"an answer with nothing core sent", func(protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+			return protocol.RouteResult{Order: []string{"z"}, Targets: []string{" "}}, nil
+		}, false},
+	}
+	for _, res := range results {
+		t.Run(res.name, func(t *testing.T) {
+			c := &fakeCaller{answer: func(_ context.Context, _ time.Duration, call protocol.RouteCall) (protocol.RouteResult, *hooks.Error) {
+				return res.answer(call)
+			}}
+			for _, kind := range []string{protocol.RouterStrategy, protocol.RouterModel} {
+				var p *Package
+				var ask func() error
+				if kind == protocol.RouterStrategy {
+					pkg, r, _ := strategyPkg(t, c)
+					p = pkg
+					ask = func() error {
+						req := candidates("a", "b")
+						req.Request = protocol.HookRequest{ID: "spoofed"}
+						order, err := r.PreviewOrder(ctx, req)
+						if err == nil && !slices.Equal(order, []string{"b", "a"}) {
+							t.Errorf("order %v", order)
+						}
+						return err
+					}
+				} else {
+					pkg, r, _ := modelPkg(t, c)
+					p = pkg
+					ask = func() error {
+						targets, err := r.PreviewTargets(ctx, protocol.RouteModelRequest{Model: "auto", Reason: protocol.RouteUser, Prompt: "hi", Request: protocol.HookRequest{ID: "spoofed"}})
+						if err == nil && !slices.Equal(targets, []string{"gpt"}) {
+							t.Errorf("targets %v", targets)
+						}
+						return err
+					}
+				}
+				c.calls = nil
+				if err := ask(); !errors.Is(err, errNoPreview) || len(c.calls) != 0 {
+					t.Fatalf("%s: a program that answers no previews: %v, %d calls", kind, err, len(c.calls))
+				}
+				p.Previews = func() bool { return true }
+				before := statusOf(p, p.all[0])
+				for range 6 {
+					if err := ask(); (err == nil) != res.ok {
+						t.Fatalf("%s: %v", kind, err)
+					}
+				}
+				if after := statusOf(p, p.all[0]); !reflect.DeepEqual(before, after) {
+					t.Errorf("%s: previews changed the status: %+v, then %+v", kind, before, after)
+				}
+				if len(c.calls) != 6 {
+					t.Fatalf("%s: %d calls, want 6", kind, len(c.calls))
+				}
+				call := c.calls[0]
+				if !call.Preview || call.Kind != kind {
+					t.Errorf("%s: call %+v", kind, call)
+				}
+				if s := call.Strategy; s != nil && !reflect.DeepEqual(s.Request, protocol.HookRequest{}) {
+					t.Errorf("a strategy's preview carries the request %+v", s.Request)
+				}
+				if m := call.Model; m != nil && (!reflect.DeepEqual(m.Request, protocol.HookRequest{}) || m.Prompt != "") {
+					t.Errorf("a virtual model's preview carries the request %+v and prompt %q", m.Request, m.Prompt)
+				}
+			}
+		})
+	}
+}
+
+func TestPreviewsAreNotSentWhileTheBreakerIsOpen(t *testing.T) {
+	c := answer(protocol.RouteResult{Error: "down"})
+	p, r, _ := strategyPkg(t, c)
+	p.Previews = func() bool { return true }
+	for range breaker.Failures {
+		_, _, _ = r.Order(context.Background(), candidates("a", "b"))
+	}
+	before := statusOf(p, r)
+	if _, err := r.PreviewOrder(context.Background(), candidates("a", "b")); err == nil || len(c.calls) != breaker.Failures {
+		t.Fatalf("preview with the breaker open: %v, %d calls", err, len(c.calls))
+	}
+	if after := statusOf(p, r); !reflect.DeepEqual(before, after) {
+		t.Errorf("status %+v, then %+v", before, after)
 	}
 }
