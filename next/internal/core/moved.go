@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
@@ -199,7 +199,7 @@ func (c *Core) moveSettings(ctx context.Context) {
 }
 
 func (c *Core) moveSettingsHeld(ctx context.Context) {
-	b, err := os.ReadFile(c.opts.ConfigPath)
+	b, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return
 	}

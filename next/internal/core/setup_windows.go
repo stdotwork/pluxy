@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 // Windows opens no FIFO in a folder to wait on.
 func openClientFile(path string) (*os.File, error) {
-	return os.Open(path)
+	return private.Open(path)
 }
 
 func configureProbeCmd(cmd *exec.Cmd) {

@@ -38,8 +38,8 @@ func TestUseResetSendsTheCreditAndTheIdempotencyKey(t *testing.T) {
 	srv.SetResetCredits(codextest.ResetCredit{ID: "c1", Status: "available"})
 	token := srv.IssueToken("text")
 	res, e := spendReset(t, testAccount(srv, subscription(token, "")), "c1", "req-0001-aaaa")
-	if e != nil || res.Outcome != protocol.ResetUsed || res.Message != "2 limits reset" {
-		t.Fatalf("use_reset = %+v, %+v, want used with 2 limits reset", res, e)
+	if e != nil || res.Outcome != protocol.ResetUsed || res.Message != "limits reset: 2" {
+		t.Fatalf("use_reset = %+v, %+v, want used with limits reset: 2", res, e)
 	}
 	got := consumeRequests(srv)
 	if len(got) != 1 || got[0].Path != "/backend-api/wham/rate-limit-reset-credits/consume" {

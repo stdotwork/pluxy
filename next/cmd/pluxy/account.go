@@ -25,6 +25,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -1480,7 +1481,7 @@ func runAccountImport(x *invocation) error {
 			return fmt.Errorf("%s is larger than the 1 MiB core reads", path)
 		}
 		var f *os.File
-		if f, err = os.Open(path); err != nil {
+		if f, err = private.Open(path); err != nil {
 			return err
 		}
 		defer f.Close()

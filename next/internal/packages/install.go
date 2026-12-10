@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const Platform = runtime.GOOS + "/" + runtime.GOARCH
@@ -458,7 +459,7 @@ func (c ctxReader) Read(p []byte) (int, error) {
 }
 
 func unpack(ctx context.Context, path, dir string) error {
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		return err
 	}
@@ -547,7 +548,7 @@ func (s *Staged) check(dir string, l *listing) error {
 	if fi, err := os.Lstat(mpath); err != nil || !fi.Mode().IsRegular() {
 		return fmt.Errorf("%w: the package has no %s at its top", ErrRefused, host.ManifestFile)
 	}
-	raw, err := os.ReadFile(mpath)
+	raw, err := private.ReadFile(mpath)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %v", ErrRefused, host.ManifestFile, err)
 	}
@@ -638,7 +639,7 @@ func (s *Staged) Commit() (Installed, error) {
 	final := s.Installed.rel()
 	err = root.MkdirAll(filepath.Dir(final), 0o755)
 	if err == nil {
-		err = root.Rename(staged, final)
+		err = private.Rename(root, staged, final)
 	}
 	if err != nil {
 		s.Discard()

@@ -292,7 +292,7 @@ func (l *Files) Read(after float64, limit int) (Lines, error) {
 	var chunks [][]line
 	have := 0
 	for i := len(names) - 1; i >= 0; i-- {
-		f, err := os.Open(filepath.Join(l.dir, names[i]))
+		f, err := private.Open(filepath.Join(l.dir, names[i]))
 		if err != nil {
 			continue
 		}

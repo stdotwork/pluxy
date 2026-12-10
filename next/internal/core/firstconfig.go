@@ -8,13 +8,13 @@ import (
 	"io/fs"
 	mrand "math/rand/v2"
 	"net"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/home"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 )
@@ -127,7 +127,7 @@ func freePortOutside(lo, hi int) (int, error) {
 }
 
 func ephemeralPorts() (lo, hi int) {
-	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	b, err := private.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
 	if f := strings.Fields(string(b)); err == nil && len(f) == 2 {
 		l, errL := strconv.Atoi(f[0])
 		h, errH := strconv.Atoi(f[1])

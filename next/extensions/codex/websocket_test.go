@@ -117,10 +117,11 @@ func TestFrameErrorStatus(t *testing.T) {
 
 type fakeWS struct {
 	*httptest.Server
-	mu       sync.Mutex
-	headers  []http.Header
-	received [][]byte
-	replies  func(conn *websocket.Conn, msg []byte)
+	mu        sync.Mutex
+	headers   []http.Header
+	received  [][]byte
+	replies   func(conn *websocket.Conn, msg []byte)
+	handshake http.Header
 }
 
 func newFakeWS(t *testing.T) *fakeWS {
@@ -133,6 +134,9 @@ func newFakeWS(t *testing.T) *fakeWS {
 		f.mu.Lock()
 		f.headers = append(f.headers, r.Header.Clone())
 		f.mu.Unlock()
+		for k, v := range f.handshake {
+			w.Header()[k] = v
+		}
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return

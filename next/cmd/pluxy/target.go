@@ -20,6 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/home"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
@@ -146,7 +147,7 @@ func findCore(w where) (target, error) {
 			if !filepath.IsAbs(cert) {
 				cert = filepath.Join(filepath.Dir(path), cert)
 			}
-			if pem, err := os.ReadFile(cert); err == nil && pool.AppendCertsFromPEM(pem) {
+			if pem, err := private.ReadFile(cert); err == nil && pool.AppendCertsFromPEM(pem) {
 				tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}
 				if lt, ok := t.http.Transport.(*localKeyTransport); ok {
 					lt.base = tr
