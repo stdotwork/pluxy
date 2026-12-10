@@ -435,6 +435,7 @@ only on `POST /setup/scan`.
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
 
 `found`:
@@ -446,7 +447,7 @@ only on `POST /setup/scan`.
      "config": "~/.claude/settings.json", "state": "not-configured"}
   ],
   "sign_ins": [
-    {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer"}
+    {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer", "movable": true}
   ],
   "imports": [
     {"kind": "cliproxyapi", "config": "~/cliproxyapi/config.yaml", "auth_dir": "~/.cli-proxy-api", "accounts": 7,
@@ -477,7 +478,10 @@ both are left out when false.
 - `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`. Core does not read their
   settings, so it cannot say whether they point at this core, and it has no paste text for them.
 
-`sign_ins` only says a sign-in exists; core reads no token from it.
+`sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
+[use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
+take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. Once a scan has
+run, `GET /setup` looks for these files again on each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
 uses (its `-config`, or `config.yaml` in its working folder), those a user service in
@@ -638,6 +642,28 @@ The reply to connect and disconnect has:
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
 which files changed, never a key.
+
+### Use a sign-in found on this computer
+
+`POST /setup/sign-ins/{from}/use` (`from` as in `sign_ins`; today only `codex`) moves the sign-in a
+tool keeps on core's machine into pluxy, so only one program renews it: two programs renewing one
+single-use refresh token sign each other out. In order, core:
+
+1. reads the file (`~/.codex/auth.json`: a regular file, not a link, of at most 1 MiB; 409 `conflict`
+   otherwise, 404 `not_found` when it is gone);
+2. adds its account through the login method of an installed extension that takes the file (the
+   Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
+   pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
+   is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
+3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
+4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core;
+5. reads the file once more and removes it if it is still the one core took.
+
+It replies 200 with `{"account", "removed", "connected", "problem"}` once the account is in pluxy:
+`removed` is the file core removed, `connected` is what `connect` replies, and `problem`, when a later
+step failed, says which, that the file stays, and what to do (press again, or sign out of the tool).
+404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for `claude-code`, and
+500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 
@@ -1012,6 +1038,7 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `15`, `10`, `8`, `5`, `3` or `free`; absent when the provider does not say; a Claude subscription has `20` for Pro, `100` for Max 5x, `200` for Ultra or `free`, and none for Team or Enterprise), `plan_ends_at` (Unix seconds), `limits`, `resets` (the account's banked resets, when it holds any: each `{"id", "label", "left", "expires_at", "usable", "reason", "clears"}`, spent with `POST /accounts/{id}/resets/use`) and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
 | `GET /accounts/{id}/quota/history` | The readings core kept of the account, oldest first: `{"account", "readings": [{"fetched_at", "source", "quota"}, ...]}`, each as `GET /accounts/{id}/quota` gives it but without `raw` (see [Quota readings](#quota-readings)). Takes `since` (an RFC 3339 time, or a duration back from now such as `24h` or `7d`) and `until` (an RFC 3339 time), as the usage calls do; at most the newest 5000. Reads nothing from providers. 400 `invalid_request` for a bad `since` or `until`, 404 for an unknown account |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
+| `POST /codex/import` | Adds a Codex CLI sign-in (its `auth.json`) as a Codex account, through the login method of an installed provider that takes such a file (the Codex provider's `codex_cli`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the file in the field `file`. The account's ID is `codex-`, the sign-in's email and the first 8 characters of its ChatGPT account ID (`codex-` and those characters alone without an email; each character other than a letter, a digit, `.`, `_` and `-` becomes `_`). A file that is not JSON is 400 `invalid_json`; one signed in with an API key, with no ChatGPT tokens, with no ChatGPT account, or made for another app is 400 `invalid_codex_sign_in`. Replies `{"status": "ok", "account", "email"}`. The Codex CLI keeps renewing its own copy: [`POST /setup/sign-ins/codex/use`](#use-a-sign-in-found-on-this-computer) moves it instead |
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet and the alias entries left out because an earlier one has the same alias, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), the ID or its public ID is another account's, or another account already holds its sign-in. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension, the names of the settings it ignored, and the alias and model names of the alias entries left out; never a token |
 | `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes; an ID that a config account holds is 409 `in_config`. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
