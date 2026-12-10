@@ -13,7 +13,9 @@
 // connection, an answer made of what the call allows (an order of the accounts it was given, or one
 // to eight model names and state within the limit) within its budget, and a second call on the same
 // connection. For a package that declares pieces its program gives the data of, each piece's data,
-// in its shape and limits, and a not_found answer for a piece it does not declare.
+// in its shape and limits, and a not_found answer for a piece it does not declare. The kit never
+// calls use_reset, which spends something; it checks that an extension listing it reports protocol
+// minor 57 or more and that the resets of its quota reading have distinct ids.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -1280,6 +1282,9 @@ func (k *kit) quota(t *testing.T) {
 	ext := k.start(t)
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
+	if info := ext.Info(); slices.Contains(info.Operations, protocol.OpUseReset) && !host.UsesResets(info) {
+		t.Errorf("describe lists use_reset, but reports protocol minor %d, below %d", info.ProtocolMinor, protocol.ResetMinor)
+	}
 	account := k.target.Prepare(t, ScenarioText).Account
 	q, e := ext.Quota(ctx, account)
 	if !host.ReportsQuota(ext.Info()) {
@@ -1306,6 +1311,13 @@ func (k *kit) quota(t *testing.T) {
 		if l.Feature && len(l.Models) > 0 {
 			t.Errorf("limits[%d] (%s) is a feature's limit and lists models %v; a feature's limit lists none", i, l.ID, l.Models)
 		}
+	}
+	seen = map[string]bool{}
+	for i, r := range q.Resets {
+		if r.ID == "" || seen[r.ID] {
+			t.Errorf("resets[%d] has an empty or repeated id %q", i, r.ID)
+		}
+		seen[r.ID] = true
 	}
 }
 

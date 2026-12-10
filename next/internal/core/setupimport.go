@@ -19,7 +19,6 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
-	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -44,11 +43,11 @@ type extBlock struct {
 	wrote bool
 }
 
-func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportReport, error) {
-	return c.importCPA(req, "", nil)
+func (c *Core) ImportCPA(req management.SetupImportRequest, check versionCheck) (management.ImportReport, error) {
+	return c.importCPA(req, "", nil, check)
 }
 
-func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount) (management.ImportReport, error) {
+func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount, check versionCheck) (management.ImportReport, error) {
 	path, err := importPath(req.Config, "config")
 	if err != nil {
 		return management.ImportReport{}, err
@@ -150,7 +149,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 				return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 			}
 		}
-		if err := c.WriteConfig("management API: CLIProxyAPI import", merge); err != nil {
+		if err := c.writeConfigIf(check, "management API: CLIProxyAPI import", merge); err != nil {
 			var ee *editError
 			if errors.As(err, &ee) {
 				return management.ImportReport{}, ee
@@ -171,7 +170,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 					planned = append(planned, id)
 				}
 			}
-			store = &dryStore{have: c.creds.Records()}
+			store = c.creds.Plan()
 		}
 		files, taken := c.withoutTurnedOff(p.folder.Files, turnedOff)
 		var more []legacy.Skipped
@@ -548,21 +547,6 @@ func (c *Core) withoutTurnedOff(files []legacy.AuthFile, turnedOff []switchAccou
 	return keep, skipped
 }
 
-type dryStore struct{ have []cred.Record }
-
-func (s *dryStore) Create(r cred.Record) (cred.Record, error) {
-	if !cred.ValidID(r.ID) {
-		return cred.Record{}, fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", r.ID)
-	}
-	for _, h := range s.have {
-		if strings.EqualFold(h.ID, r.ID) {
-			return cred.Record{}, cred.ErrExists
-		}
-	}
-	s.have = append(s.have, r)
-	return r, nil
-}
-
 func importPath(p, name string) (string, error) {
 	if strings.TrimSpace(p) == "" {
 		return "", &editError{http.StatusBadRequest, "invalid_request", name + " must name a file on core's machine"}
@@ -606,7 +590,7 @@ func (c *Core) handleSetupImport(m *server.Management) {
 		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
-		rep, err := c.ImportCPA(req)
+		rep, err := c.ImportCPA(req, c.ifMatchCheck(r))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return

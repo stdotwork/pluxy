@@ -804,6 +804,63 @@ func TestStatusBuildLine(t *testing.T) {
 	}
 }
 
+func TestStatusShowsConfigNotices(t *testing.T) {
+	var out bytes.Buffer
+	printStatus(&invocation{stdout: &out}, management.Status{
+		Version:  "1.2.3",
+		Active:   management.Revision{Revision: 4},
+		Desired:  management.Revision{Revision: 4},
+		FirstRun: true,
+		Notices: []string{
+			"client_keys entry 1 is shorter than 16 characters: replace it",
+			"warning: config /srv/config.json: unknown keys, ignored: bogus",
+		},
+	})
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) < 5 {
+		t.Fatalf("status lines = %q, want at least 5", lines)
+	}
+	if lines[1] != "config revision 4 active" {
+		t.Errorf("line 1 = %q, want config revision line", lines[1])
+	}
+	if lines[2] != "warning: client_keys entry 1 is shorter than 16 characters: replace it" {
+		t.Errorf("line 2 = %q", lines[2])
+	}
+	if lines[3] != "warning: config /srv/config.json: unknown keys, ignored: bogus" {
+		t.Errorf("line 3 = %q", lines[3])
+	}
+	if !strings.HasPrefix(lines[4], "first run:") {
+		t.Errorf("line 4 = %q, want first run after warnings", lines[4])
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v0/management/status" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"version":"1.2.3","active":{"revision":2},"desired":{"revision":2},"notices":["client_keys entry 1 is shorter than 16 characters"],"extensions":[]}` + "\n"))
+	}))
+	defer srv.Close()
+
+	run := func(args ...string) (string, string, int) {
+		var out, errOut bytes.Buffer
+		env := func(k string) string {
+			return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}[k]
+		}
+		code := runCLI(args, &out, &errOut, env)
+		return out.String(), errOut.String(), code
+	}
+
+	plain, errOut, code := run("status")
+	if code != 0 || errOut != "" || !strings.Contains(plain, "config revision 2 active\nwarning: client_keys entry 1 is shorter than 16 characters\n") {
+		t.Errorf("status: code=%d out=%q err=%q", code, plain, errOut)
+	}
+	asJSON, errOut, code := run("status", "--json")
+	if code != 0 || errOut != "" || !strings.Contains(asJSON, `"notices":["client_keys entry 1 is shorter than 16 characters"]`) {
+		t.Errorf("status --json: code=%d out=%q err=%q", code, asJSON, errOut)
+	}
+}
+
 func TestSetupStartLine(t *testing.T) {
 	for _, c := range []struct {
 		panel      bool

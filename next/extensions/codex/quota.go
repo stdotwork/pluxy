@@ -105,14 +105,9 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			}
 		}
 	}
-	if b := optionalQuotaJSON(ctx, base+"/wham/rate-limit-reset-credits", s, a); b != nil {
+	if b := optionalQuotaJSON(ctx, base+resetCreditsPath, s, a); b != nil {
 		raw["reset_credits"] = b
-		var credits struct {
-			Available number `json:"available_count"`
-		}
-		if json.Unmarshal(b, &credits) == nil && credits.Available.ok && credits.Available.v >= 0 {
-			q.Limits = append(q.Limits, protocol.QuotaLimit{ID: "reset_credits", Label: "Manual resets", Remaining: &credits.Available.v, Unit: "resets"})
-		}
+		q.Resets = resetsFrom(b)
 	}
 	q.PlanTier = planTiers[strings.ToLower(strings.TrimSpace(q.Plan))]
 	q.Raw, _ = json.Marshal(raw)

@@ -79,6 +79,12 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 				key = srv.IssueToken("text")
 			}
 			return conformance.LoginSetup{Account: testAccount(srv, nil), Input: map[string]string{"api_key": key}}
+		case cliFileMethod:
+			tokens := signedIn()
+			if !approve {
+				tokens["id_token"], tokens["account_id"] = "", ""
+			}
+			return conformance.LoginSetup{Account: testAccount(srv, nil), Input: map[string]string{cliFileInput: cliAuth(t, tokens, nil)}}
 		}
 	case conformance.LoginAbandoned:
 		return conformance.LoginSetup{Account: testAccount(srv, nil)}

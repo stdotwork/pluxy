@@ -15,6 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -50,137 +51,177 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "failed to read file: "+err.Error())
 			return
 		}
-		methods := m.creds.FileMethods(name)
-		switch {
-		case len(methods) == 0:
-			respond.Error(w, http.StatusNotFound, "not_found", "no installed extension takes this file")
-			return
-		case len(methods) > 1:
-			var claimers []string
-			for _, f := range methods {
-				claimers = append(claimers, f.Extension+" ("+f.Method.Method+")")
-			}
-			respond.Error(w, http.StatusConflict, "conflict", "more than one login method takes this file: "+strings.Join(claimers, ", ")+"; turn off the extensions that should not")
-			return
-		}
-		method := methods[0]
-		input := map[string]string{method.Method.File.Input: string(data)}
 		options := map[string]string{}
-		for _, o := range method.Method.File.Options {
-			v := strings.TrimSpace(r.PostFormValue(o))
-			if v == "" {
-				v = strings.TrimSpace(r.URL.Query().Get(o))
-			}
-			if v != "" && o != method.Method.File.Input {
-				options[o] = v
+		for k, v := range r.URL.Query() {
+			options[k] = strings.TrimSpace(v[0])
+		}
+		for k, v := range r.PostForm {
+			if t := strings.TrimSpace(v[0]); t != "" {
+				options[k] = t
 			}
 		}
-		read := maps.Clone(options)
-		maps.Copy(read, input)
-
-		ctx, cancel := context.WithTimeout(r.Context(), fileImportWait)
-		defer cancel()
-		fa, le := m.creds.ReadLoginFile(ctx, method, nil, read)
-		if le != nil {
-			writeFileRefusal(w, le)
+		reply, ierr := m.ImportFile(r.Context(), name, data, options, time.Time{})
+		if ierr != nil {
+			respond.JSON(w, ierr.Status, ierr.Body)
 			return
 		}
-		id := fa.ID
-		if _, ok := m.configured(id); ok {
-			respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
-			return
-		}
-		var existing *cred.Record
-		for _, rec := range m.creds.Records() {
-			if rec.ID == id {
-				existing = &rec
-				break
-			}
-		}
-		if existing != nil {
-			if existing.Extension != method.Extension {
-				respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf(
-					"account %q exists and belongs to extension %s; remove it or import into another account", id, existing.Extension))
-				return
-			}
-			if fa, le = m.creds.ReadLoginFile(ctx, method, existing, read); le != nil {
-				writeFileRefusal(w, le)
-				return
-			}
-			if fa.ID != id {
-				respond.Error(w, http.StatusBadGateway, llm.CodeExtensionProtocol, fmt.Sprintf(
-					"extension %s read the file into account %q, then into %q", method.Extension, id, fa.ID))
-				return
-			}
-		}
-		req := cred.LoginRequest{
-			Account:   route.Account{ID: id, Settings: fa.Settings},
-			Extension: method.Extension,
-			Method:    method.Method.Method,
-			Input:     input,
-			Label:     fa.Label,
-			Reauth:    existing != nil,
-		}
-		if existing != nil {
-			req.Registration = existing.Registration
-		}
-		l, err := m.creds.StartLogin(ctx, req)
-		if err != nil {
-			writeCredError(w, err)
-			return
-		}
-		if l.State == cred.LoginPending {
-			_ = m.creds.CancelLogin(l.ID)
-			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-				if v, ok := m.creds.Login(l.ID); !ok || v.State != cred.LoginPending {
-					break
-				}
-			}
-			respond.Error(w, http.StatusGatewayTimeout, llm.CodeUnavailable, "the login did not finish in time")
-			return
-		}
-		if l.State != cred.LoginDone {
-			writeFileLoginFailure(w, l, fa)
-			return
-		}
-		reply := map[string]any{}
-		for k, v := range fa.Reply {
-			reply[k] = v
-		}
-		reply["status"], reply["account"] = "ok", id
 		respond.JSON(w, http.StatusOK, reply)
 	}
 }
 
-func writeFileRefusal(w http.ResponseWriter, e *llm.Error) {
+type ImportError struct {
+	Status int
+	Body   management.ErrorBody
+}
+
+func (e *ImportError) Error() string { return e.Body.Error.Message }
+
+func importError(status int, code, msg string) *ImportError {
+	return &ImportError{Status: status, Body: management.ErrorBody{Error: management.ErrorDetail{Code: code, Message: msg}}}
+}
+
+func (m *Management) ImportFile(ctx context.Context, name string, data []byte, given map[string]string, keepIssuedAfter time.Time) (map[string]any, *ImportError) {
+	methods := m.creds.FileMethods(name)
+	switch {
+	case len(methods) == 0:
+		return nil, importError(http.StatusNotFound, "not_found", "no installed extension takes this file")
+	case len(methods) > 1:
+		var claimers []string
+		for _, f := range methods {
+			claimers = append(claimers, f.Extension+" ("+f.Method.Method+")")
+		}
+		return nil, importError(http.StatusConflict, "conflict", "more than one login method takes this file: "+strings.Join(claimers, ", ")+"; turn off the extensions that should not")
+	}
+	method := methods[0]
+	input := map[string]string{method.Method.File.Input: string(data)}
+	options := map[string]string{}
+	for _, o := range method.Method.File.Options {
+		if v := given[o]; v != "" && o != method.Method.File.Input {
+			options[o] = v
+		}
+	}
+	read := maps.Clone(options)
+	maps.Copy(read, input)
+
+	ctx, cancel := context.WithTimeout(ctx, fileImportWait)
+	defer cancel()
+	fa, le := m.creds.ReadLoginFile(ctx, method, nil, read)
+	if le != nil {
+		return nil, fileRefusal(le)
+	}
+	id := fa.ID
+	if _, ok := m.configured(id); ok {
+		return nil, importError(http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
+	}
+	var existing *cred.Record
+	for _, rec := range m.creds.Records() {
+		if rec.ID == id {
+			existing = &rec
+			break
+		}
+	}
+	if existing != nil {
+		if existing.Extension != method.Extension {
+			return nil, importError(http.StatusConflict, "conflict", fmt.Sprintf(
+				"account %q exists and belongs to extension %s; remove it or import into another account", id, existing.Extension))
+		}
+		if fa, le = m.creds.ReadLoginFile(ctx, method, existing, read); le != nil {
+			return nil, fileRefusal(le)
+		}
+		if fa.ID != id {
+			return nil, importError(http.StatusBadGateway, llm.CodeExtensionProtocol, fmt.Sprintf(
+				"extension %s read the file into account %q, then into %q", method.Extension, id, fa.ID))
+		}
+		if !keepIssuedAfter.IsZero() && existing.Usable() && existing.IssuedAt.After(keepIssuedAfter) {
+			return map[string]any{"status": "ok", "account": id, "kept": true}, nil
+		}
+	}
+	req := cred.LoginRequest{
+		Account:   route.Account{ID: id, Settings: fa.Settings},
+		Extension: method.Extension,
+		Method:    method.Method.Method,
+		Input:     input,
+		Label:     fa.Label,
+		Reauth:    existing != nil,
+	}
+	if existing != nil {
+		req.Registration = existing.Registration
+	}
+	l, err := m.creds.StartLogin(ctx, req)
+	if err != nil {
+		return nil, credImportError(err)
+	}
+	if l.State == cred.LoginPending {
+		_ = m.creds.CancelLogin(l.ID)
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if v, ok := m.creds.Login(l.ID); !ok || v.State != cred.LoginPending {
+				break
+			}
+		}
+		return nil, importError(http.StatusGatewayTimeout, llm.CodeUnavailable, "the login did not finish in time")
+	}
+	if l.State != cred.LoginDone {
+		return nil, fileLoginFailure(l, fa)
+	}
+	reply := map[string]any{}
+	for k, v := range fa.Reply {
+		reply[k] = v
+	}
+	reply["status"], reply["account"] = "ok", id
+	return reply, nil
+}
+
+func fileRefusal(e *llm.Error) *ImportError {
 	switch e.Code {
 	case llm.CodeInvalidRequest:
 		status := http.StatusBadRequest
 		if e.Status == http.StatusConflict {
 			status = http.StatusConflict
 		}
-		respond.Error(w, status, cmp.Or(e.ProviderCode, llm.CodeInvalidRequest), e.Message)
+		return importError(status, cmp.Or(e.ProviderCode, llm.CodeInvalidRequest), e.Message)
 	case llm.CodeInternal:
-		respond.Error(w, http.StatusInternalServerError, "internal", e.Message)
+		return importError(http.StatusInternalServerError, "internal", e.Message)
 	default:
-		respond.Error(w, http.StatusBadGateway, e.Code, e.Message)
+		return importError(http.StatusBadGateway, e.Code, e.Message)
 	}
 }
 
-func writeFileLoginFailure(w http.ResponseWriter, l cred.LoginView, fa *protocol.FileAccount) {
+func fileLoginFailure(l cred.LoginView, fa *protocol.FileAccount) *ImportError {
 	e := l.Error
 	switch {
 	case e == nil:
-		respond.Error(w, http.StatusInternalServerError, llm.CodeInternal, fmt.Sprintf("the login ended %s", l.State))
+		return importError(http.StatusInternalServerError, llm.CodeInternal, fmt.Sprintf("the login ended %s", l.State))
 	case e.Code == llm.CodeAuth && fa.AuthCode != "":
-		respond.Error(w, http.StatusBadRequest, fa.AuthCode, strings.ReplaceAll(fa.AuthCode, "_", " ")+": "+e.Message)
+		return importError(http.StatusBadRequest, fa.AuthCode, strings.ReplaceAll(fa.AuthCode, "_", " ")+": "+e.Message)
 	case e.Code == llm.CodeAuth:
-		respond.Error(w, http.StatusBadRequest, llm.CodeAuth, e.Message)
+		return importError(http.StatusBadRequest, llm.CodeAuth, e.Message)
 	case e.Code == llm.CodeInvalidRequest, e.Code == cred.CodeDifferentAccount:
-		respond.Error(w, http.StatusBadRequest, "invalid_request", e.Message)
+		return importError(http.StatusBadRequest, "invalid_request", e.Message)
 	case e.Code == llm.CodeInternal:
-		respond.Error(w, http.StatusInternalServerError, "internal", e.Message)
+		return importError(http.StatusInternalServerError, "internal", e.Message)
 	default:
-		respond.Error(w, http.StatusBadGateway, e.Code, e.Message)
+		return importError(http.StatusBadGateway, e.Code, e.Message)
 	}
+}
+
+func credImportError(err error) *ImportError {
+	var running *cred.LoginRunningError
+	var le *llm.Error
+	switch {
+	case errors.As(err, &running):
+		e := importError(http.StatusConflict, "login_running", err.Error())
+		e.Body.Error.Login = running.Login
+		return e
+	case errors.As(err, &le):
+		return importError(http.StatusBadGateway, le.Code, le.Message)
+	case errors.Is(err, cred.ErrNotFound):
+		return importError(http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, cred.ErrInConfig):
+		return importError(http.StatusConflict, "in_config", err.Error())
+	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
+		return importError(http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, cred.ErrInvalid):
+		return importError(http.StatusBadRequest, "invalid_request", err.Error())
+	}
+	return importError(http.StatusInternalServerError, "internal", err.Error())
 }

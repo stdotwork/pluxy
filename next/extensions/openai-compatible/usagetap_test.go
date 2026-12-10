@@ -16,13 +16,18 @@ import (
 type bodyRecorder struct {
 	format      string
 	contentType string
+	reply       llm.EndpointReply
 	body        strings.Builder
 	finished    bool
 	usage       *llm.Usage
 }
 
 func (r *bodyRecorder) StartBody(format, contentType string) error {
-	r.format, r.contentType = format, contentType
+	return r.StartReply(format, llm.EndpointReply{ContentType: contentType})
+}
+
+func (r *bodyRecorder) StartReply(format string, reply llm.EndpointReply) error {
+	r.format, r.contentType, r.reply = format, reply.ContentType, reply
 	return nil
 }
 
