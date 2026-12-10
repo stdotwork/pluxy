@@ -60,7 +60,7 @@ type RefreshCall struct {
 	ID      string
 	Account protocol.Account
 	// Reason is why core renews the credential: protocol.RefreshScheduled, RefreshExpiry,
-	// RefreshRejected or RefreshManual. Empty from a core below minor version 55.
+	// RefreshRejected or RefreshManual. Empty from a core below minor version 56.
 	Reason string
 }
 

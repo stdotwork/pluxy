@@ -69,7 +69,7 @@ test("the steps under a tool name a model pluxy serves, and picking another chan
     await connect.click();
     await expect(toolPage).toContainText("Connected. Start Claude Code again so it reads the new settings.");
     const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
-    expect(written).toContain(`"model": "${other}"`);
+    expect(written).toContain(`"ANTHROPIC_DEFAULT_OPUS_MODEL": "${other}"`);
     expect(written).toContain(`"ANTHROPIC_DEFAULT_HAIKU_MODEL": "${other}"`);
     expect(written).not.toContain("<model-id>");
     await toolPage.getByRole("button", { name: "Disconnect", exact: true }).click();
