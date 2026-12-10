@@ -1,0 +1,231 @@
+{
+  "case": "gemini-generate/gemini-api-key/nonstream-text#0",
+  "format": "gemini.generate_content",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "resp-corpus",
+        "model": "gemini-corpus-upstream",
+        "format": "gemini.generate_content"
+      },
+      "raw": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Hello there!",
+                  "thoughtSignature": "CiQB0e2Kb7sigA1"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 40,
+          "cachedContentTokenCount": 8,
+          "candidatesTokenCount": 12,
+          "thoughtsTokenCount": 20,
+          "totalTokenCount": 72
+        },
+        "modelVersion": "gemini-corpus-upstream",
+        "responseId": "resp-corpus"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "reasoning"
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 0,
+      "opaque": {
+        "format": "gemini.generate_content",
+        "data": "CiQB0e2Kb7sigA1"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 1,
+      "item": {
+        "kind": "message"
+      }
+    },
+    {
+      "type": "text.delta",
+      "index": 1,
+      "delta": "Hello there!"
+    },
+    {
+      "type": "item.end",
+      "index": 1
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "STOP"
+      },
+      "usage": {
+        "input_tokens": 40,
+        "output_tokens": 32,
+        "cached_input_tokens": 8,
+        "reasoning_tokens": 20,
+        "raw": {
+          "promptTokenCount": 40,
+          "cachedContentTokenCount": 8,
+          "candidatesTokenCount": 12,
+          "thoughtsTokenCount": 20,
+          "totalTokenCount": 72
+        }
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "body": {
+        "content": [
+          {
+            "signature": "CiQB0e2Kb7sigA1",
+            "thinking": "",
+            "type": "thinking"
+          },
+          {
+            "text": "Hello there!",
+            "type": "text"
+          }
+        ],
+        "id": "resp-corpus",
+        "model": "gemini-corpus-upstream",
+        "role": "assistant",
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "type": "message",
+        "usage": {
+          "cache_read_input_tokens": 8,
+          "input_tokens": 32,
+          "output_tokens": 32,
+          "output_tokens_details": {
+            "thinking_tokens": 20
+          }
+        }
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Hello there!",
+                  "thoughtSignature": "CiQB0e2Kb7sigA1"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 40,
+          "cachedContentTokenCount": 8,
+          "candidatesTokenCount": 12,
+          "thoughtsTokenCount": 20,
+          "totalTokenCount": 72
+        },
+        "modelVersion": "gemini-corpus-upstream",
+        "responseId": "resp-corpus"
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "id": "resp-corpus",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "gemini-corpus-upstream",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hello there!"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 40,
+          "completion_tokens": 32,
+          "total_tokens": 72,
+          "prompt_tokens_details": {
+            "cached_tokens": 8
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 20
+          }
+        }
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "background": false,
+        "created_at": 0,
+        "error": null,
+        "id": "resp-corpus",
+        "incomplete_details": null,
+        "model": "m",
+        "object": "response",
+        "output": [
+          {
+            "encrypted_content": "CiQB0e2Kb7sigA1",
+            "id": "rs_resp-corpus_0",
+            "summary": [
+              {
+                "text": "",
+                "type": "summary_text"
+              }
+            ],
+            "type": "reasoning"
+          },
+          {
+            "content": [
+              {
+                "annotations": [],
+                "logprobs": [],
+                "text": "Hello there!",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_resp-corpus_0",
+            "role": "assistant",
+            "status": "completed",
+            "type": "message"
+          }
+        ],
+        "status": "completed",
+        "usage": {
+          "input_tokens": 40,
+          "input_tokens_details": {
+            "cached_tokens": 8
+          },
+          "output_tokens": 32,
+          "output_tokens_details": {
+            "reasoning_tokens": 20
+          },
+          "total_tokens": 72
+        }
+      }
+    }
+  }
+}

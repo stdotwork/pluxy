@@ -38,7 +38,7 @@ func newKeepOpenCore(t *testing.T, everyMS int64) *keepOpenCore {
 	t.Helper()
 	c := &keepOpenCore{requestsCore: newRequestsCore(t)}
 	c.g.Config.Routing.NonstreamKeepaliveMS = &everyMS
-	h := NewHandler(fixedSource{c.g})
+	h := NewHandler(fixedSource{c.g}, nil)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(writeHeaderCounter{w, &c.writeHeaders}, r)
 	}))

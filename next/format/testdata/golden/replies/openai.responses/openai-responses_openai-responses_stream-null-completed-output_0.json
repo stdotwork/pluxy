@@ -1,0 +1,443 @@
+{
+  "case": "openai-responses/openai-responses/stream-null-completed-output#0",
+  "format": "openai.responses",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "resp_corpus",
+        "model": "gpt-test-upstream",
+        "created": 1700000000,
+        "format": "openai.responses"
+      },
+      "raw": {
+        "type": "response.created",
+        "sequence_number": 0,
+        "response": {
+          "id": "resp_corpus",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "in_progress",
+          "model": "gpt-test-upstream",
+          "output": [],
+          "usage": null
+        }
+      }
+    },
+    {
+      "type": "native",
+      "index": 0,
+      "raw": {
+        "type": "response.in_progress",
+        "sequence_number": 1,
+        "response": {
+          "id": "resp_corpus",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "in_progress",
+          "model": "gpt-test-upstream",
+          "output": [],
+          "usage": null
+        }
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "reasoning"
+      },
+      "raw": {
+        "type": "response.output_item.added",
+        "sequence_number": 2,
+        "item": {
+          "id": "rs_corpus",
+          "type": "reasoning",
+          "summary": []
+        },
+        "output_index": 0
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 0,
+      "raw": {
+        "type": "response.output_item.done",
+        "sequence_number": 3,
+        "item": {
+          "id": "rs_corpus",
+          "type": "reasoning",
+          "summary": [
+            {
+              "type": "summary_text",
+              "text": "Thinking."
+            }
+          ]
+        },
+        "output_index": 0
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 1,
+      "item": {
+        "kind": "tool_call",
+        "call_id": "call_corpus",
+        "name": "get_weather"
+      },
+      "raw": {
+        "type": "response.output_item.added",
+        "sequence_number": 4,
+        "item": {
+          "id": "fc_corpus",
+          "type": "function_call",
+          "status": "in_progress",
+          "call_id": "call_corpus",
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+        },
+        "output_index": 1
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 1,
+      "raw": {
+        "type": "response.output_item.done",
+        "sequence_number": 5,
+        "item": {
+          "id": "fc_corpus",
+          "type": "function_call",
+          "status": "completed",
+          "call_id": "call_corpus",
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+        },
+        "output_index": 1
+      }
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "completed"
+      },
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 4,
+        "raw": {
+          "input_tokens": 5,
+          "output_tokens": 4,
+          "total_tokens": 9
+        }
+      },
+      "raw": {
+        "type": "response.completed",
+        "sequence_number": 6,
+        "response": {
+          "id": "resp_corpus",
+          "object": "response",
+          "created_at": 1700000000,
+          "status": "completed",
+          "model": "gpt-test-upstream",
+          "output": null,
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 4,
+            "total_tokens": 9
+          }
+        }
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "stream": [
+        {
+          "message": {
+            "content": [],
+            "id": "resp_corpus",
+            "model": "gpt-test-upstream",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          },
+          "type": "message_start"
+        },
+        {
+          "content_block": {
+            "thinking": "",
+            "type": "thinking"
+          },
+          "index": 0,
+          "type": "content_block_start"
+        },
+        {
+          "index": 0,
+          "type": "content_block_stop"
+        },
+        {
+          "content_block": {
+            "id": "call_corpus",
+            "input": {},
+            "name": "get_weather",
+            "type": "tool_use"
+          },
+          "index": 1,
+          "type": "content_block_start"
+        },
+        {
+          "index": 1,
+          "type": "content_block_stop"
+        },
+        {
+          "delta": {
+            "stop_reason": "tool_use",
+            "stop_sequence": null
+          },
+          "type": "message_delta",
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 4
+          }
+        },
+        {
+          "type": "message_stop"
+        }
+      ],
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "choices",
+          "detail": "reply data in openai.responses with no place in a Message"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "stream": [
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "functionCall": {
+                      "args": {},
+                      "id": "call_corpus",
+                      "name": "get_weather"
+                    }
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "gpt-test-upstream",
+          "responseId": "resp_corpus",
+          "usageMetadata": {
+            "candidatesTokenCount": 4,
+            "promptTokenCount": 5,
+            "totalTokenCount": 9
+          }
+        }
+      ]
+    },
+    "openai.chat": {
+      "stream": [
+        {
+          "id": "resp_corpus",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "gpt-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "resp_corpus",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "gpt-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "call_corpus",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": ""
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "resp_corpus",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "gpt-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {},
+              "finish_reason": "stop"
+            }
+          ]
+        },
+        {
+          "id": "resp_corpus",
+          "object": "chat.completion.chunk",
+          "created": 1700000000,
+          "model": "gpt-test-upstream",
+          "choices": [],
+          "usage": {
+            "prompt_tokens": 5,
+            "completion_tokens": 4,
+            "total_tokens": 9
+          }
+        },
+        "[DONE]"
+      ]
+    },
+    "openai.responses": {
+      "stream": [
+        {
+          "type": "response.created",
+          "sequence_number": 0,
+          "response": {
+            "id": "resp_corpus",
+            "object": "response",
+            "created_at": 1700000000,
+            "status": "in_progress",
+            "model": "gpt-test-upstream",
+            "output": [],
+            "usage": null
+          }
+        },
+        {
+          "type": "response.in_progress",
+          "sequence_number": 1,
+          "response": {
+            "id": "resp_corpus",
+            "object": "response",
+            "created_at": 1700000000,
+            "status": "in_progress",
+            "model": "gpt-test-upstream",
+            "output": [],
+            "usage": null
+          }
+        },
+        {
+          "type": "response.output_item.added",
+          "sequence_number": 2,
+          "item": {
+            "id": "rs_corpus",
+            "type": "reasoning",
+            "summary": []
+          },
+          "output_index": 0
+        },
+        {
+          "type": "response.output_item.done",
+          "sequence_number": 3,
+          "item": {
+            "id": "rs_corpus",
+            "type": "reasoning",
+            "summary": [
+              {
+                "type": "summary_text",
+                "text": "Thinking."
+              }
+            ]
+          },
+          "output_index": 0
+        },
+        {
+          "type": "response.output_item.added",
+          "sequence_number": 4,
+          "item": {
+            "id": "fc_corpus",
+            "type": "function_call",
+            "status": "in_progress",
+            "call_id": "call_corpus",
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\"}"
+          },
+          "output_index": 1
+        },
+        {
+          "type": "response.output_item.done",
+          "sequence_number": 5,
+          "item": {
+            "id": "fc_corpus",
+            "type": "function_call",
+            "status": "completed",
+            "call_id": "call_corpus",
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\"}"
+          },
+          "output_index": 1
+        },
+        {
+          "response": {
+            "created_at": 1700000000,
+            "id": "resp_corpus",
+            "model": "gpt-test-upstream",
+            "object": "response",
+            "output": [
+              {
+                "id": "rs_corpus",
+                "type": "reasoning",
+                "summary": [
+                  {
+                    "type": "summary_text",
+                    "text": "Thinking."
+                  }
+                ]
+              },
+              {
+                "id": "fc_corpus",
+                "type": "function_call",
+                "status": "completed",
+                "call_id": "call_corpus",
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            ],
+            "status": "completed",
+            "usage": {
+              "input_tokens": 5,
+              "output_tokens": 4,
+              "total_tokens": 9
+            }
+          },
+          "sequence_number": 6,
+          "type": "response.completed"
+        }
+      ]
+    }
+  }
+}

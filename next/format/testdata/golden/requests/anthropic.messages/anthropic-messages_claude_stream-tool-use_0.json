@@ -1,0 +1,223 @@
+{
+  "case": "corpus: anthropic-messages/claude/stream-tool-use#0",
+  "format": "anthropic.messages",
+  "parsed": {
+    "model": "claude-test",
+    "stream": true,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is the weather in Paris?"
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[0]"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Get the weather for a city.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        },
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "tools[0]"
+        }
+      }
+    ],
+    "options": {
+      "max_output_tokens": 256
+    },
+    "origin": {
+      "format": "anthropic.messages"
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 256,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Paris?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "claude-test",
+        "stream": true,
+        "tools": [
+          {
+            "description": "Get the weather for a city.",
+            "input_schema": {
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            },
+            "name": "get_weather"
+          }
+        ]
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "What is the weather in Paris?"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {
+          "maxOutputTokens": 256
+        },
+        "model": "claude-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Get the weather for a city.",
+                "name": "get_weather",
+                "parametersJsonSchema": {
+                  "type": "object",
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "claude-test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather in Paris?"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "max_tokens": 256,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Get the weather for a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "claude-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Paris?",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": true,
+        "max_output_tokens": 256,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get the weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

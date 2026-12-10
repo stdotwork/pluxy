@@ -1,0 +1,15 @@
+{
+  "manifest_version": 0,
+  "id": "pluxy/zai-quota",
+  "version": "0.1.0",
+  "title": "Z.ai",
+  "summary": "Shows the quota of a Z.ai GLM Coding Plan account beside your other accounts. It only reads quota and takes no requests.",
+  "protocol": [0],
+  "programs": {
+    "linux/amd64": "zai-quota",
+    "linux/arm64": "zai-quota",
+    "darwin/amd64": "zai-quota",
+    "darwin/arm64": "zai-quota",
+    "windows/amd64": "zai-quota.exe"
+  }
+}

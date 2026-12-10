@@ -14,8 +14,8 @@ pub const PROFILE_TRUST: bool = cfg!(all(
 ));
 pub const NO_PROFILE: &str =
     "this build loads no test trust profile: only a native-test build does";
-pub const PRODUCTION_TRUST_MUST_BE_EMPTY: &str =
-    "this build takes no production trust: its publisher roots and updater key must stay empty";
+pub const INVALID_PRODUCTION_TRUST: &str =
+    "invalid production trust: publisher roots must stay empty, and any updater key must be a production minisign public key";
 pub const PRODUCTION_TRUST: &str = include_str!("../trust/production.json");
 
 #[derive(Deserialize)]
@@ -40,17 +40,72 @@ pub(crate) struct UpdaterRoot {
     pub public_key: String,
 }
 
+pub(crate) fn parse_production_trust(bytes: &[u8]) -> Result<TrustConfig, String> {
+    let _: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "invalid trust JSON")?;
+    let config: TrustConfig = serde_json::from_slice(bytes)
+        .map_err(|_| "invalid trust schema or private/unknown fields")?;
+    if config.roots.iter().any(|r| r.kind != "production")
+        || config
+            .updater
+            .as_ref()
+            .is_some_and(|r| r.kind != "production")
+    {
+        return Err("test root in release trust".into());
+    }
+    if !config.roots.is_empty() {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    if let Some(updater) = &config.updater {
+        check_minisign_public_key(&updater.public_key)?;
+    }
+    Ok(config)
+}
+
+fn check_minisign_public_key(encoded: &str) -> Result<(), String> {
+    use base64::Engine;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    let text = std::str::from_utf8(&decoded).map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    if !text.starts_with("untrusted comment:") {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    let mut lines = text.trim_end_matches(['\r', '\n']).lines();
+    let _comment = lines
+        .next()
+        .ok_or_else(|| INVALID_PRODUCTION_TRUST.to_string())?;
+    let key_b64 = lines
+        .next()
+        .ok_or_else(|| INVALID_PRODUCTION_TRUST.to_string())?;
+    if lines.next().is_some() {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    minisign_verify::PublicKey::decode(text).map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(key_b64)
+        .map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    let key_bytes: [u8; 32] = raw
+        .get(10..42)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| INVALID_PRODUCTION_TRUST.to_string())?;
+    let key =
+        VerifyingKey::from_bytes(&key_bytes).map_err(|_| INVALID_PRODUCTION_TRUST.to_string())?;
+    if key.is_weak() {
+        return Err(INVALID_PRODUCTION_TRUST.into());
+    }
+    Ok(())
+}
+
 pub struct TrustStore {
     config: TrustConfig,
 }
 impl TrustStore {
     pub fn load(home: &Path) -> Result<Self, String> {
+        Self::load_from(PRODUCTION_TRUST, home)
+    }
+    pub fn load_from(production_trust: &str, home: &Path) -> Result<Self, String> {
         #[allow(unused_mut)]
-        let mut config: TrustConfig =
-            serde_json::from_str(PRODUCTION_TRUST).map_err(|e| e.to_string())?;
-        if !config.roots.is_empty() || config.updater.is_some() {
-            return Err(PRODUCTION_TRUST_MUST_BE_EMPTY.into());
-        }
+        let mut config = parse_production_trust(production_trust.as_bytes())?;
         #[cfg(feature = "artifact-test-trust")]
         if home.join(MARKER_FILE).exists() {
             if !PROFILE_TRUST {
@@ -125,6 +180,14 @@ const TEST_IDENTIFIER: &str = "dev.pluxy.desktop.test";
 const TEST_PRODUCT: &str = "pluxy Test";
 
 pub fn updater_gate(config: &tauri::Config, home: &Path) -> Result<String, String> {
+    updater_gate_with(config, home, PRODUCTION_TRUST)
+}
+
+pub fn updater_gate_with(
+    config: &tauri::Config,
+    home: &Path,
+    production_trust: &str,
+) -> Result<String, String> {
     #[cfg(feature = "artifact-test-trust")]
     {
         if config.identifier != TEST_IDENTIFIER {
@@ -140,8 +203,23 @@ pub fn updater_gate(config: &tauri::Config, home: &Path) -> Result<String, Strin
             ));
         }
     }
-    let store = TrustStore::load(home)?;
-    let key = store.updater_key()?;
+    let store = TrustStore::load_from(production_trust, home)?;
+    let updater = store
+        .config
+        .updater
+        .as_ref()
+        .ok_or_else(|| "updater trust not configured".to_string())?;
+    if updater.kind == "production"
+        && cfg!(any(
+            debug_assertions,
+            feature = "local-build",
+            feature = "native-test",
+            feature = "artifact-test-trust"
+        ))
+    {
+        return Err("updater trust not configured".into());
+    }
+    let key = updater.public_key.as_str();
     #[cfg(feature = "artifact-test-trust")]
     {
         let compiled = config
@@ -294,4 +372,61 @@ pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
         return Err("trust input exceeds 64 KiB".into());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+    use ed25519_dalek::SigningKey;
+    use serde_json::json;
+
+    fn throwaway_minisign_key() -> String {
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).unwrap();
+        let public = SigningKey::from_bytes(&seed).verifying_key();
+        let mut key_id = [0u8; 8];
+        getrandom::fill(&mut key_id).unwrap();
+        let mut id_rev = key_id;
+        id_rev.reverse();
+        let id = crate::artifact::hex(&id_rev).to_ascii_uppercase();
+        let mut raw = Vec::with_capacity(42);
+        raw.extend_from_slice(b"Ed");
+        raw.extend_from_slice(&key_id);
+        raw.extend_from_slice(public.as_bytes());
+        let blob = base64::engine::general_purpose::STANDARD.encode(raw);
+        let text = format!("untrusted comment: minisign public key: {id}\n{blob}\n");
+        base64::engine::general_purpose::STANDARD.encode(text)
+    }
+
+    #[test]
+    fn updater_gate_refuses_production_key_in_non_release_build() {
+        let mut random = [0u8; 12];
+        getrandom::fill(&mut random).unwrap();
+        let home = std::env::temp_dir().join(format!(
+            "pluxy-trust-unit-{}",
+            crate::artifact::hex(&random)
+        ));
+        fs::create_dir(&home).unwrap();
+        let key = throwaway_minisign_key();
+        let trust_json = serde_json::to_string(
+            &json!({"roots": [], "updater": {"kind": "production", "public_key": key}}),
+        )
+        .unwrap();
+        let store = TrustStore::load_from(&trust_json, &home).unwrap();
+        assert_eq!(store.updater_key().unwrap(), key);
+        let (identifier, product) = if cfg!(feature = "artifact-test-trust") {
+            ("dev.pluxy.desktop.test", "pluxy Test")
+        } else {
+            ("dev.pluxy.desktop", "pluxy")
+        };
+        let config: tauri::Config = serde_json::from_value(json!({
+            "identifier": identifier,
+            "productName": product,
+        }))
+        .unwrap();
+        let error = updater_gate_with(&config, &home, &trust_json).unwrap_err();
+        assert_eq!(error, "updater trust not configured");
+        fs::remove_dir_all(&home).unwrap();
+    }
 }

@@ -473,7 +473,7 @@ func blockDelta(kind, delta string) obj {
 
 type streamBlock struct {
 	kind, callID, name string
-	index              int
+	upstream, index    int
 	held               strings.Builder
 	text               strings.Builder
 	runesNotKept       int
@@ -517,13 +517,13 @@ type StreamWriter struct {
 
 	blocks map[int]*streamBlock
 	held   streamerror.Held
-	active int
-	queue  []int
+	active *streamBlock
+	queue  []*streamBlock
 	next   int
 }
 
 func NewStreamWriter(w io.Writer) *StreamWriter {
-	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}, active: -1}
+	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}}
 }
 
 func (s *StreamWriter) Losses() []llm.Loss { return s.b.cites.WithLoss(s.b.losses) }
@@ -545,8 +545,7 @@ func (s *StreamWriter) overflow(e *llm.Error) error {
 	return e
 }
 
-func (s *StreamWriter) open(idx int) (bool, error) {
-	blk := s.blocks[idx]
+func (s *StreamWriter) open(blk *streamBlock) (bool, error) {
 	s.held.Release(blk.heldBytes())
 	blk.index = s.next
 	s.next++
@@ -560,10 +559,27 @@ func (s *StreamWriter) open(idx int) (bool, error) {
 		blk.held.Reset()
 	}
 	if blk.ended {
-		delete(s.blocks, idx)
+		s.forget(blk)
 		return false, s.stop(blk)
 	}
+	s.active = blk
 	return true, nil
+}
+
+func (s *StreamWriter) forget(blk *streamBlock) {
+	if s.blocks[blk.upstream] == blk {
+		delete(s.blocks, blk.upstream)
+	}
+}
+
+func (s *StreamWriter) stopActive() error {
+	blk := s.active
+	s.forget(blk)
+	s.active = nil
+	if err := s.stop(blk); err != nil {
+		return err
+	}
+	return s.drain()
 }
 
 func (s *StreamWriter) stop(blk *streamBlock) error {
@@ -582,15 +598,11 @@ func (s *StreamWriter) stop(blk *streamBlock) error {
 
 func (s *StreamWriter) drain() error {
 	for len(s.queue) > 0 {
-		idx := s.queue[0]
+		blk := s.queue[0]
 		s.queue = s.queue[1:]
-		open, err := s.open(idx)
-		if err != nil {
+		open, err := s.open(blk)
+		if err != nil || open {
 			return err
-		}
-		if open {
-			s.active = idx
-			return nil
 		}
 	}
 	return nil
@@ -636,22 +648,25 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return s.emit("message_start", obj{"message": obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model,
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": obj{"input_tokens": 0, "output_tokens": 0}}})
 	case llm.EventItemStart:
-		if old := s.blocks[ev.Index]; old != nil {
-			s.held.Release(old.heldBytes())
+		if old := s.blocks[ev.Index]; old == s.active && old != nil {
+			if err := s.stopActive(); err != nil {
+				return err
+			}
+		} else if old != nil {
+			old.ended = true
+			delete(s.blocks, ev.Index)
 		}
-		s.blocks[ev.Index] = &streamBlock{kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
+		blk := &streamBlock{upstream: ev.Index, kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
+		s.blocks[ev.Index] = blk
 		if ev.Item.Kind == llm.ItemToolCall {
 			b.tools = true
 		}
-		if s.active >= 0 {
-			s.queue = append(s.queue, ev.Index)
+		if s.active != nil {
+			s.queue = append(s.queue, blk)
 			return nil
 		}
-		if _, err := s.open(ev.Index); err != nil {
-			return err
-		}
-		s.active = ev.Index
-		return nil
+		_, err := s.open(blk)
+		return err
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
 		blk := s.blocks[ev.Index]
 		if blk == nil {
@@ -661,7 +676,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		if blk.kind == llm.ItemMessage {
 			blk.keepText(ev.Delta)
 		}
-		if ev.Index != s.active {
+		if blk != s.active {
 			if e := s.held.Keep(len(ev.Delta)); e != nil {
 				return s.overflow(e)
 			}
@@ -690,19 +705,14 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		}
 		blk.text.Reset()
 		blk.runesNotKept = 0
-		if ev.Index != s.active {
+		if blk != s.active {
 			if e := s.held.Keep(len(blk.signature) - counted); e != nil {
 				return s.overflow(e)
 			}
 			blk.ended = true
 			return nil
 		}
-		delete(s.blocks, ev.Index)
-		s.active = -1
-		if err := s.stop(blk); err != nil {
-			return err
-		}
-		return s.drain()
+		return s.stopActive()
 	case llm.EventMedia:
 		if ev.Media == nil {
 			return nil

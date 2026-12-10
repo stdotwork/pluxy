@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/mediatype"
 )
 
@@ -122,8 +122,8 @@ func read(dir, file, want string) ([]byte, bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
 		return nil, false
 	}
-	body, err := io.ReadAll(io.LimitReader(f, maxFile+1))
-	if err != nil || len(body) > maxFile {
+	body, err := bounded.ReadAll(f, maxFile)
+	if err != nil {
 		return nil, false
 	}
 	sum := sha256.Sum256(body)
