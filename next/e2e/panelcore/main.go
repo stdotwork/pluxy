@@ -53,7 +53,7 @@ func main() {
 	pieces := flag.Bool("pieces", false, "install Secret guard (packed by pluxy-pack, with its pieces) and test/pieces, whose program serves a good and a bad home card (not with -first-run or -prepare)")
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
-	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools (not with -demo, -first-run or -prepare)")
+	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools, 30 days of quota readings for the accounts with quota, and pluxy/quota-history to install from the bundled registry (not with -demo, -first-run or -prepare)")
 	store := flag.Bool("store", false, "fill the Extensions page: a signed registry (test, whose key core trusts), an unsigned one (community) and the bundled one with packages to find, try and install, three install sources on disk (folder, package file, git repository; printed under \"store\"), sunset-themes installed with an update offered, jo/count installed unverified and pluxy/quota-alerts installed (not with -first-run or -prepare)")
 	commands := flag.Bool("commands", false, "also install pluxy/example-count, whose command example-count the panel's command palette lists and runs (not with -first-run or -prepare)")
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
@@ -192,10 +192,16 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, lis
 	}
 	var packed []packedPackage
 	var storeCfg *storeSetup
-	if pieces || store {
-		names := []string{"secret-guard"}
-		if store {
-			names = storeBundled
+	if pieces || store || pool {
+		var names []string
+		switch {
+		case store:
+			names = slices.Clone(storeBundled)
+		case pieces:
+			names = []string{"secret-guard"}
+		}
+		if pool && !slices.Contains(names, "quota-history") {
+			names = append(names, "quota-history")
 		}
 		if packed, err = packExtensions(root, dir, names...); err != nil {
 			return err
@@ -302,6 +308,9 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, lis
 	switch {
 	case setup != nil && setup.pool:
 		if err := seedPool(base, mgmtKey, setup); err != nil {
+			return err
+		}
+		if err := appendPoolQuotaHistory(dir, setup); err != nil {
 			return err
 		}
 	case setup != nil:
