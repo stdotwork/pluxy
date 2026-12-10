@@ -223,3 +223,35 @@ func TestARefreshLeavesAReadingNewerThanItsAsk(t *testing.T) {
 		t.Errorf("reading after the refresh = %+v (routable %v), want the reply's from %v", r, routable, reply)
 	}
 }
+
+func TestAReplyReadingKeepsTheChecksResetsAndSeesNewOnes(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	s := h.r.state
+	checked := h.now
+	checkedResets := []protocol.QuotaReset{{ID: "r1", Usable: true, Clears: []string{"five_hour"}}}
+	s.NoteQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(10)}}, Resets: checkedResets}, checked, checked)
+	checkedResets[0].Clears[0] = "changed"
+
+	at := h.now.Add(time.Minute)
+	if _, _, changed := s.NoteReplyQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(10)}}}, at, at); changed {
+		t.Error("a reply that showed no resets counted as a change")
+	}
+	last, _ := s.LastQuota("a")
+	if len(last.Quota.Resets) != 1 || last.Quota.Resets[0].ID != "r1" || last.Quota.Resets[0].Clears[0] != "five_hour" {
+		t.Fatalf("resets = %+v, want the check's r1 kept and not shared with the caller's slice", last.Quota.Resets)
+	}
+
+	next := at.Add(time.Minute)
+	s.NoteQuota("a", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(10)}}, Resets: nil}, next, next)
+	if last, _ := s.LastQuota("a"); len(last.Quota.Resets) != 0 {
+		t.Errorf("resets = %+v, want none after a check that listed none", last.Quota.Resets)
+	}
+}
+
+func TestSameQuotaSeesAResetSpent(t *testing.T) {
+	a := &protocol.Quota{Resets: []protocol.QuotaReset{{ID: "r1", Usable: true}, {ID: "r2", Usable: true}}}
+	b := &protocol.Quota{Resets: []protocol.QuotaReset{{ID: "r2", Usable: true}}}
+	if sameQuota(a, b) || !sameQuota(a, a) {
+		t.Error("sameQuota did not tell a reading with a reset fewer from the one before")
+	}
+}

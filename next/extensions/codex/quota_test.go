@@ -43,7 +43,7 @@ func TestQuotaOptionalReadsFailIndependently(t *testing.T) {
 		end                          int64
 		reset                        bool
 	}{
-		{"subscription unavailable", "", `{"available_count":2}`, 0, true},
+		{"subscription unavailable", "", `{"available_count":2,"credits":[{"id":"c1","status":"available"},{"id":"c2","status":"available"}]}`, 0, true},
 		{"credits unavailable", `{"active_until":"2031-01-01T00:00:00Z"}`, "", 1924992000, false},
 		{"malformed", "<html>", "<html>", 0, false},
 		{"invalid fields", `{"active_until":"invalid"}`, `{"available_count":-1}`, 0, false},
@@ -64,17 +64,11 @@ func TestQuotaOptionalReadsFailIndependently(t *testing.T) {
 			if result.PlanEndsAt != c.end {
 				t.Errorf("plan_ends_at = %d, want %d", result.PlanEndsAt, c.end)
 			}
-			found := false
-			for _, l := range q.Limits {
-				if l.ID == "reset_credits" {
-					found = true
-					if l.Remaining == nil || *l.Remaining != 2 {
-						t.Errorf("reset credits = %+v, want 2", l)
-					}
-				}
+			if limitByID(q, "reset_credits") != nil {
+				t.Errorf("limits = %+v, want no reset_credits limit: banked resets are listed in resets", q.Limits)
 			}
-			if found != c.reset {
-				t.Errorf("reset credits present = %v, want %v", found, c.reset)
+			if got := len(q.Resets) == 2; got != c.reset {
+				t.Errorf("resets = %+v, want 2: %v", q.Resets, c.reset)
 			}
 		})
 	}
@@ -110,17 +104,8 @@ func TestQuotaRenewalAndManualResets(t *testing.T) {
 	if err := json.Unmarshal(b, &result); err != nil || result.PlanEndsAt != 1924992000 {
 		t.Errorf("quota = %s, want plan_ends_at 1924992000", b)
 	}
-	found := false
-	for _, l := range q.Limits {
-		if l.ID == "reset_credits" {
-			found = true
-			if l.Label != "Manual resets" || l.Remaining == nil || *l.Remaining != 0 || l.Unit != "resets" {
-				t.Errorf("manual resets = %+v", l)
-			}
-		}
-	}
-	if !found {
-		t.Error("quota has no reset_credits limit")
+	if limitByID(q, "reset_credits") != nil || len(q.Resets) != 0 || !strings.Contains(string(q.Raw), `"available_count":0`) {
+		t.Errorf("quota = %+v raw %s, want no resets, no reset_credits limit and the reset credits kept raw", q, q.Raw)
 	}
 }
 
@@ -452,10 +437,24 @@ func TestQuotaAdditionalLimitNamesItsModel(t *testing.T) {
 	}
 }
 
-func TestQuotaResetCreditExpiryStaysRaw(t *testing.T) {
-	q := quotaOf(t, `{}`, `{"available_count":1,"credits":[{"id":"c1","reset_type":"codex_rate_limits","status":"available","granted_at":"2026-12-01T00:00:00Z","expires_at":"2026-12-31T00:00:00Z"}]}`)
-	if l := limitByID(q, "reset_credits"); l == nil || l.ResetsAt != 0 {
-		t.Errorf("manual resets = %+v, want no reset time: a credit's expiry is not a reset", l)
+func TestQuotaListsResetCreditsAsResets(t *testing.T) {
+	q := quotaOf(t, `{}`, `{"available_count":1,"credits":[
+	  {"id":"c1","reset_type":"codex_rate_limits","status":"available","granted_at":"2026-12-01T00:00:00Z","expires_at":"2026-12-31T00:00:00Z","title":"Weekend reset"},
+	  {"id":"c2","reset_type":"codex_rate_limits","status":"available","granted_at":"2026-12-01T00:00:00Z","expires_at":null,"title":null},
+	  {"id":"c3","reset_type":"codex_rate_limits","status":"redeeming","granted_at":"2026-12-01T00:00:00Z"},
+	  {"id":"c4","reset_type":"codex_rate_limits","status":"redeemed","granted_at":"2026-12-01T00:00:00Z"}]}`)
+	want := []protocol.QuotaReset{
+		{ID: "c1", Label: "Weekend reset", ExpiresAt: 1798675200, Usable: true},
+		{ID: "c2", Label: "Full reset", Usable: true},
+		{ID: "c3", Label: "Full reset", Reason: "being used"},
+	}
+	if !slices.EqualFunc(q.Resets, want, func(a, b protocol.QuotaReset) bool {
+		return a.ID == b.ID && a.Label == b.Label && a.ExpiresAt == b.ExpiresAt && a.Usable == b.Usable && a.Reason == b.Reason && a.Left == b.Left
+	}) {
+		t.Errorf("resets = %+v, want %+v", q.Resets, want)
+	}
+	if limitByID(q, "reset_credits") != nil {
+		t.Errorf("limits = %+v, want no reset_credits limit", q.Limits)
 	}
 	if !strings.Contains(string(q.Raw), "2026-12-31T00:00:00Z") {
 		t.Errorf("raw = %s, want the expiry kept", q.Raw)

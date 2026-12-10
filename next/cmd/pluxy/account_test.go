@@ -38,6 +38,8 @@ type fakeAccountCore struct {
 	deleteDelay  time.Duration
 	onCreate     func(*fakeAccountLogin)
 	firstLabel   string
+	resetCalls   []map[string]any
+	resetStatus  int
 }
 
 type fakeAccountLogin struct {
@@ -459,6 +461,17 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 42},
 				map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7}}}},
 		}})
+	case r.Method == http.MethodPost && strings.HasSuffix(path, "/resets/use"):
+		body := decode()
+		f.resetCalls = append(f.resetCalls, body)
+		if f.resetStatus != 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(f.resetStatus)
+			_, _ = w.Write([]byte(`{"error":{"code":"upstream","message":"upstream failed"},"request_id":"req-from-core-1"}`))
+			return
+		}
+		write(map[string]any{"outcome": "used", "message": "2 limits reset", "request_id": "req-from-core-1", "quota": map[string]any{"fetched_at": "2026-11-21T09:00:00Z",
+			"quota": map[string]any{"limits": []any{}, "resets": []any{map[string]any{"id": "cr-2", "label": "Weekly reset", "usable": true}}}}})
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/quota"):
 		write(map[string]any{
 			"fetched_at": "2026-11-21T09:00:00Z",
@@ -468,7 +481,9 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 				map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7.125,
 					"used": 1425, "limit": 20000, "unit": "requests", "remaining": 18575,
 					"resets_at": 2_000_086_400, "window_seconds": 604_800},
-				map[string]any{"id": "reset_credits", "label": "Manual resets", "remaining": 5, "unit": "resets"},
+			}, "resets": []any{
+				map[string]any{"id": "cr-1", "label": "Full reset", "expires_at": 2_000_000_000, "usable": true},
+				map[string]any{"id": "cr-2", "label": "Weekly reset", "left": 2, "usable": false, "reason": "being used"},
 			}},
 		})
 	case r.Method == http.MethodPost && path == "/accounts/import":
@@ -1398,7 +1413,7 @@ func TestCLIAccountQuotaFormat(t *testing.T) {
 	reset := time.Unix(2_000_000_000, 0).Local().Format("2006-01-02 15:04")
 	if code != 0 || !strings.Contains(out, "plan: Test plan") || !strings.Contains(out, "42%") ||
 		!strings.Contains(out, "7.13%") || !strings.Contains(out, "5 hours") || !strings.Contains(out, "7 days") ||
-		!strings.Contains(out, "manual resets: 5") || !strings.Contains(out, reset) ||
+		!strings.Contains(out, "resets:\n  Full reset, cr-1, expires ") || !strings.Contains(out, "  Weekly reset, cr-2, 2 left, not usable: being used\n") || strings.Contains(out, "Manual resets") || !strings.Contains(out, reset) ||
 		!strings.Contains(out, "1,425 / 20,000 requests") || strings.Contains(out, "limits[") {
 		t.Fatalf("account quota: code=%d out=%q err=%q", code, out, errOut)
 	}
@@ -1520,5 +1535,51 @@ func TestCLIAccountListShowsFromHome(t *testing.T) {
 	code := runCLI([]string{"account", "list", "--url", srv.URL, "--key", "test-key"}, &out, &errOut, func(string) string { return "" })
 	if code != 0 || errOut.Len() != 0 || !strings.Contains(out.String(), "from home") {
 		t.Fatalf("account list: code=%d out=%q err=%q, want 'from home'", code, out.String(), errOut.String())
+	}
+}
+
+func (f *fakeAccountCore) resetsSent() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.resetCalls
+}
+
+func TestCLIAccountUseResetRefusesWithoutYesOrTerminal(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.runIn("y\n", false, "account", "use-reset", "work", "cr-1")
+	if code != 2 || out != "" || !strings.Contains(errOut, "--yes") {
+		t.Fatalf("use-reset without --yes or a terminal: code=%d out=%q err=%q, want 2 and a request to add --yes", code, out, errOut)
+	}
+	if calls := f.resetsSent(); len(calls) != 0 {
+		t.Errorf("use-reset without --yes or a terminal called core with %v", calls)
+	}
+}
+
+func TestCLIAccountUseResetAsksOnATerminal(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.runIn("n\n", true, "account", "use-reset", "work", "cr-1")
+	if code != 0 || out != "" || !strings.Contains(errOut, `Use reset "Full reset" on work? It cannot be undone. [y/N]`) || len(f.resetsSent()) != 0 {
+		t.Fatalf("declined use-reset: code=%d out=%q err=%q calls=%v, want the question and no call", code, out, errOut, f.resetsSent())
+	}
+	out, errOut, code = f.runIn("y\n", true, "account", "use-reset", "work", "cr-1")
+	if calls := f.resetsSent(); code != 0 || len(calls) != 1 || calls[0]["reset"] != "cr-1" || !strings.Contains(out, "reset used: 2 limits reset") || !strings.Contains(out, "resets left: 1 usable of 1") {
+		t.Fatalf("confirmed use-reset: code=%d out=%q err=%q calls=%v", code, out, errOut, calls)
+	}
+}
+
+func TestCLIAccountUseResetYesSendsTheRequestID(t *testing.T) {
+	f := newFakeAccountCore(t)
+	_, errOut, code := f.run("account", "use-reset", "work", "cr-1", "--yes", "--request-id", "retry-0001")
+	if calls := f.resetsSent(); code != 0 || len(calls) != 1 || calls[0]["request_id"] != "retry-0001" {
+		t.Fatalf("use-reset --yes --request-id: code=%d err=%q calls=%v", code, errOut, calls)
+	}
+}
+
+func TestCLIAccountUseResetPrintsTheRequestIDOfAnUnknownOutcome(t *testing.T) {
+	f := newFakeAccountCore(t)
+	f.resetStatus = http.StatusBadGateway
+	_, errOut, code := f.run("account", "use-reset", "work", "cr-1", "--yes")
+	if code == 0 || !strings.Contains(errOut, "--request-id req-from-core-1") {
+		t.Fatalf("use-reset on a 502: code=%d err=%q, want the request id to retry with", code, errOut)
 	}
 }

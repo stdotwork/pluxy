@@ -32,6 +32,7 @@ func main() {
 		Session:         openSession,
 		Models:          listModels,
 		Quota:           quota,
+		UseReset:        useReset,
 		Endpoint:        endpoint,
 		ModelLists:      []string{"codex.models"},
 		KeepsLiteOutput: true,
