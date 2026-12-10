@@ -183,6 +183,7 @@ var commandExamples = map[string][]example{
 	"account import": {
 		{"pluxy account import ./vertex-key.json", "add an account from a Google service account key or a CLIProxyAPI credential file"},
 		{"cat ./vertex-key.json | pluxy account import -", "read a service account key from standard input"},
+		{"pluxy account import ./auth.json", "add a copy of a Codex CLI sign-in (Codex keeps renewing its own)"},
 	},
 	"account list": {
 		{"pluxy account list", "every account with its state, why it is out of service and how to fix it"},
@@ -216,6 +217,10 @@ var commandExamples = map[string][]example{
 	},
 	"account quota": {
 		{"pluxy account quota account-3f2a9c1b7e40", "how much of its limits an account has used, as its provider reports"},
+	},
+	"account use-reset": {
+		{"pluxy account use-reset account-3f2a9c1b7e40 3f6c1a9e", "spend a banked reset after being asked; the id is the one account quota lists"},
+		{"pluxy account use-reset account-3f2a9c1b7e40 3f6c1a9e --yes --request-id 0b1c2d3e4f5a", "retry an attempt whose outcome was unknown, without asking"},
 	},
 	"account quota-history": {
 		{"pluxy account quota-history account-3f2a9c1b7e40", "the quota readings pluxy kept of an account, oldest first"},
@@ -276,6 +281,9 @@ var commandExamples = map[string][]example{
 	},
 	"setup skip": {
 		{"pluxy setup skip tools", "stop asking about a setup step: switch, install, accounts or tools"},
+	},
+	"setup use-sign-in": {
+		{"pluxy setup use-sign-in codex", "move Codex's sign-in on core's computer into pluxy and point Codex at pluxy"},
 	},
 	"setup scan": {
 		{"pluxy setup scan", "look again for coding tools, sign-ins and an existing CLIProxyAPI setup"},

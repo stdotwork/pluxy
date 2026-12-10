@@ -1,15 +1,17 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"math"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
@@ -25,12 +27,15 @@ const (
 
 func (c *Core) handleLogs(m *server.Management) {
 	m.Handle("GET /request-error-logs", func(w http.ResponseWriter, r *http.Request) {
-		files, err := server.ErrorLogs(c.logs.Dir())
-		if err != nil {
-			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": err.Error()}})
+		if !c.requestLogsWritten(w, r) {
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"files": files})
+		files, err := server.ErrorLogs(c.logs.Dir())
+		if err != nil {
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
+			return
+		}
+		respond.JSON(w, http.StatusOK, map[string]any{"files": files})
 	})
 	m.Handle("GET /request-error-logs/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
@@ -38,12 +43,23 @@ func (c *Core) handleLogs(m *server.Management) {
 			writeLogsError(w, fmt.Errorf("%q is not an error log's name (error-<...>.log)", name))
 			return
 		}
+		if !c.requestLogsWritten(w, r) {
+			return
+		}
 		c.serveLogFile(w, r, name)
 	})
 	m.Handle("GET /request-log-by-id/{id}", func(w http.ResponseWriter, r *http.Request) {
-		name := server.FindRequestLog(c.logs.Dir(), r.PathValue("id"))
+		id := r.PathValue("id")
+		if !server.IsTraceID(id) {
+			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
+			return
+		}
+		if !c.requestLogsWritten(w, r) {
+			return
+		}
+		name := server.FindRequestLog(c.logs.Dir(), id)
 		if name == "" {
-			manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no request log has this trace ID"}})
+			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
 			return
 		}
 		c.serveLogFile(w, r, name)
@@ -74,7 +90,7 @@ func (c *Core) handleLogs(m *server.Management) {
 		for i, l := range lines.Lines {
 			lines.Lines[i] = scrub.Text(l)
 		}
-		manage.WriteJSON(w, http.StatusOK, lines)
+		respond.JSON(w, http.StatusOK, lines)
 	})
 	m.Handle("DELETE /logs", func(w http.ResponseWriter, r *http.Request) {
 		removed, err := c.logs.Clear()
@@ -88,10 +104,10 @@ func (c *Core) handleLogs(m *server.Management) {
 				rotated = "1 rotated log file deleted"
 			}
 			msg := fmt.Sprintf("could not clear all logs (%s): %s", rotated, err)
-			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": msg}})
+			respond.Error(w, http.StatusInternalServerError, "internal", msg)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"removed": removed})
+		respond.JSON(w, http.StatusOK, map[string]any{"removed": removed})
 	})
 }
 
@@ -99,35 +115,35 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 	path := filepath.Join(c.logs.Dir(), name)
 	linfo, err := os.Lstat(path)
 	if err != nil || !linfo.Mode().IsRegular() {
-		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
+		respond.Error(w, http.StatusNotFound, "not_found", "no log file of that name")
 		return
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
+		respond.Error(w, http.StatusNotFound, "not_found", "no log file of that name")
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(linfo, info) {
-		manage.WriteJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "not_found", "message": "no log file of that name"}})
+		respond.Error(w, http.StatusNotFound, "not_found", "no log file of that name")
 		return
 	}
 	if r.URL.Query().Get("format") == "json" {
 		if info.Size() > maxJSONLogBytes {
-			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
+			respond.Error(w, http.StatusRequestEntityTooLarge, "log_too_large", "JSON log content exceeds 2 MiB; use the plain download")
 			return
 		}
 		content, err := bounded.ReadAll(f, maxJSONLogBytes)
 		if errors.Is(err, bounded.ErrTooLarge) {
-			manage.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "log_too_large", "message": "JSON log content exceeds 2 MiB; use the plain download"}})
+			respond.Error(w, http.StatusRequestEntityTooLarge, "log_too_large", "JSON log content exceeds 2 MiB; use the plain download")
 			return
 		}
 		if err != nil {
-			manage.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]string{"code": "internal", "message": "could not read log content"}})
+			respond.Error(w, http.StatusInternalServerError, "internal", "could not read log content")
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"name": name, "size": len(content), "content": string(content)})
+		respond.JSON(w, http.StatusOK, map[string]any{"name": name, "size": len(content), "content": string(content)})
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -140,8 +156,20 @@ const loggingOffMessage = "logging to file is off: turn on observability.logs.lo
 
 func writeLogsError(w http.ResponseWriter, err error) {
 	if errors.Is(err, logfile.ErrOff) {
-		manage.WriteJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{"code": "logging_off", "message": loggingOffMessage}})
+		respond.Error(w, http.StatusConflict, "logging_off", loggingOffMessage)
 		return
 	}
-	manage.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "invalid_request", "message": err.Error()}})
+	respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+}
+
+const requestLogsWait = 5 * time.Second
+
+func (c *Core) requestLogsWritten(w http.ResponseWriter, r *http.Request) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), requestLogsWait)
+	defer cancel()
+	if err := c.logWriter.Wait(ctx); err != nil {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "request logs are still being written; try again")
+		return false
+	}
+	return true
 }

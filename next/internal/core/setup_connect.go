@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"io/fs"
 	"log"
 	"net/http"
@@ -21,7 +22,6 @@ import (
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -731,14 +731,14 @@ func (c *Core) handleConnect(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	}
 	m.Handle("POST /setup/clients/{id}/connect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
 			Model string `json:"model"`
 		}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		label := ""
@@ -750,7 +750,7 @@ func (c *Core) handleConnect(m *server.Management) {
 		}
 		model, err := checkClientModel(req.Model)
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		v, err := c.ConnectClient(r.Context(), r.PathValue("id"), label, model)
@@ -758,7 +758,7 @@ func (c *Core) handleConnect(m *server.Management) {
 	})
 	m.Handle("POST /setup/clients/{id}/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		v, err := c.DisconnectClient(r.Context(), r.PathValue("id"))

@@ -269,7 +269,7 @@ func TestFreshCredentialInOutputBeforeItsResult(t *testing.T) {
 			var got *protocol.Credential
 			if op == "refresh" {
 				var e2 *llm.Error
-				got, e2 = e.Refresh(context.Background(), protocol.Account{ID: "a", Credential: apiKey("sk-old-1234")})
+				got, e2 = e.Refresh(context.Background(), protocol.Account{ID: "a", Credential: apiKey("sk-old-1234")}, protocol.RefreshScheduled)
 				if e2 != nil {
 					t.Fatal(e2)
 				}

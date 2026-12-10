@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -68,7 +69,7 @@ func commandServer(t *testing.T, c Core) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /extensions/commands", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, management.CommandsReply{Commands: c.Commands()})
+		respond.JSON(w, http.StatusOK, management.CommandsReply{Commands: c.Commands()})
 	})
 	mux.HandleFunc("POST /extensions/commands/run", func(w http.ResponseWriter, r *http.Request) { serveCommandRun(w, r, c) })
 	srv := httptest.NewServer(mux)

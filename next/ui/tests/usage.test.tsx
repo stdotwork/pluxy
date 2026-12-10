@@ -284,6 +284,7 @@ test("a request no account could take lists each account left out, and why", () 
         { account: "a", state: "cooling", until: soon },
         { account: "b", state: "needs_login" },
         { account: "c", state: "exhausted" },
+        { account: "u", state: "waiting_for_home" },
         { account: "x", state: "disabled" },
         { account: "y", state: "banned" },
         { account: "z", state: "busy" },
@@ -303,6 +304,7 @@ test("a request no account could take lists each account left out, and why", () 
   expect(text.slice(1)).toEqual([
     "borealis: needs sign-in",
     "cirrus: limit used up",
+    "u: waiting for home",
     "x: turned off",
     "y: closed by provider",
     "z: busy with other requests",

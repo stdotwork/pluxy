@@ -1513,6 +1513,25 @@ func runAccountImport(x *invocation) error {
 		x.printf("%s\n", line)
 		return nil
 	}
+	if codexSignIn(raw) {
+		form, err := management.NewMultipartBody("file", "auth.json", raw, nil)
+		if err != nil {
+			return err
+		}
+		var r struct {
+			Account string `json:"account"`
+			Email   string `json:"email"`
+		}
+		body, err := x.client.CallForm(x.ctx, http.MethodPost, "/codex/import", nil, form, &r)
+		if err != nil {
+			return err
+		}
+		if x.json {
+			return x.writeBody(body)
+		}
+		x.printf("account %s imported: %s; Codex keeps its own copy, so sign out of Codex or point it at pluxy\n", x.cell(r.Account), x.cell(dash(r.Email)))
+		return nil
+	}
 	if path == "-" {
 		return usageError{"standard input holds no service account key (a JSON object with a private_key and a project_id); a credential file read from standard input has no name, and its name gives the account's ID"}
 	}
@@ -1539,6 +1558,15 @@ func runAccountImport(x *invocation) error {
 			x.printf("skipped: %s\n", x.cell(why))
 		}
 	})
+}
+
+func codexSignIn(raw []byte) bool {
+	var f struct {
+		AuthMode *string         `json:"auth_mode"`
+		Tokens   json.RawMessage `json:"tokens"`
+		Type     string          `json:"type"`
+	}
+	return json.Unmarshal(raw, &f) == nil && f.Type == "" && (f.AuthMode != nil || len(f.Tokens) > 0 && string(f.Tokens) != "null")
 }
 
 func serviceAccountKey(raw []byte) bool {
@@ -1594,20 +1622,12 @@ func printQuota(x *invocation, r management.QuotaReply) {
 	if !r.FetchedAt.IsZero() {
 		x.printf("fetched: %s\n", r.FetchedAt.Local().Format(time.DateTime))
 	}
-	var limits []protocol.QuotaLimit
-	manual := ""
-	for _, l := range q.Limits {
-		if l.ID == "reset_credits" {
-			manual = "-"
-			if l.Remaining != nil {
-				manual = comma(*l.Remaining)
-			}
-			continue
+	limits := q.Limits
+	if len(q.Resets) > 0 {
+		x.printf("resets:\n")
+		for _, r := range q.Resets {
+			x.printf("  %s\n", x.cell(resetLine(r)))
 		}
-		limits = append(limits, l)
-	}
-	if manual != "" {
-		x.printf("manual resets: %s\n", manual)
 	}
 	if len(limits) == 0 {
 		x.printf("no usage limits reported\n")
@@ -1619,6 +1639,22 @@ func printQuota(x *invocation, r management.QuotaReply) {
 	}
 	x.printf("\n")
 	x.table(rows)
+}
+
+func resetName(r protocol.QuotaReset) string { return cmpOr(r.Label, r.ID) }
+
+func resetLine(r protocol.QuotaReset) string {
+	parts := []string{resetName(r), r.ID}
+	if r.Left > 0 {
+		parts = append(parts, fmt.Sprintf("%d left", r.Left))
+	}
+	if r.ExpiresAt > 0 {
+		parts = append(parts, "expires "+time.Unix(r.ExpiresAt, 0).Local().Format("2006-01-02 15:04"))
+	}
+	if !r.Usable {
+		parts = append(parts, "not usable: "+cmpOr(r.Reason, "no reason given"))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func quotaCell(r *management.QuotaReply) string {

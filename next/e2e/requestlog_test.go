@@ -32,6 +32,16 @@ func (c *mcore) errorLogs(t *testing.T) errorLogList {
 	return l
 }
 
+func waitLogFiles(pattern string, want int) []string {
+	var matches []string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		matches, _ = filepath.Glob(pattern)
+		if len(matches) >= want || time.Now().After(deadline) {
+			return matches
+		}
+	}
+}
+
 func (c *mcore) download(t *testing.T, path string) string {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, c.base+"/v0/management"+path, nil)

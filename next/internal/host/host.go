@@ -812,6 +812,16 @@ func (s *Stream) Next() llm.Event {
 	if reply.Type == llm.EventResponseStart {
 		s.started = true
 	}
+	if s.body != nil && reply.Event.Type == llm.EventResponseStart && reply.Event.Response != nil {
+		resp := *reply.Event.Response
+		raw, err := s.ext.endpointReplyRaw(resp.Raw)
+		if err != nil {
+			s.fail(redacted(s.redact, s.ext.protocolError(err.Error())))
+			return s.last()
+		}
+		resp.Raw = raw
+		reply.Event.Response = &resp
+	}
 	reply.Event = s.ext.takeQuota(s.account, reply.Event, s.redact, s.pieces)
 	var piece string
 	if s.body != nil && reply.Event.Type == llm.EventNative && json.Unmarshal(reply.Event.Raw, &piece) == nil {
