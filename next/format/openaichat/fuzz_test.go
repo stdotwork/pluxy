@@ -10,11 +10,11 @@ import (
 )
 
 func FuzzParseRequest(f *testing.F) {
-	formattest.FuzzParse(f, "../..", func(route string) bool { return route == "/v1/chat/completions" }, openaichat.ParseRequest, openaichat.EncodeRequest)
+	formattest.FuzzParse(f, "../..", llm.FormatOpenAIChat, openaichat.ParseRequest, openaichat.EncodeRequest)
 }
 
 func FuzzParseCompletionsRequest(f *testing.F) {
-	formattest.FuzzParse(f, "../..", func(route string) bool { return route == "/v1/completions" }, openaichat.ParseCompletionsRequest, openaichat.EncodeRequest)
+	formattest.FuzzParse(f, "../..", formattest.FormatCompletions, openaichat.ParseCompletionsRequest, openaichat.EncodeRequest)
 }
 
 func FuzzStreamDecoder(f *testing.F) {

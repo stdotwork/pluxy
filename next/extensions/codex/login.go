@@ -23,14 +23,13 @@ import (
 )
 
 const (
-	clientID            = "app_EMoamEEZ73f0CkXaXp7hrann"
-	callbackPath        = "/auth/callback"
-	loginScope          = "openid email profile offline_access"
-	refreshScope        = "openid profile email"
-	deviceRedirect      = "https://auth.openai.com/deviceauth/callback"
-	deviceVerifyPath    = "/codex/device"
-	defaultPollInterval = 5 * time.Second
-	refreshLead         = 96 * time.Hour
+	clientID         = "app_EMoamEEZ73f0CkXaXp7hrann"
+	callbackPath     = "/auth/callback"
+	loginScope       = "openid email profile offline_access"
+	refreshScope     = "openid profile email"
+	deviceVerifyPath = "/codex/device"
+	deviceCodeLife   = 15 * time.Minute
+	refreshLead      = 96 * time.Hour
 )
 
 var callbackPorts = []string{"1455", "1457"}
@@ -47,13 +46,7 @@ var loginMethods = []protocol.LoginMethod{
 	}},
 }
 
-// It follows no redirect: following a 307 or 308 would send the request body (a
-// refresh token, or an authorization code and its verifier) wherever the redirect points.
-var authClient = &http.Client{
-	Transport:     sdk.Upstream(http.DefaultTransport.(*http.Transport).Clone()),
-	Timeout:       30 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+var authClient = sdk.NewClient(sdk.NoRedirects())
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
 	set, err := readSettings(call.Account.Settings)
@@ -71,11 +64,6 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 		return apiKeyLogin(ctx, set, call.Input)
 	}
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("no login method %q", call.Method), Scope: llm.ScopeRequest}
-}
-
-var loginClient = &http.Client{
-	Transport:     sdk.Upstream(upstreamTransport()),
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 const openAIHost = "api.openai.com"
@@ -140,7 +128,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return e
 	}
 	parent := ctx
-	ctx, cancel := context.WithTimeout(ctx, authClient.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, sdk.KeyTimeoutDefault)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
 	if err != nil {
@@ -149,7 +137,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
 	req, sent := sdk.TrackSend(req)
-	resp, err := loginClient.Do(req)
+	resp, err := authClient.Do(req)
 	if err != nil {
 		if parent.Err() != nil {
 			return nil, parent.Err()
@@ -181,7 +169,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 		return nil, &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeEndpoint, Status: resp.StatusCode,
 			Message: who + " did not answer with a model list, so the key could not be checked"}
 	}
-	e := statusError(resp, "", false)
+	e := replyError(resp, "", false)
 	if keyRefusal(e) {
 		return nil, refused(who + " refused the key")
 	}
@@ -255,7 +243,7 @@ func callbackRefusal(e string) error {
 	return refused("sign-in was refused: " + sdk.LoginText(e))
 }
 
-func deviceLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
+func deviceLogin(ctx context.Context, set settings, s sdk.LoginPrompter) (*protocol.Grant, error) {
 	base := strings.TrimRight(set.authBase(), "/")
 	var uc struct {
 		DeviceAuthID string          `json:"device_auth_id"`
@@ -282,45 +270,44 @@ func deviceLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*proto
 	if uc.DeviceAuthID == "" || uc.UserCode == "" {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the login server sent no device code", Scope: llm.ScopeEndpoint}
 	}
-	interval := pollInterval(uc.Interval)
-	if err := s.Prompt(protocol.Prompt{Kind: protocol.LoginDevice, UserCode: uc.UserCode, VerificationURI: base + deviceVerifyPath, ExpiresIn: 900,
+	if err := s.Prompt(protocol.Prompt{Kind: protocol.LoginDevice, UserCode: uc.UserCode, VerificationURI: base + deviceVerifyPath, ExpiresIn: int64(deviceCodeLife / time.Second),
 		Message: "Open the link, sign in to ChatGPT and enter the code."}); err != nil {
 		return nil, err
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(interval):
-		}
-		status, body, err := postJSON(ctx, base+"/api/accounts/deviceauth/token", map[string]string{"device_auth_id": uc.DeviceAuthID, "user_code": uc.UserCode})
-		if err != nil {
-			return nil, requestError(ctx, err)
-		}
-		switch {
-		case status == http.StatusForbidden || status == http.StatusNotFound:
-			continue
-		case status >= 400 && status < 500 && status != http.StatusTooManyRequests:
-			if e := loginFailure(status, body); e.Code == llm.CodeAuth {
-				return nil, e
+	poll, _ := json.Marshal(map[string]string{"device_auth_id": uc.DeviceAuthID, "user_code": uc.UserCode})
+	return sdk.PollDevice(ctx, sdk.DevicePoll{
+		Request: func(ctx context.Context) (*http.Request, error) {
+			return jsonRequest(ctx, base+"/api/accounts/deviceauth/token", poll)
+		},
+		Grant: func(ctx context.Context, body []byte) (*protocol.Grant, error) {
+			var tok struct {
+				AuthorizationCode string `json:"authorization_code"`
+				CodeVerifier      string `json:"code_verifier"`
 			}
-			return nil, refused(fmt.Sprintf("the device sign-in was refused or its code expired (%d)", status))
-		case status < 200 || status > 299:
-			return nil, loginFailure(status, body)
-		}
-		var tok struct {
-			AuthorizationCode string `json:"authorization_code"`
-			CodeVerifier      string `json:"code_verifier"`
-		}
-		if json.Unmarshal(body, &tok) != nil || tok.AuthorizationCode == "" || tok.CodeVerifier == "" {
-			return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the login server sent an incomplete device sign-in result", Scope: llm.ScopeEndpoint}
-		}
-		tr, err := exchangeCode(ctx, set, tok.AuthorizationCode, tok.CodeVerifier, deviceRedirect)
-		if err != nil {
-			return nil, err
-		}
-		return grantFrom(tr, nil)
-	}
+			if json.Unmarshal(body, &tok) != nil || tok.AuthorizationCode == "" || tok.CodeVerifier == "" {
+				return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the login server sent an incomplete device sign-in result", Scope: llm.ScopeEndpoint}
+			}
+			tr, err := exchangeCode(ctx, set, tok.AuthorizationCode, tok.CodeVerifier, base+"/deviceauth/callback")
+			if err != nil {
+				return nil, err
+			}
+			return grantFrom(tr, nil)
+		},
+		Client:          authClient,
+		Interval:        pollInterval(uc.Interval),
+		ExpiresIn:       deviceCodeLife,
+		PollNow:         true,
+		PendingStatuses: []int{http.StatusForbidden, http.StatusNotFound},
+		Secrets:         []string{uc.DeviceAuthID},
+		Service:         "the login server",
+		Failure: func(status int, _ http.Header, body []byte) *llm.Error {
+			e := loginFailure(status, body)
+			if status >= 400 && status < 500 && e.Code != llm.CodeAuth {
+				return refused(fmt.Sprintf("the device sign-in was refused or its code expired (%d)", status))
+			}
+			return e
+		},
+	})
 }
 
 func pollInterval(raw json.RawMessage) time.Duration {
@@ -331,10 +318,7 @@ func pollInterval(raw json.RawMessage) time.Duration {
 	case json.Unmarshal(raw, &s) == nil:
 		n, _ = strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	}
-	if n <= 0 || n > 60 {
-		return defaultPollInterval
-	}
-	return time.Duration(n) * time.Second
+	return sdk.BoundSeconds(n, sdk.MaxPollInterval)
 }
 
 type tokenResponse struct {
@@ -493,13 +477,21 @@ func jwtClaims(tok string, v any) bool {
 
 func postJSON(ctx context.Context, endpoint string, v any) (int, []byte, error) {
 	b, _ := json.Marshal(v)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(b))
+	req, err := jsonRequest(ctx, endpoint, b)
 	if err != nil {
 		return 0, nil, err
 	}
+	return do(req)
+}
+
+func jsonRequest(ctx context.Context, endpoint string, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	return do(req)
+	return req, nil
 }
 
 type sentError struct{ error }

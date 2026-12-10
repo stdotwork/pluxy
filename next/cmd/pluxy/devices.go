@@ -127,6 +127,18 @@ func runDevices(x *invocation) error {
 			}
 			x.table(rows)
 		}
+		if len(r.Accounts) > 0 && len(r.Devices) > 0 {
+			x.printf("\naccounts lent to the devices:\n")
+			rows := [][]string{{"ACCOUNT", "LENT", "WHY NOT"}}
+			for _, a := range r.Accounts {
+				lent := "no"
+				if a.Lent {
+					lent = "yes"
+				}
+				rows = append(rows, []string{x.cell(a.ID), lent, dash(x.cell(a.Why))})
+			}
+			x.table(rows)
+		}
 	})
 }
 

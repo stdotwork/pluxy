@@ -51,8 +51,7 @@ func injectSearch(m map[string]any) {
 		m["tools"] = append(tools, map[string]any{"type": "x_search"})
 	}
 	if choice != nil && textField(choice, "type") == "allowed_tools" {
-		sentTools, _ := m["tools"].([]any)
-		if !hasSearch(sentTools[:min(len(sentTools), maxTools)]) {
+		if !requestHasSearch(m) {
 			return
 		}
 		allowed, _ := choice["tools"].([]any)

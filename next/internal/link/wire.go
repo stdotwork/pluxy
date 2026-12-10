@@ -15,26 +15,29 @@ import (
 )
 
 const (
-	Prefix        = "/v0/link/"
-	WellKnown     = "/.well-known/pluxy"
-	requestsPath  = Prefix + "requests"
-	connectPath   = Prefix + "connect"
-	devicePath    = Prefix + "device"
-	pingEvery     = 30 * time.Second
-	downAfter     = 90 * time.Second
-	requestFor    = 10 * time.Minute
-	defaultOpen   = 10 * time.Minute
-	maxOpen       = time.Hour
-	longPoll      = 25 * time.Second
-	pollAtLeast   = time.Second
-	helloWithin   = 10 * time.Second
-	sendWithin    = 10 * time.Second
-	maxPending    = 16
-	maxPendingPer = 4
-	maxName       = 64
-	maxReason     = 300
-	maxBody       = 4 << 10
-	maxMessage    = 64 << 10
+	Prefix          = "/v0/link/"
+	WellKnown       = "/.well-known/pluxy"
+	requestsPath    = Prefix + "requests"
+	connectPath     = Prefix + "connect"
+	devicePath      = Prefix + "device"
+	pingEvery       = 30 * time.Second
+	downAfter       = 90 * time.Second
+	requestFor      = 10 * time.Minute
+	defaultOpen     = 10 * time.Minute
+	maxOpen         = time.Hour
+	longPoll        = 25 * time.Second
+	pollAtLeast     = time.Second
+	helloWithin     = 10 * time.Second
+	sendWithin      = 10 * time.Second
+	maxPending      = 16
+	maxPendingPer   = 4
+	maxName         = 64
+	maxReason       = 300
+	maxBody         = 4 << 10
+	maxMessage      = 64 << 10
+	maxLeases       = 4 << 20
+	MaxLent         = maxLeases - 64<<10
+	MaxLentAccounts = 1000
 )
 
 const (
@@ -42,6 +45,7 @@ const (
 	msgPing     = "ping"
 	msgPong     = "pong"
 	msgUnlinked = "unlinked"
+	msgLeases   = "leases"
 )
 
 type Self struct {
@@ -58,6 +62,12 @@ type message struct {
 	Version string `json:"version,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+}
+
+type leasesMessage struct {
+	Type     string            `json:"type"`
+	Accounts []json.RawMessage `json:"accounts"`
+	Keep     []string          `json:"keep,omitempty"`
 }
 
 type peer struct {

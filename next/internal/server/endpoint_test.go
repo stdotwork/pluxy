@@ -41,7 +41,7 @@ func endpointHandlerOver(t *testing.T, accounts []route.Account, reply func(acco
 		t.Fatal(err)
 	}
 	cfg := &Config{ClientKeys: []string{"k"}}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}), &tried, &seen
+	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}, nil), &tried, &seen
 }
 
 func postEndpoint(h http.Handler, path, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -76,7 +76,7 @@ func endpointStreamHandler(t *testing.T, reply func(req llm.Request) route.Strea
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Info: servesGemini}})
+	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Info: servesGemini}}, nil)
 }
 
 func servesGemini(string) protocol.Info {
@@ -217,7 +217,7 @@ func TestEndpointCompactPassesBodyThrough(t *testing.T) {
 	}
 }
 
-func TestEndpointsLeaveOutItemsPluxyMade(t *testing.T) {
+func TestEndpointsReplayItemsPluxyMade(t *testing.T) {
 	h, _, seen := endpointHandler(t, func(string, llm.Request) []llm.Event {
 		return bodyReply("application/json", `{"object":"response.compaction","output":[]}`)
 	})
@@ -233,8 +233,9 @@ func TestEndpointsLeaveOutItemsPluxyMade(t *testing.T) {
 			t.Fatalf("%s: %d calls reached the extension, want 1", path, len(*seen))
 		}
 		got := string((*seen)[0].Native.Body)
-		if strings.Contains(got, "_pluxy_") || !strings.Contains(got, `"id":"ws_68a1"`) || !strings.Contains(got, `"content":"Draw a cat"`) {
-			t.Errorf("%s: the extension got %s, want the input without pluxy's items and with the rest", path, got)
+		if strings.Contains(got, "_pluxy_") || !strings.Contains(got, `"id":"ws_68a1"`) || !strings.Contains(got, `"content":"Draw a cat"`) ||
+			!strings.Contains(got, `{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo=","detail":"auto"}]}`) {
+			t.Errorf("%s: the extension got %s, want pluxy's image as an input image, no pluxy items, and the rest", path, got)
 		}
 	}
 }
@@ -500,7 +501,7 @@ func TestEndpointFinishUsageIsRecordedAndPriced(t *testing.T) {
 			t.Cleanup(func() { store.Close() })
 			g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store,
 				Price: fixedPrice(usage.Price{Rates: usage.Rates{Input: 2, Output: 10}})}
-			w := postEndpoint(NewHandler(fixedSource{g}), c.path, c.body, nil)
+			w := postEndpoint(NewHandler(fixedSource{g}, nil), c.path, c.body, nil)
 			if w.Code != 200 {
 				t.Fatalf("status %d: %s", w.Code, w.Body)
 			}
