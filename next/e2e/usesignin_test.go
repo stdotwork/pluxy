@@ -98,6 +98,7 @@ const signInAccount = "codex-person_example.invalid-acct-123"
 func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	t.Parallel()
 	c := startSignInCore(t)
+	installClientAddOns(t, c.base)
 	file := codexAuthJSON("first")
 	c.writeAuth(t, file)
 
@@ -211,6 +212,19 @@ func TestUseCodexSignInLeavesTheFileWhenItCannot(t *testing.T) {
 	}
 	if b, err := os.ReadFile(target); err != nil || string(b) != string(file) {
 		t.Errorf("the symlink's target = %q, %v; want it untouched", b, err)
+	}
+	file = codexAuthJSON("unconnected")
+	if err := os.Remove(c.authPath()); err != nil {
+		t.Fatal(err)
+	}
+	c.writeAuth(t, file)
+	code, out := c.use(t, "codex")
+	if problem, _ := out["problem"].(string); code != http.StatusOK || out["account"] != signInAccount || out["removed"] != nil || out["connected"] != nil ||
+		!strings.Contains(problem, "could not point codex at pluxy") || !strings.Contains(problem, "stays") {
+		t.Errorf("a press whose connect fails (no Codex add-on) = %d %v, want the account added, a problem, and the file left", code, out)
+	}
+	if b, err := os.ReadFile(c.authPath()); err != nil || string(b) != string(file) {
+		t.Errorf("auth.json after a failed connect = %q, %v; want it untouched", b, err)
 	}
 	if code, out := c.use(t, "claude-code"); code != http.StatusConflict || !strings.Contains(jsonText(out), "unsupported") {
 		t.Errorf("claude-code = %d %v, want 409 unsupported", code, out)
