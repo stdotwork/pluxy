@@ -93,7 +93,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		data := make([]map[string]any, len(models))
 		for i, m := range models {
-			data[i] = openAIModel(m)
+			data[i] = openAIModel(m, grokClient(r))
 		}
 		writeList(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 	}, geminiList)))
@@ -110,7 +110,7 @@ func serveModels(mux *http.ServeMux, src Source) {
 		}
 		for _, m := range models {
 			if route.SameModel(m.ID, id) {
-				writeList(w, http.StatusOK, openAIModel(m))
+				writeList(w, http.StatusOK, openAIModel(m, grokClient(r)))
 				return
 			}
 		}
@@ -206,7 +206,15 @@ func googleClient(r *http.Request) bool {
 	return !anthropicClient(r) && (r.Header.Get("X-Goog-Api-Key") != "" || r.Header.Get("X-Goog-Api-Client") != "" || r.URL.Query().Has("key"))
 }
 
-func openAIModel(m route.ServedModel) map[string]any {
+func grokClient(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("User-Agent"), "grok-shell")
+}
+
+const grokBackend = "responses"
+
+var grokEfforts = append([]string{"none"}, llm.ThinkingLevels...)
+
+func openAIModel(m route.ServedModel, grok bool) map[string]any {
 	out := map[string]any{"id": m.ID, "object": "model", "owned_by": m.OwnedBy}
 	if m.Created > 0 {
 		out["created"] = m.Created
@@ -223,7 +231,29 @@ func openAIModel(m route.ServedModel) map[string]any {
 	if m.From != "" {
 		out["from"] = m.From
 	}
+	if grok {
+		grokFields(out, m)
+	}
 	return out
+}
+
+func grokFields(out map[string]any, m route.ServedModel) {
+	out["api_backend"] = grokBackend
+	if m.ContextLength > 0 {
+		out["context_window"] = m.ContextLength
+	}
+	if m.Capabilities == nil {
+		return
+	}
+	efforts := []string{}
+	for _, l := range m.Capabilities.ReasoningLevels {
+		if slices.Contains(grokEfforts, l) && !slices.Contains(efforts, l) {
+			efforts = append(efforts, l)
+		}
+	}
+	if len(efforts) > 0 {
+		out["reasoning_efforts"] = efforts
+	}
 }
 
 type anthropicModel struct {
