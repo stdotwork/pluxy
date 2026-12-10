@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -35,5 +36,19 @@ func TestVideoPollAsksOnlyExtensionsThatServeIt(t *testing.T) {
 	slices.Sort(tried)
 	if w.Code != http.StatusNotFound || !slices.Equal(tried, []string{"old", "xai"}) {
 		t.Fatalf("poll of an unknown job: got %d after asking %v, want only xai and the extension that declares nothing", w.Code, tried)
+	}
+}
+
+func TestEndpointNoExtensionServesSaysSo(t *testing.T) {
+	u := newVideoUpstream(map[string]string{})
+	g := videoGeneration(t, u, route.NewState(), route.Account{ID: "claude", Extension: "pluxy/claude", Models: []route.ModelEntry{{Name: "grok-imagine-video"}}})
+	g.Info = func(string) protocol.Info {
+		return protocol.Info{EndpointFormats: []string{llm.FormatOpenAIResponsesCompact}}
+	}
+	src := &swapSource{}
+	src.g.Store(g)
+	w := postEndpoint(NewHandler(src, nil), "/v1/videos/generations", `{"prompt":"x"}`, nil)
+	if tried, _ := u.take(); w.Code != http.StatusNotFound || len(tried) != 0 || !strings.Contains(w.Body.String(), "only an account whose extension serves xai.videos.generations can serve it") {
+		t.Fatalf("got %d %s after asking %v", w.Code, w.Body, tried)
 	}
 }

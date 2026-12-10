@@ -78,9 +78,15 @@ func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
 
 func (g *Generation) keepToServers(rr *route.Request, format string) {
 	also := rr.Extensions
-	rr.Extensions = func(extension string) bool {
+	serves := func(extension string) bool {
 		formats := g.info(extension).EndpointFormats
-		return (also == nil || also(extension)) && (len(formats) == 0 || slices.Contains(formats, format))
+		return len(formats) == 0 || slices.Contains(formats, format)
+	}
+	rr.Extensions = func(extension string) bool {
+		return (also == nil || also(extension)) && serves(extension)
+	}
+	if rr.Only == "" && g.Router != nil && slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return !serves(a.Extension) }) {
+		rr.Only = "only an account whose extension serves " + format + " can serve it"
 	}
 }
 
