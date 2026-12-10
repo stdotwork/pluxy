@@ -15,8 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-const maxEndpointReply = 64 << 20
-
 type inputTokensBody interface {
 	StartBody(format, contentType string) error
 	Body(chunk string) error
@@ -127,7 +125,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
-	reply, err := readReply(ctx, resp, "compaction")
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
@@ -192,7 +190,7 @@ func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
-	reply, err := readReply(ctx, resp, "input token count")
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
@@ -210,7 +208,7 @@ func inputTokens(ctx context.Context, call sdk.Call, out inputTokensBody) error 
 }
 
 func endpointStatusError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
-	e := statusError(resp, model, modelLevelCooling)
+	e := replyError(resp, model, modelLevelCooling)
 	if e.Code == llm.CodeNotFound && !e.Retryable {
 		e.Scope = llm.ScopeRequest
 	}
@@ -271,7 +269,7 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return endpointStatusError(resp, req.Model, s.ModelLevelCooling)
 	}
-	reply, err := readReply(ctx, resp, "search")
+	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
 	}
@@ -291,20 +289,6 @@ func alphaSearch(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 const alphaSearchOriginator = "codex_cli_rs"
 
 var alphaSearchHeaders = []string{"version", "user-agent", "session_id", "x-client-request-id"}
-
-func readReply(ctx context.Context, resp *http.Response, what string) ([]byte, error) {
-	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxEndpointReply+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
-	}
-	if len(reply) > maxEndpointReply {
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream's %s reply is larger than %d MiB", what, maxEndpointReply>>20), Scope: llm.ScopeEndpoint}
-	}
-	return reply, nil
-}
 
 func baseURL(s settings, a account) string {
 	base := s.BaseURL
@@ -432,37 +416,39 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 			ct = "text/event-stream"
 		}
 	}
-	// Codex's native edits endpoint can ignore stream=true and answer with one JSON Images API
-	// document. A client that asked to stream gets the events OpenAI defines for it instead.
-	convert := stream && !wirecase.IsEventStream(ct)
-	if convert {
+	if wirecase.IsEventStream(ct) {
+		if err := out.StartBody(call.Request.Native.Format, ct); err != nil {
+			return err
+		}
+		bw := out.BodyWriter()
+		if _, err := io.Copy(bw, resp.Body); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		}
+		if err := bw.Close(); err != nil {
+			return err
+		}
+		return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+	}
+	raw, err := sdk.ReadReply(ctx, resp)
+	if err != nil {
+		return err
+	}
+	reply := string(raw)
+	if stream {
 		ct = "text/event-stream"
+		if reply, err = imageStreamEvents(path, raw); err != nil {
+			return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream image reply: " + err.Error(), Scope: llm.ScopeEndpoint}
+		}
 	}
 	if err := out.StartBody(call.Request.Native.Format, ct); err != nil {
 		return err
 	}
-	var kept bytes.Buffer
-	var dst io.Writer = out.BodyWriter()
-	bw := dst.(*sdk.BodyWriter)
-	if convert {
-		dst = &limitedBuffer{b: &kept, max: maxEndpointReply}
-	} else if !wirecase.IsEventStream(ct) {
-		dst = io.MultiWriter(bw, &limitedBuffer{b: &kept, max: maxEndpointReply})
-	}
-	if _, err := io.Copy(dst, resp.Body); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
-	}
-	if convert {
-		events, err := imageStreamEvents(path, kept.Bytes())
-		if err != nil {
-			return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream image reply: " + err.Error(), Scope: llm.ScopeEndpoint}
-		}
-		if _, err := io.WriteString(bw, events); err != nil {
-			return err
-		}
+	bw := out.BodyWriter()
+	if _, err := io.WriteString(bw, reply); err != nil {
+		return err
 	}
 	if err := bw.Close(); err != nil {
 		return err
@@ -470,7 +456,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream, path string) er
 	var r struct {
 		Usage json.RawMessage `json:"usage"`
 	}
-	_ = json.Unmarshal(kept.Bytes(), &r)
+	_ = json.Unmarshal(raw, &r)
 	return out.Finish(llm.Finish{Reason: llm.FinishStop}, responseUsage(r.Usage))
 }
 
@@ -515,16 +501,4 @@ func imageStreamEvents(path string, raw []byte) (string, error) {
 		fmt.Fprintf(&b, "event: %s\ndata: %s\n\n", kind+".completed", data)
 	}
 	return b.String(), nil
-}
-
-type limitedBuffer struct {
-	b   *bytes.Buffer
-	max int
-}
-
-func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if room := l.max - l.b.Len(); room > 0 {
-		l.b.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
 }

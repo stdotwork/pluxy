@@ -63,6 +63,9 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	if len(h.attempts) != 5 {
 		t.Errorf("attempts = %v, want none while paused", h.attempts)
 	}
+	if again := wantPaused(t, h.run(h.req("m"))); again.Paused != "pluxy/x" {
+		t.Errorf("paused error names %q, want the paused provider pluxy/x", again.Paused)
+	}
 	for _, id := range []string{"a", "b"} {
 		got := h.r.state.Health(Account{ID: id}, h.now, Hold{})
 		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != time.Minute || !strings.Contains(got.Why, "paused") {
@@ -402,4 +405,17 @@ func TestIdlePauseRecordsAreDropped(t *testing.T) {
 		t.Errorf("after an idle hour: old kept %v, down kept %v, busy kept %v; want only busy, whose older request still runs", keptOld, keptDown, keptBusy)
 	}
 	s.end(waiting, held)
+}
+
+func TestAPauseSharedThroughAnEndpointNamesTheProviderOfTheAccountLeftOut(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}),
+		Account{ID: "a", Extension: "pluxy/x", Endpoint: "shared"},
+		Account{ID: "b", Extension: "pluxy/y", Endpoint: "shared", Models: []ModelEntry{{Name: "n"}}})
+	h.failing([]string{"a"}, 5, serverError)
+	for range 5 {
+		h.run(h.req("m"))
+	}
+	if e := wantPaused(t, h.run(h.req("n"))); e.Paused != "pluxy/y" {
+		t.Errorf("paused error names %q, want pluxy/y, the provider of the only account that serves n", e.Paused)
+	}
 }

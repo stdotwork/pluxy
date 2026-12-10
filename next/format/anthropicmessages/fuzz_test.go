@@ -10,7 +10,7 @@ import (
 )
 
 func FuzzParseRequest(f *testing.F) {
-	formattest.FuzzParse(f, "../..", func(route string) bool { return route == "/v1/messages" }, anthropicmessages.ParseRequest, anthropicmessages.EncodeRequest)
+	formattest.FuzzParse(f, "../..", llm.FormatAnthropicMessages, anthropicmessages.ParseRequest, anthropicmessages.EncodeRequest)
 }
 
 func FuzzStreamDecoder(f *testing.F) {

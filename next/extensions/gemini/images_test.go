@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -323,21 +324,17 @@ func TestGeminiImagesReplySizeLimit(t *testing.T) {
 	ext, srv, acct := imageTestExtension(t)
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		pad := bytes.Repeat([]byte{' '}, 1<<20)
-		for written := 0; written < maxImagesReply; written += len(pad) {
-			if _, err := w.Write(pad); err != nil {
-				return
-			}
-		}
-		_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"aW1hZ2U="}}]},"finishReason":"STOP","index":0}]}`)
+		w.Header().Set("Content-Length", strconv.FormatInt(llm.MaxNonStreamedReplyBytes+1, 10))
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{}`)
 	}
 
 	events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesGenerations,
 		`{"model":"gemini-3.1-flash-image","prompt":"draw a cat"}`)
 	if len(events) != 1 || events[0].Type != llm.EventError || events[0].Error == nil {
-		t.Fatalf("events = %+v, want one upstream error for reply over %d MiB", events, maxImagesReply>>20)
+		t.Fatalf("events = %+v, want one upstream error for reply over 128 MiB", events)
 	}
-	if e := events[0].Error; e.Code != llm.CodeUpstream || e.Scope != llm.ScopeEndpoint || !strings.Contains(e.Message, "larger than") {
-		t.Fatalf("error = %+v, want CodeUpstream on ScopeEndpoint naming the reply-size limit", e)
+	if e := events[0].Error; e.Code != llm.CodeUpstream || e.Scope != llm.ScopeRequest || !strings.Contains(e.Message, "larger than 128 MiB") {
+		t.Fatalf("error = %+v, want CodeUpstream on ScopeRequest naming larger than 128 MiB", e)
 	}
 }

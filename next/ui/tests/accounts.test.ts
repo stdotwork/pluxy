@@ -86,9 +86,38 @@ test("each line carries its state: the word, and the one fix", () => {
     return [s.word, s.group, s.fix?.label];
   };
   expect(summary("signed-out")).toEqual(["Signed out", "needs", "Sign in again"]);
+  expect(lineOf(list, "signed-out").status.sentence).toBe("Claude ended its sign-in.");
   expect(summary("cooling")).toEqual(["Cooling down", "waiting", "Try again now"]);
   expect(summary("off")).toEqual(["Turned off", "off", "Turn on"]);
   expect(summary("ok")).toEqual(["Serving", "serving", undefined]);
+});
+
+test("a refused sign-in whose token still serves says until when pluxy sends it requests", () => {
+  const signedOut = (id: string, more: Partial<Account> = {}) =>
+    account(id, { state: "reauth_required", kind: "oauth", expires_at: (NOW + 30 * 60_000) / 1000, ...more });
+  const list = [
+    signedOut("lasting", { serves_until: at(30) }),
+    signedOut("ran-out", { serves_until: at(-1), expires_at: (NOW - 60_000) / 1000 }),
+    signedOut("token-refused"),
+    signedOut("taken-out", {
+      serves_until: at(30),
+      health: {
+        state: "needs_login",
+        failures: { count: 3, since: at(-10), last: at(-1), code: "auth", status: 401 },
+        action: "sign_in",
+      },
+    }),
+  ];
+  const s = lineOf(list, "lasting").status;
+  expect([s.word, s.group, s.fix?.label]).toEqual(["Signed out", "needs", "Sign in again"]);
+  expect(s.sentence).toBe(
+    `Claude ended its sign-in. pluxy still sends it requests until its sign-in runs out at ${clockText(NOW + 30 * 60_000, NOW)}.`,
+  );
+  expect(lineOf(list, "ran-out").status.sentence).toBe("Claude ended its sign-in.");
+  expect(lineOf(list, "token-refused").status.sentence).toBe("Claude ended its sign-in.");
+  expect(lineOf(list, "taken-out").status.sentence).toBe(
+    "Claude ended its sign-in. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+  );
 });
 
 test("showOf puts each line in one list: kept aside and quota only apart, not checked when status is unread", () => {
@@ -394,6 +423,25 @@ test("an account pluxy took out says how often it was refused and when pluxy tri
   });
   expect(lineOf([waiting], "waiting").status.sentence).toBe(
     "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+  );
+  const lent = (state: string) =>
+    lineOf(
+      [account("lent", { source: "home", kind: "oauth", health: { state, failures: failures("auth") } })],
+      "lent",
+    ).status;
+  expect([lent("needs_login").word, lent("needs_login").fix]).toEqual([
+    "Signed out",
+    { kind: "link", label: "See what to do", href: "#/accounts/lent", primary: true },
+  ]);
+  const away = lent("waiting_for_home");
+  expect([away.kind, away.group, away.word, away.fix]).toEqual([
+    "waiting_for_home",
+    "waiting",
+    "Waiting for home",
+    undefined,
+  ]);
+  expect(away.sentence).toBe(
+    "Claude is waiting for your home to send a new sign-in. Check that your home is online. It comes back by itself.",
   );
   expect(said("shut")[0]).toBe("Closed");
   expect(said("shut")[1]).toStartWith("Claude closed or suspended it. It was refused 3 times in a row.");

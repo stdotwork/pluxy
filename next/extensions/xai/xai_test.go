@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +60,28 @@ func TestRemovedFields(t *testing.T) {
 	sameJSON(t, "removed fields", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"temperature":0.2}`)
 }
 
+func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {
+	req, err := openairesponses.ParseRequest([]byte(`{"model":"grok-4.6","input":[],"stop":["x"],"previous_response_id":"resp_1",
+		"prompt_cache_retention":null,"safety_identifier":"u","stream_options":{"include_usage":true}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"stop", "previous_response_id", "safety_identifier"}
+	_, tr, err := buildBody(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := tr.DroppedPaths(); !slices.Equal(d, want) {
+		t.Errorf("dropped %q, want %q", d, want)
+	}
+	req.DropPolicy = llm.DropReject
+	_, _, err = buildBody(req)
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || !slices.Equal(e.Dropped, want) {
+		t.Errorf("reject policy: %v, want unsupported naming %q", err, want)
+	}
+}
+
 func TestStoreAndInclude(t *testing.T) {
 	got := responsesBody(t, `{"model":"grok-4.6","input":[],"store":true,"include":["web_search_call.action.sources"]}`)
 	sameJSON(t, "client store and include", got, `{"model":"grok-4.6","stream":false,"input":[],"store":true,
@@ -73,19 +97,15 @@ func TestCustomToolBecomesFunction(t *testing.T) {
 		{"type":"function","name":"run_shell","description":`+jsonString("run\n\n"+customInstructions+"\n\nThe input must follow this lark grammar:\nx")+`,"parameters":`+customParameters+`}]}`)
 }
 
-func TestFunctionSchemaInlined(t *testing.T) {
+func TestFunctionSchemaNormalized(t *testing.T) {
 	got := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"f","parameters":{
 		"type":"object","$defs":{"C":{"type":"string","enum":["a","b"]}},"properties":{"c":{"$ref":"#/$defs/C"}}}}]}`)
 	sameJSON(t, "schema", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"tools":[{"type":"function","name":"f","parameters":{
-		"type":"object","properties":{"c":{"type":"string","enum":["a","b"]}}}}]}`)
+		"type":"object","$defs":{"C":{"type":"string","enum":["a","b"]}},"properties":{"c":{"$ref":"#/$defs/C"}}}}]}`)
 	got = responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"function","name":"f","parameters":{
 		"type":"object","definitions":{"N":{"type":"integer"}},"properties":{"xs":{"type":"array","items":{"$ref":"#/definitions/N"}}}}}]}`)
-	if strings.Contains(string(got), "definitions") || strings.Contains(string(got), "$ref") {
-		t.Errorf("definitions or $ref left: %s", got)
-	}
-	if !strings.Contains(string(got), `"items":{"type":"integer"}`) {
-		t.Errorf("array $ref not inlined: %s", got)
-	}
+	sameJSON(t, "definitions renamed", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"tools":[{"type":"function","name":"f","parameters":{
+		"type":"object","$defs":{"N":{"type":"integer"}},"properties":{"xs":{"type":"array","items":{"$ref":"#/$defs/N"}}}}}]}`)
 }
 
 func TestToolLimit(t *testing.T) {
@@ -147,7 +167,7 @@ func TestChatClientTranslatedToResponses(t *testing.T) {
 
 func errorFor(status int, header http.Header, body string) *llm.Error {
 	resp := &http.Response{StatusCode: status, Status: http.StatusText(status), Header: header, Body: io.NopCloser(strings.NewReader(body))}
-	return upstreamError(resp, "grok-4.6")
+	return replyError(resp, "grok-4.6")
 }
 
 func TestErrorMapping(t *testing.T) {
@@ -177,7 +197,7 @@ func TestErrorMapping(t *testing.T) {
 		{"policy code", 403, none, `{"error":{"message":"Request blocked","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
 		{"policy code next to a type", 403, none, `{"error":{"message":"Request blocked","type":"invalid_request_error","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
 		{"policy code under a prose top-level code", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":{"message":"Request blocked","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
-		{"suspension that names the guidelines", 403, none, `{"error":"Your account has been suspended: content violates usage guidelines"}`, llm.CodePermission, llm.ScopeCredential, true, 0},
+		{"suspension that names the guidelines", 403, none, `{"error":"Your account has been suspended: content violates usage guidelines"}`, llm.CodeAccountClosed, llm.ScopeCredential, true, 0},
 		{"guidelines word in a prompt echo only", 403, none, `{"error":"Access denied","prompt":"content violates usage guidelines"}`, llm.CodePermission, llm.ScopeCredential, true, 0},
 		{"out of credits", 403, none, `{"code":"personal-team-blocked:spending-limit","error":"You have run out of credits or need a Grok subscription. Add credits at https://grok.com/?_s=usage or upgrade at https://grok.com/supergrok."}`, llm.CodeQuota, llm.ScopeCredential, true, 0},
 		{"out of credits in the message", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":"You have run out of credits or need a Grok subscription. [WKE=personal-team-blocked:spending-limit]"}`, llm.CodeQuota, llm.ScopeCredential, true, 0},

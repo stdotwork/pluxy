@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -71,12 +69,9 @@ func compactResponses(ctx context.Context, call sdk.Call, s settings, wire wireI
 		return noEndpoint(storedFileNotHere(err, call.Request), "compaction", "/responses/compact")
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	var r struct {
 		Usage json.RawMessage `json:"usage"`
@@ -129,12 +124,9 @@ func compactChat(ctx context.Context, call sdk.Call, s settings, wire wireInfo, 
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxFrame))
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	reply, usage, err := compactionReply(raw, req.Model, time.Now().Unix())
 	if err != nil {

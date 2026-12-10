@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -43,6 +44,7 @@ func main() {
 		Generate:     generate,
 		LoginMethods: loginMethods,
 		Login:        login,
+		Lease:        lease,
 		Models:       listModels,
 		Quota:        quota,
 	})
@@ -165,8 +167,8 @@ func chat(ctx context.Context, call sdk.Call, out sender) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-		if err != nil {
+		raw, err := bounded.ReadAll(resp.Body, maxBody)
+		if err != nil && !errors.Is(err, bounded.ErrTooLarge) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

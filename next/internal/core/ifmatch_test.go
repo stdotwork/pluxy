@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,11 +50,19 @@ func TestConfigReadsCarryTheFilesETag(t *testing.T) {
 }
 
 func TestIfMatchGuardsEveryConfigWrite(t *testing.T) {
+	setTestHome(t)
+	cpa := filepath.Join(t.TempDir(), "config.yaml")
+	writeTestFile(t, cpa, "port: 8399\napi-keys: [fake-cpa-client-key]\n")
+	cpaBody, _ := json.Marshal(map[string]string{"config": cpa})
 	writes := []struct{ method, route, body string }{
 		{http.MethodPatch, "/settings", `{"token_count_estimate": false}`},
 		{http.MethodPost, "/client-keys", `{}`},
 		{http.MethodDelete, "/chains/missing", ``},
 		{http.MethodPost, "/management-key/rotate", ``},
+		{http.MethodPost, "/setup/apply", `{"update_check": true}`},
+		{http.MethodPost, "/setup/apply", `{"update_check": false}`},
+		{http.MethodPost, "/setup/import", string(cpaBody)},
+		{http.MethodPost, "/setup/switch", string(cpaBody)},
 	}
 	for _, wr := range writes {
 		t.Run(wr.method+" "+wr.route, func(t *testing.T) {

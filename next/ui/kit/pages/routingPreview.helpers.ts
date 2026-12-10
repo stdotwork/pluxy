@@ -6,6 +6,7 @@ export const OUT_REASONS = [
   "paused",
   "busy",
   "needs_login",
+  "waiting_for_home",
   "banned",
   "disabled",
   "quota_only",
@@ -74,7 +75,7 @@ export type Answer =
   | { kind: "unoffered"; ruled: number };
 
 export function answerOf(plan: RoutePlan, now: number): Answer {
-  if (plan.virtual) return { kind: "virtual", router: plan.virtual };
+  if (plan.virtual && !plan.chain?.length) return { kind: "virtual", router: plan.virtual };
   const [first] = plan.order;
   if (first) {
     const steps = new Set(plan.order.slice(0, triesOf(plan)).map((s) => s.step ?? 0)).size;

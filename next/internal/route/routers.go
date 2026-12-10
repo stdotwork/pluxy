@@ -22,6 +22,8 @@ import (
 type Strategy interface {
 	Name() string
 	Order(ctx context.Context, req protocol.RouteStrategyRequest) ([]string, time.Duration, error)
+	Previews() bool
+	PreviewOrder(ctx context.Context, req protocol.RouteStrategyRequest) ([]string, error)
 	Fallback(why string)
 }
 
@@ -34,6 +36,8 @@ type VirtualModel interface {
 	FallbackModel() string
 	NeedsPrompt() bool
 	Targets(ctx context.Context, req protocol.RouteModelRequest) ([]string, json.RawMessage, error)
+	Previews() bool
+	PreviewTargets(ctx context.Context, req protocol.RouteModelRequest) ([]string, error)
 	Fallback(why string)
 	Rejected(why string)
 	Accepted()
@@ -122,43 +126,59 @@ func (o *orders) put(key, set string, order []string, until time.Time) {
 	o.m[key] = cachedOrder{set: set, order: order, until: until}
 }
 
-func (c *call) strategyPick(s Strategy, key string, step int, best []*Account, now time.Time) *Account {
-	r := c.r
+func (r *Router) publicIDs(best []*Account) []string {
 	public := make([]string, len(best))
 	for i, a := range best {
 		public[i] = r.state.PublicID(a.ID)
 	}
-	set := strings.Join(slices.Sorted(slices.Values(public)), "\x00")
-	cacheKey := s.Name() + "\x00" + key
-	first := func(order []string) *Account {
-		for _, id := range order {
-			if i := slices.Index(public, id); i >= 0 {
-				return best[i]
-			}
+	return public
+}
+
+func candidateSet(public []string) string {
+	return strings.Join(slices.Sorted(slices.Values(public)), "\x00")
+}
+
+func inOrder(order, public []string, best []*Account) []*Account {
+	var out []*Account
+	for _, id := range order {
+		if i := slices.Index(public, id); i >= 0 && !slices.Contains(out, best[i]) {
+			out = append(out, best[i])
 		}
-		return nil
 	}
-	if order, ok := r.orders.get(cacheKey, set, now); ok {
-		if a := first(order); a != nil {
-			return a
-		}
-	}
-	req := protocol.RouteStrategyRequest{Model: c.steps[step].Model, Reason: protocol.RouteFirst}
-	if n := len(c.tried); n > 0 {
-		t := c.tried[n-1].Tried
-		req.Reason = protocol.RouteRetry
-		req.Failed = &protocol.RouteFailure{Model: t.Model, Account: t.Account, Code: t.Result}
-	}
+	return out
+}
+
+func (r *Router) candidates(step int, best []*Account, public []string, capable []target) []protocol.RouteCandidate {
+	var out []protocol.RouteCandidate
 	for i, a := range best {
 		cand := protocol.RouteCandidate{ID: public[i], Provider: a.Extension, Kind: a.kind(), Priority: a.Priority, Weight: a.weight(),
 			Active: r.state.activeCount(a.ID)}
-		if t := slices.IndexFunc(c.capable, func(t target) bool { return t.a == a && t.step == step }); t >= 0 {
-			cand.Model = c.capable[t].model
+		if t := slices.IndexFunc(capable, func(t target) bool { return t.a == a && t.step == step }); t >= 0 {
+			cand.Model = capable[t].model
 		}
 		if q, ok := r.state.reading(a.ID); ok {
 			cand.Plan, cand.PlanTier, cand.Limits, cand.QuotaAt = q.Quota.Plan, q.Quota.PlanTier, q.Quota.Limits, q.At.Unix()
 		}
-		req.Candidates = append(req.Candidates, cand)
+		out = append(out, cand)
+	}
+	return out
+}
+
+func (c *call) strategyPick(s Strategy, key string, step int, best []*Account, now time.Time) *Account {
+	r := c.r
+	public := r.publicIDs(best)
+	set := candidateSet(public)
+	cacheKey := s.Name() + "\x00" + key
+	if order, ok := r.orders.get(cacheKey, set, now); ok {
+		if in := inOrder(order, public, best); len(in) > 0 {
+			return in[0]
+		}
+	}
+	req := protocol.RouteStrategyRequest{Model: c.steps[step].Model, Reason: protocol.RouteFirst, Candidates: r.candidates(step, best, public, c.capable)}
+	if n := len(c.tried); n > 0 {
+		t := c.tried[n-1].Tried
+		req.Reason = protocol.RouteRetry
+		req.Failed = &protocol.RouteFailure{Model: t.Model, Account: t.Account, Code: t.Result}
 	}
 	order, valid, err := s.Order(c.ctx, req)
 	if err != nil {
@@ -168,11 +188,29 @@ func (c *call) strategyPick(s Strategy, key string, step int, best []*Account, n
 	if valid > 0 {
 		r.orders.put(cacheKey, set, order, now.Add(valid))
 	}
-	a := first(order)
-	if a == nil {
+	in := inOrder(order, public, best)
+	if len(in) == 0 {
 		s.Fallback("its order named none of the accounts it was given")
+		return nil
 	}
-	return a
+	return in[0]
+}
+
+func (r *Router) previewOrder(ctx context.Context, s Strategy, model, key string, step int, best []*Account, capable []target, now time.Time) []*Account {
+	public := r.publicIDs(best)
+	if order, ok := r.orders.get(s.Name()+"\x00"+key, candidateSet(public), now); ok {
+		if in := inOrder(order, public, best); len(in) > 0 {
+			return in
+		}
+	}
+	if !s.Previews() {
+		return nil
+	}
+	order, err := s.PreviewOrder(ctx, protocol.RouteStrategyRequest{Model: model, Reason: protocol.RouteFirst, Candidates: r.candidates(step, best, public, capable)})
+	if err != nil {
+		return nil
+	}
+	return inOrder(order, public, best)
 }
 
 func (s *State) reading(id string) (QuotaReading, bool) {
@@ -224,6 +262,49 @@ func (s *sessions) get(k sessionKey, now time.Time) (session, bool) {
 	return v, true
 }
 
+func (s *sessions) latestTenant(router, model string, sum [sha256.Size]byte, now time.Time) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var tenant string
+	var at time.Time
+	found := false
+	for k, v := range s.m {
+		if k.router == router && k.model == model && k.session == sum && now.Before(v.expires) && (!found || v.expires.After(at)) {
+			tenant, at, found = k.tenant, v.expires, true
+		}
+	}
+	return tenant, found
+}
+
+type planSession struct {
+	id, tenant string
+	known      bool
+}
+
+func (r *Router) planSession(id, name, thinking string, vm VirtualModel, now time.Time) planSession {
+	ps := planSession{id: id}
+	if id == "" {
+		return ps
+	}
+	if r.affinity != nil {
+		models := []string{modelKey(routedName(name, thinking, false)), modelKey(routedName(name, thinking, true))}
+		if ps.tenant, ps.known = r.affinity.latestTenant(id, models, now); ps.known {
+			return ps
+		}
+	}
+	if vm != nil {
+		ps.tenant, ps.known = r.state.routerSessions().latestTenant(vm.Name(), name, sha256.Sum256([]byte(id)), now)
+	}
+	return ps
+}
+
+func (r *Router) planBinding(ps planSession, model string, now time.Time) (binding, bool) {
+	if r.affinity == nil || !ps.known {
+		return binding{}, false
+	}
+	return r.affinity.peek(affinityKey{tenant: ps.tenant, model: modelKey(model), session: ps.id}, now)
+}
+
 func (s *sessions) update(k sessionKey, now time.Time, f func(*session)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -265,6 +346,42 @@ func (c *call) virtualModel(model string, accounts []*Account, served map[string
 	return vm
 }
 
+func (s session) asked(req *protocol.RouteModelRequest) {
+	req.State, req.Previous = s.state, s.previous
+	switch {
+	case s.failed != nil:
+		req.Reason, req.Failed = protocol.RouteRetry, s.failed
+	case s.done:
+		req.Reason = protocol.RouteContinuation
+	}
+}
+
+func (r *Router) servedTargets(targets []string, accounts []*Account, served map[string][]string) ([]string, string) {
+	var kept []string
+	why, unserved := "", ""
+	for _, t := range targets {
+		switch {
+		case why != "":
+		case slices.Contains(kept, t):
+		case r.isChain(t):
+			why = fmt.Sprintf("it named %q, which is a fallback chain, not a model", t)
+		case r.virtual(t) != nil:
+			why = fmt.Sprintf("it named %q, which is a virtual model; a virtual model routes only to real models", t)
+		case len(r.targets([]Step{{Model: t}}, accounts, served)) == 0:
+			unserved = cmp.Or(unserved, t)
+		default:
+			kept = append(kept, t)
+		}
+	}
+	if why == "" && len(kept) == 0 {
+		why = fmt.Sprintf("it named %q, which no account serves", unserved)
+	}
+	if why != "" {
+		return nil, why
+	}
+	return kept, ""
+}
+
 func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[string][]string) ([]Step, *llm.Error) {
 	r, model := c.r, c.req.LLM.Model
 	c.vmName = vm.Name()
@@ -273,13 +390,7 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 	key, keyed := c.sessionKey()
 	if keyed {
 		if s, ok := r.state.routerSessions().get(key, now); ok {
-			req.State, req.Previous = s.state, s.previous
-			switch {
-			case s.failed != nil:
-				req.Reason, req.Failed = protocol.RouteRetry, s.failed
-			case s.done:
-				req.Reason = protocol.RouteContinuation
-			}
+			s.asked(&req)
 		}
 	}
 	if vm.NeedsPrompt() {
@@ -289,33 +400,10 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 	var why string
 	if err != nil {
 		why = err.Error()
+	} else if targets, why = r.servedTargets(targets, accounts, served); why == "" {
+		vm.Accepted()
 	} else {
-		var kept []string
-		unserved := ""
-		for _, t := range targets {
-			switch {
-			case why != "":
-			case slices.Contains(kept, t):
-			case r.isChain(t):
-				why = fmt.Sprintf("it named %q, which is a fallback chain, not a model", t)
-			case r.virtual(t) != nil:
-				why = fmt.Sprintf("it named %q, which is a virtual model; a virtual model routes only to real models", t)
-			case len(r.targets([]Step{{Model: t}}, accounts, served)) == 0:
-				unserved = cmp.Or(unserved, t)
-			default:
-				kept = append(kept, t)
-			}
-		}
-		if why == "" && len(kept) == 0 {
-			why = fmt.Sprintf("it named %q, which no account serves", unserved)
-		}
-		targets = nil
-		if why == "" {
-			targets = kept
-			vm.Accepted()
-		} else {
-			vm.Rejected(why)
-		}
+		vm.Rejected(why)
 	}
 	if len(targets) == 0 {
 		fb := vm.FallbackModel()
@@ -332,11 +420,39 @@ func (c *call) virtualSteps(vm VirtualModel, accounts []*Account, served map[str
 	if keyed && err == nil {
 		c.noteSession(func(s *session) { s.state = state })
 	}
-	steps := make([]Step, len(targets))
-	for i, t := range targets {
-		steps[i] = Step{Model: t}
+	return modelSteps(targets), nil
+}
+
+func modelSteps(models []string) []Step {
+	steps := make([]Step, len(models))
+	for i, m := range models {
+		steps[i] = Step{Model: m}
 	}
-	return steps, nil
+	return steps
+}
+
+func (r *Router) previewVirtual(ctx context.Context, vm VirtualModel, model string, ps planSession, accounts []*Account, served map[string][]string, now time.Time) (steps []Step, fallback bool) {
+	if !vm.Previews() {
+		return nil, false
+	}
+	req := protocol.RouteModelRequest{Model: model, Reason: protocol.RouteUser}
+	if ps.known {
+		key := sessionKey{tenant: ps.tenant, router: vm.Name(), model: model, session: sha256.Sum256([]byte(ps.id))}
+		if s, ok := r.state.routerSessions().get(key, now); ok {
+			s.asked(&req)
+		}
+	}
+	targets, err := vm.PreviewTargets(ctx, req)
+	if err == nil {
+		targets, _ = r.servedTargets(targets, accounts, served)
+	}
+	if err == nil && len(targets) > 0 {
+		return modelSteps(targets), false
+	}
+	if fb := vm.FallbackModel(); fb != "" {
+		return modelSteps([]string{fb}), true
+	}
+	return nil, false
 }
 
 const routerFailed = "router_failed"

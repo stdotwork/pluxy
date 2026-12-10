@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func toolType(v any) string {
@@ -50,8 +51,7 @@ func injectSearch(m map[string]any) {
 		m["tools"] = append(tools, map[string]any{"type": "x_search"})
 	}
 	if choice != nil && textField(choice, "type") == "allowed_tools" {
-		sentTools, _ := m["tools"].([]any)
-		if !hasSearch(sentTools[:min(len(sentTools), maxTools)]) {
+		if !requestHasSearch(m) {
 			return
 		}
 		allowed, _ := choice["tools"].([]any)
@@ -192,7 +192,7 @@ func (f *searchFilter) event(raw []byte) []byte {
 }
 
 type searchDecoder struct {
-	streamDecoder
+	sdk.StreamDecoder
 	filter *searchFilter
 }
 
@@ -201,5 +201,5 @@ func (d *searchDecoder) Decode(raw []byte) ([]llm.Event, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	return d.streamDecoder.Decode(raw)
+	return d.StreamDecoder.Decode(raw)
 }

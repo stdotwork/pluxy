@@ -5,6 +5,9 @@ import "encoding/json"
 // RouteMinor is the minor version that adds routing strategies and virtual models.
 const RouteMinor = 43
 
+// PreviewMinor is the minor version that adds previews: route calls with Preview set.
+const PreviewMinor = 55
+
 // OpRoute is listed in describe's operations by a program that runs its package's routing
 // strategies or virtual models (minor version 43). Route calls travel on hook connections (OpHook),
 // as route.call frames answered by route.result frames, one call at a time on each connection.
@@ -58,7 +61,12 @@ type RouteCall struct {
 	Kind   string `json:"kind"`
 	// BudgetMS is how long core waits for the result, from when it sent the call; past it core
 	// closes the connection and routes without the answer.
-	BudgetMS int64                 `json:"budget_ms"`
+	BudgetMS int64 `json:"budget_ms"`
+	// Preview asks what the router would answer now, for a dry run such as GET /route, and not for
+	// a request (minor version 55): the router must not change any state it keeps, and core keeps
+	// nothing of the answer. A preview carries no request (Request is empty) and no Prompt. Core
+	// sends previews only to a program that reports minor version 55 or later.
+	Preview  bool                  `json:"preview,omitempty"`
 	Strategy *RouteStrategyRequest `json:"strategy,omitempty"`
 	Model    *RouteModelRequest    `json:"model,omitempty"`
 }

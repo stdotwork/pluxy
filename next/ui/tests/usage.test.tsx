@@ -284,6 +284,7 @@ test("a request no account could take lists each account left out, and why", () 
         { account: "a", state: "cooling", until: soon },
         { account: "b", state: "needs_login" },
         { account: "c", state: "exhausted" },
+        { account: "u", state: "waiting_for_home" },
         { account: "x", state: "disabled" },
         { account: "y", state: "banned" },
         { account: "z", state: "busy" },
@@ -291,6 +292,7 @@ test("a request no account could take lists each account left out, and why", () 
         { account: "v", state: "ok" },
         { account: "u", state: "paused", until: soon },
         { account: "s", state: "paused" },
+        { account: "o", state: "other_pool" },
       ],
     }),
   );
@@ -302,6 +304,7 @@ test("a request no account could take lists each account left out, and why", () 
   expect(text.slice(1)).toEqual([
     "borealis: needs sign-in",
     "cirrus: limit used up",
+    "u: waiting for home",
     "x: turned off",
     "y: closed by provider",
     "z: busy with other requests",
@@ -309,6 +312,7 @@ test("a request no account could take lists each account left out, and why", () 
     "v: not tried",
     `u: its AI service is paused, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
     "s: its AI service is paused",
+    "o: other kind of access, not used unless a fallback names it",
   ]);
   expect(s.next).toEqual({ kind: "log" });
 });

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -326,7 +327,13 @@ func do(ctx context.Context, req *http.Request) (int, []byte, error) {
 		return 0, nil, &llm.Error{Code: llm.CodeUnavailable, Message: "could not reach Devin's login API: " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint}
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) && resp.StatusCode/100 != 2 {
+		err = nil
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return 0, nil, &llm.Error{Code: llm.CodeUpstream, Message: "Devin's login API reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
 		return 0, nil, &llm.Error{Code: llm.CodeUnavailable, Message: "reading Devin's login API reply: " + err.Error(), Scope: llm.ScopeEndpoint}
 	}
@@ -369,4 +376,14 @@ func randomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	switch c := call.Account.Credential; {
+	case c != nil && c.Kind == protocol.CredentialAPIKey:
+		return sdk.LeaseKey(c)
+	case c != nil && c.Kind == protocol.CredentialOAuth:
+		return sdk.CallOnly(c, nil)
+	}
+	return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "this account's credential cannot be lent"}
 }

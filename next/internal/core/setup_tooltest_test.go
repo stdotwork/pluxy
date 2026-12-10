@@ -20,10 +20,12 @@ func TestToolTestClaudeCodeAfterConnect(t *testing.T) {
 		accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5", "gpt-6.1-codex"}
 	})
 	h := r.core.Management()
+	installClientTools(t, h)
 
-	code, conn, body := connectCall(t, h, "connect", "claude-code")
-	if code != http.StatusOK || conn.Key == nil {
-		t.Fatalf("connect claude-code = %d %s", code, body)
+	connected := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", `{"model": "claude-sonnet-5-5"}`)
+	var conn management.ClientConnection
+	if err := json.Unmarshal(connected.Body.Bytes(), &conn); connected.Code != http.StatusOK || err != nil || conn.Key == nil {
+		t.Fatalf("connect claude-code = %d %s", connected.Code, connected.Body)
 	}
 	settingsBytes, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
 	if err != nil {

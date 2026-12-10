@@ -134,6 +134,9 @@ func (m *meter) fail(e *llm.Error, status int) {
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
 	}
+	if ev.Provider == "" {
+		ev.Provider = e.Paused
+	}
 	m.record(ev)
 }
 

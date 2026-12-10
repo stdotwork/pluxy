@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -62,12 +60,9 @@ func countTokensTo(ctx context.Context, call sdk.Call, out countSink) error {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return upstreamError(resp, call.Request.Model)
 	}
-	raw, err := bounded.ReadAll(resp.Body, protocol.MaxFrame)
+	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return &llm.Error{Code: llm.CodeUpstream, Message: "reading upstream response: " + err.Error(), Scope: llm.ScopeEndpoint}
+		return err
 	}
 	var reply struct {
 		TotalTokens *int64 `json:"totalTokens"`

@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -83,7 +85,10 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 		}
 		return nil, e
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaBody))
+	body, err := bounded.ReadAll(resp.Body, maxQuotaBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the reply is larger than %d MiB", maxQuotaBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -300,7 +305,7 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 }
 
 // Monthly list prices in US dollars: https://claude.com/pricing
-var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Max 20x": "200"}
+var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Ultra": "200"}
 
 func planOf(profile json.RawMessage) (plan, tier string) {
 	var p struct {
@@ -324,7 +329,7 @@ func planOf(profile json.RawMessage) (plan, tier string) {
 	case organization == "claude_team" && lower(o.SubscriptionStatus) == "active":
 		plan = "Team"
 	case strings.HasSuffix(rateLimits, "claude_max_20x"):
-		plan = "Max 20x"
+		plan = "Ultra"
 	case strings.HasSuffix(rateLimits, "claude_max_5x"):
 		plan = "Max 5x"
 	case p.Account.HasClaudeMax.on():

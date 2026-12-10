@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -888,10 +889,7 @@ func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(h.pkgDir, ".staging"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(h.pkgDir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(h.pkgDir, 0o755) })
+	unlock := testenv.LockFolder(t, h.pkgDir)
 
 	rec := h.call(t, http.MethodPost, "/packages", map[string]any{"id": "acme/third", "allow_unverified": true})
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "disabling revoked packages (acme/themes) failed") {
@@ -928,9 +926,7 @@ func TestFailedRevocationWriteReachesInstallRegistriesAndUpdates(t *testing.T) {
 		t.Errorf("updates check offered %+v from an index whose revocations could not be recorded", upReply.Updates)
 	}
 
-	if err := os.Chmod(h.pkgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	unlock()
 	if regs := h.registries(t); len(regs) != 2 || regs[0].Error != "" {
 		t.Errorf("after restoring write permission: %+v", regs)
 	}

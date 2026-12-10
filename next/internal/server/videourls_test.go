@@ -44,7 +44,7 @@ func videoReplyHandler(t *testing.T, trusted []netip.Prefix, replies map[string]
 	}
 	src := &swapSource{}
 	src.g.Store(g)
-	return NewHandler(src)
+	return NewHandler(src, nil)
 }
 
 func videoReplies() map[string]string {

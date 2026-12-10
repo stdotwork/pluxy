@@ -420,6 +420,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		"api-keys.xai.websockets", "routing.session-affinity-subagents (",
 		"upstream.codex.upstream-request-compression (", "upstream.codex.upstream-request-compression-min-bytes (",
 		"upstream.codex.stream-bootstrap-buffering (pluxy's Codex provider always holds", "upstream.codex.stream-bootstrap-timeout (",
+		"client.codex.optimize-multi-agent-v2 (pluxy always lets",
 		"multimedia.gpt-image-2-base-model (", "multimedia.video-result-auth-cache-ttl (",
 		"models.catalog (", "models.codex-catalog (", "models.devin-catalog (",
 	} {
@@ -433,7 +434,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 	for _, want := range []string{
 		"api-keys.vertex.openapi (built when",
 		"api-keys.vertex.openapi-location (built when", "api-keys.vertex.models.openapi (built when",
-		"client.codex.enable-apply-patch (built when", "client.codex.optimize-multi-agent-v2 (built when",
+		"client.codex.enable-apply-patch (built when",
 	} {
 		if !strings.Contains(later, want) {
 			t.Errorf("not named as not supported yet: %q\n%s", want, notices(r))
@@ -1785,4 +1786,21 @@ api-keys:
 	if strings.Contains(notices, "key all:") || strings.Contains(notices, "key none:") {
 		t.Errorf("a note for an entry that needs none:\n%s", notices)
 	}
+}
+
+func TestCodexWebSocketsTurnedOffStayOff(t *testing.T) {
+	r := translate(t, `
+codex-api-key:
+  - api-key: "codex-off"
+    base-url: "https://api.openai.com/v1"
+    websockets: false
+  - api-key: "codex-unset"
+    base-url: "https://api.openai.com/v1"
+`)
+	equalJSON(t, r.Config["extensions"], `{"pluxy/codex": {"accounts": [
+		{"id": "codex-api-key-1", "settings": {"base_url": "https://api.openai.com/v1", "websockets": false},
+			"credential": {"kind": "api_key", "api_key": "codex-off"}},
+		{"id": "codex-api-key-2", "settings": {"base_url": "https://api.openai.com/v1"},
+			"credential": {"kind": "api_key", "api_key": "codex-unset"}}
+	]}}`)
 }
