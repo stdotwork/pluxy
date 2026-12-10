@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -200,9 +201,8 @@ func TestAccountCheckSkipsALeaseWhoseTokenRanOut(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	for _, id := range []string{"lease-soon", "lease-gone"} {
-		c := checkOf(id)
-		if c == nil || c.State != management.CheckNotChecked || !strings.Contains(c.Detail, "the token its home lent has run out") {
-			t.Errorf("%s check = %+v, want not_checked with the run-out message", id, c)
+		if c := checkOf(id); c != nil {
+			t.Errorf("%s check = %+v, want none while it waits for its home", id, c)
 		}
 	}
 	b, err := os.ReadFile(filepath.Join(r.dir, checksLog))
@@ -216,5 +216,35 @@ func TestAccountCheckSkipsALeaseWhoseTokenRanOut(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "lease-fresh") {
 		t.Errorf("the extension was not asked to check lease-fresh: %q", b)
+	}
+}
+
+func TestARestartedDeviceHoldsALeaseOnceItRunsOut(t *testing.T) {
+	const home = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	r := startEchoCoreAfter(t, nil, func(configPath string) {
+		stateDir := StateDir(configPath)
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stateDir, homeLinkFile), []byte(linkJSONFor(home)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		seedLeaseStore(t, filepath.Dir(configPath), cred.Record{ID: "lent", Extension: echoFakeID, Home: home, State: cred.StateActive,
+			Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "lent-tok", ExpiresAt: time.Now().Add(2*time.Minute + 3*time.Second).Unix()}})
+	})
+	reach := func() route.Reach {
+		s, release := r.core.acquire()
+		defer release()
+		return s.Router.Reach("lent")
+	}
+	if got := reach(); got != route.Routed {
+		t.Fatalf("a lease with time left reaches routing as %v at start, want routed", got)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for reach() != route.RoutedOnceBack {
+		if time.Now().After(deadline) {
+			t.Fatalf("the lease ran out and routing still has it as %v, want held", reach())
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

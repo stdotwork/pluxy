@@ -835,7 +835,7 @@ event as for `generate`.
 | Field | Meaning |
 | --- | --- |
 | `plan` | The account's plan, as the provider names it, for people. |
-| `plan_tier` | Optional, since 0.37: where the plan sits on a fixed ladder, highest first: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `10`, `3`, `free`. A subscription is placed by its monthly price in US dollars; `api` is a pay-per-use key; `free` is a free plan. Core drops any other value, and the field from an extension below 0.37, as if it were absent. |
+| `plan_tier` | Optional, since 0.37: where the plan sits on a fixed ladder, highest first: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `15`, `10`, `8`, `5`, `3`, `free`. A subscription is placed by its monthly price in US dollars; `api` is a pay-per-use key; `free` is a free plan. Core drops any other value, and the field from an extension below 0.37, as if it were absent. A later version may add values within the same minor version (`15`, `8` and `5` were added after 0.37), so a reader treats a value it does not know as absent. |
 | `plan_ends_at` | Optional, since 0.10: when the subscription ends, in Unix seconds. Omitted when unknown. |
 | `limits` | The plan's limits: usage windows, allowances and balances. At most 1000. |
 | limit `id` | Names the limit within the extension, the same on every call (`five_hour`, `weekly`). Required, unique in the list. |
@@ -2706,7 +2706,7 @@ before core sends the next. A strategy's call:
   "request": {"id": "8f2c41d09a7b3e65", "entry": "generate", "format": "anthropic.messages", "model": "claude-sonnet-5-5", "stream": true, "size": 48213},
   "candidates": [
    {"id": "acc_1f0c9e2a", "provider": "pluxy/claude", "kind": "oauth", "model": "claude-sonnet-5-5", "priority": 0, "weight": 1, "active": 2,
-    "plan": "Max 20x", "plan_tier": "200", "quota_at": 1764633600,
+    "plan": "Ultra", "plan_tier": "200", "quota_at": 1764633600,
     "limits": [{"id": "seven_day", "used_percent": 41, "resets_at": 1765065600, "window_seconds": 604800}]},
    {"id": "acc_77d0b3c1", "provider": "pluxy/claude", "kind": "oauth", "model": "claude-sonnet-5-5", "priority": 0, "weight": 1, "active": 0}]}}
 ```

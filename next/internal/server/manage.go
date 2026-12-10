@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
 	"net/http"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/jsonerr"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -33,8 +33,6 @@ import (
 )
 
 const ManagementPrefix = management.Prefix
-
-const maxManagementBody = 1 << 20
 
 type AccountView = management.Account
 
@@ -146,13 +144,13 @@ func (m *Management) Handle(pattern string, h http.HandlerFunc) {
 func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	cfg := m.cfg()
 	if !cfg.ManagementAllowRemote && !FromThisMachine(r) {
-		writeManagementError(w, http.StatusForbidden, "remote_disabled",
+		respond.Error(w, http.StatusForbidden, "remote_disabled",
 			"remote management is off: the management API answers only this machine (management_allow_remote turns on other machines)")
 		return
 	}
 	token, ok := wirecase.Bearer(r.Header.Get("Authorization"))
 	if !ok {
-		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing management key")
+		respond.Error(w, http.StatusUnauthorized, "unauthorized", "missing management key")
 		return
 	}
 	here := FromThisMachine(r)
@@ -167,13 +165,13 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !right {
 		var err error
 		if right, err = m.isManagementKey(cfg, token); err != nil {
-			writeManagementError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
+			respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 			return
 		}
 	}
 	if here {
 		if !right {
-			writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
+			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -184,7 +182,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !right {
-		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
+		respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -240,12 +238,12 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 	}
 	token, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	if token == "" {
-		writeManagementError(w, http.StatusUnauthorized, "unauthorized", "missing "+strings.TrimSuffix(what, "s"))
+		respond.Error(w, http.StatusUnauthorized, "unauthorized", "missing "+strings.TrimSuffix(what, "s"))
 		return "", false
 	}
 	if !valid(token) {
 		if g.record(w, false, what) {
-			writeManagementError(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
+			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
 		}
 		return "", false
 	}
@@ -260,7 +258,7 @@ func (m *Management) isLocalKey(token string) bool {
 func writeBlocked(w http.ResponseWriter, left time.Duration, what string) {
 	wait := llm.WholeSeconds(left)
 	w.Header().Set("Retry-After", strconv.FormatInt(int64(wait/time.Second), 10))
-	writeManagementError(w, http.StatusForbidden, "blocked",
+	respond.Error(w, http.StatusForbidden, "blocked",
 		fmt.Sprintf("too many failed %s from this address; try again in %s", what, wait))
 }
 
@@ -300,15 +298,16 @@ func (m *Management) view(r cred.Record) AccountView {
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	a := r.Account
-	a.ID, a.Managed, a.Kind = r.ID, true, r.Credential.Kind
+	a.ID, a.Managed, a.Kind, a.Lent = r.ID, true, r.Credential.Kind, r.Home != ""
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)
+	waiting, _ := m.creds.WaitingForHome(r, time.Now())
 	why := r.Reason
 	until, lasts := m.creds.LastsUntil(r)
 	until = until.UTC()
 	if lasts {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
-	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, Why: why}, m.Redactor)
+	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, WaitingForHome: waiting, Why: why}, m.Redactor)
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
 		v.ServesUntil = &until
 	}
@@ -467,7 +466,7 @@ func (m *Management) Views() []AccountView {
 }
 
 func (m *Management) list(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, management.AccountsReply{Accounts: m.Views()})
+	respond.JSON(w, http.StatusOK, management.AccountsReply{Accounts: m.Views()})
 }
 
 type addRequest struct {
@@ -481,47 +480,47 @@ type addRequest struct {
 
 func (m *Management) add(w http.ResponseWriter, r *http.Request) {
 	var req addRequest
-	if !readJSON(w, r, &req) {
+	if !respond.ReadJSON(w, r, &req) {
 		return
 	}
 	if len(req.Settings) > 0 {
 		var settings map[string]json.RawMessage
 		if json.Unmarshal(req.Settings, &settings) != nil {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", "account settings must be an object")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "account settings must be an object")
 			return
 		}
 	}
 	if req.Credential != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "an added account's credential comes from its login; send method and input instead")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "an added account's credential comes from its login; send method and input instead")
 		return
 	}
 	if req.MaxConcurrency < 0 {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "max_concurrency must not be negative")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "max_concurrency must not be negative")
 		return
 	}
 	if req.RequestRetry != nil && *req.RequestRetry < 0 {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "request_retry must not be negative")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "request_retry must not be negative")
 		return
 	}
 	if err := proxyurl.Check("proxy_url", req.ProxyURL); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	if err := proxyurl.Check("login_proxy_url", req.LoginProxyURL); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	if err := upheader.Check("headers", req.Headers); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	if err := route.ValidateTimeouts("timeouts", req.Timeouts); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	label, err := CheckLabel(req.Label)
 	if err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	m.startLogin(w, r, cred.LoginRequest{Account: req.Account, Extension: req.Extension, Method: req.Method, Input: req.Input, Label: label,
@@ -546,11 +545,11 @@ func (m *Management) reauth(w http.ResponseWriter, r *http.Request) {
 		Input         map[string]string `json:"input,omitempty"`
 		LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 	}
-	if !readJSON(w, r, &req) {
+	if !respond.ReadJSON(w, r, &req) {
 		return
 	}
 	if err := proxyurl.Check("login_proxy_url", req.LoginProxyURL); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
 	m.startLogin(w, r, cred.LoginRequest{Account: route.Account{ID: id}, Method: req.Method, Input: req.Input, Reauth: true,
@@ -559,7 +558,7 @@ func (m *Management) reauth(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) startLogin(w http.ResponseWriter, r *http.Request, req cred.LoginRequest) {
 	if _, ok := m.configured(req.Account.ID); ok {
-		writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", req.Account.ID))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", req.Account.ID))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -574,7 +573,7 @@ func (m *Management) startLogin(w http.ResponseWriter, r *http.Request, req cred
 
 func writeLogin(w http.ResponseWriter, r *http.Request, status int, l cred.LoginView) {
 	l.FromThisComputer = FromThisMachine(r)
-	writeJSON(w, status, map[string]any{"login": l})
+	respond.JSON(w, status, map[string]any{"login": l})
 }
 
 func (m *Management) login(w http.ResponseWriter, r *http.Request) {
@@ -590,7 +589,7 @@ func (m *Management) input(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Input map[string]string `json:"input"`
 	}
-	if !readJSON(w, r, &req) {
+	if !respond.ReadJSON(w, r, &req) {
 		return
 	}
 	if err := m.creds.LoginInput(r.PathValue("id"), req.Input); err != nil {
@@ -610,7 +609,7 @@ func (m *Management) cancel(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) stored(w http.ResponseWriter, id string) bool {
 	if _, ok := m.configured(id); ok {
-		writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; change it there", id))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; change it there", id))
 		return false
 	}
 	return true
@@ -701,7 +700,7 @@ func unmarshalSet(raw json.RawMessage, v any) error {
 func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req map[string]json.RawMessage
-	if !readJSON(w, r, &req) {
+	if !respond.ReadJSON(w, r, &req) {
 		return
 	}
 	cfg := m.cfg()
@@ -717,14 +716,14 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		if name == "label" {
 			var sent *string
 			if json.Unmarshal(raw, &sent) != nil {
-				writeManagementError(w, http.StatusBadRequest, "invalid_request", "label must be a string, or null for none")
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "label must be a string, or null for none")
 				return
 			}
 			l := ""
 			if sent != nil {
 				var err error
 				if l, err = CheckLabel(*sent); err != nil {
-					writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+					respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 					return
 				}
 			}
@@ -733,19 +732,19 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		}
 		if name == "disabled" {
 			if err := json.Unmarshal(raw, &disabled); err != nil || disabled == nil {
-				writeManagementError(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
 				return
 			}
 			continue
 		}
 		if name == "settings" {
 			if m.Redactor == nil {
-				writeManagementError(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
+				respond.Error(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
 				return
 			}
 			var obj map[string]json.RawMessage
 			if string(raw) != "null" && (json.Unmarshal(raw, &obj) != nil || obj == nil) {
-				writeManagementError(w, http.StatusBadRequest, "invalid_request", "settings must be an object, or null for none")
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "settings must be an object, or null for none")
 				return
 			}
 			settings = raw
@@ -756,7 +755,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			set = m.patchHeaders
 		}
 		if !ok {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, label, settings or any of %s",
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, label, settings or any of %s",
 				name, strings.Join(slices.Sorted(maps.Keys(patchFields)), ", ")))
 			return
 		}
@@ -768,7 +767,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if disabled == nil && label == nil && settings == nil && len(changes) == 0 {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, label, settings or a routing field")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, label, settings or a routing field")
 		return
 	}
 	var probe route.Account
@@ -779,12 +778,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range changes {
 		if err := c(&probe); err != nil {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 	}
 	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && i >= 0 && m.readsOnlyQuota(recs[i].Extension) {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
+		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
 			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, recs[i].Extension))
 		return
 	}
@@ -808,21 +807,21 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	if disabled != nil && !*disabled && m.state != nil {
 		m.state.Unban(id)
 	}
-	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }
 
 func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) {
 	var disabled *bool
 	if raw, has := req["disabled"]; has {
 		if json.Unmarshal(raw, &disabled) != nil || disabled == nil {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
 			return
 		}
 	}
 	fields := maps.Clone(req)
 	delete(fields, "disabled")
 	if disabled == nil && len(fields) == 0 {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, settings or a routing field")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, settings or a routing field")
 		return
 	}
 	if disabled != nil && *disabled && m.TurnOff == nil {
@@ -836,28 +835,28 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 		}
 	}
 	if disabled == nil {
-		writeJSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
+		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 		return
 	}
 	if m.TurnOff != nil {
 		if err := m.TurnOff(id, *disabled); err != nil {
-			writeManagementError(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
+			respond.Error(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
 			return
 		}
 	}
 	if !*disabled && m.state != nil {
 		m.state.Unban(id)
 	}
-	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 }
 
 func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
 	if why := m.configFileOnly(); why != "" {
-		writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; %s", id, why))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; %s", id, why))
 		return a, false
 	}
 	if _, sent := req["label"]; sent {
-		writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q comes from the config file, where its ID is its name; it takes no label", id))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q comes from the config file, where its ID is its name; it takes no label", id))
 		return a, false
 	}
 	probe := a
@@ -865,12 +864,12 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 		raw := req[name]
 		if name == "settings" {
 			if m.Redactor == nil {
-				writeManagementError(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
+				respond.Error(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
 				return a, false
 			}
 			var obj map[string]json.RawMessage
 			if string(raw) != "null" && (json.Unmarshal(raw, &obj) != nil || obj == nil) {
-				writeManagementError(w, http.StatusBadRequest, "invalid_request", "settings must be an object, or null for none")
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "settings must be an object, or null for none")
 				return a, false
 			}
 			if err := m.restoreSettings(&probe, raw); err != nil {
@@ -884,32 +883,32 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 			set = m.patchHeaders
 		}
 		if !ok {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, settings or any of %s",
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, settings or any of %s",
 				name, strings.Join(slices.Sorted(maps.Keys(patchFields)), ", ")))
 			return a, false
 		}
 		if err := set(&probe, raw); err != nil {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%s: %v", name, err))
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%s: %v", name, err))
 			return a, false
 		}
 	}
 	if _, sent := req["quota_only"]; sent && !probe.QuotaOnly && m.readsOnlyQuota(a.Extension) {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
+		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf(
 			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, a.Extension))
 		return a, false
 	}
 	if err := probe.Check(); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return a, false
 	}
 	before, err := accountFields(a)
 	if err != nil {
-		writeManagementError(w, http.StatusInternalServerError, "internal", err.Error())
+		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		return a, false
 	}
 	now, err := accountFields(probe)
 	if err != nil {
-		writeManagementError(w, http.StatusInternalServerError, "internal", err.Error())
+		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		return a, false
 	}
 	fields := map[string]json.RawMessage{}
@@ -991,43 +990,7 @@ func (m *Management) refresh(w http.ResponseWriter, r *http.Request) {
 		writeCredError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
-}
-
-func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err == nil {
-		return b, true
-	}
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
-		writeManagementError(w, http.StatusRequestEntityTooLarge, "invalid_request", "request body is too large")
-		return nil, false
-	}
-	writeManagementError(w, http.StatusBadRequest, "invalid_request", "reading the request body: "+err.Error())
-	return nil, false
-}
-
-func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	b, ok := readBody(w, r, maxManagementBody)
-	if !ok {
-		return false
-	}
-	if err := json.Unmarshal(b, v); err != nil {
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
-		return false
-	}
-	return true
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeManagementError(w http.ResponseWriter, status int, code, msg string) {
-	writeJSON(w, status, management.ErrorBody{Error: management.ErrorDetail{Code: code, Message: msg}})
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }
 
 func writeCredError(w http.ResponseWriter, err error) {
@@ -1035,16 +998,16 @@ func writeCredError(w http.ResponseWriter, err error) {
 	var le *llm.Error
 	switch {
 	case errors.As(err, &running):
-		writeJSON(w, http.StatusConflict, management.ErrorBody{Error: management.ErrorDetail{Code: "login_running", Message: err.Error(), Login: running.Login}})
+		respond.JSON(w, http.StatusConflict, management.ErrorBody{Error: management.ErrorDetail{Code: "login_running", Message: err.Error(), Login: running.Login}})
 	case errors.As(err, &le):
-		writeManagementError(w, http.StatusBadGateway, le.Code, le.Message)
+		respond.Error(w, http.StatusBadGateway, le.Code, le.Message)
 	case errors.Is(err, cred.ErrNotFound):
-		writeManagementError(w, http.StatusNotFound, "not_found", err.Error())
+		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
-		writeManagementError(w, http.StatusConflict, "conflict", err.Error())
+		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, cred.ErrInvalid):
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 	default:
-		writeManagementError(w, http.StatusInternalServerError, "internal", err.Error())
+		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 	}
 }
