@@ -146,7 +146,7 @@ func TestSIWCLeaseGeneratesWithoutRefreshing(t *testing.T) {
 		t.Fatalf("the lease %s", problem)
 	}
 	account.Credential = got
-	if _, e := ext.Refresh(context.Background(), account); e == nil {
+	if _, e := ext.Refresh(context.Background(), account, protocol.RefreshScheduled); e == nil {
 		t.Error("a refresh of the SIWC lease succeeded")
 	}
 	s := ext.Generate(context.Background(), account, llm.Request{

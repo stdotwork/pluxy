@@ -6,12 +6,13 @@ use serde_json::{json, Value as Json};
 
 pub const PREFIX: &str = "pluxy/";
 pub const LEGACY: &str = "cpa-gui/";
-const BACKEND: &str = "chat_completions";
+const BACKEND: &str = "responses";
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     pub model: String,
     pub name: String,
     pub context_window: u64,
+    pub reasoning_efforts: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -82,6 +83,17 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         set(e, "api_key", s.key.expose());
         set(e, "api_backend", BACKEND);
         set(e, "context_window", m.context_window as i64);
+        if m.reasoning_efforts.is_empty() {
+            e.remove("reasoning_efforts");
+        } else {
+            set(
+                e,
+                "reasoning_efforts",
+                m.reasoning_efforts
+                    .iter()
+                    .collect::<toml::toml_edit::Array>(),
+            );
+        }
     }
     Ok(doc.to_string().into_bytes())
 }
@@ -145,6 +157,11 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
             "model": model_of(k, t),
             "name": s(t, "name"),
             "context_window": t.get("context_window").and_then(Item::as_integer),
+            "reasoning_efforts": t
+                .get("reasoning_efforts")
+                .and_then(Item::as_array)
+                .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
+                .unwrap_or_default(),
         })).collect::<Vec<_>>(),
         "legacy": legacy,
     }))

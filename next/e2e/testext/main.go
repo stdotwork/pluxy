@@ -90,6 +90,9 @@ const (
 const loginMarker = `{"login":1}`
 
 func main() {
+	if _, err := os.Stat("slow-start"); err == nil {
+		time.Sleep(2 * time.Second)
+	}
 	if _, err := os.Stat("crash-on-start"); err == nil {
 		fmt.Fprintln(os.Stderr, "testext: crash-on-start is set")
 		os.Exit(3)
@@ -412,7 +415,9 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 			case "ok":
 				return grant(call.Account.ID, oauthCredential("fake-refresh-token")), nil
 			case "revoked":
-				return grant(call.Account.ID, oauthCredential(revokedRefreshToken)), nil
+				c := oauthCredential(revokedRefreshToken)
+				c.ExpiresAt = time.Now().Add(-time.Minute).Unix()
+				return grant(call.Account.ID, c), nil
 			case "bad":
 				return nil, &llm.Error{Code: llm.CodeAuth, Message: refusedReason}
 			}

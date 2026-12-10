@@ -24,7 +24,7 @@ import (
 func TestServiceUnavailableIsNotRetrySafe(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable",
 		Header: http.Header{"Retry-After": {"7"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"overloaded"}}`))}
-	e := statusError(resp, "gpt-6.1-sol", false)
+	e := replyError(resp, "gpt-6.1-sol", false)
 	if e.Retryable {
 		t.Errorf("503 marked retryable: %+v", e)
 	}
@@ -45,19 +45,19 @@ func TestUsageLimitWindow(t *testing.T) {
 	h.Set("X-Codex-Secondary-Used-Percent", "100")
 	h.Set("X-Codex-Secondary-Window-Minutes", "10080")
 	h.Set("X-Codex-Secondary-Reset-After-Seconds", "86400")
-	e := statusError(refusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
+	e := replyError(refusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
 	if e.QuotaWindowMinutes != 10080 {
 		t.Errorf("both windows used up: window %d, want the weekly window", e.QuotaWindowMinutes)
 	}
-	e = statusError(refusal(h, `{"error":{"type":"usage_limit_reached","message":"limit","resets_in_seconds":60}}`), "m", false)
+	e = replyError(refusal(h, `{"error":{"type":"usage_limit_reached","message":"limit","resets_in_seconds":60}}`), "m", false)
 	if e.QuotaWindowMinutes != 10080 || e.RetryAfterMS != 60_000 {
 		t.Errorf("with resets_in_seconds: window %d, retry after %d ms; want the body's reset", e.QuotaWindowMinutes, e.RetryAfterMS)
 	}
 	h.Set("X-Codex-Secondary-Used-Percent", "40")
-	if e := statusError(refusal(h, `{"error":{"type":"usage_limit_reached"}}`), "m", false); e.QuotaWindowMinutes != 300 {
+	if e := replyError(refusal(h, `{"error":{"type":"usage_limit_reached"}}`), "m", false); e.QuotaWindowMinutes != 300 {
 		t.Errorf("only the primary used up: window %d, want 300", e.QuotaWindowMinutes)
 	}
-	if e := statusError(refusal(http.Header{}, `{"error":{"type":"usage_limit_reached"}}`), "m", false); e.QuotaWindowMinutes != 0 || e.RetryAfterMS != 0 {
+	if e := replyError(refusal(http.Header{}, `{"error":{"type":"usage_limit_reached"}}`), "m", false); e.QuotaWindowMinutes != 0 || e.RetryAfterMS != 0 {
 		t.Errorf("no headers: window %d, retry after %d", e.QuotaWindowMinutes, e.RetryAfterMS)
 	}
 }
@@ -75,14 +75,14 @@ func TestUsageLimitWaitsForTheWindowReset(t *testing.T) {
 	h.Set("X-Codex-Secondary-Used-Percent", "100")
 	h.Set("X-Codex-Secondary-Window-Minutes", "10080")
 	h.Set("X-Codex-Secondary-Reset-After-Seconds", "86400")
-	e := statusError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
+	e := replyError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
 	if e.RetryAfterMS < 86_399_000 || e.RetryAfterMS > 86_400_000 {
 		t.Errorf("retry after %d ms, want the weekly window's reset (86400 s)", e.RetryAfterMS)
 	}
 	h = http.Header{}
 	h.Set("X-Codex-Primary-Used-Percent", "100")
 	h.Set("X-Codex-Primary-Window-Minutes", "300")
-	if e := statusError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached"}}`), "m", false); e.RetryAfterMS != 0 {
+	if e := replyError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached"}}`), "m", false); e.RetryAfterMS != 0 {
 		t.Errorf("a window without a reset time gave retry after %d ms, want none", e.RetryAfterMS)
 	}
 }
@@ -92,25 +92,25 @@ func TestRateLimitResetHeaders(t *testing.T) {
 		return http.Header{"X-Ratelimit-Remaining-Tokens": {"0"}, "X-Ratelimit-Reset-Tokens": {"20s"}}
 	}
 	const rateLimited = `{"error":{"type":"tokens","code":"rate_limit_exceeded","message":"Rate limit reached"}}`
-	e := statusError(usageLimitRefusal(reset(), rateLimited), "gpt-4o", false)
+	e := replyError(usageLimitRefusal(reset(), rateLimited), "gpt-4o", false)
 	if e.Code != llm.CodeRateLimit || e.RetryAfterMS != 20_000 {
 		t.Errorf("code=%q retry_after_ms=%d, want %q 20000", e.Code, e.RetryAfterMS, llm.CodeRateLimit)
 	}
 	h := reset()
 	h.Set("Retry-After", "5")
-	if e := statusError(usageLimitRefusal(h, rateLimited), "gpt-4o", false); e.RetryAfterMS != 5_000 {
+	if e := replyError(usageLimitRefusal(h, rateLimited), "gpt-4o", false); e.RetryAfterMS != 5_000 {
 		t.Errorf("with Retry-After: retry_after_ms=%d, want 5000", e.RetryAfterMS)
 	}
 	for name, body := range map[string]string{
 		"insufficient_quota":       `{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}`,
 		"credit_balance_exhausted": `{"error":{"code":"credit_balance_exhausted","message":"no credits"}}`,
 	} {
-		if e := statusError(usageLimitRefusal(reset(), body), "gpt-4o", false); e.Code != llm.CodeQuota || e.RetryAfterMS != 0 {
+		if e := replyError(usageLimitRefusal(reset(), body), "gpt-4o", false); e.Code != llm.CodeQuota || e.RetryAfterMS != 0 {
 			t.Errorf("%s: code=%q retry_after_ms=%d, want %q 0", name, e.Code, e.RetryAfterMS, llm.CodeQuota)
 		}
 	}
 	capacity := `{"error":{"code":"model_at_capacity","message":"busy"}}`
-	if e := statusError(usageLimitRefusal(reset(), capacity), "gpt-4o", false); e.Code != llm.CodeRateLimit || e.RetryAfterMS != 20_000 {
+	if e := replyError(usageLimitRefusal(reset(), capacity), "gpt-4o", false); e.Code != llm.CodeRateLimit || e.RetryAfterMS != 20_000 {
 		t.Errorf("capacity: code=%q retry_after_ms=%d, want %q 20000", e.Code, e.RetryAfterMS, llm.CodeRateLimit)
 	}
 }
@@ -120,7 +120,7 @@ func TestUsageLimitIgnoresRequestResetHeaders(t *testing.T) {
 	h.Set("X-Codex-Primary-Used-Percent", "100")
 	h.Set("X-Codex-Primary-Window-Minutes", "300")
 	h.Set("X-Codex-Primary-Reset-After-Seconds", "600")
-	e := statusError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
+	e := replyError(usageLimitRefusal(h, `{"error":{"type":"usage_limit_reached","message":"limit"}}`), "m", false)
 	if e.RetryAfterMS < 599_000 || e.RetryAfterMS > 600_000 {
 		t.Errorf("retry after %d ms, want the usage window's reset (600 s), not the 1 s request reset", e.RetryAfterMS)
 	}
@@ -133,6 +133,11 @@ func TestEndpointNotFoundBlocksNoModel(t *testing.T) {
 	}
 	if e := endpointStatusError(notFound(`{"detail":"Not Found"}`), "gpt-6.1-sol", false); e.Scope != "request" || e.Retryable {
 		t.Errorf("missing endpoint: %+v", e)
+	}
+	for _, body := range []string{`{"detail":{"code":"model_not_found","message":"no such model"}}`, `{"error":{"code":404,"type":"model_not_found","message":"no such model"}}`} {
+		if e := endpointStatusError(notFound(body), "gpt-6.1-sol", false); e.Code != llm.CodeNotFound || e.Scope != llm.ScopeModel || !e.Retryable {
+			t.Errorf("%s: %s/%s retryable=%v, want a retryable not_found for the model", body, e.Code, e.Scope, e.Retryable)
+		}
 	}
 	if e := endpointStatusError(notFound(`{"error":{"code":"model_not_found","message":"no such model"}}`), "gpt-6.1-sol", false); e.Scope != "model" || !e.Retryable {
 		t.Errorf("missing model: %+v", e)
@@ -186,22 +191,22 @@ func capacityReply(status int, h http.Header, body string) *http.Response {
 func TestCapacityRefusalIsAModelRateLimit(t *testing.T) {
 	turn := `{"error":{"type":"rate_limit_error","code":"turn_rate_limit_exceeded","message":"Codex is at capacity"}}`
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusBadRequest, http.StatusServiceUnavailable} {
-		e := statusError(capacityReply(status, http.Header{"Retry-After": {"20"}}, turn), "m", false)
+		e := replyError(capacityReply(status, http.Header{"Retry-After": {"20"}}, turn), "m", false)
 		if e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || !e.Retryable || e.Status != http.StatusTooManyRequests ||
 			e.RetryAfterMS != 20_000 || e.ProviderCode != "turn_rate_limit_exceeded" {
 			t.Errorf("upstream status %d: %+v; want a retryable rate limit on the model, status 429, retry after 20000 ms", status, e)
 		}
 	}
-	e := statusError(capacityReply(http.StatusBadRequest, nil, `{"error":{"message":"Selected model is at capacity. Please try a different model."}}`), "m", false)
+	e := replyError(capacityReply(http.StatusBadRequest, nil, `{"error":{"message":"Selected model is at capacity. Please try a different model."}}`), "m", false)
 	if e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || !e.Retryable || e.Status != http.StatusTooManyRequests || e.RetryAfterMS != 0 {
 		t.Errorf("model wording: %+v; want a retryable rate limit on the model, status 429, no retry time", e)
 	}
-	e = statusError(capacityReply(http.StatusTooManyRequests, nil,
+	e = replyError(capacityReply(http.StatusTooManyRequests, nil,
 		`{"error":{"type":"usage_limit_reached","code":"turn_rate_limit_exceeded","resets_in_seconds":3600}}`), "m", false)
 	if e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential || e.RetryAfterMS != 3_600_000 {
 		t.Errorf("usage limit with the turn code: %+v; want quota on the credential, retry after 3600000 ms", e)
 	}
-	e = statusError(capacityReply(http.StatusTooManyRequests, nil,
+	e = replyError(capacityReply(http.StatusTooManyRequests, nil,
 		`{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"Codex is at capacity"}}`), "m", false)
 	if e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || !e.Retryable {
 		t.Errorf("plain rate limit: %+v; want a retryable rate limit on the model", e)
@@ -244,7 +249,7 @@ func TestAccountClosedMapping(t *testing.T) {
 		{"403 account deactivated message", 403, `{"error":{"message":"Your account has been deactivated."}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"401 invalid token guard", 401, `{"error":{"message":"Token invalid or revoked"}}`, llm.CodeAuth, llm.ScopeCredential, true},
 	} {
-		e := statusError(capacityReply(c.status, nil, c.body), "gpt-6.1-sol", false)
+		e := replyError(capacityReply(c.status, nil, c.body), "gpt-6.1-sol", false)
 		if e.Code != c.code || e.Scope != c.scope || e.Retryable != c.retryable {
 			t.Errorf("%s: got code=%s scope=%s retryable=%v, want code=%s scope=%s retryable=%v",
 				c.name, e.Code, e.Scope, e.Retryable, c.code, c.scope, c.retryable)
@@ -299,7 +304,7 @@ func TestUsageLimitScope(t *testing.T) {
 		{"model's own limit with no model", header(map[string]string{"X-Codex-Active-Limit": "codex_bengalfox"},
 			family("X-Codex-Bengalfox", 100, 300, resetAt)), "", false, llm.ScopeCredential, 300, 2 * time.Hour},
 	} {
-		e := statusError(usageLimitRefusal(c.header, body), c.model, c.cooling)
+		e := replyError(usageLimitRefusal(c.header, body), c.model, c.cooling)
 		if e.Code != llm.CodeQuota || e.Scope != c.scope || !e.Retryable || e.Status != http.StatusTooManyRequests || e.QuotaWindowMinutes != c.window {
 			t.Errorf("%s: code %s, scope %s, retryable %v, status %d, window %d; want quota, %s, true, 429, %d",
 				c.name, e.Code, e.Scope, e.Retryable, e.Status, e.QuotaWindowMinutes, c.scope, c.window)
@@ -355,7 +360,7 @@ func TestPaymentRequired(t *testing.T) {
 	} {
 		resp := capacityReply(http.StatusPaymentRequired, nil, c.body)
 		resp.Status = "402 Payment Required"
-		e := statusError(resp, "m", false)
+		e := replyError(resp, "m", false)
 		if e.Code != llm.CodePermission || e.Scope != llm.ScopeCredential || !e.Retryable || e.Status != http.StatusPaymentRequired ||
 			e.ProviderCode != c.provider || e.Message != c.message {
 			t.Errorf("%s: %+v; want permission on the credential, retryable, status 402, provider code %q, message %q", c.name, e, c.provider, c.message)
@@ -384,7 +389,7 @@ func TestErrorObjectReadsDetail(t *testing.T) {
 func TestCreditBalanceExhausted(t *testing.T) {
 	body := `{"error":{"code":"credit_balance_exhausted","message":"Your credit balance is exhausted"}}`
 	for _, status := range []int{http.StatusBadRequest, http.StatusPaymentRequired, http.StatusTooManyRequests} {
-		e := statusError(capacityReply(status, nil, body), "m", false)
+		e := replyError(capacityReply(status, nil, body), "m", false)
 		if e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential || !e.Retryable || e.ProviderCode != "credit_balance_exhausted" {
 			t.Errorf("status %d: %+v; want quota on the credential, retryable", status, e)
 		}
@@ -419,7 +424,7 @@ func TestCloudflareChallenge(t *testing.T) {
 		{"plain 403", 403, nil, `{"error":{"message":"forbidden"}}`, false},
 	} {
 		resp := capacityReply(c.status, c.header, c.body)
-		e := statusError(resp, "m", false)
+		e := replyError(resp, "m", false)
 		got := e.Code == llm.CodeUnavailable && e.Scope == llm.ScopeCredential && e.Retryable &&
 			e.Message == "the provider's site answered with a Cloudflare challenge"
 		if got != c.want {

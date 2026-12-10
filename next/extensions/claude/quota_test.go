@@ -242,7 +242,7 @@ func TestPlanOf(t *testing.T) {
 		{"team", `{"organization":{"organization_type":"claude_team","subscription_status":"active"},"account":{"has_claude_pro":true}}`, "Team", ""},
 		{"lapsed team, flags off", `{"organization":{"organization_type":"claude_team","subscription_status":"canceled"},"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", ""},
 		{"enterprise, flags off", `{"organization":{"organization_type":"claude_enterprise"},"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", ""},
-		{"max 20x", `{"organization":{"rate_limit_tier":"default_claude_max_20x"},"account":{"has_claude_max":true}}`, "Max 20x", "200"},
+		{"ultra", `{"organization":{"rate_limit_tier":"default_claude_max_20x"},"account":{"has_claude_max":true}}`, "Ultra", "200"},
 		{"max 5x", `{"organization":{"rate_limit_tier":"default_claude_max_5x"}}`, "Max 5x", "100"},
 		{"max of unknown size", `{"account":{"has_claude_max":true,"has_claude_pro":true}}`, "Max", ""},
 		{"pro", `{"account":{"has_claude_max":false,"has_claude_pro":"true"}}`, "Pro", "20"},

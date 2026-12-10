@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
 func (c *Core) handleGlance(m *server.Management) {
 	m.Handle("GET /glance", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.glance(m.Views(), time.Now()))
+		respond.JSON(w, http.StatusOK, c.glance(m.Views(), time.Now()))
 	})
 }
 

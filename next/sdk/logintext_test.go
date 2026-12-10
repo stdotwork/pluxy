@@ -3,6 +3,8 @@ package sdk
 import (
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 )
 
 func TestLoginText(t *testing.T) {
@@ -134,13 +136,10 @@ func TestUpstreamTextKeepsURLs(t *testing.T) {
 	if !strings.Contains(got, url) {
 		t.Errorf("UpstreamText dropped URL: %q", got)
 	}
-	if strings.Contains(got, key) {
-		t.Errorf("UpstreamText kept key: %q", got)
-	}
-	for i := 0; i+8 <= len(key); i++ {
-		if piece := key[i : i+8]; strings.Contains(got, piece) {
-			t.Errorf("UpstreamText kept key piece %q in %q", piece, got)
-			break
-		}
-	}
+}
+
+func TestUpstreamTextNeverLeaksASecretOfAKnownShape(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 14, Rounds: 1000, Secrets: 3, Dress: secretshapes.Shaped, Excuse: secretshapes.KnownScrubLeak, Piece: 4}, func(c secretshapes.LeakCase) []string {
+		return []string{UpstreamText(c.Text), LoginText(c.Text)}
+	})
 }

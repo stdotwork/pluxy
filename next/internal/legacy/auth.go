@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -207,8 +207,8 @@ func readAuthFile(name, id string, b []byte, opts ImportOptions, now time.Time) 
 		r.Extension = Codex
 		renewAhead(codexRefreshLead)
 		c.Data = object(map[string]any{"id_token": text(m, "id_token"), "account_id": text(m, "account_id")})
-		if boolean(m["websockets"]) {
-			settings["websockets"] = true
+		if on, ok := parseBool(m["websockets"]); ok {
+			settings["websockets"] = on
 		}
 		if !opts.CodexIdentity {
 			settings["codex_identity"] = false
@@ -438,8 +438,8 @@ func siwcAccount(m map[string]any, base AuthFile, opts ImportOptions, now time.T
 	c.Data = object(map[string]any{"siwc": true, "client_id": text(s, "client_id"), "device_id": text(s, "device_id"),
 		"scope": text(s, "scope"), "id_token": text(s, "id_token")})
 	settings := map[string]any{}
-	if boolean(m["websockets"]) {
-		settings["websockets"] = true
+	if on, ok := parseBool(m["websockets"]); ok {
+		settings["websockets"] = on
 	}
 	if opts.SIWCIdentifier != "" {
 		settings["signin_with_chatgpt_identifier"] = opts.SIWCIdentifier
@@ -508,8 +508,8 @@ func readLimited(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, MaxAuthFile+1))
-	if err == nil && len(b) > MaxAuthFile {
+	b, err := bounded.ReadAll(f, MaxAuthFile)
+	if errors.Is(err, bounded.ErrTooLarge) {
 		err = errTooLarge
 	}
 	return b, err

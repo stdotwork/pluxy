@@ -45,7 +45,7 @@ const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
     a: account("acc_0000sign", {
       label: "work@example.com",
       health: { state: "needs_login" },
-      quota: { fetched_at: iso(now - HOUR), quota: { plan: "Max 20x", limits: [] } },
+      quota: { fetched_at: iso(now - HOUR), quota: { plan: "Ultra", limits: [] } },
     }),
   },
   { a: account("acc_0000conf", { label: "Team key", source: "config", health: { state: "needs_login" } }) },
@@ -70,7 +70,7 @@ const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
       label: "used@example.com",
       health: { state: "exhausted", until: iso(now + 26 * HOUR) },
     }),
-    w: read(100, 64, "Max 20x"),
+    w: read(100, 64, "Ultra"),
   },
   {
     a: account("acc_0000mdl0", {
@@ -80,7 +80,7 @@ const ACCOUNTS: { a: Account; w?: Windows; requests?: number }[] = [
     w: read(93, 30, "Team"),
     requests: 1204,
   },
-  { a: account("acc_0000serv", { label: "main@example.com" }), w: read(42, 7, "Max 20x"), requests: 3310 },
+  { a: account("acc_0000serv", { label: "main@example.com" }), w: read(42, 7, "Ultra"), requests: 3310 },
   {
     a: account("acc_0000free", { label: "free@example.com", extension: "pluxy/gemini" }),
     w: read(5, 1, "Free"),

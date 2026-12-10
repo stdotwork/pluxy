@@ -369,7 +369,7 @@ func limitByID(q *protocol.Quota, id string) *protocol.QuotaLimit {
 
 func TestQuotaPlanTier(t *testing.T) {
 	for plan, want := range map[string]string{
-		"free": "free", "guest": "free", "free_workspace": "free", "go": "10", "plus": "20",
+		"free": "free", "guest": "free", "free_workspace": "free", "go": "8", "plus": "20",
 		"prolite": "100", "pro": "200", "promax": "500", "team": "30", "business": "30",
 		"enterprise": "", "edu": "", "k12": "", "something_new": "",
 	} {

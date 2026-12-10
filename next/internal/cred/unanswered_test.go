@@ -25,7 +25,7 @@ type rotatingProvider struct {
 	now      func() time.Time
 }
 
-func (p *rotatingProvider) Refresh(ctx context.Context, a protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *rotatingProvider) Refresh(ctx context.Context, a protocol.Account, _ string) (*protocol.Credential, *llm.Error) {
 	if p.fakeProvider.started != nil {
 		p.fakeProvider.started <- struct{}{}
 	}
@@ -376,7 +376,7 @@ type sameProvider struct {
 	cred protocol.Credential
 }
 
-func (p *sameProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *sameProvider) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	c := p.cred
 	return &c, nil
 }

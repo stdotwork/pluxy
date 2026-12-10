@@ -25,7 +25,7 @@ import {
   useWindows,
   type Windows,
 } from "../kit/parts";
-import { backWhen } from "../kit/parts/account";
+import { backWhen, providerName } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { failureWord, stateText } from "../kit/states";
 import { ConfirmButton, type Kit, KitContext, type Loaded, Switch } from "../kit/ui";
@@ -106,6 +106,19 @@ const CASES: {
     group: "needs",
     word: "Needs sign-in",
     fix: { label: "See what to do", variant: "primary", href: "#/accounts/acc_1234abcd" },
+  },
+  {
+    name: "needs sign-in, lent by the home",
+    a: account({ source: "home", health: { state: "needs_login" } }),
+    group: "needs",
+    word: "Needs sign-in",
+    fix: { label: "See what to do", variant: "primary", href: "#/accounts/acc_1234abcd" },
+  },
+  {
+    name: "waiting for its home",
+    a: account({ source: "home", health: { state: "waiting_for_home", action: "check_home" } }),
+    group: "waiting",
+    word: "Waiting for home",
   },
   {
     name: "closed by provider",
@@ -242,6 +255,9 @@ test("the reasons say what happened and when it is back", () => {
   expect(r(account({ source: "config", health: { state: "needs_login" } }))).toBe(
     "Claude refused its key. Change it in pluxy's settings file.",
   );
+  expect(r(account({ source: "home", health: { state: "waiting_for_home" } }))).toBe(
+    "Claude is waiting for your home to send a new sign-in.",
+  );
   expect(r(account({ health: { state: "banned" } }))).toBe(
     "Claude closed this account. Check it with Claude, then turn it back on.",
   );
@@ -307,13 +323,13 @@ test("an account's name is its label, else its ID, never shown twice, and masked
 test("an account that needs the person or is turned off shows no limits, even when some were read, but keeps its plan pill", () => {
   const windows: Windows = {
     state: "read",
-    plan: "Max 20x",
+    plan: "Ultra",
     limits: [{ id: "five", window_seconds: 18000, used_percent: 10 }],
   };
   const banned = row(account({ health: { state: "banned" } }), { windows });
   expect(banned).not.toContain('data-part="limits"');
   expect(banned).toContain('data-part="plan-pill"');
-  expect(banned).toContain("Max 20x");
+  expect(banned).toContain("Ultra");
   expect(banned).toContain('data-tier="200"');
   const stored = row(
     account({
@@ -393,8 +409,8 @@ test("a routing row's plan uses the one plan ladder, core's tier first, and ther
 });
 
 test("a plan pill explains itself on hover and to screen readers when it has an explanation", () => {
-  expect(renderToString(<PlanPill name="Max 20x" step="200" about="A big plan" />)).toBe(
-    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Max 20x</span><span class="sr-only">A big plan</span></span>',
+  expect(renderToString(<PlanPill name="Ultra" step="200" about="A big plan" />)).toBe(
+    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Ultra</span><span class="sr-only">A big plan</span></span>',
   );
   expect(renderToString(<PlanPill name="Gold" />)).toBe(
     '<span class="b-pill b-plan" data-part="plan-pill">Gold</span>',
@@ -1255,4 +1271,9 @@ test("a failed limits read is read again when the page refreshes, and not before
   await settle();
   expect(calls).toEqual(["one", "one"]);
   await m.unmount();
+});
+
+test("a quota-only account is named after its own service", () => {
+  expect(providerName("pluxy/ollama-quota")).toBe("Ollama Cloud");
+  expect(providerName("pluxy/zai-quota")).toBe("Z.ai");
 });

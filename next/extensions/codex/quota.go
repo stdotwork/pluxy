@@ -58,7 +58,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := statusError(resp, "", false)
+		e := replyError(resp, "", false)
 		if e.Code == llm.CodeNotFound {
 			e.Scope = llm.ScopeEndpoint
 		}
@@ -146,7 +146,7 @@ func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a accou
 
 var planTiers = map[string]string{
 	"free": "free", "guest": "free", "free_workspace": "free",
-	"go": "10", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
+	"go": "8", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
 	"team": "30", "business": "30",
 }
 

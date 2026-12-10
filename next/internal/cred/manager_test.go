@@ -38,6 +38,7 @@ type fakeProvider struct {
 	noStart []bool
 	stopped bool
 	refused int
+	reasons []string
 }
 
 func (p *fakeProvider) Info() protocol.Info {
@@ -57,7 +58,7 @@ func (p *fakeProvider) Login(context.Context, protocol.Account, protocol.Login) 
 	panic("not used")
 }
 
-func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	if p.started != nil {
 		p.started <- struct{}{}
 	}
@@ -76,6 +77,7 @@ func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account) (*protoc
 	}
 	p.calls++
 	p.noStart = append(p.noStart, nostart.In(ctx))
+	p.reasons = append(p.reasons, reason)
 	if p.fail != nil {
 		return nil, p.fail
 	}
@@ -630,6 +632,44 @@ func TestRefreshAtSetsRenewalTime(t *testing.T) {
 	}
 }
 
+func TestRenewalSaysWhyItRuns(t *testing.T) {
+	cases := []struct {
+		name      string
+		expiresIn time.Duration
+		refreshAt time.Duration
+		start     func(m *Manager, version uint64)
+		want      string
+	}{
+		{"refresh_at came", 24 * time.Hour, -time.Second, func(m *Manager, _ uint64) { m.Credential(context.Background(), provID, "acct") }, protocol.RefreshScheduled},
+		{"access token about to expire", 2 * time.Minute, 0, func(m *Manager, _ uint64) { m.Credential(context.Background(), provID, "acct") }, protocol.RefreshExpiry},
+		{"access token expired", -time.Minute, 0, func(m *Manager, _ uint64) { m.Credential(context.Background(), provID, "acct") }, protocol.RefreshExpiry},
+		{"upstream refused it", time.Hour, 0, func(m *Manager, v uint64) { m.Rejected(context.Background(), "acct", v) }, protocol.RefreshRejected},
+		{"asked for", time.Hour, 0, func(m *Manager, _ uint64) { _, _ = m.Refresh(context.Background(), "acct") }, protocol.RefreshManual},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &fakeProvider{}
+			m, store := newManager(t, p, tc.expiresIn)
+			rec, _ := store.Get("acct")
+			if tc.refreshAt != 0 {
+				var err error
+				if rec, err = store.Update("acct", rec.Registration, rec.Version, func(r *Record) {
+					r.Credential.RefreshAt = time.Now().Add(tc.refreshAt).Unix()
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.start(m, rec.Version)
+			settled(t, m)
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if len(p.reasons) != 1 || p.reasons[0] != tc.want {
+				t.Errorf("refresh reasons %q, want [%s]", p.reasons, tc.want)
+			}
+		})
+	}
+}
+
 func TestDisableDuringRenewalKeepsRotatedToken(t *testing.T) {
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 2)}
 	m, store := newManager(t, p, -time.Minute)
@@ -696,7 +736,7 @@ func (b *failingBackend) Save(r Record) error {
 	return b.Backend.Save(r)
 }
 
-func TestRejectedGrantSaveFailureIsReported(t *testing.T) {
+func TestRejectedGrantThatCannotBeSavedServesAndIsSavedLater(t *testing.T) {
 	b := &failingBackend{Backend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
 	store, err := openStore(t, b)
 	if err != nil {
@@ -721,8 +761,27 @@ func TestRejectedGrantSaveFailureIsReported(t *testing.T) {
 	if err := <-refreshed; err == nil {
 		t.Error("Refresh succeeded although the provider refused the grant")
 	}
-	if c, _, e := m.Credential(context.Background(), provID, "acct"); e == nil || e.Code != llm.CodeAuth {
-		t.Errorf("Credential after the unrecorded refusal = %v, %v; want code auth", c, e)
+	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "a" {
+		t.Errorf("Credential after the unsaved refusal = %v, %v; want the unexpired a", c, e)
+	}
+	rec, _ := store.Get("acct")
+	if rec.State != StateReauth {
+		t.Errorf("state in memory %q, want %q", rec.State, StateReauth)
+	}
+	if m.Rejected(context.Background(), "acct", rec.Version) || p.refreshCalls() != 1 {
+		t.Errorf("refresh calls = %d, want 1: no renewal after the refusal", p.refreshCalls())
+	}
+	b.fail.Store(false)
+	deadline := time.Now().Add(10 * time.Second)
+	for len(store.Unsaved()) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the refusal was not saved once the disk worked again")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	recs, _, err := b.Load()
+	if err != nil || len(recs) != 1 || recs[0].State != StateReauth {
+		t.Errorf("saved records %+v, %v; want acct in state %q", recs, err, StateReauth)
 	}
 }
 

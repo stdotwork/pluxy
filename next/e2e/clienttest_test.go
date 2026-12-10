@@ -41,11 +41,12 @@ func TestClientTestCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installClientAddOns(t, base)
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
-	r := runCLI(t, cliEnv, "client", "connect", "claude-code")
+	r := runCLI(t, cliEnv, "client", "connect", "claude-code", "--model", "claude-sonnet-5-5")
 	if r.code != 0 {
-		t.Fatalf("pluxy client connect claude-code: %s", r)
+		t.Fatalf("pluxy client connect claude-code --model claude-sonnet-5-5: %s", r)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
 	if err != nil {

@@ -1,0 +1,81 @@
+package link
+
+import (
+	"encoding/json"
+	"sync"
+	"testing"
+)
+
+type leaseLog struct {
+	mu    sync.Mutex
+	homes []string
+	sets  [][]string
+	keeps [][]string
+}
+
+func (l *leaseLog) record(home string, accounts []json.RawMessage, keep []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	set := []string{}
+	for _, a := range accounts {
+		set = append(set, string(a))
+	}
+	l.homes = append(l.homes, home)
+	l.sets = append(l.sets, set)
+	l.keeps = append(l.keeps, keep)
+}
+
+func (l *leaseLog) last() ([]string, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.sets) == 0 {
+		return nil, 0
+	}
+	return l.sets[len(l.sets)-1], len(l.sets)
+}
+
+func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
+	p := newPair(t)
+	var got leaseLog
+	p.node.OnLeases(got.record)
+	p.approve(t, p.link(t).Match)
+	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"work"}`)}, nil)
+	eventually(t, "the device gets the home's set", func() bool {
+		set, _ := got.last()
+		return len(set) == 1 && set[0] == `{"id":"work"}`
+	})
+	if _, n := got.last(); n != 1 {
+		t.Fatalf("the device got %d lease sets, want only the one the home decided on", n)
+	}
+	p.home.Lend(nil, []string{"kept"})
+	eventually(t, "the device gets the empty set", func() bool {
+		set, n := got.last()
+		return n >= 2 && len(set) == 0
+	})
+	got.mu.Lock()
+	if k := got.keeps[len(got.keeps)-1]; len(k) != 1 || k[0] != "kept" {
+		t.Errorf("the device was told to keep %q, want [kept]", k)
+	}
+	for _, h := range got.homes {
+		if h != homeID {
+			t.Errorf("leases came in as from home %q, want %q", h, homeID)
+		}
+	}
+	got.mu.Unlock()
+
+	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"again"}`)}, nil)
+	eventually(t, "the device gets the third set", func() bool {
+		set, _ := got.last()
+		return len(set) == 1 && set[0] == `{"id":"again"}`
+	})
+	_, before := got.last()
+	p.node.Stop()
+	n := newNodeIn(p.nodeDir, Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
+	n.OnLeases(got.record)
+	n.Start()
+	t.Cleanup(n.Stop)
+	eventually(t, "a device that connects again gets the whole set again", func() bool {
+		set, count := got.last()
+		return count > before && len(set) == 1 && set[0] == `{"id":"again"}`
+	})
+}
