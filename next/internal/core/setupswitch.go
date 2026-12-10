@@ -18,7 +18,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/cpa"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -943,7 +943,7 @@ func (c *Core) switchAdvice(s cpa.Setup, r *cpa.Runner, answers string) []string
 func (c *Core) handleSetupSwitch(m *server.Management) {
 	m.Handle("POST /setup/switch", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		rep, err := c.SwitchFromCPA(r.Context(), req)
@@ -951,11 +951,11 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, rep)
+		respond.JSON(w, http.StatusOK, rep)
 	})
 	m.Handle("POST /setup/switch/back", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SwitchBackRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		rep, err := c.SwitchBack(r.Context(), req)
@@ -963,7 +963,7 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, rep)
+		respond.JSON(w, http.StatusOK, rep)
 	})
 }
 

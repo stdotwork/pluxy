@@ -14,6 +14,7 @@ const t = strings("parts.account", {
   serving: "Serving",
   turnedOff: "Turned off",
   needsSignIn: "{provider} no longer accepts its sign-in.",
+  waitingForHome: "{provider} is waiting for your home to send a new sign-in.",
   keyRefused: "{provider} refused its key. Change it in pluxy's settings file.",
   closed: "{provider} closed this account. Check it with {provider}, then turn it back on.",
   cannotBeRead: "pluxy cannot read this account's saved sign-in.",
@@ -61,6 +62,7 @@ export type ConditionKind =
   | "cooling"
   | "exhausted"
   | "needs_login"
+  | "waiting_for_home"
   | "banned"
   | "broken"
   | "no_provider"
@@ -96,6 +98,7 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
     return { kind: "needs_login", group: "needs", resting: [] };
   if (out === "banned") return { kind: "banned", group: "needs", resting: [] };
   if (providerMissing(a, running)) return { kind: "no_provider", group: "needs", resting: [] };
+  if (out === "waiting_for_home") return { kind: "waiting_for_home", group: "waiting", resting: [] };
   const blocks = a.cooldowns ?? [];
   const block = lastBlock(blocks, now);
   const oneModel =
@@ -130,6 +133,7 @@ const STATE: Record<ConditionKind, string> = {
   cooling: "cooling",
   exhausted: "exhausted",
   needs_login: "needs_login",
+  waiting_for_home: "waiting_for_home",
   banned: "banned",
   broken: "broken",
   no_provider: "no_provider",
@@ -187,6 +191,8 @@ export function accountReason(a: Account, c: Condition, now = Date.now()): strin
   switch (c.kind) {
     case "needs_login":
       return a.source === "config" ? t("keyRefused", { provider }) : t("needsSignIn", { provider });
+    case "waiting_for_home":
+      return t("waitingForHome", { provider });
     case "banned":
       return t("closed", { provider });
     case "broken":
@@ -231,7 +237,7 @@ export interface Fix {
 export function accountFix(a: Account, c: Condition): Fix | undefined {
   switch (c.kind) {
     case "needs_login":
-      return a.source === "config"
+      return a.source !== "login"
         ? { label: t("seeWhatToDo"), variant: "primary", href: accountHref(a.id) }
         : { label: t("signInAgain"), variant: "primary", href: accountHref(a.id, "sign-in") };
     case "broken":
@@ -248,6 +254,7 @@ export function accountFix(a: Account, c: Condition): Fix | undefined {
         ? { label: t("clearCooldown"), variant: "ghost", run: "clearCooldown" }
         : undefined;
     case "exhausted":
+    case "waiting_for_home":
       return undefined;
   }
 }
