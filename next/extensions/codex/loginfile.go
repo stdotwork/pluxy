@@ -20,7 +20,7 @@ const (
 
 var cliFileLogin = protocol.LoginMethod{
 	Method: cliFileMethod, Kind: protocol.LoginAPIKey, Label: "Codex CLI sign-in (auth.json)",
-	Inputs: []protocol.LoginInput{{Name: cliFileInput, Label: "Codex's auth.json", Secret: true}},
+	Inputs: []protocol.LoginInput{{Name: cliFileInput, Label: "auth.json from Codex", Secret: true}},
 	File:   &protocol.LoginFile{Import: "codex", Input: cliFileInput},
 }
 
