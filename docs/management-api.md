@@ -625,12 +625,12 @@ single-use refresh token sign each other out. In order, core:
 1. reads the file (`~/.codex/auth.json`: a regular file, not a link, of at most 1 MiB; 409 `conflict`
    otherwise, 404 `not_found` when it is gone);
 2. adds its account through the login method of an installed extension that takes the file (the
-   Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. An
-   account by that ID that pluxy already has is kept as it is: its credential may be newer than the
-   tool's copy;
+   Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
+   pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
+   works and pluxy got its credential after the file was last written; otherwise the file's replaces it;
 3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
 4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core;
-5. removes the file.
+5. reads the file once more and removes it if it is still the one core took.
 
 It replies 200 with `{"account", "removed", "connected", "problem"}` once the account is in pluxy:
 `removed` is the file core removed, `connected` is what `connect` replies, and `problem`, when a later
