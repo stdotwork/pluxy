@@ -34,6 +34,16 @@ func TestConformance(t *testing.T) {
 				GrantSettings: defaults,
 			}
 		},
+		PrepareLease: func(t *testing.T) conformance.Setup {
+			settings, _ := json.Marshal(map[string]string{"base_url": up.URL + "/" + string(conformance.ScenarioText) + "/v1"})
+			return conformance.Setup{
+				Account: protocol.Account{
+					ID:         "conformance",
+					Settings:   settings,
+					Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-conformance"},
+				},
+			}
+		},
 		Prepare: func(t *testing.T, s conformance.Scenario) conformance.Setup {
 			settings, _ := json.Marshal(map[string]string{"base_url": up.URL + "/" + string(s) + "/v1"})
 			key := "sk-conformance"

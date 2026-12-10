@@ -24,7 +24,7 @@ func flatCustomNS() string {
 }
 
 func foldedCustomNS() string {
-	return `{"type":"namespace","name":"ns","tools":[` + sqlTool + `,` + lookups(205) + `]}`
+	return `{"type":"namespace","name":"ns","tools":[` + sqlTool + `,` + lookups(maxTools+5) + `]}`
 }
 
 func wantCustomCall(t *testing.T, got map[string]any, name, ns, input string) {

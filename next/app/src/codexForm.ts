@@ -1,3 +1,5 @@
+import type { ServedModel } from "../../ui/kit/api/system";
+
 export const PACKAGE = "pluxy/codex-setup";
 export const CLIENT = "Codex";
 
@@ -68,3 +70,28 @@ export function fromFile(r: ReadBack): Form {
     models: r.models,
   };
 }
+
+export const importInput = (served: readonly ServedModel[]) => ({
+  models: served.map((m) => ({
+    slug: m.id,
+    upstream: m.upstream || m.id,
+    display_name: m.display_name ?? "",
+    non_codex: m.extension !== "pluxy/codex",
+  })),
+});
+
+export const withImported = (form: Form, found: readonly Model[]): Form => ({
+  ...form,
+  models: [...form.models, ...found.filter((f) => !form.models.some((h) => h.slug === f.slug))],
+});
+
+export const connectInput = (form: Form) => ({
+  model: form.model.trim(),
+  approval_model: form.approval,
+  remote_compaction: form.compaction,
+  agents: form.agents,
+  models: form.models.map(({ system_prompt_chars: _, system_prompt, ...m }) => ({
+    ...m,
+    ...(system_prompt?.trim() ? { system_prompt: system_prompt.trim() } : {}),
+  })),
+});

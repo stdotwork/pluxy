@@ -21,12 +21,15 @@ import {
 import {
   type Agents,
   CLIENT,
+  connectInput,
   type Form,
   fresh,
   fromFile,
+  importInput,
   type Model,
   PACKAGE,
   type ReadBack,
+  withImported,
 } from "./codexForm";
 import { PathText } from "./environmentBlock";
 import { plainReply, useShown } from "./toolWords";
@@ -296,33 +299,17 @@ export function CodexPage() {
     imports.run(async () => {
       const served = plainReply(await api.servedModels());
       if (!served.body) return served;
-      const r = await s.call<{ models: Model[]; missing: string[] }>("import", {
-        models: served.body.models.map((m) => ({
-          slug: m.id,
-          upstream: m.upstream || m.id,
-          display_name: m.display_name ?? "",
-          non_codex: m.extension !== "pluxy/codex",
-        })),
-      });
+      const r = await s.call<{ models: Model[]; missing: string[] }>(
+        "import",
+        importInput(served.body.models),
+      );
       if (r.body) {
-        const { models: found, missing: none } = r.body;
-        edit({
-          models: [...form.models, ...found.filter((f) => !form.models.some((h) => h.slug === f.slug))],
-        });
-        setMissing(none);
+        edit({ models: withImported(form, r.body.models).models });
+        setMissing(r.body.missing);
       }
       return r;
     });
-  const input = () => ({
-    model: form.model.trim(),
-    approval_model: form.approval,
-    remote_compaction: form.compaction,
-    agents: form.agents,
-    models: form.models.map(({ system_prompt_chars: _, system_prompt, ...m }) => ({
-      ...m,
-      ...(system_prompt?.trim() ? { system_prompt: system_prompt.trim() } : {}),
-    })),
-  });
+  const input = () => connectInput(form);
   const slugs = form.models.map((m) => m.slug);
   const held =
     form.models.length === 0

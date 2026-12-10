@@ -6,6 +6,7 @@ import type { AgentPage } from "./addonItems";
 import { Backups } from "./backups";
 import {
   CLIENT,
+  connectInput,
   type Form,
   fresh,
   fromFile,
@@ -155,20 +156,7 @@ export function ClaudeCodePage() {
         ? t("oneMNoteCustom", { window: form.window.toLocaleString("en-US") })
         : t("oneMNoteEntered");
   const unmade = s.preview?.create_folder;
-  const input = () => ({
-    ...(unmade ? { create_folder: unmade } : {}),
-    ...Object.fromEntries(
-      ROLES.flatMap((r) => [
-        [r, form.models[r].trim()],
-        [`${r}_1m`, (r !== "fable" || form.models[r].trim() !== "") && form.oneM[r]],
-      ]),
-    ),
-    startup_model: form.startup.trim(),
-    subagent_model: form.subagent.trim(),
-    max_context_tokens: form.window,
-    auto_compact_pct: form.pct,
-    disable_auto_compact: form.disable,
-  });
+  const input = () => connectInput(form, unmade);
   const held = ready(form) ? [] : [t("ranges")];
   const dirty = JSON.stringify(form) !== JSON.stringify(read);
   const home = env.record?.home;
