@@ -111,7 +111,7 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 	}
 	id := fa.ID
 	if _, ok := m.configured(id); ok {
-		return nil, importError(http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", id))
+		return nil, importError(http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
 	}
 	var existing *cred.Record
 	for _, rec := range m.creds.Records() {
@@ -216,6 +216,8 @@ func credImportError(err error) *ImportError {
 		return importError(http.StatusBadGateway, le.Code, le.Message)
 	case errors.Is(err, cred.ErrNotFound):
 		return importError(http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, cred.ErrInConfig):
+		return importError(http.StatusConflict, "in_config", err.Error())
 	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
 		return importError(http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, cred.ErrInvalid):
