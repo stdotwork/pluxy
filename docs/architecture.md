@@ -70,7 +70,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Both sides read the connection's messages through one loop that hands each type to its handler (`wire.go`), and keep their files through `store.go`. Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing beyond why its last link ended |
 | `service` | Core as the user's background service, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`), through one `Manager` (`manager.go`). On Linux a systemd user service: writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` (`systemd.go`). On Windows a sign-in task in Task Scheduler (`task.go`, `task_windows.go`) that runs `pluxy service run`, which starts core again whenever it stops and writes `logs/service.log` (`supervise.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
-| `secretshapes` | The table of secret shapes both redactors are tested against |
+| `secretshapes` | The table of secret shapes both redactors are tested against, and `NeverLeaks`, the never-leaks property the redaction tests share: seeded random secrets at random places in random text, cut at random points, checked absent from each output; and `ScrubLeaks`, the classes of text `scrub` is known to leak from, with examples: a shape property lets a secret through only when its place in the text is in one of them |
 | `scrub` | Removes secret values (tokens and keys by shape, labelled values) from provider error text and keeps its words |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
@@ -457,7 +457,8 @@ match.
   404 naming one of its files or its previous response is skipped the same way.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
-  needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also
+  needs a redaction test against `next/internal/secretshapes/shapes.go` and its `NeverLeaks`
+  property (`next/internal/secretshapes/neverleaks.go`). Provider error text is also
   scrubbed of secret shapes by `next/internal/scrub` where it enters core (`host.normalizeEvent`)
   and where core keeps or serves it (routing's summaries and saved state, saved sign-in refusals,
   `GET /logs`, notifications); a new place that keeps or serves it uses `scrub.Text`.
