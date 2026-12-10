@@ -670,7 +670,11 @@ func TestMaskDomainScopedIDsAreNotNames(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	perRun := (after.TotalAlloc - before.TotalAlloc) / runs
 	t.Logf("masking %d bytes allocated %d bytes per run (%.1fx body)", len(body), perRun, float64(perRun)/float64(len(body)))
-	if limit := uint64(len(body)) * 80; perRun > limit {
+	limit := uint64(len(body)) * 80
+	if raceDetector {
+		limit = uint64(len(body)) * 2000
+	}
+	if perRun > limit {
 		t.Errorf("masking %d bytes allocated %d bytes, want at most %d", len(body), perRun, limit)
 	}
 }
