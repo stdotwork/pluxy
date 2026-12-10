@@ -151,7 +151,7 @@ func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a accou
 
 var planTiers = map[string]string{
 	"free": "free", "guest": "free", "free_workspace": "free",
-	"go": "10", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
+	"go": "8", "plus": "20", "prolite": "100", "pro": "200", "promax": "500",
 	"team": "30", "business": "30",
 }
 

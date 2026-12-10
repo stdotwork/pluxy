@@ -271,7 +271,7 @@ func TestProtocolErrorsAreRedacted(t *testing.T) {
 	_, errs["check"] = ext.Check(ctx, account)
 	_, errs["quota"] = ext.Quota(ctx, account)
 	_, errs["models"] = ext.Models(ctx, account)
-	_, errs["refresh"] = ext.Refresh(ctx, account)
+	_, errs["refresh"] = ext.Refresh(ctx, account, protocol.RefreshScheduled)
 	login := ext.Login(ctx, account, protocol.Login{Method: "m"})
 	errs["login"] = login.Next().Error
 	login.Close()

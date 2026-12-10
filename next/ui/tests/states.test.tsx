@@ -14,7 +14,7 @@ function coreStates(file: string, prefix: string): string[] {
 test("every account and health state core can send has plain words", () => {
   expect(coreStates("internal/cred/store.go", "State").sort()).toEqual(["active", "reauth_required"]);
   expect(coreStates("internal/route/health.go", "Health").sort()).toEqual(
-    ["banned", "broken", "cooling", "disabled", "exhausted", "needs_login", "ok"].sort(),
+    ["banned", "broken", "cooling", "disabled", "exhausted", "needs_login", "ok", "waiting_for_home"].sort(),
   );
   const words = (state: string) => [stateText(state, "account"), stateTone(state, "account")];
   expect(words("active")).toEqual(["Serving", "ok"]);
@@ -23,6 +23,7 @@ test("every account and health state core can send has plain words", () => {
   expect(words("cooling")).toEqual(["Cooling down", "warn"]);
   expect(words("exhausted")).toEqual(["Limit used up", "warn"]);
   expect(words("needs_login")).toEqual(["Needs sign-in", "danger"]);
+  expect(words("waiting_for_home")).toEqual(["Waiting for home", "warn"]);
   expect(words("banned")).toEqual(["Closed by provider", "danger"]);
   expect(words("disabled")).toEqual(["Turned off", "muted"]);
   expect(words("broken")).toEqual(["Cannot be read", "danger"]);

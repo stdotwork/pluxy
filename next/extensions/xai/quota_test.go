@@ -291,6 +291,41 @@ func TestQuotaPlanTier(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		userTier string
+		wantPlan string
+		wantTier string
+	}{
+		{"GrokPro", "SuperGrok", "30"},
+		{"SuperGrokPro", "SuperGrok Heavy", ""},
+		{"Free", "Free", "free"},
+		{"XBasic", "X Basic", ""},
+		{"SuperGrokLite", "SuperGrokLite", ""},
+	} {
+		t.Run("user/"+tc.userTier, func(t *testing.T) {
+			srv := xaitest.New(t)
+			srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/v1/billing":
+					w.Write([]byte(xaitest.BillingBody))
+				case "/v1/user":
+					_ = json.NewEncoder(w).Encode(map[string]string{"subscriptionTier": tc.userTier})
+				default:
+					http.Error(w, "no", http.StatusNotFound)
+				}
+			}
+			a, _ := srv.Grant()
+			q, err := quotaOf(t, srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: a})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if q.Plan != tc.wantPlan || q.PlanTier != tc.wantTier {
+				t.Errorf("plan %q, tier %q; want %q, %q", q.Plan, q.PlanTier, tc.wantPlan, tc.wantTier)
+			}
+		})
+	}
+
 	t.Run("official api", func(t *testing.T) {
 		srv := xaitest.New(t)
 		srv.Billing = func(w http.ResponseWriter, r *http.Request) {
