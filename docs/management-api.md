@@ -587,7 +587,8 @@ keeps the files as they were, to put them back.
   also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
   that Codex has a template for; 422 `refused` when there is none ("add an account first").
 - Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
-  in the home folder of the user core runs as. Every other setting in the file stays as written;
+  in the home folder of the user core runs as. When the tool's folder (`~/.claude`, `~/.codex`) does
+  not exist yet (the tool has not run on the machine), its add-on makes it. Every other setting in the file stays as written;
   settings that would send another credential are taken out.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
@@ -1053,7 +1054,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `public_id` | The short stable ID client replies name the account by, never an email address or a label: `acc_` and 8 hex digits, a keyed digest of the ID. An ID of that shape is its own `public_id`. The key is made at the first start and kept in `state/account-key` beside the config. `X-Pluxy-Account`, the header a request pins an account by, takes either ID |
 | `source` | `config` for an account set in the config, `login` for one added by a login, `home` for one your home lends this device |
 | `edit_in_file` | For an account set in the config whose fields `PATCH` cannot write, why: core runs on a CLIProxyAPI `config.yaml`, so they change only in that file. Absent otherwise |
-| `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back), and its label |
+| `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back; pluxy sends no more automatic renewals for it (a refresh by hand still works), and it still serves requests with its access token until `expires_at`, unless the renewal was tried because the provider refused that token: then it is held at once), and its label |
 | `disabled`, `reason` | Whether a person turned it off (an account set in the config too: see `PATCH /accounts/{id}`); why it needs a new sign-in |
 | `health` | The account's state in one word (below) |
 | `priority`, `weight`, `quota_only`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `endpoint`, `proxy_url`, `headers`, `timeouts` | Its routing fields. `proxy_url` and secret header values are shown with placeholders. `quota_only` is `true` for an account that only shows its quota, which every account of a quota reader does |
@@ -1062,6 +1063,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `check` | The result of core's last account check: `state` (`checking`, `ok`, `failed`, `not_checked`), `detail`, `error` and `at`. Absent while core has none |
 | `quota` | `{"fetched_at", "source", "quota"}`, the last quota reading of the account ([Quota readings](#quota-readings)): `source` is `check` for a reading core asked the provider for (`GET /accounts/{id}/quota`, routing, a package), and `reply` for one a reply the account served showed, merged into the one before. Kept across restarts until the account is removed, and absent for an account never read. The list reads nothing from providers to fill it |
 | `created_at`, `updated_at`, `version`, `expires_at`, `refreshable`, `renewal_error` | The credential's record for an account added by a login |
+| `serves_until` | For an account added by a login whose renewal the provider refused (`reauth_required`) and that still serves requests with its access token, when that token expires and routing holds it. Absent otherwise |
 
 `health`:
 
@@ -1075,7 +1077,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `ok` | Serving | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
 | `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check or any usage reading finds it has room |
-| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
+| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row. After a refused renewal the account keeps serving until its access token expires (`serves_until`), and `why` ends with that time; when a refused request started the renewal, it is held at once | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
 | `banned` | The provider closed or suspended the account, or refused it (no credit, no access) three times in a row | When a check at `next_check` finds it works again, or when a person enables it or signs in again |
 | `disabled` | Turned off by a person | When a person enables it |
 | `broken` | Its credential file cannot be read; `why` names the file | When the file is fixed or replaced and core restarts, or the account is removed |
@@ -1363,7 +1365,7 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `notification` | A package raised a [notification](#notifications): the notification as `GET /notifications` lists it |
 | `ext.<package>.<event>` | A package published one of its own events with the `events.emit` host call ([protocol.md](protocol.md#host-calls)), such as `ext.acme/quota-alerts.running_low`: `data` is the data it sent, with the package's secrets removed |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
-| `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some piece shows quota |
+| `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some `quota.account` or `quota.pool` piece shows them. A `quota.history` piece sends none: the panel and the app read it again every `refresh_seconds` |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed`,
@@ -1385,7 +1387,8 @@ A package can declare UI pieces in its manifest (`contributes.pieces`): small ca
 charts or annotations that the panel and the app draw in named slots of their pages. A piece's data
 comes from the package's program (`source` `program`, the default), or core computes it with no
 program: `counter` (one of the package's daily counters), `quota.account` (the account's last quota
-reading) or `quota.pool` (each provider's quota pooled across its accounts). The slots are
+reading), `quota.pool` (each provider's quota pooled across its accounts) or `quota.history` (the
+account's quota readings of the last 30 days). The slots are
 `home.card`, `account.detail`, `usage.chart`, `request.detail`, `extension.detail`,
 `tools.connection` and `tray` (a line in the desktop app's tray menu: `<title>: <value> <unit>`;
 `stat` only); `routing.strategy` takes no pieces yet, and shows only
@@ -1426,6 +1429,16 @@ turned off, removed, or its files change. Core's own sources are computed at eac
   are not turned off,
   labelled `<provider title> · <limit label>`: the share left is the mean of the accounts' shares
   left, and `resets_at` the soonest reset among the accounts that will get quota back.
+- `quota.history`: a `line` `chart` with unit `%`, in `account.detail` only: one series (at most 4)
+  per limit of the account's newest reading in the last 30 days that has a percent (or a `used`
+  and `limit` that give one), in that reading's order, labelled as `quota.account` labels its
+  items and matched across readings by the limit's `id`; each point is `[t, used percent]` with
+  the value held between 0 and 100. Core thins the readings so a series never has more than 500
+  points: by a reading's age, those of the last 24 hours in 12-minute slots, of the last 7 days in
+  2-hour slots and older ones in 12-hour slots, keeping the lowest and the highest reading of each
+  slot, then adds the newest reading as the last point. Readings dated after now are left out. With
+  nothing to draw (no reading in the last 30 days, or the newest has no limit with a percent) it is one series
+  labelled `Used` with no points, and an error reading the readings comes as the piece's `error`.
 
 `suggestions` lists packages that a registry core reads (each configured registry, then the one
 that comes with pluxy) suggests for the slot (its index lists the slot in the package's `slots`;

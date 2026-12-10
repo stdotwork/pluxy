@@ -178,6 +178,11 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 }
 
 func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
+	b := holdBootstrap(out)
+	return b.end(s.relayFrames(ctx, c, b, rep))
+}
+
+func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
 	dec := openairesponses.NewStreamDecoder()
 	idleLimit := sdk.IdleTimeout(ctx, wsIdleTimeout)
 	var idle *time.Timer
@@ -187,7 +192,6 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		defer idle.Stop()
 		idleC = idle.C
 	}
-	sent := false
 	accountID := ""
 	if info, ok := sdk.UpstreamInfo(ctx); ok {
 		accountID = info.AccountID
@@ -216,18 +220,12 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		events, err := dec.Decode(repaired)
 		if err != nil {
 			classified := rep.classify(failedFirst(events, err))
-			err := frameError(data, classified, rep.model, rep.modelLevelCooling)
-			if sent {
-				return afterOutput(err)
-			}
-			refusedBeforeContent(err)
-			return err
+			return frameError(data, classified, rep.model, rep.modelLevelCooling)
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {
 				return err
 			}
-			sent = true
 			if ev.Terminal() {
 				return nil
 			}
