@@ -791,7 +791,9 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	if len(changes) > 0 || settings != nil {
 		change = func(a *route.Account) error {
 			for _, c := range changes {
-				_ = c(a)
+				if err := c(a); err != nil {
+					return fmt.Errorf("%w: %v; the account changed while it was being edited: read it again", cred.ErrConflict, err)
+				}
 			}
 			if settings == nil {
 				return nil
