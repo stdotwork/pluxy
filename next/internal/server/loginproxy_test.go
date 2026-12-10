@@ -34,7 +34,7 @@ func (p *proxyRecorder) Login(_ context.Context, a protocol.Account, _ protocol.
 	return &grantedLogin{}
 }
 
-func (p *proxyRecorder) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *proxyRecorder) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	return nil, &llm.Error{Code: llm.CodeUnsupported}
 }
 

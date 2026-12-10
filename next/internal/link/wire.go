@@ -46,6 +46,7 @@ const (
 	msgPong     = "pong"
 	msgUnlinked = "unlinked"
 	msgLeases   = "leases"
+	msgLeaseAsk = "lease.ask"
 )
 
 type Self struct {
@@ -68,6 +69,11 @@ type leasesMessage struct {
 	Type     string            `json:"type"`
 	Accounts []json.RawMessage `json:"accounts"`
 	Keep     []string          `json:"keep,omitempty"`
+}
+
+type leaseAsk struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
 }
 
 type peer struct {
