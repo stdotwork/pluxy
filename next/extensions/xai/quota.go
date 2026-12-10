@@ -163,7 +163,7 @@ func readQuotaReply(ctx context.Context, req *http.Request) ([]byte, *llm.Error)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, upstreamError(resp, "")
+		return nil, replyError(resp, "")
 	}
 	body, err := bounded.ReadAll(resp.Body, quotaBodyLimit)
 	if errors.Is(err, bounded.ErrTooLarge) {

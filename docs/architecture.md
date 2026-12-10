@@ -202,11 +202,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
   only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
-  makes it follow none, for login and token requests. Antigravity, Codex and `next/examples/oauth`
-  use it; the other provider extensions still build their own clients and redirect checks. Codex's
-  token renewal and sign-in code exchange have no time limit of their own beyond the sign-in's or
-  the call's, so a renewal the token endpoint answers slowly, after it already rotated the refresh
-  token, is not lost.
+  makes it follow none, for login and token requests. Antigravity, Codex, xAI and
+  `next/examples/oauth` use it; the other provider extensions still build their own clients and
+  redirect checks. Codex's token renewal and sign-in code exchange have no time limit of their own
+  beyond the sign-in's or the call's, so a renewal the token endpoint answers slowly, after it
+  already rotated the refresh token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
@@ -243,13 +243,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
   when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
   whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity and Codex relay their streams with
+  retryable only before any event was sent. Antigravity, Codex and xAI relay their streams with
   `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
   extension's own screen or classifier returns, and is retryable only when the probe was never
-  sent.
+  sent. xAI's API key sign-in uses it.
 - `sdk.BindKeyAddress` records on an API key the address its sign-in checked it against, when that
   is not the provider's own, and `sdk.BoundKey` reads it back. `sdk.KeyAt` refuses a URL outside it,
   and `sdk.WithKeyAddress` with `sdk.KeyRedirect` keeps redirects inside it. The Claude and Codex
@@ -261,8 +261,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   over, and sends each poll with the call's context. It removes the device code from every error,
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
-  is replaced by one that wraps nothing. Codex's device sign-in polls with it, taking 403 and 404
-  as "not approved yet", as the official Codex client does.
+  is replaced by one that wraps nothing. Codex's and xAI's device sign-ins poll with it; Codex
+  takes 403 and 404 as "not approved yet", as the official Codex client does.
 - `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
   127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
   before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL
@@ -270,8 +270,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   redirect with a 400, asks again after a paste that is not this sign-in's result, and closes the
   listener when it returns. `sdk.CallbackPorts` reads a method's `callback_port` input. The Codex,
   Claude and Antigravity browser sign-ins use it.
-  `next/examples/oauth` uses all three; the provider extensions still carry their own copies of
-  the API key helper, and all but Codex their own copies of the device-code helper.
+  `next/examples/oauth` uses all three; the provider extensions other than xAI still carry their
+  own copies of the API key helper, and all but Codex and xAI their own copies of the device-code
+  helper.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
