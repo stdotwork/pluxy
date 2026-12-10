@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.54
+# pluxy extension protocol, version 0.55
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -1407,7 +1407,17 @@ is sent as code `extension_timeout`, status `504`, scope `endpoint` and retryabl
 handler has sent an event or has made a later upstream request. A request the handler sends through
 `sdk.TrackSend` is the exception once any of it may have been written: the handler's own error
 stands, so a request the upstream may have run (such as an xAI video create) is not moved to
-another account. Once a response byte has arrived, a timeout ends the stream or request with an
+another account. Core keeps to that rule for every call that makes something upstream, whatever the
+extension marks: an `openai.rest` or `gemini.rest` call whose client method is `POST` or `PATCH`, an
+`xai.videos.generations`, `xai.videos.edits` or `xai.videos.extensions` call, and a
+`gemini.interactions` request with `"background": true` go to another account, or to the same one
+again, only after an error that shows the upstream did not run them: an upstream status from 400 to
+499; code `invalid_request`, `auth`, `permission`, `account_closed`, `not_found`, `rate_limit`,
+`quota`, `unsupported` or `extension_unavailable`; or an error the extension marks retryable (such
+as a refused connection), as it may only when the upstream certainly did not run the call, unless
+its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`. Any other
+error, a timeout included, reaches the client, since none of these providers takes an idempotency
+key on such a call and a second attempt could make the file, batch or job twice. Once a response byte has arrived, a timeout ends the stream or request with an
 error instead; a `total_ms` that fires after the response headers is not retry-safe either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
@@ -1993,7 +2003,9 @@ A lease:
 
 Answer from the stored credential, without reaching the provider, unless the provider can mint a
 token for calls only (a service account's access token, a downscoped token); then the lease holds
-that token and its `expires_at`. Never start a sign-in or spend a refresh token to make a lease.
+that token and its `expires_at`. A lease holding a minted token should have more than 20 minutes to
+live, because the core that lends it asks for the next one 15 minutes before it expires. Never
+start a sign-in or spend a refresh token to make a lease.
 
 | Failure | Report |
 | --- | --- |
@@ -2627,6 +2639,7 @@ before core sends the next. A strategy's call:
 | Field | Meaning |
 | --- | --- |
 | `router`, `kind` | The strategy's or virtual model's `id`, and `strategy` or `model`. |
+| `preview` | Since 0.55, set only to `true`: see [Previews](#previews). |
 | `budget_ms` | How long core waits for the result from when it sent the call. Past it, core closes the connection and routes without the answer. |
 | `strategy.model` | The model the accounts are asked for: the client's, or the current step's of a chain or a virtual model. |
 | `strategy.reason`, `strategy.failed` | `first` for the request's first account; `retry` after an attempt failed, with `failed`: that attempt's `model`, `account` and `code`. |
@@ -2682,8 +2695,21 @@ In Go, set `sdk.Extension.Strategies` and `sdk.Extension.VirtualModels` to a han
 The SDK lists `hook` and `route`, takes route calls on the same connections as hooks, and ends a
 handler's context when the call's budget has passed. A strategy answers `&sdk.StrategyResult{Order,
 Valid}`, a virtual model `&sdk.VirtualModelResult{Targets, State}`; an error, a panic or a nil result
-is answered as `error`, and the connection stays open. `pluxy ext new --kind router` writes a package
+is answered as `error`, and the connection stays open. A preview reaches the same handler with
+`Preview` set on the call. `pluxy ext new --kind router` writes a package
 with one of each, and the conformance kit sends each router a few calls and checks the answers.
+
+### Previews
+
+Since 0.55, core may send a route call with `"preview": true`, to show what the router would
+answer now without a request: `pluxy route` and `GET /route` ask for a dry run this way. A preview
+asks a strategy for the first account of a request (`reason` `first`), and a virtual model as for
+the next request of a session (with its `reason`, `previous`, `failed` and `state`) or of no
+session. It carries an empty `request` and no `prompt`. The program answers it as it would answer
+the same call for a request, and must not change any state it keeps because of it. Core keeps
+nothing of the answer: no `state`, no order for `valid_ms`, and the call counts toward no counter
+or breaker of the router. Core sends previews only to a program that reports 0.55 or later; a
+program that keeps no state of its own needs no change to answer them.
 
 ## Commands
 
@@ -2980,7 +3006,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.54. An extension reports the minor version it
+raise the minor version: this document is version 0.55. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3045,4 +3071,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.52 | [Leases](#lease): the `lease` operation and its `lease.done` frame. |
 | 0.53 | A model's `native` entry and a model list's `native_format` ([`models`](#models)). |
 | 0.54 | What a provider declares about its credentials: describe's `credential`, with the `data` members that are not secret and its upstream's public key prefixes ([What a provider declares](#what-a-provider-declares), [Secrets](#secrets)). |
+| 0.55 | Previews: `preview` on a [route call](#route-calls). |
 

@@ -1,0 +1,384 @@
+{
+  "case": "corpus: gemini-generate/gemini-api-key/function-response-turn#0",
+  "format": "gemini.generate_content",
+  "parsed": {
+    "model": "gemini-corpus",
+    "stream": false,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather in Paris?",
+            "origin": {
+              "format": "gemini.generate_content",
+              "path": "contents[0].parts[0]"
+            }
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "gemini.generate_content",
+          "path": "contents[0]"
+        }
+      },
+      {
+        "type": "tool_call",
+        "call_id": "fc-1",
+        "name": "get_weather",
+        "arguments": "{\"city\":\"Paris\"}",
+        "origin": {
+          "format": "gemini.generate_content",
+          "path": "contents[1].parts[0]",
+          "raw": {
+            "thoughtSignature": "CiQB0e2Kb7sigA1"
+          }
+        }
+      },
+      {
+        "type": "tool_result",
+        "call_id": "fc-1",
+        "output": "{\"temp\":18}",
+        "origin": {
+          "format": "gemini.generate_content",
+          "path": "contents[2].parts[0]"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "Get the current weather for a city",
+        "parameters": {
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "type": "object"
+        },
+        "origin": {
+          "format": "gemini.generate_content",
+          "path": "tools[0].functionDeclarations[0]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "gemini.generate_content",
+      "raw": {
+        "generationConfig": {
+          "responseSchema": {
+            "type": "OBJECT",
+            "properties": {
+              "summary": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "summary"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Weather in Paris?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "id": "fc-1",
+                "input": {
+                  "city": "Paris"
+                },
+                "name": "get_weather",
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": "{\"temp\":18}",
+                "tool_use_id": "fc-1",
+                "type": "tool_result"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gemini-corpus",
+        "stream": false,
+        "tools": [
+          {
+            "description": "Get the current weather for a city",
+            "input_schema": {
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            },
+            "name": "get_weather"
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "contents[1].parts[0].thoughtSignature",
+          "detail": "no place for it in anthropic.messages"
+        },
+        {
+          "kind": "dropped",
+          "path": "generationConfig",
+          "detail": "no place for it in anthropic.messages"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Weather in Paris?"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "parts": [
+              {
+                "functionCall": {
+                  "args": {
+                    "city": "Paris"
+                  },
+                  "id": "fc-1",
+                  "name": "get_weather"
+                },
+                "thoughtSignature": "CiQB0e2Kb7sigA1"
+              }
+            ],
+            "role": "model"
+          },
+          {
+            "parts": [
+              {
+                "functionResponse": {
+                  "id": "fc-1",
+                  "name": "get_weather",
+                  "response": {
+                    "result": "{\"temp\":18}"
+                  }
+                }
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {
+          "responseSchema": {
+            "type": "OBJECT",
+            "properties": {
+              "summary": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "summary"
+            ]
+          }
+        },
+        "model": "gemini-corpus",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Get the current weather for a city",
+                "name": "get_weather",
+                "parametersJsonSchema": {
+                  "properties": {
+                    "city": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ],
+                  "type": "object"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "gemini-corpus",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          },
+          {
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "extra_content": {
+                  "google": {
+                    "thought_signature": "CiQB0e2Kb7sigA1"
+                  }
+                },
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Paris\"}"
+                },
+                "id": "fc-1",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "{\"temp\":18}",
+            "tool_call_id": "fc-1"
+          }
+        ],
+        "stream": false,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Get the current weather for a city",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "generationConfig",
+          "detail": "no place for it in openai.chat"
+        }
+      ]
+    },
+    "openai.responses": {
+      "body": {
+        "model": "gemini-corpus",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Weather in Paris?",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          },
+          {
+            "arguments": "{\"city\":\"Paris\"}",
+            "call_id": "fc-1",
+            "name": "get_weather",
+            "type": "function_call"
+          },
+          {
+            "call_id": "fc-1",
+            "output": "{\"temp\":18}",
+            "type": "function_call_output"
+          }
+        ],
+        "stream": false,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get the current weather for a city",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "contents[1].parts[0].thoughtSignature",
+          "detail": "no place for it in openai.responses"
+        },
+        {
+          "kind": "dropped",
+          "path": "generationConfig",
+          "detail": "no place for it in openai.responses"
+        }
+      ]
+    }
+  }
+}

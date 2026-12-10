@@ -30,6 +30,7 @@ type restUpstream struct {
 	calls       []llm.OpenAIREST
 	reqs        []llm.Request
 	missing     func(account string) bool
+	timeout     func(account string) bool
 	content     []byte
 	pause       time.Duration
 	refuse      func(account string) bool
@@ -94,6 +95,9 @@ func (u *restUpstream) endpoint(_ context.Context, _ string, a protocol.Account,
 	if u.missing != nil && u.missing(a.ID) {
 		return restFail(&llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Status: http.StatusNotFound,
 			Message: "Not Found", Raw: json.RawMessage(`{"detail":"Not Found"}`)})
+	}
+	if u.timeout != nil && u.timeout(a.ID) {
+		return restFail(&llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "timed out"})
 	}
 	reply := func(body string) route.Stream { return &events{evs: restReply("application/json", body)} }
 	made := func(prefix string) string {
@@ -515,6 +519,32 @@ func TestOpenAIRESTCreateOnAHostWithoutTheResource(t *testing.T) {
 	w = restCall(h, http.MethodGet, "/v1/batches", "", nil, nil)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"message":"Not Found"`) {
 		t.Fatalf("a list no host offers: %d %s, want the host's 404", w.Code, w.Body)
+	}
+}
+
+func TestOpenAIRESTCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, path string
+		body               []byte
+		wantTried          []string
+		wantOK             bool
+	}{
+		{"create", http.MethodPost, "/v1/files", []byte("x"), []string{"a"}, false},
+		{"retrieve", http.MethodGet, "/v1/files/file-elsewhere", nil, []string{"a", "b"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newRESTUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+			u.owner["file-elsewhere"] = "team-b"
+			u.timeout = func(account string) bool { return account == "a" }
+			src := &swapSource{}
+			src.g.Store(restGeneration(t, u, nil, route.NewState(), restAccount("a", 10), restAccount("b", 0)))
+			h := NewHandler(src, nil)
+			w := restCall(h, tc.method, tc.path, "text/plain", tc.body, nil)
+			tried, _ := u.take()
+			if !slices.Equal(tried, tc.wantTried) || (w.Code == http.StatusOK) != tc.wantOK {
+				t.Fatalf("%d %s after %v, want ok=%v after %v", w.Code, w.Body, tried, tc.wantOK, tc.wantTried)
+			}
+		})
 	}
 }
 
