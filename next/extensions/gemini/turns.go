@@ -10,7 +10,7 @@ import (
 // emptyUserTurn is the turn Google needs where a request has no user turn to start or end with.
 const emptyUserTurn = `{"role":"user","parts":[{"text":""}]}`
 
-func fixTurns(body []byte, vertex, stream, translated bool) []byte {
+func fixTurns(body []byte, vertex, translated bool) []byte {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(body, &m) != nil {
 		return body
@@ -22,18 +22,7 @@ func fixTurns(body []byte, vertex, stream, translated bool) []byte {
 	// Function responses go in the order of the calls they answer, and one with no name takes its
 	// call's name (geminigenerate.OrderFunctionResponses): Gemini matches them by position.
 	contents, changed := geminigenerate.OrderFunctionResponses(contents)
-	lead := func() {
-		if turnRole(contents[0]) == "model" {
-			contents = append([]json.RawMessage{json.RawMessage(emptyUserTurn)}, contents...)
-			changed = true
-		}
-	}
-	// On Vertex AI, trailing model turns made only of thoughts (a replayed reasoning item) are
-	// dropped first, keeping at least one turn.
-	drop := func() {
-		if !vertex {
-			return
-		}
+	if vertex {
 		keep := len(contents)
 		for keep > 1 && thoughtOnlyModelTurn(contents[keep-1], translated) {
 			keep--
@@ -43,12 +32,9 @@ func fixTurns(body []byte, vertex, stream, translated bool) []byte {
 			changed = true
 		}
 	}
-	if stream {
-		drop()
-		lead()
-	} else {
-		lead()
-		drop()
+	if turnRole(contents[0]) == "model" {
+		contents = append([]json.RawMessage{json.RawMessage(emptyUserTurn)}, contents...)
+		changed = true
 	}
 	if last := contents[len(contents)-1]; endsWithUnansweredModelTurn(last) {
 		contents = append(contents, json.RawMessage(emptyUserTurn))

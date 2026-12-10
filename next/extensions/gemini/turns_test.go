@@ -62,7 +62,6 @@ func TestFixTurns(t *testing.T) {
 		name          string
 		contents      []string
 		vertex        bool
-		stream        bool
 		translated    bool
 		want          string
 		wantUnchanged bool
@@ -86,9 +85,9 @@ func TestFixTurns(t *testing.T) {
 		{name: "Vertex drops a trailing signature-only turn of a translated request", contents: []string{user, `{"role":"model","parts":[{"text":"","thoughtSignature":"sig"}]}`}, vertex: true, translated: true, want: "user:text"},
 		{name: "Vertex keeps a signature-only turn of a Gemini client's request", contents: []string{user, `{"role":"model","parts":[{"text":"","thoughtSignature":"sig"}]}`}, vertex: true, want: "user:text model:empty user:empty"},
 		{name: "Vertex keeps a signature-only turn that has visible text with it", contents: []string{user, `{"role":"model","parts":[{"text":"","thoughtSignature":"sig"},{"text":"a"}]}`}, vertex: true, translated: true, want: "user:text model:empty user:empty"},
-		{name: "one thought turn on Vertex, not streamed", contents: []string{thought}, vertex: true, want: "user:empty"},
-		{name: "one thought turn on Vertex, streamed", contents: []string{thought}, vertex: true, stream: true, want: "user:empty model:thought user:empty"},
-		{name: "one thought turn on the Gemini API, not streamed", contents: []string{thought}, want: "user:empty model:thought user:empty"},
+		{name: "Vertex keeps a request's only turn when it is a thought", contents: []string{thought}, vertex: true, want: "user:empty model:thought user:empty"},
+		{name: "Vertex keeps the first turn when every turn is a thought", contents: []string{thought, thought}, vertex: true, want: "user:empty model:thought user:empty"},
+		{name: "one thought turn on the Gemini API", contents: []string{thought}, want: "user:empty model:thought user:empty"},
 		{name: "assistant is the model's role at the end", contents: []string{user, `{"role":"assistant","parts":[{"text":"a"}]}`}, want: "user:text assistant:text user:empty"},
 		{name: "assistant is not a model first turn", contents: []string{`{"role":"assistant","parts":[{"text":"a"}]}`, user}, want: "assistant:text user:text", wantUnchanged: true},
 		{name: "a turn with no role is left", contents: []string{`{"parts":[{"text":"a"}]}`}, want: ":text", wantUnchanged: true},
@@ -96,7 +95,7 @@ func TestFixTurns(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			body := []byte(`{"contents":[` + strings.Join(tt.contents, ",") + `],"generationConfig":{"seed":9007199254740993},"note":"<a&b>"}`)
-			got := fixTurns(body, tt.vertex, tt.stream, tt.translated)
+			got := fixTurns(body, tt.vertex, tt.translated)
 			if s := shapes(t, got); s != tt.want {
 				t.Fatalf("turns = %q, want %q\nbody: %s", s, tt.want, got)
 			}
@@ -113,7 +112,7 @@ func TestFixTurns(t *testing.T) {
 }
 
 func TestFixTurnsAddedTurn(t *testing.T) {
-	got := fixTurns([]byte(`{"contents":[{"role":"model","parts":[{"text":"a"}]}]}`), false, false, false)
+	got := fixTurns([]byte(`{"contents":[{"role":"model","parts":[{"text":"a"}]}]}`), false, false)
 	var b struct {
 		Contents []json.RawMessage `json:"contents"`
 	}
@@ -129,7 +128,7 @@ func TestFixTurnsAddedTurn(t *testing.T) {
 
 func TestFixTurnsLeavesOtherBodies(t *testing.T) {
 	for _, body := range []string{``, `not json`, `[]`, `{}`, `{"contents":[]}`, `{"contents":"x"}`, `{"contents":null}`, `{"generateContentRequest":{"contents":[{"role":"model","parts":[]}]}}`} {
-		if got := fixTurns([]byte(body), true, true, true); string(got) != body {
+		if got := fixTurns([]byte(body), true, true); string(got) != body {
 			t.Errorf("fixTurns(%q) = %q", body, got)
 		}
 	}
