@@ -40,7 +40,10 @@ GitHub release ([Ways to install a package](#ways-to-install-a-package)).
 ## Packages that come with pluxy
 
 Besides the providers, pluxy's bundled registry carries packages of its own, in
-`next/extensions/`. Core installs none of them until you ask; setup offers the ones marked so.
+`next/extensions/`. With `-clients <programs>`, `pluxy-pack` also packs the coding-tool add-ons
+(`"kind": "client"`) from `next/app-tools/` into the bundled registry beside them; core installs
+those packages through the same pipeline, checks their app program for its platform, and does not
+start them as extension programs. Core installs none of them until you ask; setup offers the ones marked so.
 
 A package installed from the bundled registry follows the pluxy it runs in. When core starts as a
 build whose bundled packages differ from the ones it last started with, it reads its bundled
@@ -60,7 +63,8 @@ and core logs how to take the new ones.
 | --- | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
 | Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that, once turned on in its settings, starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
-| Quota from other services (`pluxy/quota-readers`) | Accounts that only show quota, for Ollama Cloud and a Z.ai GLM Coding Plan, which pluxy does not route to | no |
+| Ollama Cloud (`pluxy/ollama-quota`) | Accounts that only show an Ollama Cloud account's quota, which pluxy does not route to | no |
+| Z.ai (`pluxy/zai-quota`) | Accounts that only show a Z.ai GLM Coding Plan account's quota, which pluxy does not route to | no |
 
 Keep the prompt cache warm watches Claude requests (`anthropic.messages`) that mark their prompt
 cache with the 1-hour lifetime (`"cache_control": {"type": "ephemeral", "ttl": "1h"}`) and have
@@ -113,12 +117,12 @@ or why the account has none.
 
 A config's old `routing.ignition` becomes these settings ([config.md](config.md)).
 
-Quota from other services is a quota reader ([protocol.md](protocol.md)): a provider program with
-login and quota and no generation, so every account of it only shows its quota and takes no
-requests. It reads services pluxy does not route to. Each service has one login method that asks
-for one API key, and the login checks the key with the service's own quota call, keeps the key as
-the account's credential, and keeps the service in the account's settings (`service`, never a
-secret) and its name as the account's label.
+Ollama Cloud and Z.ai are quota readers ([protocol.md](protocol.md)): provider programs with
+login and quota and no generation, so every account of them only shows its quota and takes no
+requests. Each reads one service pluxy does not route to, and the two share their login and quota
+flow (`next/quotereader`). Each has one login method (`api_key`) that asks for one API key, and the
+login checks the key with the service's own quota call, keeps the key as the account's credential
+and the service's name as the account's label.
 
 | Service (login method) | What it reads | Limits it shows |
 | --- | --- | --- |
@@ -128,7 +132,7 @@ secret) and its name as the account's label.
 Ollama allows 10 balance reads a minute for each user. The script reads the China hosts too, so the
 Z.ai account's `base_url` setting may be `https://open.bigmodel.cn` or `https://dev.bigmodel.cn`
 (`https://api.z.ai` by default); any other host is refused. Neither service names a plan in these
-replies, so no plan is shown. Its test fake is `next/extensions/quota-readers/quotareaderstest`.
+replies, so no plan is shown. Their test fake is `next/quotereader/quotereadertest`.
 
 ## The manifest
 
@@ -740,7 +744,8 @@ program. [`next/examples/pieces`](../next/examples/pieces) is a program with one
 ```
 
 - `slot` is where it goes (`home.card`, `account.detail`, `usage.chart`, `request.detail`,
-  `extension.detail` or `tools.connection`), and `shape` how it is drawn (`stat`,
+  `extension.detail`, `tools.connection` or `tray`, a line in the desktop app's tray menu:
+  `<title>: <value> <unit>`; `stat` only), and `shape` how it is drawn (`stat`,
   `meters`, `list`, `chart` or `annotations`).
 - With no `source`, the data comes from the program. A rules package with no program can show its
   own counts instead, with `"source": "counter"` and a `counter` such as `rule_matches`.

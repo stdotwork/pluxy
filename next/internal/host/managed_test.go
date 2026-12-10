@@ -1,20 +1,17 @@
-//go:build unix
-
 package host
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -158,7 +155,7 @@ func TestManagedStopWaitsForIdleStop(t *testing.T) {
 	pid := g.Status().PID
 	waitState(t, g, StateIdle)
 	g.Stop()
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("process %d still exists after Stop returned (signal 0: %v)", pid, err)
+	if testenv.ProcessExists(pid) {
+		t.Errorf("process %d still exists after Stop returned", pid)
 	}
 }

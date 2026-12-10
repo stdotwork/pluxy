@@ -107,7 +107,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held
 			bindAll(held, named, owner)
 			bindAll(held, madeResources(reply), owner)
 		}}
-		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, nil, false, g.Config.Routing.ExplainOn())
+		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, "", nil, false, g.Config.Routing.ExplainOn())
 	})
 }
 
@@ -145,6 +145,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	}
 	rr := routeRequest(r, req, raw)
 	rr.Endpoint = true
+	rr.Once = notIdempotent(call.Method)
 	g.keepToGemini(&rr, "")
 	if model == "" {
 		rr.AnyModel, rr.EveryKind = true, true
@@ -388,19 +389,13 @@ func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, he
 }
 
 func clientOrigin(trusted []netip.Prefix, r *http.Request) string {
-	scheme, host := "http", r.Host
-	if r.TLS != nil {
-		scheme = "https"
-	}
+	host := r.Host
 	if peer := remoteAddr(r); peer.IsValid() && trustedProxy(trusted, peer) {
-		if p := strings.ToLower(strings.TrimSpace(firstValue(r.Header.Get("X-Forwarded-Proto")))); p == "http" || p == "https" {
-			scheme = p
-		}
 		if h := strings.TrimSpace(firstValue(r.Header.Get("X-Forwarded-Host"))); h != "" && !strings.ContainsAny(h, "/?#@ ") {
 			host = h
 		}
 	}
-	return scheme + "://" + host
+	return clientScheme(r) + "://" + host
 }
 
 func firstValue(list string) string {

@@ -3,8 +3,9 @@
 One pluxy, usually on a server that runs all day, can be your **home**; the pluxy on each of your
 other computers can be linked to it as a **device**. This page describes the link between them: how
 a device asks to link, how the home approves it, what each keeps, and the connection that stays
-open between them. The link carries no accounts or settings yet; it is the trust that sharing them
-builds on, and the home already gets its sign-ins ready to share (see [Sign-ins kept fresh](#sign-ins-kept-fresh)).
+open between them. The link carries the home's accounts to its devices ([Accounts a home lends](#accounts-a-home-lends)),
+so a device sends its requests straight to the providers with the home's sign-ins; it does not
+carry core's own settings (client keys, routing) yet.
 
 ## Standalone, home and device
 
@@ -96,6 +97,7 @@ side sends JSON messages:
 | `{"type": "hello", "core_id", "name", "version", "os"}` | device first, then home | who is at each end. The home keeps the name the device linked with |
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
+| `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
 to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
@@ -123,6 +125,34 @@ offline, with its version and when it was last seen.
 - On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`. When
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.
+
+## Accounts a home lends
+
+While a device is linked, the home lends it every sign-in it holds that is turned on and whose
+extension can lend it (the `lease` operation, [protocol.md](protocol.md#lease)): the account's ID,
+labels, its settings and routing fields as the home has them (`settings`, `proxy_url`, `headers`,
+`priority`, `models` and the rest), and a credential that makes calls and nothing else (an API key,
+or an access token without its refresh token). The device uses them as they are, so an address or
+proxy that only the home can reach does not work there. Accounts written in the home's config file
+are not lent. The home asks the extension for that credential, sends the whole set in
+a `leases` message when a device connects, and sends it again whenever an account is added,
+changed, renewed, turned off or removed. It asks for a new credential 15 minutes before the last
+one expires, so a token the extension makes just for devices (a Google service account's) is
+replaced before a device stops using it. An account the home cannot lend stays on the home, and
+`pluxy devices` lists it with the reason, such as an Antigravity sign-in that names no Google Cloud
+project, or a sign-in that needs signing in again on the home. When the home cannot make a lease for
+a while (its extension could not start, the provider cannot be reached), it tells its devices to
+keep what they have of that account; an account whose provider is turned off or removed on the home
+is taken off its devices.
+
+The device checks each account it is sent (its ID, extension, labels, identity and that its
+credential holds no refresh token) and keeps those that pass with its own accounts, marked with the
+home's core id and listed with `source` `home` ("from home" in `pluxy account list`). An account
+the home stops sending is removed. The device never renews one, never sends its token in the last 2
+minutes before it expires, and refuses to sign in to, edit or remove it (409 `conflict`); it may turn
+one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
+lent account only with the same extension installed. When the link ends the device removes every
+lent account, and at start it removes those of any home it is no longer linked to.
 
 ## Addresses and transport
 

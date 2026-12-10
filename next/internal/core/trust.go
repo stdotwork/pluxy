@@ -93,7 +93,7 @@ func (c *Core) handleTrust(m *server.Management) {
 	})
 	m.Handle("POST /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
 		var req packages.TrustedKey
-		if !readStrictJSON(w, r, &req) {
+		if !manage.ReadStrictJSON(w, r, &req) {
 			return
 		}
 		if req.Name == packages.OfficialKeyName {

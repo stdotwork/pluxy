@@ -2,14 +2,14 @@ package anthropicmessages
 
 import (
 	"encoding/json"
-	"strings"
 
+	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
 func DropRefusedSampling(body []byte, model string) ([]byte, []llm.Loss, error) {
-	if !strings.HasPrefix(claudeName(model), "claude-") || !maySetSampling(body) {
+	if !models.Claude(model).Claude || !maySetSampling(body) {
 		return body, nil, nil
 	}
 	return dropRefusedSampling(body, model)
@@ -30,7 +30,7 @@ func dropRefusedSampling(body []byte, model string) ([]byte, []llm.Loss, error) 
 		delete(m, key)
 		losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossDropped, Path: key, Detail: why})
 	}
-	major, minor, placed := parseClaudeVersion(model)
+	major, minor, placed := models.ParseClaudeVersion(model)
 	switch {
 	case !placed:
 		const why = "this Claude model name is not known as a Claude version, so it is treated as one that takes no sampling settings (Claude 4.7 and later take only the defaults, and not temperature and top_p together)"

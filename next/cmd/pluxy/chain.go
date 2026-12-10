@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -57,15 +58,29 @@ func parseStep(s string) (management.ChainStep, error) {
 	step := management.ChainStep{Model: s}
 	accounts, hasAccounts := "", false
 	i := strings.LastIndexByte(s, '@')
-	provider := ""
+	provider, kind, hasKind := "", "", false
 	if i >= 0 {
-		provider, _, _ = strings.Cut(s[i+1:], ":")
+		beforeColon, _, _ := strings.Cut(s[i+1:], ":")
+		provider, kind, hasKind = strings.Cut(beforeColon, "+")
 	}
-	if i >= 0 && (provider == "" || host.ValidID(provider)) {
+	if i >= 0 && (provider == "" || host.ValidID(provider)) && (!hasKind || kind != "") {
 		step.Model = s[:i]
-		step.Provider, accounts, hasAccounts = strings.Cut(s[i+1:], ":")
-	} else if i := strings.LastIndexByte(s, ':'); i >= 0 {
-		step.Model, accounts, hasAccounts = s[:i], s[i+1:], true
+		var beforeColon string
+		beforeColon, accounts, hasAccounts = strings.Cut(s[i+1:], ":")
+		step.Provider, step.Kind, _ = strings.Cut(beforeColon, "+")
+	} else {
+		head := s
+		if j := strings.LastIndexByte(head, ':'); j >= 0 {
+			head, accounts, hasAccounts = head[:j], head[j+1:], true
+		}
+		if k := strings.LastIndexByte(head, '+'); k >= 0 && head[k+1:] != "" && route.ValidStepKind(head[k+1:]) {
+			step.Model, step.Kind = head[:k], head[k+1:]
+		} else {
+			step.Model = head
+		}
+	}
+	if !route.ValidStepKind(step.Kind) {
+		return step, usageError{fmt.Sprintf("step %q names the kind %q; a kind is lowercase letters, digits and underscores, such as oauth or api_key", s, step.Kind)}
 	}
 	if hasAccounts {
 		for _, a := range strings.Split(accounts, ",") {

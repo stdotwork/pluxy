@@ -105,6 +105,11 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	if !fresh && m.reserved(id) {
 		return LoginView{}, fmt.Errorf("%w: account %q is set in core's config", ErrConflict, id)
 	}
+	if req.Reauth {
+		if rec, ok := m.store.Get(id); ok && rec.Home != "" {
+			return LoginView{}, leasedError(id)
+		}
+	}
 	ext := req.Extension
 	if rec, ok := m.store.Get(id); ok && req.Reauth && ext == "" {
 		ext = rec.Extension
@@ -156,6 +161,9 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 	case !exists && req.Reauth:
 		m.mu.Unlock()
 		return LoginView{}, ErrNotFound
+	case exists && rec.Home != "":
+		m.mu.Unlock()
+		return LoginView{}, leasedError(id)
 	case exists && rec.Extension != ext:
 		m.mu.Unlock()
 		return LoginView{}, fmt.Errorf("%w: account %q belongs to extension %s", ErrConflict, id, rec.Extension)

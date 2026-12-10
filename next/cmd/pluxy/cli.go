@@ -64,6 +64,7 @@ type opts struct {
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
 	linkName                                       string
+	session                                        string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -210,7 +211,7 @@ var commands = []command{
 	{words: "chain list", routes: []string{"GET /chains"}, summary: "the fallback chains",
 		run: runChainList},
 	{words: "chain set", args: []string{"name", "step"}, more: true, routes: []string{"PUT /chains/{name}"},
-		summary: "set a model name's fallback chain; a step is model[@provider][:account,account] (a model with a colon in its name ends with @: llama3:8b@; what follows the last @ is a provider only when it is an extension ID, so claude-opus-4-7@20260416 is a model)",
+		summary: "set a model name's fallback chain; a step is model[@provider][+kind][:account,account], where kind is the kind of access of an account: oauth (a subscription sign-in), api_key, or one an extension defines such as service_account, in lowercase letters, digits and underscores (a model with a colon, or a + and such a word at its end, ends with @: llama3:8b@; what follows the last @ is a provider only when it is an extension ID, so claude-opus-4-7@20260416 is a model)",
 		run:     runChainSet},
 	{words: "chain remove", args: []string{"name"}, routes: []string{"DELETE /chains/{name}"}, summary: "remove a fallback chain: the name goes back to one provider's accounts",
 		run: runChainRemove},

@@ -96,7 +96,10 @@ func (r *Router) leftOut(targets []target, skip func(target) bool, named bool, n
 		a := t.a
 		h := r.state.Health(*a, now, Hold{})
 		state, until := h.State, h.Until
-		if state == HealthOK {
+		if hb := r.state.heldBack(a, t.model, now); hb.Paused && state != HealthBanned && state != HealthNeedsLogin {
+			back := hb.Until.UTC()
+			state, until = LeftPaused, &back
+		} else if state == HealthOK {
 			blockedUntil, _, busy := r.state.availability(a, t.model, now)
 			switch {
 			case !blockedUntil.IsZero():
@@ -144,7 +147,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			continue
 		}
 		for _, a := range accounts {
-			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
+			if s.Provider != "" && a.Extension != s.Provider || s.Kind != "" && a.kind() != s.Kind || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
 			out = a.appendTargets(out, s, i, r.cfg.ForceModelPrefix, served[a.ID])
@@ -174,7 +177,28 @@ func (c *call) explain() *llm.Explain {
 		l.ID = t.a.ID
 		e.LeftOut = append(e.LeftOut, l)
 	}
+	e.LeftOut = append(e.LeftOut, c.asideLeftOut()...)
 	return e
+}
+
+func (c *call) asideLeftOut() []llm.LeftOut {
+	var out []llm.LeftOut
+	listed := map[string]bool{}
+	for _, t := range slices.Concat(c.capable, c.held) {
+		listed[t.a.ID] = true
+	}
+	for _, t := range c.aside {
+		if listed[t.a.ID] {
+			continue
+		}
+		listed[t.a.ID] = true
+		l := llm.LeftOut{ID: t.a.ID, Account: c.r.state.PublicID(t.a.ID), State: DropOtherPool}
+		if c.chain {
+			l.Provider, l.Model = t.a.Extension, t.model
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 type triedAttempt struct {
@@ -207,22 +231,34 @@ func public(x *llm.Explain) *llm.Explain {
 }
 
 type PlanRequest struct {
-	Model string
-	Pin   string
+	Model   string
+	Pin     string
+	Session string
 }
 
 type Plan struct {
 	Model        string        `json:"model"`
 	Pin          string        `json:"account,omitempty"`
+	Session      string        `json:"session,omitempty"`
 	Virtual      string        `json:"virtual,omitempty"`
+	Fallback     bool          `json:"fallback,omitempty"`
 	Chain        []Step        `json:"chain,omitempty"`
 	Strategy     string        `json:"strategy"`
 	DecidedBy    string        `json:"decided_by,omitempty"`
 	Affinity     bool          `json:"affinity"`
+	Bound        *PlanBound    `json:"bound,omitempty"`
 	TriesAtMost  int           `json:"tries_at_most,omitempty"`
 	Order        []PlanStep    `json:"order"`
 	LeftOut      []PlanLeftOut `json:"left_out"`
 	ProvidersOff []ProviderOff `json:"providers_off,omitempty"`
+}
+
+type PlanBound struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name,omitempty"`
+	Account string    `json:"account"`
+	Model   string    `json:"model"`
+	Expires time.Time `json:"expires"`
 }
 
 type PlanStep struct {
@@ -295,12 +331,28 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	served := r.served(ctx, slices.Concat(routed, zero), creds, r.catalogFunc())
 	name, thinking := llm.SplitThinkingSuffix(model)
 	steps, chain, spelled := r.stepsFor(name, thinking)
-	if vm := r.virtual(name); !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0 {
-		return Plan{Model: model, Pin: req.Pin, Virtual: vm.Name(), Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
-	}
-	p := Plan{Model: model, Pin: req.Pin, Strategy: r.picker.strategy, Affinity: r.affinity != nil,
+	p := Plan{Model: model, Pin: req.Pin, Session: req.Session, Strategy: r.picker.strategy, Affinity: r.affinity != nil,
 		TriesAtMost: r.cfg.MaxAttempts, Order: []PlanStep{}, LeftOut: []PlanLeftOut{}}
-	if s := r.strategy(); s != nil {
+	now := r.now()
+	vm := r.virtual(name)
+	virtual := !chain && vm != nil && len(r.targets(steps, eligible, served)) == 0
+	if !virtual {
+		vm = nil
+	}
+	session := r.planSession(req.Session, name, thinking, vm, now)
+	if virtual {
+		p.Virtual = vm.Name()
+		vmSteps, fallback := r.previewVirtual(ctx, vm, name, session, eligible, served, now)
+		if vmSteps == nil {
+			if b, ok := r.planBinding(session, routedName(name, thinking, spelled), now); ok {
+				p.Bound = r.planBound(known, b)
+			}
+			return p
+		}
+		steps, chain, p.Fallback = vmSteps, true, fallback
+	}
+	s := r.strategy()
+	if s != nil {
 		p.DecidedBy = s.Name()
 	}
 	var drops []dropped
@@ -322,7 +374,6 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	}
 	quotaOnlyAccounts := quotaOnly(known)
 	held = append(held, r.quotaOnlyTargets(steps, quotaOnlyAccounts, r.served(ctx, quotaOnlyAccounts, creds, r.catalogFunc()), false)...)
-	now := r.now()
 	if chain {
 		p.Chain = slices.Clone(steps)
 	}
@@ -333,6 +384,27 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 		return t.step + 1
 	}
 	ordered := map[targetKey]bool{}
+	emit := func(t target, pick string, check bool) {
+		a := t.a
+		ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension,
+			Model: t.model, Priority: a.Priority, Pick: pick, Check: check, Quota: r.state.quotaLeft(a.ID, t.model, now)}
+		if t.via != (Via{}) {
+			via := t.via
+			ps.Via = &via
+		}
+		if r.picker.strategy == StrategySoonestReset {
+			known := r.state.rank(a, t.model, now)
+			ps.Rank = &known
+		}
+		p.Order = append(p.Order, ps)
+		ordered[t.key()] = true
+	}
+	if b, ok := r.planBinding(session, routedAs, now); ok {
+		p.Bound = r.planBound(known, b)
+		for _, t := range r.boundMembers(capable, b, now) {
+			emit(t, cmp.Or(pinPick(req.Pin), WhySession), r.standing(t, now, false).probe)
+		}
+	}
 	for i := range steps {
 		var cands []target
 		checks := map[targetKey]bool{}
@@ -346,7 +418,12 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 			}
 		}
 		key := rotationKey(routedAs, chain, i)
+		if virtual {
+			key = steps[i].Model
+		}
 		preview := r.picker.preview(key)
+		var decided []*Account
+		asked := false
 		for len(cands) > 0 {
 			best, models, top := topTier(cands, i)
 			for _, a := range best {
@@ -354,21 +431,24 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 					models[a] = r.planMembers(capable, cands, i, a, routedAs, key)[0].model
 				}
 			}
-			a := preview.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
-			pick := cmp.Or(pinPick(req.Pin), r.whyChosen(capable, i, top, len(best)))
+			if s != nil && i == 0 && !asked && len(best) > 1 {
+				asked = true
+				decided = r.previewOrder(ctx, s, steps[i].Model, key, i, best, capable, now)
+			}
+			decided = slices.DeleteFunc(decided, func(a *Account) bool { return !slices.Contains(best, a) })
+			why := r.whyChosen(capable, i, top, len(best))
+			var a *Account
+			if len(decided) > 0 {
+				a, decided = decided[0], decided[1:]
+				if why == r.picker.strategy {
+					why = s.Name()
+				}
+			} else {
+				a = preview.pick(key, best, r.state.activeCount, r.state.ranker(models), now)
+			}
+			pick := cmp.Or(pinPick(req.Pin), why)
 			for _, t := range r.planMembers(capable, cands, i, a, routedAs, key) {
-				ps := PlanStep{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Step: number(t), Account: r.state.PublicID(a.ID), Provider: a.Extension,
-					Model: t.model, Priority: a.Priority, Pick: pick, Check: checks[t.key()], Quota: r.state.quotaLeft(a.ID, t.model, now)}
-				if t.via != (Via{}) {
-					via := t.via
-					ps.Via = &via
-				}
-				if r.picker.strategy == StrategySoonestReset {
-					known := r.state.rank(a, t.model, now)
-					ps.Rank = &known
-				}
-				p.Order = append(p.Order, ps)
-				ordered[t.key()] = true
+				emit(t, pick, checks[t.key()])
 			}
 			cands = slices.DeleteFunc(cands, func(c target) bool { return c.a == a })
 		}
@@ -388,6 +468,31 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 	}
 	p.LeftOut = append(p.LeftOut, r.droppedLeftOut(drops, listed, number)...)
 	return p
+}
+
+func (r *Router) planBound(known []*Account, b binding) *PlanBound {
+	out := &PlanBound{ID: b.account, Name: b.account, Account: r.state.PublicID(b.account), Model: b.model, Expires: b.expires.UTC()}
+	if i := slices.IndexFunc(known, func(a *Account) bool { return a.ID == b.account }); i >= 0 {
+		out.Name = cmp.Or(known[i].Name, b.account)
+	}
+	return out
+}
+
+func (r *Router) boundMembers(capable []target, b binding, now time.Time) []target {
+	free := slices.DeleteFunc(slices.Clone(capable), func(t target) bool { return !r.standing(t, now, false).free() })
+	t, ok := matchCandidate(free, b)
+	if !ok {
+		return nil
+	}
+	members := membersOf(capable, t.step, t.a)
+	start := max(slices.Index(members, t), 0)
+	var out []target
+	for k := range members {
+		if m := members[(start+k)%len(members)]; slices.Contains(free, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func pinPick(pin string) string {
@@ -482,7 +587,7 @@ func dropWhy(d dropped) string {
 	case MissPrefix:
 		return fmt.Sprintf("serves its models only as %s/<model>", d.Rule)
 	case DropNotInStep:
-		return fmt.Sprintf("the chain's step %s names other accounts or another provider", d.Rule)
+		return fmt.Sprintf("the chain's step %s names other accounts, another provider, or another kind of access", d.Rule)
 	case DropOtherPool:
 		extension, kind, _ := strings.Cut(d.Rule, " ")
 		access := map[string]string{protocol.CredentialOAuth: "subscription", protocol.CredentialAPIKey: "API key"}[kind]

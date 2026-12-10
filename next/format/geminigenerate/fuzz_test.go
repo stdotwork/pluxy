@@ -1,0 +1,19 @@
+package geminigenerate_test
+
+import (
+	"io"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/format/formattest"
+	"github.com/stdotwork/pluxy/next/format/geminigenerate"
+	"github.com/stdotwork/pluxy/next/llm"
+)
+
+func FuzzParseRequest(f *testing.F) {
+	parse := func(body []byte) (llm.Request, error) { return geminigenerate.ParseRequest("gemini-x", true, body) }
+	formattest.FuzzParse(f, "../..", llm.FormatGeminiGenerate, parse, geminigenerate.EncodeRequest)
+}
+
+func FuzzStreamDecoder(f *testing.F) {
+	formattest.FuzzStreamDecoder(f, "../..", llm.FormatGeminiGenerate, func(w io.Writer) formattest.EventWriter { return geminigenerate.NewStreamWriter(w) })
+}

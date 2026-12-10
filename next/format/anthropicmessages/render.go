@@ -13,8 +13,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/format/internal/errstatus"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/format/internal/textjoin"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
@@ -471,13 +473,22 @@ func blockDelta(kind, delta string) obj {
 
 type streamBlock struct {
 	kind, callID, name string
-	index              int
+	upstream, index    int
 	held               strings.Builder
 	text               strings.Builder
 	runesNotKept       int
 	signature          string
 	citations          []obj
 	ended              bool
+}
+
+func (blk *streamBlock) heldBytes() int { return blk.held.Len() + blk.heldSignature() }
+
+func (blk *streamBlock) heldSignature() int {
+	if blk.ended {
+		return len(blk.signature)
+	}
+	return 0
 }
 
 func (blk *streamBlock) keepText(delta string) {
@@ -502,15 +513,17 @@ type StreamWriter struct {
 	b      builder
 	native bool
 	ended  bool
+	failed bool
 
 	blocks map[int]*streamBlock
-	active int
-	queue  []int
+	held   streamerror.Held
+	active *streamBlock
+	queue  []*streamBlock
 	next   int
 }
 
 func NewStreamWriter(w io.Writer) *StreamWriter {
-	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}, active: -1}
+	return &StreamWriter{w: w, blocks: map[int]*streamBlock{}}
 }
 
 func (s *StreamWriter) Losses() []llm.Loss { return s.b.cites.WithLoss(s.b.losses) }
@@ -524,8 +537,16 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	return sse.WriteJSON(s.w, typ, data)
 }
 
-func (s *StreamWriter) open(idx int) (bool, error) {
-	blk := s.blocks[idx]
+func (s *StreamWriter) overflow(e *llm.Error) error {
+	s.failed = true
+	if err := s.emit("error", errorFields(e)); err != nil {
+		return err
+	}
+	return e
+}
+
+func (s *StreamWriter) open(blk *streamBlock) (bool, error) {
+	s.held.Release(blk.heldBytes())
 	blk.index = s.next
 	s.next++
 	if err := s.emit("content_block_start", obj{"index": blk.index, "content_block": contentBlockStart(blk.kind, blk.callID, blk.name)}); err != nil {
@@ -538,10 +559,27 @@ func (s *StreamWriter) open(idx int) (bool, error) {
 		blk.held.Reset()
 	}
 	if blk.ended {
-		delete(s.blocks, idx)
+		s.forget(blk)
 		return false, s.stop(blk)
 	}
+	s.active = blk
 	return true, nil
+}
+
+func (s *StreamWriter) forget(blk *streamBlock) {
+	if s.blocks[blk.upstream] == blk {
+		delete(s.blocks, blk.upstream)
+	}
+}
+
+func (s *StreamWriter) stopActive() error {
+	blk := s.active
+	s.forget(blk)
+	s.active = nil
+	if err := s.stop(blk); err != nil {
+		return err
+	}
+	return s.drain()
 }
 
 func (s *StreamWriter) stop(blk *streamBlock) error {
@@ -560,21 +598,20 @@ func (s *StreamWriter) stop(blk *streamBlock) error {
 
 func (s *StreamWriter) drain() error {
 	for len(s.queue) > 0 {
-		idx := s.queue[0]
+		blk := s.queue[0]
 		s.queue = s.queue[1:]
-		open, err := s.open(idx)
-		if err != nil {
+		open, err := s.open(blk)
+		if err != nil || open {
 			return err
-		}
-		if open {
-			s.active = idx
-			return nil
 		}
 	}
 	return nil
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
+	if s.failed {
+		return nil
+	}
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
 	}
@@ -611,19 +648,25 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return s.emit("message_start", obj{"message": obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model,
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": obj{"input_tokens": 0, "output_tokens": 0}}})
 	case llm.EventItemStart:
-		s.blocks[ev.Index] = &streamBlock{kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
+		if old := s.blocks[ev.Index]; old == s.active && old != nil {
+			if err := s.stopActive(); err != nil {
+				return err
+			}
+		} else if old != nil {
+			old.ended = true
+			delete(s.blocks, ev.Index)
+		}
+		blk := &streamBlock{upstream: ev.Index, kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
+		s.blocks[ev.Index] = blk
 		if ev.Item.Kind == llm.ItemToolCall {
 			b.tools = true
 		}
-		if s.active >= 0 {
-			s.queue = append(s.queue, ev.Index)
+		if s.active != nil {
+			s.queue = append(s.queue, blk)
 			return nil
 		}
-		if _, err := s.open(ev.Index); err != nil {
-			return err
-		}
-		s.active = ev.Index
-		return nil
+		_, err := s.open(blk)
+		return err
 	case llm.EventTextDelta, llm.EventReasoningDelta, llm.EventToolInputDelta:
 		blk := s.blocks[ev.Index]
 		if blk == nil {
@@ -633,7 +676,10 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		if blk.kind == llm.ItemMessage {
 			blk.keepText(ev.Delta)
 		}
-		if ev.Index != s.active {
+		if blk != s.active {
+			if e := s.held.Keep(len(ev.Delta)); e != nil {
+				return s.overflow(e)
+			}
 			blk.held.WriteString(ev.Delta)
 			return nil
 		}
@@ -644,6 +690,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			b.loseUnstarted(ev)
 			return nil
 		}
+		counted := blk.heldSignature()
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
 			if blk.kind == llm.ItemMessage {
@@ -658,16 +705,14 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		}
 		blk.text.Reset()
 		blk.runesNotKept = 0
-		if ev.Index != s.active {
+		if blk != s.active {
+			if e := s.held.Keep(len(blk.signature) - counted); e != nil {
+				return s.overflow(e)
+			}
 			blk.ended = true
 			return nil
 		}
-		delete(s.blocks, ev.Index)
-		s.active = -1
-		if err := s.stop(blk); err != nil {
-			return err
-		}
-		return s.drain()
+		return s.stopActive()
 	case llm.EventMedia:
 		if ev.Media == nil {
 			return nil
@@ -1128,23 +1173,7 @@ func status(e *llm.Error) int {
 	if st, ok := anthropicStatus[e.ProviderCode]; ok && e.Code == llm.CodeUpstream {
 		return st
 	}
-	switch e.Code {
-	case llm.CodeInvalidRequest, llm.CodeUnsupported:
-		return http.StatusBadRequest
-	case llm.CodeAuth:
-		return http.StatusUnauthorized
-	case llm.CodePermission, llm.CodeAccountClosed:
-		return http.StatusForbidden
-	case llm.CodeNotFound:
-		return http.StatusNotFound
-	case llm.CodeRateLimit, llm.CodeQuota:
-		return http.StatusTooManyRequests
-	case llm.CodeUnavailable, llm.CodeExtensionUnavailable:
-		return http.StatusServiceUnavailable
-	case llm.CodeInternal:
-		return http.StatusInternalServerError
-	}
-	return http.StatusBadGateway
+	return errstatus.HTTP(e)
 }
 
 func errorFields(e *llm.Error) obj {

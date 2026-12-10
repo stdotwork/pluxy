@@ -2,6 +2,8 @@ package route
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -28,43 +30,85 @@ func TestPlanIsTheOrderARequestTries(t *testing.T) {
 		model    string
 		pin      string
 		setup    func(h *harness)
+		session  string
+		routers  *Routers
 	}{
-		{"round robin in priority groups", Config{}, []Account{priority("a", 0), priority("b", 0), priority("c", 5), priority("d", 5), priority("e", 1)}, "m", "", nil},
-		{"fill first", Config{Strategy: StrategyFillFirst}, []Account{priority("a", 1), priority("b", 0), priority("c", 1)}, "m", "", nil},
-		{"weighted", Config{Strategy: StrategyWeighted}, []Account{weight("a", 3), weight("b", 1), weight("c", 2), weight("z", 0)}, "m", "", nil},
-		{"least active", Config{Strategy: StrategyLeastActive}, accts("a", "b", "c"), "m", "", nil},
+		{"round robin in priority groups", Config{}, []Account{priority("a", 0), priority("b", 0), priority("c", 5), priority("d", 5), priority("e", 1)}, "m", "", nil, "", nil},
+		{"fill first", Config{Strategy: StrategyFillFirst}, []Account{priority("a", 1), priority("b", 0), priority("c", 1)}, "m", "", nil, "", nil},
+		{"weighted", Config{Strategy: StrategyWeighted}, []Account{weight("a", 3), weight("b", 1), weight("c", 2), weight("z", 0)}, "m", "", nil, "", nil},
+		{"least active", Config{Strategy: StrategyLeastActive}, accts("a", "b", "c"), "m", "", nil, "", nil},
 		{"one account cooling", Config{}, accts("a", "b", "c"), "m", "", func(h *harness) {
 			h.on("b", rateLimited(time.Hour))
 			h.r.state.failure(h.account("b"), "m", 0, &llm.Error{Code: llm.CodeRateLimit, RetryAfterMS: time.Hour.Milliseconds()}, h.now, 0)
-		}},
+		}, "", nil},
 		{"a chain", Config{Chains: map[string][]Step{"big": {{Model: "m1"}, {Model: "m2", Accounts: []string{"c"}}}}},
 			[]Account{{ID: "a", Models: []ModelEntry{{Name: "m1"}}}, {ID: "b", Models: []ModelEntry{{Name: "m1"}}}, {ID: "c", Models: []ModelEntry{{Name: "m2"}}}},
-			"big", "", nil},
-		{"pinned", Config{}, accts("a", "b", "c"), "m", "b", nil},
-		{"subscriptions before keys", Config{}, []Account{apiKey("key", 0), oauth("sub1"), oauth("sub2")}, "m", "", nil},
+			"big", "", nil, "", nil},
+		{"pinned", Config{}, accts("a", "b", "c"), "m", "b", nil, "", nil},
+		{"subscriptions before keys", Config{}, []Account{apiKey("key", 0), oauth("sub1"), oauth("sub2")}, "m", "", nil, "", nil},
+		{"a session's bound account", Config{}, accts("a", "b", "c"), "m", "", func(h *harness) {
+			h.run(Request{LLM: llm.Request{Model: "m"}, Tenant: "client", Session: "s1"})
+			h.runOK("m")
+		}, "s1", nil},
+		{"a session bound to an account that is cooling", Config{}, accts("a", "b", "c"), "m", "", func(h *harness) {
+			h.run(Request{LLM: llm.Request{Model: "m"}, Tenant: "client", Session: "s1"})
+			bound := h.attempts[len(h.attempts)-1]
+			h.r.state.failure(h.account(bound), "m", 0, &llm.Error{Code: llm.CodeRateLimit, RetryAfterMS: time.Hour.Milliseconds()}, h.now, 0)
+		}, "s1", nil},
+		{"a pinned session", Config{}, accts("a", "b", "c"), "m", "c", func(h *harness) {
+			h.run(Request{LLM: llm.Request{Model: "m"}, Tenant: "client", Session: "s1", Pin: "c"})
+		}, "s1", nil},
+		{"a session with no binding", Config{}, accts("a", "b", "c"), "m", "", nil, "s2", nil},
+		{"a package strategy", Config{Strategy: "acme/pace/reverse"}, accts("a", "b", "c"), "m", "", func(h *harness) {
+			h.r.UseRouters(&Routers{Strategy: &fakeStrategy{name: "acme/pace/reverse", previews: true, answer: reversed}})
+		}, "", nil},
+		{"a package strategy that answers no previews", Config{Strategy: "acme/pace/reverse"}, accts("a", "b", "c"), "m", "", func(h *harness) {
+			h.r.UseRouters(&Routers{Strategy: &fakeStrategy{name: "acme/pace/reverse", answer: func(protocol.RouteStrategyRequest) ([]string, time.Duration, error) {
+				return nil, 0, errors.New("down")
+			}}})
+		}, "", nil},
+		{"a virtual model", Config{}, modelAccounts(), "auto", "", nil, "", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true,
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return []string{"small", "big"}, nil, nil
+			}}}}},
+		{"a virtual model's fallback", Config{}, modelAccounts(), "auto", "", nil, "", &Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{previews: true, fallback: "small",
+			answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
+				return nil, nil, errors.New("down")
+			}}}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			for turn := range 4 {
 				h := newHarness(t, c.cfg, c.accounts...)
+				if c.routers != nil {
+					h.r.UseRouters(c.routers)
+				}
 				for range turn {
 					h.runOK(c.model)
 				}
 				if c.setup != nil {
 					c.setup(h)
 				}
-				p := h.r.Plan(context.Background(), PlanRequest{Model: c.model, Pin: c.pin})
+				p := h.r.Plan(context.Background(), PlanRequest{Model: c.model, Pin: c.pin, Session: c.session})
 				for _, a := range h.r.accounts {
 					h.on(a.ID, rateLimited(time.Hour))
 				}
 				req := h.req(c.model)
-				req.Pin = c.pin
+				req.Pin, req.Tenant, req.Session = c.pin, "client", c.session
 				if got, want := planned(p), h.runWhy(req); !slices.Equal(got, want) {
 					t.Errorf("turn %d: plan %v, the request tried %v", turn, got, want)
 				}
 			}
 		})
 	}
+}
+
+func reversed(req protocol.RouteStrategyRequest) ([]string, time.Duration, error) {
+	var ids []string
+	for _, c := range slices.Backward(req.Candidates) {
+		ids = append(ids, c.ID)
+	}
+	return ids, 0, nil
 }
 
 func oauth(id string) Account {
@@ -164,7 +208,7 @@ func TestPlanNamesThePausedProviderAndTheQuotaLeft(t *testing.T) {
 		{ID: "b", Extension: "pluxy/x"}}
 	h := newHarness(t, noBlocks(Config{PauseProviderAfter: pausedAfter(2)}), routed...)
 	for seq := range uint64(2) {
-		h.r.state.upstreamOutcome(h.account("a"), seq+1, &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}, h.now, 2)
+		h.r.state.upstreamOutcome(h.account("a"), seq+1, &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}, h.now, 2, false)
 	}
 	used := 70.0
 	reset := h.now.Add(3 * time.Hour)

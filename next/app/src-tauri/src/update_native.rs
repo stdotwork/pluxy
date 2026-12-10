@@ -253,6 +253,22 @@ fn own(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
+fn download_leftovers(app: &AppHandle) -> Result<Vec<String>, String> {
+    let dir = updates_dir(app)?;
+    let entries = match fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with("download-") && n.ends_with(".tmp"))
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
 fn update_now(main: &Webview) -> Result<(), String> {
     click(main, "[data-part=app-update-now]")?;
     phase(main, "the update to install", &["restarting"])?;
@@ -273,11 +289,19 @@ fn first(app: &AppHandle, main: &Webview, dir: &Path) -> Result<(), String> {
 
     check(main, dir, "badsig", "0.2.0")?;
     let o = update_outcome(main, "the bad signature refused", &["failed"])?;
-    let badsig = json!({"error": o["error"], "installed_sha": installed_sha(app)});
+    let badsig = json!({
+        "error": o["error"],
+        "installed_sha": installed_sha(app),
+        "download_leftovers": download_leftovers(app)?,
+    });
 
     check(main, dir, "mismatch", "0.3.0")?;
     let o = update_outcome(main, "the signed version refused", &["failed"])?;
-    let mismatch = json!({"error": o["error"], "installed_sha": installed_sha(app)});
+    let mismatch = json!({
+        "error": o["error"],
+        "installed_sha": installed_sha(app),
+        "download_leftovers": download_leftovers(app)?,
+    });
 
     check(main, dir, "slow", "0.2.0")?;
     click(main, "[data-part=app-update-now]")?;
@@ -291,14 +315,16 @@ fn first(app: &AppHandle, main: &Webview, dir: &Path) -> Result<(), String> {
     })?;
     click(main, "[data-part=app-update-cancel]")?;
     phase(main, "the cancelled download", &["cancelled"])?;
-    let cancelled =
-        json!({"installed_sha": installed_sha(app), "downloaded": update_attr(main, "downloaded")});
+    let cancelled = json!({
+        "installed_sha": installed_sha(app),
+        "downloaded": update_attr(main, "downloaded"),
+        "download_leftovers": download_leftovers(app)?,
+    });
 
-    let plugin = invoke(main, "plugin:updater|check", json!({}))?;
     log(
         "update_refusals",
         json!({"before_sha": before, "lower": lower, "badsig": badsig, "mismatch": mismatch,
-               "cancelled": cancelled, "plugin": plugin}),
+               "cancelled": cancelled}),
     );
 
     fs::write(dir.join("refuse-accept"), "").map_err(|e| e.to_string())?;

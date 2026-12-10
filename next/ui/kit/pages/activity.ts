@@ -30,11 +30,14 @@ const t = strings("activity", {
   coolingNoTime: "cooling down",
   exhaustedBack: "limit used up, back {when}",
   exhaustedNoTime: "limit used up",
+  pausedBack: "its AI service is paused, back {when}",
+  pausedNoTime: "its AI service is paused",
   needsSignIn: "needs sign-in",
   closed: "closed by provider",
   off: "turned off",
   busy: "busy with other requests",
   skipped: "not reached before the request gave up",
+  otherPool: "other kind of access, not used unless a fallback names it",
   notTried: "not tried",
   backupNote: "backup",
   whyPinned: "The request asked for {account} by name.",
@@ -176,6 +179,8 @@ export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
       return back ? t("coolingBack", { when: back }) : t("coolingNoTime");
     case "exhausted":
       return back ? t("exhaustedBack", { when: back }) : t("exhaustedNoTime");
+    case "paused":
+      return back ? t("pausedBack", { when: back }) : t("pausedNoTime");
     case "needs_login":
       return t("needsSignIn");
     case "banned":
@@ -186,6 +191,8 @@ export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
       return t("busy");
     case "skipped":
       return t("skipped");
+    case "other_pool":
+      return t("otherPool");
     case "ok":
       return t("notTried");
     default: {

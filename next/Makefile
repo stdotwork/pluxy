@@ -21,9 +21,10 @@ dev: ## Watch next/ui, rebuild the panel and serve it from a demo core (PORT=833
 
 check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
 
-go-check: staticcheck lint ## Go build, vet, gofmt, staticcheck and the source lints (fails if gofmt lists a file)
+go-check: staticcheck lint ## Go build, vet (for this system and for Windows), gofmt, staticcheck and the source lints (fails if gofmt lists a file)
 	go build ./...
 	go vet ./...
+	CGO_ENABLED=0 GOOS=windows go vet ./...
 	@unformatted="$$(gofmt -l .)"; \
 	if [ -n "$$unformatted" ]; then \
 		echo "These files need gofmt (fix: gofmt -w .):"; echo "$$unformatted"; exit 1; \

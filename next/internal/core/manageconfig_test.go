@@ -120,7 +120,7 @@ func TestWriteFileAtomicWritesThroughSymlink(t *testing.T) {
 	if b, err := os.ReadFile(target); err != nil || string(b) != "through the link" {
 		t.Errorf("target holds %q, %v", b, err)
 	}
-	if fi, err := os.Stat(target); err != nil || fi.Mode().Perm() != 0o640 {
+	if fi, err := os.Stat(target); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o640 {
 		t.Errorf("target mode = %v, %v; want 0640", fi.Mode().Perm(), err)
 	}
 	if names := dirNames(t, realDir); len(names) != 1 {
@@ -991,4 +991,23 @@ func TestSettingsBaseHash(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSettingsNameAValueOfTheWrongKindInPlainWords(t *testing.T) {
+	h, _ := startManagementCore(t, managementTestConfig)
+	for body, want := range map[string]string{
+		`{"routing":{"nonstream_keepalive_ms":1.5}}`:  "request body: routing.nonstream_keepalive_ms must be a whole number, not 1.5",
+		`{"routing":{"retry":{"request-retry":"3"}}}`: "request body: routing.retry.request-retry must be a whole number, not text",
+		`{"routing":{"session-affinity":1}}`:          "request body: routing.session-affinity must be true or false, not a number",
+		`{"base_hash":[]}`:                            "request body: base_hash must be text, not a list",
+	} {
+		rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+		var got management.ErrorBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusBadRequest || got.Error.Code != "invalid_request" || got.Error.Message != want {
+			t.Errorf("%s: %d %+v, want 400 invalid_request %q", body, rec.Code, got.Error, want)
+		}
+	}
 }

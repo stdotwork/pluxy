@@ -10,7 +10,7 @@ folder is named.
 | Folder | What it holds |
 | --- | --- |
 | `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
-| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`) |
+| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
 | `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
 | `next/cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `next/internal/` | Core's packages (below) |
@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Quota from other services (`quota-readers`), a quota reader for Ollama Cloud and Z.ai accounts, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `next/quotereader`, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -42,7 +42,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `server` | Client API handlers (`server.go`, `responses_ws.go` for Responses over WebSocket), client key checks and lockout, config parsing (`config.go`), request logs, keep-alive, usage metering, the management HTTP routes (`manage.go`) |
 | `manage` | The management API's routes for core's state, packages, models and the event stream (`manage.go`, `events.go`), and the helpers every management handler uses to read a request and write a reply (`http.go`). It reaches core through the `Core` interface it declares, and does not import `core` |
 | `events` | Core's event bus: `Publish` hands an event to every subscribed stream, each with a queue of 1024; an event a full queue cannot take is dropped and counted in the `lost` of the next one the stream gets. A listening package's subscription (`SubscribeKept`) is not ended when a management key change disconnects the management streams |
-| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.finished` and `pieces.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect (`setup*.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
+| `core` | Wires everything together and implements the management API: it builds the `manage` routes (`management.go`) and adds the other groups itself (`manage*.go`), publishes `package.changed`, `account.changed`, `quota.updated`, `config.changed`, `core.started`, `request.finished` and `pieces.changed` on the bus (`packageevents.go`, `accountevents.go`, `configevents.go`, `requestevents.go`, `pieceevents.go`), UI pieces: the pieces routes (`managepieces.go`), the cached program answers and core's own sources (`pieces.go`) and the suggestions from registries (`suggestions.go`), setup and coding-tool connect, which runs the tool's add-on from `next/app-tools` through `host.AppTool` (`setup*.go`, `setup_connect.go`), first config (`firstconfig.go`), package updates and rollback (`updates.go`, `rollback.go`), config watching and reload (`watch.go`), and the host calls of package programs, with their rate limits and the kept notifications (`hostcalls.go`) |
 | `contrib` | The contribution registry each config revision carries: the steps extension contributions add on the request path, by phase (the body as it arrives, the parsed request, each attempt on an account, the reply's events). With nothing contributed it is nil, and the request path does one nil check per phase |
 | `rules` | Packages' rules ([protocol.md](protocol.md#rules)): checks and compiles them, runs request rules on a body in pieces under the package's time budget with a breaker, reply rules on text deltas with hold-back, and attempt rules on upstream headers; one pass finds the candidates of all of a package's request rules |
 | `route` | Routing: account choice (`pick.go`, `route.go`), session affinity (`affinity.go`), fallback chains (`chain.go`), cooldowns and health (`health.go`, `exhausted.go`), model lists (`models.go`), packages' strategies and virtual models (`routers.go`) |
@@ -50,7 +50,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`); also runs desktop-app tool programs for core (`apptool.go`, `apptool_vault.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
-| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
+| `packages` | Registries, package install and the install record (including `client` coding-tool add-ons, whose platform archive and app program are verified at install without starting them), with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
@@ -68,9 +68,9 @@ Core is one Go process. Its packages under `next/internal/`:
 | `home` | Finds pluxy's home folder |
 | `thismachine` | Whether a host is this computer: `IsLoopback` (`localhost`, a loopback IP, also bracketed or IPv4-mapped) and `Has` (that, or an IP address of one of this computer's network interfaces; names are not looked up). Every Go check uses it, and a lint flags hand-written ones |
 | `link` | A home and its devices ([link.md](link.md)): on a home, the devices file, link requests and each device's WebSocket, served under `/v0/link/` (`home.go`, `homehttp.go`); on a device, its link file and the connection to its home (`node.go`). Both sides read the connection's messages through one loop that hands each type to its handler (`wire.go`), and keep their files through `store.go`. Core makes both at start (`core/link.go`); a core that is neither answers 404 under `/v0/link/` and writes nothing beyond why its last link ended |
-| `service` | Core as a systemd user service on Linux, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`): writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` for install, start, stop, restart, status and remove (`systemd.go`) |
+| `service` | Core as the user's background service, behind `pluxy service install` and the other service commands (`next/cmd/pluxy/service.go`), through one `Manager` (`manager.go`). On Linux a systemd user service: writes and reads the unit `pluxy.service` (`unit.go`), and runs `systemctl --user`, `loginctl` lingering and `journalctl` (`systemd.go`). On Windows a sign-in task in Task Scheduler (`task.go`, `task_windows.go`) that runs `pluxy service run`, which starts core again whenever it stops and writes `logs/service.log` (`supervise.go`) |
 | `private` | Files and folders only the user can read, on Unix and Windows, and the atomic file write (`Write`, `WritePath`) |
-| `secretshapes` | The table of secret shapes both redactors are tested against |
+| `secretshapes` | The table of secret shapes both redactors are tested against, and `NeverLeaks`, the never-leaks property the redaction tests share: seeded random secrets at random places in random text, cut at random points, checked absent from each output; and `ScrubLeaks`, the classes of text `scrub` is known to leak from, with examples: a shape property lets a secret through only when its place in the text is in one of them |
 | `scrub` | Removes secret values (tokens and keys by shape, labelled values) from provider error text and keeps its words |
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
@@ -167,7 +167,12 @@ routes by the lists core has; only when no account it can use serves its model, 
 first step, does it wait for the first reads under way, and when no account serves the model at
 all it also reads the due lists of stopped providers once), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
-request met the block within the last check interval. The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
+request met the block within the last check interval. The extension host enforces this where it starts programs:
+background work first holds a running provider (`Managed.Hold` in `next/internal/host/managed.go`),
+which keeps it from an idle stop until the work is done without counting as use; every call
+made under that hold, the renewal of an expired credential included, fails instead of starting a
+program that is not running (a renewal refused so counts as never sent, so the next request renews), and the early renewal of a credential still valid is left to the next
+request (`next/internal/nostart`). The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
 with core. Routing strategies and virtual models answer route calls on the same hook connections as
 hooks (`next/internal/host/hookpool.go`); `next/internal/routers` holds their budgets, breakers and
 counters, and `next/internal/route/routers.go` asks them: a strategy for the pick among the free
@@ -197,10 +202,12 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
   only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
-  makes it follow none, for login and token requests. Antigravity, Claude and `next/examples/oauth`
-  build their clients with `sdk.NewClient` (Claude's login and token requests use its one client,
-  which follows same-origin redirects); the other provider extensions still build their own clients
-  and redirect checks.
+  makes it follow none, for login and token requests. Antigravity, Claude, Codex and
+  `next/examples/oauth` build their clients with `sdk.NewClient` (Claude's login and token requests
+  use its one client, which follows same-origin redirects); the other provider extensions still
+  build their own clients and redirect checks. Codex's token renewal and sign-in code exchange have
+  no time limit of their own beyond the sign-in's or the call's, so a renewal the token endpoint
+  answers slowly, after it already rotated the refresh token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
@@ -213,7 +220,14 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
   and one registered after the piece that carried it, while that piece is still held back.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
-  date, at most `sdk.MaxRetryAfter`.
+  date, at most `sdk.MaxRetryAfter`. For a 429 whose code is `rate_limit`, `sdk.RateLimitRetryAfter`
+  falls back to `sdk.RateLimitReset` when `Retry-After` is absent or unusable. That reads the
+  documented provider reset headers (OpenAI's `x-ratelimit-reset-*` Go durations, Anthropic's
+  `anthropic-*-reset` RFC 3339 timestamps). They say when a limit is fully replenished, an upper
+  bound on the wait, so a reset counts only for a limit whose paired `remaining` header is `0`
+  (the latest of those); with none at `0` it gives no wait and core's own backoff applies. Quota
+  and billing refusals keep to `Retry-After`. Unparseable, non-positive and past-`sdk.MaxRetryAfter`
+  values are ignored.
 - `limitkind.Of` (`next/sdk/limitkind`) reads an upstream error's text and says whether it is a rate
   limit, a used-up quota or neither. `sdk.StatusError`, the provider extensions and the stream
   decoders use it where the upstream names no code of its own; the decoders also map an error's
@@ -230,7 +244,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
   when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
   whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity and Claude relay their streams with
+  retryable only before any event was sent. Antigravity, Claude and Codex relay their streams with
   `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
@@ -248,7 +262,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   over, and sends each poll with the call's context. It removes the device code from every error,
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
-  is replaced by one that wraps nothing.
+  is replaced by one that wraps nothing. Codex's device sign-in polls with it, taking 403 and 404
+  as "not approved yet", as the official Codex client does.
 - `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
   127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
   before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL
@@ -257,7 +272,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   listener when it returns. `sdk.CallbackPorts` reads a method's `callback_port` input. The Codex,
   Claude and Antigravity browser sign-ins use it.
   `next/examples/oauth` uses all three; the provider extensions still carry their own copies of
-  the API key and device-code helpers.
+  the API key helper, and all but Codex their own copies of the device-code helper.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
@@ -311,12 +326,14 @@ match.
   provider is that of the model's highest-`priority` account. The kind is the account's
   `credential.kind` (`oauth` for a sign-in, `api_key`, or an extension's own): the kind of the
   provider's highest-priority account; at equal priority a sign-in or an extension's own kind comes
-  before an API key, and an account with no credential last. Without a
-  fallback chain, a request falls back only to another account of the same pool, so a subscription
-  out of quota never moves a request to an API key. A chain step that names no accounts picks its
-  pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
-  names accounts the only way to cross kinds. A request that names no model (Codex's search, a
-  Gemini Interactions agent) may go to any provider, but to one kind of each.
+  before an API key, and an account with no credential last. Without a fallback chain, a request
+  falls back only to another account of the same pool, so a subscription out of quota never moves a
+  request to an API key. A chain step that names no accounts or kind picks its pool the same way;
+  chains (at most 8 steps) are the only way to cross providers, and a step that names a `kind` (any
+  kind an account has, such as `oauth`, `api_key` or Gemini's `service_account`) or accounts the
+  only way to cross kinds; a `kind` step without a provider still takes one provider's accounts.
+  A request that names no model (Codex's search, a Gemini Interactions agent) may go to any
+  provider, but to one kind of each.
 - An account's `models` may give one name several upstream models, a model pool
   (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
   blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
@@ -340,7 +357,10 @@ match.
   without sending one, through the request path's own functions: name matching (`Account.lookup`),
   targets (`stepTargetsWhy`), the free-now check (`standing`) and the pick (`topTier`, `whyChosen`,
   a preview of the rotation). A matching or filtering rule changed for requests changes the plan
-  with it; `TestPlanIsTheOrderARequestTries` runs both side by side.
+  with it; `TestPlanIsTheOrderARequestTries` runs both side by side. With a session it reads the
+  session's binding without changing it (`affinity.peek`), and it asks a package's strategy or
+  virtual model only with a preview route call (`routers.Router.PreviewOrder`, `PreviewTargets`),
+  which counts nothing, moves no breaker and keeps no order or session state.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
@@ -388,7 +408,9 @@ match.
   the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
-  upstream, they take no requests until a single request is let through to try it again, and one
+  upstream (an account's failures in one request count once until the upstream answers it, so a
+  model pool counts as one account),
+  they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
@@ -417,7 +439,12 @@ match.
 - Resources an upstream keeps for an account (files, caches, batches, background jobs):
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
-  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
+  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first. Core
+  keeps the store in `state/bindings.json` (`next/internal/core/bindings.go`), saved within 2
+  seconds after a binding is added, moves or goes, and at a stop, so a call after a restart goes to
+  the right account first. A call that makes a resource sets `route.Request.Once`: routing then
+  sends it to no other account, and not again, after an error that does not show the upstream left
+  it undone.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
@@ -442,7 +469,8 @@ match.
   404 naming one of its files or its previous response is skipped the same way.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
-  needs a redaction test against `next/internal/secretshapes/shapes.go`. Provider error text is also
+  needs a redaction test against `next/internal/secretshapes/shapes.go` and its `NeverLeaks`
+  property (`next/internal/secretshapes/neverleaks.go`). Provider error text is also
   scrubbed of secret shapes by `next/internal/scrub` where it enters core (`host.normalizeEvent`)
   and where core keeps or serves it (routing's summaries and saved state, saved sign-in refusals,
   `GET /logs`, notifications); a new place that keeps or serves it uses `scrub.Text`.
@@ -458,7 +486,7 @@ each command's code sits in the file of its area (such as `account.go`, `theme.g
 how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
 command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
-user service through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
+user service, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
 closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
@@ -485,7 +513,11 @@ instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
 `capabilities/main.json`; unit tests check the three agree. The app's tray icon, its menu and the
 status line it shows are in `next/app/src-tauri/src/tray.rs`; the menu's remembered launches come
-from `launcher.rs`.
+from `launcher.rs`. The tray's live lines (who needs the person, the pooled quota, extensions'
+`tray` pieces) come from core's `GET /glance` and `GET /pieces?slot=tray`, worded in
+`tray_lines.rs`; `panel.rs` tells a light desktop panel from a dark one so the tray shows the brand
+icon that reads on it. On Linux the tray is a StatusNotifierItem of the app's own (tray-icon's
+`ksni` backend), not libappindicator, so its tooltip shows.
 
 Extension pages run in a sandboxed frame on a separate origin (`next/internal/pages`) and talk to
 the UI through the page channel in `next/ui/kit/extensions/channel.ts`; they never receive the
@@ -546,13 +578,13 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `next/extensions/quota-readers/quotareaderstest` | Ollama Cloud's balance and Z.ai's quota limit calls |
+| `next/quotereader/quotereadertest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
-| `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |
+| `next/format/formattest` | Loads the corpus's client requests and recorded upstream replies for format tests, and runs the split-point and fuzz checks |
 | `next/sdk/sdktest` | A refused connection, a server that hangs up, login error checks, a server that redirects to another origin, a login session run in the test's process, and free or held loopback ports |
 | `next/wirecase/wirecasetest` | Re-cases the media types, encodings and auth schemes a fake upstream or test client sends; every provider fake above serves through it |
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |
-| `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests |
+| `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests. Its bundled packages carry the coding-tool add-ons, built with cargo, or packed from the programs in the folder `PLUXY_CLIENT_PROGRAMS` names (as `<goos>-<goarch>/<program>`) |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |

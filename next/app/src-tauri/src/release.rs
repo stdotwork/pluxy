@@ -305,13 +305,15 @@ pub fn download(
     url: &str,
     roots: &Roots,
     size: u64,
+    out: &mut impl std::io::Write,
     cancel: &std::sync::atomic::AtomicBool,
     progress: impl FnMut(u64),
-) -> Result<Vec<u8>, String> {
+) -> Result<(), String> {
     download_with(
         &update_agent(roots, true, UPDATE_WAIT, UPDATE_TOTAL),
         url,
         size,
+        out,
         cancel,
         progress,
     )
@@ -344,9 +346,10 @@ fn download_with(
     agent: &ureq::Agent,
     url: &str,
     size: u64,
+    out: &mut impl std::io::Write,
     cancel: &std::sync::atomic::AtomicBool,
     mut progress: impl FnMut(u64),
-) -> Result<Vec<u8>, String> {
+) -> Result<(), String> {
     use std::io::Read;
     use std::sync::atomic::Ordering as Atomic;
     let cancelled = || cancel.load(Atomic::SeqCst);
@@ -372,7 +375,7 @@ fn download_with(
         ));
     }
     let mut reader = resp.body_mut().with_config().limit(size + 1).reader();
-    let mut bytes = Vec::new();
+    let mut written = 0u64;
     let mut chunk = vec![0; 64 << 10];
     loop {
         if cancelled() {
@@ -381,7 +384,7 @@ fn download_with(
         let n = match reader.read(&mut chunk) {
             Ok(n) => n,
             Err(_) if cancelled() => return Err("cancelled".into()),
-            Err(_) if bytes.len() as u64 >= size => {
+            Err(_) if written >= size => {
                 return Err(format!(
                     "The update is larger than the feed says ({size} bytes)."
                 ))
@@ -397,21 +400,25 @@ fn download_with(
         if n == 0 {
             break;
         }
-        bytes.extend_from_slice(&chunk[..n]);
-        if bytes.len() as u64 > size {
+        let next = written.saturating_add(n as u64);
+        if next > size {
             return Err(format!(
                 "The update is larger than the feed says ({size} bytes)."
             ));
         }
-        progress(bytes.len() as u64);
+        out.write_all(&chunk[..n])
+            .map_err(|e| format!("Could not write the update: {e}"))?;
+        written = next;
+        progress(written);
     }
-    if bytes.len() as u64 != size {
+    if written != size {
         return Err(format!(
-            "The update has {} bytes, not the {size} the feed says.",
-            bytes.len()
+            "The update has {written} bytes, not the {size} the feed says."
         ));
     }
-    Ok(bytes)
+    out.flush()
+        .map_err(|e| format!("Could not write the update: {e}"))?;
+    Ok(())
 }
 
 fn body_problem(e: ureq::Error) -> Problem {
@@ -800,13 +807,77 @@ mod tests {
         total: Duration,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
         download_with(
             &update_agent(&None, false, wait, total),
             url,
             size,
+            &mut out,
             cancel,
             |_| {},
-        )
+        )?;
+        Ok(out)
+    }
+
+    #[test]
+    fn an_update_download_streams_chunks_to_a_file() {
+        use sha2::{Digest, Sha256};
+        use std::io::{Read, Write};
+        let payload: Vec<u8> = (0..(3 * (1 << 20) + 12345))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let expected_sha = crate::artifact::hex(&Sha256::digest(&payload));
+        let expected_len = payload.len() as u64;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let body = payload.clone();
+        std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut req = [0u8; 4096];
+            let _ = c.read(&mut req);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+            let _ = c.write_all(head.as_bytes());
+            let _ = c.write_all(&body);
+            let _ = c.flush();
+        });
+        let d = dir();
+        let path = d.join("update.bin");
+        let no = std::sync::atomic::AtomicBool::new(false);
+        let mut seen = Vec::new();
+        {
+            let mut f = fs::File::create(&path).unwrap();
+            download_with(
+                &update_agent(
+                    &None,
+                    false,
+                    Duration::from_secs(5),
+                    Duration::from_secs(30),
+                ),
+                &format!("http://{addr}/update"),
+                expected_len,
+                &mut f,
+                &no,
+                |n| seen.push(n),
+            )
+            .unwrap();
+        }
+        assert!(seen.len() > 1, "expected multiple chunks, got {seen:?}");
+        assert_eq!(seen.last().copied(), Some(expected_len));
+        let mut f = fs::File::open(&path).unwrap();
+        let mut h = Sha256::new();
+        let mut buf = vec![0u8; 64 << 10];
+        let mut total = 0u64;
+        loop {
+            let n = f.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+            h.update(&buf[..n]);
+        }
+        assert_eq!(total, expected_len);
+        assert_eq!(crate::artifact::hex(&h.finalize()), expected_sha);
+        fs::remove_dir_all(d).unwrap();
     }
 
     fn trickle(bytes: usize, every: Duration) -> String {

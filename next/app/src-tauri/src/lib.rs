@@ -51,6 +51,7 @@ mod owned;
 #[cfg(windows)]
 mod page_frames;
 pub mod pages;
+mod panel;
 mod place;
 mod privacy;
 #[cfg(target_os = "macos")]
@@ -79,6 +80,7 @@ pub mod tailscale;
 mod test_dir;
 mod timed;
 mod tray;
+mod tray_lines;
 pub mod trust;
 #[cfg(feature = "native-test")]
 mod update_native;
@@ -3034,17 +3036,12 @@ pub fn run() {
         return;
     }
     let context = tauri::generate_context!();
-    let gate = trust::updater_gate(
+    let updater_gate = trust::updater_gate(
         context.config(),
         std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()),
-    );
-    let builder = tauri::Builder::default();
-    let builder = match &gate {
-        Ok(key) => builder.plugin(tauri_plugin_updater::Builder::new().pubkey(key).build()),
-        Err(_) => builder,
-    };
-    let updater_plugin = gate.map(|_| ());
-    let app = builder
+    )
+    .map(|_| ());
+    let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             startup_get,
             startup_set,
@@ -3342,7 +3339,7 @@ pub fn run() {
                 key_entry_after: Mutex::new(None),
                 held_key: conn::Held::default(),
                 rotation_open: AtomicBool::new(false),
-                updater: updater::State::new(updater_plugin.clone()),
+                updater: updater::State::new(updater_gate),
                 share,
             });
             let handle = app.handle().clone();
@@ -3627,7 +3624,7 @@ mod tests {
         ] {
             assert!(all.iter().any(|a| a == c), "{c} missing from {all:?}");
         }
-        assert!(all.iter().any(|a| a == "plugin:updater|check"));
+        assert!(all.iter().all(|c| !c.starts_with("plugin:updater|")));
         assert!(all.iter().all(|c| !c.contains("__app-acl__")));
         assert!(all.len() > 100, "{} plugin commands", all.len());
     }

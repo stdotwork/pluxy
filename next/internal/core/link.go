@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,8 +44,24 @@ func (c *Core) startLink() {
 	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self)
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
-	c.home.OnLinkedChange(c.creds.SetSharing)
+	c.home.OnLinkedChange(func(linked bool) {
+		c.creds.SetSharing(linked)
+		c.lender.poke()
+	})
+	c.node.OnHomeChange(c.setLeaseHome)
+	c.node.OnLeases(c.borrow)
 	c.node.Start()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.lender.run(c.bgCtx)
+	}()
+}
+
+func (c *Core) setLeaseHome(home string) {
+	if err := c.creds.SetLeaseHome(home); err != nil {
+		log.Printf("error: link: removing the accounts lent by a home this pluxy is no longer linked to: %v", err)
+	}
 }
 
 func (c *Core) stopLink() {
@@ -68,6 +85,7 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "device") {
 			return
 		}
+		l.Accounts = c.lender.accounts()
 		manage.WriteJSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {

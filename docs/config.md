@@ -99,7 +99,7 @@ Core makes these folders in the config file's folder:
 | `packages/.state` | 0700, files 0600 | Each package's own state, written with its program's `state.*` host calls ([protocol.md](protocol.md#host-calls)): one file per key in `<publisher>/<name>/`, named by the SHA-256 of the key. It stays while the package is turned off and across upgrades, and is deleted when the package is removed: core first moves the package's folder aside, to `.removed-<random>` in its publisher's folder, so a package installed again never reads it, then deletes it; whatever it cannot delete then, it deletes when it next starts or removes another package. Core reads and writes no state through a symbolic link: not the folder itself, a publisher's or package's folder in it, nor a key's file. |
 | `logs` | 0700, files 0600 | `main.log` and its rotations, request logs and error logs. |
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
-| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `signedtimes.json` (the signing time and key of the newest index read from each registry signed by a trusted key, by the SHA-256 of its URL; see [protocol.md](protocol.md#signed-indexes)), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `devices.json` (on a home: its linked devices, each with its link token's SHA-256; see [link.md](link.md)), `home-link.json` (on a device: its home's address and the link token), `link-ended.json` (on a pluxy that was a device or asked to be one: why its last link or link request ended, until a home accepts a new link request), `quota.json` (each account's last quota reading) and `quota-history.jsonl` (the readings kept for 30 days, at most 64 MiB; see [management-api.md](management-api.md#quota-readings)), `models.json` (each account's last model list), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
+| `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `signedtimes.json` (the signing time and key of the newest index read from each registry signed by a trusted key, by the SHA-256 of its URL; see [protocol.md](protocol.md#signed-indexes)), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `devices.json` (on a home: its linked devices, each with its link token's SHA-256; see [link.md](link.md)), `home-link.json` (on a device: its home's address and the link token), `link-ended.json` (on a pluxy that was a device or asked to be one: why its last link or link request ended, until a home accepts a new link request), `quota.json` (each account's last quota reading) and `quota-history.jsonl` (the readings kept for 30 days, at most 64 MiB; see [management-api.md](management-api.md#quota-readings)), `models.json` (each account's last model list), `bindings.json` (which account holds each file, upload, batch, stored response, video and Gemini resource core has seen, so later calls on it go there after a restart too), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
 ### Secrets on disk
 
@@ -199,10 +199,14 @@ API stays open.
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
 proxy, reading from the right (the first address when all are trusted). Without a usable
 `X-Forwarded-For`, it takes the first `X-Real-IP`. A header with an entry that is not an IP address
-is not used. Otherwise it takes the connection's address. A trusted proxy's `X-Forwarded-Proto:
-https` (its first entry) also makes the address core names in setup snippets `https://`. For a
-connection from a trusted proxy, core also reads `X-Forwarded-Proto` and `X-Forwarded-Host` to build
-the upload URL it gives a Gemini client that starts a resumable file upload. A proxy on this machine
+is not used. Otherwise it takes the connection's address.
+
+`X-Forwarded-Proto: https` (its first entry), from any caller, makes `https://` the scheme of the
+address core names in setup snippets, of the upload URL it gives a Gemini client that starts a
+resumable file upload, and of the video URLs it gives back (`polling_url`, `unsigned_urls`); it
+never turns `https` into `http`. For a connection from a trusted proxy, core also reads
+`X-Forwarded-Host` for the host of the upload and video URLs. A core served under a path prefix
+names them without the prefix: `X-Forwarded-Prefix` is not read. A proxy on this machine
 that runs as root, such as Tailscale Serve, needs no entry here for wrong-key counts and setup
 addresses: see [Where a call comes from](management-api.md#where-a-call-comes-from).
 
@@ -216,7 +220,7 @@ addresses: see [Where a call comes from](management-api.md#where-a-call-comes-fr
 | `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. 0 to 30 days. |
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
-| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts) after which pluxy stops sending it requests for a while (see below). `0`: never. |
+| `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts, each account counted once per request until the upstream answers it) after which pluxy stops sending it requests for a while (see below). `0`: never. |
 | `max_provider_attempts` | whole number | `3` | Most attempts one request makes, in a round, that fail at one provider's upstream and move on to another account or pool member (an overload, a timeout or an unreachable upstream; a plain 5xx ends the request at once, except on a member of a [model pool](#model-pools), where it moves to the account's next member), counting every account that sends to it (see below); then the request moves to the next step of its fallback chain, or fails. An account's own refusal (a 401, a 429, a used-up limit) does not count. `0`: no limit. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time of an upstream that failed with a 5xx or timeout (an extension that stopped answering too) and sent no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Above `0`: block that long, up to 30 days. Below `0`: no block. |
 | `nonstream_keepalive_ms` | whole number | `15000` | Keeps a request that is not streamed from looking dead while the upstream works: when no reply is ready after this long, pluxy sends status 200 and a blank line, then another blank line each interval until the JSON answer follows (JSON allows leading whitespace). Once pluxy has started the reply to keep it open, an error that comes later arrives as the format's error body under status 200, and headers decided after that point (`X-Pluxy-Account` and the other routing headers, rate-limit headers, `Retry-After`, `X-Should-Retry`) are not sent. Streamed requests, token counting and the other endpoints are not affected. `0` turns it off. 0 to 30 days. |
@@ -225,7 +229,7 @@ addresses: see [Where a call comes from](management-api.md#where-a-call-comes-fr
 | `quota_response_mode` | string | `usage-limit` | Whether the client is told when quota returns, when every account for the request is out of quota until a reset the upstream named. `usage-limit`: the error says when, as `resets_at` (Unix seconds) and `reset_seconds`; with the reset more than 5 minutes away it is the final usage-limit reply, which tells the client to stop until then (see [What client replies carry](management-api.md#what-client-replies-carry)). `retryable`: the plain 429, without the reset. |
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
-| `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
+| `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "kind": "api_key", "accounts": ["id"]}`; `provider`, `kind` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. `kind` is the kind of access an account has, the `kind` that [`GET /accounts`](management-api.md) shows: `oauth` for a subscription sign-in, `api_key` for an API key, or one an extension defines (Gemini's `service_account`); it is lowercase letters, digits and underscores. A step with `kind` takes only the accounts of that kind, so `"kind": "api_key"` is every API key account, those added later too; with `provider` or `accounts` as well, an account must match all of them. A `kind` step without `provider` still uses one provider's accounts, the one the model goes to, as a request without a chain does (below). A step without `kind` or `accounts` uses one provider's accounts of one kind; set `kind` or name accounts in a step to use the other kind. Setting a chain through the management API or `pluxy chain set` is refused for a `kind` no account serves; a config file that has such a step loads, and core logs the step. |
 | `quota_refresh_ms` | whole number | `1800000` | How old an account's usage reading may get before core reads it from the provider while its provider runs, for each account that takes requests and under every strategy, so `soonest-reset`, quota views and packages see current windows. Replies keep the reading of an account that serves fresh, so such an account is read only when a window it showed has reset, and at least every 12 times this interval for what replies do not show (such as the plan). `0`: no readings. 0 to 30 days. |
 | `ignition` | object | none | Moved out of core: starting usage windows early is now part of the package Keep the prompt cache warm. Core reads this key only to move it into that package's settings, as below. |
 
@@ -248,9 +252,11 @@ minutes) is left to run out, and so is a rate limit, except that the check of a 
 than the interval reads usage too.
 
 When one provider's upstream fails `pause_provider_after` times in a row, counting every account
-that sends to it, pluxy stops sending it requests for a minute: a request for it fails at once with
-a 503 `provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the
-next step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
+that sends to it, pluxy stops sending it requests for a minute. An account that fails several times
+in one request (every member of a [model pool](#model-pools), or a retry round) counts once, unless
+the upstream answered it in between. While paused, a request for it fails at once with a 503
+`provider_paused` that says when pluxy tries again (with `Retry-After`), or moves on to the next
+step of a fallback chain, and its accounts show as cooling down until then. Accounts that set
 the same `endpoint` send to the same upstream; accounts that set none send to the same upstream when
 they have the same provider, `proxy_url` and address settings (the provider's settings whose names
 hold `url`, `endpoint` or `host`, and `location` or `region`). When the minute is over, the next
@@ -285,15 +291,17 @@ the extension's own. The kind is that of the highest-`priority` account serving 
 `weighted`, an account of `weight` 0 does not count, and a `quota_only` account never does); at equal priority a sign-in or an extension's own
 kind comes before `api_key`, and an account with no credential comes last. When every account of that kind is out, the
 request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
-kind, so a subscription running out never starts spending from an API key. pluxy itself never turns
+kind, so a subscription running out never starts spending from an API key; the error of a failed
+request lists the accounts of the other kind in `left_out` as `other_pool`. pluxy itself never turns
 on paid credits or extra usage; billing an account has switched on at the provider (such as Claude's
 extra usage) is the provider's. To use API keys once subscriptions are out, add a chain whose last
-step names them:
+step names the `api_key` kind (so any API key added later is picked up automatically) or specific
+accounts:
 
 ```json
 "chains": {"claude-sonnet-4-6": [
   {"model": "claude-sonnet-4-6"},
-  {"model": "claude-sonnet-4-6", "accounts": ["anthropic-key"]}
+  {"model": "claude-sonnet-4-6", "kind": "api_key"}
 ]}
 ```
 
@@ -354,7 +362,7 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | --- | --- | --- | --- |
 | `manifest` | string | none | `extension` only: path of the extension's manifest. |
 | `accounts` | list of accounts | none | The accounts this extension serves. See [Accounts](#accounts). |
-| `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. `0`: keeps it running. A program that takes its package's settings over the [attach connection](protocol.md#the-attach-connection) is stopped the same way, and gets the settings as they are when it starts again. |
+| `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. Core's background work (usage readings, model list refreshes, block checks) does not count as use and does not start a stopped program; a reading in progress only holds the stop off until it ends. Two kinds of read do start a stopped program: the check of a block a request met within the last check interval, and an account's first model list read (for a request, a model list, or the fallback chains a config load checks). `0`: keeps it running. A program that takes its package's settings over the [attach connection](protocol.md#the-attach-connection) is stopped the same way, and gets the settings as they are when it starts again. |
 | `drain_timeout_ms` | whole number | `600000` | Longest a replaced version may keep finishing its requests. |
 | `restart.backoff_ms` | whole number | `1000` | Wait before the first restart after a crash; it doubles with each further crash within `restart.stable_ms`. |
 | `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |
@@ -386,7 +394,7 @@ spellings as one name. Two fallback chains whose names differ only in case are r
 | `credential` | object | none | `{"kind": "api_key", "api_key": "..."}`, or `{"kind": "oauth", ...}` with `access_token`, `refresh_token`, `expires_at` (Unix seconds), `refresh_at` (Unix seconds; default 5 minutes before `expires_at`) and `data` (an object core stores and passes on). |
 | `settings` | object | none | Options the account's extension takes. |
 | `models` | list | any model | Models the account serves: a name, or `{"name": "<upstream name>", "alias": "<name clients use>", "display_name": "...", "force_mapping": false}`; `alias`, `display_name` and `force_mapping` are optional. `display_name` is what model lists that carry a display name (Messages, Gemini, `GET /models`) show for the entry; without one they show its `alias`, or its `name` when it has none. A `model_alias` entry that renames it and has no `display_name` of its own shows what the entry shows. Names may end in [thinking suffixes](#thinking-suffixes). Entries that give one client-facing name different upstream names make a [model pool](#model-pools); an entry repeating the same name and upstream counts once. See [`force_mapping`](#force_mapping). |
-| `excluded_models` | list of strings | none | Model name patterns the account does not serve. |
+| `excluded_models` | list of strings | none | Model name patterns the account does not serve. When no account serves a model, the 404 names (by public ID, up to three) each account that would serve it but for its `excluded_models`, an alias that renames it, or its `prefix`, with the rule, as `pluxy route` does; with `routing.explain` off it names none. |
 | `model_alias` | list | none | `{"name": "...", "alias": "...", "fork": false, "display_name": "...", "force_mapping": false}`; `name` and `alias` are required. With `fork` the model is served under both names. See [`force_mapping`](#force_mapping). |
 | `prefix` | string | none | Clients name the account's models `<prefix>/<model>`, and also without the prefix unless `routing.force_model_prefix` is on. No `/`, no surrounding spaces. |
 | `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
@@ -508,7 +516,9 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
   safe to retry (a plain 5xx), only the account's next member is tried; when no member is left the
   error goes back to the client. Endpoint failures of members (an overload, a timeout, an unreachable
   upstream, a plain 5xx) count toward `max_provider_attempts`, a rate limit on one member does not, and a
-  request ends at its second timeout, as everywhere. Nothing moves once the reply has started.
+  request ends at its second timeout, as everywhere. All the failures of an account's members in one
+  request count as one toward `pause_provider_after`, so a pool pauses its provider as one account
+  does. Nothing moves once the reply has started.
 - A conversation that session affinity keeps on one account stays on the member that served it
   while that member can serve.
 - Cooldowns, usage and the `X-Pluxy-Model` header name the member's upstream model, and

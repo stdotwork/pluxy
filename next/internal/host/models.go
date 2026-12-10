@@ -98,7 +98,7 @@ func (g *Managed) Models(ctx context.Context, account protocol.Account) (*protoc
 	if !ListsModels(g.Info()) {
 		return &protocol.ModelList{}, nil
 	}
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e

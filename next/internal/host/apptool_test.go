@@ -830,6 +830,9 @@ func TestAppTool(t *testing.T) {
 
 		_, err = tool.Call(context.Background(), "crash-write", nil, nil)
 		requireAppErrCode(t, err, "extension_crashed")
+		if te := (*AppToolError)(nil); !errors.As(err, &te) || !te.Unknown {
+			t.Errorf("a call that crashed is not marked unknown: %#v", err)
+		}
 
 		out, err = tool.Call(context.Background(), "echo", nil, nil)
 		if err != nil {

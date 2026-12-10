@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
@@ -164,6 +165,32 @@ type homeConn struct {
 	last    time.Time
 	once    sync.Once
 	cancel  context.CancelFunc
+	leases  chan struct{}
+}
+
+func (c *homeConn) poke() {
+	select {
+	case c.leases <- struct{}{}:
+	default:
+	}
+}
+
+func (h *Home) sendLeases(ctx context.Context, c *homeConn) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.leases:
+		}
+		accounts, keep := h.lending()
+		if accounts == nil {
+			continue
+		}
+		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
+			c.end("")
+			return
+		}
+	}
 }
 
 func (c *homeConn) seen() time.Time {
@@ -209,7 +236,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel, leases: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
@@ -232,6 +259,8 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
+	c.poke()
+	go h.sendLeases(ctx, c)
 	defer func() {
 		h.disconnected(d.ID, c)
 		c.end("")
@@ -280,7 +309,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "request body is not valid JSON: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid_request", "request body: "+jsonerr.Text(err, v))
 		return false
 	}
 	return true

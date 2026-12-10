@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -82,17 +83,10 @@ func serveFakeCommands() {
 
 func fakeCommandsManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\nexport PLUXY_CONFORMANCE_TEST_MODE=commands PLUXY_CONFORMANCE_COMMAND_FLAW=%q\nexec %q\n", flaw, self)
-	if err := os.WriteFile(filepath.Join(dir, "ext.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=commands", "PLUXY_CONFORMANCE_COMMAND_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/commands","version":"0.1.0","title":"Fake commands","summary":"Commands for the conformance kit's tests.",
-		"protocol":[0],"programs":{%q:"ext.sh"},"contributes":{"commands":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, fakeCommands)
+		"protocol":[0],"programs":{%q:%q},"contributes":{"commands":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, program, fakeCommands)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
