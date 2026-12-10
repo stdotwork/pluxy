@@ -418,7 +418,7 @@ func (c *Core) checkOnDisk(check versionCheck) error {
 	if check == nil {
 		return nil
 	}
-	cur, err := os.ReadFile(c.opts.ConfigPath)
+	cur, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return &editError{http.StatusInternalServerError, "internal", "reading the config file: " + err.Error()}
 	}
