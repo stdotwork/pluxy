@@ -134,6 +134,27 @@ func setupCommands() []command {
 			run: runSetupApply,
 		},
 		{
+			words:   "setup use-sign-in",
+			args:    []string{"from"},
+			routes:  []string{"POST /setup/sign-ins/{from}/use"},
+			summary: "move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews it (codex)",
+			run: func(x *invocation) error {
+				var r management.SignInMoved
+				return x.call(http.MethodPost, "/setup/sign-ins/"+url.PathEscape(x.args[0])+"/use", nil, nil, &r, func() {
+					x.printf("account %s now holds the sign-in\n", x.cell(r.Account))
+					if r.Removed != "" {
+						x.printf("removed %s\n", x.cell(r.Removed))
+					}
+					if r.Connected != nil {
+						x.printf("%s now goes through pluxy\n", x.cell(r.Connected.Client.Name))
+					}
+					if r.Problem != "" {
+						x.printf("problem: %s\n", x.cell(r.Problem))
+					}
+				})
+			},
+		},
+		{
 			words:   "setup done",
 			routes:  []string{"POST /setup/done"},
 			summary: "end first-run setup",

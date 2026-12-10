@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import type { Account } from "../api";
 import { accountCondition, conditionWord, ProviderMark, providerId, providerName, useNaming } from "../parts";
 import { strings } from "../strings";
-import { Button } from "../ui";
+import { Button, Notice, useKit } from "../ui";
 import { AddAccountPage } from "./addAccount";
 import { servingKind } from "./routing.helpers";
 import { canServe, joinNames, onComputer, runningKinds, type SetupFacts } from "./setup.helpers";
@@ -19,6 +19,12 @@ const t = strings("setupAccounts", {
   cancel: "Cancel",
   none: "No account yet.",
   found: "{label}: sign in with the same account.",
+  movable:
+    "{label}. pluxy can take that sign-in over and point Codex at pluxy, so only pluxy keeps it signed in.",
+  use: "Use this Codex sign-in in pluxy",
+  using: "Taking the sign-in…",
+  useFailed: "pluxy could not take the sign-in: {error}",
+  moved: "pluxy took the sign-in and Codex now goes through pluxy.",
   one: "Add another {provider} account and pluxy pools them: it shares the work and moves on when one runs out.",
   pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
   poolCount: { one: "{count} account", other: "{count} accounts, pooled" },
@@ -99,7 +105,26 @@ function Provider(props: {
   const live = first ? first.accounts.filter((a) => !a.disabled && !a.quota_only).length : 0;
   const aside = pools.slice(1).reduce((n, p) => n + p.accounts.filter((a) => !a.disabled).length, 0);
   const servingNow = servingKind(s.accounts.filter((a) => a.extension === id));
-  const signIn = count === 0 ? s.setup.found.sign_ins.find((x) => x.provider === id) : undefined;
+  const found = s.setup.found.sign_ins.find((x) => x.provider === id);
+  const signIn = found?.movable || count === 0 ? found : undefined;
+  const { api, unauthorized } = useKit();
+  const [using, setUsing] = useState(false);
+  const [usedNote, setUsedNote] = useState<{ tone: "ok" | "danger"; text: string }>();
+  const take = async (from: string) => {
+    setUsing(true);
+    setUsedNote(undefined);
+    const r = await api.useSignIn(from);
+    setUsing(false);
+    if (r.status === 401) return unauthorized();
+    if (!r.body)
+      return setUsedNote({
+        tone: "danger",
+        text: t("useFailed", { error: r.error?.message ?? String(r.status) }),
+      });
+    setUsedNote(r.body.problem ? { tone: "danger", text: r.body.problem } : { tone: "ok", text: t("moved") });
+    s.setAdded(r.body.account);
+    s.reload();
+  };
   const serving = first ? first.accounts.filter((a) => canServe(a, s.running)) : [];
   return (
     <li
@@ -131,9 +156,18 @@ function Provider(props: {
           </Button>
         )}
       </div>
-      {signIn && (
+      {signIn && !signIn.movable && (
         <p class="setup-provider-note">{t("found", { label: onComputer(signIn.label, s.remote) })}</p>
       )}
+      {signIn?.movable && (
+        <div class="setup-provider-note" data-part="setup-found-sign-in">
+          <p>{t("movable", { label: onComputer(signIn.label, s.remote) })}</p>
+          <Button variant="primary" disabled={using} onClick={() => take(signIn.from)}>
+            {using ? t("using") : t("use")}
+          </Button>
+        </div>
+      )}
+      {usedNote && <Notice tone={usedNote.tone}>{usedNote.text}</Notice>}
       {pools.map((pool, i) => (
         <div key={pool.kind} class="setup-provider-pool" data-kept={i > 0 ? "" : undefined}>
           {i > 0 && (
