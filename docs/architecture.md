@@ -294,6 +294,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   what it cannot say marked unsupported, once their account's list has been read (`null` before). That
   list is newest first and pages with `limit` (default 20, at most 1000), `after_id` and
   `before_id`, and filters by `lifecycle` (default active and deprecated).
+- The Grok CLI (a `grok-shell` User-Agent) gets the OpenAI model list with the fields it reads
+  itself: `api_backend` `responses`, `context_window` from the model's context length, and
+  `reasoning_efforts` from its reasoning levels (`next/internal/server/models.go`). The desktop
+  app's Grok Build setup (`next/app-tools/grok-setup`) writes the same keys into the CLI's
+  `config.toml`.
 - The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
   `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
   counts its templates, and the desktop app's Codex setup tool embeds the same file
