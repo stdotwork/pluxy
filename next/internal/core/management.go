@@ -35,6 +35,7 @@ func (c *Core) Management() *server.Management {
 	c.handleTrust(m)
 	c.handleUpdates(m)
 	c.handleConnect(m)
+	c.handleSignIns(m)
 	c.handleSetupImport(m)
 	c.handleSetupSwitch(m)
 	c.handleUI(m)

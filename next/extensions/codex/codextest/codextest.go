@@ -51,6 +51,8 @@ type Server struct {
 	ReplyHeaders    http.Header
 	Subscriptions   string
 	ResetCredits    string
+	ConsumeCode     string
+	RefuseResponses bool
 	AccessTTL       func(n int) time.Duration
 	SIWCGrantScope  string
 	DeviceThrottles int
@@ -73,6 +75,22 @@ type Server struct {
 	hangs       map[string]chan struct{}
 	block       chan struct{}
 	started     chan struct{}
+
+	credits        []ResetCredit
+	creditsSet     bool
+	redeemed       map[string]string
+	consumes       int
+	consumeBlock   chan struct{}
+	consumeStarted chan struct{}
+}
+
+const ConsumeWindowsReset = 2
+
+type ResetCredit struct {
+	ID        string
+	Status    string
+	Title     string
+	ExpiresAt string
 }
 
 type Request struct {
@@ -92,7 +110,7 @@ func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
 	s := &Server{
 		codes: map[string]codeGrant{}, devices: map[string]*device{}, refresh: map[string]bool{},
-		access: map[string]string{}, hangs: map[string]chan struct{}{}, started: make(chan struct{}),
+		access: map[string]string{}, redeemed: map[string]string{}, hangs: map[string]chan struct{}{}, started: make(chan struct{}),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/authorize", s.authorize)
@@ -108,6 +126,7 @@ func New(t testing.TB) *Server {
 	mux.HandleFunc("GET /backend-api/wham/usage", s.usage)
 	mux.HandleFunc("GET /backend-api/subscriptions", s.quotaExtra)
 	mux.HandleFunc("GET /backend-api/wham/rate-limit-reset-credits", s.quotaExtra)
+	mux.HandleFunc("POST /backend-api/wham/rate-limit-reset-credits/consume", s.consume)
 	s.Server = httptest.NewServer(wirecasetest.Handler(mux))
 	t.Cleanup(s.Close)
 	return s
@@ -513,6 +532,9 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
 	behaviour := s.access[tok]
+	if s.RefuseResponses {
+		behaviour = "rate_limited"
+	}
 	hang := s.hangs[tok]
 	for k, vs := range s.ReplyHeaders {
 		w.Header()[k] = slices.Clone(vs)
@@ -629,6 +651,8 @@ func (s *Server) quotaExtra(w http.ResponseWriter, r *http.Request) {
 	body := s.ResetCredits
 	if r.URL.Path == "/backend-api/subscriptions" {
 		body = s.Subscriptions
+	} else if s.creditsSet && body == "" {
+		body = s.creditsJSONLocked()
 	}
 	s.mu.Unlock()
 	if behaviour != "text" {
@@ -641,6 +665,99 @@ func (s *Server) quotaExtra(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(body))
+}
+
+func (s *Server) SetResetCredits(credits ...ResetCredit) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.credits, s.creditsSet = append([]ResetCredit(nil), credits...), true
+}
+
+func (s *Server) ConsumeCalls() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.consumes
+}
+
+func (s *Server) BlockConsume() (started <-chan struct{}, release func()) {
+	block, begun := make(chan struct{}), make(chan struct{}, 8)
+	s.mu.Lock()
+	s.consumeBlock, s.consumeStarted = block, begun
+	s.mu.Unlock()
+	var once sync.Once
+	return begun, func() { once.Do(func() { close(block) }) }
+}
+
+func (s *Server) creditsJSONLocked() string {
+	list := []map[string]any{}
+	for _, c := range s.credits {
+		if c.Status == "redeemed" {
+			continue
+		}
+		entry := map[string]any{"id": c.ID, "reset_type": "codex_rate_limits", "status": c.Status, "granted_at": "2026-12-01T00:00:00Z",
+			"expires_at": nil, "title": nil, "description": nil}
+		if c.ExpiresAt != "" {
+			entry["expires_at"] = c.ExpiresAt
+		}
+		if c.Title != "" {
+			entry["title"] = c.Title
+		}
+		list = append(list, entry)
+	}
+	available := 0
+	for _, c := range list {
+		if c["status"] == "available" {
+			available++
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"available_count": available, "credits": list})
+	return string(b)
+}
+
+func (s *Server) consume(w http.ResponseWriter, r *http.Request) {
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	s.requests = append(s.requests, Request{Path: r.URL.RequestURI(), Header: r.Header.Clone(), Body: body})
+	s.consumes++
+	behaviour := s.access[tok]
+	block, begun := s.consumeBlock, s.consumeStarted
+	s.mu.Unlock()
+	if begun != nil {
+		begun <- struct{}{}
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if behaviour != "text" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "token expired"}})
+		return
+	}
+	requestID, _ := body["redeem_request_id"].(string)
+	creditID, _ := body["credit_id"].(string)
+	s.mu.Lock()
+	code, windows := "no_credit", 0
+	switch {
+	case s.ConsumeCode != "":
+		code = s.ConsumeCode
+	case s.redeemed[requestID] != "":
+		code = "already_redeemed"
+	default:
+		for i := range s.credits {
+			if s.credits[i].ID == creditID && s.credits[i].Status == "available" {
+				s.credits[i].Status = "redeemed"
+				s.redeemed[requestID] = creditID
+				code, windows = "reset", ConsumeWindowsReset
+			}
+		}
+	}
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"code": code, "windows_reset": windows})
 }
 
 func jwt(claims map[string]any) string {

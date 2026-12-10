@@ -594,14 +594,14 @@ func parse(raw []byte) (Reading, bool) {
 	if err := json.Unmarshal(raw, &r); err != nil || r.Account == "" || r.Quota == nil {
 		return Reading{}, false
 	}
-	r.Quota.Raw = nil
+	r.Quota.Raw, r.Quota.Resets = nil, nil
 	return r, true
 }
 
 func clone(r Reading) Reading {
 	r.At, r.Checked = r.At.Round(0), r.Checked.Round(0)
 	q := *r.Quota
-	q.Raw = nil
+	q.Raw, q.Resets = nil, nil
 	q.Limits = slices.Clone(q.Limits)
 	for i := range q.Limits {
 		l := &q.Limits[i]

@@ -45,6 +45,7 @@ var loginMethods = []protocol.LoginMethod{
 		{Name: "api_key", Label: "API key", Secret: true},
 		{Name: "base_url", Label: "Base URL, for a compatible provider including its /v1 (default OpenAI's)", Optional: true},
 	}},
+	cliFileLogin,
 }
 
 var authClient = sdk.NewClient(sdk.NoRedirects())
@@ -63,6 +64,8 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 		return siwcLogin(ctx, set, s, call.Input)
 	case "api_key":
 		return apiKeyLogin(ctx, set, call.Input)
+	case cliFileMethod:
+		return cliLogin(call.Input)
 	}
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("no login method %q", call.Method), Scope: llm.ScopeRequest}
 }

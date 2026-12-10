@@ -420,6 +420,18 @@ type QuotaReply struct {
 	Quota     *protocol.Quota `json:"quota"`
 }
 
+type UseResetRequest struct {
+	Reset     string `json:"reset"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+type UseResetReply struct {
+	Outcome   string      `json:"outcome"`
+	Message   string      `json:"message,omitempty"`
+	RequestID string      `json:"request_id"`
+	Quota     *QuotaReply `json:"quota"`
+}
+
 type QuotaHistoryReply struct {
 	Account  string       `json:"account"`
 	Readings []QuotaReply `json:"readings"`
@@ -661,6 +673,14 @@ type SetupSignIn struct {
 	Provider string `json:"provider"`
 	From     string `json:"from"`
 	Label    string `json:"label"`
+	Movable  bool   `json:"movable,omitempty"`
+}
+
+type SignInMoved struct {
+	Account   string            `json:"account"`
+	Removed   string            `json:"removed,omitempty"`
+	Connected *ClientConnection `json:"connected,omitempty"`
+	Problem   string            `json:"problem,omitempty"`
 }
 
 type SetupImport struct {

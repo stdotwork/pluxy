@@ -103,7 +103,7 @@ func (m *Manager) StartLogin(ctx context.Context, req LoginRequest) (LoginView, 
 		return LoginView{}, fmt.Errorf("%w: account ID %q is not valid: use letters, digits, '.', '_' and '-' (at most 128)", ErrInvalid, id)
 	}
 	if !fresh && m.reserved(id) {
-		return LoginView{}, fmt.Errorf("%w: account %q is set in core's config", ErrConflict, id)
+		return LoginView{}, fmt.Errorf("%w: account %q is set in core's config", ErrInConfig, id)
 	}
 	if req.Reauth {
 		if rec, ok := m.store.Get(id); ok && rec.Home != "" {
@@ -318,7 +318,7 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 		}
 	}
 	if m.reserved(l.account) {
-		return fmt.Errorf("%w: account %q is now set in core's config", ErrConflict, l.account)
+		return fmt.Errorf("%w: account %q is now set in core's config", ErrInConfig, l.account)
 	}
 	if m.configTaken(l.account) {
 		return fmt.Errorf("%w: account ID %q or its public ID is now an account's ID or public ID in core's config; choose another account ID", ErrConflict, l.account)
@@ -402,6 +402,8 @@ func (m *Manager) publicIDOf(id string) string {
 	}
 	return m.publicID(id)
 }
+
+func (m *Manager) ConfigTaken(id string) bool { return m.configTaken(id) }
 
 func (m *Manager) configTaken(id string) bool {
 	return m.taken != nil && (m.taken(id) || m.taken(m.publicIDOf(id)))

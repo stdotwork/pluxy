@@ -447,6 +447,18 @@ func Uncaptured(ctx context.Context) context.Context {
 	return context.WithValue(ctx, upstreamInfoKey{}, info)
 }
 
+// WithoutAccountHeaders returns ctx without the account's headers: a request made with it goes
+// through the call's proxy and timeouts but carries none of the headers the account sets. Use it
+// for a request to a host other than the provider's API, such as a download URL a reply names.
+func WithoutAccountHeaders(ctx context.Context) context.Context {
+	info, ok := UpstreamInfo(ctx)
+	if !ok || len(info.Headers) == 0 {
+		return ctx
+	}
+	info.Headers = nil
+	return context.WithValue(ctx, upstreamInfoKey{}, info)
+}
+
 func withUpstreamInfo(ctx context.Context, call protocol.Call) (context.Context, *captureLog) {
 	info := Info{Operation: call.Op}
 	switch {

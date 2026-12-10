@@ -151,8 +151,11 @@ caller that sends no forwarding header counts as from this machine (above).
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
-  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
+  | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
+  | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
+  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages, or an account lent by its home takes a reset use |
+  | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account |
+  | 409 | `in_config` | The account is set in core's config file, so the call cannot change it: it is signed in to, renewed and removed only there, and on a CLIProxyAPI `config.yaml` it changes only there |
   | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
   | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
@@ -213,15 +216,19 @@ overwriting each other's change without seeing it. `GET /config`, `GET /settings
 `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
 `"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
 `PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`,
-`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, and `POST`
-and `DELETE` on `/trusted-keys` take an `If-Match` header with one or more of those values,
+`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, `POST`
+and `DELETE` on `/trusted-keys`, `POST /setup/apply`, `POST /setup/import` and `POST /setup/switch`
+take an `If-Match` header with one or more of those values,
 and the replies of `PUT /config` and `PATCH /settings` send the new file's `ETag`. When the file on
 disk is no longer a version `If-Match` names (another writer or a hand edit changed it, or it holds a
 change core has not loaded yet), the call is 412 `conflict`, says which, and writes nothing; read
 again and make the change on what is there now. An empty `If-Match` names no version, so it is 412
-too. `If-Match: *` and a call without `If-Match` write whatever the file holds. The setup, import,
-switch and connect calls take no `If-Match`: each changes only what it names, in the file as it is
-when it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
+too. `If-Match: *` and a call without `If-Match` write whatever the file holds. A dry run of
+`POST /setup/import` or `POST /setup/switch` writes nothing and does not check it. `POST /setup/apply`
+and `POST /setup/switch` check `If-Match` before they start, since installing a pick or a switch's
+own steps change the file. `POST /setup/switch/back` and the connect calls take no `If-Match`: each
+changes only what it names (the address it put back, its own client key), in the file as it is when
+it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
 with 409 `conflict`. The panel and the app send `base_hash` with each setting changed on their
 settings and routing pages: when only other settings changed since they read, they send the change
 again on the new version, and when the same setting changed, they show its new value and say the
@@ -428,6 +435,7 @@ only on `POST /setup/scan`.
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
 
 `found`:
@@ -439,7 +447,7 @@ only on `POST /setup/scan`.
      "config": "~/.claude/settings.json", "state": "not-configured"}
   ],
   "sign_ins": [
-    {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer"}
+    {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer", "movable": true}
   ],
   "imports": [
     {"kind": "cliproxyapi", "config": "~/cliproxyapi/config.yaml", "auth_dir": "~/.cli-proxy-api", "accounts": 7,
@@ -470,7 +478,10 @@ both are left out when false.
 - `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`. Core does not read their
   settings, so it cannot say whether they point at this core, and it has no paste text for them.
 
-`sign_ins` only says a sign-in exists; core reads no token from it.
+`sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
+[use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
+take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. Once a scan has
+run, `GET /setup` looks for these files again on each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
 uses (its `-config`, or `config.yaml` in its working folder), those a user service in
@@ -631,6 +642,28 @@ The reply to connect and disconnect has:
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
 which files changed, never a key.
+
+### Use a sign-in found on this computer
+
+`POST /setup/sign-ins/{from}/use` (`from` as in `sign_ins`; today only `codex`) moves the sign-in a
+tool keeps on core's machine into pluxy, so only one program renews it: two programs renewing one
+single-use refresh token sign each other out. In order, core:
+
+1. reads the file (`~/.codex/auth.json`: a regular file, not a link, of at most 1 MiB; 409 `conflict`
+   otherwise, 404 `not_found` when it is gone);
+2. adds its account through the login method of an installed extension that takes the file (the
+   Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
+   pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
+   is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
+3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
+4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core;
+5. reads the file once more and removes it if it is still the one core took.
+
+It replies 200 with `{"account", "removed", "connected", "problem"}` once the account is in pluxy:
+`removed` is the file core removed, `connected` is what `connect` replies, and `problem`, when a later
+step failed, says which, that the file stays, and what to do (press again, or sign out of the tool).
+404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for `claude-code`, and
+500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 
@@ -995,27 +1028,29 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
 | `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
-| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config or lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
+| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
 | `PATCH /accounts/{id}` | Changes an account; see below |
-| `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `conflict` for an account set in the config or lent by this pluxy's home (it goes when the link ends) |
+| `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home (it goes when the link ends) |
 | `POST /accounts/{id}/refresh` | Renews the account's credential now. 200 with `{"account": {...}}`. 409 `conflict` when the credential cannot be renewed (an API key, or an account lent by this pluxy's home) or the account is disabled; 404 for a broken account |
 | `POST /accounts/{id}/cooldown/reset` | Forgets the cooldowns routing holds against the account; a ban stays. Replies `{"account": {...}, "cleared": n}` |
+| `POST /accounts/{id}/resets/use` | Spends one of the account's banked resets (listed in `quota.resets` of [Quota readings](#quota-readings)), which resets some of its limits and cannot be undone; only a person asking here spends one, never routing. Takes `{"reset": "<id>", "request_id": "<optional>"}`: `request_id` is 8 to 64 bytes of letters, digits and `-` (core makes one when it is absent), the provider's idempotency key, so the same `request_id` never spends a second reset. Replies `{"outcome", "message", "request_id", "quota"}`: `outcome` is `used`, `already_used` (this `request_id` was spent before), `not_needed` or `unavailable` (the last two spent nothing). After `used` and `already_used` core forgets the cooldowns routing holds against the account, as `cooldown/reset` does, then reads its quota again, as `GET /accounts/{id}/quota` does, and returns it as `quota`; when that read fails `quota` is `null` and the reply is still 200. 400 `invalid_request` for no `reset` or a bad `request_id`, 404 for an unknown account, 422 `unsupported` when the account's extension cannot use resets, 409 `conflict` for an account its home lends (use the reset on the home), 409 `busy` while another `resets/use` call for the account runs, 503 when the account's extension cannot run. 502 with the provider's `error` means the outcome is unknown: the reply carries `request_id`, and sending the same one again retries safely. When the provider refuses the account's credential, core renews it and calls once more with the same `request_id`. A client that goes away does not stop a call already sent to the provider |
 | `POST /accounts/{id}/test` | Sends the account one small request, straight to its extension, leaving routing and cooldowns as they are. Optional `{"model": "..."}`, named by its upstream name (what `GET /accounts/{id}/models` shows as the model's own ID), not by a name clients use (one ending in a [thinking suffix](config.md#thinking-suffixes) is sent as routing sends it); without one core takes the first model the account serves (422 `invalid_request` when it lists none). An account that only shows its quota (`quota_only`) takes no test request: 400 `invalid_request`. The request is `Hi`, with at most 16 output tokens. Replies `{"result": {"ok", "model", "served_model", "latency_ms", "reply", "finish_reason", "usage", "error"}}`; `ok` is false, with `error`, when the upstream refused |
-| `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `15`, `10`, `8`, `5`, `3` or `free`; absent when the provider does not say; a Claude subscription has `20` for Pro, `100` for Max 5x, `200` for Ultra or `free`, and none for Team or Enterprise), `plan_ends_at` (Unix seconds), `limits` and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
+| `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `15`, `10`, `8`, `5`, `3` or `free`; absent when the provider does not say; a Claude subscription has `20` for Pro, `100` for Max 5x, `200` for Ultra or `free`, and none for Team or Enterprise), `plan_ends_at` (Unix seconds), `limits`, `resets` (the account's banked resets, when it holds any: each `{"id", "label", "left", "expires_at", "usable", "reason", "clears"}`, spent with `POST /accounts/{id}/resets/use`) and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
 | `GET /accounts/{id}/quota/history` | The readings core kept of the account, oldest first: `{"account", "readings": [{"fetched_at", "source", "quota"}, ...]}`, each as `GET /accounts/{id}/quota` gives it but without `raw` (see [Quota readings](#quota-readings)). Takes `since` (an RFC 3339 time, or a duration back from now such as `24h` or `7d`) and `until` (an RFC 3339 time), as the usage calls do; at most the newest 5000. Reads nothing from providers. 400 `invalid_request` for a bad `since` or `until`, 404 for an unknown account |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
+| `POST /codex/import` | Adds a Codex CLI sign-in (its `auth.json`) as a Codex account, through the login method of an installed provider that takes such a file (the Codex provider's `codex_cli`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the file in the field `file`. The account's ID is `codex-`, the sign-in's email and the first 8 characters of its ChatGPT account ID (`codex-` and those characters alone without an email; each character other than a letter, a digit, `.`, `_` and `-` becomes `_`). A file that is not JSON is 400 `invalid_json`; one signed in with an API key, with no ChatGPT tokens, with no ChatGPT account, or made for another app is 400 `invalid_codex_sign_in`. Replies `{"status": "ok", "account", "email"}`. The Codex CLI keeps renewing its own copy: [`POST /setup/sign-ins/codex/use`](#use-a-sign-in-found-on-this-computer) moves it instead |
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet and the alias entries left out because an earlier one has the same alias, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), the ID or its public ID is another account's, or another account already holds its sign-in. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension, the names of the settings it ignored, and the alias and model names of the alias entries left out; never a token |
-| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account, another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
+| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes; an ID that a config account holds is 409 `in_config`. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
 Calls that name an account by `{id}` take its ID. An account set in the config is signed in to and
-removed only in the config: `DELETE` and `POST /accounts/{id}/login` on one answer 409 `conflict`.
+removed only in the config: `DELETE`, `POST /accounts/{id}/login` and `POST /accounts/{id}/refresh` on one answer 409 `in_config`.
 `PATCH` changes one as it changes any account (see below): core writes the change into the account's
 entry in the config file, leaving every other byte of the file as it was, and loads the file at once.
 `disabled` on a config account turns it off (`true`) or on (`false`, which also lifts its ban)
 without touching the file. Core keeps the config accounts a person turned off in
 `state/turned-off.json` beside the config, so they stay off across a reload and a restart; a reload
 drops an ID the config no longer has, so an account removed and later added back starts on. The calls that change nothing about the
-account (`cooldown/reset`, `test`, `models` and `quota`) work on a config account as on any other.
+account (`cooldown/reset`, `test`, `models`, `quota` and `resets/use`) work on a config account as on any other.
 
 An account lent by this pluxy's home ([link.md](link.md#accounts-a-home-lends)) is changed only on the
 home: `DELETE`, `POST /accounts/{id}/login` and a `PATCH` of anything but `disabled` answer 409
@@ -1040,10 +1075,10 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 For an account set in the config, a member whose value is the one the account has now is not
 written; `null` or a default value removes the field from the entry. The account's `id`, `endpoint`
 and `credential` (its key) change only in the file. The change is refused, and the file left as it
-is, with 409 `conflict` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
-says so), when the file on disk holds a change core has not loaded yet or could not load (the reply
-quotes why), when core loaded a new config while the edit was being made, and when the file no
-longer holds the account; and with 422 `refused` when the edited file would not load.
+is, with 409 `in_config` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
+says so); with 409 `conflict` when the file on disk holds a change core has not loaded yet or could
+not load (the reply quotes why), when core loaded a new config while the edit was being made, and
+when the file no longer holds the account; and with 422 `refused` when the edited file would not load.
 
 ### Account fields
 
@@ -1157,7 +1192,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   `GET /login-methods` is 400 `invalid_request` naming it and the inputs the method takes, and
   nothing is sent to the provider (the same holds for `POST /accounts/{id}/login`). Without `id`,
   core makes one (`acc_` and 8 hex digits). An `id` that, or whose public ID, is another account's
-  ID or public ID is 409 `conflict`; so is an account set in the config. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
+  ID or public ID is 409 `conflict`; an account set in the config is 409 `in_config`. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
   up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
   goes on either way.
 - `login_proxy_url`, on `POST /accounts` and `POST /accounts/{id}/login`, is a proxy for this sign-in

@@ -3,13 +3,11 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
-	"github.com/stdotwork/pluxy/next/internal/route"
 )
 
 const maxAuthImportBody = 4 << 20
@@ -44,9 +42,7 @@ func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := m.cfg()
 	files, unread := legacy.ReadAuthFile(req.Name, []byte(*req.Content), cfg.Import, time.Now())
-	imported, taken, err := legacy.Import(m.creds, m.creds.Records(), files, func(id string) bool {
-		return slices.ContainsFunc(cfg.Accounts(), func(a route.Account) bool { return strings.EqualFold(a.ID, id) })
-	})
+	imported, taken, err := legacy.Import(m.creds, m.creds.Records(), files, m.creds.ConfigTaken)
 	if err != nil && len(imported) == 0 {
 		writeCredError(w, err)
 		return

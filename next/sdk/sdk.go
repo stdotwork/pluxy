@@ -88,6 +88,20 @@ type LeaseCall struct {
 // lease that protocol.LeaseProblem finds fault with, as code internal.
 type LeaseHandler func(ctx context.Context, call LeaseCall) (*protocol.Credential, error)
 
+type UseResetCall struct {
+	ID      string
+	Account protocol.Account
+	Reset   protocol.ResetUse
+}
+
+// UseResetHandler spends the banked reset call.Reset names on call.Account (protocol minor
+// version 57), with call.Reset.RequestID as the provider's idempotency key: the same request ID
+// again never spends a second reset. Return the outcome the provider reported; an outcome that
+// is not one of protocol.ResetUsed, ResetAlreadyUsed, ResetNotNeeded and ResetUnavailable is sent
+// as code internal. An *llm.Error is sent as it is, any other error as code internal; an error
+// after the request was sent means the outcome is unknown and must not be retried by the handler.
+type UseResetHandler func(ctx context.Context, call UseResetCall) (protocol.ResetResult, error)
+
 type ModelsCall struct {
 	ID      string
 	Account protocol.Account
@@ -188,6 +202,8 @@ type Extension struct {
 	Refresh      RefreshHandler
 	// Lease, when set, answers lease calls (protocol minor version 52).
 	Lease LeaseHandler
+	// UseReset, when set, spends a banked reset (protocol minor version 57).
+	UseReset UseResetHandler
 	// Session, when set, holds sessions (protocol minor version 1).
 	Session SessionHandler
 	// CountTokens, when set, counts a request's input tokens (protocol minor version 2). It
@@ -292,6 +308,9 @@ func (ext Extension) operations() []string {
 	}
 	if ext.Lease != nil {
 		ops = append(ops, protocol.OpLease)
+	}
+	if ext.UseReset != nil {
+		ops = append(ops, protocol.OpUseReset)
 	}
 	if ext.Session != nil {
 		ops = append(ops, protocol.OpSession)
@@ -462,6 +481,8 @@ func (s *server) handle(conn net.Conn) {
 		s.refresh(conn, call)
 	case protocol.OpLease:
 		s.lease(conn, call)
+	case protocol.OpUseReset:
+		s.useReset(conn, call)
 	case protocol.OpSession:
 		s.session(conn, call)
 	case protocol.OpModels:
@@ -1021,6 +1042,54 @@ func (s *server) lease(conn net.Conn, call protocol.Call) {
 		reply = protocol.Reply{Event: errorEvent(ctx, err)}
 	}
 	writeResult(conn, reply)
+}
+
+func (s *server) useReset(conn net.Conn, call protocol.Call) {
+	ctx, cancel, ok := s.begin(conn)
+	if !ok {
+		return
+	}
+	defer cancel()
+	ctx, _ = withUpstreamInfo(ctx, call)
+	ctx = withRedaction(ctx, newRedaction(s.secretCredential(call.Account)))
+	go func() {
+		_, _ = io.Copy(io.Discard, conn)
+		cancel()
+	}()
+	c := UseResetCall{ID: call.ID}
+	if call.Account != nil {
+		c.Account = *call.Account
+	}
+	if call.Reset != nil {
+		c.Reset = *call.Reset
+	}
+	var res protocol.ResetResult
+	var err error
+	switch {
+	case s.ext.UseReset == nil:
+		err = &llm.Error{Code: llm.CodeUnsupported, Message: "this extension does not use resets", Scope: llm.ScopeRequest}
+	case call.Reset == nil || call.Reset.ID == "" || !protocol.ValidResetRequestID(call.Reset.RequestID):
+		err = &llm.Error{Code: llm.CodeInvalidRequest, Message: "the use_reset call has no reset id or a bad request id", Scope: llm.ScopeRequest}
+	default:
+		res, err = runUseReset(ctx, s.ext.UseReset, c)
+	}
+	if err == nil && !protocol.ValidResetOutcome(res.Outcome) {
+		err = &llm.Error{Code: llm.CodeInternal, Message: fmt.Sprintf("the extension's reset outcome %q is not one of used, already_used, not_needed and unavailable", res.Outcome)}
+	}
+	reply := protocol.Reply{Event: llm.Event{Type: protocol.TypeResetResult}, ResetResult: &res}
+	if err != nil {
+		reply = protocol.Reply{Event: errorEvent(ctx, err)}
+	}
+	writeResult(conn, reply)
+}
+
+func runUseReset(ctx context.Context, h UseResetHandler, c UseResetCall) (res protocol.ResetResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = &llm.Error{Code: llm.CodeInternal, Message: fmt.Sprintf("the extension panicked: %v", r)}
+		}
+	}()
+	return h(ctx, c)
 }
 
 func runLease(ctx context.Context, h LeaseHandler, c LeaseCall) (cred *protocol.Credential, err error) {

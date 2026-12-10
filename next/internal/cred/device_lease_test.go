@@ -552,11 +552,12 @@ func TestSetLeasedReplacesTheHomesWholeSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	vertex := Record{ID: "vertex", Extension: provID, Credential: protocol.Credential{Kind: "service_account", AccessToken: "ya29", ExpiresAt: time.Now().Add(time.Hour).Unix()}}
-	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), leaseRecord("b"), vertex}, nil); len(errs) != 0 {
+	lease := leaseRecord("a")
+	if errs := m.SetLeased("home-1", []Record{lease, leaseRecord("b"), vertex}, nil); len(errs) != 0 {
 		t.Fatalf("SetLeased: %v", errs)
 	}
 	a, _ := m.Record("a")
-	if errs := m.SetLeased("home-1", []Record{leaseRecord("a"), vertex}, nil); len(errs) != 0 {
+	if errs := m.SetLeased("home-1", []Record{lease, vertex}, nil); len(errs) != 0 {
 		t.Fatalf("SetLeased again: %v", errs)
 	}
 	if _, ok := m.Record("b"); ok {
