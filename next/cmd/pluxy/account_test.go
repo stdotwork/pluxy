@@ -1589,3 +1589,12 @@ func TestCLIAccountUseResetPrintsTheRequestIDOfAnUnknownOutcome(t *testing.T) {
 		t.Fatalf("use-reset on a 502: code=%d err=%q sent %q, want the request id the CLI sent, to retry with", code, errOut, sent)
 	}
 }
+
+func TestCLIAccountUseResetSaysNothingIsUnknownWhenCoreDidNotCallTheProvider(t *testing.T) {
+	f := newFakeAccountCore(t)
+	f.resetStatus = http.StatusServiceUnavailable
+	_, errOut, code := f.run("account", "use-reset", "work", "cr-1", "--yes")
+	if code == 0 || strings.Contains(errOut, "outcome is unknown") {
+		t.Fatalf("use-reset on a 503: code=%d err=%q, want a plain error without the unknown-outcome hint", code, errOut)
+	}
+}
