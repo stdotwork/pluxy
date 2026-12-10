@@ -730,7 +730,7 @@ func (c *call) attempts() llm.Event {
 				}
 				continue
 			}
-			if c.req.Once && c.sent && mayHaveRun(last) {
+			if c.req.Once && c.sent && MayHaveRun(last) {
 				return ev
 			}
 			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
@@ -1187,7 +1187,9 @@ func (c *call) searchGoesOn(e *llm.Error) bool {
 	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
 }
 
-func mayHaveRun(e *llm.Error) bool {
+// MayHaveRun reports whether a call that failed with e may still have run upstream, so that
+// running it again could do its work twice.
+func MayHaveRun(e *llm.Error) bool {
 	if e == nil || e.Status >= 400 && e.Status < 500 {
 		return false
 	}

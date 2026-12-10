@@ -5,12 +5,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -65,7 +69,7 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		id := sha256.Sum256([]byte(clientToken(r, false) + "\x00" + r.Method + " " + r.URL.Path + "\x00" + key))
-		body := sha256.Sum256(raw)
+		body := sha256.Sum256(withoutBoundary(r.Header.Get("Content-Type"), raw))
 		for {
 			e, first := c.claim(id, body)
 			switch {
@@ -83,6 +87,7 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 			select {
 			case <-e.done:
 			case <-r.Context().Done():
+				clientFormat{}.writeError(w, &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
 				return
 			}
 			if e.kept {
@@ -133,9 +138,10 @@ func (c *createOnce) evictOldest() bool {
 
 func (c *createOnce) serveFirst(w http.ResponseWriter, r *http.Request, g *Generation, h func(w http.ResponseWriter, r *http.Request, g *Generation), id [32]byte, e *createEntry) {
 	rec := &createRecorder{ResponseWriter: w, before: w.Header().Clone()}
+	outcome := &createOutcome{}
 	defer func() {
 		c.mu.Lock()
-		if mayHaveCreated(rec.status) && !rec.over {
+		if (rec.status >= 200 && rec.status <= 299 || outcome.unsure.Load()) && !rec.over {
 			e.kept, e.until = true, c.now().Add(createReplayLifetime)
 			e.status, e.header, e.reply = rec.status, rec.header, rec.body.Bytes()
 		} else {
@@ -144,11 +150,39 @@ func (c *createOnce) serveFirst(w http.ResponseWriter, r *http.Request, g *Gener
 		c.mu.Unlock()
 		close(e.done)
 	}()
-	h(rec, r.WithContext(context.WithoutCancel(r.Context())), g)
+	h(rec, r.WithContext(context.WithValue(context.WithoutCancel(r.Context()), createOutcomeKey{}, outcome)), g)
 }
 
-func mayHaveCreated(status int) bool {
-	return status >= 200 && status <= 299 || status >= 500
+type createOutcome struct {
+	attempted atomic.Bool
+	unsure    atomic.Bool
+}
+
+type createOutcomeKey struct{}
+
+func createOutcomeOf(r *http.Request) *createOutcome {
+	o, _ := r.Context().Value(createOutcomeKey{}).(*createOutcome)
+	return o
+}
+
+func (o *createOutcome) attempt() {
+	if o != nil {
+		o.attempted.Store(true)
+	}
+}
+
+func (o *createOutcome) failed(e *llm.Error) {
+	if o != nil && o.attempted.Load() && route.MayHaveRun(e) {
+		o.unsure.Store(true)
+	}
+}
+
+func withoutBoundary(contentType string, raw []byte) []byte {
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil || !wirecase.IsMediaType(contentType, "multipart/form-data") || params["boundary"] == "" {
+		return raw
+	}
+	return bytes.ReplaceAll(raw, []byte(params["boundary"]), nil)
 }
 
 type createRecorder struct {
