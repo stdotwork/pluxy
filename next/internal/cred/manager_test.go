@@ -38,6 +38,7 @@ type fakeProvider struct {
 	noStart []bool
 	stopped bool
 	refused int
+	reasons []string
 }
 
 func (p *fakeProvider) Info() protocol.Info {
@@ -57,7 +58,7 @@ func (p *fakeProvider) Login(context.Context, protocol.Account, protocol.Login) 
 	panic("not used")
 }
 
-func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	if p.started != nil {
 		p.started <- struct{}{}
 	}
@@ -76,6 +77,7 @@ func (p *fakeProvider) Refresh(ctx context.Context, a protocol.Account) (*protoc
 	}
 	p.calls++
 	p.noStart = append(p.noStart, nostart.In(ctx))
+	p.reasons = append(p.reasons, reason)
 	if p.fail != nil {
 		return nil, p.fail
 	}
@@ -627,6 +629,44 @@ func TestRefreshAtSetsRenewalTime(t *testing.T) {
 	settled(t, m)
 	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-1" {
 		t.Errorf("Credential = %v, %v; want the renewed access-1", c, e)
+	}
+}
+
+func TestRenewalSaysWhyItRuns(t *testing.T) {
+	cases := []struct {
+		name      string
+		expiresIn time.Duration
+		refreshAt time.Duration
+		start     func(m *Manager, version uint64)
+		want      string
+	}{
+		{"refresh_at came", 24 * time.Hour, -time.Second, func(m *Manager, _ uint64) { m.Credential(context.Background(), provID, "acct") }, protocol.RefreshScheduled},
+		{"access token about to expire", 2 * time.Minute, 0, func(m *Manager, _ uint64) { m.Credential(context.Background(), provID, "acct") }, protocol.RefreshExpiry},
+		{"access token expired", -time.Minute, 0, func(m *Manager, _ uint64) { m.Credential(context.Background(), provID, "acct") }, protocol.RefreshExpiry},
+		{"upstream refused it", time.Hour, 0, func(m *Manager, v uint64) { m.Rejected(context.Background(), "acct", v) }, protocol.RefreshRejected},
+		{"asked for", time.Hour, 0, func(m *Manager, _ uint64) { _, _ = m.Refresh(context.Background(), "acct") }, protocol.RefreshManual},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &fakeProvider{}
+			m, store := newManager(t, p, tc.expiresIn)
+			rec, _ := store.Get("acct")
+			if tc.refreshAt != 0 {
+				var err error
+				if rec, err = store.Update("acct", rec.Registration, rec.Version, func(r *Record) {
+					r.Credential.RefreshAt = time.Now().Add(tc.refreshAt).Unix()
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.start(m, rec.Version)
+			settled(t, m)
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if len(p.reasons) != 1 || p.reasons[0] != tc.want {
+				t.Errorf("refresh reasons %q, want [%s]", p.reasons, tc.want)
+			}
+		})
 	}
 }
 

@@ -161,7 +161,7 @@ func TestErrorPiecesRemovedFromCalls(t *testing.T) {
 		{"check", func() *llm.Error { _, e := ext.Check(ctx, account("a")); return e }},
 		{"quota", func() *llm.Error { _, e := ext.Quota(ctx, account("a")); return e }},
 		{"models", func() *llm.Error { _, e := ext.Models(ctx, account("a")); return e }},
-		{"refresh", func() *llm.Error { _, e := ext.Refresh(ctx, account("a")); return e }},
+		{"refresh", func() *llm.Error { _, e := ext.Refresh(ctx, account("a"), protocol.RefreshScheduled); return e }},
 		{"session", func() *llm.Error { _, e := ext.OpenSession(ctx, account("a"), responsesSession); return e }},
 		{"session turn", func() *llm.Error {
 			sess, e := ext.OpenSession(ctx, account("open-session"), responsesSession)
