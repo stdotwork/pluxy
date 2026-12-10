@@ -287,7 +287,7 @@ func TestUseResetRefusesASetupTokenBeforeAskingAnything(t *testing.T) {
 	if _, e := spend(t, acct, "g-session", "req-0008-abcd"); e == nil || e.Code != llm.CodeUnsupported {
 		t.Errorf("error = %+v, want unsupported", e)
 	}
-	if n := len(srv.Requests()); n != 0 {
-		t.Errorf("requests = %d, want none for a setup token", n)
+	if o, c := len(srv.OAuthRequests()), len(srv.Claims()); o != 0 || c != 0 {
+		t.Errorf("profile and usage reads = %d, claims = %d, want none for a setup token", o, c)
 	}
 }
