@@ -49,6 +49,7 @@ type Status struct {
 	FirstRun      bool                    `json:"first_run"`
 	Desired       Revision                `json:"desired"`
 	Active        Revision                `json:"active"`
+	Notices       []string                `json:"notices,omitempty"`
 	Extensions    []ExtensionStatus       `json:"extensions"`
 	Rules         []rules.SetStatus       `json:"rules,omitempty"`
 	Hooks         []hooks.PackageStatus   `json:"hooks,omitempty"`

@@ -169,8 +169,11 @@ func (s *Server) Renewals() int {
 
 func SignIn(t testing.TB, authURL string) string {
 	t.Helper()
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := c.Get(authURL)
+	req, err := http.NewRequest(http.MethodGet, authURL, nil)
+	if err != nil {
+		t.Fatalf("building the sign-in request: %v", err)
+	}
+	resp, err := http.DefaultTransport.RoundTrip(req)
 	if err != nil {
 		t.Fatalf("opening the sign-in URL: %v", err)
 	}

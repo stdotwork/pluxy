@@ -1,6 +1,9 @@
 package server
 
 import (
+	"container/list"
+	"log"
+	"net/http"
 	"net/netip"
 	"sync"
 	"time"
@@ -24,6 +27,8 @@ var tailscaleIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 type lockout struct {
 	mu       sync.Mutex
 	clients  map[netip.Prefix]*attempts
+	counting list.List
+	blocking list.List
 	failures int
 	max      int
 	swept    time.Time
@@ -31,9 +36,12 @@ type lockout struct {
 }
 
 type attempts struct {
+	key      netip.Prefix
 	failures int
 	last     time.Time
 	until    time.Time
+	in       *list.List
+	at       *list.Element
 }
 
 func newLockout(failures int) *lockout {
@@ -64,6 +72,7 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	l.sweep(now)
 	key := lockoutKey(a)
 	at := l.clients[key]
 	if at != nil {
@@ -72,24 +81,49 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		}
 	}
 	if right {
-		delete(l.clients, key)
+		if at != nil {
+			l.forget(at)
+		}
 		return 0, false
 	}
-	l.sweep(now)
-	if at == nil || now.Sub(at.last) > lockoutIdle {
-		if at == nil && len(l.clients) >= l.max {
+	if at == nil {
+		if len(l.clients) >= l.max {
 			l.dropOne(now)
 		}
-		at = &attempts{}
+		at = &attempts{key: key}
 		l.clients[key] = at
+	} else if now.Sub(at.last) > lockoutIdle {
+		at.failures = 0
 	}
 	at.failures++
 	at.last = now
 	if at.failures < l.failures {
+		l.place(at, &l.counting)
 		return 0, false
 	}
 	at.failures, at.until = 0, now.Add(lockoutFor)
+	l.place(at, &l.blocking)
 	return 0, true
+}
+
+func (l *lockout) place(at *attempts, in *list.List) {
+	if at.in != nil {
+		at.in.Remove(at.at)
+	}
+	at.in, at.at = in, in.PushBack(at)
+}
+
+func (l *lockout) forget(at *attempts) {
+	at.in.Remove(at.at)
+	at.in, at.at = nil, nil
+	delete(l.clients, at.key)
+}
+
+func front(in *list.List) *attempts {
+	if e := in.Front(); e != nil {
+		return e.Value.(*attempts)
+	}
+	return nil
 }
 
 func (l *lockout) sweep(now time.Time) {
@@ -97,30 +131,65 @@ func (l *lockout) sweep(now time.Time) {
 		return
 	}
 	l.swept = now
-	for k, at := range l.clients {
-		if now.Sub(at.last) > lockoutIdle && !now.Before(at.until) {
-			delete(l.clients, k)
+	for _, in := range []*list.List{&l.counting, &l.blocking} {
+		for at := front(in); at != nil && now.Sub(at.last) > lockoutIdle && !now.Before(at.until); at = front(in) {
+			l.forget(at)
 		}
 	}
 }
 
 func (l *lockout) dropOne(now time.Time) {
-	var victim netip.Prefix
-	var vat *attempts
-	better := func(a *attempts) bool {
-		aBlocked, vBlocked := now.Before(a.until), now.Before(vat.until)
-		if aBlocked != vBlocked {
-			return !aBlocked
-		}
-		if aBlocked {
-			return a.until.Before(vat.until)
-		}
-		return a.last.Before(vat.last)
+	victim := front(&l.counting)
+	if b := front(&l.blocking); b != nil && (victim == nil || !now.Before(b.until) && b.last.Before(victim.last)) {
+		victim = b
 	}
-	for k, a := range l.clients {
-		if vat == nil || better(a) {
-			victim, vat = k, a
+	if victim != nil {
+		l.forget(victim)
+	}
+}
+
+type throttle struct {
+	name                   string
+	direct, proxied, proxy *lockout
+}
+
+func newThrottle(name string) *throttle {
+	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: newLockout(lockoutProxyFailures)}
+}
+
+type gate struct {
+	name                string
+	client, proxy       netip.Addr
+	counts, proxyCounts *lockout
+}
+
+func (t *throttle) gateFor(r *http.Request) gate {
+	g := gate{name: t.name, client: ClientIP(r), counts: t.direct, proxyCounts: t.proxy}
+	if a, ok := rootProxied(r); ok {
+		g.client, g.proxy, g.counts = a, g.client, t.proxied
+	}
+	return g
+}
+
+func (g gate) blocked() time.Duration {
+	left := g.counts.blocked(g.client)
+	if g.proxy.IsValid() {
+		left = max(left, g.proxyCounts.blocked(g.proxy))
+	}
+	return left
+}
+
+func (g gate) record(right bool, what string) time.Duration {
+	left, blockedNow := g.counts.attempt(g.client, right)
+	if left == 0 && g.proxy.IsValid() {
+		var proxyBlockedNow bool
+		left, proxyBlockedNow = g.proxyCounts.attempt(g.proxy, right)
+		if proxyBlockedNow {
+			log.Printf("%s: %d failed %s in a row through the proxy at %s; refusing every call through it for %s", g.name, lockoutProxyFailures, what, g.proxy, lockoutFor)
 		}
 	}
-	delete(l.clients, victim)
+	if left == 0 && !right && blockedNow {
+		log.Printf("%s: %d failed %s in a row from %s; refusing it for %s", g.name, lockoutFailures, what, g.client, lockoutFor)
+	}
+	return left
 }

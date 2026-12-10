@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -235,7 +236,8 @@ type Extension struct {
 	Quota QuotaHandler
 	// Endpoint, when set, serves endpoint calls (protocol minor version 7): client requests to a
 	// provider endpoint beyond generation, named by call.Request.Native.Format (such as
-	// llm.FormatOpenAIResponsesCompact). It answers with out.StartBody, out.Body for each piece
+	// llm.FormatOpenAIResponsesCompact). It answers with out.StartBody (or out.StartReply, which
+	// also sets the reply's status and Content-Disposition), out.Body for each piece
 	// of the reply's body, and out.Finish; an account or endpoint it does not serve returns code
 	// unsupported with scope credential, retryable.
 	Endpoint Handler
@@ -1586,7 +1588,25 @@ func (s *Stream) EndItem(index int) error {
 // StartBody starts the reply to an endpoint call: response.start with the reply's format (the
 // call's endpoint format) and the body's content type. The body follows with Body.
 func (s *Stream) StartBody(format, contentType string) error {
-	raw, err := json.Marshal(llm.EndpointReply{ContentType: contentType})
+	return s.StartReply(format, llm.EndpointReply{ContentType: contentType})
+}
+
+// StartReply is StartBody with the reply's status and headers as well.
+func (s *Stream) StartReply(format string, reply llm.EndpointReply) error {
+	if !llm.EndpointReplyStatusOK(reply.Status) {
+		return fmt.Errorf("sdk: endpoint reply status %d is not 200, 201, 202 or 204", reply.Status)
+	}
+	if len(reply.Headers) > 0 {
+		lower := make(map[string]string, len(reply.Headers))
+		for name, value := range reply.Headers {
+			key := strings.ToLower(name)
+			if _, set := lower[key]; !set || key == name {
+				lower[key] = value
+			}
+		}
+		reply.Headers = lower
+	}
+	raw, err := json.Marshal(reply)
 	if err != nil {
 		return err
 	}

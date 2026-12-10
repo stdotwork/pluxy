@@ -24,8 +24,12 @@ type embedBodyRec struct {
 }
 
 func (r *embedBodyRec) StartBody(format, contentType string) error {
+	return r.StartReply(format, llm.EndpointReply{ContentType: contentType})
+}
+
+func (r *embedBodyRec) StartReply(format string, reply llm.EndpointReply) error {
 	r.format = format
-	r.contentType = contentType
+	r.contentType = reply.ContentType
 	return nil
 }
 

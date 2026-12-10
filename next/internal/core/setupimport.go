@@ -19,7 +19,6 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
-	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -171,7 +170,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 					planned = append(planned, id)
 				}
 			}
-			store = &dryStore{have: c.creds.Records()}
+			store = c.creds.Plan()
 		}
 		files, taken := c.withoutTurnedOff(p.folder.Files, turnedOff)
 		var more []legacy.Skipped
@@ -546,21 +545,6 @@ func (c *Core) withoutTurnedOff(files []legacy.AuthFile, turnedOff []switchAccou
 		keep = append(keep, f)
 	}
 	return keep, skipped
-}
-
-type dryStore struct{ have []cred.Record }
-
-func (s *dryStore) Create(r cred.Record) (cred.Record, error) {
-	if !cred.ValidID(r.ID) {
-		return cred.Record{}, fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", r.ID)
-	}
-	for _, h := range s.have {
-		if strings.EqualFold(h.ID, r.ID) {
-			return cred.Record{}, cred.ErrExists
-		}
-	}
-	s.have = append(s.have, r)
-	return r, nil
 }
 
 func importPath(p, name string) (string, error) {

@@ -167,6 +167,12 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			routes:  map[string]string{"POST /accounts/import": `{"imported":[],"skipped":[` + q + `]}`},
 			wantOut: []string{"skipped: {cell}\n"},
 		},
+		{
+			name:    "status: config notices",
+			args:    []string{"status"},
+			routes:  map[string]string{"GET /status": `{"version":"1.2.3","active":{"revision":1},"desired":{"revision":1},"notices":[` + q + `],"extensions":[]}`},
+			wantOut: []string{"warning: {cell}\n"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

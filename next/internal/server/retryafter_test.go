@@ -33,7 +33,7 @@ func TestManagementLockoutWaitRoundsUp(t *testing.T) {
 	cfg := &Config{ManagementKey: "right-key", ManagementAllowRemote: true}
 	m := NewManagement(func() *Config { return cfg }, nil, nil)
 	now := time.Unix(1_700_000_000, 0)
-	m.lockout.now = func() time.Time { return now }
+	m.throttle.direct.now = func() time.Time { return now }
 	call := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, ManagementPrefix+"/ping", nil)
 		r.RemoteAddr = "198.51.100.7:1234"
