@@ -236,7 +236,7 @@ func withModel(path string, body []byte, model string) (string, []byte) {
 }
 
 func restError(ctx context.Context, resp *http.Response, model string, named bool) *llm.Error {
-	e := upstreamErrorFor(ctx, resp, model, nil)
+	e := replyError(ctx, resp, model, "")
 	if named && mayBeMissing(e) {
 		notOnAccount(e)
 	}
