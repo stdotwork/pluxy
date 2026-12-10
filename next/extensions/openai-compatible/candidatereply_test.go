@@ -31,7 +31,7 @@ func TestReportingRestoresEveryCandidatesToolName(t *testing.T) {
 			var events []llm.Event
 			var err error
 			if c.stream {
-				dec := decoders[c.format].stream()
+				dec := streamDecoders[c.format]()
 				events, err = dec.Decode([]byte(c.body))
 				if err == nil {
 					var more []llm.Event
@@ -39,7 +39,7 @@ func TestReportingRestoresEveryCandidatesToolName(t *testing.T) {
 					events = append(events, more...)
 				}
 			} else {
-				events, err = decoders[c.format].response([]byte(c.body))
+				events, _, err = decodeResponse(c.format, []byte(c.body), false)
 			}
 			if err != nil {
 				t.Fatal(err)

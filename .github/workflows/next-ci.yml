@@ -87,6 +87,8 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
+      - name: Vet for Windows
+        run: CGO_ENABLED=0 GOOS=windows go vet ./...
       - name: Staticcheck
         run: make staticcheck
       - name: Source lints
@@ -137,10 +139,19 @@ jobs:
           image="mcr.microsoft.com/playwright:v${version}-resolute@${digest}"
           docker pull "$image"
           echo "PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Build the coding-tool add-ons for the browser tests, outside the Playwright image, which has no Rust
+        working-directory: next/app-tools
+        run: |
+          programs="$RUNNER_TEMP/client-programs"
+          mkdir -p "$programs/linux-amd64"
+          mapfile -t bins < <(jq -r 'select(.kind == "client") | .app.programs["linux/amd64"] // empty | split("/") | last' ./*/pluxy-extension.json)
+          CARGO_TARGET_DIR="$RUNNER_TEMP/client-target" cargo build --release --locked "${bins[@]/#/--bin=}"
+          for b in "${bins[@]}"; do cp "$RUNNER_TEMP/client-target/release/$b" "$programs/linux-amd64/"; done
+          echo "PLUXY_CLIENT_PROGRAMS=$programs" >> "$GITHUB_ENV"
       - name: Browser tests
         if: inputs.skip-heavy != true
         working-directory: next/ui
-        timeout-minutes: 15
+        timeout-minutes: 28
         run: |
           goroot="$(go env GOROOT)"
           gomodcache="$(go env GOMODCACHE)"
@@ -169,7 +180,7 @@ jobs:
           mkdir -p "$output"
           docker run --rm --init --ipc=host --entrypoint "" \
             --user "$(id -u):$(id -g)" \
-            -e CI -e PLUXY_ALL_BROWSERS=1 -e HOME=/tmp -e CGO_ENABLED=0 \
+            -e CI -e PLUXY_ALL_BROWSERS=1 -e PLUXY_CLIENT_PROGRAMS -e HOME=/tmp -e CGO_ENABLED=0 \
             -e PATH="$goroot/bin:$bun_dir:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             -e GOMODCACHE="$gomodcache" -e GOCACHE=/tmp/go-build \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:ro" \
@@ -178,6 +189,7 @@ jobs:
             -v "$output:$output" \
             -v "$goroot:$goroot:ro" -v "$bun_dir:$bun_dir:ro" \
             -v "$gomodcache:$gomodcache:ro" \
+            -v "$PLUXY_CLIENT_PROGRAMS:$PLUXY_CLIENT_PROGRAMS:ro" \
             -w "$PWD" \
             "$PLAYWRIGHT_IMAGE" bun run test:browser --output "$output/test-results"
       # The panel's screenshots (every chromium test) and the traces of failed tests, for a PR to
@@ -233,6 +245,8 @@ jobs:
         run: go test -count=1 -v ./internal/home/
       - name: Test the config file, usage files, and the settings and logs folders
         run: go test -count=1 -v -run Windows ./internal/core/ ./internal/extconfig/ ./internal/logfile/ ./internal/server/ ./internal/usage/ ./internal/configdoc/
+      - name: Test the background service's sign-in task and restart loop
+        run: go test -count=1 -v -run 'Task|Supervisor|RunState|OutputLog|LastLines|FromOEM' ./internal/service/
 
   bench:
     name: Benchmark check

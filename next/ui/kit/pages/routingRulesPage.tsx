@@ -136,6 +136,24 @@ export function RoutingRulesPage() {
                   format={core.format}
                   reload={core.reload}
                 />
+                <Rule
+                  def={ruleDef("routing.timeouts.header_ms")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
+                <Rule
+                  def={ruleDef("routing.timeouts.idle_ms")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
+                <Rule
+                  def={ruleDef("routing.timeouts.total_ms")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
               </SettingGroup>
             </>
           );

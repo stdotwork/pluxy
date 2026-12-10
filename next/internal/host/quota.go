@@ -98,7 +98,7 @@ func (g *Managed) Quota(ctx context.Context, account protocol.Account) (*protoco
 	if !ReportsQuota(g.Info()) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("extension %s does not report quota", g.Info().ID), Scope: llm.ScopeRequest}
 	}
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e

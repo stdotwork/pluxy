@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"math/rand/v2"
 	"runtime"
@@ -460,6 +461,109 @@ func TestRedactorShortSecretNextToASpelledSecret(t *testing.T) {
 	}
 }
 
+func TestRedactorShortSecretInAWordTheTextNearbySettles(t *testing.T) {
+	long := strings.Repeat("x", 70)
+	for _, c := range []struct{ key, in, want string }{
+		{"k", `{"object":"list","model":"fake-gpt","usage":{"prompt_tokens":5}}`, `{"object":"list","model":"fake-gpt","usage":{"prompt_tokens":5}}`},
+		{"k", "data: {\"t\":\"the kit\"}\n\ndata: {\"t\":\"broke\"}\n\n", "data: {\"t\":\"the kit\"}\n\ndata: {\"t\":\"broke\"}\n\n"},
+		{"k", "a kick and a knack", "a kick and a knack"},
+		{"k", "y" + long + "kit", "y" + long + "[redacted]it"},
+		{"k", "kit" + long, "[redacted]it" + long},
+		{"k", "x%41yfakegpt", "x%41yfa[redacted]egpt"},
+		{"k", `x\qfake`, `x\qfa[redacted]e`},
+		{"k", `x\ fake`, `x\ fa[redacted]e`},
+		{"k", "aw fake draw", "[redacted] fake draw"},
+		{"e", "[1ee,2]", "[0,2]"},
+		{"e1", "xe1-12345678,", "x[redacted]-12345678,"},
+		{"e1", "xe1 12345678,", "xe1 12345678,"},
+		{"tok", "token", "token"},
+	} {
+		r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: c.key})
+		if got := r.String(c.in); got != c.want {
+			t.Errorf("key %q: String(%q) = %q, want %q", c.key, c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			for j := i; j <= len(c.in); j++ {
+				if body := redactPieces(t, r, []string{c.in[:i], c.in[i:j], c.in[j:]}); body != c.want {
+					t.Fatalf("key %q: %q cut at %d and %d: body %q, want %q", c.key, c.in, i, j, body, c.want)
+				}
+			}
+		}
+	}
+}
+
+func TestRedactorShortSecretWithAnotherSecretNearby(t *testing.T) {
+	for _, c := range []struct {
+		keys     []string
+		in, want string
+	}{
+		{[]string{"e1", "12345678"}, "xe1 -12345678,", "xe1 -[redacted],"},
+		{[]string{"e1", "12345678"}, "xe1-12345678,", "x[redacted]-[redacted],"},
+		{[]string{"k", "[k]"}, "kit kat", "kit kat"},
+		{[]string{"k", "x[y"}, "akb kit", "akb kit"},
+		{[]string{"ok", "k"}, "book", "bo[redacted]"},
+	} {
+		var cs []*Credential
+		for _, k := range c.keys {
+			cs = append(cs, &Credential{Kind: CredentialAPIKey, APIKey: k})
+		}
+		r := NewRedactor(cs...)
+		got := r.String(c.in)
+		if got != c.want {
+			t.Errorf("keys %q: String(%q) = %q, want %q", c.keys, c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); body != got {
+				t.Errorf("keys %q: %q cut at %d: body %q, String %q", c.keys, c.in, i, body, got)
+			}
+		}
+	}
+}
+
+func TestBodyRedactorWordNextToInvalidUTF8(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "ab"})
+	for _, in := range []string{
+		`{"a":"\\x` + "\xff" + strings.Repeat("x", 63) + `ab"}`,
+		`{"a":"\\ ` + "\xff" + strings.Repeat("x", 63) + `ab"}`,
+		"z \xff" + strings.Repeat("x", 3) + "ab z",
+	} {
+		str := r.String(in)
+		for i := 0; i <= len(in); i++ {
+			if body := redactPieces(t, r, []string{in[:i], in[i:]}); showsMore(r, body, str) != "" || strings.Count(body, Redacted) < strings.Count(str, Redacted) {
+				t.Fatalf("%q cut at %d: body %q shows more than String %q", in, i, body, str)
+			}
+		}
+	}
+}
+
+func TestBodyRedactorHoldsAPieceThatEndsInAWord(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
+	b := r.Body()
+	if got := b.Write("the f"); got != "the f" {
+		t.Fatalf("Write(%q) = %q, want it passed on", "the f", got)
+	}
+	if got := b.Write("ak"); got != "" {
+		t.Fatalf("Write(%q) = %q, want it held until the word ends", "ak", got)
+	}
+	if got := b.Write("e"); got != "" {
+		t.Fatalf("Write(%q) = %q, want it held until the word ends", "e", got)
+	}
+	if got := b.Write(" model"); got != "ake model" {
+		t.Fatalf("Write(%q) = %q, want %q", " model", got, "ake model")
+	}
+	if got := b.Write(" tak"); got != "" {
+		t.Fatalf("Write(%q) = %q, want it held until the word ends", " tak", got)
+	}
+	if got := b.Flush(); got != " tak" {
+		t.Fatalf("Flush() = %q, want %q", got, " tak")
+	}
+	big := strings.Repeat("a ", maxChunk/2+1) + "k"
+	b = r.Body()
+	if got := b.Write(big); got != strings.Repeat("a ", maxChunk/2+1)+Redacted {
+		t.Fatalf("Write of %d bytes ending in a word: got %d bytes ending %q, want it passed on with the form removed", len(big), len(got), got[max(0, len(got)-20):])
+	}
+}
+
 func showsMore(r *Redactor, body, str string) string {
 	b, s := shownForms(r, body), shownForms(r, str)
 	for f, n := range b {
@@ -517,4 +621,154 @@ func TestBodyRedactorShortSecretsNeverShowMoreThanString(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRedactorSecretAcrossAJSONQuote(t *testing.T) {
+	for _, c := range []struct {
+		keys     []string
+		in, want string
+	}{
+		{[]string{`secretkey"`}, `{"a":"xx secretkey"}`, `{"a":"xx [redacted]"}`},
+		{[]string{`secretkey"`}, `{"a":"x\nsecretkey","b":1}`, `{"a":"x\n[redacted]","b":1}`},
+		{[]string{`secretkey"`}, `{"a":"xésecretkey"}`, `{"a":"xé[redacted]"}`},
+		{[]string{`"abcdefgh`}, `{"a":"abcdefghij"}`, `{"a":"[redacted]ij"}`},
+		{[]string{`ab","cd`}, `{"x":"ab","cd":1}`, `{"x":"[redacted]","[redacted]":1}`},
+		{[]string{`k"`}, `{"a":"at k"}`, `{"a":"at [redacted]"}`},
+		{[]string{`k"`}, `{"a":"at %6B"}`, `{"a":"at [redacted]"}`},
+		{[]string{`k"`}, `{"a":"atk"}`, `{"a":"atk"}`},
+		{[]string{"kk", `k"`}, `"okkk"`, `"o[redacted][redacted]"`},
+		{[]string{`secretkey"`}, `{"a":"{\"b\":\"xx secret\\u006Bey\"}"}`, `{"a":"{\"b\":\"xx [redacted]\"}"}`},
+		{[]string{`secretkey"`}, `{"a":"{\"b\":\"xx secret%6Bey\"}"}`, `{"a":"{\"b\":\"xx [redacted]\"}"}`},
+		{[]string{`secretkey"`}, `{"a":"{\"b\":\"{\\\"c\\\":\\\"xx secret%6Bey\\\"}\"}"}`, `{"a":"{\"b\":\"{\\\"c\\\":\\\"xx [redacted]\\\"}\"}"}`},
+		{[]string{`k"`}, `{"a":"{\"b\":\"atk\"}"}`, `{"a":"{\"b\":\"atk\"}"}`},
+		{[]string{`ok"`}, `{"a":"{\"b\":\"look\"}"}`, `{"a":"{\"b\":\"look\"}"}`},
+	} {
+		var cs []*Credential
+		for _, k := range c.keys {
+			cs = append(cs, &Credential{Kind: CredentialAPIKey, APIKey: k})
+		}
+		r := NewRedactor(cs...)
+		if got := r.String(c.in); got != c.want {
+			t.Errorf("keys %q: String(%q) = %q, want %q", c.keys, c.in, got, c.want)
+		}
+		if got := r.Raw(json.RawMessage(c.in)); string(got) != c.want || !json.Valid(got) {
+			t.Errorf("keys %q: Raw(%s) = %s, want %s", c.keys, c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); showsMore(r, body, c.want) != "" {
+				t.Errorf("keys %q: %q cut at %d: body %q shows more than %q", c.keys, c.in, i, body, c.want)
+			}
+		}
+	}
+}
+
+func TestRedactorKeepsDeeplyNestedJSONValid(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "nabcdefgh"})
+	in := `{"c":"x\nabcdefgh"}`
+	for depth := 1; depth <= 4; depth++ {
+		inner, _ := json.Marshal(in)
+		in = `{"c":` + string(inner) + `}`
+		got := r.String(in)
+		if raw := r.Raw(json.RawMessage(in)); string(raw) != got {
+			t.Errorf("depth %d: Raw %s, String %s", depth, raw, got)
+		}
+		for i := 0; i <= len(in); i++ {
+			if body := redactPieces(t, r, []string{in[:i], in[i:]}); showsMore(r, body, got) != "" {
+				t.Errorf("depth %d: cut at %d: body %q shows more than %q", depth, i, body, got)
+			}
+		}
+		for level := 0; level <= depth; level++ {
+			var v struct{ C string }
+			if err := json.Unmarshal([]byte(got), &v); err != nil {
+				t.Fatalf("depth %d: level %d of %s is not JSON: %v", depth, level, got, err)
+			}
+			got = v.C
+		}
+		if got != "x"+Redacted {
+			t.Errorf("depth %d: innermost value %q, want %q", depth, got, "x"+Redacted)
+		}
+	}
+}
+
+func TestRedactorKeyWithInvalidUTF8(t *testing.T) {
+	key := "abcdRcMI\xffxyz"
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: key})
+	for _, c := range []struct{ in, want string }{
+		{key, Redacted},
+		{"x abcdRcMI%FFxyz", "x " + Redacted},
+		{"x abcdRcMI%ffxyz", "x " + Redacted},
+		{`{"a":"abcdRcMI%FFxyz"}`, `{"a":"[redacted]"}`},
+		{"abcdRcMI\ufffdxyz", Redacted},
+		{"x " + base64.StdEncoding.EncodeToString([]byte(key)), "x " + Redacted},
+	} {
+		if got := r.String(c.in); got != c.want {
+			t.Errorf("String(%q) = %q, want %q", c.in, got, c.want)
+		}
+		for i := 0; i <= len(c.in); i++ {
+			if body := redactPieces(t, r, []string{c.in[:i], c.in[i:]}); body != c.want {
+				t.Errorf("%q cut at %d: body %q, want %q", c.in, i, body, c.want)
+			}
+		}
+	}
+}
+
+func TestRedactorDataStringWithInvalidUTF8(t *testing.T) {
+	r := NewRedactor(&Credential{Kind: "service_account", Data: json.RawMessage("{\"t\":\"abcdRcMI\xffxyz\"}")})
+	in, want := "x abcdRcMI\xffxyz and abcdRcMI%FFxyz", "x "+Redacted+" and "+Redacted
+	if got := r.String(in); got != want {
+		t.Errorf("String(%q) = %q, want %q", in, got, want)
+	}
+	for i := 0; i <= len(in); i++ {
+		if body := redactPieces(t, r, []string{in[:i], in[i:]}); body != want {
+			t.Errorf("cut at %d: body %q, want %q", i, body, want)
+		}
+	}
+}
+
+func TestBodyRedactorReachesEscapeChainsAsDeepAsString(t *testing.T) {
+	t.Parallel()
+	r := NewRedactor(&Credential{Kind: CredentialAPIKey, APIKey: "k"})
+	for n := 1; n <= maxDepth+3; n++ {
+		for _, chain := range []string{
+			`\` + strings.Repeat("u005C", n-1) + "u006B",
+			strings.Repeat(`\`, 1<<(n-1)) + "u006B",
+		} {
+			for _, wrap := range []string{"%s", `{"":"%s"}`, `{"":"\"%s\""}`} {
+				whole := strings.Replace(wrap, "%s", chain, 1)
+				str := r.String(whole)
+				if n <= maxDepth && strings.Contains(str, chain) {
+					t.Errorf("String(%.40q...) = %.40q..., spelled through %d layers", whole, str, n)
+				}
+				for i := 0; i <= len(whole); i++ {
+					if body := redactPieces(t, r, []string{whole[:i], whole[i:]}); deepShown(r, body) > deepShown(r, str) {
+						t.Fatalf("%.40q... cut at %d: body %.60q... shows more than String %.60q...", whole, i, body, str)
+					}
+				}
+			}
+		}
+	}
+}
+
+func deepShown(r *Redactor, s string) int {
+	s = strings.ReplaceAll(s, Redacted, "\x00")
+	most := 0
+	seen := map[string]bool{s: true}
+	for layer := []string{s}; len(layer) > 0; {
+		var next []string
+		for _, d := range layer {
+			n := 0
+			for _, f := range r.forms {
+				n += strings.Count(d, f)
+			}
+			most = max(most, n)
+			for _, kind := range []int{allEscapes, jsonEscapes, percentEscapes} {
+				if e, _, changed := unescapeLayer(d, nil, false, kind); changed && !seen[e] {
+					seen[e] = true
+					next = append(next, e)
+				}
+			}
+		}
+		layer = next
+	}
+	return most
 }

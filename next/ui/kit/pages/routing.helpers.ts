@@ -20,6 +20,9 @@ const t = strings("routing.words", {
   repeats: "Step {n} repeats step {m}.",
   exists: "There is already a fallback for {model}. Edit it instead.",
   only: "only {accounts}",
+  kindOAuth: "subscriptions",
+  kindOAuthTitle: "Subscriptions",
+  kindKey: "API keys",
 });
 
 export interface Tier {
@@ -160,6 +163,7 @@ export interface StepDraft {
   id: number;
   model: string;
   provider: string;
+  kind: string;
   accounts: string[];
 }
 
@@ -170,7 +174,7 @@ export interface FallbackDraft {
   next: number;
 }
 
-const blank = (id: number): StepDraft => ({ id, model: "", provider: "", accounts: [] });
+const blank = (id: number): StepDraft => ({ id, model: "", provider: "", kind: "", accounts: [] });
 
 export const newDraft = (): FallbackDraft => ({
   name: "",
@@ -187,6 +191,7 @@ export function draftOf(name: string, steps: ChainStep[]): FallbackDraft {
       id,
       model: s.model,
       provider: s.provider ?? "",
+      kind: s.kind ?? "",
       accounts: [...(s.accounts ?? [])],
     })),
     next: steps.length,
@@ -231,6 +236,7 @@ export function stepsOf(d: FallbackDraft): ChainStep[] {
   return d.steps.map((s) => ({
     model: s.model.trim(),
     ...(s.provider ? { provider: s.provider } : {}),
+    ...(s.kind ? { kind: s.kind } : {}),
     ...(s.accounts.length ? { accounts: s.accounts } : {}),
   }));
 }
@@ -238,6 +244,7 @@ export function stepsOf(d: FallbackDraft): ChainStep[] {
 const sameStep = (a: StepDraft, b: StepDraft) =>
   a.model.trim() === b.model.trim() &&
   a.provider === b.provider &&
+  a.kind === b.kind &&
   a.accounts.length === b.accounts.length &&
   a.accounts.every((id) => b.accounts.includes(id));
 
@@ -258,17 +265,45 @@ export function draftProblem(d: FallbackDraft, names: readonly string[]): string
 export const skipsItself = (d: FallbackDraft) =>
   d.name.trim() !== "" && !d.steps.some((s) => s.model.trim() === d.name.trim());
 
+export const stepKindWord = (kind?: string): string | undefined =>
+  kind === "oauth" ? t("kindOAuth") : kind === "api_key" ? t("kindKey") : kind || undefined;
+
+export const kindOption = (kind: string): string =>
+  kind === "oauth" ? t("kindOAuthTitle") : kind === "api_key" ? t("kindKey") : kind;
+
+const KIND_ORDER = ["oauth", "api_key"];
+
+export function kindsOf(accounts: Account[], extension: string, saved = ""): string[] {
+  const kinds = new Set<string>();
+  for (const a of accounts) {
+    if (a.kind && !isQuotaOnly(a) && (!extension || a.extension === extension)) kinds.add(a.kind);
+  }
+  if (saved) kinds.add(saved);
+  const rank = (k: string) => (KIND_ORDER.includes(k) ? KIND_ORDER.indexOf(k) : KIND_ORDER.length);
+  return [...kinds].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
 export function stepParts(
   step: ChainStep,
   accountNames: (id: string) => string,
 ): { model: string; detail?: string } {
-  const parts = [step.provider ? providerName(step.provider) : ""];
+  const parts = [step.provider ? providerName(step.provider) : "", stepKindWord(step.kind) ?? ""];
   if (step.accounts?.length) parts.push(t("only", { accounts: step.accounts.map(accountNames).join(", ") }));
   const detail = parts.filter(Boolean).join(", ");
   return detail ? { model: step.model, detail } : { model: step.model };
 }
 
-export const accountsOf = (accounts: Account[], extension: string, chosen: readonly string[] = []) =>
+export const accountsOf = (
+  accounts: Account[],
+  extension: string,
+  chosen: readonly string[] = [],
+  kind = "",
+) =>
   accounts
-    .filter((a) => a.extension === extension && (!isQuotaOnly(a) || chosen.includes(a.id)))
+    .filter(
+      (a) =>
+        a.extension === extension &&
+        (!kind || a.kind === kind || chosen.includes(a.id)) &&
+        (!isQuotaOnly(a) || chosen.includes(a.id)),
+    )
     .sort((a, b) => accountName(a).localeCompare(accountName(b)) || a.id.localeCompare(b.id));

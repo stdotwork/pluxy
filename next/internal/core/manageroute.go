@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -31,7 +32,7 @@ func (c *Core) loadPublicKey() {
 		log.Printf("routing: %s is not a key core made: it is replaced, and accounts get new public IDs", path)
 	}
 	key := route.NewPublicKey()
-	if err := writePrivate(path, []byte(hex.EncodeToString(key)+"\n")); err != nil {
+	if err := private.WritePath(path, []byte(hex.EncodeToString(key)+"\n"), private.WriteOptions{}); err != nil {
 		log.Printf("error: routing: saving %s failed, so accounts' public IDs change at the next start: %v", path, err)
 	}
 	c.state.SetPublicKey(key)
@@ -47,13 +48,18 @@ func (c *Core) handleRoute(m *server.Management) {
 			return
 		}
 		pin := strings.TrimSpace(q.Get("account"))
+		session := route.NormalizeSession(q.Get("session"))
+		if session == "" && strings.TrimSpace(q.Get("session")) != "" {
+			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "session must not hold control characters")
+			return
+		}
 		s, release := c.acquire()
 		defer release()
 		if pin != "" && !c.knowsAccount(s, pin) {
 			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
 			return
 		}
-		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin})
+		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session})
 		c.explainProviders(s, &p)
 		manage.WriteJSON(w, http.StatusOK, management.RouteReply(p))
 	})

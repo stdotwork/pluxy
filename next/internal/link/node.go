@@ -78,25 +78,38 @@ type Node struct {
 	homeVer    string
 	ended      *management.LinkEnded
 	cancelConn context.CancelFunc
+	onHome     func(home string)
+	onLeases   func(home string, accounts []json.RawMessage, keep []string)
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath}, self: self, now: time.Now, ctx: ctx, stop: stop}
 	n.ended = n.loadEnded()
-	l, found, err := n.file.load()
-	if err == nil && !found {
-		return n
+	l, found, err := readLink(path)
+	if err != nil {
+		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
 	}
-	if err == nil && (l.Token == "" || l.Address == "" || l.HomeID == "") {
+	if found {
+		n.link, n.ended = &l, nil
+	}
+	return n
+}
+
+func readLink(path string) (homeLink, bool, error) {
+	l, found, err := jsonFile[homeLink]{path: path}.load()
+	if err == nil && found && (l.Token == "" || l.Address == "" || l.HomeID == "") {
 		err = errors.New("it names no home, address or token")
 	}
 	if err != nil {
-		log.Printf("error: link: %s cannot be read, so this pluxy does not connect to its home until it is fixed or removed: %v", path, err)
-		return n
+		return homeLink{}, false, err
 	}
-	n.link, n.ended = &l, nil
-	return n
+	return l, found, nil
+}
+
+func LinkedHome(path string) string {
+	l, _, _ := readLink(path)
+	return l.HomeID
 }
 
 func (n *Node) loadEnded() *management.LinkEnded {
@@ -121,6 +134,18 @@ func (n *Node) loadEnded() *management.LinkEnded {
 var endings = []string{management.EndedUnlinkedByHome, management.EndedUnlinked, management.EndedDeclined, management.EndedExpired, management.EndedFailed}
 
 func (n *Node) SetIsHome(f func() error) { n.isHome = f }
+
+func (n *Node) OnHomeChange(f func(home string)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onHome = f
+}
+
+func (n *Node) OnLeases(f func(home string, accounts []json.RawMessage, keep []string)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onLeases = f
+}
 
 func (n *Node) Start() {
 	n.mu.Lock()
@@ -310,6 +335,9 @@ func (n *Node) approved(a *attempt, ans answer) {
 		return
 	}
 	n.link = l
+	if n.onHome != nil {
+		n.onHome(l.HomeID)
+	}
 	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
 	n.connect()
 }
@@ -356,11 +384,12 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 
 func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	if n.link != l {
+		n.mu.Unlock()
 		return nil
 	}
 	if err := n.file.remove(); err != nil {
+		n.mu.Unlock()
 		return err
 	}
 	if n.cancelConn != nil {
@@ -370,7 +399,11 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
+	if n.onHome != nil {
+		n.onHome("")
+	}
 	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
+	n.mu.Unlock()
 	return nil
 }
 
@@ -463,7 +496,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 		return false, homeUnreachable(err)
 	}
 	defer ws.CloseNow()
-	ws.SetReadLimit(maxMessage)
+	ws.SetReadLimit(maxLeases)
 	if err := wsjson.Write(dctx, ws, message{Type: msgHello, CoreID: n.self.CoreID, Name: cmpOr(l.Name, n.self.Name), Version: n.self.Version, OS: n.self.OS}); err != nil {
 		return false, homeUnreachable(err)
 	}
@@ -502,15 +535,29 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			}
 		}
 	}()
-	err = p.serve(sctx, n.fromHome(p), nil)
+	err = p.serve(sctx, n.fromHome(p, l), nil)
 	if gone := (*goneError)(nil); errors.As(err, &gone) {
 		return true, err
 	}
 	return true, homeUnreachable(err)
 }
 
-func (n *Node) fromHome(p *peer) handlers {
+func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 	return handlers{
+		msgLeases: func(_ context.Context, raw json.RawMessage) error {
+			var m leasesMessage
+			if err := json.Unmarshal(raw, &m); err != nil {
+				log.Printf("error: link: the home's accounts message cannot be read, so the accounts it lends stay as they were: %v", err)
+				return nil
+			}
+			n.mu.Lock()
+			f, current := n.onLeases, n.link == l
+			n.mu.Unlock()
+			if f != nil && current {
+				f(l.HomeID, m.Accounts, m.Keep)
+			}
+			return nil
+		},
 		msgUnlinked: on(func(_ context.Context, m message) error {
 			_ = p.ws.Close(websocket.StatusNormalClosure, "")
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}

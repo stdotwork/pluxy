@@ -8,18 +8,23 @@ import (
 
 func TestFormatAndMIME(t *testing.T) {
 	for format, mime := range map[string]string{
-		"":           "audio/wav",
-		"wav":        "audio/wav",
-		"mp3":        "audio/mpeg",
-		"ogg":        "audio/ogg",
-		"flac":       "audio/flac",
-		"aac":        "audio/aac",
-		"webm":       "audio/webm",
-		"pcm16":      "audio/pcm",
-		"g711_ulaw":  "audio/basic",
-		"g711_alaw":  "audio/basic",
-		"aiff":       "audio/aiff",
-		"audio/opus": "audio/audio/opus",
+		"":                       "audio/wav",
+		"wav":                    "audio/wav",
+		"WAV":                    "audio/wav",
+		"mp3":                    "audio/mpeg",
+		"ogg":                    "audio/ogg",
+		"flac":                   "audio/flac",
+		"aac":                    "audio/aac",
+		"webm":                   "audio/webm",
+		"pcm16":                  "audio/pcm",
+		"g711_ulaw":              "audio/basic",
+		"g711_alaw":              "audio/basic",
+		"aiff":                   "audio/aiff",
+		"audio/opus":             "audio/opus",
+		"AUDIO/OPUS":             "audio/opus",
+		"audio/ogg; codecs=opus": "audio/ogg",
+		"audio/mpeg":             "audio/mpeg",
+		"audio/wav":              "audio/wav",
 	} {
 		if got := MIME(format); got != mime {
 			t.Errorf("MIME(%q) = %q, want %q", format, got, mime)

@@ -289,6 +289,9 @@ test("a request no account could take lists each account left out, and why", () 
         { account: "z", state: "busy" },
         { account: "w", state: "skipped" },
         { account: "v", state: "ok" },
+        { account: "u", state: "paused", until: soon },
+        { account: "s", state: "paused" },
+        { account: "o", state: "other_pool" },
       ],
     }),
   );
@@ -305,6 +308,9 @@ test("a request no account could take lists each account left out, and why", () 
     "z: busy with other requests",
     "w: not reached before the request gave up",
     "v: not tried",
+    `u: its AI service is paused, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
+    "s: its AI service is paused",
+    "o: other kind of access, not used unless a fallback names it",
   ]);
   expect(s.next).toEqual({ kind: "log" });
 });

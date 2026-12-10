@@ -14,7 +14,7 @@ func TestMalformedKeepsNoCutCredential(t *testing.T) {
 	long := []byte(strings.Repeat("x", 1<<20-10) + secret + strings.Repeat("y", 4096))
 	decoders := map[string]func([]byte) error{
 		"stream":   func(b []byte) error { _, err := NewStreamDecoder().Decode(b); return err },
-		"response": func(b []byte) error { _, err := DecodeResponse(b); return err },
+		"response": func(b []byte) error { _, err := DecodeResponse(b, true); return err },
 	}
 	for name, decode := range decoders {
 		e, ok := decode(long).(*llm.Error)

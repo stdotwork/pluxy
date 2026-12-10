@@ -96,6 +96,7 @@ type Core struct {
 	opts           Options
 	coreID         string
 	home           *link.Home
+	lender         *lender
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
@@ -127,7 +128,8 @@ type Core struct {
 	lists   *stateFile
 	off     *turnedOff
 
-	routing *routing
+	routing  *routing
+	bindings *bindings
 
 	commandSlots commandSlots
 	gateUploads  atomic.Int32
@@ -194,6 +196,7 @@ func Start(opts Options) (*Core, error) {
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey()}
+	c.lender = newLender(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -259,6 +262,7 @@ func Start(opts Options) (*Core, error) {
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.off = newTurnedOff(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
+	c.bindings = openBindings(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
 	c.signedTimes = newSignedTimes(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
@@ -729,6 +733,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
+		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
 	}
 	var steps contrib.Steps
 	for _, r := range next.rules {
@@ -748,9 +753,12 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	c.prepareCommands(next)
 	router.UseRouters(routerSet(cfg.Routing.Strategy, next.routers))
-	router.UseRunning(func(ext string) bool {
+	router.UseHold(func(ctx context.Context, ext string) (context.Context, func(), bool) {
 		g := next.exts[ext]
-		return g != nil && g.Running()
+		if g == nil {
+			return ctx, nil, false
+		}
+		return g.Hold(ctx)
 	})
 	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)
@@ -1054,6 +1062,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()
+	c.lender.poke()
 	c.publishConfigChange(next, prev, why)
 }
 
@@ -1167,6 +1176,7 @@ func inService(accounts []route.Account) []route.Account {
 
 func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
+	defer c.lender.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()

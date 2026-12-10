@@ -217,13 +217,13 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		turn.rejected(resp.StatusCode)
 		return upstreamError(resp, call.Request.Model)
 	}
-	dec := decoders[up.format]
+	newDecoder := streamDecoders[up.format]
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		if turn == nil {
-			return relayStream(ctx, resp.Body, send, dec.stream(), call.Request.BodyReachesClient(up.format, true))
+			return relayStream(ctx, resp.Body, send, newDecoder(), call.Request.BodyReachesClient(up.format, true))
 		}
 		capture := newReplayCapture()
-		err := relayStream(ctx, resp.Body, send, replayDecoder{dec.stream(), capture, turn}, call.Request.BodyReachesClient(up.format, true))
+		err := relayStream(ctx, resp.Body, send, replayDecoder{newDecoder(), capture, turn}, call.Request.BodyReachesClient(up.format, true))
 		if capture.failed {
 			turn.forget()
 		}
@@ -233,7 +233,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	events, losses, err := dec.response(raw)
+	events, losses, err := decodeResponse(up.format, raw, call.Request.Stream)
 	if err != nil {
 		return err
 	}
@@ -297,13 +297,22 @@ type streamDecoder interface {
 	Usage() *llm.Usage
 }
 
-var decoders = map[string]struct {
-	stream   func() streamDecoder
-	response func([]byte) ([]llm.Event, []llm.Loss, error)
-}{
-	llm.FormatOpenAIChat:        {func() streamDecoder { return openaichat.NewStreamDecoder() }, openaichat.DecodeResponseLosses},
-	llm.FormatOpenAIResponses:   {func() streamDecoder { return openairesponses.NewStreamDecoder() }, openairesponses.DecodeResponseLosses},
-	llm.FormatAnthropicMessages: {func() streamDecoder { return anthropicmessages.NewStreamDecoder() }, anthropicmessages.DecodeResponseLosses},
+var streamDecoders = map[string]func() streamDecoder{
+	llm.FormatOpenAIChat:        func() streamDecoder { return openaichat.NewStreamDecoder() },
+	llm.FormatOpenAIResponses:   func() streamDecoder { return openairesponses.NewStreamDecoder() },
+	llm.FormatAnthropicMessages: func() streamDecoder { return anthropicmessages.NewStreamDecoder() },
+}
+
+func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event, []llm.Loss, error) {
+	switch format {
+	case llm.FormatOpenAIChat:
+		return openaichat.DecodeResponseLosses(raw)
+	case llm.FormatOpenAIResponses:
+		return openairesponses.DecodeResponseLosses(raw)
+	case llm.FormatAnthropicMessages:
+		return anthropicmessages.DecodeResponseLosses(raw, clientStreams)
+	}
+	return nil, nil, &llm.Error{Code: llm.CodeInternal, Message: "no decoder for upstream format " + format}
 }
 
 func reportLosses(dec streamDecoder, bodyReaches bool) {
@@ -407,7 +416,7 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		} else if strings.Contains(strings.ToLower(e.Message), "quota") {
 			e.Code = llm.CodeQuota
 		}
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, resp.Header, time.Now())
 	case s == http.StatusServiceUnavailable || s == 529:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())

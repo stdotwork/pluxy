@@ -21,6 +21,8 @@ type parsedThinkingConfig struct {
 	Present         bool
 	HasBudget       bool
 	Budget          int
+	HasLevel        bool
+	RawLevel        json.RawMessage
 	HasInclude      bool
 	IncludeThoughts bool
 	HasMaxOut       bool
@@ -36,8 +38,9 @@ func parseGenThinking(t *testing.T, genRaw json.RawMessage) parsedThinkingConfig
 	var gen struct {
 		MaxOutputTokens *int `json:"maxOutputTokens"`
 		ThinkingConfig  *struct {
-			ThinkingBudget  *int  `json:"thinkingBudget"`
-			IncludeThoughts *bool `json:"includeThoughts"`
+			ThinkingBudget  *int            `json:"thinkingBudget"`
+			ThinkingLevel   json.RawMessage `json:"thinkingLevel"`
+			IncludeThoughts *bool           `json:"includeThoughts"`
 		} `json:"thinkingConfig"`
 	}
 	if err := json.Unmarshal(genRaw, &gen); err != nil {
@@ -52,6 +55,10 @@ func parseGenThinking(t *testing.T, genRaw json.RawMessage) parsedThinkingConfig
 		if gen.ThinkingConfig.ThinkingBudget != nil {
 			out.HasBudget = true
 			out.Budget = *gen.ThinkingConfig.ThinkingBudget
+		}
+		if len(gen.ThinkingConfig.ThinkingLevel) > 0 && string(gen.ThinkingConfig.ThinkingLevel) != "null" {
+			out.HasLevel = true
+			out.RawLevel = gen.ThinkingConfig.ThinkingLevel
 		}
 		if gen.ThinkingConfig.IncludeThoughts != nil {
 			out.HasInclude = true
@@ -521,4 +528,236 @@ func TestClaudeThinkingEndToEnd(t *testing.T) {
 			t.Errorf("losses = %+v, want none", losses)
 		}
 	})
+}
+
+func TestThinkingLevel(t *testing.T) {
+	anthropicReq := func(t *testing.T, body string) llm.Request {
+		t.Helper()
+		req, err := anthropicmessages.ParseRequest([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	openaiReq := func(t *testing.T, body string) llm.Request {
+		t.Helper()
+		req, err := openaichat.ParseRequest([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+
+	for _, tc := range []struct {
+		name           string
+		req            llm.Request
+		meta           modelMeta
+		wantLevel      string
+		wantBudget     *int
+		wantInclude    bool
+		wantMaxOut     *int
+		wantLoss       bool
+		wantLossSubstr []string
+	}{
+		{
+			name:           "claude level 3 from anthropic budget",
+			req:            anthropicReq(t, `{"model":"claude-opus-5-5-high","max_tokens":16000,"thinking":{"type":"enabled","budget_tokens":31999},"messages":[{"role":"user","content":"hi"}]}`),
+			meta:           modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 3, MaxOutputTokens: 128000},
+			wantLevel:      `"HIGH"`,
+			wantInclude:    true,
+			wantMaxOut:     new(16000),
+			wantLoss:       true,
+			wantLossSubstr: []string{"claude-opus-5-5-high", "HIGH", "31999"},
+		},
+		{
+			name:        "gemini level 1 matching effort low",
+			req:         openaiReq(t, `{"model":"gemini-4-argon-low","reasoning_effort":"low","messages":[{"role":"user","content":"hi"}]}`),
+			meta:        modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 1, MaxOutputTokens: 65536},
+			wantLevel:   `"LOW"`,
+			wantInclude: true,
+		},
+		{
+			name:        "gemini level 100 sends JSON number",
+			req:         openaiReq(t, `{"model":"gemini-4-hydrogen-xhigh","messages":[{"role":"user","content":"hi"}]}`),
+			meta:        modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 100, MaxOutputTokens: 65536},
+			wantLevel:   `100`,
+			wantInclude: true,
+		},
+		{
+			name:        "gemini level 100 matches effort max",
+			req:         openaiReq(t, `{"model":"gemini-4-hydrogen-xhigh","reasoning_effort":"max","messages":[{"role":"user","content":"hi"}]}`),
+			meta:        modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 100, MaxOutputTokens: 65536},
+			wantLevel:   `100`,
+			wantInclude: true,
+		},
+		{
+			name:        "gemini level 1 matches effort minimal",
+			req:         openaiReq(t, `{"model":"gemini-4-argon-low","reasoning_effort":"minimal","messages":[{"role":"user","content":"hi"}]}`),
+			meta:        modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 1, MaxOutputTokens: 65536},
+			wantLevel:   `"LOW"`,
+			wantInclude: true,
+		},
+		{
+			name:           "gemini level 1 mismatch effort high",
+			req:            openaiReq(t, `{"model":"gemini-4-argon-low","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`),
+			meta:           modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 1, MaxOutputTokens: 65536},
+			wantLevel:      `"LOW"`,
+			wantInclude:    true,
+			wantLoss:       true,
+			wantLossSubstr: []string{"gemini-4-argon-low", "LOW", "HIGH"},
+		},
+		{
+			name:           "gemini level 1 cannot turn off",
+			req:            openaiReq(t, `{"model":"gemini-4-argon-low","reasoning_effort":"none","messages":[{"role":"user","content":"hi"}]}`),
+			meta:           modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 1, MaxOutputTokens: 65536},
+			wantLevel:      `"LOW"`,
+			wantInclude:    true,
+			wantLoss:       true,
+			wantLossSubstr: []string{"gemini-4-argon-low", "LOW", "off"},
+		},
+		{
+			name: "native gemini passthrough replaces thinkingConfig and preserves includeThoughts false",
+			req: llm.Request{
+				Model: "gemini-4-argon-medium",
+				Native: &llm.Native{
+					Format: llm.FormatGeminiGenerate,
+					Body:   json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"thinkingConfig":{"thinkingBudget":2048,"includeThoughts":false}}}`),
+				},
+			},
+			meta:           modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 2, MaxOutputTokens: 65536},
+			wantLevel:      `"MEDIUM"`,
+			wantInclude:    false,
+			wantLoss:       true,
+			wantLossSubstr: []string{"gemini-4-argon-medium", "MEDIUM", "2048"},
+		},
+		{
+			name:        "claude level model fills missing maxOutputTokens",
+			req:         openaiReq(t, `{"model":"claude-opus-5-5-high","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`),
+			meta:        modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 3, MaxOutputTokens: 128000},
+			wantLevel:   `"HIGH"`,
+			wantInclude: true,
+			wantMaxOut:  new(128000),
+		},
+		{
+			name:           "anthropic display omitted sets includeThoughts false",
+			req:            anthropicReq(t, `{"model":"claude-opus-5-5-high","max_tokens":16000,"thinking":{"type":"enabled","budget_tokens":8000,"display":"omitted"},"messages":[{"role":"user","content":"hi"}]}`),
+			meta:           modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 3, MaxOutputTokens: 128000},
+			wantLevel:      `"HIGH"`,
+			wantInclude:    false,
+			wantMaxOut:     new(16000),
+			wantLoss:       true,
+			wantLossSubstr: []string{"claude-opus-5-5-high", "HIGH", "8000"},
+		},
+		{
+			name:        "level 0 model keeps thinkingBudget",
+			req:         anthropicReq(t, `{"model":"claude-opus-4-6-thinking","max_tokens":16000,"thinking":{"type":"enabled","budget_tokens":8000},"messages":[{"role":"user","content":"hi"}]}`),
+			meta:        modelMeta{Pulled: true, Thinking: true, ThinkingLevel: 0, MaxOutputTokens: 64000},
+			wantBudget:  new(8000),
+			wantInclude: true,
+			wantMaxOut:  new(16000),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			built, err := buildBody(tc.req, tc.meta)
+			if err != nil {
+				t.Fatalf("buildBody: %v", err)
+			}
+			got := parseGenThinking(t, built.inner["generationConfig"])
+			if !got.Present {
+				t.Fatalf("thinkingConfig absent in %s", built.inner["generationConfig"])
+			}
+			if !got.HasInclude || got.IncludeThoughts != tc.wantInclude {
+				t.Errorf("includeThoughts = %v (has %v), want %v", got.IncludeThoughts, got.HasInclude, tc.wantInclude)
+			}
+			if tc.wantLevel != "" {
+				if !got.HasLevel || string(got.RawLevel) != tc.wantLevel {
+					t.Errorf("thinkingLevel = %s (has %v), want %s", got.RawLevel, got.HasLevel, tc.wantLevel)
+				}
+				if got.HasBudget {
+					t.Errorf("unexpected thinkingBudget %d alongside thinkingLevel", got.Budget)
+				}
+			}
+			if tc.wantBudget != nil {
+				if !got.HasBudget || got.Budget != *tc.wantBudget {
+					t.Errorf("thinkingBudget = %d (has %v), want %d", got.Budget, got.HasBudget, *tc.wantBudget)
+				}
+				if got.HasLevel {
+					t.Errorf("unexpected thinkingLevel %s for level 0 model", got.RawLevel)
+				}
+			}
+			if tc.wantMaxOut != nil {
+				if !got.HasMaxOut || got.MaxOut != *tc.wantMaxOut {
+					t.Errorf("maxOutputTokens = %d (has %v), want %d", got.MaxOut, got.HasMaxOut, *tc.wantMaxOut)
+				}
+			} else if got.HasMaxOut {
+				t.Errorf("unexpected maxOutputTokens %d", got.MaxOut)
+			}
+			if _, ok := findLoss(built.tr.Losses, "reasoning_effort"); ok {
+				t.Errorf("unexpected reasoning_effort loss in %+v", built.tr.Losses)
+			}
+			if _, ok := findLoss(built.tr.Losses, "thinking"); ok {
+				t.Errorf("unexpected thinking loss in %+v", built.tr.Losses)
+			}
+			if _, ok := findLoss(built.tr.Losses, "generationConfig.thinkingConfig.thinkingBudget"); ok {
+				t.Errorf("unexpected thinkingBudget loss in %+v", built.tr.Losses)
+			}
+			l, hasLoss := findLoss(built.tr.Losses, "generationConfig.thinkingConfig.thinkingLevel")
+			if hasLoss != tc.wantLoss {
+				t.Fatalf("thinkingLevel loss = %v (%+v), want %v (all losses %+v)", hasLoss, l, tc.wantLoss, built.tr.Losses)
+			}
+			if tc.wantLoss {
+				if l.Kind != llm.LossApproximated {
+					t.Errorf("loss kind = %q, want approximated", l.Kind)
+				}
+				for _, sub := range tc.wantLossSubstr {
+					if !strings.Contains(l.Detail, sub) {
+						t.Errorf("loss detail %q missing %q", l.Detail, sub)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRecordedCatalogueLevelsReachTheUpstream(t *testing.T) {
+	clock := time.Now()
+	useModelsClock(t, &clock)
+	srv := agtest.New(t)
+	srv.ModelsReply = agtest.RecordedModels
+	var sent []byte
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, upstream agtest.Request) {
+		sent = upstream.Body
+		agtest.StreamText(w, "ok")
+	}
+	access, refresh := srv.Grant()
+	account := protocol.Account{ID: "levels", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
+	if _, err := listModels(context.Background(), sdk.ModelsCall{Account: account}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ model, want string }{
+		{"gemini-4-argon-high", `{"includeThoughts":true,"thinkingLevel":"HIGH"}`},
+		{"gemini-3.8-flash-low", `{"includeThoughts":true,"thinkingLevel":"LOW"}`},
+		{"claude-opus-5-5-high", `{"includeThoughts":true,"thinkingLevel":"HIGH"}`},
+	} {
+		req, err := openaichat.ParseRequest([]byte(`{"model":"` + tc.model + `","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &collect{}); err != nil {
+			t.Fatalf("%s: %v", tc.model, err)
+		}
+		var env struct {
+			Request struct {
+				GenerationConfig struct {
+					ThinkingConfig json.RawMessage `json:"thinkingConfig"`
+				} `json:"generationConfig"`
+			} `json:"request"`
+		}
+		if err := json.Unmarshal(sent, &env); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(env.Request.GenerationConfig.ThinkingConfig); got != tc.want {
+			t.Errorf("%s sent thinkingConfig %s, want %s", tc.model, got, tc.want)
+		}
+	}
 }

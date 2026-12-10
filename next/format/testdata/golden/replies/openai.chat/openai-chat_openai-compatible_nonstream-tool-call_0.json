@@ -1,0 +1,174 @@
+{
+  "case": "openai-chat/openai-compatible/nonstream-tool-call#0",
+  "format": "openai.chat",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "chatcmpl-corpus",
+        "model": "gpt-test-upstream",
+        "created": 1700000001,
+        "format": "openai.chat"
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "tool_call",
+        "call_id": "call_abc",
+        "name": "get_weather"
+      }
+    },
+    {
+      "type": "tool_input.delta",
+      "index": 0,
+      "delta": "{\"city\":\"Paris\"}"
+    },
+    {
+      "type": "item.end",
+      "index": 0
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "tool_calls",
+        "raw_reason": "tool_calls"
+      },
+      "usage": {
+        "input_tokens": 4,
+        "output_tokens": 2,
+        "raw": {
+          "prompt_tokens": 4,
+          "completion_tokens": 2,
+          "total_tokens": 6
+        }
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "body": {
+        "content": [
+          {
+            "id": "call_abc",
+            "input": {
+              "city": "Paris"
+            },
+            "name": "get_weather",
+            "type": "tool_use"
+          }
+        ],
+        "id": "chatcmpl-corpus",
+        "model": "gpt-test-upstream",
+        "role": "assistant",
+        "stop_reason": "tool_use",
+        "stop_sequence": null,
+        "type": "message",
+        "usage": {
+          "input_tokens": 4,
+          "output_tokens": 2
+        }
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "functionCall": {
+                    "args": {
+                      "city": "Paris"
+                    },
+                    "id": "call_abc",
+                    "name": "get_weather"
+                  }
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "gpt-test-upstream",
+        "responseId": "chatcmpl-corpus",
+        "usageMetadata": {
+          "candidatesTokenCount": 2,
+          "promptTokenCount": 4,
+          "totalTokenCount": 6
+        }
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "id": "chatcmpl-corpus",
+        "object": "chat.completion",
+        "created": 1700000001,
+        "model": "gpt-test-upstream",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "call_abc",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": "{\"city\":\"Paris\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 4,
+          "completion_tokens": 2,
+          "total_tokens": 6
+        }
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "background": false,
+        "created_at": 1700000001,
+        "error": null,
+        "id": "chatcmpl-corpus",
+        "incomplete_details": null,
+        "model": "m",
+        "object": "response",
+        "output": [
+          {
+            "arguments": "{\"city\":\"Paris\"}",
+            "call_id": "call_abc",
+            "id": "fc_call_abc",
+            "name": "get_weather",
+            "status": "completed",
+            "type": "function_call"
+          }
+        ],
+        "status": "completed",
+        "usage": {
+          "input_tokens": 4,
+          "input_tokens_details": {
+            "cached_tokens": 0
+          },
+          "output_tokens": 2,
+          "output_tokens_details": {
+            "reasoning_tokens": 0
+          },
+          "total_tokens": 6
+        }
+      }
+    }
+  }
+}

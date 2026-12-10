@@ -58,7 +58,7 @@ export class Launch {
         } catch {}
       }
     }
-    const m = /^native-test: (\w+) (.*)$/.exec(line);
+    const m = /^native-test: ([\w-]+) (.*)$/.exec(line);
     if (!m) return;
     let value: Step;
     try {

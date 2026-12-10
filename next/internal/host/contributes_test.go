@@ -216,7 +216,7 @@ func TestPieceRefusals(t *testing.T) {
 		want string
 	}{
 		"bad slot":                {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"] = "sidebar" }))), "slot \"sidebar\" is not a slot that takes pieces"},
-		"tray slot":               {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"] = "tray" }))), "slot \"tray\" is not a slot that takes pieces"},
+		"tray meters":             {withPieces(true, pieces(piece(func(p map[string]any) { p["slot"], p["shape"] = "tray", "meters" }))), "slot \"tray\" only takes \"stat\" pieces"},
 		"bad shape":               {withPieces(true, pieces(piece(func(p map[string]any) { p["shape"] = "table" }))), "shape \"table\" is not a piece shape"},
 		"program without program": {withPieces(false, pieces(piece(nil))), "its data comes from the package's program, and the package has none"},
 		"counter without rules": {withPieces(true, pieces(piece(func(p map[string]any) { p["source"], p["counter"] = "counter", "rule_matches" }))),

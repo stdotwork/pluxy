@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -19,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -151,13 +150,7 @@ func commandsFake(mode string) {
 func commandsPackage(t *testing.T, mode string, decls ...map[string]any) string {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	if len(decls) == 0 {
 		decls = []map[string]any{
 			{"name": "echo", "summary": "Echoes its arguments."},
@@ -176,7 +169,7 @@ func commandsPackage(t *testing.T, mode string, decls ...map[string]any) string 
 		"title":            "Host test commands",
 		"summary":          "A program the host tests start.",
 		"protocol":         []int{protocol.Version},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 		"contributes":      map[string]any{"commands": decls},
 	})
 	if err := os.WriteFile(filepath.Join(dir, ManifestFile), b, 0o644); err != nil {
@@ -452,7 +445,7 @@ func TestStartRefusesAProgramThatDeclaresCommandsButDoesNotRunThem(t *testing.T)
 				t.Fatalf("the program left no pid: %v", rerr)
 			}
 			pid, _ := strconv.Atoi(string(b))
-			poll(t, "the refused program to be stopped", func() bool { return syscall.Kill(pid, 0) != nil })
+			poll(t, "the refused program to be stopped", func() bool { return !testenv.ProcessExists(pid) })
 		})
 	}
 }
@@ -493,21 +486,21 @@ func TestManagedStartsTheProgramForARunAndKeepsItRunningUntilTheRunEnds(t *testi
 		t.Fatal(err)
 	}
 	t.Cleanup(g.Stop)
-	poll(t, "the idle program to stop", func() bool { return g.State() == StateIdle && !g.Running() })
+	poll(t, "the idle program to stop", func() bool { return g.State() == StateIdle && !hasProgram(g) })
 
 	s, lerr := g.Command(context.Background(), protocol.CommandRun{Name: "wait"})
 	if lerr != nil {
 		t.Fatalf("Command on an idle program: %v", lerr)
 	}
-	if !g.Running() {
+	if !hasProgram(g) {
 		t.Error("the program is not running for a run that started")
 	}
 	time.Sleep(400 * time.Millisecond)
-	if !g.Running() || g.State() == StateIdle {
-		t.Fatalf("the program went idle during a run: running %v, state %s", g.Running(), g.State())
+	if !hasProgram(g) || g.State() == StateIdle {
+		t.Fatalf("the program went idle during a run: running %v, state %s", hasProgram(g), g.State())
 	}
 	s.Close()
-	poll(t, "the program to go idle after the run", func() bool { return g.State() == StateIdle && !g.Running() })
+	poll(t, "the program to go idle after the run", func() bool { return g.State() == StateIdle && !hasProgram(g) })
 
 	res := make(chan commandRunResult, 1)
 	s, lerr = g.Command(context.Background(), protocol.CommandRun{Name: "echo", Args: []string{"again"}})

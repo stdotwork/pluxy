@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -934,5 +935,37 @@ func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 	h.OnLinkedChange(func(l bool) { linked = l })
 	if !linked {
 		t.Error("a home that cannot read its devices file says no device is linked, so the sign-ins its devices hold would lapse")
+	}
+}
+
+func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		unlink func(*pair) error
+	}{
+		{"the home removes the device", func(p *pair) error { _, err := p.home.Remove(nodeID); return err }},
+		{"the device unlinks", func(p *pair) error { _, err := p.node.Unlink(context.Background()); return err }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newPair(t)
+			var mu sync.Mutex
+			var homes []string
+			p.node.OnHomeChange(func(home string) {
+				mu.Lock()
+				defer mu.Unlock()
+				homes = append(homes, home)
+			})
+			seen := func() []string {
+				mu.Lock()
+				defer mu.Unlock()
+				return slices.Clone(homes)
+			}
+			p.approve(t, p.link(t).Match)
+			eventually(t, "the device names its home once linked", func() bool { return slices.Equal(seen(), []string{homeID}) })
+			if err := c.unlink(p); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the device names no home once unlinked", func() bool { return slices.Equal(seen(), []string{homeID, ""}) })
+		})
 	}
 }

@@ -3,7 +3,6 @@ package anthropicmessages
 import (
 	"bytes"
 	"cmp"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/internal/clienttools"
 	mediainput "github.com/stdotwork/pluxy/next/format/internal/media"
+	"github.com/stdotwork/pluxy/next/format/internal/models"
+	"github.com/stdotwork/pluxy/next/format/internal/opaque"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/wirecase"
@@ -156,6 +157,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if o.CandidateCount > 1 {
 		e.lose(llm.LossDropped, llm.CandidateCountPath(req), "Messages has no candidate count setting")
 	}
+	caps := models.Claude(req.Model)
 	if rf := o.ResponseFormat; rf != nil && rf.Type != "" && rf.Type != llm.ResponseFormatText {
 		switch {
 		case rf.Type == llm.ResponseFormatJSONSchema && rawjson.Object(rf.Schema) != nil:
@@ -166,7 +168,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 						"schema": rf.Schema,
 					},
 				}
-			} else if !supportsStructuredOutput(req.Model) {
+			} else if !caps.StructuredOutput {
 				e.lose(llm.LossDropped, "response_format", fmt.Sprintf("Messages model %q does not support output_config.format json_schema", req.Model))
 			} else if schema, losses, ok := adaptStructuredSchema(rf.Schema); ok {
 				e.losses = append(e.losses, losses...)
@@ -229,7 +231,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			} else if !opts.CodeExecution {
 				e.lose(llm.LossDropped, p, llm.ToolCodeExecutionUnsent)
 				droppedCodeExec = true
-			} else if !supportsCodeExecution(req.Model) {
+			} else if !caps.CodeExecution {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("Messages model %q does not support %s", req.Model, codeExecutionToolType))
 				droppedCodeExec = true
 			} else if !claim(canonicalCodeExecutionTool(), p) {
@@ -256,7 +258,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			} else if !opts.WebSearch {
 				e.lose(llm.LossDropped, p, llm.WebSearchUnsent)
 			} else if t.WebSearch != nil && t.WebSearch.Disabled {
-			} else if !supportsWebSearch(req.Model) {
+			} else if !caps.WebSearch {
 				e.lose(llm.LossDropped, p, fmt.Sprintf("Messages model %q does not support %s", req.Model, webSearchToolType))
 			} else if ws, skip, carried, ok := canonicalWebSearchTool(t); ok {
 				if !skip && claim(ws, p) {
@@ -360,7 +362,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 		msgs = append(msgs, &outMessage{role: role, turn: turn, path: turn, content: []json.RawMessage{block}, paths: []string{path}})
 	}
-	claude := strings.HasPrefix(claudeName(req.Model), "claude-")
+	claude := caps.Claude
 	for i, it := range req.Items {
 		p := pathOf(it.Origin, fmt.Sprintf("items[%d]", i))
 		turn := turnOf(it, i)
@@ -494,7 +496,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if len(system) > 0 {
 		out["system"] = system
 	}
-	msgs = e.placeSystem(msgs, takesMidSystem(req.Model))
+	msgs = e.placeSystem(msgs, caps.MidSystem)
 	msgs, err := e.repairTurns(msgs, req.Model)
 	if err != nil {
 		return nil, nil, err
@@ -684,23 +686,10 @@ func replayedSignature(it llm.Item) string {
 	if json.Unmarshal(it.Origin.Raw, &r) != nil {
 		return ""
 	}
-	if !claudeSignature(r.EncryptedContent) {
+	if !opaque.ClaudeSignature(r.EncryptedContent) {
 		return ""
 	}
 	return r.EncryptedContent
-}
-
-func claudeSignature(sig string) bool {
-	if sig == "" || (sig[0] != 'E' && sig[0] != 'R' && sig[0] != 'C') {
-		return false
-	}
-	b, err := base64.StdEncoding.DecodeString(sig)
-	if err != nil {
-		if b, err = base64.RawStdEncoding.DecodeString(sig); err != nil {
-			return false
-		}
-	}
-	return sig[0] != 'C' || (len(b) > 2 && b[0] == 0x08 && b[1] < 0x80 && b[2] == 0x12)
 }
 
 func (e *encoder) serviceTier(req llm.Request, opts EncodeOptions, out map[string]any) {

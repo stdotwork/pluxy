@@ -427,7 +427,7 @@ test("a number rule checks itself and saves on Enter", async ({ page }) => {
   await perRound.fill("-3");
   await perRound.press("Enter");
   await expect(page.getByText("Enter 0 or more.")).toBeVisible();
-  await expect(perRound).toHaveValue("0");
+  await expect(perRound).toHaveValue("-3");
   await perRound.fill("2");
   await perRound.press("Enter");
   await expect.poll(async () => (await settings()).routing.retry["max-retry-credentials"]).toBe(2);
@@ -698,7 +698,7 @@ test.describe("in a pool with accounts out", () => {
     expect(
       await routeRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-account"))),
     ).toEqual(["work-max", "home-max"]);
-    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Max 20x");
+    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Ultra");
     await expect(routeRows(page).first().locator('[data-part="account-window"]')).toContainText(
       "5-hour limit",
     );

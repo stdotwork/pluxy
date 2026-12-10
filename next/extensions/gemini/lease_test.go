@@ -157,6 +157,57 @@ func TestVertexLeasesShareTheCachedToken(t *testing.T) {
 	}
 }
 
+func TestVertexLeaseMintsWhenCachedTokenNearExpiry(t *testing.T) {
+	srv := geminitest.New(t)
+	tokens = &tokenCache{entries: map[string]*tokenEntry{}}
+	stored := &protocol.Credential{Kind: CredentialServiceAccount, Data: srv.ServiceAccount("proj-1", true)}
+	sa, err := readServiceAccount(stored.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	first, err := tokens.get(ctx, sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.Grants() != 1 {
+		t.Fatalf("grants after initial fetch = %d, want 1", srv.Grants())
+	}
+	tokens.mu.Lock()
+	tokens.entries[sa.cacheKey()].expires = time.Now().Add(10 * time.Minute)
+	tokens.mu.Unlock()
+
+	reused, err := tokens.get(ctx, sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reused != first || srv.Grants() != 1 {
+		t.Fatalf("call with 10m left: token = %q (want %q), grants = %d (want 1)", reused, first, srv.Grants())
+	}
+
+	got, err := leaseOf(ctx, srv, stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.Grants() != 2 {
+		t.Fatalf("grants after lease with 10m left = %d, want 2", srv.Grants())
+	}
+	if got.AccessToken == first || got.AccessToken == "" {
+		t.Errorf("lease token = %q, want a newly minted token distinct from %q", got.AccessToken, first)
+	}
+	if left := time.Until(time.Unix(got.ExpiresAt, 0)); left <= 20*time.Minute {
+		t.Errorf("lease expires in %s, want more than 20m", left)
+	}
+
+	cached, err := tokens.get(ctx, sa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached != got.AccessToken || srv.Grants() != 2 {
+		t.Errorf("after lease minted, cache gave %q (want %q) with %d grants (want 2)", cached, got.AccessToken, srv.Grants())
+	}
+}
+
 func TestVertexLeaseMintFailures(t *testing.T) {
 	srv := geminitest.New(t)
 	tokens = &tokenCache{entries: map[string]*tokenEntry{}}

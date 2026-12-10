@@ -69,10 +69,7 @@ tar = { version = "=0.4.46", default-features = false }
 # The macOS login item, a LaunchAgent property list (src/startup.rs). Already in the tree through
 # tauri-utils.
 plist = "1"
-# The app's own update (src/updater/): the signature check only; the app installs the update
-# itself and never calls the plugin's install. No default features: no gzip/zip payloads; its
-# HTTP client is never used (the app downloads natively).
-tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls"] }
+minisign-verify = "=0.3.0"
 # Access (src/access.rs): reads relative to a folder the person granted, never leaving it.
 cap-std = "=4.0.3"
 # Bytes a page reads through Access travel as base64 in its channel's JSON.
@@ -203,6 +200,9 @@ webkit2gtk = "=2.0.2"
 # The Secret Service client keyring uses, to tell a closed unlock prompt from a missing keyring
 # (src/kept_key.rs). Its version is keyring's.
 dbus-secret-service = "=4.2.0"
+# The tray as a StatusNotifierItem of its own, not through libappindicator, which drops the
+# tooltip. The version is the one tauri uses.
+tray-icon = { version = "=0.25.1", default-features = false, features = ["ksni"] }
 
 [dev-dependencies]
 json-patch = "5"

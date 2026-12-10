@@ -133,7 +133,7 @@ func (g *Managed) Command(ctx context.Context, run protocol.CommandRun) (*Comman
 	if err := CheckCommandRun(run); err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: err.Error(), Scope: llm.ScopeRequest}
 	}
-	end := g.beginCall()
+	end := g.beginCall(ctx)
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		end()

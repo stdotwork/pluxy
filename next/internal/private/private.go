@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -88,34 +89,6 @@ func checkName(dir, name string) error {
 	return nil
 }
 
-func WriteFile(root *os.Root, dir, prefix, name string, data []byte) error {
-	tmp, tmpName, err := CreateTemp(root, dir, prefix)
-	if err != nil {
-		return err
-	}
-	done := false
-	defer func() {
-		if !done {
-			tmp.Close()
-			root.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := root.Rename(tmpName, name); err != nil {
-		return err
-	}
-	done = true
-	return SyncDir(root)
-}
-
 // Windows cannot sync a folder; its renames are durable once they return.
 func SyncDir(root *os.Root) error {
 	if runtime.GOOS == "windows" {
@@ -126,7 +99,14 @@ func SyncDir(root *os.Root) error {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	if err := d.Sync(); err != nil && !foldersCannotSync(err) {
+		return err
+	}
+	return nil
+}
+
+func foldersCannotSync(err error) bool {
+	return errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.EBADF)
 }
 
 func Owner(f *os.File) (ok bool, owner string, err error) { return fileOwner(f) }

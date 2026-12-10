@@ -208,8 +208,15 @@ type Source interface {
 
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
-func NewHandler(src Source) http.Handler {
-	return newHandler(src, resources.New(resources.DefaultMax, resourceLifetimes), newOpenUploads())
+func NewHandler(src Source, bindings *resources.Store) http.Handler {
+	if bindings == nil {
+		bindings = NewBindings()
+	}
+	return newHandler(src, bindings, newOpenUploads())
+}
+
+func NewBindings() *resources.Store {
+	return resources.New(resources.DefaultMax, resourceLifetimes)
 }
 
 func newHandler(src Source, bindings *resources.Store, uploads *openUploads) http.Handler {
@@ -652,6 +659,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			ka.finish()
 		}
 		if err := sw.Write(ev); err != nil {
+			if e := (*llm.Error)(nil); errors.As(err, &e) {
+				logFailure(r, e)
+				m.fail(e, http.StatusOK)
+			}
 			return
 		}
 		if err := flush(); err != nil {

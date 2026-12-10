@@ -191,50 +191,71 @@ commands --json` lists those. A name that starts no command exits 2.
 
 ## Background service
 
-On Linux with systemd, pluxy can run as your own user's background service: it starts at boot,
-comes back 2 seconds after it stops, however often that happens, and keeps serving after you sign
-out. The service runs `pluxy serve -config <file>` with the program that installed it. These commands work on this
-computer's own pluxy, found through its config file, so they take only `--config` and `--json`.
-With `--json` each prints the service's state as the object `pluxy service status --json` prints.
+pluxy can run as your own user's background service, with no administrator rights:
+
+- **On Linux with systemd** it starts at boot, comes back 2 seconds after it stops, however often
+  that happens, and keeps serving after you sign out. systemd runs `pluxy serve -config <file>` with
+  the program that installed it.
+- **On Windows** it starts when you sign in, comes back 2 seconds after it stops, and stops when you
+  sign out. A sign-in task in Task Scheduler runs [`pluxy service run`](#pluxy-service-run) with the
+  program that installed it, without a window. Starting at boot, before anyone signs in, would need
+  an administrator, so pluxy does not offer it.
+
+These commands work on this computer's own pluxy, found through its config file, so they take only
+`--config` and `--json`. With `--json` each prints the service's state as the object
+`pluxy service status --json` prints.
 
 ### `pluxy service install`
 
 Installs the service for the config file (`--config`, else `config.json` in the current folder, else
-in pluxy's home), writing a first config when there is none, and starts it. It writes the systemd
-user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/` when that
-is set), with the `PATH` the command ran with, so the coding tools setup looks for are found. To
-start before anyone signs in it turns on lingering for your user (`loginctl enable-linger`); when
-the system refuses, the service starts at sign-in instead and the command prints the `sudo` command
-that turns lingering on. It waits until core answers at the config's `listen` address, or prints
-the service's last log lines and exits 3.
+in pluxy's home), writing a first config when there is none, and starts it. On Linux it writes the
+systemd user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/`
+when that is set), with the `PATH` the command ran with, so the coding tools setup looks for are
+found. To start before anyone signs in it turns on lingering for your user
+(`loginctl enable-linger`); when the system refuses, the service starts at sign-in instead and the
+command prints the `sudo` command that turns lingering on. On Windows it registers the sign-in task
+`pluxy-<your user's SID>` for your user only, which runs whether or not the computer is on battery.
+It waits until core answers at the config's `listen` address, or prints the service's last log
+lines and exits 3.
 
 It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
 port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
-a program run from Go's build cache. Run again for the same config, it rewrites the unit when the program or
-`PATH` changed and restarts the service; for another config it exits 6, since one service runs one
-pluxy: `pluxy service remove` it first.
+a program run from Go's build cache. On Windows it also refuses a program or config path holding a
+`"` or a `%`, which a sign-in task cannot carry. Run again for the same config, it rewrites the unit
+or task when the program (or, on Linux, `PATH`) changed and restarts the service; for another config
+it exits 6, since one service runs one pluxy: `pluxy service remove` it first.
 
 ### `pluxy service status`
 
 Whether the service is installed, running and answering: its address, process, when it starts,
-config, program, unit file and where its logs are (`journalctl --user -u pluxy.service`). It exits
-0 when core answers, 3 when the service is installed but core does not answer (with its last log
-lines), and 5 when no service is installed.
+config, program, unit file or sign-in task, and where its logs are (`journalctl --user -u
+pluxy.service` on Linux; on Windows `logs/service.log` beside the config, core's output with the
+time of each line, cut to its last megabyte when it passes 8 MB). It exits 0 when core answers, 3 when the service is
+installed but core does not answer (with its last log lines), and 5 when no service is installed.
 
 | `--json` field | What it holds |
 | --- | --- |
-| `installed` | Whether `pluxy.service` is installed. |
-| `unit` | The unit file's path. |
+| `installed` | Whether the service (`pluxy.service`, or the sign-in task on Windows) is installed. |
+| `unit` | The unit file's path, or on Windows the sign-in task's name. |
 | `program`, `config` | The program the service runs and its config file. |
-| `state`, `detail` | systemd's state of the unit (`active`, `activating`, `inactive`, `failed`; `not-installed`) and its detail (`running`, `dead`, `auto-restart`). |
-| `pid`, `since`, `restarts` | Core's process, when it started, and how many times systemd restarted it. |
+| `state`, `detail` | The service's state (`active`, `activating`, `inactive`, `failed`; `not-installed`) and its detail (`running`, `dead`, `auto-restart`; on Windows also `start` while core starts). On Linux both are systemd's. |
+| `pid`, `since`, `restarts` | Core's process, when it started, and how many times it was started again after it stopped. |
 | `enabled`, `starts_at_boot` | Whether it starts by itself, and whether that is at boot (lingering is on) rather than at sign-in. |
 | `url`, `answering` | Core's address from the config, and whether `GET /healthz` answered there. |
+| `logs` | Where its log is: the `journalctl` command on Linux, the file on Windows. |
 
 ### `pluxy service start`, `pluxy service stop`, `pluxy service restart`
 
-Start, stop or restart the installed service; start and restart wait until core answers. A stopped
+Start, stop or restart the installed service; start and restart wait until core answers. Stopping
+asks core to finish its requests and stop, and ends it after 30 seconds if it has not. A stopped
 service starts again at the next boot or sign-in. With no service installed they exit 5.
+
+### `pluxy service run`
+
+What the Windows service runs: it starts `pluxy serve -config <file>`, writes its output to
+`logs/service.log` beside the config, and starts it again 2 seconds after it stops, until
+`pluxy service stop` (or Ctrl-C, or signing out) stops it. Only one runs for a config; a second
+exits 1. It works on Linux too, though there systemd does this job.
 
 ### `pluxy service remove`
 
@@ -318,7 +339,7 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 
 **Starting pluxy.** When no pluxy is running on this computer (no config yet, a config whose core has never started, or nothing answering at its address), the walk says so and asks `Start pluxy now? [Y/n]`, and `--yes` starts it without asking. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
 
-- `service` (the default where a systemd user service manager runs): installs and starts pluxy's [background service](#background-service), which starts at boot and again if it stops.
+- `service` (the default where a systemd user service manager runs, and on Windows): installs and starts pluxy's [background service](#background-service), which starts at boot (on Windows, when you sign in) and again if it stops.
 - `process` (the default anywhere else, such as a container or macOS): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts, or until it is stopped by its process ID, which setup prints; `pluxy serve` starts it again.
 
 `--start no` starts nothing. Setup never starts a core when `--url` or `PLUXY_URL` names one, and waits up to 30 seconds for the new core to answer. Without a terminal and without `--yes`, a missing core stops `pluxy setup` with exit 5 and names `pluxy setup --yes`.
@@ -338,7 +359,7 @@ Without terminals and without `--yes`, `pluxy setup` prints what core found and 
 | Flag | What it does |
 | --- | --- |
 | `--yes` | ask nothing and take each step's usual answer: start pluxy when it is not running, install the suggested picks, connect the coding tools found once an account works, and finish setup when nothing is left. A sign-in needs you, so it stops there (exit 7) and names the `pluxy account add` command for each kind of account, which opens a sign-in page or reads an API key; run it, then `pluxy setup --yes` again |
-| `--start <how>` | how to start pluxy when it is not running on this computer: `service`, `process` or `no` (default: `service` where systemd runs, else `process`) |
+| `--start <how>` | how to start pluxy when it is not running on this computer: `service`, `process` or `no` (default: `service` where systemd runs and on Windows, else `process`) |
 | `--cpa <what>` | with `--yes`, what to do with a CLIProxyAPI setup found on this computer: `switch` (bring it across, stop it and answer at its address), `copy` (bring its accounts, keys and settings across only) or `skip` (stop suggesting it); default: leave it |
 | `--pick <id>` | with `--yes`, install this pick instead of the suggested ones, such as `pluxy/claude`, or `pluxy/openai-compatible` for any service you reach with a base URL and an API key (may be repeated) |
 | `--tool <id>` | with `--yes`, connect only this coding tool, such as `claude-code`, or `none` to connect none (may be repeated; default: every one found) |
@@ -450,7 +471,7 @@ Print what to paste into a client tool's config to point it at core. A tool plux
 
 ### `pluxy client connect <tool>`
 
-Point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was.
+Point a client tool on core's machine at core: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was.
 
 | Flag | What it does |
 | --- | --- |
@@ -664,7 +685,7 @@ can be reached.
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other pool, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. For a virtual model it names the package's router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
+The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other kind of access or other provider, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. With `--session <id>` it answers for a request of that session: it says which account and upstream model the session is bound to and until when, and puts that account first when it is free (only the session's own binding counts, not its parent's). Under a package's routing strategy it shows the order the strategy gives when asked now, marked with its name, and says the strategy is asked again when the request arrives; when the strategy cannot be asked, it says the strategy picks when the request arrives and shows pluxy's own order. For a virtual model it shows the real models the package's router would try when asked now, numbered as chain steps (with `--session`, as that session's next request would get them; a router that reads the prompt sees none), its fallback model when the router gives no model an account serves or cannot be asked, and otherwise names the router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
 
 | Flag | What it does |
 | --- | --- |
@@ -682,7 +703,7 @@ The fallback chains.
 
 ### `pluxy chain set <name> <step>...`
 
-Set a model name's fallback chain; a step is model[@provider][:account,account] (a model with a colon in its name ends with @: llama3:8b@; what follows the last @ is a provider only when it is an extension ID, so claude-opus-4-7@20260416 is a model).
+Set a model name's fallback chain; a step is `model[@provider][+kind][:account,account]`, where `kind` is the kind of access of an account: `oauth` (a subscription sign-in), `api_key`, or one an extension defines such as `service_account`, in lowercase letters, digits and underscores (a model with a colon, or a `+` and such a word at its end, ends with `@`: `llama3:8b@`; what follows the last `@` is a provider only when it is an extension ID, so `claude-opus-4-7@20260416` is a model).
 
 ### `pluxy chain remove <name>`
 
@@ -707,7 +728,7 @@ Ask providers for their model lists again now.
 ### `pluxy ext list`
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
-adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
+adds, such as `provider`, `client` or `theme`, with the number of each contribution, as in `theme (2)`),
 whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build

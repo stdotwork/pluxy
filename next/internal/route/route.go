@@ -167,6 +167,7 @@ type Request struct {
 	Only          string
 	EveryKind     bool
 	ReadOnly      bool
+	Once          bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -219,7 +220,7 @@ type Router struct {
 	contrib   *contrib.Registry
 	routers   *Routers
 	orders    orders
-	running   func(extension string) bool
+	hold      HoldFunc
 	same      func(old, cur *Account) bool
 
 	now           func() time.Time
@@ -420,6 +421,7 @@ func (r *Router) Generate(ctx context.Context, req Request) Stream {
 
 type call struct {
 	r          *Router
+	leftOut    []PlanLeftOut
 	ctx        context.Context
 	req        Request
 	conv       conversation
@@ -440,6 +442,7 @@ type call struct {
 	name      string
 	capable   []target
 	held      []target
+	aside     []target
 	quotaOnly []target
 	ended     bool
 
@@ -447,6 +450,7 @@ type call struct {
 	renewed  map[string]bool
 	fresh    bool
 	skipped  bool
+	sent     bool
 	again    *target
 	why      string
 	missing  *llm.Error
@@ -455,6 +459,8 @@ type call struct {
 	stay     target
 	poolOnly *llm.Event
 	starts   []poolStart
+
+	failedUpstream map[string]bool
 }
 
 func (c *call) Next() llm.Event {
@@ -475,7 +481,7 @@ func (c *call) Next() llm.Event {
 		if ev.Type == llm.EventFinish {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
-			c.r.state.upstreamOutcome(c.at.a, c.seq, ev.Error, c.r.now(), c.r.cfg.PauseAfter())
+			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
 			c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
@@ -523,6 +529,12 @@ func (c *call) route() llm.Event {
 	return ev
 }
 
+func (c *call) setTargets(accounts []*Account, served map[string][]string) {
+	var all []target
+	all, c.aside = c.r.targetsAside(c.steps, accounts, served)
+	c.capable, c.held = split(all)
+}
+
 func (c *call) attempts() llm.Event {
 	r, model := c.r, c.req.LLM.Model
 	accounts, creds := r.knownSnapshot()
@@ -540,7 +552,7 @@ func (c *call) attempts() llm.Event {
 			c.capable = append(c.capable, target{a: a})
 		}
 		if !c.req.EveryKind {
-			c.capable = onePoolEach(c.capable)
+			c.capable, c.aside = onePoolEach(c.capable)
 		}
 		c.capable, c.held = split(c.capable)
 	} else {
@@ -562,12 +574,15 @@ func (c *call) attempts() llm.Event {
 				c.steps, c.chain, c.vm = steps, true, vm
 			}
 		}
-		c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		c.setTargets(eligible, served)
 		if len(c.capable) == 0 && len(c.held) == 0 {
 			if served = r.servedAfter(c.ctx, useWake, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
 				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
 			}
-			c.capable, c.held = split(r.targets(c.steps, eligible, served))
+			c.setTargets(eligible, served)
+		}
+		if len(c.capable) == 0 && len(c.held) == 0 && r.cfg.ExplainOn() {
+			c.leftOut = r.namedOut(c.steps, eligible, served)
 		}
 		c.name = modelKey(routedName(model, thinking, spelled || anySpelled(c.capable, c.held)))
 		c.quotaOnly = r.quotaOnlyTargets(c.steps, quotaOnly(accounts), nil, true)
@@ -597,7 +612,7 @@ func (c *call) attempts() llm.Event {
 		case c.req.Only != "":
 			msg = "no account can take this request: " + c.req.Only
 		default:
-			msg = r.notServed(c.ctx, model)
+			msg = r.notServed(c.ctx, model, c.leftOut)
 		}
 		return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"})
 	}
@@ -714,6 +729,9 @@ func (c *call) attempts() llm.Event {
 					delete(used, a.ID)
 				}
 				continue
+			}
+			if c.req.Once && c.sent && mayHaveRun(last) {
+				return ev
 			}
 			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
 				limited[a.ID] = r.now()
@@ -1047,6 +1065,7 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
+	c.sent = false
 	if c.req.Attempting != nil {
 		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
 	}
@@ -1080,11 +1099,12 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		}
 		call.Headers = at.Headers
 	}
+	c.sent = true
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
-		r.state.upstreamOutcome(a, seq, ev.Error, r.now(), r.cfg.PauseAfter())
+		c.upstreamOutcome(a, seq, ev.Error)
 		if a.Managed && c.creds != nil && credentialRefused(ev.Error) && !c.renewed[a.ID] {
 			if c.renewed == nil {
 				c.renewed = map[string]bool{}
@@ -1100,7 +1120,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		r.state.end(a, seq)
 		return ev, false
 	}
-	r.state.upstreamOutcome(a, seq, nil, r.now(), r.cfg.PauseAfter())
+	c.upstreamOutcome(a, seq, nil)
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
 	c.req.Parent = nil
@@ -1167,6 +1187,20 @@ func (c *call) searchGoesOn(e *llm.Error) bool {
 	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
 }
 
+func mayHaveRun(e *llm.Error) bool {
+	if e == nil || e.Status >= 400 && e.Status < 500 {
+		return false
+	}
+	switch e.Code {
+	case llm.CodeInvalidRequest, llm.CodeAuth, llm.CodePermission, llm.CodeAccountClosed, llm.CodeNotFound,
+		llm.CodeRateLimit, llm.CodeQuota, llm.CodeUnsupported, llm.CodeExtensionUnavailable:
+		return false
+	case llm.CodeExtensionTimeout, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol, llm.CodeInternal:
+		return true
+	}
+	return !e.Retryable
+}
+
 func retrySafe(e *llm.Error) bool {
 	if e == nil || !e.Retryable {
 		return false
@@ -1206,15 +1240,50 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 	return e
 }
 
-const maxServedNamed = 8
+const (
+	maxServedNamed  = 8
+	maxLeftOutNamed = 3
+)
 
-func (r *Router) notServed(ctx context.Context, model string) string {
+func (r *Router) namedOut(steps []Step, accounts []*Account, served map[string][]string) []PlanLeftOut {
+	var drops []dropped
+	type inStep struct {
+		account *Account
+		step    int
+	}
+	outside := map[inStep]bool{}
+	r.targetsWhy(steps, accounts, served, func(d dropped) {
+		switch d.Reason {
+		case DropNotInStep:
+			outside[inStep{d.a, d.step}] = true
+		case MissExcluded, MissAlias, MissPrefix:
+			drops = append(drops, d)
+		}
+	})
+	drops = slices.DeleteFunc(drops, func(d dropped) bool { return outside[inStep{d.a, d.step}] })
+	return r.droppedLeftOut(drops, nil, func(target) int { return 0 })
+}
+
+func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeftOut) string {
 	msg := fmt.Sprintf("no account serves model %q", model)
+	if len(leftOut) > 0 {
+		var why []string
+		for _, l := range leftOut[:min(len(leftOut), maxLeftOutNamed)] {
+			why = append(why, fmt.Sprintf("account %s: %s", l.Account, l.Why))
+		}
+		if more := len(leftOut) - maxLeftOutNamed; more > 0 {
+			why = append(why, fmt.Sprintf("%d more (pluxy route %q shows them)", more, model))
+		}
+		msg += " (" + strings.Join(why, "; ") + ")"
+	}
 	var names []string
 	for _, m := range r.servedModels(ctx, useNoWait) {
 		names = append(names, m.ID)
 	}
-	if len(names) == 0 {
+	switch {
+	case len(names) == 0 && len(leftOut) > 0:
+		return msg + "."
+	case len(names) == 0:
 		return msg + ". pluxy serves no models yet: add an account first."
 	}
 	more := ""

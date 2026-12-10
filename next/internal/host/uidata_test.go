@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -17,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -146,13 +145,7 @@ func startPieces(t *testing.T, s piecesSetup) (*Managed, string) {
 func preparePieces(t *testing.T, s piecesSetup) (*Managed, string, error) {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	var pieces []any
 	for _, id := range []string{"leak", "fail", "garbled", "null", "noshape", "nodata", "extra", "unanswered", "longfail", "twice", "slow", "silent"} {
 		pieces = append(pieces, map[string]any{"slot": "home.card", "id": id, "title": id, "shape": "stat"})
@@ -161,7 +154,7 @@ func preparePieces(t *testing.T, s piecesSetup) (*Managed, string, error) {
 		map[string]any{"slot": "account.detail", "id": "stat", "title": "Stat", "shape": "stat", "source": "program"},
 		map[string]any{"slot": "usage.chart", "id": "pool", "title": "Pool", "shape": "meters", "source": "quota.pool"})
 	m := map[string]any{"manifest_version": 2, "id": "hosttest/" + s.mode, "version": "0.0.0", "title": "Pieces", "summary": "Gives pieces.",
-		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 		"contributes": map[string]any{"pieces": pieces}}
 	b, _ := json.Marshal(m)
 	if err := os.WriteFile(filepath.Join(dir, ManifestFile), b, 0o644); err != nil {
@@ -421,8 +414,8 @@ func TestUIDataStartsAStoppedProgramAndKeepsItWhileItWaits(t *testing.T) {
 	policy.IdleStop = 50 * time.Millisecond
 	g, _ := startPieces(t, piecesSetup{mode: "pieces", policy: &policy})
 	g.Park()
-	if g.Running() || g.State() != StateIdle {
-		t.Fatalf("after Park: running %v, state %s", g.Running(), g.State())
+	if hasProgram(g) || g.State() != StateIdle {
+		t.Fatalf("after Park: running %v, state %s", hasProgram(g), g.State())
 	}
 	reply, e := uiData(g, "slow", protocol.PieceParams{})
 	if e != nil || string(reply.Data) != `{"value":4,"label":"slow"}` {
