@@ -234,19 +234,13 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
-      - name: Test the extension host
-        run: go test -count=1 ./internal/host/
-      - name: Test the log files
-        run: go test -count=1 ./internal/logfile/
-      # -v lists each test, so the log shows the Windows access-list tests ran.
-      - name: Test
-        run: go test -count=1 -v ./internal/cred/
-      - name: Test the home folder checks
-        run: go test -count=1 -v ./internal/home/
-      - name: Test the config file, usage files, and the settings and logs folders
-        run: go test -count=1 -v -run Windows ./internal/core/ ./internal/extconfig/ ./internal/logfile/ ./internal/server/ ./internal/usage/ ./internal/configdoc/
-      - name: Test the background service's sign-in task and restart loop
-        run: go test -count=1 -v -run 'Task|Supervisor|RunState|OutputLog|LastLines|FromOEM' ./internal/service/
+      - name: Test, with no sh on PATH
+        env:
+          PLUXY_REQUIRE_PANEL: '1'
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'sh.exe')) }) -join ';'
+          if (Get-Command sh -ErrorAction SilentlyContinue) { throw 'sh is still on PATH' }
+          go test -count=1 -timeout 40m ./...
 
   bench:
     name: Benchmark check
