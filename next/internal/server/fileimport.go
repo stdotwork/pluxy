@@ -59,7 +59,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 				options[k] = t
 			}
 		}
-		reply, ierr := m.ImportFile(r.Context(), name, data, options)
+		reply, ierr := m.ImportFile(r.Context(), name, data, options, false)
 		if ierr != nil {
 			writeJSON(w, ierr.Status, ierr.Body)
 			return
@@ -79,7 +79,7 @@ func importError(status int, code, msg string) *ImportError {
 	return &ImportError{Status: status, Body: management.ErrorBody{Error: management.ErrorDetail{Code: code, Message: msg}}}
 }
 
-func (m *Management) ImportFile(ctx context.Context, name string, data []byte, given map[string]string) (map[string]any, *ImportError) {
+func (m *Management) ImportFile(ctx context.Context, name string, data []byte, given map[string]string, keepExisting bool) (map[string]any, *ImportError) {
 	methods := m.creds.FileMethods(name)
 	switch {
 	case len(methods) == 0:
@@ -130,6 +130,9 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		if fa.ID != id {
 			return nil, importError(http.StatusBadGateway, llm.CodeExtensionProtocol, fmt.Sprintf(
 				"extension %s read the file into account %q, then into %q", method.Extension, id, fa.ID))
+		}
+		if keepExisting {
+			return map[string]any{"status": "ok", "account": id, "kept": true}, nil
 		}
 	}
 	req := cred.LoginRequest{

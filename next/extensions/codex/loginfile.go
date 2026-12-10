@@ -77,24 +77,33 @@ func loginFile(_ context.Context, call sdk.LoginFileCall) (*protocol.FileAccount
 	if lerr != nil {
 		return nil, lerr
 	}
-	who := g.Identity["email"]
-	if who == "" {
-		who = g.Identity["account_id"]
-	}
-	id := "codex-" + strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
-			return r
-		}
-		return '_'
-	}, who)
-	if len(id) > 128 {
-		id = id[:128]
-	}
+	id := cliAccountID(g.Identity["email"], g.Identity["account_id"])
 	if a := call.Account; a != nil && (a.Credential == nil || a.Credential.Kind != protocol.CredentialOAuth) {
 		return nil, fileConflict(fmt.Sprintf("account %q exists and is not a ChatGPT sign-in; remove it or sign in to Codex in pluxy instead", id))
 	}
 	return &protocol.FileAccount{ID: id, Label: g.Label, Reply: map[string]string{"email": g.Identity["email"]}, AuthCode: cliFileAuthCode}, nil
+}
+
+func cliAccountID(email, account string) string {
+	clean := func(v string) string {
+		return strings.Map(func(r rune) rune {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+				return r
+			}
+			return '_'
+		}, v)
+	}
+	short := clean(account)
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	id := "codex-" + short
+	if email != "" {
+		id = "codex-" + clean(email)
+		id = id[:min(len(id), 118)] + "-" + short
+	}
+	return strings.TrimRight(id, ".")
 }
 
 func fileRefused(code, msg string) *llm.Error {

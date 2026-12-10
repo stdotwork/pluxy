@@ -1512,6 +1512,25 @@ func runAccountImport(x *invocation) error {
 		x.printf("%s\n", line)
 		return nil
 	}
+	if codexSignIn(raw) {
+		form, err := management.NewMultipartBody("file", "auth.json", raw, nil)
+		if err != nil {
+			return err
+		}
+		var r struct {
+			Account string `json:"account"`
+			Email   string `json:"email"`
+		}
+		body, err := x.client.CallForm(x.ctx, http.MethodPost, "/codex/import", nil, form, &r)
+		if err != nil {
+			return err
+		}
+		if x.json {
+			return x.writeBody(body)
+		}
+		x.printf("account %s imported: %s; Codex keeps its own copy, so sign out of Codex or point it at pluxy\n", x.cell(r.Account), x.cell(dash(r.Email)))
+		return nil
+	}
 	if path == "-" {
 		return usageError{"standard input holds no service account key (a JSON object with a private_key and a project_id); a credential file read from standard input has no name, and its name gives the account's ID"}
 	}
@@ -1538,6 +1557,15 @@ func runAccountImport(x *invocation) error {
 			x.printf("skipped: %s\n", x.cell(why))
 		}
 	})
+}
+
+func codexSignIn(raw []byte) bool {
+	var f struct {
+		AuthMode *string         `json:"auth_mode"`
+		Tokens   json.RawMessage `json:"tokens"`
+		Type     string          `json:"type"`
+	}
+	return json.Unmarshal(raw, &f) == nil && f.Type == "" && (f.AuthMode != nil || len(f.Tokens) > 0 && string(f.Tokens) != "null")
 }
 
 func serviceAccountKey(raw []byte) bool {

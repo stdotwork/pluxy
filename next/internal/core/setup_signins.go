@@ -54,14 +54,15 @@ func readSignInFile(path string) ([]byte, error) {
 		return nil, &editError{http.StatusInternalServerError, "internal", err.Error()}
 	case !info.Mode().IsRegular():
 		return nil, &editError{http.StatusConflict, "conflict", path + " is not a regular file, so pluxy leaves it alone"}
-	case info.Size() > signInFileMax:
-		return nil, &editError{http.StatusConflict, "conflict", path + " is larger than 1 MiB, so pluxy leaves it alone"}
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, &editError{http.StatusInternalServerError, "internal", err.Error()}
 	}
 	defer f.Close()
+	if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+		return nil, &editError{http.StatusConflict, "conflict", path + " changed while pluxy read it, so pluxy leaves it alone"}
+	}
 	data, err := bounded.ReadAll(f, signInFileMax)
 	if errors.Is(err, bounded.ErrTooLarge) {
 		return nil, &editError{http.StatusConflict, "conflict", path + " is larger than 1 MiB, so pluxy leaves it alone"}
@@ -94,30 +95,49 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 	if err != nil {
 		return management.SignInMoved{}, err
 	}
-	reply, ierr := m.ImportFile(ctx, found.importer, data, nil)
+	reply, ierr := m.ImportFile(ctx, found.importer, data, nil, true)
 	if ierr != nil {
 		return management.SignInMoved{}, ierr
 	}
 	moved := management.SignInMoved{Account: fmt.Sprint(reply["account"])}
-	now, err := readSignInFile(path)
-	switch {
-	case err == nil && bytes.Equal(now, data):
-		if err := os.Remove(path); err != nil {
-			moved.Problem = "pluxy took the sign-in but could not remove " + path + ": " + err.Error() + "; remove it, so only pluxy renews the sign-in"
-			return moved, nil
-		}
-		moved.Removed = path
-	case err == nil:
-		moved.Problem = path + " changed while pluxy took the sign-in, so pluxy left it; sign out of Codex, so only pluxy renews the sign-in"
+	left := func(why string) (management.SignInMoved, error) {
+		moved.Problem = why + "; " + path + " stays, so " + found.client + " and pluxy both renew the sign-in and will sign each other out: press again, or sign out of " + found.client
 		return moved, nil
+	}
+	for renewed := false; ; renewed = true {
+		now, err := readSignInFile(path)
+		if err != nil {
+			if isNotFound(err) {
+				break
+			}
+			return left("pluxy took the sign-in but could not read " + path + " again: " + c.scrub(err.Error()))
+		}
+		if bytes.Equal(now, data) {
+			break
+		}
+		if renewed {
+			return left(found.client + " keeps changing " + path)
+		}
+		if _, ierr := m.ImportFile(ctx, found.importer, now, nil, false); ierr != nil {
+			return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + ierr.Error())
+		}
+		data = now
 	}
 	conn, err := c.ConnectClient(ctx, found.client, "", "")
 	if err != nil {
-		moved.Problem = "pluxy took the sign-in but could not point " + found.client + " at pluxy: " + err.Error()
-		return moved, nil
+		return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
 	}
 	moved.Connected = &conn
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return left("pluxy took the sign-in and pointed " + found.client + " at pluxy, but could not remove the file: " + c.scrub(err.Error()))
+	}
+	moved.Removed = path
 	return moved, nil
+}
+
+func isNotFound(err error) bool {
+	var ee *editError
+	return errors.As(err, &ee) && ee.status == http.StatusNotFound
 }
 
 func (c *Core) handleSignIns(m *server.Management) {

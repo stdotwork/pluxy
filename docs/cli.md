@@ -401,6 +401,13 @@ A step's `state` is `done`, `skipped` (by a person, earlier or with `--cpa skip`
 
 Record that a first-run setup step is skipped, so `pluxy setup` and the panel do not ask about it again: `switch`, `install`, `accounts` or `tools`. Another word exits 2 and sends nothing. With `--json`, it prints core's reply, the whole setup, as [`POST /setup/skip`](management-api.md) does.
 
+### `pluxy setup use-sign-in <from>`
+
+Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
+it: `codex` (Codex's `~/.codex/auth.json`). It prints the account that now holds the sign-in, the file
+it removed, the tool it connected, and any step that failed and what to do; see
+[`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
+
 ### `pluxy setup scan`
 
 Look for client tools, sign-ins and existing setups again.
@@ -575,7 +582,7 @@ that file: the command is refused with a conflict and nothing is written.
 
 ### `pluxy account import <file>`
 
-Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input).
+Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI `auth.json` (with `tokens` or an `auth_mode`) as a Codex account through [`POST /codex/import`](management-api.md), any other file as a CLIProxyAPI credential file (- reads a service account key or an `auth.json` from standard input). An imported `auth.json` is a copy: Codex keeps renewing its own, and the two sign each other out. To move Codex's sign-in into pluxy instead, use `pluxy setup use-sign-in codex`.
 
 ### `pluxy account list`
 
