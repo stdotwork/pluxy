@@ -175,7 +175,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		m.mux.ServeHTTP(w, r)
+		m.route(w, r)
 		return
 	}
 	if !g.record(w, right, "management keys") {
@@ -186,8 +186,34 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	m.mux.ServeHTTP(w, r)
+	m.route(w, r)
 }
+
+func (m *Management) route(w http.ResponseWriter, r *http.Request) {
+	h, pattern := m.mux.Handler(r)
+	if pattern != "" {
+		m.mux.ServeHTTP(w, r)
+		return
+	}
+	miss := &unrouted{header: http.Header{}}
+	h.ServeHTTP(miss, r)
+	if miss.status == http.StatusMethodNotAllowed {
+		allow := miss.header.Get("Allow")
+		w.Header().Set("Allow", allow)
+		respond.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", fmt.Sprintf("%s takes %s, not %s", r.URL.Path, allow, r.Method))
+		return
+	}
+	respond.Error(w, http.StatusNotFound, "not_found", "no management route at "+r.URL.Path)
+}
+
+type unrouted struct {
+	header http.Header
+	status int
+}
+
+func (u *unrouted) Header() http.Header         { return u.header }
+func (u *unrouted) Write(b []byte) (int, error) { return len(b), nil }
+func (u *unrouted) WriteHeader(status int)      { u.status = status }
 
 type gate struct {
 	m             *Management
@@ -558,7 +584,7 @@ func (m *Management) reauth(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) startLogin(w http.ResponseWriter, r *http.Request, req cred.LoginRequest) {
 	if _, ok := m.configured(req.Account.ID); ok {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", req.Account.ID))
+		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", req.Account.ID))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -609,7 +635,7 @@ func (m *Management) cancel(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) stored(w http.ResponseWriter, id string) bool {
 	if _, ok := m.configured(id); ok {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; change it there", id))
+		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config; change it there", id))
 		return false
 	}
 	return true
@@ -791,7 +817,9 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	if len(changes) > 0 || settings != nil {
 		change = func(a *route.Account) error {
 			for _, c := range changes {
-				_ = c(a)
+				if err := c(a); err != nil {
+					return fmt.Errorf("%w: %v; the account changed while it was being edited: read it again", cred.ErrConflict, err)
+				}
 			}
 			if settings == nil {
 				return nil
@@ -852,7 +880,7 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 
 func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) (route.Account, bool) {
 	if why := m.configFileOnly(); why != "" {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config; %s", id, why))
+		respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config; %s", id, why))
 		return a, false
 	}
 	if _, sent := req["label"]; sent {
@@ -1003,6 +1031,8 @@ func writeCredError(w http.ResponseWriter, err error) {
 		respond.Error(w, http.StatusBadGateway, le.Code, le.Message)
 	case errors.Is(err, cred.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, cred.ErrInConfig):
+		respond.Error(w, http.StatusConflict, "in_config", err.Error())
 	case errors.Is(err, cred.ErrExists), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrStale):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, cred.ErrInvalid):
