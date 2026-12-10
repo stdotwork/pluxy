@@ -1011,3 +1011,45 @@ func TestSettingsNameAValueOfTheWrongKindInPlainWords(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusIncludesConfigNotices(t *testing.T) {
+	weak, _ := safeCore(t, `{"listen": "127.0.0.1:0", "client_keys": ["short-key"], "management_key": "fake-management-key"}`+"\n")
+	if got := weak.Status().Notices; len(got) != 1 || !strings.Contains(got[0], "client_keys entry 1") || !strings.Contains(got[0], "shorter than 16") {
+		t.Errorf("weak status notices = %q, want one short-key notice", got)
+	}
+	good, _ := safeCore(t, safeConfig)
+	s := good.Status()
+	if len(s.Notices) != 0 {
+		t.Errorf("good status notices = %q, want none", s.Notices)
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"notices"`) {
+		t.Errorf("status JSON %s should omit empty notices", b)
+	}
+}
+
+func TestCoreWarnsOfAClientKeyThatIsTheHashedManagementKey(t *testing.T) {
+	hash, err := cheapHash("fake-shared-key-000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := fmt.Sprintf(`{"listen":"127.0.0.1:0","client_keys":["fake-client-key-00001","fake-shared-key-000001"],"management_key":%q}`, hash)
+	const want = "client_keys entry 2 is the same as management_key"
+	loaded, _ := safeCore(t, content+"\n")
+	if got := loaded.Status().Notices; len(got) != 1 || !strings.Contains(got[0], want) {
+		t.Errorf("status notices = %q, want one %q", got, want)
+	}
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	body, _ := json.Marshal(map[string]string{"content": content})
+	rec := manageCall(t, h, http.MethodPost, "/config/validate", string(body))
+	var checked struct {
+		Valid   bool     `json:"valid"`
+		Notices []string `json:"notices"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &checked) != nil || !checked.Valid || len(checked.Notices) != 1 || !strings.Contains(checked.Notices[0], want) {
+		t.Errorf("validate = %d %s, want one %q", rec.Code, rec.Body, want)
+	}
+}

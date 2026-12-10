@@ -21,12 +21,12 @@ const (
 	defaultMaxOutputTokens = 64000
 )
 
-func serveModels(mux *http.ServeMux, src Source) {
+func serveModels(mux *http.ServeMux, src Source, keys *throttle) {
 	list := func(google bool, write func(w http.ResponseWriter, r *http.Request, models []route.ServedModel)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := refused(g.Config, r, google); e != nil {
+			if e := keys.refused(g.Config, r, google); e != nil {
 				f := chatFormat
 				switch {
 				case google:

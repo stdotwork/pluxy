@@ -75,6 +75,9 @@ func printStatus(x *invocation, s management.Status) {
 		x.printf("; revision %d refused: %s", s.Desired.Revision, x.cell(s.Desired.Error))
 	}
 	x.printf("\n")
+	for _, n := range s.Notices {
+		x.printf("warning: %s\n", x.cell(strings.TrimPrefix(n, "warning: ")))
+	}
 	if s.FirstRun {
 		x.printf("first run: setup is not finished (pluxy setup --yes finishes what it can and names what is left; pluxy setup done marks it finished)\n")
 	}
