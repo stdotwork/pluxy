@@ -431,6 +431,35 @@ func TestCrashedExtensionRestartsThenQuarantines(t *testing.T) {
 	askOK(t, base, "plain")
 }
 
+func TestReloadReplacesAnExtensionWhoseStartOutOfQuarantineIsRunning(t *testing.T) {
+	g := newGate(t)
+	pkg := testPackage(t, "0.1.0")
+	cfg := lifecycleConfig(pkg, g, map[string]any{
+		"restart": map[string]any{"backoff_ms": 50, "max_backoff_ms": 100, "quarantine_after": 1, "stable_ms": 60000},
+	})
+	base, _, _ := runCoreArgs(t, cfg, noWatch...)
+	askOK(t, base, "plain")
+
+	for _, name := range []string{"crash-on-start", "slow-start"} {
+		if err := os.WriteFile(filepath.Join(pkg, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask(t, base, "crash")
+	waitStatus(t, base, "quarantine", func(s coreStatus) bool { return s.current().State == "quarantined" })
+	waitStatus(t, base, "the start out of quarantine", func(s coreStatus) bool { return s.current().State == "starting" })
+
+	for _, name := range []string{"crash-on-start", "slow-start"} {
+		if err := os.Remove(filepath.Join(pkg, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, s := reload(t, base); code != http.StatusOK || s.current().State != "idle" || s.current().Generation == 1 {
+		t.Fatalf("reload while the start out of quarantine runs: %d %+v; want a new generation, ready for the next request", code, s)
+	}
+	askOK(t, base, "plain")
+}
+
 func TestQuarantinedExtensionStartsAgainByItself(t *testing.T) {
 	g := newGate(t)
 	pkg := testPackage(t, "0.1.0")
