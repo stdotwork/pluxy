@@ -1345,7 +1345,10 @@ Since 0.12 an account may carry `headers`, an object of header name to value, su
 `{"X-Gateway-Key": "..."}` for a gateway in front of the provider. The extension sends each of
 them on every upstream request and connection of the call, the same set `proxy_url` covers:
 model requests, WebSocket handshakes, token renewals in `refresh`, and everything a `login`
-sends. A configured header replaces the extension's own value for that name, letter case aside;
+sends. The one exception is a request to a URL an upstream reply names on another host, such as
+a finished video's download URL: it goes through the account's proxy but without these headers
+(the Go SDK's `sdk.WithoutAccountHeaders`), so a gateway key is not handed to that host. A
+configured header replaces the extension's own value for that name, letter case aside;
 the extension's other headers stay. Core never sends `Host`, `Content-Length`,
 `Transfer-Encoding` or `Connection`, two names that differ only in letter case, an empty value,
 or a value with a line break or another control character: its config load refuses them.
