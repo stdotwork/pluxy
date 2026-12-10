@@ -257,15 +257,16 @@ func (m *Management) view(r cred.Record) AccountView {
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	a := r.Account
-	a.ID, a.Managed, a.Kind = r.ID, true, r.Credential.Kind
+	a.ID, a.Managed, a.Kind, a.Lent = r.ID, true, r.Credential.Kind, r.Home != ""
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(r.Extension)
+	waiting, _ := m.creds.WaitingForHome(r, time.Now())
 	why := r.Reason
 	until, lasts := m.creds.LastsUntil(r)
 	until = until.UTC()
 	if lasts {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
-	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, Why: why}, m.Redactor)
+	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, WaitingForHome: waiting, Why: why}, m.Redactor)
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
 		v.ServesUntil = &until
 	}

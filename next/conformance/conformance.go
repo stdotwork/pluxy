@@ -1075,7 +1075,7 @@ func (k *kit) refresh(t *testing.T) {
 	if !slices.Contains(info.Operations, protocol.OpRefresh) {
 		t.Run("unsupported", func(t *testing.T) {
 			_, e := k.start(t).Refresh(context.Background(), protocol.Account{ID: "conformance",
-				Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "conformance-refresh-token"}})
+				Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "conformance-refresh-token"}}, protocol.RefreshScheduled)
 			if e == nil || e.Code != llm.CodeUnsupported {
 				t.Errorf("refresh on an extension that does not list it got %s, want error %s", jsonString(e), llm.CodeUnsupported)
 			}
@@ -1093,7 +1093,7 @@ func (k *kit) refresh(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		defer cancel()
-		got, e = ext.Refresh(ctx, setup.Account)
+		got, e = ext.Refresh(ctx, setup.Account, protocol.RefreshScheduled)
 		return setup.Account.Credential, got, e
 	}
 	t.Run("renewed", func(t *testing.T) {
@@ -1158,7 +1158,7 @@ func (k *kit) lease(t *testing.T) {
 	leased := setup.Account
 	leased.Credential = lease
 	t.Run("cannot_refresh", func(t *testing.T) {
-		got, e := ext.Refresh(ctx, leased)
+		got, e := ext.Refresh(ctx, leased, protocol.RefreshScheduled)
 		if e == nil {
 			t.Errorf("a refresh of the lease returned %s; a lease must hold nothing that renews the sign-in", jsonString(got))
 		}

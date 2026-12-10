@@ -33,7 +33,7 @@ func (signInProvider) Login(ctx context.Context, _ protocol.Account, _ protocol.
 	return signInCall{ctx, prompts}
 }
 
-func (signInProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (signInProvider) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	return nil, &llm.Error{Code: llm.CodeUnsupported}
 }
 
