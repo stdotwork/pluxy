@@ -76,6 +76,8 @@ jobs:
           bun-version: '1.4.3'
           no-cache: ${{ runner.environment != 'github-hosted' }}
       - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update -c rustfmt,clippy
@@ -187,6 +189,8 @@ jobs:
           bun-version: '1.4.3'
           no-cache: ${{ runner.environment != 'github-hosted' }}
       - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update
@@ -301,6 +305,8 @@ jobs:
       # Only the release gate builds here (the release app, and its validator).
       - name: Set up Rust
         if: matrix.shard == 'release'
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update

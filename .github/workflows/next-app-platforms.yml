@@ -69,6 +69,8 @@ jobs:
         with:
           bun-version: '1.4.3'
       - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update -c rustfmt,clippy
@@ -344,6 +346,8 @@ jobs:
         with:
           bun-version: '1.4.3'
       - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update
@@ -448,6 +452,8 @@ jobs:
         with:
           bun-version: '1.4.3'
       - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update
