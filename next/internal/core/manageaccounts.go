@@ -84,7 +84,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 	m.Handle("GET /accounts/{id}/quota/history", c.handleQuotaHistory)
 	m.Handle("POST /accounts/{id}/resets/use", func(w http.ResponseWriter, r *http.Request) {
 		var req management.UseResetRequest
-		if !manage.ReadJSON(w, r, &req) {
+		if !respond.ReadJSON(w, r, &req) {
 			return
 		}
 		s, release := c.acquire()
@@ -296,23 +296,23 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id string, req management.UseResetRequest) {
 	a, ok := c.account(s, id)
 	if !ok {
-		manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", id))
+		respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", id))
 		return
 	}
 	req.Reset = strings.TrimSpace(req.Reset)
 	switch {
 	case req.Reset == "" || len(req.Reset) > protocol.MaxResetIDBytes:
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "reset must name one of the account's banked resets")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "reset must name one of the account's banked resets")
 		return
 	case req.RequestID != "" && !protocol.ValidResetRequestID(req.RequestID):
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", "request_id must be 8 to 64 bytes of letters, digits and -")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "request_id must be 8 to 64 bytes of letters, digits and -")
 		return
 	}
 	if req.RequestID == "" {
 		req.RequestID = protocol.NewResetRequestID()
 	}
 	if rec, ok := c.loginRecord(id); ok && rec.Home != "" {
-		manage.WriteError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
 		return
 	}
 	g := s.exts[a.Extension]
@@ -321,11 +321,11 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		return
 	}
 	if !host.UsesResets(g.Info()) {
-		manage.WriteError(w, http.StatusUnprocessableEntity, "unsupported", fmt.Sprintf("extension %s cannot use banked resets", a.Extension))
+		respond.Error(w, http.StatusUnprocessableEntity, "unsupported", fmt.Sprintf("extension %s cannot use banked resets", a.Extension))
 		return
 	}
 	if _, running := c.resetting.LoadOrStore(id, struct{}{}); running {
-		manage.WriteError(w, http.StatusConflict, "busy", fmt.Sprintf("a reset is already being used on account %q", id))
+		respond.Error(w, http.StatusConflict, "busy", fmt.Sprintf("a reset is already being used on account %q", id))
 		return
 	}
 	defer c.resetting.Delete(id)
@@ -336,7 +336,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		if err != nil {
 			var le *llm.Error
 			if !errors.As(err, &le) {
-				manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+				respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 				return
 			}
 			writeResetError(w, le, req.RequestID)
@@ -361,7 +361,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 			reply.Quota = q
 		}
 	}
-	manage.WriteJSON(w, http.StatusOK, reply)
+	respond.JSON(w, http.StatusOK, reply)
 }
 
 func writeResetError(w http.ResponseWriter, e *llm.Error, requestID string) {
@@ -372,7 +372,7 @@ func writeResetError(w http.ResponseWriter, e *llm.Error, requestID string) {
 	case llm.CodeUnsupported:
 		code = http.StatusUnprocessableEntity
 	}
-	manage.WriteJSON(w, code, map[string]any{"error": route.Brief(e), "request_id": requestID})
+	respond.JSON(w, code, map[string]any{"error": route.Brief(e), "request_id": requestID})
 }
 
 func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (TestResult, error) {
