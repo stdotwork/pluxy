@@ -26,10 +26,10 @@ const (
 	clientID         = "app_EMoamEEZ73f0CkXaXp7hrann"
 	callbackPath     = "/auth/callback"
 	loginScope       = "openid email profile offline_access"
-	refreshScope     = "openid profile email"
 	deviceVerifyPath = "/codex/device"
 	deviceCodeLife   = 15 * time.Minute
 	refreshLead      = 96 * time.Hour
+	refreshTimeout   = 45 * time.Second
 )
 
 var callbackPorts = []string{"1455", "1457"}
@@ -183,7 +183,7 @@ func browserLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input 
 	verifier := randomString(64)
 	sum := sha256.Sum256([]byte(verifier))
 	state := randomString(32)
-	params, redirect, err := awaitRedirect(ctx, set, s, input, "localhost", state, "Open the link and sign in to ChatGPT.", func(redirect string) string {
+	params, redirect, err := awaitRedirect(ctx, set, s, input, "127.0.0.1", state, "Open the link and sign in to ChatGPT.", func(redirect string) string {
 		q := url.Values{
 			"client_id":                  {clientID},
 			"response_type":              {"code"},
@@ -355,12 +355,18 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 	if d.SIWC {
 		return siwcRefresh(ctx, set, c, d)
 	}
-	tr, err := tokenRequest(ctx, set, "/oauth/token", url.Values{
-		"client_id":     {clientID},
-		"grant_type":    {"refresh_token"},
-		"refresh_token": {c.RefreshToken},
-		"scope":         {refreshScope},
-	})
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	body := map[string]string{"client_id": clientID, "grant_type": "refresh_token", "refresh_token": c.RefreshToken}
+	if reason := refreshReasons[call.Reason]; reason != "" {
+		body["refresh_reason"] = reason
+	}
+	b, _ := json.Marshal(body)
+	req, err := jsonRequest(ctx, strings.TrimRight(set.authBase(), "/")+"/oauth/token", b)
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad auth_base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	tr, err := tokenReply(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -371,6 +377,13 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 	return g.Credential, nil
 }
 
+var refreshReasons = map[string]string{
+	protocol.RefreshScheduled: "scheduled",
+	protocol.RefreshExpiry:    "proactive_expiry",
+	protocol.RefreshRejected:  "unauthorized_recovery",
+	protocol.RefreshManual:    "forced",
+}
+
 func tokenRequest(ctx context.Context, set settings, path string, form url.Values) (*tokenResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(set.authBase(), "/")+path, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -378,6 +391,10 @@ func tokenRequest(ctx context.Context, set settings, path string, form url.Value
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
+	return tokenReply(ctx, req)
+}
+
+func tokenReply(ctx context.Context, req *http.Request) (*tokenResponse, error) {
 	status, body, err := do(req)
 	if err != nil {
 		return nil, requestError(ctx, err)
@@ -410,7 +427,7 @@ func grantFrom(tr *tokenResponse, old *protocol.Credential) (*protocol.Grant, er
 	if claims.accountID != "" {
 		d.AccountID = claims.accountID
 	}
-	if d.AccountID == "" {
+	if d.AccountID == "" && old == nil {
 		return nil, &llm.Error{Code: llm.CodeAuth, Message: "the sign-in result names no ChatGPT account", Scope: llm.ScopeCredential}
 	}
 	c.Data = raw(d)

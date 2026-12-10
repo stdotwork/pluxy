@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -40,6 +41,45 @@ func TestRefreshRotatesAndSchedulesRenewal(t *testing.T) {
 	}
 	if _, err := refresh(context.Background(), sdk.RefreshCall{Account: testAccount(srv, old)}); err == nil {
 		t.Error("a used refresh token was accepted again")
+	}
+}
+
+func TestRefreshSendsWhatTheOfficialClientSends(t *testing.T) {
+	cases := map[string]string{
+		protocol.RefreshScheduled: "scheduled",
+		protocol.RefreshExpiry:    "proactive_expiry",
+		protocol.RefreshRejected:  "unauthorized_recovery",
+		protocol.RefreshManual:    "forced",
+		"":                        "",
+	}
+	for reason, want := range cases {
+		srv := codextest.New(t)
+		access, refreshToken, _ := srv.Grant()
+		if _, err := refresh(context.Background(), sdk.RefreshCall{Account: testAccount(srv, subscription(access, refreshToken)), Reason: reason}); err != nil {
+			t.Fatalf("reason %q: %v", reason, err)
+		}
+		got := srv.Renewals()
+		wantBody := map[string]string{"client_id": clientID, "grant_type": "refresh_token", "refresh_token": refreshToken}
+		if want != "" {
+			wantBody["refresh_reason"] = want
+		}
+		if len(got) != 1 || !maps.Equal(got[0], wantBody) {
+			t.Errorf("reason %q: renewal bodies %v, want one %v", reason, got, wantBody)
+		}
+	}
+}
+
+func TestRenewalWithoutIDTokenOrAccountKeepsTheNewTokens(t *testing.T) {
+	srv := codextest.New(t)
+	srv.RefreshNoID = true
+	access, refreshToken, _ := srv.Grant()
+	old := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refreshToken}
+	got, err := refresh(context.Background(), sdk.RefreshCall{Account: testAccount(srv, old)})
+	if err != nil {
+		t.Fatalf("the renewal failed, losing the rotated refresh token: %v", err)
+	}
+	if got.AccessToken == "" || got.AccessToken == access || got.RefreshToken == "" || got.RefreshToken == refreshToken {
+		t.Errorf("tokens %q, %q; want the renewed pair", got.AccessToken, got.RefreshToken)
 	}
 }
 

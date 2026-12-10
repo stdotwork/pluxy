@@ -27,7 +27,21 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 54
+const Minor = 55
+
+// RefreshReasonMinor is the minor version that adds why core renews a credential to a refresh
+// call (Call.RefreshReason).
+const RefreshReasonMinor = 55
+
+// Why core renews a credential, in a refresh call's RefreshReason: its refresh_at has come
+// (RefreshScheduled), its access token expires within minutes or has expired (RefreshExpiry),
+// the upstream refused it (RefreshRejected), or someone asked for a renewal (RefreshManual).
+const (
+	RefreshScheduled = "scheduled"
+	RefreshExpiry    = "expiry"
+	RefreshRejected  = "rejected"
+	RefreshManual    = "manual"
+)
 
 // CredentialShapeMinor is the minor version that adds what a provider declares about its
 // credentials (Info.Credential).
@@ -185,6 +199,9 @@ type Call struct {
 	// 49): an event whose raw would not fit one frame may send that raw first in raw.part events,
 	// and then go without it.
 	RawParts bool `json:"raw_parts,omitempty"`
+	// RefreshReason is why core renews the credential, on a refresh call (minor version 55): one
+	// of RefreshScheduled, RefreshExpiry, RefreshRejected and RefreshManual.
+	RefreshReason string `json:"refresh_reason,omitempty"`
 }
 
 // AttachFrame is a frame on an attach connection after the attach call (minor version 39). Each
