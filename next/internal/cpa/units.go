@@ -1,17 +1,17 @@
 package cpa
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const maxUnitBytes = 1 << 20
 
 func readSmall(path string) (string, bool) {
-	file, err := os.Open(path)
+	file, err := private.Open(path)
 	if err != nil {
 		return "", false
 	}

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"maps"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -236,7 +235,7 @@ func (s *Store) save() {
 }
 
 func (s *Store) load() error {
-	b, err := os.ReadFile(s.path)
+	b, err := private.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

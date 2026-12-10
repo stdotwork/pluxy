@@ -101,7 +101,7 @@ func newSetupManager(statePath string, coreTarget func() (string, bool), inUse b
 }
 
 func (m *setupManager) load() {
-	b, err := os.ReadFile(m.statePath)
+	b, err := private.ReadFile(m.statePath)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(bytes.TrimSpace(b)) == 0 {
 		return
 	}

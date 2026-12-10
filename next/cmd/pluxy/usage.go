@@ -10,11 +10,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -291,7 +291,7 @@ var usageImportCommand = command{words: "usage import", args: []string{"file"}, 
 	run: func(x *invocation) error {
 		in := x.stdin
 		if x.args[0] != "-" {
-			f, err := os.Open(x.args[0])
+			f, err := private.Open(x.args[0])
 			if err != nil {
 				return missingFile(err, x.args[0], "a file written by pluxy usage export --format jsonl")
 			}
