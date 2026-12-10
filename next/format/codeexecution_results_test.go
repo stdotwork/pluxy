@@ -239,7 +239,7 @@ func TestCodeExecutionCrossFormatMatrix(t *testing.T) {
 			name:     "messages-bash",
 			upFormat: llm.FormatAnthropicMessages,
 			decodeAgg: func(t *testing.T) []llm.Event {
-				evs, err := anthropicmessages.DecodeResponse([]byte(messagesBashReply))
+				evs, err := anthropicmessages.DecodeResponse([]byte(messagesBashReply), true)
 				if err != nil {
 					t.Fatalf("decode messages: %v", err)
 				}
@@ -269,7 +269,7 @@ func TestCodeExecutionCrossFormatMatrix(t *testing.T) {
 			name:     "messages-legacy-python",
 			upFormat: llm.FormatAnthropicMessages,
 			decodeAgg: func(t *testing.T) []llm.Event {
-				evs, err := anthropicmessages.DecodeResponse([]byte(messagesLegacyPythonReply))
+				evs, err := anthropicmessages.DecodeResponse([]byte(messagesLegacyPythonReply), true)
 				if err != nil {
 					t.Fatalf("decode messages python: %v", err)
 				}
@@ -298,7 +298,7 @@ func TestCodeExecutionCrossFormatMatrix(t *testing.T) {
 			name:     "messages-text-editor",
 			upFormat: llm.FormatAnthropicMessages,
 			decodeAgg: func(t *testing.T) []llm.Event {
-				evs, err := anthropicmessages.DecodeResponse([]byte(messagesTextEditorReply))
+				evs, err := anthropicmessages.DecodeResponse([]byte(messagesTextEditorReply), true)
 				if err != nil {
 					t.Fatalf("decode messages text_editor: %v", err)
 				}
@@ -517,7 +517,7 @@ func TestCodeExecutionFailedRuns(t *testing.T) {
 					],
 					"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":5}
 				}`
-				evs, err := anthropicmessages.DecodeResponse([]byte(body))
+				evs, err := anthropicmessages.DecodeResponse([]byte(body), true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -537,7 +537,7 @@ func TestCodeExecutionFailedRuns(t *testing.T) {
 					],
 					"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":5}
 				}`
-				evs, err := anthropicmessages.DecodeResponse([]byte(body))
+				evs, err := anthropicmessages.DecodeResponse([]byte(body), true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -696,7 +696,7 @@ func TestCodeExecutionMalformedAndUnmatchedDropped(t *testing.T) {
 		],
 		"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":2}
 	}`
-	mevs, err := anthropicmessages.DecodeResponse([]byte(msgBad))
+	mevs, err := anthropicmessages.DecodeResponse([]byte(msgBad), true)
 	if err != nil {
 		t.Fatalf("messages bad: %v", err)
 	}
@@ -741,7 +741,7 @@ func TestCodeExecutionFilesAndImagesReportedAsLoss(t *testing.T) {
 		],
 		"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":2}
 	}`
-	mevs, err := anthropicmessages.DecodeResponse([]byte(msgWithFile))
+	mevs, err := anthropicmessages.DecodeResponse([]byte(msgWithFile), true)
 	if err != nil {
 		t.Fatalf("decode msgWithFile: %v", err)
 	}
@@ -797,7 +797,7 @@ func wantRuns(t *testing.T, label string, evs []llm.Event, n int) {
 
 func TestCodeExecutionSameFormatByteIdentical(t *testing.T) {
 	msgWire := compactBody(t, messagesBashReply)
-	mevs, err := anthropicmessages.DecodeResponse([]byte(msgWire))
+	mevs, err := anthropicmessages.DecodeResponse([]byte(msgWire), true)
 	if err != nil {
 		t.Fatal(err)
 	}

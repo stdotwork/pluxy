@@ -49,6 +49,7 @@ func main() {
 	prepare := flag.String("prepare", "", "only build core and its bundled test packages into this folder, then exit")
 	withTLS := flag.Bool("tls", false, "reach core's API through an https proxy with a certificate from a new authority")
 	probe := flag.Bool("probe", false, "also offer test/probe, the desktop app's native test page")
+	tray := flag.Bool("tray", false, "also install test/tray, whose one tray piece counts today's matches of its rule, which matches nothing")
 	pieces := flag.Bool("pieces", false, "install Secret guard (packed by pluxy-pack, with its pieces) and test/pieces, whose program serves a good and a bad home card (not with -first-run or -prepare)")
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
@@ -97,6 +98,9 @@ func main() {
 	}
 	if *pieces {
 		testPackages = append(testPackages, piecesPackage)
+	}
+	if *tray {
+		testPackages = append(testPackages, trayPackage)
 	}
 	if *demoMode {
 		testPackages = append(testPackages, demoPackages...)
@@ -430,6 +434,20 @@ var piecesPackage = pkg{
 		"pieces": []any{
 			map[string]any{"slot": "home.card", "id": "good", "title": "Good piece", "shape": "stat", "refresh_seconds": 5},
 			map[string]any{"slot": "home.card", "id": "bad", "title": "Bad piece", "shape": "stat", "refresh_seconds": 5},
+		},
+	},
+}
+
+var trayPackage = pkg{
+	id: "test/tray", version: "0.1.0", file: "tray.tar.gz",
+	title: "Test tray", summary: "One tray line: how often its rule matched today.",
+	contributes: map[string]any{
+		"rules": []any{
+			map[string]any{"id": "never", "phase": "request", "match": `pluxy-tray-never-[a-z]{1,8}`, "replace": "x", "on_error": "pass"},
+		},
+		"pieces_version": 0,
+		"pieces": []any{
+			map[string]any{"slot": "tray", "id": "matches", "title": "Tray test", "shape": "stat", "source": "counter", "counter": "rule_matches", "refresh_seconds": 5},
 		},
 	},
 }

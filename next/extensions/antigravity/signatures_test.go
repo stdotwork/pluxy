@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -23,6 +24,7 @@ type signatureUpstream struct {
 	*agtest.Server
 	mu      sync.Mutex
 	sent    []string
+	bodies  []string
 	refuse  string
 	signFor map[string]string
 	parts   string
@@ -32,7 +34,8 @@ type signatureUpstream struct {
 func newSignatureUpstream(t *testing.T) *signatureUpstream {
 	t.Helper()
 	signatures = newSignatureCache()
-	t.Cleanup(func() { signatures = newSignatureCache() })
+	signatureOwners = newSignatureOwners()
+	t.Cleanup(func() { signatures, signatureOwners = newSignatureCache(), newSignatureOwners() })
 	u := &signatureUpstream{Server: agtest.New(t)}
 	u.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
 		var env struct {
@@ -57,6 +60,7 @@ func newSignatureUpstream(t *testing.T) *signatureUpstream {
 		}
 		u.mu.Lock()
 		u.sent = append(u.sent, sig)
+		u.bodies = append(u.bodies, string(req.Body))
 		refuse := u.refuse
 		signature := toolSignature
 		for text, s := range u.signFor {
@@ -215,5 +219,203 @@ func TestASignatureOnAnEarlierPartIsNotGivenToAnUnsignedCall(t *testing.T) {
 	chatTurn(t, u, "client-key-1", secondTurn(callID))
 	if got := u.lastSent(); got != geminigenerate.SkipSignature {
 		t.Errorf("second turn sent %q, want %q rather than the image's signature", got, geminigenerate.SkipSignature)
+	}
+}
+
+const claudeSignature = "CiQBagtestClaudeThinkingSignatureAAA"
+
+func (u *signatureUpstream) lastBody() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.bodies[len(u.bodies)-1]
+}
+
+func (u *signatureUpstream) on(account string) protocol.Account {
+	a := u.account
+	a.ID = account
+	return a
+}
+
+func turnOn(t *testing.T, account protocol.Account, req llm.Request) []llm.Event {
+	t.Helper()
+	var c collect
+	if err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c.events
+}
+
+func anthropicTurn(t *testing.T, body string) llm.Request {
+	t.Helper()
+	req, err := anthropicmessages.ParseRequest([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Caller = "client-key-1"
+	return req
+}
+
+func geminiTurn(model, body string) llm.Request {
+	return llm.Request{Model: model, Caller: "client-key-1", Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(body)}}
+}
+
+const claudeTools = `"tools":[{"name":"get_weather","input_schema":{"type":"object","properties":{"city":{"type":"string"}}}}]`
+
+func claudeSecondTurn(signature string) string {
+	return `{"model":"claude-opus-5-5-high","max_tokens":4096,` + claudeTools + `,"messages":[` +
+		`{"role":"user","content":"Weather in Paris?"},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"` + signature + `"},{"type":"tool_use","id":"toolu_1","name":"get_weather","input":{"city":"Paris"}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"sunny"}]}]}`
+}
+
+func TestAnotherAccountsClaudeSignatureIsScrubbedOnFailover(t *testing.T) {
+	u := newSignatureUpstream(t)
+	u.parts = `{"text":"Checking the weather.","thought":true,"thoughtSignature":"` + claudeSignature + `"},{"functionCall":{"name":"get_weather","args":{"city":"Paris"}}}`
+	first := `{"model":"claude-opus-5-5-high","max_tokens":4096,` + claudeTools + `,"messages":[{"role":"user","content":"Weather in Paris?"}]}`
+	turnOn(t, u.on("account-a"), anthropicTurn(t, first))
+
+	turnOn(t, u.on("account-b"), anthropicTurn(t, claudeSecondTurn(claudeSignature)))
+	if got := u.lastSent(); got != geminigenerate.SkipSignature {
+		t.Errorf("account B was sent thoughtSignature %q on the tool call, want %q", got, geminigenerate.SkipSignature)
+	}
+	if strings.Contains(u.lastBody(), claudeSignature) {
+		t.Errorf("account B's request still carries account A's signature: %s", u.lastBody())
+	}
+
+	turnOn(t, u.on("account-a"), anthropicTurn(t, claudeSecondTurn(claudeSignature)))
+	if got := u.lastSent(); got != claudeSignature {
+		t.Errorf("account A was sent %q, want its own signature %q kept", got, claudeSignature)
+	}
+}
+
+func TestASignatureFromAnotherModelFamilyIsScrubbed(t *testing.T) {
+	u := newSignatureUpstream(t)
+	const geminiSignature = "CiQBagtestGeminiSignatureForWeatherA"
+	u.parts = `{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + geminiSignature + `"}`
+	first := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]}]}`
+	turnOn(t, u.account, geminiTurn("gemini-3.8-flash-high", first))
+	second := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + geminiSignature + `"}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":"sunny"}}}]}]}`
+	turnOn(t, u.account, geminiTurn("gemini-3.8-flash-low", second))
+	if got := u.lastSent(); got != geminiSignature {
+		t.Errorf("a sibling Gemini model was sent %q, want the signature kept", got)
+	}
+	turnOn(t, u.account, geminiTurn("claude-sonnet-5-5-high", second))
+	if got := u.lastSent(); got != geminigenerate.SkipSignature {
+		t.Errorf("a Claude model was sent %q, want the Gemini signature scrubbed to %q", got, geminigenerate.SkipSignature)
+	}
+}
+
+func TestEmptyAndUnreadableSignaturesAreScrubbed(t *testing.T) {
+	signatureOwners = newSignatureOwners()
+	t.Cleanup(func() { signatureOwners = newSignatureOwners() })
+	inner := map[string]json.RawMessage{"contents": json.RawMessage(`[` +
+		`{"role":"user","parts":[{"text":"hi","thoughtSignature":""}]},` +
+		`{"role":"model","parts":[{"text":"Let me think.","thought":true,"thoughtSignature":""},{"text":"Sure.","thoughtSignature":"CiQBunrecordedGoogleShapedAA"}]},` +
+		`{"role":"model","parts":[{"text":"Foreign reasoning.","thought":true,"thoughtSignature":"openai#gAAAAB-not-google"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"openai#gAAAAB-not-google"},{"text":"","thoughtSignature":""}]},` +
+		`{"role":"model","parts":[{"text":"","thoughtSignature":null}]}]`)}
+	scope := signatureScope{caller: "c", account: "a", model: "gemini-4-argon-high"}
+	losses := scrubSignatures(inner, scope.foreign, foreignSignatureDetail)
+	want := `[{"parts":[{"text":"hi","thoughtSignature":""}],"role":"user"},` +
+		`{"parts":[{"text":"Let me think.","thought":true},{"text":"Sure.","thoughtSignature":"CiQBunrecordedGoogleShapedAA"}],"role":"model"},` +
+		`{"parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"skip_thought_signature_validator"}],"role":"model"}]`
+	if got := string(inner["contents"]); got != want {
+		t.Errorf("contents after scrubbing:\n got %s\nwant %s", got, want)
+	}
+	var paths []string
+	for _, l := range losses {
+		paths = append(paths, l.Path)
+	}
+	if got := strings.Join(paths, " "); got != "contents[2].parts[0] contents[3].parts[0].thoughtSignature" {
+		t.Errorf("loss paths %q, want the dropped foreign thought part and the call's signature; empty signatures carried nothing", got)
+	}
+	for _, l := range losses {
+		if l.Kind != llm.LossDropped {
+			t.Errorf("loss %+v, want kind dropped", l)
+		}
+	}
+}
+
+func TestARefusedClientSignatureIsScrubbedAndTheTurnRetried(t *testing.T) {
+	u := newSignatureUpstream(t)
+	const carried = "CiQBsignatureFromBeforeARestartA"
+	u.refuse = carried
+	second := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + carried + `"}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":"sunny"}}}]}]}`
+	events := turnOn(t, u.account, geminiTurn("gemini-3.8-flash-high", second))
+	u.mu.Lock()
+	sent := append([]string(nil), u.sent...)
+	u.mu.Unlock()
+	if len(sent) != 2 || sent[0] != carried || sent[1] != geminigenerate.SkipSignature {
+		t.Fatalf("signatures sent %q, want the unknown one tried, refused, then %q", sent, geminigenerate.SkipSignature)
+	}
+	var text string
+	for _, ev := range events {
+		if ev.Type == llm.EventTextDelta {
+			text += ev.Delta
+		}
+	}
+	if text != "It is sunny." {
+		t.Errorf("reply text %q, want the retried turn's answer", text)
+	}
+}
+
+func TestAFailoverUnderDropRejectIsRefusedForTheAccount(t *testing.T) {
+	u := newSignatureUpstream(t)
+	u.parts = `{"text":"Checking the weather.","thought":true,"thoughtSignature":"` + claudeSignature + `"},{"functionCall":{"name":"get_weather","args":{"city":"Paris"}}}`
+	first := `{"model":"claude-opus-5-5-high","max_tokens":4096,` + claudeTools + `,"messages":[{"role":"user","content":"Weather in Paris?"}]}`
+	turnOn(t, u.on("account-a"), anthropicTurn(t, first))
+	sends := len(u.sent)
+
+	req := anthropicTurn(t, claudeSecondTurn(claudeSignature))
+	req.DropPolicy = llm.DropReject
+	err := generateTo(context.Background(), sdk.Call{Account: u.on("account-b"), Request: req}, &collect{})
+	e := asLLMError(err)
+	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable {
+		t.Fatalf("error %v, want a retryable unsupported error scoped to account B", err)
+	}
+	if len(u.sent) != sends {
+		t.Errorf("account B was sent the turn under drop_policy reject")
+	}
+}
+
+func TestTheAccountsOwnSignatureIsKeptWhateverItsShape(t *testing.T) {
+	u := newSignatureUpstream(t)
+	const anthropicShaped = "EqQBCkYIBxgCKkDagtestClaudeThinkingSignature"
+	u.parts = `{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + anthropicShaped + `"}`
+	first := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]}]}`
+	turnOn(t, u.account, geminiTurn("claude-opus-5-5-high", first))
+	second := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + anthropicShaped + `"}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":"sunny"}}}]}]}`
+	turnOn(t, u.account, geminiTurn("claude-opus-5-5-high", second))
+	if got := u.lastSent(); got != anthropicShaped {
+		t.Errorf("the account's own signature was sent as %q, want it kept", got)
+	}
+	turnOn(t, u.on("another"), geminiTurn("claude-opus-5-5-high", second))
+	if got := u.lastSent(); got != geminigenerate.SkipSignature {
+		t.Errorf("another account was sent %q, want %q", got, geminigenerate.SkipSignature)
+	}
+}
+
+func TestARefusedSignatureUnderDropRejectIsRefusedForTheAccount(t *testing.T) {
+	u := newSignatureUpstream(t)
+	const carried = "CiQBsignatureFromBeforeARestartA"
+	u.refuse = carried
+	second := `{"contents":[{"role":"user","parts":[{"text":"Weather in Paris?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"get_weather","args":{"city":"Paris"}},"thoughtSignature":"` + carried + `"}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"result":"sunny"}}}]}]}`
+	req := geminiTurn("gemini-3.8-flash-high", second)
+	req.DropPolicy = llm.DropReject
+	err := generateTo(context.Background(), sdk.Call{Account: u.account, Request: req}, &collect{})
+	e := asLLMError(err)
+	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable {
+		t.Fatalf("error %v, want a retryable unsupported error scoped to the account", err)
+	}
+	if len(u.sent) != 1 {
+		t.Errorf("sent %d times, want only the refused try under drop_policy reject", len(u.sent))
 	}
 }

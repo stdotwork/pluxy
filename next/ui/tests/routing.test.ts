@@ -12,6 +12,8 @@ import {
   draftProblem,
   dropOf,
   groupTiers,
+  kindOption,
+  kindsOf,
   MAX_STEPS,
   moveOf,
   movePriority,
@@ -146,6 +148,31 @@ test("a quota-only account takes no requests: it sets no kind, gets no order wor
   expect(accountsOf(accounts, "pluxy/claude", ["watched"]).map((a) => a.id)).toEqual(["k", "watched"]);
 });
 
+test("a step's kind narrows the accounts a fallback offers, but never hides one already chosen", () => {
+  const accounts = [sub("s"), key("k"), account("bare")];
+  const ids = (kind?: string, chosen: string[] = []) =>
+    accountsOf(accounts, "pluxy/claude", chosen, kind).map((a) => a.id);
+  expect(ids()).toEqual(["bare", "k", "s"]);
+  expect(ids("api_key")).toEqual(["k"]);
+  expect(ids("oauth")).toEqual(["s"]);
+  expect(ids("service_account")).toEqual([]);
+  expect(ids("api_key", ["s"])).toEqual(["k", "s"]);
+});
+
+test("the kinds a step can pick are those of the provider's accounts that take requests, with a saved one kept", () => {
+  const watched: Account = { ...sub("watched"), quota_only: true, extension: "pluxy/devin" };
+  const vertex: Account = { ...account("v", 0, "pluxy/gemini"), kind: "service_account" };
+  const accounts = [key("k"), sub("s"), vertex, { ...key("gk"), extension: "pluxy/gemini" }, watched];
+  expect(kindsOf(accounts, "pluxy/claude")).toEqual(["oauth", "api_key"]);
+  expect(kindsOf(accounts, "pluxy/gemini")).toEqual(["api_key", "service_account"]);
+  expect(kindsOf(accounts, "pluxy/devin")).toEqual([]);
+  expect(kindsOf(accounts, "")).toEqual(["oauth", "api_key", "service_account"]);
+  expect(kindsOf(accounts, "pluxy/claude", "retired")).toEqual(["oauth", "api_key", "retired"]);
+  expect(kindOption("oauth")).toBe("Subscriptions");
+  expect(kindOption("api_key")).toBe("API keys");
+  expect(kindOption("service_account")).toBe("service_account");
+});
+
 test("a provider with only quota-only accounts is neither listed as having one account nor offered for fallbacks", () => {
   const watched: Account = { ...account("watched"), quota_only: true };
   const accounts = [
@@ -227,7 +254,10 @@ test("a draft is checked for the mistakes core would refuse, in order", () => {
   const repeated = changeStep(ok, 1, { model: "claude-opus-4-7", provider: "" });
   expect(draftProblem(repeated, [])).toBe("Step 2 repeats step 1.");
   expect(draftProblem(changeStep(repeated, 1, { provider: "pluxy/claude" }), [])).toBeUndefined();
+  expect(draftProblem(changeStep(repeated, 1, { kind: "api_key" }), [])).toBeUndefined();
   expect(draftProblem(changeStep(repeated, 1, { accounts: ["a"] }), [])).toBeUndefined();
+  const sameKind = changeStep(changeStep(repeated, 0, { kind: "api_key" }), 1, { kind: "api_key" });
+  expect(draftProblem(sameKind, [])).toBe("Step 2 repeats step 1.");
 });
 
 test("a ninth step cannot be added, and steps move and go", () => {
@@ -241,9 +271,13 @@ test("a ninth step cannot be added, and steps move and go", () => {
   expect(removeStep(d, 0).steps).toHaveLength(MAX_STEPS - 1);
 });
 
-test("steps are sent without an empty provider or account list", () => {
+test("steps are sent without an empty provider, kind or account list", () => {
   const d = changeStep(
-    changeStep(withName(newDraft(), " m "), 1, { model: " gpt-5.5 ", provider: "pluxy/codex" }),
+    changeStep(withName(newDraft(), " m "), 1, {
+      model: " gpt-5.5 ",
+      provider: "pluxy/codex",
+      kind: "api_key",
+    }),
     1,
     {
       accounts: ["work"],
@@ -251,8 +285,9 @@ test("steps are sent without an empty provider or account list", () => {
   );
   expect(stepsOf(d)).toEqual([
     { model: "m" },
-    { model: "gpt-5.5", provider: "pluxy/codex", accounts: ["work"] },
+    { model: "gpt-5.5", provider: "pluxy/codex", kind: "api_key", accounts: ["work"] },
   ]);
+  expect(draftOf("m", stepsOf(d)).steps.map((s) => s.kind)).toEqual(["", "api_key"]);
 });
 
 test("a model picked from the served list gives the provider that serves it", () => {
@@ -268,6 +303,18 @@ test("stepParts separates the model from its qualifier", () => {
   expect(stepParts({ model: "gpt-5.5", provider: "pluxy/codex" }, name)).toEqual({
     model: "gpt-5.5",
     detail: "Codex",
+  });
+  expect(stepParts({ model: "gpt-5.5", provider: "pluxy/codex", kind: "api_key" }, name)).toEqual({
+    model: "gpt-5.5",
+    detail: "Codex, API keys",
+  });
+  expect(stepParts({ model: "gpt-5.5", kind: "oauth" }, name)).toEqual({
+    model: "gpt-5.5",
+    detail: "subscriptions",
+  });
+  expect(stepParts({ model: "g", provider: "pluxy/gemini", kind: "service_account" }, name)).toEqual({
+    model: "g",
+    detail: "Gemini, service_account",
   });
   expect(stepParts({ model: "gpt-5.5", provider: "pluxy/codex", accounts: ["work", "home"] }, name)).toEqual({
     model: "gpt-5.5",

@@ -32,6 +32,7 @@ const ManifestVersion = 2
 
 const (
 	KindProvider     = "provider"
+	KindClient       = "client"
 	KindTheme        = "theme"
 	KindRules        = "rules"
 	KindHook         = "hook"
@@ -231,6 +232,9 @@ func (m *Manifest) RuleSet() (*rules.Set, error) {
 }
 
 func (m *Manifest) Kinds() []string {
+	if m.app != nil {
+		return []string{KindClient}
+	}
 	var kinds []string
 	if m.Runs() && len(m.contributes.Hooks) == 0 && len(m.contributes.Events) == 0 && m.contributes.Routing.Empty() && !m.programPieces() && len(m.contributes.Commands) == 0 {
 		kind := KindProvider

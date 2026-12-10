@@ -652,6 +652,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			ka.finish()
 		}
 		if err := sw.Write(ev); err != nil {
+			if e := (*llm.Error)(nil); errors.As(err, &e) {
+				logFailure(r, e)
+				m.fail(e, http.StatusOK)
+			}
 			return
 		}
 		if err := flush(); err != nil {

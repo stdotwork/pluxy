@@ -184,7 +184,12 @@ function servingWord(kind: string | null | undefined): string {
 
 function chainFor(a: Account, chains: readonly Chain[] | undefined): string | undefined {
   for (const chain of chains ?? []) {
-    if (chain.steps.some((s) => s.accounts?.some((id) => id === a.id || id === a.public_id)))
+    if (
+      chain.steps.some((s) => {
+        if (s.accounts?.length) return s.accounts.some((id) => id === a.id || id === a.public_id);
+        return !!s.kind && !!s.provider && s.kind === a.kind && s.provider === a.extension;
+      })
+    )
       return chain.name;
   }
   return undefined;

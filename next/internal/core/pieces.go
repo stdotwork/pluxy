@@ -261,7 +261,7 @@ func (c *Core) poolMeters(s *snapshot, now time.Time) protocol.Meters {
 				p.limits[l.ID] = pl
 				p.order = append(p.order, l.ID)
 			}
-			pl.members = append(pl.members, poolMember{left: math.Round(100 - math.Min(100, math.Max(0, pct))), resetsAt: l.ResetsAt})
+			pl.members = append(pl.members, poolMember{left: leftPercent(pct), resetsAt: l.ResetsAt})
 		}
 	}
 	slices.SortFunc(ids, func(a, b string) int {
@@ -281,6 +281,10 @@ func (c *Core) poolMeters(s *snapshot, now time.Time) protocol.Meters {
 		}
 	}
 	return m
+}
+
+func leftPercent(used float64) float64 {
+	return math.Round(100 - math.Min(100, math.Max(0, used)))
 }
 
 func pooled(members []poolMember, now time.Time) (left float64, resetsAt int64) {

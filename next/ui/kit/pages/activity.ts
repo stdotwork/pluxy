@@ -37,6 +37,7 @@ const t = strings("activity", {
   off: "turned off",
   busy: "busy with other requests",
   skipped: "not reached before the request gave up",
+  otherPool: "other kind of access, not used unless a fallback names it",
   notTried: "not tried",
   backupNote: "backup",
   whyPinned: "The request asked for {account} by name.",
@@ -190,6 +191,8 @@ export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
       return t("busy");
     case "skipped":
       return t("skipped");
+    case "other_pool":
+      return t("otherPool");
     case "ok":
       return t("notTried");
     default: {

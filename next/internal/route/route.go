@@ -219,7 +219,7 @@ type Router struct {
 	contrib   *contrib.Registry
 	routers   *Routers
 	orders    orders
-	running   func(extension string) bool
+	hold      HoldFunc
 	same      func(old, cur *Account) bool
 
 	now           func() time.Time
@@ -441,6 +441,7 @@ type call struct {
 	name      string
 	capable   []target
 	held      []target
+	aside     []target
 	quotaOnly []target
 	ended     bool
 
@@ -526,6 +527,12 @@ func (c *call) route() llm.Event {
 	return ev
 }
 
+func (c *call) setTargets(accounts []*Account, served map[string][]string) {
+	var all []target
+	all, c.aside = c.r.targetsAside(c.steps, accounts, served)
+	c.capable, c.held = split(all)
+}
+
 func (c *call) attempts() llm.Event {
 	r, model := c.r, c.req.LLM.Model
 	accounts, creds := r.knownSnapshot()
@@ -543,7 +550,7 @@ func (c *call) attempts() llm.Event {
 			c.capable = append(c.capable, target{a: a})
 		}
 		if !c.req.EveryKind {
-			c.capable = onePoolEach(c.capable)
+			c.capable, c.aside = onePoolEach(c.capable)
 		}
 		c.capable, c.held = split(c.capable)
 	} else {
@@ -565,12 +572,12 @@ func (c *call) attempts() llm.Event {
 				c.steps, c.chain, c.vm = steps, true, vm
 			}
 		}
-		c.capable, c.held = split(r.targets(c.steps, eligible, served))
+		c.setTargets(eligible, served)
 		if len(c.capable) == 0 && len(c.held) == 0 {
 			if served = r.servedAfter(c.ctx, useWake, eligible, creds, r.catalogFunc()); c.ctx.Err() != nil {
 				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
 			}
-			c.capable, c.held = split(r.targets(c.steps, eligible, served))
+			c.setTargets(eligible, served)
 		}
 		if len(c.capable) == 0 && len(c.held) == 0 && r.cfg.ExplainOn() {
 			c.leftOut = r.namedOut(c.steps, eligible, served)

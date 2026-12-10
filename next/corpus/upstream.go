@@ -124,7 +124,7 @@ func writeReply(w http.ResponseWriter, r *http.Request, rep Reply) {
 		_, _ = w.Write(b)
 	}
 	for _, ev := range rep.SSE {
-		_, _ = w.Write(encodeSSE(ev))
+		_, _ = w.Write(EncodeSSE(ev))
 		flush()
 	}
 	if rep.Hold {
@@ -139,7 +139,7 @@ func writeReply(w http.ResponseWriter, r *http.Request, rep Reply) {
 	}
 }
 
-func encodeSSE(ev SSEEvent) []byte {
+func EncodeSSE(ev SSEEvent) []byte {
 	if ev.Raw != nil {
 		return []byte(*ev.Raw)
 	}

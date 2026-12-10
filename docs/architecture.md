@@ -10,7 +10,7 @@ folder is named.
 | Folder | What it holds |
 | --- | --- |
 | `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
-| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`) |
+| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
 | `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
 | `next/cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `next/internal/` | Core's packages (below) |
@@ -50,7 +50,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `commands` | Packages' commands: their manifest entries and limits ([protocol.md](protocol.md#commands)). A run is `Managed.Command` in `host/command.go` (a stream of events from the program, scrubbed of held secrets); core resolves the package and caps a package at 8 runs (`core/commands.go`), and `manage/commands.go` streams it to the client |
 | `host` | Starts and supervises extension programs and talks to them over the protocol (`managed.go`, `host.go`); hands extensions their credentials (`credentials.go`); also runs desktop-app tool programs for core (`apptool.go`, `apptool_vault.go`) |
 | `cred` | Credential store and single-flight token renewal (`store.go`, `manager.go`, `login.go`) |
-| `packages` | Registries, package install and the install record, with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
+| `packages` | Registries, package install and the install record (including `client` coding-tool add-ons, whose platform archive and app program are verified at install without starting them), with the version kept for rollback (`previous.go`), update offers (`update.go`) and the staging journal that repairs an install an older core did not finish (`journal.go`) |
 | `usage` | Usage events in memory and daily files on disk |
 | `logfile` | `main.log` rotation and the logs folder size cap |
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
@@ -167,7 +167,12 @@ routes by the lists core has; only when no account it can use serves its model, 
 first step, does it wait for the first reads under way, and when no account serves the model at
 all it also reads the due lists of stopped providers once), and quota
 readings are taken while it runs; a block on an account is checked while its provider runs or a
-request met the block within the last check interval. The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
+request met the block within the last check interval. The extension host enforces this where it starts programs:
+background work first holds a running provider (`Managed.Hold` in `next/internal/host/managed.go`),
+which keeps it from an idle stop until the work is done without counting as use; every call
+made under that hold, the renewal of an expired credential included, fails instead of starting a
+program that is not running (a renewal refused so counts as never sent, so the next request renews), and the early renewal of a credential still valid is left to the next
+request (`next/internal/nostart`). The kinds that must answer at once (hooks, listeners, routing strategies and virtual models) start
 with core. Routing strategies and virtual models answer route calls on the same hook connections as
 hooks (`next/internal/host/hookpool.go`); `next/internal/routers` holds their budgets, breakers and
 counters, and `next/internal/route/routers.go` asks them: a strategy for the pick among the free
@@ -210,7 +215,14 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
   and one registered after the piece that carried it, while that piece is still held back.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
-  date, at most `sdk.MaxRetryAfter`.
+  date, at most `sdk.MaxRetryAfter`. For a 429 whose code is `rate_limit`, `sdk.RateLimitRetryAfter`
+  falls back to `sdk.RateLimitReset` when `Retry-After` is absent or unusable. That reads the
+  documented provider reset headers (OpenAI's `x-ratelimit-reset-*` Go durations, Anthropic's
+  `anthropic-*-reset` RFC 3339 timestamps). They say when a limit is fully replenished, an upper
+  bound on the wait, so a reset counts only for a limit whose paired `remaining` header is `0`
+  (the latest of those); with none at `0` it gives no wait and core's own backoff applies. Quota
+  and billing refusals keep to `Retry-After`. Unparseable, non-positive and past-`sdk.MaxRetryAfter`
+  values are ignored.
 - `limitkind.Of` (`next/sdk/limitkind`) reads an upstream error's text and says whether it is a rate
   limit, a used-up quota or neither. `sdk.StatusError`, the provider extensions and the stream
   decoders use it where the upstream names no code of its own; the decoders also map an error's
@@ -307,12 +319,14 @@ match.
   provider is that of the model's highest-`priority` account. The kind is the account's
   `credential.kind` (`oauth` for a sign-in, `api_key`, or an extension's own): the kind of the
   provider's highest-priority account; at equal priority a sign-in or an extension's own kind comes
-  before an API key, and an account with no credential last. Without a
-  fallback chain, a request falls back only to another account of the same pool, so a subscription
-  out of quota never moves a request to an API key. A chain step that names no accounts picks its
-  pool the same way; chains (at most 8 steps) are the only way to cross providers, and a step that
-  names accounts the only way to cross kinds. A request that names no model (Codex's search, a
-  Gemini Interactions agent) may go to any provider, but to one kind of each.
+  before an API key, and an account with no credential last. Without a fallback chain, a request
+  falls back only to another account of the same pool, so a subscription out of quota never moves a
+  request to an API key. A chain step that names no accounts or kind picks its pool the same way;
+  chains (at most 8 steps) are the only way to cross providers, and a step that names a `kind` (any
+  kind an account has, such as `oauth`, `api_key` or Gemini's `service_account`) or accounts the
+  only way to cross kinds; a `kind` step without a provider still takes one provider's accounts.
+  A request that names no model (Codex's search, a Gemini Interactions agent) may go to any
+  provider, but to one kind of each.
 - An account's `models` may give one name several upstream models, a model pool
   (`next/internal/route/pool.go`). Each routing target is one account and upstream model, so
   blocks, cooldowns, tried attempts and session bindings are per member; `choose` picks the
@@ -483,7 +497,11 @@ instead of polling: the panel reads the stream with `fetch` (`next/ui/panel/sse.
 A new Tauri command goes in `command_names.rs`, `generate_handler!` in `lib.rs` and
 `capabilities/main.json`; unit tests check the three agree. The app's tray icon, its menu and the
 status line it shows are in `next/app/src-tauri/src/tray.rs`; the menu's remembered launches come
-from `launcher.rs`.
+from `launcher.rs`. The tray's live lines (who needs the person, the pooled quota, extensions'
+`tray` pieces) come from core's `GET /glance` and `GET /pieces?slot=tray`, worded in
+`tray_lines.rs`; `panel.rs` tells a light desktop panel from a dark one so the tray shows the brand
+icon that reads on it. On Linux the tray is a StatusNotifierItem of the app's own (tray-icon's
+`ksni` backend), not libappindicator, so its tooltip shows.
 
 Extension pages run in a sandboxed frame on a separate origin (`next/internal/pages`) and talk to
 the UI through the page channel in `next/ui/kit/extensions/channel.ts`; they never receive the

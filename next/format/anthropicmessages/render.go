@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/errstatus"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/replysize"
+	"github.com/stdotwork/pluxy/next/format/internal/streamerror"
 	"github.com/stdotwork/pluxy/next/format/internal/textjoin"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/format/sse"
@@ -481,6 +482,15 @@ type streamBlock struct {
 	ended              bool
 }
 
+func (blk *streamBlock) heldBytes() int { return blk.held.Len() + blk.heldSignature() }
+
+func (blk *streamBlock) heldSignature() int {
+	if blk.ended {
+		return len(blk.signature)
+	}
+	return 0
+}
+
 func (blk *streamBlock) keepText(delta string) {
 	room := llm.MaxCitationBytes - blk.text.Len()
 	if blk.runesNotKept == 0 && len(delta) <= room {
@@ -503,8 +513,10 @@ type StreamWriter struct {
 	b      builder
 	native bool
 	ended  bool
+	failed bool
 
 	blocks map[int]*streamBlock
+	held   streamerror.Held
 	active int
 	queue  []int
 	next   int
@@ -525,8 +537,17 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	return sse.WriteJSON(s.w, typ, data)
 }
 
+func (s *StreamWriter) overflow(e *llm.Error) error {
+	s.failed = true
+	if err := s.emit("error", errorFields(e)); err != nil {
+		return err
+	}
+	return e
+}
+
 func (s *StreamWriter) open(idx int) (bool, error) {
 	blk := s.blocks[idx]
+	s.held.Release(blk.heldBytes())
 	blk.index = s.next
 	s.next++
 	if err := s.emit("content_block_start", obj{"index": blk.index, "content_block": contentBlockStart(blk.kind, blk.callID, blk.name)}); err != nil {
@@ -576,6 +597,9 @@ func (s *StreamWriter) drain() error {
 }
 
 func (s *StreamWriter) Write(ev llm.Event) error {
+	if s.failed {
+		return nil
+	}
 	if ev.Type == llm.EventResponseStart {
 		s.native = ev.Response.Format == format && upstreamEvent(ev.Raw) != ""
 	}
@@ -612,6 +636,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return s.emit("message_start", obj{"message": obj{"id": b.id, "type": "message", "role": "assistant", "model": b.model,
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil, "usage": obj{"input_tokens": 0, "output_tokens": 0}}})
 	case llm.EventItemStart:
+		if old := s.blocks[ev.Index]; old != nil {
+			s.held.Release(old.heldBytes())
+		}
 		s.blocks[ev.Index] = &streamBlock{kind: ev.Item.Kind, callID: ev.Item.CallID, name: ev.Item.Name}
 		if ev.Item.Kind == llm.ItemToolCall {
 			b.tools = true
@@ -635,6 +662,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			blk.keepText(ev.Delta)
 		}
 		if ev.Index != s.active {
+			if e := s.held.Keep(len(ev.Delta)); e != nil {
+				return s.overflow(e)
+			}
 			blk.held.WriteString(ev.Delta)
 			return nil
 		}
@@ -645,6 +675,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			b.loseUnstarted(ev)
 			return nil
 		}
+		counted := blk.heldSignature()
 		blk.signature = b.upstreamData(ev)
 		if len(ev.Citations) > 0 {
 			if blk.kind == llm.ItemMessage {
@@ -660,6 +691,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		blk.text.Reset()
 		blk.runesNotKept = 0
 		if ev.Index != s.active {
+			if e := s.held.Keep(len(blk.signature) - counted); e != nil {
+				return s.overflow(e)
+			}
 			blk.ended = true
 			return nil
 		}

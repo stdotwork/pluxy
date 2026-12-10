@@ -172,7 +172,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	events, losses, err := decodeResponse(wire.format, raw)
+	events, losses, err := decodeResponse(wire.format, raw, call.Request.Stream)
 	if err != nil {
 		return llm.MarkContextOverflow(err)
 	}
@@ -662,19 +662,16 @@ type streamDecoder interface {
 	Usage() *llm.Usage
 }
 
-var decoders = map[string]struct {
-	stream   func() streamDecoder
-	response func([]byte) ([]llm.Event, error)
-}{
-	llm.FormatOpenAIChat:        {func() streamDecoder { return openaichat.NewStreamDecoder() }, openaichat.DecodeResponse},
-	llm.FormatOpenAIResponses:   {func() streamDecoder { return openairesponses.NewStreamDecoder() }, openairesponses.DecodeResponse},
-	llm.FormatAnthropicMessages: {func() streamDecoder { return anthropicmessages.NewStreamDecoder() }, anthropicmessages.DecodeResponse},
-	llm.FormatGeminiGenerate:    {func() streamDecoder { return geminigenerate.NewStreamDecoder() }, geminigenerate.DecodeResponse},
+var streamDecoders = map[string]func() streamDecoder{
+	llm.FormatOpenAIChat:        func() streamDecoder { return openaichat.NewStreamDecoder() },
+	llm.FormatOpenAIResponses:   func() streamDecoder { return openairesponses.NewStreamDecoder() },
+	llm.FormatAnthropicMessages: func() streamDecoder { return anthropicmessages.NewStreamDecoder() },
+	llm.FormatGeminiGenerate:    func() streamDecoder { return geminigenerate.NewStreamDecoder() },
 }
 
 func relayStream(ctx context.Context, body io.Reader, out eventSender, upstreamFormat string, bodyReaches bool) error {
 	r := sse.NewReader(body)
-	dec := decoders[upstreamFormat].stream()
+	dec := streamDecoders[upstreamFormat]()
 	defer reportLosses(dec, bodyReaches)
 	for {
 		e, err := r.Next()
@@ -725,7 +722,7 @@ func logReplyLoss(l llm.Loss) {
 	fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 }
 
-func decodeResponse(format string, raw []byte) ([]llm.Event, []llm.Loss, error) {
+func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event, []llm.Loss, error) {
 	switch format {
 	case llm.FormatOpenAIChat:
 		return openaichat.DecodeResponseLosses(raw)
@@ -734,10 +731,9 @@ func decodeResponse(format string, raw []byte) ([]llm.Event, []llm.Loss, error) 
 	case llm.FormatOpenAIResponses:
 		return openairesponses.DecodeResponseLosses(raw)
 	case llm.FormatAnthropicMessages:
-		return anthropicmessages.DecodeResponseLosses(raw)
+		return anthropicmessages.DecodeResponseLosses(raw, clientStreams)
 	}
-	events, err := decoders[format].response(raw)
-	return events, nil, err
+	return nil, nil, &llm.Error{Code: llm.CodeInternal, Message: "no decoder for upstream format " + format}
 }
 
 func upstreamError(resp *http.Response, model string) *llm.Error {
@@ -798,7 +794,7 @@ func upstreamError(resp *http.Response, model string) *llm.Error {
 		} else if k := limitkind.Of(codeText, parsed.Error.Type, parsed.Error.Status, parsed.Error.Message, string(raw)); k != "" {
 			e.Code = k
 		}
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, resp.Header, time.Now())
 	case s == http.StatusServiceUnavailable:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
 		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
