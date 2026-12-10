@@ -33,8 +33,8 @@ whichever provider reports it and however the provider words it.
 | When a window starts again | `Resets {time}`, `Resets in {duration}` | `Refreshes in`, `Renews` |
 | A reset time that has passed | `Reset available` | `Refresh available` |
 | Reload data from the server | `Refresh` | `Query`, `Load` |
-| Spend a manual reset | `Reset quota` | |
-| A manual reset you can spend (Codex, Claude) | `manual reset`, `Manual resets` for the count | `reset credit`, `reset grant`, `Banked resets` |
+| Spend a banked reset | `Use reset` | `Reset quota` |
+| A reset an account holds and you can spend (Codex) | `banked reset`, `Banked resets` for the list | `reset credit`, `reset grant`, `manual reset` |
 | End of a subscription | `Subscription ends {date}` | `Renewal time`, `Subscription expires` |
 | End of a consumable | `Expires {time}` | |
 | Short durations | `{n}s`, `{n}m`, `{n}h`, `{n}d {n}h` | `{n} min`, `{n} hr` |

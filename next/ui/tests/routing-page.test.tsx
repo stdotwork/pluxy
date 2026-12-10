@@ -1458,6 +1458,7 @@ test("left-out accounts are grouped by reason under plain headings, with each on
           }),
           left("x5", "exhausted", { until: soon }),
           left("x6", "disabled"),
+          left("h1", "waiting_for_home"),
           left("n2", "not_offered", { provider: "pluxy/codex" }),
         ],
       }),
@@ -1468,6 +1469,7 @@ test("left-out accounts are grouped by reason under plain headings, with each on
   expect(groups).toEqual([
     "cooling",
     "exhausted",
+    "waiting_for_home",
     "disabled",
     "excluded",
     "alias",
@@ -1481,6 +1483,7 @@ test("left-out accounts are grouped by reason under plain headings, with each on
     "rate limited on claude-x",
     "back in 1h 40m",
     "Limit used up",
+    "Waiting for home",
     "Turned off",
     "Left out by a model filter",
     "its excluded models match claude-*",

@@ -300,6 +300,19 @@ type GeminiUploadReply struct {
 // which follows in native events, each a JSON string holding the next piece of the body.
 type EndpointReply struct {
 	ContentType string `json:"content_type"`
+	// Status is the reply's HTTP status: 200, 201, 202 or 204, or 0 for 200.
+	Status int `json:"status,omitempty"`
+	// Headers are response headers by lower-case name; core sends only content-disposition.
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// EndpointReplyStatusOK reports whether core passes on status as an endpoint reply's status.
+func EndpointReplyStatusOK(status int) bool {
+	switch status {
+	case 0, 200, 201, 202, 204:
+		return true
+	}
+	return false
 }
 
 const (
@@ -736,7 +749,8 @@ type Tried struct {
 }
 
 // LeftOut is an account that serves the request's model and was not tried. State is the
-// account's health (ok, cooling, exhausted, needs_login, banned or disabled), paused while
+// account's health (ok, cooling, exhausted, needs_login, banned, disabled,
+// broken or waiting_for_home), paused while
 // routing holds back every account of its provider after the provider kept failing, busy while
 // the account was at its concurrency limit, skipped when the request's limits ended it before the
 // account's turn, quota_only when it only shows its quota, or other_pool when it is the same

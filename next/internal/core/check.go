@@ -97,10 +97,8 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 	k := c.checks
 	records := map[string]protocol.Credential{}
 	registrations := map[string]string{}
-	ranOut := map[string]bool{}
-	now := time.Now()
 	for _, r := range c.creds.Records() {
-		records[r.ID], registrations[r.ID], ranOut[r.ID] = r.Credential, r.Registration, r.LeaseRanOut(now)
+		records[r.ID], registrations[r.ID] = r.Credential, r.Registration
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -150,10 +148,6 @@ func (c *Core) checkAccounts(s *snapshot, accounts []route.Account) {
 		k.entries[a.ID] = e
 		if !host.ChecksAccounts(g.Info()) {
 			c.finishCheck(e, a.ID, nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("extension %s does not check accounts", a.Extension)}, false)
-			continue
-		}
-		if a.Managed && ranOut[a.ID] {
-			c.finishCheck(e, a.ID, nil, &llm.Error{Code: llm.CodeUnsupported, Message: "the token its home lent has run out; checked again once the home sends a new one"}, false)
 			continue
 		}
 		if exp := call.Credential; exp != nil && exp.ExpiresAt != 0 && exp.ExpiresAt <= time.Now().Unix() {

@@ -33,6 +33,14 @@ export interface SetupSignIn {
   provider: string;
   from: string;
   label: string;
+  movable?: boolean;
+}
+
+export interface SignInMoved {
+  account: string;
+  removed?: string;
+  connected?: ClientConnection;
+  problem?: string;
 }
 
 export interface SetupImport {
@@ -217,6 +225,7 @@ export const setupApi = (host: Host) => ({
       Object.keys(body).length > 0 ? body : undefined,
     );
   },
+  useSignIn: (from: string) => host.call<SignInMoved>("POST", `/setup/sign-ins/${one(from)}/use`),
   disconnectClient: (id: string) =>
     host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/disconnect`),
   testClient: (id: string, body?: { key_id?: string; model?: string }) => {

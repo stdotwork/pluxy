@@ -1495,7 +1495,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 	if key == "" && f.v8 == "openai-compatibility" {
 		cred = map[string]any{"kind": "none"}
 	}
-	if f.extension == Claude && strings.Contains(key, "sk-ant-oat") {
+	if f.extension == Claude && strings.HasPrefix(key, "sk-ant-oat") {
 		cred = map[string]any{"kind": "oauth", "access_token": key}
 	}
 	a := map[string]any{"id": id, "credential": cred}
@@ -1735,12 +1735,12 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				fmt.Sprintf("use-max-completion-tokens on %d of %d models: it now applies to all of them", maxCompletion, modelCount))
 		}
 	case "codex":
-		ws, err := boolean_(field(g, k, "websockets"), path+".websockets")
-		if err != nil {
-			return nil, err
-		}
-		if ws {
-			settings["websockets"] = true
+		if v := field(g, k, "websockets"); value(v) != nil {
+			ws, err := boolean_(v, path+".websockets")
+			if err != nil {
+				return nil, err
+			}
+			settings["websockets"] = ws
 		}
 		search, err := boolean_(field(g, k, "alpha-search"), path+".alpha-search")
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -32,17 +33,17 @@ type CommandError struct {
 func (e *CommandError) Error() string { return e.Message }
 
 func serveCommandRun(w http.ResponseWriter, r *http.Request, c Core) {
-	body, ok := ReadBody(w, r)
+	body, ok := respond.Body(w, r, respond.MaxBody)
 	if !ok {
 		return
 	}
 	if !utf8.Valid(body) {
-		WriteError(w, http.StatusBadRequest, "invalid_request", "request body is not valid UTF-8")
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "request body is not valid UTF-8")
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req management.CommandRunRequest
-	if !ReadOptionalJSON(w, r, &req) {
+	if !respond.ReadOptional(w, r, &req) {
 		return
 	}
 	run, refusal := c.RunCommand(r.Context(), req)
@@ -50,7 +51,7 @@ func serveCommandRun(w http.ResponseWriter, r *http.Request, c Core) {
 		if refusal.RetryAfterMS > 0 {
 			w.Header().Set("Retry-After", strconv.FormatInt((refusal.RetryAfterMS+999)/1000, 10))
 		}
-		WriteError(w, refusal.Status, refusal.Code, refusal.Message)
+		respond.Error(w, refusal.Status, refusal.Code, refusal.Message)
 		return
 	}
 	defer run.Close()
@@ -63,7 +64,7 @@ func serveCommandRun(w http.ResponseWriter, r *http.Request, c Core) {
 	}
 	res := bufferCommand(run, req.Command)
 	_ = rc.SetWriteDeadline(time.Now().Add(commandWriteWait))
-	WriteJSON(w, http.StatusOK, res)
+	respond.JSON(w, http.StatusOK, res)
 }
 
 var commandWriteWait = time.Minute

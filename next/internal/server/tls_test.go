@@ -62,14 +62,21 @@ func served(t *testing.T, c *CertFiles) string {
 func TestCertFilesReadAgainWhenChanged(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	stamp := time.Now().Add(-time.Hour)
+	writeFile := func(path string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stamp = stamp.Add(time.Second)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
 	write := func(certPEM, keyPEM []byte) {
 		t.Helper()
-		if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(certPath, certPEM)
+		writeFile(keyPath, keyPEM)
 	}
 	certA, keyA := selfSigned(t, "first")
 	write(certA, keyA)
@@ -88,15 +95,11 @@ func TestCertFilesReadAgainWhenChanged(t *testing.T) {
 	}
 
 	certC, keyC := selfSigned(t, "third")
-	if err := os.WriteFile(certPath, certC, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(certPath, certC)
 	if got := served(t, c); got != "renewed" {
 		t.Errorf("with a certificate that does not match its key, served %q, want renewed", got)
 	}
-	if err := os.WriteFile(keyPath, keyC, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(keyPath, keyC)
 	if got := served(t, c); got != "third" {
 		t.Errorf("once the key matches, served %q, want third", got)
 	}

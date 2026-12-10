@@ -55,6 +55,11 @@ func fakeExtension(mode string) {
 		credentialShapeFake(minor)
 		return
 	}
+	if m, ok := strings.CutPrefix(mode, "endpoint-reply-"); ok {
+		minor, _ := strconv.Atoi(m)
+		endpointReplyFake(minor)
+		return
+	}
 	if strings.HasPrefix(mode, "listen") {
 		listenFake(mode)
 		return
@@ -151,6 +156,12 @@ func fakeExtension(mode string) {
 	if minor, ok := strings.CutPrefix(mode, "plan-tier-"); ok {
 		n, _ := strconv.Atoi(minor)
 		planTierFake(n)
+		return
+	}
+	if rest, ok := strings.CutPrefix(mode, "reset-"); ok {
+		minor, variant, _ := strings.Cut(rest, "-")
+		n, _ := strconv.Atoi(minor)
+		resetFake(n, variant)
 		return
 	}
 	if mode == "models-from-17" {
@@ -535,7 +546,7 @@ func TestExtensionOutputIsRedacted(t *testing.T) {
 	generate(protocol.Account{ID: "set", Settings: json.RawMessage(`{"base_url":"https://up.example/v1","api_key":"` + settingKey + `"}`)})
 	generate(protocol.Account{ID: "set", Settings: json.RawMessage(`{"password":"` + password + `"}`)})
 	if _, e := ext.Refresh(ctx, protocol.Account{ID: "oauth", Credential: &protocol.Credential{
-		Kind: protocol.CredentialOAuth, AccessToken: "old-access-token-1234", RefreshToken: oldRefresh}}); e != nil {
+		Kind: protocol.CredentialOAuth, AccessToken: "old-access-token-1234", RefreshToken: oldRefresh}}, protocol.RefreshScheduled); e != nil {
 		t.Fatal(e)
 	}
 	generate(protocol.Account{ID: "oauth"})
@@ -587,7 +598,7 @@ func TestCallErrorsHoldNoSettingsSecret(t *testing.T) {
 	_, errs["check"] = ext.Check(ctx, account)
 	_, errs["quota"] = ext.Quota(ctx, account)
 	_, errs["models"] = ext.Models(ctx, account)
-	_, errs["refresh"] = ext.Refresh(ctx, account)
+	_, errs["refresh"] = ext.Refresh(ctx, account, protocol.RefreshScheduled)
 	login := ext.Login(ctx, account, protocol.Login{Method: "fail"})
 	errs["login"] = login.Next().Error
 	login.Close()
@@ -650,7 +661,7 @@ func TestFreshCredentialIsNotLoggedBeforeItsResult(t *testing.T) {
 			var got *protocol.Credential
 			if op == "refresh" {
 				var e *llm.Error
-				got, e = ext.Refresh(ctx, protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "old-refresh-1234"}})
+				got, e = ext.Refresh(ctx, protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "old-refresh-1234"}}, protocol.RefreshScheduled)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -832,7 +843,7 @@ func TestAccountClosedRequiresProtocolMinor20(t *testing.T) {
 			if _, e := ext.Quota(ctx, acct); e == nil || e.Code != c.want {
 				t.Errorf("quota: %+v, want code %s", e, c.want)
 			}
-			if _, e := ext.Refresh(ctx, acct); e == nil || e.Code != c.want {
+			if _, e := ext.Refresh(ctx, acct, protocol.RefreshScheduled); e == nil || e.Code != c.want {
 				t.Errorf("refresh: %+v, want code %s", e, c.want)
 			}
 			login := ext.Login(ctx, acct, protocol.Login{Method: "api_key"})
