@@ -46,6 +46,9 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 	m["model"] = req.Model
 	m["stream"] = req.Stream
 	for _, k := range removedFields {
+		if v, ok := m[k]; ok && v != nil && k != "stream_options" {
+			tr.Losses = llm.AddLoss(tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: k, Detail: "not sent to xAI"})
+		}
 		delete(m, k)
 	}
 	if _, ok := m["store"]; !ok {
