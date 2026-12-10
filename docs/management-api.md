@@ -627,7 +627,7 @@ single-use refresh token sign each other out. In order, core:
 2. adds its account through the login method of an installed extension that takes the file (the
    Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
    pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
-   works and pluxy got its credential after the file was last written; otherwise the file's replaces it;
+   is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
 3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
 4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core;
 5. reads the file once more and removes it if it is still the one core took.

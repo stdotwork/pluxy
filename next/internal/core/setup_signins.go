@@ -121,10 +121,12 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 		}
 		return true, nil
 	}
+	gone := false
 	for renewed := false; ; renewed = true {
 		same, err := unchanged()
 		if isNotFound(err) {
-			return left(path + " went away while pluxy took it")
+			gone = true
+			break
 		}
 		if err != nil {
 			return left("pluxy took the sign-in but could not read " + path + " again: " + c.scrub(err.Error()))
@@ -144,6 +146,9 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 		return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
 	}
 	moved.Connected = &conn
+	if gone {
+		return moved, nil
+	}
 	if same, err := unchanged(); err != nil || !same {
 		return left(found.client + " changed " + path + " while pluxy pointed it at pluxy")
 	}
