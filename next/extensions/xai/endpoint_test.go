@@ -96,12 +96,15 @@ func TestCompactBaseURL(t *testing.T) {
 }
 
 func TestCompactFitsTheEffort(t *testing.T) {
-	for _, tc := range []struct{ model, body, want string }{
-		{"grok-4.5", `{"model":"grok-4.5","input":[],"reasoning":{"effort":"xhigh"}}`, `{"model":"grok-4.5","input":[],"reasoning":{"effort":"high"}}`},
-		{"grok-4.20-0309-non-reasoning", `{"model":"grok-4.20-0309-non-reasoning","input":[],"reasoning":{"effort":"high"}}`, `{"model":"grok-4.20-0309-non-reasoning","input":[]}`},
-		{"grok-4.6", `{"model":"grok-4.6","input":[],"reasoning":{"effort":"high"}}`, `{"model":"grok-4.6","input":[],"reasoning":{"effort":"high"}}`},
+	rememberEfforts("compact-own-levels", []protocol.Model{{ID: "grok-4.7", Capabilities: &protocol.ModelCapabilities{Reasoning: true, ReasoningLevels: []string{"low", "high"}}}}, nil)
+	for _, tc := range []struct{ name, account, model, suffix, body, want string }{
+		{"fitted down", "no-such-account", "grok-4.5", "", `{"model":"grok-4.5","input":[],"reasoning":{"effort":"xhigh"}}`, `{"model":"grok-4.5","input":[],"reasoning":{"effort":"high"}}`},
+		{"dropped", "no-such-account", "grok-4.20-0309-non-reasoning", "", `{"model":"grok-4.20-0309-non-reasoning","input":[],"reasoning":{"effort":"high"}}`, `{"model":"grok-4.20-0309-non-reasoning","input":[]}`},
+		{"kept", "no-such-account", "grok-4.6", "", `{"model":"grok-4.6","input":[],"reasoning":{"effort":"high"}}`, `{"model":"grok-4.6","input":[],"reasoning":{"effort":"high"}}`},
+		{"the name's level", "no-such-account", "grok-4.5", "xhigh", `{"model":"grok-4.5","input":[]}`, `{"model":"grok-4.5","input":[],"reasoning":{"effort":"high"}}`},
+		{"the account's own levels", "compact-own-levels", "grok-4.7", "", `{"model":"grok-4.7","input":[],"reasoning":{"effort":"xhigh"}}`, `{"model":"grok-4.7","input":[],"reasoning":{"effort":"high"}}`},
 	} {
-		t.Run(tc.model, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			var sent []byte
 			srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				sent, _ = io.ReadAll(r.Body)
@@ -110,7 +113,8 @@ func TestCompactFitsTheEffort(t *testing.T) {
 			})))
 			defer srv.Close()
 			set, _ := json.Marshal(map[string]string{"base_url": srv.URL})
-			_ = endpoint(t.Context(), sdk.Call{Account: protocol.Account{ID: "no-such-account", Settings: set, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "local-fixture"}}, Request: llm.Request{Model: tc.model, Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(tc.body)}}}, nil)
+			req := llm.Request{Model: tc.model, Options: llm.Options{ThinkingSuffix: tc.suffix}, Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(tc.body)}}
+			_ = endpoint(t.Context(), sdk.Call{Account: protocol.Account{ID: tc.account, Settings: set, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "local-fixture"}}, Request: req}, nil)
 			sameJSON(t, "upstream compaction request", sent, tc.want)
 		})
 	}
