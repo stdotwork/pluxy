@@ -45,7 +45,7 @@ func startWSTraceCore(t *testing.T) wsTraceCore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: NewHandler(fixedSource{g})}
+	srv := &http.Server{Handler: NewHandler(fixedSource{g}, nil)}
 	go srv.Serve(ln)
 	t.Cleanup(g.RequestLog.Wait)
 	t.Cleanup(func() { srv.Close() })
@@ -153,7 +153,7 @@ func TestWebSocketRequestsListsTheTurnByTheClientsTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: NewHandler(fixedSource{g})}
+	srv := &http.Server{Handler: NewHandler(fixedSource{g}, nil)}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 	core := wsTraceCore{g: g, addr: ln.Addr().String()}
@@ -214,7 +214,7 @@ func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: NewHandler(fixedSource{g})}
+	srv := &http.Server{Handler: NewHandler(fixedSource{g}, nil)}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
