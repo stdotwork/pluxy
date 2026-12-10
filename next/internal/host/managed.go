@@ -150,6 +150,7 @@ type Managed struct {
 	ext       *Extension
 	state     string
 	starting  chan struct{}
+	probing   bool
 	leases    int
 	calls     int
 	holds     int
@@ -324,6 +325,12 @@ func (g *Managed) State() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.state
+}
+
+func (g *Managed) InQuarantine() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.state == StateQuarantined || g.probing
 }
 
 func (g *Managed) SetPolicy(p Policy) {
@@ -634,7 +641,7 @@ func (g *Managed) start(restart, probe bool) bool {
 		g.restart = nil
 	}
 	ch := make(chan struct{})
-	g.starting = ch
+	g.starting, g.probing = ch, probe
 	g.setState(StateStarting)
 	g.mu.Unlock()
 
@@ -655,7 +662,7 @@ func (g *Managed) start(restart, probe bool) bool {
 		ext.Stop()
 		g.mu.Lock()
 	}
-	g.starting = nil
+	g.starting, g.probing = nil, false
 	close(ch)
 	defer g.mu.Unlock()
 	switch {

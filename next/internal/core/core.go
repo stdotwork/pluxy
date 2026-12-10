@@ -103,6 +103,7 @@ type Core struct {
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
+	resetting      sync.Map
 	pkgDir         string
 	registryClient *http.Client
 
@@ -937,7 +938,7 @@ func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, 
 		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint {
 			if g.Refused() {
 				known = nil
-			} else if g.State() != host.StateQuarantined {
+			} else if !g.InQuarantine() {
 				return g, nil
 			}
 		}
@@ -1210,9 +1211,11 @@ func (c *Core) reserved(id string) bool {
 
 func (c *Core) takenByConfig(id string) bool {
 	s := c.cur.Load()
-	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool {
-		return strings.EqualFold(a.ID, id) || c.state.PublicID(a.ID) == id
-	})
+	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool { return c.holds(a.ID, id) })
+}
+
+func (c *Core) holds(held, id string) bool {
+	return strings.EqualFold(held, id) || c.state.PublicID(held) == id
 }
 
 func sameAccount(old, cur *route.Account) bool {

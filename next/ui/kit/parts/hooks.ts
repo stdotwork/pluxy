@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
-import { type Account, problem, type QuotaLimit, type QuotaReply } from "../api";
+import { type Account, problem, type QuotaLimit, type QuotaReply, type QuotaReset } from "../api";
 import type { Reply } from "../host";
 import { usePrivacy } from "../privacy";
 import { KitContext, useKit } from "../ui";
@@ -37,7 +37,7 @@ export interface Windows {
   limits: QuotaLimit[];
   plan?: string;
   tier?: string;
-  resets?: number;
+  resets?: QuotaReset[];
   endsAt?: number;
   error?: string;
   at?: number;
@@ -82,9 +82,9 @@ export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   const why = problem(r);
   if (why !== undefined) return { state: "failed", limits: [], error: why, at };
   const quota = r.body?.quota;
-  const limits = (quota?.limits ?? []).filter((l) => l.id !== "reset_credits");
+  const limits = quota?.limits ?? [];
   const plan = quota?.plan?.trim() || undefined;
-  const resets = quota?.limits.find((l) => l.id === "reset_credits")?.remaining;
+  const resets = quota?.resets?.length ? quota.resets : undefined;
   const endsAt = quota?.plan_ends_at || undefined;
   const tier = quota?.plan_tier || undefined;
   return { state: limits.length > 0 ? "read" : "none", limits, plan, tier, resets, endsAt, at };

@@ -407,6 +407,9 @@ func (c *Core) setupCoreTarget() (string, bool) {
 func (c *Core) Setup(ctx context.Context) management.Setup {
 	firstRun, scanning, scannedAt, found := c.setup.snapshot()
 	c.liveImports(found.Imports)
+	if scannedAt != nil {
+		found.SignIns = scanSignIns(userHomeDir())
+	}
 	listen, _ := c.setupCoreTarget()
 	if listen != "" {
 		found.Core = setupCoreInfo(listen)
@@ -430,9 +433,9 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 	}
 }
 
-func (c *Core) SetUpdateCheck(on bool) error {
+func (c *Core) SetUpdateCheck(on bool, check versionCheck) error {
 	if c.Config().Packages.UpdateCheck != on {
-		err := c.WriteConfig(fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigIf(check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
 			return d.Set(configdoc.Bool(on), "packages", "update_check")
 		}))
 		if err != nil {
@@ -558,8 +561,13 @@ func (c *Core) handleSetup(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
+		check := c.ifMatchCheck(r)
+		if err := c.checkOnDisk(check); err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
 		if req.UpdateCheck != nil {
-			if err := c.SetUpdateCheck(*req.UpdateCheck); err != nil {
+			if err := c.SetUpdateCheck(*req.UpdateCheck, check); err != nil {
 				c.writeChangeError(w, err)
 				return
 			}
@@ -1120,43 +1128,6 @@ func parseVersionOutput(out string) string {
 		return m[1]
 	}
 	return ""
-}
-
-func scanSignIns(home string) []management.SetupSignIn {
-	out := []management.SetupSignIn{}
-	if home == "" {
-		return out
-	}
-	checks := []struct {
-		path     string
-		provider string
-		from     string
-		label    string
-	}{
-		{
-			path:     filepath.Join(home, ".codex", "auth.json"),
-			provider: "pluxy/codex",
-			from:     "codex",
-			label:    "Codex is signed in on this computer",
-		},
-		{
-			path:     filepath.Join(home, ".claude", ".credentials.json"),
-			provider: "pluxy/claude",
-			from:     "claude-code",
-			label:    "Claude Code is signed in on this computer",
-		},
-	}
-	for _, c := range checks {
-		info, err := os.Stat(c.path)
-		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			out = append(out, management.SetupSignIn{
-				Provider: c.provider,
-				From:     c.from,
-				Label:    c.label,
-			})
-		}
-	}
-	return out
 }
 
 var scanProcRoot = "/proc"

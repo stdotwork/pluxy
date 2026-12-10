@@ -24,6 +24,8 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			return videos(ctx, call, out)
 		}
 		switch call.Request.Native.Format {
+		case llm.FormatOpenAIREST:
+			return openAIRESTVideos(ctx, call, out)
 		case llm.FormatOpenAIResponsesCompact:
 			return compact(ctx, call, out)
 		case llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits:

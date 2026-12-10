@@ -45,11 +45,11 @@ type extBlock struct {
 	wrote bool
 }
 
-func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportReport, error) {
-	return c.importCPA(req, "", nil)
+func (c *Core) ImportCPA(req management.SetupImportRequest, check versionCheck) (management.ImportReport, error) {
+	return c.importCPA(req, "", nil, check)
 }
 
-func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount) (management.ImportReport, error) {
+func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount, check versionCheck) (management.ImportReport, error) {
 	path, err := importPath(req.Config, "config")
 	if err != nil {
 		return management.ImportReport{}, err
@@ -151,7 +151,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 				return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 			}
 		}
-		if err := c.WriteConfig("management API: CLIProxyAPI import", merge); err != nil {
+		if err := c.writeConfigIf(check, "management API: CLIProxyAPI import", merge); err != nil {
 			var ee *editError
 			if errors.As(err, &ee) {
 				return management.ImportReport{}, ee
@@ -164,22 +164,22 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 	led.Merge(res.Ledger)
 	var imported []legacy.AuthFile
 	if p.folder != nil {
-		reserved := map[string]bool{}
-		for _, a := range c.Config().Accounts() {
-			reserved[strings.ToLower(a.ID)] = true
-		}
+		var planned []string
 		var store legacy.Creator = c.creds
 		if req.DryRun {
 			for id, item := range res.Accounts {
 				if !p.skipped[id] && item != "" {
-					reserved[strings.ToLower(id)] = true
+					planned = append(planned, id)
 				}
 			}
 			store = &dryStore{have: c.creds.Records()}
 		}
 		files, taken := c.withoutTurnedOff(p.folder.Files, turnedOff)
 		var more []legacy.Skipped
-		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool { return reserved[strings.ToLower(id)] })
+		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool {
+			pub := c.state.PublicID(id)
+			return c.creds.ConfigTaken(id) || slices.ContainsFunc(planned, func(p string) bool { return c.holds(p, id) || c.holds(p, pub) })
+		})
 		taken = append(taken, more...)
 		if err != nil {
 			done := map[string]bool{}
@@ -607,7 +607,7 @@ func (c *Core) handleSetupImport(m *server.Management) {
 		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
-		rep, err := c.ImportCPA(req)
+		rep, err := c.ImportCPA(req, c.ifMatchCheck(r))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return

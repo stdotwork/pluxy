@@ -38,16 +38,16 @@ const SETTINGS = {
   base_url: "http://127.0.0.1:41999",
   model: "gpt-6.1-sol",
   models: [
-    { model: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_window: 400000 },
+    { model: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_window: 400000, reasoning_efforts: ["low", "high"] },
     { model: "claude-opus-5-5", name: "", context_window: 200000 },
   ],
 };
 
 const ENTRIES =
   '[model."pluxy/gpt-6.1-sol"]\nmodel = "gpt-6.1-sol"\nbase_url = "http://127.0.0.1:41999/v1"\n' +
-  'name = "GPT-6.1 Sol"\napi_key = "@KEY@"\napi_backend = "chat_completions"\ncontext_window = 400000\n\n' +
+  'name = "GPT-6.1 Sol"\napi_key = "@KEY@"\napi_backend = "responses"\ncontext_window = 400000\nreasoning_efforts = ["low", "high"]\n\n' +
   '[model."pluxy/claude-opus-5-5"]\nmodel = "claude-opus-5-5"\nbase_url = "http://127.0.0.1:41999/v1"\n' +
-  'name = "claude-opus-5-5"\napi_key = "@KEY@"\napi_backend = "chat_completions"\ncontext_window = 200000\n';
+  'name = "claude-opus-5-5"\napi_key = "@KEY@"\napi_backend = "responses"\ncontext_window = 200000\n';
 
 function configs(home: string, login: string) {
   const grok = join(home, ".grok");
@@ -85,8 +85,8 @@ function configs(home: string, login: string) {
   put(unknown, unknownBytes);
 
   const models = [
-    { model: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_window: 400000 },
-    { model: "claude-opus-5-5", name: "claude-opus-5-5", context_window: 200000 },
+    { model: "gpt-6.1-sol", name: "GPT-6.1 Sol", context_window: 400000, reasoning_efforts: ["low", "high"] },
+    { model: "claude-opus-5-5", name: "claude-opus-5-5", context_window: 200000, reasoning_efforts: [] },
   ];
   return {
     home,

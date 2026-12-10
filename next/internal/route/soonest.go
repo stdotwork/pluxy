@@ -87,7 +87,7 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, n
 		r := s.readings[id].QuotaReading
 		if r.Quota == nil || r.At.Before(asked) {
 			kept := *q
-			kept.Limits = slices.Clone(q.Limits)
+			kept.Limits, kept.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
 			r.At, r.Quota = now, &kept
 			if r.Checked.IsZero() {
 				r.Checked, r.Source = now, SourceCheck
