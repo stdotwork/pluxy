@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -129,8 +130,8 @@ func TestAnAccountTurnedOffStaysOffAcrossReloadAndRestart(t *testing.T) {
 	if err := json.Unmarshal(b, &saved); err != nil || saved.Format == nil || *saved.Format != 0 || len(saved.Accounts) != 1 || saved.Accounts[0] != "a" {
 		t.Fatalf("%s holds %s (%v), want format 0 and [a]", file, b, err)
 	}
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("%s: %v %v, want mode 0600", file, info, err)
+	if private, err := testenv.PrivateFile(file); err != nil || !private {
+		t.Fatalf("%s: private %v, %v", file, private, err)
 	}
 
 	r.core.Stop()

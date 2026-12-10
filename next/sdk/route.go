@@ -29,6 +29,10 @@ type StrategyCall struct {
 	// Candidates are the accounts core would choose between now; always at least two. They carry
 	// no credential.
 	Candidates []protocol.RouteCandidate
+	// Preview is set when core asks what the strategy would answer now for a dry run (pluxy
+	// route), not for a request: the handler must answer as it would for a request and change no
+	// state it keeps. Request is empty then.
+	Preview bool
 	// BudgetMS is how long core waits for the result, from when it sent the call. ctx ends then.
 	BudgetMS int64
 }
@@ -76,6 +80,11 @@ type VirtualModelCall struct {
 	// Prompt is the text of the request's last user message, at most protocol.MaxRoutePrompt
 	// bytes. Core sends it only when the virtual model declares needs: ["prompt"] in its manifest.
 	Prompt string
+	// Preview is set when core asks what the virtual model would answer now for a dry run (pluxy
+	// route), not for a request: the handler must answer as it would for a request and change no
+	// state it keeps. Core keeps no State from a preview's result. Request and Prompt are empty
+	// then.
+	Preview bool
 	// BudgetMS is how long core waits for the result, from when it sent the call. ctx ends then.
 	BudgetMS int64
 }
@@ -123,7 +132,7 @@ func (s *server) decide(ctx context.Context, c *protocol.RouteCall, out *protoco
 		}
 		r := c.Strategy
 		res, err := runStrategy(ctx, h, &StrategyCall{ID: c.ID, Strategy: c.Router, Model: r.Model, Reason: r.Reason, Failed: r.Failed,
-			Request: r.Request, Candidates: r.Candidates, BudgetMS: c.BudgetMS})
+			Request: r.Request, Candidates: r.Candidates, Preview: c.Preview, BudgetMS: c.BudgetMS})
 		if err != nil {
 			return err
 		}
@@ -139,7 +148,7 @@ func (s *server) decide(ctx context.Context, c *protocol.RouteCall, out *protoco
 		}
 		r := c.Model
 		res, err := runVirtualModel(ctx, h, &VirtualModelCall{ID: c.ID, Model: r.Model, Reason: r.Reason, Previous: r.Previous,
-			Failed: r.Failed, State: r.State, Request: r.Request, Prompt: r.Prompt, BudgetMS: c.BudgetMS})
+			Failed: r.Failed, State: r.State, Request: r.Request, Prompt: r.Prompt, Preview: c.Preview, BudgetMS: c.BudgetMS})
 		if err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -18,6 +19,10 @@ func cheapHash(key string) (string, error) {
 
 func TestMain(m *testing.M) {
 	hashKey = cheapHash
+	testenv.ApplyProgramEnv()
+	if _, ok := os.LookupEnv("CORETEST_TOOL_SAYS"); ok {
+		serveToolFake()
+	}
 	switch id := os.Getenv(protocol.EnvExtensionID); {
 	case id == echoFakeID:
 		serveEchoFake()
