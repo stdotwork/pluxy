@@ -50,7 +50,7 @@ func ApplyProgramEnv() {
 	if err != nil {
 		return
 	}
-	f, err := os.Open(filepath.Join(filepath.Dir(self), programEnvFile))
+	f, err := private.Open(filepath.Join(filepath.Dir(self), programEnvFile))
 	if err != nil {
 		return
 	}
@@ -64,7 +64,7 @@ func ApplyProgramEnv() {
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := private.Open(src)
 	if err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func PrivateFile(path string) (bool, error) {
 		}
 		return info.Mode().Perm() == 0o600, nil
 	}
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		return false, err
 	}

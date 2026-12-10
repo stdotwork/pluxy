@@ -43,9 +43,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@fa51344246423bb1896f389ae2a83b9784ddb363 # 1.97.0
-        with:
-          targets: ${{ matrix.target }}
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -t "$RUST_TARGET"
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - name: Build the programs this platform's manifests name
         env:
           PLATFORM: ${{ matrix.platform }}

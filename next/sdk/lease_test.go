@@ -104,3 +104,52 @@ func TestCallOnlyKeepsAnAPIKey(t *testing.T) {
 		t.Errorf("CallOnly = %+v, %v", got, err)
 	}
 }
+
+func TestUseResetCall(t *testing.T) {
+	var got UseResetCall
+	outcome := protocol.ResetUsed
+	ext := Extension{ID: "test/reset", Version: "0.0.0",
+		Generate: func(context.Context, Call, *Stream) error { return nil },
+		UseReset: func(_ context.Context, call UseResetCall) (protocol.ResetResult, error) {
+			got = call
+			return protocol.ResetResult{Outcome: outcome, Message: "2 limits reset"}, nil
+		},
+	}
+	if !slices.Contains(ext.operations(), protocol.OpUseReset) {
+		t.Fatalf("operations %v do not list use_reset", ext.operations())
+	}
+	socket, _, _ := startServe(t, ext)
+	call := protocol.Call{Type: protocol.TypeCall, ID: "u", Op: protocol.OpUseReset, Account: &protocol.Account{ID: "a"},
+		Reset: &protocol.ResetUse{ID: "r1", RequestID: "req-12345678"}}
+	r := leaseReply(t, socket, call)
+	if r.Type != protocol.TypeResetResult || r.ResetResult == nil || r.ResetResult.Outcome != protocol.ResetUsed || r.ResetResult.Message != "2 limits reset" {
+		t.Fatalf("got %+v, want reset.result used", r)
+	}
+	if got.Account.ID != "a" || got.Reset.ID != "r1" || got.Reset.RequestID != "req-12345678" {
+		t.Errorf("handler call = %+v, want the account and the reset sent", got)
+	}
+
+	outcome = "spent"
+	if r := leaseReply(t, socket, call); r.Error == nil || r.Error.Code != llm.CodeInternal {
+		t.Errorf("an outcome outside the four: got %+v, want an internal error", r.Event)
+	}
+	outcome = protocol.ResetUsed
+	bad := call
+	bad.Reset = &protocol.ResetUse{ID: "r1", RequestID: "short"}
+	if r := leaseReply(t, socket, bad); r.Error == nil || r.Error.Code != llm.CodeInvalidRequest {
+		t.Errorf("a bad request id: got %+v, want invalid_request", r.Event)
+	}
+}
+
+func TestUseResetWithoutHandler(t *testing.T) {
+	ext := Extension{ID: "test/noreset", Version: "0.0.0", Generate: func(context.Context, Call, *Stream) error { return nil }}
+	if slices.Contains(ext.operations(), protocol.OpUseReset) {
+		t.Fatal("operations list use_reset without a handler")
+	}
+	socket, _, _ := startServe(t, ext)
+	r := leaseReply(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "u", Op: protocol.OpUseReset, Account: &protocol.Account{ID: "a"},
+		Reset: &protocol.ResetUse{ID: "r1", RequestID: "req-12345678"}})
+	if r.Error == nil || r.Error.Code != llm.CodeUnsupported {
+		t.Errorf("got %+v, want unsupported", r.Event)
+	}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const (
@@ -197,7 +198,7 @@ func within(dir, path string) bool {
 func describe(home, config string) (authDir, address string, tls bool) {
 	authDir = filepath.Join(home, ".cli-proxy-api")
 	address = ":" + strconv.Itoa(defaultPort)
-	file, err := os.Open(config)
+	file, err := private.Open(config)
 	if err != nil {
 		return authDir, address, false
 	}

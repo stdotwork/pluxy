@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"io/fs"
 	"log"
 	"maps"
@@ -43,11 +44,11 @@ type extBlock struct {
 	wrote bool
 }
 
-func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportReport, error) {
-	return c.importCPA(req, "", nil)
+func (c *Core) ImportCPA(req management.SetupImportRequest, check versionCheck) (management.ImportReport, error) {
+	return c.importCPA(req, "", nil, check)
 }
 
-func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount) (management.ImportReport, error) {
+func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount, check versionCheck) (management.ImportReport, error) {
 	path, err := importPath(req.Config, "config")
 	if err != nil {
 		return management.ImportReport{}, err
@@ -114,7 +115,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 			"pluxy runs on a config.yaml, which it already reads with CLIProxyAPI's key names; an import writes pluxy's JSON config (pluxy init writes one)"}
 	}
 
-	cur, err := os.ReadFile(c.opts.ConfigPath)
+	cur, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 	}
@@ -149,7 +150,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 				return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 			}
 		}
-		if err := c.WriteConfig("management API: CLIProxyAPI import", merge); err != nil {
+		if err := c.writeConfigIf(check, "management API: CLIProxyAPI import", merge); err != nil {
 			var ee *editError
 			if errors.As(err, &ee) {
 				return management.ImportReport{}, ee
@@ -590,7 +591,7 @@ func (c *Core) handleSetupImport(m *server.Management) {
 		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
-		rep, err := c.ImportCPA(req)
+		rep, err := c.ImportCPA(req, c.ifMatchCheck(r))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return

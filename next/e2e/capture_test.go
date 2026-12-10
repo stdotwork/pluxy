@@ -408,15 +408,19 @@ var cutMessage = strings.Repeat(cutSecret, (300<<10)/len(cutSecret))
 
 func readLog(t *testing.T, dir, pattern string) string {
 	t.Helper()
-	matches, _ := filepath.Glob(filepath.Join(dir, "logs", pattern))
-	for _, m := range matches {
-		b, _ := os.ReadFile(m)
-		if strings.Contains(string(b), " bytes not logged ...]") {
-			return string(b)
+	var matches []string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		matches, _ = filepath.Glob(filepath.Join(dir, "logs", pattern))
+		for _, m := range matches {
+			b, _ := os.ReadFile(m)
+			if strings.Contains(string(b), " bytes not logged ...]") {
+				return string(b)
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no request log %s with a cut body among %v", pattern, matches)
 		}
 	}
-	t.Fatalf("no request log %s with a cut body among %v", pattern, matches)
-	return ""
 }
 
 func wantNoCutSecretPart(t *testing.T, text string) {
@@ -598,7 +602,7 @@ func TestUpstreamCaptureDevinReplyLoggedWhole(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(reply), "devin-whole-") {
 		t.Fatalf("request: %d %s", resp.StatusCode, reply)
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, "logs", "v1-chat-completions-*.log"))
+	matches := waitLogFiles(filepath.Join(dir, "logs", "v1-chat-completions-*.log"), 1)
 	if len(matches) != 1 {
 		t.Fatalf("request logs %v, want one", matches)
 	}

@@ -16,8 +16,11 @@ func writeOne(t *testing.T, dir string) []string {
 		return &requestEntry{at: time.Now(), method: "POST", url: &url.URL{Path: "/v1/responses"}, trace: newTrace(),
 			body: []byte("client text"), status: status, replyTitle: "RESPONSE"}
 	}
-	(&RequestLog{Dir: dir, All: true}).write(entry(200))
-	(&RequestLog{Dir: dir}).write(entry(500))
+	all, failed := &RequestLog{Dir: dir, All: true}, &RequestLog{Dir: dir}
+	all.write(entry(200))
+	failed.write(entry(500))
+	all.Wait()
+	failed.Wait()
 	return pt.Names(t, dir)
 }
 

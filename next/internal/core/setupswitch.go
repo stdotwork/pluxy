@@ -79,7 +79,7 @@ func (c *Core) SetListeners(l Listeners) {
 func (c *Core) switchPath() string { return filepath.Join(StateDir(c.opts.ConfigPath), switchFileName) }
 
 func (c *Core) loadSwitch() (*switchRecord, error) {
-	b, err := os.ReadFile(c.switchPath())
+	b, err := private.ReadFile(c.switchPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -196,9 +196,14 @@ type switchState struct {
 	linked  []linkedLogin
 }
 
-func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest) (management.SwitchReport, error) {
+func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest, check versionCheck) (management.SwitchReport, error) {
 	c.switchMu.Lock()
 	defer c.switchMu.Unlock()
+	if !req.DryRun {
+		if err := c.checkOnDisk(check); err != nil {
+			return management.SwitchReport{}, err
+		}
+	}
 	if c.listeners == nil {
 		return management.SwitchReport{}, &editError{http.StatusConflict, "conflict", "this core cannot take another address while it runs"}
 	}
@@ -297,7 +302,7 @@ func importCounts(imp management.ImportReport) string {
 
 func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) (*switchPlan, error) {
 	importReq := management.SetupImportRequest{Config: st.setup.Config, AuthDir: st.authDir, DryRun: true}
-	imp, err := c.importCPA(importReq, st.answers, st.known)
+	imp, err := c.importCPA(importReq, st.answers, st.known, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +333,7 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 
 	p.steps = append(p.steps, &switchStep{what: "import", detail: importCounts(imp), act: func(ctx context.Context, s *switchStep) error {
 		importReq.DryRun = false
-		got, err := c.importCPA(importReq, st.answers, st.known)
+		got, err := c.importCPA(importReq, st.answers, st.known, nil)
 		if err != nil {
 			return err
 		}
@@ -946,7 +951,7 @@ func (c *Core) handleSetupSwitch(m *server.Management) {
 		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
-		rep, err := c.SwitchFromCPA(r.Context(), req)
+		rep, err := c.SwitchFromCPA(r.Context(), req, c.ifMatchCheck(r))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
