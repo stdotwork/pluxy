@@ -215,16 +215,18 @@ const (
 	ActionCheckProvider = route.ActionCheckProvider
 	ActionWait          = route.ActionWait
 	ActionTurnOn        = route.ActionTurnOn
+	ActionCheckHome     = route.ActionCheckHome
 )
 
 const (
-	HealthOK         = route.HealthOK
-	HealthCooling    = route.HealthCooling
-	HealthExhausted  = route.HealthExhausted
-	HealthNeedsLogin = route.HealthNeedsLogin
-	HealthBanned     = route.HealthBanned
-	HealthDisabled   = route.HealthDisabled
-	HealthBroken     = route.HealthBroken
+	HealthOK             = route.HealthOK
+	HealthCooling        = route.HealthCooling
+	HealthExhausted      = route.HealthExhausted
+	HealthNeedsLogin     = route.HealthNeedsLogin
+	HealthWaitingForHome = route.HealthWaitingForHome
+	HealthBanned         = route.HealthBanned
+	HealthDisabled       = route.HealthDisabled
+	HealthBroken         = route.HealthBroken
 
 	SourceProvider   = route.SourceProvider
 	SourceBackoff    = route.SourceBackoff

@@ -322,7 +322,7 @@ func (l *LoginCall) expired() *llm.Error {
 	return l.ext.overLimitError(l.over)
 }
 
-func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+func (e *Extension) Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	proxy, perr := e.outbound(&account, nil)
 	if perr != nil {
 		return nil, perr
@@ -340,6 +340,9 @@ func (e *Extension) Refresh(ctx context.Context, account protocol.Account) (*pro
 	release, minted := e.out.hold(), false
 	defer func() { release(minted) }()
 	call := protocol.Call{Type: protocol.TypeCall, ID: e.nextID(), Op: protocol.OpRefresh, Account: &account}
+	if e.info.ProtocolMinor >= protocol.RefreshReasonMinor {
+		call.RefreshReason = reason
+	}
 	if err := protocol.WriteFrame(conn, call); err != nil {
 		return nil, callError(ctx, e, redact, err)
 	}
