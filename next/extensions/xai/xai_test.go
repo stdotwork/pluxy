@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +58,28 @@ func TestRemovedFields(t *testing.T) {
 	got := responsesBody(t, `{"model":"grok-4.6","input":[],"stop":["x"],"previous_response_id":"resp_1",
 		"prompt_cache_retention":"24h","safety_identifier":"u","stream_options":{"include_usage":true},"temperature":0.2}`)
 	sameJSON(t, "removed fields", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"temperature":0.2}`)
+}
+
+func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {
+	req, err := openairesponses.ParseRequest([]byte(`{"model":"grok-4.6","input":[],"stop":["x"],"previous_response_id":"resp_1",
+		"prompt_cache_retention":null,"safety_identifier":"u","stream_options":{"include_usage":true}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"stop", "previous_response_id", "safety_identifier"}
+	_, tr, err := buildBody(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := tr.DroppedPaths(); !slices.Equal(d, want) {
+		t.Errorf("dropped %q, want %q", d, want)
+	}
+	req.DropPolicy = llm.DropReject
+	_, _, err = buildBody(req)
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || !slices.Equal(e.Dropped, want) {
+		t.Errorf("reject policy: %v, want unsupported naming %q", err, want)
+	}
 }
 
 func TestStoreAndInclude(t *testing.T) {
