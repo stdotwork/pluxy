@@ -122,3 +122,11 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	defaults, _ := json.Marshal(grantSettings)
 	return &protocol.Grant{Credential: credential, Settings: defaults}, nil
 }
+
+func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
+	if c := call.Account.Credential; c == nil || c.Kind != protocol.CredentialAPIKey {
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential,
+			Message: "this account has no API key to lend: add the server on the device itself"}
+	}
+	return sdk.LeaseKey(call.Account.Credential)
+}
