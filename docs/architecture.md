@@ -400,7 +400,6 @@ match.
   (`next/internal/core/configaccounts.go`): `configdoc`'s `SetAccount` splices the changed members
   into a JSON file and leaves every other byte as it was.
 - A failure before the reply starts moves to another account only when the extension marks it
-<<<<<<< HEAD
   retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`,
   over HTTP and on its upstream WebSocket alike, until its first content, for at most 5 seconds
   (counted on the WebSocket from sending the request) or 48 events
@@ -408,15 +407,8 @@ match.
   sends inside a stream it has opened reaches core before anything else and moves to another
   account, as does one that arrives after the 5 seconds when nothing was sent yet. A WebSocket
   client sees `response.created`, and can interrupt, only once the hold ends. A 401 on a sign-in
-  account first renews the credential and retries once. A prompt over the context window fails
-  that request alone and blocks nothing.
-=======
-  retry-safe. The Codex extension holds a stream's `response.created` and `response.in_progress`
-  until its first content, for at most 5 seconds or 48 events (`next/extensions/codex/bootstrap.go`),
-  so an overload, rate limit or used-up quota the upstream sends inside a stream it has opened
-  reaches core before anything else and moves to another account. A 401 on a sign-in account first renews the credential and retries once, unless its provider already refused to renew it. A prompt over
-  the context window fails that request alone and blocks nothing.
->>>>>>> origin/main
+  account first renews the credential and retries once, unless its provider already refused to
+  renew it. A prompt over the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after
   `routing.pause_provider_after` failures in a row across the accounts that send to the same
   upstream (an account's failures in one request count once until the upstream answers it, so a
