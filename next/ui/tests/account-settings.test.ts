@@ -3,7 +3,7 @@ import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api";
 import { AccountSettings } from "../kit/pages/accountSettings";
-import { accountChange, draftOf, servedNames } from "../kit/pages/accountSettings.helpers";
+import { accountChange, codexWebSocketsOn, draftOf, servedNames } from "../kit/pages/accountSettings.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 
 const account = (settingsJSON: string, inexact?: boolean): Account => ({
@@ -320,4 +320,19 @@ test("hidden patterns are sent trimmed without empty rows, none is null, and * s
   expect(accountChange(a, { ...draftOf(a), excluded: [""] })).toEqual({ change: { excluded_models: null } });
   const all: Account = { ...plain, excluded_models: ["*"] };
   expect(renderToString(h(AccountSettings, { account: all }))).toContain("* (every model)");
+});
+
+test("the Codex WebSocket switch reads on for OpenAI's own hosts unless turned off", () => {
+  for (const [settings, on] of [
+    [null, true],
+    [{}, true],
+    [{ base_url: "https://chatgpt.com/backend-api/codex" }, true],
+    [{ base_url: "https://API.openai.com/v1" }, true],
+    [{ base_url: "https://relay.example.com/v1" }, false],
+    [{ base_url: "not a url" }, false],
+    [{ websockets: false }, false],
+    [{ base_url: "https://relay.example.com/v1", websockets: true }, true],
+  ] as const) {
+    expect(codexWebSocketsOn(settings)).toBe(on);
+  }
 });
