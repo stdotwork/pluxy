@@ -47,7 +47,7 @@ func TestWebSocketLiteTurnKeepsOutputOnlyWhereDeclared(t *testing.T) {
 			g := &Generation{Config: cfg, Router: router, Attempt: attempt, Info: func(ext string) protocol.Info {
 				return protocol.Info{ID: ext, KeepsLiteOutput: tc.declares}
 			}}
-			srv := httptest.NewServer(NewHandler(fixedSource{g}))
+			srv := httptest.NewServer(NewHandler(fixedSource{g}, nil))
 			t.Cleanup(srv.Close)
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
