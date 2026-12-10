@@ -17,6 +17,7 @@ func TestConformance(t *testing.T) {
 		Manifest:     manifest,
 		Prepare:      prepare,
 		PrepareLogin: prepareLogin,
+		PrepareLease: func(t *testing.T) conformance.Setup { return prepare(t, conformance.ScenarioText) },
 	})
 }
 

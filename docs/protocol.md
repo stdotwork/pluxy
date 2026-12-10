@@ -1993,7 +1993,9 @@ A lease:
 
 Answer from the stored credential, without reaching the provider, unless the provider can mint a
 token for calls only (a service account's access token, a downscoped token); then the lease holds
-that token and its `expires_at`. Never start a sign-in or spend a refresh token to make a lease.
+that token and its `expires_at`. A lease holding a minted token should have more than 20 minutes to
+live, because the core that lends it asks for the next one 15 minutes before it expires. Never
+start a sign-in or spend a refresh token to make a lease.
 
 | Failure | Report |
 | --- | --- |
