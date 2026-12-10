@@ -161,8 +161,10 @@ caller that sends no forwarding header counts as from this machine (above).
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
+  | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
+  | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
+  | 409 | `in_config` | The account is set in core's config file, so the call cannot change it: it is signed in to, renewed and removed only there, and on a CLIProxyAPI `config.yaml` it changes only there |
   | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
   | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
@@ -1005,9 +1007,9 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
 | `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
-| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config or lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
+| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
 | `PATCH /accounts/{id}` | Changes an account; see below |
-| `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `conflict` for an account set in the config or lent by this pluxy's home (it goes when the link ends) |
+| `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home (it goes when the link ends) |
 | `POST /accounts/{id}/refresh` | Renews the account's credential now. 200 with `{"account": {...}}`. 409 `conflict` when the credential cannot be renewed (an API key, or an account lent by this pluxy's home) or the account is disabled; 404 for a broken account |
 | `POST /accounts/{id}/cooldown/reset` | Forgets the cooldowns routing holds against the account; a ban stays. Replies `{"account": {...}, "cleared": n}` |
 | `POST /accounts/{id}/test` | Sends the account one small request, straight to its extension, leaving routing and cooldowns as they are. Optional `{"model": "..."}`, named by its upstream name (what `GET /accounts/{id}/models` shows as the model's own ID), not by a name clients use (one ending in a [thinking suffix](config.md#thinking-suffixes) is sent as routing sends it); without one core takes the first model the account serves (422 `invalid_request` when it lists none). An account that only shows its quota (`quota_only`) takes no test request: 400 `invalid_request`. The request is `Hi`, with at most 16 output tokens. Replies `{"result": {"ok", "model", "served_model", "latency_ms", "reply", "finish_reason", "usage", "error"}}`; `ok` is false, with `error`, when the upstream refused |
@@ -1015,10 +1017,10 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts/{id}/quota/history` | The readings core kept of the account, oldest first: `{"account", "readings": [{"fetched_at", "source", "quota"}, ...]}`, each as `GET /accounts/{id}/quota` gives it but without `raw` (see [Quota readings](#quota-readings)). Takes `since` (an RFC 3339 time, or a duration back from now such as `24h` or `7d`) and `until` (an RFC 3339 time), as the usage calls do; at most the newest 5000. Reads nothing from providers. 400 `invalid_request` for a bad `since` or `until`, 404 for an unknown account |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet and the alias entries left out because an earlier one has the same alias, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), the ID or its public ID is another account's, or another account already holds its sign-in. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension, the names of the settings it ignored, and the alias and model names of the alias entries left out; never a token |
-| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account, another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
+| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes; an ID that a config account holds is 409 `in_config`. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
 Calls that name an account by `{id}` take its ID. An account set in the config is signed in to and
-removed only in the config: `DELETE` and `POST /accounts/{id}/login` on one answer 409 `conflict`.
+removed only in the config: `DELETE`, `POST /accounts/{id}/login` and `POST /accounts/{id}/refresh` on one answer 409 `in_config`.
 `PATCH` changes one as it changes any account (see below): core writes the change into the account's
 entry in the config file, leaving every other byte of the file as it was, and loads the file at once.
 `disabled` on a config account turns it off (`true`) or on (`false`, which also lifts its ban)
@@ -1050,10 +1052,10 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 For an account set in the config, a member whose value is the one the account has now is not
 written; `null` or a default value removes the field from the entry. The account's `id`, `endpoint`
 and `credential` (its key) change only in the file. The change is refused, and the file left as it
-is, with 409 `conflict` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
-says so), when the file on disk holds a change core has not loaded yet or could not load (the reply
-quotes why), when core loaded a new config while the edit was being made, and when the file no
-longer holds the account; and with 422 `refused` when the edited file would not load.
+is, with 409 `in_config` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
+says so); with 409 `conflict` when the file on disk holds a change core has not loaded yet or could
+not load (the reply quotes why), when core loaded a new config while the edit was being made, and
+when the file no longer holds the account; and with 422 `refused` when the edited file would not load.
 
 ### Account fields
 
@@ -1167,7 +1169,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   `GET /login-methods` is 400 `invalid_request` naming it and the inputs the method takes, and
   nothing is sent to the provider (the same holds for `POST /accounts/{id}/login`). Without `id`,
   core makes one (`acc_` and 8 hex digits). An `id` that, or whose public ID, is another account's
-  ID or public ID is 409 `conflict`; so is an account set in the config. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
+  ID or public ID is 409 `conflict`; an account set in the config is 409 `in_config`. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
   up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
   goes on either way.
 - `login_proxy_url`, on `POST /accounts` and `POST /accounts/{id}/login`, is a proxy for this sign-in
