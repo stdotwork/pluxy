@@ -239,7 +239,9 @@ func TestResponsesSearchItemNeedsAQueryOrASource(t *testing.T) {
 }
 
 var requestEncoders = map[string]func(llm.Request) ([]byte, []llm.Loss, error){
-	"gemini":   func(r llm.Request) ([]byte, []llm.Loss, error) { return geminigenerate.EncodeRequest(r) },
+	"gemini": func(r llm.Request) ([]byte, []llm.Loss, error) {
+		return geminigenerate.EncodeRequestWith(r, geminigenerate.EncodeOptions{})
+	},
 	"messages": func(r llm.Request) ([]byte, []llm.Loss, error) { return anthropicmessages.EncodeRequest(r) },
 	"chat":     func(r llm.Request) ([]byte, []llm.Loss, error) { return openaichat.EncodeRequest(r) },
 }

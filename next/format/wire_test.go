@@ -68,9 +68,11 @@ var wireFormats = []wireFormat{
 		newAgg:    func() aggregator { return anthropicmessages.NewAggregator() },
 	},
 	{
-		name:       llm.FormatGeminiGenerate,
-		parse:      geminigenerate.ParseRequest,
-		encode:     geminigenerate.EncodeRequest,
+		name:  llm.FormatGeminiGenerate,
+		parse: geminigenerate.ParseRequest,
+		encode: func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		},
 		toolNames:  geminigenerate.ToolNames,
 		decodeBody: geminigenerate.DecodeResponseLosses,
 		newWriter:  func(w io.Writer) eventSink { return geminigenerate.NewStreamWriter(w) },

@@ -210,15 +210,6 @@ func audioSpeechTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	send := &reporting{out: out}
-	if t.token != "" {
-		send.redact = protocolRedactor(t.token)
-		defer func() {
-			var e *llm.Error
-			if errors.As(err, &e) {
-				err = send.redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
-	}
 
 	payload := speechGenerateBody{
 		Contents: []audioContent{{
@@ -280,15 +271,6 @@ func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err 
 		return err
 	}
 	send := &reporting{out: out}
-	if t.token != "" {
-		send.redact = protocolRedactor(t.token)
-		defer func() {
-			var e *llm.Error
-			if errors.As(err, &e) {
-				err = send.redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
-	}
 
 	instruction := buildTranscriptionInstruction(kind, req.language, req.prompt)
 	payload := transcriptionGenerateBody{

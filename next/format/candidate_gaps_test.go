@@ -243,7 +243,7 @@ func TestGeminiCandidateCountSameFormatAsWritten(t *testing.T) {
 		if req.Options.CandidateCount != 0 {
 			t.Errorf("candidateCount %s read as %d", written, req.Options.CandidateCount)
 		}
-		out, _, err := geminigenerate.EncodeRequest(roundTripReq(t, req))
+		out, _, err := geminigenerate.EncodeRequestWith(roundTripReq(t, req), geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Errorf("candidateCount %s: encode: %v", written, err)
 			continue
@@ -401,7 +401,9 @@ func TestReplayChosenLaterCandidateNextTurn(t *testing.T) {
 	}
 	req = roundTripReq(t, req)
 	for name, encode := range map[string]func(llm.Request) ([]byte, []llm.Loss, error){
-		"gemini":    geminigenerate.EncodeRequest,
+		"gemini": func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		},
 		"chat":      openaichat.EncodeRequest,
 		"responses": openairesponses.EncodeRequest,
 		"messages":  anthropicmessages.EncodeRequest,

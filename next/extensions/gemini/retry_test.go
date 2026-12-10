@@ -8,6 +8,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/sdk/sdktest"
 )
 
@@ -30,11 +31,11 @@ func TestAPIKeyLoginRetryOnlyWhenNotSent(t *testing.T) {
 		{"hung up after the request", sdktest.LoginServer(t, sdktest.HangUp), llm.CodeUnavailable, false},
 		{"500", sdktest.LoginServer(t, status(500, `{}`)), llm.CodeUpstream, false},
 		{"503", sdktest.LoginServer(t, status(503, `{}`)), llm.CodeUnavailable, false},
-		{"429", sdktest.LoginServer(t, status(429, `{}`)), llm.CodeRateLimit, true},
+		{"429", sdktest.LoginServer(t, status(429, `{}`)), llm.CodeRateLimit, false},
 		{"key refused", sdktest.LoginServer(t, status(400, `{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid"}}`)), llm.CodeAuth, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := apiKeyLogin(context.Background(), settings{BaseURL: c.url}, "key")
+			_, err := apiKeyLogin(context.Background(), sdk.LoginCall{Input: map[string]string{"api_key": "key"}}, settings{BaseURL: c.url})
 			sdktest.WantError(t, err, c.code, c.retryable)
 		})
 	}

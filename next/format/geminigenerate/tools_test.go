@@ -79,7 +79,7 @@ func TestToolNames(t *testing.T) {
 
 func encodeGemini(t *testing.T, req llm.Request) (body []byte, decls []string, contents []map[string]any, config map[string]any) {
 	t.Helper()
-	body, _, err := EncodeRequest(req)
+	body, _, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

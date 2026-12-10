@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -33,14 +32,6 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error
 	t, err := resolveMethod(ctx, s, call.Account.Credential, call.Request.Model, ":countTokens")
 	if err != nil {
 		return err
-	}
-	if t.token != "" {
-		redact := protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: t.token})
-		defer func() {
-			if e, ok := err.(*llm.Error); ok {
-				err = redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
 	}
 	resp, err := postBody(ctx, t, body, false, call.Request.Model)
 	if err != nil {

@@ -68,7 +68,9 @@ var tierTargetsOff = map[string]func(llm.Request) ([]byte, []llm.Loss, error){
 	"messages": func(r llm.Request) ([]byte, []llm.Loss, error) {
 		return anthropicmessages.EncodeRequest(r)
 	},
-	"gemini": geminigenerate.EncodeRequest,
+	"gemini": func(in llm.Request) ([]byte, []llm.Loss, error) {
+		return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+	},
 }
 
 var tierFields = []string{"service_tier", "speed", "serviceTier"}

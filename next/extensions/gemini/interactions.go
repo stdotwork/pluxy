@@ -68,14 +68,6 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return err
 	}
 	send := &reporting{out: out, known: knownNames(call.Account)}
-	if t.token != "" {
-		send.redact = protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: t.token})
-		defer func() {
-			if e, ok := err.(*llm.Error); ok {
-				err = send.redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
-	}
 	revision := defaultAPIRevision
 	if v := strings.TrimSpace(req.Native.Headers["api-revision"]); v != "" {
 		revision = v
@@ -170,10 +162,8 @@ func resolveInteractions(ctx context.Context, s settings, cred *protocol.Credent
 		if base == "" {
 			base = vertexHost("global")
 		}
-		if sa != nil {
-			if token, err = tokens.get(ctx, sa); err != nil {
-				return target{}, err
-			}
+		if token, err = accessToken(ctx, sa, token); err != nil {
+			return target{}, err
 		}
 		u := fmt.Sprintf("%s/v1beta1/projects/%s/locations/global/interactions%s", base, url.PathEscape(project), query)
 		return target{url: u, authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+token) }, token: token, sa: sa}, nil
