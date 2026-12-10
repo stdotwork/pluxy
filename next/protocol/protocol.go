@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 57
+const Minor = 58
 
 // RefreshReasonMinor is the minor version that adds why core renews a credential to a refresh
 // call (Call.RefreshReason).
@@ -51,6 +51,10 @@ const ResetMinor = 57
 // CredentialShapeMinor is the minor version that adds what a provider declares about its
 // credentials (Info.Credential).
 const CredentialShapeMinor = 54
+
+// EndpointStatusMinor is the minor version that adds status and headers to an endpoint reply's
+// response.raw.
+const EndpointStatusMinor = 58
 
 // NativeModelsMinor is the minor version that adds a listed model's Native entry.
 const NativeModelsMinor = 53

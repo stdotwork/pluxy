@@ -67,8 +67,8 @@
     {
       "path": "client.headers.Access-Control-Expose-Headers",
       "kind": "intended",
-      "reason": "The new core exposes the headers its client replies carry (the trace ID, Retry-After, X-Pluxy-Refused-By on a refusal by a package, and Idempotent-Replayed on a create answered from an earlier one); today's core also exposes its version and build headers and others its client replies do not send.",
-      "want": "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By, Idempotent-Replayed"
+      "reason": "The new core exposes the headers its client replies carry (the trace ID, Retry-After, X-Pluxy-Refused-By on a refusal by a package, Idempotent-Replayed on a create answered from an earlier one, and Content-Disposition on an endpoint reply that names a download); today's core also exposes its version and build headers and others its client replies do not send.",
+      "want": "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By, Idempotent-Replayed, Content-Disposition"
     }
   ]
 }

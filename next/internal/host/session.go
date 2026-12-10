@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -456,4 +457,30 @@ func (t *SessionStream) Close() {
 func sameCredential(a, b *protocol.Credential) bool {
 	return a.Kind == b.Kind && a.APIKey == b.APIKey && a.AccessToken == b.AccessToken && a.RefreshToken == b.RefreshToken &&
 		a.ExpiresAt == b.ExpiresAt && a.RefreshAt == b.RefreshAt && string(a.Data) == string(b.Data)
+}
+
+func (e *Extension) endpointReplyRaw(raw json.RawMessage) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return raw, nil
+	}
+	_, hasStatus := fields["status"]
+	_, hasHeaders := fields["headers"]
+	if !hasStatus && !hasHeaders {
+		return raw, nil
+	}
+	if e.info.ProtocolMinor >= protocol.EndpointStatusMinor {
+		var typed struct {
+			Status  *int              `json:"status"`
+			Headers map[string]string `json:"headers"`
+		}
+		if err := json.Unmarshal(raw, &typed); err != nil {
+			return nil, errors.New("an endpoint reply's status is not an integer or its headers are not an object of strings")
+		}
+		return raw, nil
+	}
+	delete(fields, "status")
+	delete(fields, "headers")
+	out, err := json.Marshal(fields)
+	return out, err
 }
