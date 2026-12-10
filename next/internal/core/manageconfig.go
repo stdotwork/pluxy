@@ -399,17 +399,46 @@ func (c *Core) setLoadedETag(w http.ResponseWriter) {
 	}
 }
 
-func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
+type versionCheck func(cur []byte) error
+
+func (c *Core) ifMatchCheck(r *http.Request) versionCheck {
 	tags, ok := ifMatch(r.Header)
 	if !ok {
+		return nil
+	}
+	return func(cur []byte) error {
+		if onDisk := fileHash(cur); !slices.Contains(tags, onDisk) {
+			return c.stale(http.StatusPreconditionFailed, tags, onDisk, "the config file changed since it was read (If-Match names another version); read it again")
+		}
+		return nil
+	}
+}
+
+func (c *Core) checkOnDisk(check versionCheck) error {
+	if check == nil {
+		return nil
+	}
+	cur, err := os.ReadFile(c.opts.ConfigPath)
+	if err != nil {
+		return &editError{http.StatusInternalServerError, "internal", "reading the config file: " + err.Error()}
+	}
+	return check(cur)
+}
+
+func (c *Core) writeConfigIf(check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
+	if check == nil {
 		return c.WriteConfig(why, edit)
 	}
 	return c.WriteConfig(why, func(cur []byte) ([]byte, error) {
-		if onDisk := fileHash(cur); !slices.Contains(tags, onDisk) {
-			return nil, c.stale(http.StatusPreconditionFailed, tags, onDisk, "the config file changed since it was read (If-Match names another version); read it again")
+		if err := check(cur); err != nil {
+			return nil, err
 		}
 		return edit(cur)
 	})
+}
+
+func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
+	return c.writeConfigIf(c.ifMatchCheck(r), why, edit)
 }
 
 func docTLS(d *configdoc.Doc) server.TLSFiles {
@@ -473,6 +502,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		var cfg *server.Config
 		if err == nil {
 			if cfg, err = server.ParseConfig(b, c.opts.ConfigPath); err == nil {
+				cfg.NoteClientKeysMatchingHashedManagementKey()
 				err = c.fixed(cfg, c.cur.Load())
 			}
 		}

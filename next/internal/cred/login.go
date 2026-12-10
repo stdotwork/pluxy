@@ -409,7 +409,7 @@ func (m *Manager) configTaken(id string) bool {
 	return m.taken != nil && (m.taken(id) || m.taken(m.publicIDOf(id)))
 }
 
-func (m *Manager) idTaken(id string) bool {
+func (m *Manager) idTaken(id string, planned ...string) bool {
 	if m.configTaken(id) {
 		return true
 	}
@@ -419,7 +419,8 @@ func (m *Manager) idTaken(id string) bool {
 		return strings.EqualFold(k, id) || strings.EqualFold(k, pub) || pk == id || pk == pub
 	}
 	if slices.ContainsFunc(m.store.List(), func(r Record) bool { return clash(r.ID) }) ||
-		slices.ContainsFunc(m.store.Broken(), func(b Broken) bool { return clash(b.ID) }) {
+		slices.ContainsFunc(m.store.Broken(), func(b Broken) bool { return clash(b.ID) }) ||
+		slices.ContainsFunc(planned, clash) {
 		return true
 	}
 	for _, l := range m.logins {
