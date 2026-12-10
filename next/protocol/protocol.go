@@ -27,11 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 55
+const Minor = 56
 
 // RefreshReasonMinor is the minor version that adds why core renews a credential to a refresh
 // call (Call.RefreshReason).
-const RefreshReasonMinor = 55
+const RefreshReasonMinor = 56
 
 // Why core renews a credential, in a refresh call's RefreshReason: the time core renews it at
 // has come (RefreshScheduled), its access token expires within minutes or has expired
@@ -200,7 +200,7 @@ type Call struct {
 	// 49): an event whose raw would not fit one frame may send that raw first in raw.part events,
 	// and then go without it.
 	RawParts bool `json:"raw_parts,omitempty"`
-	// RefreshReason is why core renews the credential, on a refresh call (minor version 55): one
+	// RefreshReason is why core renews the credential, on a refresh call (minor version 56): one
 	// of RefreshScheduled, RefreshExpiry, RefreshRejected and RefreshManual.
 	RefreshReason string `json:"refresh_reason,omitempty"`
 }
@@ -684,9 +684,10 @@ func WriteFrame(w io.Writer, v any) error {
 			}
 		}
 	}
-	var buf bytes.Buffer
+	buf := getBuffer()
+	defer putBuffer(buf)
 	buf.Write(make([]byte, 4))
-	b, err := encodeFrame(&buf, v)
+	b, err := encodeFrame(buf, v)
 	if err != nil {
 		return err
 	}
@@ -713,7 +714,7 @@ const spliceMin = 4 << 10
 
 const objectsAroundNativeBody = 3
 
-const maxPooled = 4 << 20
+const maxPooled = 4 * MaxPiece
 
 var spliceMark = []byte(`"` + rand.Text() + `"`)
 
