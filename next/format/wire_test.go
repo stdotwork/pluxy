@@ -57,13 +57,15 @@ var wireFormats = []wireFormat{
 		newAgg:     func() aggregator { return openairesponses.NewAggregator(llm.Request{Model: "m"}) },
 	},
 	{
-		name:       llm.FormatAnthropicMessages,
-		parse:      func(_ string, _ bool, b []byte) (llm.Request, error) { return anthropicmessages.ParseRequest(b) },
-		encode:     anthropicmessages.EncodeRequest,
-		toolNames:  anthropicmessages.ToolNames,
-		decodeBody: anthropicmessages.DecodeResponseLosses,
-		newWriter:  func(w io.Writer) eventSink { return anthropicmessages.NewStreamWriter(w) },
-		newAgg:     func() aggregator { return anthropicmessages.NewAggregator() },
+		name:      llm.FormatAnthropicMessages,
+		parse:     func(_ string, _ bool, b []byte) (llm.Request, error) { return anthropicmessages.ParseRequest(b) },
+		encode:    anthropicmessages.EncodeRequest,
+		toolNames: anthropicmessages.ToolNames,
+		decodeBody: func(b []byte) ([]llm.Event, []llm.Loss, error) {
+			return anthropicmessages.DecodeResponseLosses(b, true)
+		},
+		newWriter: func(w io.Writer) eventSink { return anthropicmessages.NewStreamWriter(w) },
+		newAgg:    func() aggregator { return anthropicmessages.NewAggregator() },
 	},
 	{
 		name:       llm.FormatGeminiGenerate,
