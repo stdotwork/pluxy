@@ -8,7 +8,7 @@ import (
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
-const claudeGrants = `{"eligible": true, "grants": [
+const claudeGrants = `{"eligible": true, "at_limit": false, "grants": [
   {"id": "weekend", "label": "Weekend reset", "type": "weekly", "resets_left": 2, "clears": ["five_hour", "seven_day"], "usable_now": true},
   {"id": "held", "type": "full", "resets_left": 1, "clears": ["seven_day"], "usable_now": true, "use_requires_limit": true}
 ]}`

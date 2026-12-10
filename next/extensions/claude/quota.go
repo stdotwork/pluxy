@@ -42,7 +42,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if json.Unmarshal(usage, &u) != nil || u == nil {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the usage reply is not a JSON object", Scope: llm.ScopeEndpoint}
 	}
-	q := &protocol.Quota{Limits: usageLimits(u), Resets: resetsFrom(u[resetProgram], time.Now())}
+	q := &protocol.Quota{Limits: usageLimits(u), Resets: resetsFrom(u[resetProgram], time.Now(), setupToken)}
 	raw := map[string]json.RawMessage{"usage": usage}
 	// A setup token belongs to a subscription, so its usage is read, but not its profile: such a
 	// token is made for inference and lacks the profile scope.
