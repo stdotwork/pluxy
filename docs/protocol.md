@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.56
+# pluxy extension protocol, version 0.57
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -602,8 +602,8 @@ Core opens a connection and writes one call frame:
 | Field | Meaning |
 | --- | --- |
 | `id` | Call ID for logs and traces. Unique among the calls core sends one program. |
-| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, since 0.45 `command`, and since 0.52 `lease`. |
-| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `lease`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
+| `op` | The operation: `describe`, `generate`, `login` and `refresh`; since 0.1 `session`, since 0.2 `count_tokens`, since 0.3 `models`, since 0.4 `check`, since 0.5 `quota`, since 0.7 `endpoint`, since 0.39 `attach`, since 0.41 `hook`, since 0.45 `command`, since 0.52 `lease`, and since 0.57 `use_reset`. |
+| `account` | For `generate`, `count_tokens`, `endpoint`, `refresh`, `lease`, `use_reset`, `session`, `models`, `check` and `quota`: the account to use (below). For `login`: the account being signed in to, with its `id`, `settings`, `proxy_url` and `headers` but no `credential`. |
 | `request` | For `generate`, `count_tokens` and `endpoint`: the model request (below). |
 | `login` | For `login`: what to sign in with (see [Login and refresh](#login-and-refresh)). |
 | `session` | For `session`: what kind of session to open (see [Sessions](#sessions)). |
@@ -613,6 +613,7 @@ Core opens a connection and writes one call frame:
 | `native_only` | Since 0.27, for `generate`, to an extension whose describe's `native_parser` is core's: true when core left the request's `items`, `tools` and `origin` out, for the extension to parse from `native.body` (see [Native-only calls](#native-only-calls)). Absent: false. |
 | `settings`, `generation` | Since 0.39, for `attach`: the package's settings and the config revision the program was started for (see [The attach connection](#the-attach-connection)). |
 | `command` | Since 0.45, for `command`: the command to run, its arguments and whether its output reaches a terminal (see [Commands](#commands)). |
+| `reset` | Since 0.57, for `use_reset`: the reset to spend, `{"id", "request_id"}` (see [Banked resets](#banked-resets)). |
 | `raw_parts` | Since 0.49, for `generate`: true when core takes [`raw.part`](#events) events on the call. Core sets it only for an extension that reports `protocol_minor` 49 or more. Absent: false. |
 | `refresh_reason` | Since 0.56, for `refresh`: why core renews the credential (see [`refresh`](#refresh)). |
 
@@ -637,7 +638,7 @@ accounts, `session` when it holds [sessions](#sessions), `count_tokens` when it
 settings over the [attach connection](#the-attach-connection), and, since 0.45, `command` when it runs
 its package's [commands](#commands), with `commands` listing their names, and, since 0.47, `login_file` when a
 login method takes a credential file ([`login_file`](#login_file)), and, since 0.52, `lease` when it makes
-[leases](#lease) of its sign-ins. A provider whose program lists
+[leases](#lease) of its sign-ins, and, since 0.57, `use_reset` when it can spend a [banked reset](#banked-resets). A provider whose program lists
 `quota` and not `generate` is a [quota reader](#kinds): core sends it no requests. An extension that lists `login` also lists
 its `login_methods` (see [Login and refresh](#login-and-refresh)). Since 0.27, a
 `native_parser` above 0 says the extension takes [native-only calls](#native-only-calls), and
@@ -846,6 +847,7 @@ event as for `generate`.
 | limit `resets_at` | When it resets, in Unix seconds. |
 | limit `window_seconds` | The length of its usage window. |
 | limit `models` | The models it applies to, when not all of the account's. |
+| `resets` | Optional, since 0.57: the [banked resets](#banked-resets) the account holds. At most 100. |
 | limit `feature` | Optional, since 0.19: `true` when the limit counts a feature of the plan (code review, another app's allowance, a credit pool for one product) rather than the account's requests to its models. A feature's limit lists no `models`. |
 | `raw` | The provider's replies the quota was read from, as one JSON object, for what `limits` has no place for. |
 
@@ -906,6 +908,63 @@ shows; a pay-per-use key's per-minute limits are not a plan's quota. The Go SDK'
 `Stream.Quota` holds a report and sends it on the reply's next `response.start`, `finish` or
 `error` event, the error a handler returns included, with the time of the first call since the
 last report as `account_quota_at`.
+
+### Banked resets
+
+Since 0.57. A banked reset is something an account holds and a person may spend to reset some of its
+limits, such as a Codex rate-limit reset credit. pluxy shows the resets in the account's
+[quota](#quota) reading and spends one only when a person asks through the management API
+(`POST /accounts/{id}/resets/use`, [management-api.md](management-api.md)). Routing, background
+checks, hooks and host calls never spend one: the only caller of `use_reset` is that route. Core
+calls it again only once, with the same `request_id`, when the provider refused the account's
+credential (`auth`) and core renewed it.
+
+A quota reading lists each reset in `resets`:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Required, 1 to 256 bytes: the provider's name for the reset, sent back unchanged in `use_reset`. |
+| `label` | Optional: its name for people, such as `Full reset`. |
+| `left` | Optional: how many uses it has left. Absent means 1. |
+| `expires_at` | Optional, in Unix seconds: when it can no longer be used. |
+| `usable` | `true` when it can be used now. |
+| `reason` | Optional, when not usable: why, for people. |
+| `clears` | Optional: the `id`s of the limits it resets. |
+
+Core refuses a reading with more than 100 resets, or a reset whose `id` is empty or over 256 bytes,
+as `extension_protocol`, removes secrets from the strings as from a limit's, and drops every reset
+from an extension that reports `protocol_minor` below 57. A reading a reply showed keeps the resets
+of the last reading core asked the provider for. The quota history keeps no resets.
+
+Core sends `use_reset` only to an extension that reports `protocol_minor` 57 or more and lists
+`use_reset` in `operations`:
+
+```json
+{"type": "call", "id": "c-4", "op": "use_reset", "account": {...}, "reset": {"id": "<reset id>", "request_id": "<idempotency key>"}}
+```
+
+`request_id` is 8 to 64 bytes of `A-Za-z0-9-`. The extension sends it to the provider as its
+idempotency key, so the same `request_id` again never spends a second reset. The reply is one frame,
+`reset.result`, or an `error`:
+
+```json
+{"type": "reset.result", "reset_result": {"outcome": "used", "message": "2 limits reset"}}
+```
+
+| `outcome` | Meaning |
+| --- | --- |
+| `used` | The reset was spent and limits were reset. |
+| `already_used` | This `request_id` was already spent: the same as `used`. |
+| `not_needed` | Nothing needs a reset now; nothing was spent. |
+| `unavailable` | The reset cannot be used (none left, expired, not eligible, cooling down); nothing was spent. |
+
+`message` is optional: one line for people, at most 300 bytes, which core redacts and cuts to that
+size. Any other `outcome` is `extension_protocol`. An `error` frame means the outcome is unknown:
+the provider may or may not have spent the reset, and the client may send the same `request_id`
+again. An extension that cannot use resets for the account (a key with no plan) answers code
+`unsupported`. The conformance kit never calls `use_reset`, since it has effects; it checks that an
+extension listing it reports `protocol_minor` 57 or more and that the resets of its quota reading
+have distinct ids. In Go, set `sdk.Extension.UseReset`.
 
 ### `endpoint`
 
@@ -1425,7 +1484,7 @@ key on such a call and a second attempt could make the file, batch or job twice.
 error instead; a `total_ms` that fires after the response headers is not retry-safe either.
 
 Core also bounds the calls that are not streamed itself, for every extension and whatever the
-account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `lease`, `models`, `check` or
+account's `timeouts` say (`0` does not turn these off): it ends a `refresh`, `lease`, `use_reset`, `models`, `check` or
 `quota` call that has not finished after 1 minute, and a `login` after 15 minutes. It closes the
 call's connection, logs a line that names the call and the account, and fails the call with
 `extension_timeout`. A caller in core may give a call less time, as it does a `check` (30 seconds);
@@ -3031,7 +3090,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.56. An extension reports the minor version it
+raise the minor version: this document is version 0.57. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3098,4 +3157,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.54 | What a provider declares about its credentials: describe's `credential`, with the `data` members that are not secret and its upstream's public key prefixes ([What a provider declares](#what-a-provider-declares), [Secrets](#secrets)). |
 | 0.55 | Previews: `preview` on a [route call](#route-calls). |
 | 0.56 | A refresh call's `refresh_reason` ([`refresh`](#refresh)). |
+| 0.57 | Banked resets: a quota reading's `resets` and the `use_reset` operation ([Banked resets](#banked-resets)). |
 

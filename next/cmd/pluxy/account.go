@@ -1594,20 +1594,12 @@ func printQuota(x *invocation, r management.QuotaReply) {
 	if !r.FetchedAt.IsZero() {
 		x.printf("fetched: %s\n", r.FetchedAt.Local().Format(time.DateTime))
 	}
-	var limits []protocol.QuotaLimit
-	manual := ""
-	for _, l := range q.Limits {
-		if l.ID == "reset_credits" {
-			manual = "-"
-			if l.Remaining != nil {
-				manual = comma(*l.Remaining)
-			}
-			continue
+	limits := q.Limits
+	if len(q.Resets) > 0 {
+		x.printf("resets:\n")
+		for _, r := range q.Resets {
+			x.printf("  %s\n", x.cell(resetLine(r)))
 		}
-		limits = append(limits, l)
-	}
-	if manual != "" {
-		x.printf("manual resets: %s\n", manual)
 	}
 	if len(limits) == 0 {
 		x.printf("no usage limits reported\n")
@@ -1619,6 +1611,22 @@ func printQuota(x *invocation, r management.QuotaReply) {
 	}
 	x.printf("\n")
 	x.table(rows)
+}
+
+func resetName(r protocol.QuotaReset) string { return cmpOr(r.Label, r.ID) }
+
+func resetLine(r protocol.QuotaReset) string {
+	parts := []string{resetName(r), r.ID}
+	if r.Left > 0 {
+		parts = append(parts, fmt.Sprintf("%d left", r.Left))
+	}
+	if r.ExpiresAt > 0 {
+		parts = append(parts, "expires "+time.Unix(r.ExpiresAt, 0).Local().Format("2006-01-02 15:04"))
+	}
+	if !r.Usable {
+		parts = append(parts, "not usable: "+cmpOr(r.Reason, "no reason given"))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func quotaCell(r *management.QuotaReply) string {

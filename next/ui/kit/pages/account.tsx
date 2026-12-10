@@ -7,6 +7,7 @@ import {
   type Package,
   problem,
   type QuotaLimit,
+  type QuotaReply,
   quotaReaders,
   runningExtensions,
   type Status,
@@ -28,6 +29,7 @@ import {
   FixButton,
   forgetWindow,
   isQuotaOnly,
+  keepWindow,
   keptAside,
   leftPercent,
   Placeholder,
@@ -55,6 +57,7 @@ import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts"
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
 import { methodWords } from "./addAccount";
+import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
 import { planOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
@@ -90,7 +93,6 @@ const t = strings("account", {
   usedUp: "Used up",
   noLimit: "No limit",
   gauge: "{account}, {name}",
-  manualResets: "Manual resets: {count} left",
   subscriptionEnds: "Subscription ends {date}",
   readAt: "Read at {time}",
   refresh: "Refresh",
@@ -485,7 +487,18 @@ function Loaded(props: {
                     </span>
                   )}
                 </div>
-                <LimitList w={w} name={props.name} account={a} ids={ids} now={now} />
+                <LimitList
+                  w={w}
+                  name={props.name}
+                  account={a}
+                  ids={ids}
+                  now={now}
+                  resetDone={(quota) => {
+                    if (quota) keepWindow(a.id, { status: 200, body: quota });
+                    else forgetWindow(a.id);
+                    setRefreshed((n) => n + 1);
+                  }}
+                />
               </section>
             )}
             {hasLatest ? (
@@ -901,6 +914,7 @@ function LimitList(props: {
   account: Account;
   ids: readonly string[];
   now: number;
+  resetDone: (quota: QuotaReply | null) => void;
 }) {
   const p = usePrivacy();
   const w = props.w;
@@ -912,7 +926,7 @@ function LimitList(props: {
       : a.extension
         ? t("notReported", { provider: providerName(a.extension) })
         : t("none");
-  const hasFoot = w.resets !== undefined || w.endsAt !== undefined;
+  const hasFoot = w.endsAt !== undefined;
   return (
     <div class="account-limits" data-part="limits" data-state={w.state}>
       {w.state === "reading" && (
@@ -930,9 +944,9 @@ function LimitList(props: {
       {w.limits.map((l) => (
         <AccountLimit key={l.id} limit={l} account={props.name} now={props.now} />
       ))}
+      {w.resets && <BankedResets account={a} name={props.name} resets={w.resets} done={props.resetDone} />}
       {hasFoot && (
         <div class="account-limits-foot">
-          {w.resets !== undefined && <span>{t("manualResets", { count: w.resets.toLocaleString() })}</span>}
           {w.endsAt !== undefined && <span>{rich(t("subscriptionEnds"), { date: when(w.endsAt) })}</span>}
         </div>
       )}
