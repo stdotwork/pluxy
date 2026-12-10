@@ -92,7 +92,7 @@ function TryIt() {
   const signIn =
     outcome?.kind === "failed" &&
     (outcome.code === "auth" || outcome.code === "permission") &&
-    account.source !== "config";
+    account.source === "login";
   return (
     <section class="setup-try" data-part="setup-test" data-state={outcome?.kind ?? "idle"}>
       <div class="setup-try-line">
