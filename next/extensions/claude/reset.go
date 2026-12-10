@@ -193,7 +193,7 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := upstreamError(resp, "", false)
+		e := replyError(resp, "", false)
 		e.Retryable = false
 		return protocol.ResetResult{}, e
 	}
