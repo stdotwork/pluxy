@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -20,6 +18,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -519,13 +518,7 @@ func hooksFake(mode string) {
 func hooksPackage(t *testing.T, mode string, decls ...map[string]any) string {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	if len(decls) == 0 {
 		decls = []map[string]any{{"id": "gate", "phase": "request", "mode": "gate", "on_error": "pass"}}
 	}
@@ -536,7 +529,7 @@ func hooksPackage(t *testing.T, mode string, decls ...map[string]any) string {
 		"title":            "Host test hooks",
 		"summary":          "A program the host tests start.",
 		"protocol":         []int{protocol.Version},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 		"contributes":      map[string]any{"hooks": decls},
 	})
 	if err := os.WriteFile(filepath.Join(dir, ManifestFile), b, 0o644); err != nil {
@@ -622,7 +615,7 @@ func TestStartRefusesAProgramThatDeclaresHooksButDoesNotServeThem(t *testing.T) 
 				t.Fatalf("the program left no pid: %v", rerr)
 			}
 			pid, _ := strconv.Atoi(string(b))
-			poll(t, "the refused program to be stopped", func() bool { return syscall.Kill(pid, 0) != nil })
+			poll(t, "the refused program to be stopped", func() bool { return !testenv.ProcessExists(pid) })
 		})
 	}
 }
@@ -688,7 +681,7 @@ func TestManagedHookCallDoesNotWaitForTheProgramToRestart(t *testing.T) {
 	}
 	pid, _ := strconv.Atoi(string(raw))
 	slow.Store(true)
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := testenv.KillProcess(pid); err != nil {
 		t.Fatal(err)
 	}
 	poll(t, "core to see the program exit", func() bool { return g.State() == StateCrashed })

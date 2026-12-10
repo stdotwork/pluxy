@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -62,16 +63,9 @@ func serveFakeLoginFile(flaw string) {
 
 func startFakeLoginFile(t *testing.T, flaw string) *host.Extension {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\nexport PLUXY_CONFORMANCE_TEST_MODE=login-file PLUXY_CONFORMANCE_LOGIN_FILE_FLAW=%q\nexec %q\n", flaw, self)
-	if err := os.WriteFile(filepath.Join(dir, "ext.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	manifest := fmt.Sprintf(`{"manifest_version":0,"id":"test/loginfile","version":"0.1.0","protocol":[0],"programs":{%q:"ext.sh"}}`, runtime.GOOS+"/"+runtime.GOARCH)
+	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=login-file", "PLUXY_CONFORMANCE_LOGIN_FILE_FLAW="+flaw)
+	manifest := fmt.Sprintf(`{"manifest_version":0,"id":"test/loginfile","version":"0.1.0","protocol":[0],"programs":{%q:%q}}`, runtime.GOOS+"/"+runtime.GOARCH, program)
 	mpath := filepath.Join(dir, host.ManifestFile)
 	if err := os.WriteFile(mpath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
