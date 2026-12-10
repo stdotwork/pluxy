@@ -397,7 +397,7 @@ func TestEachFailureHasItsMessageAndExitCode(t *testing.T) {
 	}{
 		{"unknown name", []string{"nosuch", "--x"}, refuseWith(404, "not_found", "no extension command nosuch"), exitUsage,
 			[]string{`pluxy: unknown command "nosuch"; pluxy help lists the commands`}, ""},
-		{"unknown name with ext run", []string{"ext", "run", "acme/a", "nosuch"}, refuseWith(404, "not_found", "acme/a has no command nosuch"), exitUsage,
+		{"unknown name with ext run", []string{"ext", "run", "acme/a", "nosuch"}, refuseWith(404, "not_found", "acme/a has no command nosuch"), exitNotFound,
 			[]string{"pluxy: acme/a has no command nosuch"}, ""},
 		{"ambiguous", []string{"count"}, refuseWith(409, "conflict", "count is in acme/a and acme/b: name one, as pluxy ext run <package> count"), exitUsage,
 			[]string{"pluxy: count is in acme/a and acme/b: name one, as pluxy ext run <package> count"}, ""},
@@ -452,7 +452,7 @@ func TestWithJSONPluxysOwnErrorsAreJSONOnStandardError(t *testing.T) {
 		want int
 		code string
 	}{
-		{"unknown", []string{"nosuch", "--json"}, refuseWith(404, "not_found", "no extension command nosuch"), exitUsage, "not_found"},
+		{"unknown", []string{"nosuch", "--json"}, refuseWith(404, "not_found", "no extension command nosuch"), exitUsage, "invalid_request"},
 		{"ambiguous", []string{"count", "--json"}, refuseWith(409, "conflict", "two packages"), exitUsage, "conflict"},
 		{"wrong key", []string{"count", "--json"}, refuseWith(401, "unauthorized", "invalid management key"), exitRefused, "unauthorized"},
 		{"failed", []string{"count", "--json", "x"}, replyWith(failLine("extension_timeout", "too slow")), exitFailed, "extension_timeout"},

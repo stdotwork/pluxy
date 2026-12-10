@@ -64,7 +64,6 @@ func errorTextMatches(f *source) []ast.Node {
 }
 
 var errtextAllowed = map[string]int{
-	"cmd/pluxy/errors.go":                  4,
 	"extensions/claude/errors.go":          1,
 	"extensions/gemini/main.go":            2,
 	"extensions/kimi/main.go":              1,
