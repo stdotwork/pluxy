@@ -33,9 +33,10 @@ const Minor = 55
 // call (Call.RefreshReason).
 const RefreshReasonMinor = 55
 
-// Why core renews a credential, in a refresh call's RefreshReason: its refresh_at has come
-// (RefreshScheduled), its access token expires within minutes or has expired (RefreshExpiry),
-// the upstream refused it (RefreshRejected), or someone asked for a renewal (RefreshManual).
+// Why core renews a credential, in a refresh call's RefreshReason: the time core renews it at
+// has come (RefreshScheduled), its access token expires within minutes or has expired
+// (RefreshExpiry), the upstream refused it (RefreshRejected), or someone asked for a renewal
+// (RefreshManual). A renewal already running carries the reason of the trigger that started it.
 const (
 	RefreshScheduled = "scheduled"
 	RefreshExpiry    = "expiry"

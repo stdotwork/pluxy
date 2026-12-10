@@ -299,7 +299,7 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 			m.renewLater(rec)
 		}
 	} else if m.due(rec) {
-		r, e := m.renew(ctx, rec, false, protocol.RefreshExpiry)
+		r, e := m.renew(ctx, rec, false, m.timedReason(rec.Credential))
 		now = m.now()
 		switch {
 		case e == nil && (r.Registration != rec.Registration || r.Extension != extension):
@@ -481,11 +481,14 @@ func (m *Manager) renewLater(seen Record) {
 	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {
 		return
 	}
-	reason := protocol.RefreshScheduled
-	if c := cur.Credential; c.ExpiresAt != 0 && c.ExpiresAt-int64(refreshLead/time.Second) <= m.now().Unix() {
-		reason = protocol.RefreshExpiry
+	m.startFlight(cur, false, m.timedReason(cur.Credential))
+}
+
+func (m *Manager) timedReason(c protocol.Credential) string {
+	if c.ExpiresAt != 0 && c.ExpiresAt-int64(refreshLead/time.Second) <= m.now().Unix() {
+		return protocol.RefreshExpiry
 	}
-	m.startFlight(cur, false, reason)
+	return protocol.RefreshScheduled
 }
 
 func (m *Manager) startFlight(cur Record, noStart bool, reason string) *flight {

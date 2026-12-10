@@ -29,8 +29,9 @@ const (
 	deviceVerifyPath = "/codex/device"
 	deviceCodeLife   = 15 * time.Minute
 	refreshLead      = 96 * time.Hour
-	refreshTimeout   = 45 * time.Second
 )
+
+var refreshTimeout = 45 * time.Second
 
 var callbackPorts = []string{"1455", "1457"}
 
@@ -355,6 +356,7 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 	if d.SIWC {
 		return siwcRefresh(ctx, set, c, d)
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
 	body := map[string]string{"client_id": clientID, "grant_type": "refresh_token", "refresh_token": c.RefreshToken}
@@ -367,6 +369,9 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad auth_base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	tr, err := tokenReply(ctx, req)
+	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("the login server did not answer within %s", llm.WholeSeconds(refreshTimeout)), Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
 		return nil, err
 	}
