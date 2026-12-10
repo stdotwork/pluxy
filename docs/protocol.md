@@ -912,7 +912,7 @@ last report as `account_quota_at`.
 ### Banked resets
 
 Since 0.57. A banked reset is something an account holds and a person may spend to reset some of its
-limits, such as a Codex rate-limit reset credit. pluxy shows the resets in the account's
+limits, such as a Codex rate-limit reset credit or a Claude reset grant. pluxy shows the resets in the account's
 [quota](#quota) reading and spends one only when a person asks through the management API
 (`POST /accounts/{id}/resets/use`, [management-api.md](management-api.md)). Routing, background
 checks, hooks and host calls never spend one: the only caller of `use_reset` is that route. Core
@@ -948,7 +948,7 @@ idempotency key, so the same `request_id` again never spends a second reset. The
 `reset.result`, or an `error`:
 
 ```json
-{"type": "reset.result", "reset_result": {"outcome": "used", "message": "2 limits reset"}}
+{"type": "reset.result", "reset_result": {"outcome": "used", "message": "limits reset: 2"}}
 ```
 
 | `outcome` | Meaning |
