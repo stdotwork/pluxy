@@ -1,5 +1,5 @@
 {
-  "description": "A request with 201 tools reaches xAI with the first 200; xAI takes at most 200 tools in one request.",
+  "description": "A request with 201 tools reaches xAI with all 201 tools; CLIProxyAPI capped requests at 200, while xAI documents a 1,000-tool limit.",
   "source": [
     "core/internal/runtime/executor/xai_executor_request.go",
     "core/internal/runtime/executor/xai_executor_execute.go",
@@ -1760,6 +1760,19 @@
       "kind": "intended",
       "reason": "The xAI extension names itself in its User-Agent (pluxy-xai and its version) and does not copy the Grok CLI's identity; today's core sends the Grok workspace's User-Agent unless the client sent one.",
       "want": "pluxy-xai/0.1.0"
+    },
+    {
+      "path": "upstream[0].body.tools[200]",
+      "kind": "intended",
+      "reason": "xAI documents a 1,000-tool limit, so pluxy sends all 201 tools instead of truncating at CLIProxyAPI's 200-tool cap.",
+      "want": {
+        "name": "tool_200",
+        "parameters": {
+          "properties": {},
+          "type": "object"
+        },
+        "type": "function"
+      }
     },
     {
       "path": "client.events[*].data.response.usage.input_tokens_details",
