@@ -27,6 +27,7 @@ func main() {
 		Generate:        generate,
 		LoginMethods:    loginMethods,
 		Login:           login,
+		LoginFile:       loginFile,
 		Refresh:         refresh,
 		Lease:           lease,
 		Session:         openSession,
