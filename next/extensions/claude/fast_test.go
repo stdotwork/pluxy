@@ -55,11 +55,11 @@ func TestFastCredits429(t *testing.T) {
 		{`{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for fast mode."}}`,
 			map[string]string{"Anthropic-Ratelimit-Unified-5h-Status": "rejected"}, true, llm.ScopeRequest},
 	} {
-		if e := upstreamError(response(429, c.headers, c.body), "claude-x", c.cooling); e.Scope != c.scope || e.Status != 429 {
+		if e := replyError(response(429, c.headers, c.body), "claude-x", c.cooling); e.Scope != c.scope || e.Status != 429 {
 			t.Errorf("%s (cooling %v): got %+v, want scope %s", c.body, c.cooling, e, c.scope)
 		}
 	}
-	if e := upstreamError(response(500, nil, `{"error":{"message":"Usage credits are required for fast mode."}}`), "claude-x", false); e.Scope != llm.ScopeEndpoint {
+	if e := replyError(response(500, nil, `{"error":{"message":"Usage credits are required for fast mode."}}`), "claude-x", false); e.Scope != llm.ScopeEndpoint {
 		t.Errorf("500: got %+v, want scope endpoint", e)
 	}
 }
