@@ -45,6 +45,7 @@ jobs:
       - name: Set up Rust
         env:
           RUST_TARGET: ${{ matrix.target }}
+          RUSTUP_PERMIT_COPY_RENAME: 1
         shell: bash
         run: |
           rustup toolchain install 1.97.0 --profile minimal --no-self-update -t "$RUST_TARGET"
