@@ -24,6 +24,7 @@ const (
 	ActionCheckProvider = "check_provider"
 	ActionWait          = "wait"
 	ActionTurnOn        = "turn_on"
+	ActionCheckHome     = "check_home"
 )
 
 type Failures struct {
@@ -177,6 +178,8 @@ func signInAction(a Account) string {
 	switch {
 	case !a.Managed:
 		return ActionEditConfig
+	case a.Lent:
+		return ActionCheckHome
 	case a.kind() == protocol.CredentialAPIKey:
 		return ActionNewKey
 	}

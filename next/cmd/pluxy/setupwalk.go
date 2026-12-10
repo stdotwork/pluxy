@@ -249,7 +249,7 @@ func accountServes(a management.Account, running map[string]bool) bool {
 		return false
 	}
 	switch a.Health.State {
-	case "banned", "needs_login", "broken":
+	case "banned", "needs_login", "broken", "waiting_for_home":
 		return false
 	}
 	return true

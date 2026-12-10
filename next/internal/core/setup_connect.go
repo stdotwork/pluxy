@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"io/fs"
 	"log"
 	"net/http"
@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/host"
-	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -242,12 +242,12 @@ func (t *toolFile) read() error {
 	if owned, err := ownedByUser(f); err != nil || !owned {
 		return cmpErr(err, refuseFile("%s belongs to another user than the one pluxy runs as", t.display))
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxClientConfig+1))
+	b, err := bounded.ReadAll(f, maxClientConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
+	}
 	if err != nil {
 		return err
-	}
-	if len(b) > maxClientConfig {
-		return refuseFile("%s is larger than %d bytes", t.display, maxClientConfig)
 	}
 	t.info, t.data = st, b
 	return nil
@@ -468,12 +468,9 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 			return nil, "", fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
 		suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
-		input, err := codexConnectInput(p.Settings, found.Models, model, suggest)
+		input, err := codexConnectInput(p.Settings, p.CreateFolder, found.Models, model, suggest)
 		if err != nil {
 			return nil, "", err
-		}
-		if p.CreateFolder != nil {
-			input["create_folder"] = p.CreateFolder
 		}
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil
@@ -734,14 +731,14 @@ func (c *Core) handleConnect(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	}
 	m.Handle("POST /setup/clients/{id}/connect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
 			Model string `json:"model"`
 		}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		label := ""
@@ -753,7 +750,7 @@ func (c *Core) handleConnect(m *server.Management) {
 		}
 		model, err := checkClientModel(req.Model)
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		v, err := c.ConnectClient(r.Context(), r.PathValue("id"), label, model)
@@ -761,7 +758,7 @@ func (c *Core) handleConnect(m *server.Management) {
 	})
 	m.Handle("POST /setup/clients/{id}/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		v, err := c.DisconnectClient(r.Context(), r.PathValue("id"))

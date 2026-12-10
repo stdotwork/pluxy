@@ -454,6 +454,16 @@ describe("the head, by state", () => {
       "Claude Code has not run here yet. You can connect it now: Connect makes Claude Code's folder and puts pluxy's settings in it. When Claude Code first starts, it asks you to pick a text style and whether you trust your project folder, but not to sign in.",
     ],
     [
+      "Codex",
+      {
+        ...codex("not-configured"),
+        targets: ["config.toml", "pluxy-model-catalog.json"].map((f) => unmade(`/home/me/.codex/${f}`)),
+        create_folder: "/home/me/.codex",
+      },
+      "Connect Codex",
+      "Codex has not run here yet. You can connect it now: Connect makes Codex's folder and puts pluxy's settings in it.",
+    ],
+    [
       "Pi",
       {
         ...pi("not-configured", false, plugin(false)),
@@ -486,6 +496,13 @@ describe("the head, by state", () => {
     const { ch, page } = await opened(TOOLS[0] as Tool, "not-configured");
     expect(page.text()).not.toContain("has not run here yet");
     await page.click("Connect Claude Code");
+    expect(applies(ch).map((w) => "create_folder" in w.input)).toEqual([false]);
+  });
+
+  test("Codex's folder made: Connect names no folder to make", async () => {
+    const { ch, page } = await opened(TOOLS[1] as Tool, "not-configured");
+    expect(page.text()).not.toContain("has not run here yet");
+    await page.click("Connect Codex");
     expect(applies(ch).map((w) => "create_folder" in w.input)).toEqual([false]);
   });
 

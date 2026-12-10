@@ -90,7 +90,7 @@ func (c *Core) rollBackCrashed() {
 	s := c.cur.Load()
 	for id, g := range s.exts {
 		p, ok := s.pkgs[id]
-		if !ok || p.Previous == nil || g.Path() != p.Manifest(c.pkgDir) || g.State() != host.StateQuarantined {
+		if !ok || p.Previous == nil || g.Path() != p.Manifest(c.pkgDir) || !g.InQuarantine() {
 			continue
 		}
 		after := time.Since(p.InstalledAt)

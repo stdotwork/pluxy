@@ -97,6 +97,8 @@ type Core struct {
 	coreID         string
 	home           *link.Home
 	lender         *lender
+	leaseWakeMu    sync.Mutex
+	leaseWake      *time.Timer
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
@@ -293,6 +295,7 @@ func Start(opts Options) (*Core, error) {
 	c.startUpkeep()
 	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
+	c.wakeForLeases()
 	snap := c.cur.Load()
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
@@ -933,7 +936,7 @@ func (c *Core) prepareExtension(spec extensionSpec, rev uint64, prev *snapshot, 
 		if g := prev.exts[contents.Manifest.ID]; g != nil && g.Path() == spec.manifest && g.Fingerprint() == contents.Fingerprint {
 			if g.Refused() {
 				known = nil
-			} else if g.State() != host.StateQuarantined {
+			} else if !g.InQuarantine() {
 				return g, nil
 			}
 		}
@@ -1113,15 +1116,20 @@ func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 func (c *Core) routed(s *snapshot) []route.Account {
 	accounts := c.configured(s)
 	all := s.Config.Accounts()
+	now := time.Now()
 	for _, r := range c.creds.Records() {
 		held := ""
 		switch {
 		case r.Disabled:
 			held = route.HealthDisabled
+		case c.creds.Serves(r):
 		case r.State == cred.StateReauth:
 			held = route.HealthNeedsLogin
-		case !r.Usable():
+		default:
 			continue
+		}
+		if waiting, _ := c.creds.WaitingForHome(r, now); waiting && held == "" {
+			held = route.HealthWaitingForHome
 		}
 		if s.exts[r.Extension] == nil {
 			continue
@@ -1133,7 +1141,7 @@ func (c *Core) routed(s *snapshot) []route.Account {
 			continue
 		}
 		a := r.Account
-		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name()
+		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
 	}
@@ -1184,6 +1192,7 @@ func (c *Core) accountsChanged() {
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
+	c.wakeForLeases()
 	c.checkAccounts(s, inService(accounts))
 }
 
@@ -1200,9 +1209,11 @@ func (c *Core) reserved(id string) bool {
 
 func (c *Core) takenByConfig(id string) bool {
 	s := c.cur.Load()
-	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool {
-		return strings.EqualFold(a.ID, id) || c.state.PublicID(a.ID) == id
-	})
+	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool { return c.holds(a.ID, id) })
+}
+
+func (c *Core) holds(held, id string) bool {
+	return strings.EqualFold(held, id) || c.state.PublicID(held) == id
 }
 
 func sameAccount(old, cur *route.Account) bool {
@@ -1274,6 +1285,11 @@ func policy(x server.ExtensionConfig) host.Policy {
 func (c *Core) Stop() {
 	c.stopLink()
 	c.bgCancel()
+	c.leaseWakeMu.Lock()
+	if c.leaseWake != nil {
+		c.leaseWake.Stop()
+	}
+	c.leaseWakeMu.Unlock()
 	if c.upkeep != nil {
 		c.upkeep.running.Wait()
 	}
@@ -1411,13 +1427,13 @@ func (p provider) Login(ctx context.Context, account protocol.Account, login pro
 	return &leasedLogin{LoginCall: g.Login(ctx, account, login), release: release}
 }
 
-func (p provider) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p provider) Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	g, release := p.c.lease(p.id)
 	if g == nil {
 		return nil, unavailableEvent(p.id).Error
 	}
 	defer release()
-	return g.Refresh(ctx, account)
+	return g.Refresh(ctx, account, reason)
 }
 
 func (p provider) LoginFile(ctx context.Context, existing *protocol.Account, login protocol.Login) (*protocol.FileAccount, *llm.Error) {
