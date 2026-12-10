@@ -256,7 +256,7 @@ func readAuthFile(name, id string, b []byte, opts ImportOptions, now time.Time) 
 		}
 		location := text(m, "location")
 		if location == "" {
-			location = "us-central1"
+			location = "global"
 		}
 		v := map[string]any{"location": location}
 		if project != "" {
