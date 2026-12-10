@@ -12,10 +12,15 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/quotereader"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-const zaiHost = "https://api.z.ai"
+const (
+	id      = "pluxy/zai-quota"
+	version = "0.1.0"
+	zaiHost = "https://api.z.ai"
+)
 
 var zaiHosts = []string{"api.z.ai", "open.bigmodel.cn", "dev.bigmodel.cn"}
 
@@ -24,14 +29,15 @@ const (
 	month     = 30 * 24 * 60 * 60
 )
 
-var zai = service{
-	id:       "zai",
-	name:     "Z.ai",
-	keyLabel: "Z.ai GLM Coding Plan API key",
-	base:     zaiBase,
-	request:  zaiRequest,
-	quota:    zaiQuota,
+var zai = quotereader.Service{
+	Name:     "Z.ai",
+	KeyLabel: "Z.ai GLM Coding Plan API key",
+	Base:     zaiBase,
+	Request:  zaiRequest,
+	Quota:    zaiQuota,
 }
+
+func main() { quotereader.Serve(id, version, zai) }
 
 func zaiBase(raw string) (string, error) {
 	if host := sdk.TestLoginHost(raw); host != "" {
@@ -56,7 +62,7 @@ func zaiRequest(ctx context.Context, base, key string) (*http.Request, error) {
 	req.Header.Set("Accept-Language", "en-US,en")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "pluxy-quota-readers/"+version)
+	req.Header.Set("User-Agent", "pluxy-zai-quota/"+version)
 	return req, nil
 }
 
@@ -101,7 +107,7 @@ func zaiQuota(body []byte, _ time.Time) (*protocol.Quota, error) {
 			continue
 		}
 		if in.Percentage != nil {
-			l.UsedPercent = clamp(*in.Percentage)
+			l.UsedPercent = quotereader.Clamp(*in.Percentage)
 		}
 		add(l)
 	}

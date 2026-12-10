@@ -139,7 +139,7 @@ func TestAnAccountTurnedOffStaysOffAcrossReloadAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Stop)
-	r.core, r.handler = c, server.NewHandler(c)
+	r.core, r.handler = c, server.NewHandler(c, c.Bindings())
 	if a := r.account("a"); !a.Disabled || a.Health.State != "disabled" {
 		t.Fatalf("after a restart a is %+v", a)
 	}
@@ -274,7 +274,7 @@ func TestEditingAnAccountSetInTheConfigWritesTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Stop)
-	r.core, r.handler = c, server.NewHandler(c)
+	r.core, r.handler = c, server.NewHandler(c, c.Bindings())
 	if a := r.account("a"); a.Prefix != "p" || a.Priority != 3 {
 		t.Fatalf("after a restart a is %+v", a)
 	}

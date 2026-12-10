@@ -93,7 +93,7 @@ func modelsHandler(t *testing.T, names ...string) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}})
+	return NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen}}, nil)
 }
 
 func TestV1ModelsShapeFollowsTheClient(t *testing.T) {

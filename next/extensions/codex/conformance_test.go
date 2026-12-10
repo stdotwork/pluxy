@@ -9,6 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/next/conformance"
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func TestConformance(t *testing.T) {
@@ -97,7 +98,7 @@ func prepareLogin(t *testing.T, s conformance.LoginScenario, method string) conf
 
 func browserUser(t *testing.T, p protocol.Prompt) map[string]string {
 	t.Helper()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := sdk.NewClient(sdk.NoRedirects())
 	resp, err := client.Get(p.URL)
 	if err != nil {
 		t.Fatalf("opening the sign-in URL: %v", err)

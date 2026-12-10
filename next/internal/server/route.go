@@ -26,8 +26,6 @@ var sessionHeaders = []string{
 
 const parentSessionHeader = "X-Parent-Session-Id"
 
-const maxSessionKeyBytes = 256
-
 func routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
 	if t := traceOf(r); t != nil {
 		t.running.describe(req)
@@ -58,7 +56,7 @@ func sessionKey(r *http.Request, body []byte) (session string, parent func() str
 	if session == "" {
 		return "", nil
 	}
-	if p := normalizeSessionID(r.Header.Get(parentSessionHeader)); p != "" && p != session {
+	if p := route.NormalizeSession(r.Header.Get(parentSessionHeader)); p != "" && p != session {
 		return session, func() string { return p }
 	}
 	return session, parent
@@ -67,7 +65,7 @@ func sessionKey(r *http.Request, body []byte) (session string, parent func() str
 func sentSession(r *http.Request, body []byte) (session string, parent func() string) {
 	from := ""
 	for _, h := range sessionHeaders {
-		if k := normalizeSessionID(r.Header.Get(h)); k != "" {
+		if k := route.NormalizeSession(r.Header.Get(h)); k != "" {
 			session, from = k, h
 			break
 		}
@@ -92,23 +90,6 @@ func sentSession(r *http.Request, body []byte) (session string, parent func() st
 		return bodySess, nil
 	}
 	return bodySess, func() string { return bodyParent }
-}
-
-func normalizeSessionID(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < 0x20 || s[i] == 0x7f {
-			return ""
-		}
-	}
-	if len(s) > maxSessionKeyBytes {
-		sum := sha256.Sum256([]byte(s))
-		return "sha256:" + hex.EncodeToString(sum[:16])
-	}
-	return s
 }
 
 func bodySession(body []byte) (session, parent string) {
@@ -153,9 +134,9 @@ func bodySession(body []byte) (session, parent string) {
 	if metaUser != "" {
 		metaSess, metaParent = parseClaudeUserID(metaUser)
 	}
-	normParent := normalizeSessionID(metaParent)
+	normParent := route.NormalizeSession(metaParent)
 	for _, cand := range []string{promptCache, metaSess, sessID, sessIDCamel, conv, convID} {
-		if k := normalizeSessionID(cand); k != "" {
+		if k := route.NormalizeSession(cand); k != "" {
 			return k, normParent
 		}
 	}

@@ -113,7 +113,7 @@ func TestUsageLimitTellsAMessagesClientWhenQuotaReturns(t *testing.T) {
 				}
 				src := &swapSource{}
 				src.g.Store(&Generation{Config: cfg, Router: router, Attempt: attempt, Count: attempt})
-				srv := httptest.NewServer(NewHandler(src))
+				srv := httptest.NewServer(NewHandler(src, nil))
 				t.Cleanup(srv.Close)
 				req, _ := http.NewRequest("POST", srv.URL+call.path, strings.NewReader(call.body))
 				req.Header.Set("X-Api-Key", "k")
@@ -276,7 +276,7 @@ func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T
 			}
 			src := &swapSource{}
 			src.g.Store(&Generation{Config: cfg, Router: router, Attempt: attempt})
-			srv := httptest.NewServer(NewHandler(src))
+			srv := httptest.NewServer(NewHandler(src, nil))
 			t.Cleanup(srv.Close)
 			chat := func(model string) *http.Response {
 				req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`))

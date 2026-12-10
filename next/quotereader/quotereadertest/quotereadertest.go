@@ -1,4 +1,4 @@
-package quotareaderstest
+package quotereadertest
 
 import (
 	"encoding/json"
@@ -71,12 +71,7 @@ func New(t testing.TB) *Server {
 	return s
 }
 
-func (s *Server) Settings(service string) json.RawMessage {
-	b, _ := json.Marshal(map[string]string{"service": service, "base_url": s.URL})
-	return b
-}
-
-func (s *Server) BaseSettings() json.RawMessage {
+func (s *Server) Settings() json.RawMessage {
 	b, _ := json.Marshal(map[string]string{"base_url": s.URL})
 	return b
 }
@@ -85,7 +80,7 @@ func (s *Server) Key() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.n++
-	k := fmt.Sprintf("quotareaderstest-key-%d", s.n)
+	k := fmt.Sprintf("quotereadertest-key-%d", s.n)
 	s.keys[k] = true
 	return k
 }

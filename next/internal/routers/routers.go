@@ -173,12 +173,13 @@ type Caller interface {
 }
 
 type Package struct {
-	ID     string
-	Title  string
-	caller Caller
-	all    []*Router
-	now    func() time.Time
-	Pool   func() (open, idle, waiting int)
+	ID       string
+	Title    string
+	caller   Caller
+	all      []*Router
+	now      func() time.Time
+	Pool     func() (open, idle, waiting int)
+	Previews func() bool
 }
 
 type Router struct {
@@ -334,10 +335,20 @@ func (r *Router) Order(ctx context.Context, req protocol.RouteStrategyRequest) (
 		r.noteFailure(err)
 		return nil, 0, err
 	}
-	if len(res.Targets) > 0 || len(res.State) > 0 {
-		why := "a strategy answers with an order, and it answered with targets or state"
+	order, why := orderOf(req, res)
+	if why != "" {
 		r.fail(why)
 		return nil, 0, errors.New(why)
+	}
+	r.breaker.Succeed()
+	r.stats.decided.Add(1)
+	valid := time.Duration(min(max(res.ValidMS, 0), protocol.MaxRouteValidMS)) * time.Millisecond
+	return order, valid, nil
+}
+
+func orderOf(req protocol.RouteStrategyRequest, res protocol.RouteResult) ([]string, string) {
+	if len(res.Targets) > 0 || len(res.State) > 0 {
+		return nil, "a strategy answers with an order, and it answered with targets or state"
 	}
 	known := map[string]bool{}
 	for _, c := range req.Candidates {
@@ -350,14 +361,57 @@ func (r *Router) Order(ctx context.Context, req protocol.RouteStrategyRequest) (
 		}
 	}
 	if len(order) == 0 {
-		why := "its order named none of the accounts it was given"
-		r.fail(why)
-		return nil, 0, errors.New(why)
+		return nil, "its order named none of the accounts it was given"
 	}
-	r.breaker.Succeed()
-	r.stats.decided.Add(1)
-	valid := time.Duration(min(max(res.ValidMS, 0), protocol.MaxRouteValidMS)) * time.Millisecond
-	return order, valid, nil
+	return order, ""
+}
+
+var errNoPreview = errors.New("its program does not answer previews")
+
+func (r *Router) Previews() bool { return r.pkg.Previews != nil && r.pkg.Previews() }
+
+func (r *Router) preview(ctx context.Context, call protocol.RouteCall) (protocol.RouteResult, error) {
+	p := r.pkg
+	if !r.Previews() {
+		return protocol.RouteResult{}, errNoPreview
+	}
+	if r.breaker.IsOpen(p.now()) {
+		return protocol.RouteResult{}, errors.New("it failed repeatedly, so core does not ask it now")
+	}
+	call.Router, call.Kind, call.Preview = r.id, r.kind, true
+	res, err := p.caller.Route(ctx, r.budget, call)
+	if err != nil {
+		return res, err
+	}
+	if res.Error != "" {
+		return res, errors.New(clip(res.Error))
+	}
+	return res, nil
+}
+
+func (r *Router) PreviewOrder(ctx context.Context, req protocol.RouteStrategyRequest) ([]string, error) {
+	req.Request = protocol.HookRequest{}
+	res, err := r.preview(ctx, protocol.RouteCall{Strategy: &req})
+	if err != nil {
+		return nil, err
+	}
+	order, why := orderOf(req, res)
+	if why != "" {
+		return nil, errors.New(why)
+	}
+	return order, nil
+}
+
+func (r *Router) PreviewTargets(ctx context.Context, req protocol.RouteModelRequest) ([]string, error) {
+	req.Request, req.Prompt = protocol.HookRequest{}, ""
+	res, err := r.preview(ctx, protocol.RouteCall{Model: &req})
+	if err != nil {
+		return nil, err
+	}
+	if why := targetsWrong(res); why != "" {
+		return nil, errors.New(why)
+	}
+	return res.Targets, nil
 }
 
 func (r *Router) Targets(ctx context.Context, req protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
@@ -367,6 +421,14 @@ func (r *Router) Targets(ctx context.Context, req protocol.RouteModelRequest) ([
 		r.noteFailure(err)
 		return nil, nil, err
 	}
+	if why := targetsWrong(res); why != "" {
+		r.fail(why)
+		return nil, nil, errors.New(why)
+	}
+	return res.Targets, res.State, nil
+}
+
+func targetsWrong(res protocol.RouteResult) string {
 	var why string
 	switch {
 	case len(res.Order) > 0 || res.ValidMS != 0:
@@ -388,11 +450,7 @@ func (r *Router) Targets(ctx context.Context, req protocol.RouteModelRequest) ([
 			why = fmt.Sprintf("it named %q, which is not a model's name", t)
 		}
 	}
-	if why != "" {
-		r.fail(why)
-		return nil, nil, errors.New(why)
-	}
-	return res.Targets, res.State, nil
+	return why
 }
 
 func (r *Router) Accepted() {
