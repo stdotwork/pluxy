@@ -26,7 +26,7 @@ func failingHandler(t *testing.T, cfg route.Config, accounts []route.Account, re
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}, Routing: cfg}, Router: router, Attempt: attempt}})
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}, Routing: cfg}, Router: router, Attempt: attempt}}, nil)
 	return h, state.PublicID
 }
 

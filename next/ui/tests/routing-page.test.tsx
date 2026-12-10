@@ -296,6 +296,77 @@ test("with a config.yaml the rules a config.yaml cannot hold are shown turned of
   expect(strategyRow && attr(strategyRow, "data-disabled")).toBeUndefined();
 });
 
+test("upstream time limits show defaults when absent and saved values when set", async () => {
+  const defaults = await mountRules();
+  const header = byLabel(defaults.root, "input", "Wait for an AI service to start answering (seconds)");
+  const idle = byLabel(defaults.root, "input", "Longest pause while an answer is coming in (seconds)");
+  const total = byLabel(defaults.root, "input", "Longest total time for an answer (seconds)");
+  expect([header.value, idle.value, total.value]).toEqual(["60", "300", "600"]);
+  for (const key of ["routing.timeouts.header_ms", "routing.timeouts.idle_ms", "routing.timeouts.total_ms"])
+    expect(defaults.text()).toContain(key);
+  await defaults.unmount();
+
+  const saved = await mountRules({
+    "GET /settings": ok(settings({ timeouts: { header_ms: 15000, idle_ms: 90000, total_ms: 0 } })),
+  });
+  expect([
+    byLabel(saved.root, "input", "Wait for an AI service to start answering (seconds)").value,
+    byLabel(saved.root, "input", "Longest pause while an answer is coming in (seconds)").value,
+    byLabel(saved.root, "input", "Longest total time for an answer (seconds)").value,
+  ]).toEqual(["15", "90", "0"]);
+  await saved.unmount();
+
+  const partial = await mountRules({
+    "GET /settings": ok(settings({ timeouts: { header_ms: 15000 } })),
+  });
+  expect([
+    byLabel(partial.root, "input", "Wait for an AI service to start answering (seconds)").value,
+    byLabel(partial.root, "input", "Longest pause while an answer is coming in (seconds)").value,
+    byLabel(partial.root, "input", "Longest total time for an answer (seconds)").value,
+  ]).toEqual(["15", "300", "600"]);
+});
+
+test("upstream time limits send nested routing.timeouts patches in milliseconds and refuse out-of-range input", async () => {
+  const page = await mountRules();
+  const header = byLabel(page.root, "input", "Wait for an AI service to start answering (seconds)");
+  const idle = byLabel(page.root, "input", "Longest pause while an answer is coming in (seconds)");
+  const total = byLabel(page.root, "input", "Longest total time for an answer (seconds)");
+
+  await enter(header, "-1");
+  expect(page.text()).toContain("Enter 0 or more.");
+  await enter(idle, "0.0005");
+  expect(page.text()).toContain("Enter 0, or 0.001 or more.");
+  await enter(total, "3000000");
+  expect(page.text()).toContain("Enter 2592000 or less.");
+  expect(page.changes()).toEqual([]);
+
+  await enter(header, "15");
+  await enter(idle, "1.5");
+  await enter(total, "0");
+  expect(page.changes().map((c) => c.body)).toEqual([
+    { routing: { timeouts: { header_ms: 15000 } } },
+    { routing: { timeouts: { idle_ms: 1500 } } },
+    { routing: { timeouts: { total_ms: 0 } } },
+  ]);
+});
+
+test("with a config.yaml the upstream time limit rows are shown turned off, saying why", async () => {
+  const page = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
+  for (const label of [
+    "Wait for an AI service to start answering (seconds)",
+    "Longest pause while an answer is coming in (seconds)",
+    "Longest total time for an answer (seconds)",
+  ]) {
+    const row = all(page.root, "div").find(
+      (d) =>
+        attr(d, "data-part") === "setting-row" &&
+        all(d, "input").some((i) => attr(i, "aria-label") === label),
+    );
+    expect(row && attr(row, "data-disabled")).toBe("");
+    expect(row?.textContent).toContain("Your settings file is a CLIProxyAPI config.yaml");
+  }
+});
+
 test("a core on Soonest reset first shows that choice and its sentence", async () => {
   const page = await mountRules({ "GET /settings": ok(settings({ strategy: "soonest-reset" })) });
   expect(page.text()).toContain("Soonest reset first");
@@ -892,7 +963,7 @@ test("account rows use the shared AccountRow with live limits, plan pill and at 
           quota: {
             fetched_at: new Date().toISOString(),
             quota: {
-              plan: "Max 20x",
+              plan: "Ultra",
               limits: [{ id: "5h", window_seconds: 5 * 3600, used_percent: 42 }],
             },
           },
@@ -902,7 +973,7 @@ test("account rows use the shared AccountRow with live limits, plan pill and at 
   });
   const rows = all(page.root, "div").filter((n) => attr(n, "data-part") === "account-row");
   expect(rows).toHaveLength(4);
-  expect(page.text()).toContain("Max 20x");
+  expect(page.text()).toContain("Ultra");
   expect(page.text()).toContain("58% left");
   const fixes = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
   expect(fixes.map((n) => attr(n, "data-variant"))).toEqual(["primary", "quiet"]);

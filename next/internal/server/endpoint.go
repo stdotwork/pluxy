@@ -69,7 +69,7 @@ type endpoint struct {
 var compactEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesCompact,
 	headers: openairesponses.Headers,
-	tidy:    openairesponses.WithoutOwnItems,
+	tidy:    openairesponses.ReplayOwnItems,
 	check: func(body map[string]json.RawMessage, _ bool) *llm.Error {
 		if string(body["stream"]) == "true" {
 			return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
@@ -116,7 +116,7 @@ var alphaSearchEndpoint = endpoint{
 var inputTokensEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesInputTokens,
 	headers: openairesponses.Headers,
-	tidy:    openairesponses.WithoutOwnItems,
+	tidy:    openairesponses.ReplayOwnItems,
 	estimate: func(body []byte) ([]byte, *llm.Error) {
 		req, err := openairesponses.ParseRequest(body)
 		if err != nil {

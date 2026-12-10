@@ -3,9 +3,12 @@ package sdk
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -119,5 +122,59 @@ func TestAccountSecretsWrappersOfShortParts(t *testing.T) {
 		if got := UpstreamText(in, AccountSecrets(a)...); got != want {
 			t.Errorf("UpstreamText(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func randomAccount(t *testing.T, c secretshapes.LeakCase) protocol.Account {
+	t.Helper()
+	a := protocol.Account{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth}, Headers: map[string]string{}}
+	settings := map[string]any{"device_seed": "seed-not-secret-123"}
+	for i, s := range c.Secrets {
+		switch place := c.Rand.IntN(10); {
+		case place == 0 && a.Credential.APIKey == "":
+			a.Credential.APIKey = s
+		case place == 1 && a.Credential.AccessToken == "":
+			a.Credential.AccessToken = s
+		case place == 2:
+			a.Headers[fmt.Sprintf("Authorization-%d", i)] = "Bearer " + s
+		case place == 3:
+			a.Headers[fmt.Sprintf("X-Api-Key-%d", i)] = s
+		case place == 4 && a.Headers["Cookie"] == "":
+			a.Headers["Cookie"] = "sid=" + s + "; theme=dark"
+		case place == 5 && a.ProxyURL == "":
+			a.ProxyURL = "http://proxy-user:" + s + "@127.0.0.1:3128"
+		case place == 6 && a.ProxyURL == "":
+			a.ProxyURL = "http://" + s + ":x@127.0.0.1:3128"
+		case place == 7:
+			settings[fmt.Sprintf("base_url%d", i)] = "https://up.example/v1?token=" + s + "&model=gpt-x"
+		case place == 8:
+			settings[fmt.Sprintf("extra_headers%d", i)] = map[string]string{"Authorization": "Bearer " + s}
+		default:
+			settings[fmt.Sprintf("api_key%d", i)] = s
+		}
+	}
+	b, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Settings = b
+	return a
+}
+
+func TestAccountSecretsNeverLeak(t *testing.T) {
+	short := func(r *rand.Rand) string { return secretshapes.RandomRun(r, 8+r.IntN(24)) }
+	long := func(r *rand.Rand) string { return secretshapes.RandomRun(r, 32+r.IntN(64)) }
+	for _, c := range []struct {
+		name string
+		l    secretshapes.Leaks
+	}{
+		{"short", secretshapes.Leaks{Seed: 5, Secrets: 4, Secret: short, Piece: 4, Edges: true, Glued: true}},
+		{"long", secretshapes.Leaks{Seed: 6, Secrets: 4, Secret: long, Piece: 8, Edges: true, Glued: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			secretshapes.NeverLeaks(t, c.l, func(c secretshapes.LeakCase) []string {
+				return []string{UpstreamText(c.Text, AccountSecrets(randomAccount(t, c))...)}
+			})
+		})
 	}
 }

@@ -165,7 +165,8 @@ const PROVIDERS: Record<string, string> = {
   "ai-studio": "AI Studio",
   aistudio: "AI Studio",
   "openai-compatible": "OpenAI Compatible",
-  "quota-readers": "Quota from other services",
+  "ollama-quota": "Ollama Cloud",
+  "zai-quota": "Z.ai",
 };
 
 export function providerName(extension: string | undefined): string {
