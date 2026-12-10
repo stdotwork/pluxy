@@ -196,10 +196,10 @@ func TestAPIKeyLoginKeepsKeyWhereOtherHostHasNoModelList(t *testing.T) {
 
 func TestAPIKeyLoginDefaultAddressNeverKeepsKeyOn404(t *testing.T) {
 	var hosts []string
-	old := loginClient.Transport
-	t.Cleanup(func() { loginClient.Transport = old })
+	old := authClient.Transport
+	t.Cleanup(func() { authClient.Transport = old })
 	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
-		loginClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		authClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			hosts = append(hosts, r.URL.Scheme+"://"+r.URL.Host+r.URL.Path)
 			return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"not found"}}`)), Request: r}, nil
 		})

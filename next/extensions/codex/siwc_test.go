@@ -73,7 +73,7 @@ func TestSIWCSignInAndRenewal(t *testing.T) {
 	set, _ := readSettings(acct.Settings)
 	const device = "8a4f2c1e-3b5d-4e6f-9a7b-1c2d3e4f5a6b"
 	verifier := randomString(64)
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := sdk.NewClient(sdk.NoRedirects())
 	const redirect = "http://127.0.0.1:1457/auth/callback"
 	resp, err := client.Get(siwcAuthURL(set, redirect, verifier, "st", "nonce", device))
 	if err != nil {
