@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -200,7 +201,7 @@ func (s *Store) History(account string, since, until time.Time, max int) ([]Read
 		}
 	}
 	if !forgotten {
-		if err := readHistory(s.path(historyName), add); err != nil {
+		if err := readHistory(s.path(historyName), account, add); err != nil {
 			return nil, fmt.Errorf("quota history: %w", err)
 		}
 	}
@@ -553,7 +554,7 @@ func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added
 	return accounts, nil
 }
 
-func readHistory(path string, add func(Reading)) error {
+func readHistory(path, account string, add func(Reading)) error {
 	f, err := private.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -562,11 +563,14 @@ func readHistory(path string, add func(Reading)) error {
 		return err
 	}
 	defer f.Close()
+	mention := accountMention(account)
 	in := bufio.NewReader(f)
 	for {
 		raw, err := in.ReadBytes('\n')
-		if r, ok := parse(raw); ok {
-			add(r)
+		if mention == nil || bytes.Contains(raw, mention) {
+			if r, ok := parse(raw); ok {
+				add(r)
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -575,6 +579,14 @@ func readHistory(path string, add func(Reading)) error {
 			return err
 		}
 	}
+}
+
+func accountMention(account string) []byte {
+	quoted, err := json.Marshal(account)
+	if err != nil || len(account) == 0 || string(quoted) != `"`+account+`"` || strings.ContainsFunc(account, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return nil
+	}
+	return quoted
 }
 
 func parse(raw []byte) (Reading, bool) {
