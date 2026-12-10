@@ -57,6 +57,7 @@ var (
 var (
 	ErrInvalid  = errors.New("invalid request")
 	ErrConflict = errors.New("conflict")
+	ErrInConfig = fmt.Errorf("%w", ErrConflict)
 	ErrIdentity = errors.New("the login signed in to a different account")
 )
 
@@ -964,7 +965,7 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 
 func (m *Manager) Create(r Record) (Record, error) {
 	if m.reserved(r.ID) {
-		return Record{}, fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
+		return Record{}, fmt.Errorf("%w: account %q is set in core's config", ErrInConfig, r.ID)
 	}
 	a := r.Account
 	a.ID, a.Credential = r.ID, nil
