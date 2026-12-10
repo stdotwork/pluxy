@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -20,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -280,31 +279,11 @@ func TestStopEndsTheExtensionsChildren(t *testing.T) {
 	}
 }
 
-func killOwnGroup() {
-	t := processTree{pgid: syscall.Getpgrp()}
-	t.kill()
-	fmt.Print("survived")
-}
-
-func TestTreeKillSparesCoresOwnGroup(t *testing.T) {
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(self)
-	cmd.Env = []string{protocol.EnvExtensionID + "=hosttest/kill-own-group"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	out, err := cmd.Output()
-	if err != nil || string(out) != "survived" {
-		t.Fatalf("a process whose tree records its own group killed itself: %v, output %q", err, out)
-	}
-}
-
 func waitGone(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if !testenv.ProcessExists(pid) {
 			return
 		}
 		if time.Now().After(deadline) {

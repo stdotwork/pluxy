@@ -149,7 +149,7 @@ export function FieldRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
-  const value = settingAt(props.settings, def.key);
+  const value = settingAt(props.settings, def.key) ?? def.defaultValue;
   const savedText = def.kind === "number" ? numberText(value, def.perShown) : String(value ?? "");
   const s = useSetting<string>(
     savedText,

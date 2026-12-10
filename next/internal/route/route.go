@@ -167,6 +167,7 @@ type Request struct {
 	Only          string
 	EveryKind     bool
 	ReadOnly      bool
+	Once          bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
 	AttemptFailed func(llm.Tried)
@@ -464,6 +465,7 @@ type call struct {
 	renewed  map[string]bool
 	fresh    bool
 	skipped  bool
+	sent     bool
 	again    *target
 	why      string
 	missing  *llm.Error
@@ -744,6 +746,9 @@ func (c *call) attempts() llm.Event {
 					delete(used, a.ID)
 				}
 				continue
+			}
+			if c.req.Once && c.sent && mayHaveRun(last) {
+				return ev
 			}
 			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
 				limited[a.ID] = r.now()
@@ -1077,6 +1082,7 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 
 func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
+	c.sent = false
 	if c.req.Attempting != nil {
 		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
 	}
@@ -1112,6 +1118,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		}
 		call.Headers = at.Headers
 	}
+	c.sent = true
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
 	if ev.Type == llm.EventError {
@@ -1201,6 +1208,20 @@ func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
 
 func (c *call) searchGoesOn(e *llm.Error) bool {
 	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
+}
+
+func mayHaveRun(e *llm.Error) bool {
+	if e == nil || e.Status >= 400 && e.Status < 500 {
+		return false
+	}
+	switch e.Code {
+	case llm.CodeInvalidRequest, llm.CodeAuth, llm.CodePermission, llm.CodeAccountClosed, llm.CodeNotFound,
+		llm.CodeRateLimit, llm.CodeQuota, llm.CodeUnsupported, llm.CodeExtensionUnavailable:
+		return false
+	case llm.CodeExtensionTimeout, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol, llm.CodeInternal:
+		return true
+	}
+	return !e.Retryable
 }
 
 func retrySafe(e *llm.Error) bool {
