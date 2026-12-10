@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
@@ -36,7 +38,7 @@ func TestCodexSignInFileAddsTheAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fa.ID != "codex-codex_example.invalid" {
+	if fa.ID != "codex-codex_example.invalid-acct-cod" {
 		t.Errorf("id %q", fa.ID)
 	}
 	if fa.Label != codextest.Email || fa.Reply["email"] != codextest.Email || fa.AuthCode != cliFileAuthCode {
@@ -86,12 +88,25 @@ func TestCodexSignInFileRefusals(t *testing.T) {
 	} {
 		_, err := loginFile(context.Background(), sdk.LoginFileCall{Method: cliFileMethod, Input: map[string]string{cliFileInput: file}})
 		var e *llm.Error
-		if !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest {
-			t.Errorf("%s: loginFile err = %v, want invalid_request", name, err)
+		if !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest || (name != "not json" && e.ProviderCode != cliFileAuthCode) {
+			t.Errorf("%s: loginFile err = %v, want invalid_request %s", name, err, cliFileAuthCode)
 		}
 		_, err = login(context.Background(), sdk.LoginCall{Method: cliFileMethod, Input: map[string]string{cliFileInput: file}}, nil)
 		if !errors.As(err, &e) || e.Code != llm.CodeAuth {
 			t.Errorf("%s: login err = %v, want auth", name, err)
+		}
+	}
+}
+
+func TestCodexSignInFileAccountIDs(t *testing.T) {
+	for _, tc := range []struct{ email, account, want string }{
+		{"a+b@x.com", "11111111-2222", "codex-a_b_x.com-11111111"},
+		{"a_b@x.com", "33333333-4444", "codex-a_b_x.com-33333333"},
+		{"", "acct-9", "codex-acct-9"},
+		{strings.Repeat("e", 200) + ".", "ab", "codex-" + strings.Repeat("e", 112) + "-ab"},
+	} {
+		if got := cliAccountID(tc.email, tc.account); got != tc.want || !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`).MatchString(got) || strings.HasSuffix(got, ".") {
+			t.Errorf("cliAccountID(%q, %q) = %q, want %q", tc.email, tc.account, got, tc.want)
 		}
 	}
 }
