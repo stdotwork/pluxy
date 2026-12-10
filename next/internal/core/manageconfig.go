@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"log"
 	"net"
 	"net/http"
@@ -155,11 +155,11 @@ func (c *Core) writeChangeError(w http.ResponseWriter, err error, docs ...[]byte
 	var ee *editError
 	switch {
 	case errors.As(err, &ee):
-		manage.WriteError(w, ee.status, ee.code, c.scrub(ee.msg, docs...))
+		respond.Error(w, ee.status, ee.code, c.scrub(ee.msg, docs...))
 	case errors.Is(err, errWriteConfig):
-		manage.WriteError(w, http.StatusInternalServerError, "internal", c.scrub(err.Error(), docs...))
+		respond.Error(w, http.StatusInternalServerError, "internal", c.scrub(err.Error(), docs...))
 	default:
-		manage.WriteError(w, http.StatusUnprocessableEntity, "refused", c.scrub(err.Error(), docs...))
+		respond.Error(w, http.StatusUnprocessableEntity, "refused", c.scrub(err.Error(), docs...))
 	}
 }
 
@@ -233,7 +233,7 @@ func (c *Core) checkKeyLabel(w http.ResponseWriter, sent string) (string, bool) 
 		err = server.ErrLabelIsKey
 	}
 	if err != nil {
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return "", false
 	}
 	return label, true
@@ -444,12 +444,12 @@ func (c *Core) handleConfig(m *server.Management) {
 		v, err := c.configView()
 		switch {
 		case errors.Is(err, configdoc.ErrInvalid):
-			manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_config", "the config file does not parse, so it cannot be shown with its secrets hidden: "+err.Error())
+			respond.Error(w, http.StatusUnprocessableEntity, "invalid_config", "the config file does not parse, so it cannot be shown with its secrets hidden: "+err.Error())
 		case err != nil:
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 		default:
 			w.Header().Set("ETag", etag(v.Hash))
-			manage.WriteJSON(w, http.StatusOK, v)
+			respond.JSON(w, http.StatusOK, v)
 		}
 	})
 
@@ -457,17 +457,17 @@ func (c *Core) handleConfig(m *server.Management) {
 		var req struct {
 			Content *string `json:"content"`
 		}
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		if req.Content == nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send the document as content")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send the document as content")
 			return
 		}
 		cur, _ := private.ReadFile(c.opts.ConfigPath)
 		b, err := c.redactor.Restore([]byte(*req.Content), cur, c.isYAML())
 		if errors.Is(err, configdoc.ErrStale) {
-			manage.WriteError(w, http.StatusConflict, "conflict", err.Error())
+			respond.Error(w, http.StatusConflict, "conflict", err.Error())
 			return
 		}
 		var cfg *server.Config
@@ -477,7 +477,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		if err != nil {
-			manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": false, "error": c.scrub(err.Error(), cur, b)})
+			respond.JSON(w, http.StatusOK, map[string]any{"valid": false, "error": c.scrub(err.Error(), cur, b)})
 			return
 		}
 		notices := []string{}
@@ -490,7 +490,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		if tlsChanged(cfg.TLS, c.Config().TLS) {
 			notices = append(notices, "tls is used the next time pluxy starts; until then it keeps serving with the running tls")
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
+		respond.JSON(w, http.StatusOK, map[string]any{"valid": true, "notices": notices})
 	})
 
 	m.Handle("PUT /config", func(w http.ResponseWriter, r *http.Request) {
@@ -498,11 +498,11 @@ func (c *Core) handleConfig(m *server.Management) {
 			Content  *string `json:"content"`
 			BaseHash string  `json:"base_hash"`
 		}
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		if req.Content == nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send the document as content")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send the document as content")
 			return
 		}
 		var current, written []byte
@@ -532,11 +532,11 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		v, err := c.configView()
 		if err != nil {
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
 		w.Header().Set("ETag", etag(v.Hash))
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	})
 
 	m.Handle("GET /client-keys", func(w http.ResponseWriter, r *http.Request) {
@@ -545,14 +545,14 @@ func (c *Core) handleConfig(m *server.Management) {
 			keys = append(keys, c.keyView(k))
 		}
 		c.setLoadedETag(w)
-		manage.WriteJSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
+		respond.JSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
 	})
 
 	m.Handle("POST /client-keys", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
 		}
-		if !manage.ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		label, ok := c.checkKeyLabel(w, req.Label)
@@ -573,7 +573,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusCreated, management.NewClientKeyReply{Key: c.keyView(key), Value: key})
+		respond.JSON(w, http.StatusCreated, management.NewClientKeyReply{Key: c.keyView(key), Value: key})
 	})
 
 	m.Handle("POST /client-keys/{id}/reveal", func(w http.ResponseWriter, r *http.Request) {
@@ -581,11 +581,11 @@ func (c *Core) handleConfig(m *server.Management) {
 		keys := c.Config().ClientKeys
 		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
 		if i < 0 {
-			manage.WriteError(w, http.StatusNotFound, "not_found", "no client key has this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", "no client key has this ID")
 			return
 		}
 		log.Printf("management: client key %s shown to %s", id, server.ClientIP(r))
-		manage.WriteJSON(w, http.StatusOK, management.NewClientKeyReply{Key: c.keyView(keys[i]), Value: keys[i]})
+		respond.JSON(w, http.StatusOK, management.NewClientKeyReply{Key: c.keyView(keys[i]), Value: keys[i]})
 	})
 
 	m.Handle("PATCH /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -593,12 +593,12 @@ func (c *Core) handleConfig(m *server.Management) {
 		var req struct {
 			Label json.RawMessage `json:"label"`
 		}
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		var sent *string
 		if req.Label == nil || json.Unmarshal(req.Label, &sent) != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none")
 			return
 		}
 		label := ""
@@ -625,7 +625,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
+		respond.JSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
 	})
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -666,7 +666,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		c.keys.Remember(hash, key)
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"value": key})
+		respond.JSON(w, http.StatusOK, map[string]any{"value": key})
 	})
 
 	m.Handle("POST /management-key/rotate/stage", func(w http.ResponseWriter, r *http.Request) {
@@ -678,14 +678,14 @@ func (c *Core) handleConfig(m *server.Management) {
 		if err != nil {
 			config = c.opts.ConfigPath
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"value": key, "config": config})
+		respond.JSON(w, http.StatusOK, map[string]any{"value": key, "config": config})
 	})
 
 	m.Handle("POST /management-key/rotate/commit", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Value string `json:"value"`
 		}
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		var hash string
@@ -724,23 +724,23 @@ func (c *Core) handleConfig(m *server.Management) {
 	m.Handle("GET /settings", func(w http.ResponseWriter, r *http.Request) {
 		v := c.settingsFor(r)
 		w.Header().Set("ETag", etag(v.Hash))
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	})
 
 	m.Handle("PATCH /settings", func(w http.ResponseWriter, r *http.Request) {
-		b, ok := manage.ReadBody(w, r)
+		b, ok := respond.Body(w, r, respond.MaxBody)
 		if !ok {
 			return
 		}
 		if moved, found := movedIn(b); found {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", moved.refusal())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", moved.refusal())
 			return
 		}
 		var req struct {
 			configdoc.SettingsPatch
 			BaseHash string `json:"base_hash"`
 		}
-		if !manage.DecodeJSON(w, b, &req) {
+		if !respond.DecodeStrict(w, b, &req) {
 			return
 		}
 		p := req.SettingsPatch
@@ -749,13 +749,13 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		if p.Listen != nil && strings.TrimSpace(*p.Listen) != c.Config().Listen {
 			if err := checkListenAddress(*p.Listen); err != nil {
-				manage.WriteError(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
+				respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
 				return
 			}
 		}
 		if p.Routing != nil && p.Routing.Strategy != nil {
 			if name := strings.TrimSpace(*p.Routing.Strategy); route.ExtensionStrategy(name) && !c.offersStrategy(name) {
-				manage.WriteError(w, http.StatusBadRequest, "invalid_request",
+				respond.Error(w, http.StatusBadRequest, "invalid_request",
 					fmt.Sprintf("routing.strategy %q: no package that is turned on offers this strategy (pluxy strategy list shows those that do)", name))
 				return
 			}
@@ -797,6 +797,6 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		v := c.settingsFor(r)
 		w.Header().Set("ETag", etag(v.Hash))
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	})
 }

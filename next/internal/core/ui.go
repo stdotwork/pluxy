@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"log"
 	"maps"
 	"net/http"
@@ -216,7 +217,7 @@ func programSettings(s *extconfig.Schema, stored extconfig.Stored, rev uint64) h
 
 func (c *Core) handleUI(m *server.Management) {
 	m.Handle("GET /ui", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.UI(r.Host))
+		respond.JSON(w, http.StatusOK, c.UI(r.Host))
 	})
 	m.Handle("GET /extensions/{publisher}/{name}/config", func(w http.ResponseWriter, r *http.Request) {
 		v, err := c.Settings(manage.PackageID(r))
@@ -226,11 +227,11 @@ func (c *Core) handleUI(m *server.Management) {
 		var req struct {
 			Values extconfig.Values `json:"values"`
 		}
-		if !manage.ReadJSON(w, r, &req) {
+		if !respond.ReadJSON(w, r, &req) {
 			return
 		}
 		if req.Values == nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", `the body must be {"values": {...}}`)
+			respond.Error(w, http.StatusBadRequest, "invalid_request", `the body must be {"values": {...}}`)
 			return
 		}
 		v, err := c.ChangeSettings(manage.PackageID(r), req.Values)
@@ -242,12 +243,12 @@ func writeSettings(w http.ResponseWriter, v SettingsView, err error) {
 	var invalid *extconfig.Invalid
 	switch {
 	case err == nil:
-		manage.WriteJSON(w, http.StatusOK, v)
+		respond.JSON(w, http.StatusOK, v)
 	case errors.Is(err, ErrNoSettings):
-		manage.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.As(err, &invalid):
-		manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_config", invalid.Error())
+		respond.Error(w, http.StatusUnprocessableEntity, "invalid_config", invalid.Error())
 	default:
-		manage.WriteError(w, http.StatusInternalServerError, "internal", strings.TrimSpace(err.Error()))
+		respond.Error(w, http.StatusInternalServerError, "internal", strings.TrimSpace(err.Error()))
 	}
 }

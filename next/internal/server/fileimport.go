@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -23,43 +24,43 @@ const codeFileRequired = "file_required"
 
 func (m *Management) importFile(name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxManagementBody)
-		if err := r.ParseMultipartForm(maxManagementBody); err != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, respond.MaxBody)
+		if err := r.ParseMultipartForm(respond.MaxBody); err != nil {
 			var tooBig *http.MaxBytesError
 			if errors.As(err, &tooBig) {
-				writeManagementError(w, http.StatusRequestEntityTooLarge, "invalid_request", "request body is too large")
+				respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", "request body is too large")
 				return
 			}
-			writeManagementError(w, http.StatusBadRequest, codeFileRequired, "file required: send multipart/form-data with the credential file in the field file")
+			respond.Error(w, http.StatusBadRequest, codeFileRequired, "file required: send multipart/form-data with the credential file in the field file")
 			return
 		}
 		defer r.MultipartForm.RemoveAll()
 		if len(r.MultipartForm.File["file"]) > 1 {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", "send one credential file in the field file, not several")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send one credential file in the field file, not several")
 			return
 		}
 		file, _, err := r.FormFile("file")
 		if err != nil {
-			writeManagementError(w, http.StatusBadRequest, codeFileRequired, "file required")
+			respond.Error(w, http.StatusBadRequest, codeFileRequired, "file required")
 			return
 		}
 		defer file.Close()
 		data, err := io.ReadAll(file)
 		if err != nil {
-			writeManagementError(w, http.StatusBadRequest, "invalid_request", "failed to read file: "+err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "failed to read file: "+err.Error())
 			return
 		}
 		methods := m.creds.FileMethods(name)
 		switch {
 		case len(methods) == 0:
-			writeManagementError(w, http.StatusNotFound, "not_found", "no installed extension takes this file")
+			respond.Error(w, http.StatusNotFound, "not_found", "no installed extension takes this file")
 			return
 		case len(methods) > 1:
 			var claimers []string
 			for _, f := range methods {
 				claimers = append(claimers, f.Extension+" ("+f.Method.Method+")")
 			}
-			writeManagementError(w, http.StatusConflict, "conflict", "more than one login method takes this file: "+strings.Join(claimers, ", ")+"; turn off the extensions that should not")
+			respond.Error(w, http.StatusConflict, "conflict", "more than one login method takes this file: "+strings.Join(claimers, ", ")+"; turn off the extensions that should not")
 			return
 		}
 		method := methods[0]
@@ -86,7 +87,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 		}
 		id := fa.ID
 		if _, ok := m.configured(id); ok {
-			writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", id))
+			respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", id))
 			return
 		}
 		var existing *cred.Record
@@ -98,7 +99,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 		}
 		if existing != nil {
 			if existing.Extension != method.Extension {
-				writeManagementError(w, http.StatusConflict, "conflict", fmt.Sprintf(
+				respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf(
 					"account %q exists and belongs to extension %s; remove it or import into another account", id, existing.Extension))
 				return
 			}
@@ -107,7 +108,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 				return
 			}
 			if fa.ID != id {
-				writeManagementError(w, http.StatusBadGateway, llm.CodeExtensionProtocol, fmt.Sprintf(
+				respond.Error(w, http.StatusBadGateway, llm.CodeExtensionProtocol, fmt.Sprintf(
 					"extension %s read the file into account %q, then into %q", method.Extension, id, fa.ID))
 				return
 			}
@@ -135,7 +136,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 					break
 				}
 			}
-			writeManagementError(w, http.StatusGatewayTimeout, llm.CodeUnavailable, "the login did not finish in time")
+			respond.Error(w, http.StatusGatewayTimeout, llm.CodeUnavailable, "the login did not finish in time")
 			return
 		}
 		if l.State != cred.LoginDone {
@@ -147,7 +148,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 			reply[k] = v
 		}
 		reply["status"], reply["account"] = "ok", id
-		writeJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	}
 }
 
@@ -158,11 +159,11 @@ func writeFileRefusal(w http.ResponseWriter, e *llm.Error) {
 		if e.Status == http.StatusConflict {
 			status = http.StatusConflict
 		}
-		writeManagementError(w, status, cmp.Or(e.ProviderCode, llm.CodeInvalidRequest), e.Message)
+		respond.Error(w, status, cmp.Or(e.ProviderCode, llm.CodeInvalidRequest), e.Message)
 	case llm.CodeInternal:
-		writeManagementError(w, http.StatusInternalServerError, "internal", e.Message)
+		respond.Error(w, http.StatusInternalServerError, "internal", e.Message)
 	default:
-		writeManagementError(w, http.StatusBadGateway, e.Code, e.Message)
+		respond.Error(w, http.StatusBadGateway, e.Code, e.Message)
 	}
 }
 
@@ -170,16 +171,16 @@ func writeFileLoginFailure(w http.ResponseWriter, l cred.LoginView, fa *protocol
 	e := l.Error
 	switch {
 	case e == nil:
-		writeManagementError(w, http.StatusInternalServerError, llm.CodeInternal, fmt.Sprintf("the login ended %s", l.State))
+		respond.Error(w, http.StatusInternalServerError, llm.CodeInternal, fmt.Sprintf("the login ended %s", l.State))
 	case e.Code == llm.CodeAuth && fa.AuthCode != "":
-		writeManagementError(w, http.StatusBadRequest, fa.AuthCode, strings.ReplaceAll(fa.AuthCode, "_", " ")+": "+e.Message)
+		respond.Error(w, http.StatusBadRequest, fa.AuthCode, strings.ReplaceAll(fa.AuthCode, "_", " ")+": "+e.Message)
 	case e.Code == llm.CodeAuth:
-		writeManagementError(w, http.StatusBadRequest, llm.CodeAuth, e.Message)
+		respond.Error(w, http.StatusBadRequest, llm.CodeAuth, e.Message)
 	case e.Code == llm.CodeInvalidRequest, e.Code == cred.CodeDifferentAccount:
-		writeManagementError(w, http.StatusBadRequest, "invalid_request", e.Message)
+		respond.Error(w, http.StatusBadRequest, "invalid_request", e.Message)
 	case e.Code == llm.CodeInternal:
-		writeManagementError(w, http.StatusInternalServerError, "internal", e.Message)
+		respond.Error(w, http.StatusInternalServerError, "internal", e.Message)
 	default:
-		writeManagementError(w, http.StatusBadGateway, e.Code, e.Message)
+		respond.Error(w, http.StatusBadGateway, e.Code, e.Message)
 	}
 }
