@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -553,18 +555,32 @@ func TestBuildSetupPicksOrderAndNothingFound(t *testing.T) {
 	}
 }
 
-func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell scripts")
+func serveToolFake() {
+	if os.Getenv("CORETEST_TOOL_WRITES") != "" {
+		cwd, _ := os.Getwd()
+		for _, d := range []string{os.Getenv("HOME"), os.Getenv("USERPROFILE"), os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA"),
+			os.Getenv("XDG_CONFIG_HOME"), os.Getenv("XDG_DATA_HOME"), os.Getenv("XDG_STATE_HOME"), os.Getenv("XDG_CACHE_HOME"),
+			os.Getenv("CODEX_HOME"), os.Getenv("TMPDIR"), os.Getenv("TMP"), os.Getenv("TEMP"), cwd} {
+			if d != "" && os.MkdirAll(filepath.Join(d, "tool"), 0o700) == nil {
+				_ = os.WriteFile(filepath.Join(d, "tool", "file"), []byte("written\n"), 0o600)
+			}
+		}
 	}
+	fmt.Println(os.Getenv("CORETEST_TOOL_SAYS"))
+	code, _ := strconv.Atoi(os.Getenv("CORETEST_TOOL_EXIT"))
+	os.Exit(code)
+}
+
+func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
 	scratch := t.TempDir()
 
 	localBin := filepath.Join(home, ".local", "bin")
-	claudePath := filepath.Join(localBin, "claude")
-	writeTestFile(t, claudePath, "#!/bin/sh\necho \"v2.5.0\"\n")
-	os.Chmod(claudePath, 0o755)
+	if err := os.MkdirAll(localBin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	claudePath := filepath.Join(localBin, testenv.Program(t, localBin, "claude", "CORETEST_TOOL_SAYS=v2.5.0"))
 	if got := findProgram("claude", clientSpecs[0].paths(home)); got != claudePath {
 		t.Fatalf("findProgram = %q, want %q", got, claudePath)
 	}
@@ -572,26 +588,20 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 		t.Errorf("probeVersion = %q, want 2.5.0", ver)
 	}
 
-	badPath := filepath.Join(localBin, "bad")
-	writeTestFile(t, badPath, "#!/bin/sh\necho \"1.2.3\"\nexit 1\n")
-	os.Chmod(badPath, 0o755)
+	badDir := t.TempDir()
+	badPath := filepath.Join(badDir, testenv.Program(t, badDir, "bad", "CORETEST_TOOL_SAYS=1.2.3", "CORETEST_TOOL_EXIT=1"))
 	if ver := probeVersion(context.Background(), badPath, scratch, 2*time.Second); ver != "" {
 		t.Errorf("non-zero exit probeVersion = %q, want empty", ver)
 	}
 }
 
 func TestScanWritesNothingOutsideItsOwnFolder(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX shell scripts")
-	}
 	home := setTestHome(t)
 	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
-	script := "#!/bin/sh\nfor d in \"$HOME\" \"$XDG_CONFIG_HOME\" \"$XDG_DATA_HOME\" \"$XDG_STATE_HOME\" \"$XDG_CACHE_HOME\" \"$CODEX_HOME\" \"$TMPDIR\" \"$PWD\"; do\n  mkdir -p \"$d/tool\" && echo written > \"$d/tool/file\"\ndone\necho 2.4.1\n"
 	for _, name := range []string{"claude", "codex"} {
-		writeTestFile(t, filepath.Join(bin, name), script)
-		os.Chmod(filepath.Join(bin, name), 0o755)
+		testenv.Program(t, bin, name, "CORETEST_TOOL_SAYS=2.4.1", "CORETEST_TOOL_WRITES=1")
 	}
 	for _, d := range homeEnv(home) {
 		os.MkdirAll(d, 0o700)

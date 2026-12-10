@@ -23,8 +23,12 @@ type Request struct {
 	Body    []byte
 }
 
+func loadCases(next string) ([]*corpus.Case, error) {
+	return corpus.LoadCases(filepath.Join(next, "corpus", "cases"))
+}
+
 func CorpusRequests(next string) ([]Request, error) {
-	cases, err := corpus.LoadCases(filepath.Join(next, "corpus", "cases"))
+	cases, err := loadCases(next)
 	if err != nil {
 		return nil, err
 	}

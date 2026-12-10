@@ -430,7 +430,7 @@ test("Plan badges shows every badge from the top plans down to free, each explai
   ]);
   expect(pills.map((p) => attribute(p, "title"))).toEqual([
     "Pro: a subscription of about US$500 a month",
-    "Max 20x: a subscription of about US$200 a month",
+    "Ultra: a subscription of about US$200 a month",
     "API: paid per use, with an API key",
     "Max 5x: a subscription of about US$100 a month",
     "Business: a subscription of about US$80 a month",

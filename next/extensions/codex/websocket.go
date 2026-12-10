@@ -1,14 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -28,15 +24,11 @@ var wsIdleTimeout = 5 * time.Minute
 
 const wsDialTimeout = 30 * time.Second
 
-var wsClient = &http.Client{
-	Transport: sdk.Upstream(&http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 30 * time.Second,
-		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
-		DisableCompression:  true,
-	}),
-	CheckRedirect: client.CheckRedirect,
-}
+var wsClient = sdk.NewClient(sdk.TuneTransport(func(t *http.Transport) {
+	t.ForceAttemptHTTP2 = false
+	t.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	t.DisableCompression = true
+}))
 
 func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error) {
 	if call.Format != protocol.SessionOpenAIResponses {
@@ -223,7 +215,7 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		}
 		events, err := dec.Decode(repaired)
 		if err != nil {
-			classified := classify(failedFirst(events, err), rep.model, rep.modelLevelCooling, rep.limit)
+			classified := rep.classify(failedFirst(events, err))
 			err := frameError(data, classified, rep.model, rep.modelLevelCooling)
 			if sent {
 				return afterOutput(err)
@@ -288,8 +280,7 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 		errObj, _ = json.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
 	}
 	body, _ := json.Marshal(map[string]json.RawMessage{"error": errObj})
-	return statusError(&http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)),
-		Header: frameHeaders(data), Body: io.NopCloser(bytes.NewReader(body))}, model, modelLevelCooling)
+	return statusError(status, frameHeaders(data), body, model, modelLevelCooling)
 }
 
 func frameHeaders(data []byte) http.Header {
@@ -353,7 +344,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 			reportQuota(out, a, resp.Header)
-			return nil, statusError(resp, ur.model, set.ModelLevelCooling)
+			return nil, replyError(resp, ur.model, set.ModelLevelCooling)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

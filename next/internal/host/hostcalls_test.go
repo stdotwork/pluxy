@@ -1,5 +1,3 @@
-//go:build unix
-
 package host
 
 import (
@@ -16,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -156,15 +155,9 @@ type listener struct {
 func listenerDir(t *testing.T, l listener) string {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	m := map[string]any{"manifest_version": 2, "id": "hosttest/" + l.mode, "version": "0.0.0", "title": "Listener", "summary": "Listens.",
-		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"}}
+		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program}}
 	if l.permissions != nil {
 		m["permissions"] = l.permissions
 	}

@@ -62,7 +62,7 @@ func ended(t *testing.T, done <-chan loginResult) loginResult {
 
 func signInAt(t *testing.T, authURL string) string {
 	t.Helper()
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := sdk.NewClient(sdk.NoRedirects())
 	resp, err := c.Get(authURL)
 	if err != nil {
 		t.Fatal(err)

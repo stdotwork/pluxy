@@ -245,7 +245,7 @@ test("the account page shows mark, plan pill, full-width limits with reset times
   const quota = {
     fetched_at: new Date(now).toISOString(),
     quota: {
-      plan: "Max 20x",
+      plan: "Ultra",
       plan_tier: "200",
       limits: [
         {
@@ -279,8 +279,8 @@ test("the account page shows mark, plan pill, full-width limits with reset times
   const header = hero(page);
   await expect(header.locator('[data-part="provider-mark"]')).toBeVisible();
   const pill = header.locator('[data-part="plan-pill"]');
-  const about = "Max 20x: a subscription of about US$200 a month";
-  await expect(pill.locator('[aria-hidden="true"]')).toHaveText("Max 20x");
+  const about = "Ultra: a subscription of about US$200 a month";
+  await expect(pill.locator('[aria-hidden="true"]')).toHaveText("Ultra");
   await expect(pill.locator(".sr-only")).toHaveText(about);
   await expect(pill).toHaveAttribute("title", about);
   await expect(pill).toHaveAttribute("data-tier", "200");

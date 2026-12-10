@@ -11,7 +11,7 @@ const patchNSTool = `{"type":"custom","name":"apply_patch","description":"Edit f
 	"format":{"type":"grammar","syntax":"lark","definition":"start: patch\npatch: /.+/"}}`
 
 func foldedNS() string {
-	return `{"type":"namespace","name":"ns","tools":[` + patchNSTool + `,` + lookups(205) + `]}`
+	return `{"type":"namespace","name":"ns","tools":[` + patchNSTool + `,` + lookups(maxTools+5) + `]}`
 }
 
 func flatNS() string {
@@ -284,7 +284,7 @@ func TestNamespacedApplyPatchFoldedEventShapes(t *testing.T) {
 		})
 	}
 	t.Run("another namespace is not held", func(t *testing.T) {
-		two := `{"model":"grok-4.6","stream":true,"input":[],"tools":[` + foldedNS() + `,{"type":"namespace","name":"other","tools":[` + lookups(205) + `]}]}`
+		two := `{"model":"grok-4.6","stream":true,"input":[],"tools":[` + foldedNS() + `,{"type":"namespace","name":"other","tools":[` + lookups(maxTools+5) + `]}]}`
 		args := `{"name":"lookup0","arguments":{"x":1}}`
 		got, err := replyStream(t, two, sseOf(created(0), `{"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"fc_2","type":"function_call","status":"in_progress","call_id":"call_2","name":"other","arguments":""}}`,
 			argsDelta(2, 0, "fc_2", args)))
