@@ -191,3 +191,50 @@ func TestRouteNamesTheKindOrTheProviderThatServesTheModel(t *testing.T) {
 		t.Errorf("route m: code=%d err=%q out:\n%s\nwant the end (spacing squeezed):\n%s", code, errOut, out, want)
 	}
 }
+
+func TestRouteSessionPackageOrderAndVirtualModel(t *testing.T) {
+	run, queries := routeServer(t, map[string]string{
+		"opus": `{"model":"opus","session":"conv-1","strategy":"round-robin","decided_by":"acme/pace/weekly","affinity":true,
+"bound":{"id":"a2","name":"Home","account":"acc_2","model":"claude-opus-4-7","expires":"2026-11-20T09:00:00Z"},
+"order":[{"id":"a2","name":"Home","account":"acc_2","provider":"p","model":"opus","pick":"session"},
+{"id":"a3","name":"Spare","account":"acc_3","provider":"p","model":"opus","pick":"acme/pace/weekly"},
+{"id":"a1","name":"Work","account":"acc_1","provider":"p","model":"opus","pick":"only-free"}],"left_out":[]}`,
+		"sonnet": `{"model":"sonnet","session":"conv-2","strategy":"round-robin","affinity":true,
+"bound":{"id":"a2","name":"Home","account":"acc_2","model":"sonnet","expires":"2026-11-20T09:00:00Z"},
+"order":[{"id":"a1","name":"Work","account":"acc_1","provider":"p","model":"sonnet","pick":"only"}],"left_out":[]}`,
+		"auto": `{"model":"auto","virtual":"acme/auto/auto","chain":[{"model":"fast"},{"model":"strong"}],"strategy":"round-robin","affinity":false,
+"order":[{"id":"f","account":"acc_f","provider":"p","model":"fast","step":1,"pick":"only"},{"id":"s","account":"acc_s","provider":"p","model":"strong","step":2,"pick":"only"}],"left_out":[]}`,
+		"older": `{"model":"older","session":"conv-3","virtual":"acme/auto/auto","strategy":"round-robin","affinity":true,
+"bound":{"id":"s","name":"Strong","account":"acc_s","model":"strong","expires":"2026-11-20T09:00:00Z"},"order":[],"left_out":[]}`,
+		"fell": `{"model":"fell","virtual":"acme/auto/auto","fallback":true,"chain":[{"model":"fast"}],"strategy":"round-robin","affinity":false,
+"order":[{"id":"f","account":"acc_f","provider":"p","model":"fast","step":1,"pick":"only"}],"left_out":[]}`,
+	})
+	out, errOut, code := run("route", "opus", "--session", "conv-1")
+	want := "acme/pace/weekly ordered the first group when asked now; it is asked again when the request arrives\n" +
+		"session conv-1 is bound to Home (claude-opus-4-7) until " + localTime(t, "2026-11-20T09:00:00Z") + ", so it is tried first\n" +
+		"\n" +
+		"TRY NAME PROVIDER MODEL WHY QUOTA\n" +
+		"1 Home p opus session -\n" +
+		"2 Spare p opus acme/pace/weekly -\n" +
+		"3 Work p opus takes turns -\n"
+	if code != exitOK || errOut != "" || squeeze(out) != want {
+		t.Errorf("route --session: code=%d err=%q\ngot:\n%s\nwant (spacing squeezed):\n%s", code, errOut, out, want)
+	}
+	if got := queries(); !slices.Equal(got, []string{"model=opus&session=conv-1"}) {
+		t.Errorf("queries %q", got)
+	}
+	if out, _, _ := run("route", "sonnet", "--session", "conv-2"); !strings.Contains(out, "session conv-2 is bound to Home (sonnet) until "+localTime(t, "2026-11-20T09:00:00Z")+", which cannot take the request now\n") {
+		t.Errorf("route sonnet --session: %s", out)
+	}
+	if out, _, code := run("route", "auto"); code != exitOK || !strings.HasPrefix(squeeze(out), "auto is a virtual model: asked now, acme/auto/auto would try fast -> strong\n\nSTEP TRY NAME") {
+		t.Errorf("route auto: code=%d out:\n%s", code, out)
+	}
+	wantOlder := "older is a virtual model: acme/auto/auto chooses the real model for each request when it arrives\n" +
+		"session conv-3 is bound to Strong (strong) until " + localTime(t, "2026-11-20T09:00:00Z") + "\n"
+	if out, _, code := run("route", "older", "--session", "conv-3"); code != exitOK || out != wantOlder {
+		t.Errorf("route older --session: code=%d out:\n%s", code, out)
+	}
+	if out, _, code := run("route", "fell"); code != exitOK || !strings.HasPrefix(out, "fell is a virtual model: acme/auto/auto gave no model an account serves, or could not be asked now, so a request goes to its fallback model fast\n") {
+		t.Errorf("route fell: code=%d out:\n%s", code, out)
+	}
+}

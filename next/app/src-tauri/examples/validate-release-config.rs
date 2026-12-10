@@ -1,7 +1,9 @@
 #[cfg(debug_assertions)]
 use pluxy_app::release_config::{validate, ReleaseInputs};
 #[cfg(debug_assertions)]
-use std::path::PathBuf;
+use pluxy_app::trust::TrustStore;
+#[cfg(debug_assertions)]
+use std::path::{Path, PathBuf};
 #[cfg(debug_assertions)]
 #[path = "../build_config.rs"]
 mod build_config;
@@ -22,7 +24,19 @@ fn main() {
     };
     match validate(&inputs).and_then(|()| current(&inputs.tauri_config)) {
         Ok(()) => {
-            println!("release configuration valid: native-tier and updater trust not configured")
+            let updater = TrustStore::load(Path::new(""))
+                .ok()
+                .and_then(|s| s.updater_key().ok().map(|_| ()))
+                .is_some();
+            if updater {
+                println!(
+                    "release configuration valid: native-tier trust not configured; production updater key configured"
+                );
+            } else {
+                println!(
+                    "release configuration valid: native-tier and updater trust not configured"
+                );
+            }
         }
         Err(error) => {
             eprintln!("release configuration refused: {error}");

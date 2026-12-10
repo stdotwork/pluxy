@@ -1,0 +1,610 @@
+{
+  "cases": [
+    {
+      "name": "Codex, a fresh file",
+      "tool": "codex",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "provider": null,
+        "model": null,
+        "profile": null,
+        "catalog": null,
+        "remote_compaction": false,
+        "agents": {
+          "enabled": true,
+          "max_threads": null,
+          "model": "",
+          "effort": "",
+          "interrupt": true
+        },
+        "models": [],
+        "approval_model": ""
+      },
+      "imported": [
+        {
+          "slug": "gpt-6.1-sol",
+          "display_name": "GPT-6.1-Sol",
+          "description": "Latest workhorse model for coding and everyday work.",
+          "context_window": 500000,
+          "max_context_window": 872000,
+          "effective_context_window_percent": null,
+          "auto_compact_token_limit": null,
+          "reasoning": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ],
+          "default_reasoning": "low",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "visible": true,
+          "tool_search": true,
+          "system_prompt_chars": 21546,
+          "upstream": "gpt-6.1-sol",
+          "non_codex": false
+        }
+      ],
+      "model": "gpt-6.1-sol",
+      "import_input": {
+        "models": [
+          {
+            "slug": "gpt-6.1-codex",
+            "upstream": "gpt-6.1-codex",
+            "display_name": "GPT-6.1 Codex",
+            "non_codex": false
+          },
+          {
+            "slug": "gpt-6.1-sol",
+            "upstream": "gpt-6.1-sol",
+            "display_name": "",
+            "non_codex": false
+          },
+          {
+            "slug": "claude-opus-5-5",
+            "upstream": "claude-opus-5-5",
+            "display_name": "Claude Opus 5.5",
+            "non_codex": true
+          }
+        ]
+      },
+      "input": {
+        "model": "gpt-6.1-sol",
+        "approval_model": "",
+        "remote_compaction": false,
+        "agents": {
+          "enabled": true,
+          "max_threads": null,
+          "model": "",
+          "effort": "",
+          "interrupt": true
+        },
+        "models": [
+          {
+            "slug": "gpt-6.1-sol",
+            "display_name": "GPT-6.1-Sol",
+            "description": "Latest workhorse model for coding and everyday work.",
+            "context_window": 500000,
+            "max_context_window": 872000,
+            "effective_context_window_percent": null,
+            "auto_compact_token_limit": null,
+            "reasoning": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ],
+            "default_reasoning": "low",
+            "input_modalities": [
+              "text",
+              "image"
+            ],
+            "visible": true,
+            "tool_search": true,
+            "upstream": "gpt-6.1-sol",
+            "non_codex": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "Codex, a file pluxy wrote with a model of the person's own",
+      "tool": "codex",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "configured",
+        "base_url": null,
+        "key_set": false,
+        "provider": null,
+        "model": "my-model",
+        "profile": null,
+        "catalog": null,
+        "remote_compaction": true,
+        "agents": {
+          "enabled": false,
+          "max_threads": 4,
+          "model": "gpt-6.1-sol",
+          "effort": "high",
+          "interrupt": false
+        },
+        "models": [
+          {
+            "slug": "my-model",
+            "display_name": "Mine",
+            "description": "Latest workhorse model for coding and everyday work.",
+            "context_window": 500000,
+            "max_context_window": 872000,
+            "effective_context_window_percent": null,
+            "auto_compact_token_limit": null,
+            "reasoning": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ],
+            "default_reasoning": "low",
+            "input_modalities": [
+              "text",
+              "image"
+            ],
+            "visible": true,
+            "tool_search": true,
+            "system_prompt_chars": 12,
+            "upstream": "my-model",
+            "non_codex": false,
+            "system_prompt": "  Be brief.  "
+          }
+        ],
+        "approval_model": "my-model"
+      },
+      "imported": [
+        {
+          "slug": "gpt-6.1-sol",
+          "display_name": "GPT-6.1-Sol",
+          "description": "Latest workhorse model for coding and everyday work.",
+          "context_window": 500000,
+          "max_context_window": 872000,
+          "effective_context_window_percent": null,
+          "auto_compact_token_limit": null,
+          "reasoning": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra"
+          ],
+          "default_reasoning": "low",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "visible": true,
+          "tool_search": true,
+          "system_prompt_chars": 21546,
+          "upstream": "gpt-6.1-sol",
+          "non_codex": false
+        }
+      ],
+      "model": "",
+      "import_input": {
+        "models": [
+          {
+            "slug": "gpt-6.1-codex",
+            "upstream": "gpt-6.1-codex",
+            "display_name": "GPT-6.1 Codex",
+            "non_codex": false
+          },
+          {
+            "slug": "gpt-6.1-sol",
+            "upstream": "gpt-6.1-sol",
+            "display_name": "",
+            "non_codex": false
+          },
+          {
+            "slug": "claude-opus-5-5",
+            "upstream": "claude-opus-5-5",
+            "display_name": "Claude Opus 5.5",
+            "non_codex": true
+          }
+        ]
+      },
+      "input": {
+        "model": "my-model",
+        "approval_model": "my-model",
+        "remote_compaction": true,
+        "agents": {
+          "enabled": false,
+          "max_threads": 4,
+          "model": "gpt-6.1-sol",
+          "effort": "high",
+          "interrupt": false
+        },
+        "models": [
+          {
+            "slug": "my-model",
+            "display_name": "Mine",
+            "description": "Latest workhorse model for coding and everyday work.",
+            "context_window": 500000,
+            "max_context_window": 872000,
+            "effective_context_window_percent": null,
+            "auto_compact_token_limit": null,
+            "reasoning": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ],
+            "default_reasoning": "low",
+            "input_modalities": [
+              "text",
+              "image"
+            ],
+            "visible": true,
+            "tool_search": true,
+            "upstream": "my-model",
+            "non_codex": false,
+            "system_prompt": "Be brief."
+          },
+          {
+            "slug": "gpt-6.1-sol",
+            "display_name": "GPT-6.1-Sol",
+            "description": "Latest workhorse model for coding and everyday work.",
+            "context_window": 500000,
+            "max_context_window": 872000,
+            "effective_context_window_percent": null,
+            "auto_compact_token_limit": null,
+            "reasoning": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              "ultra"
+            ],
+            "default_reasoning": "low",
+            "input_modalities": [
+              "text",
+              "image"
+            ],
+            "visible": true,
+            "tool_search": true,
+            "upstream": "gpt-6.1-sol",
+            "non_codex": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves Claude's models",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-opus-5-5",
+        "opus_1m": false,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves no Claude model",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "text-embedding-3",
+          "upstream": "",
+          "extension": "pluxy/openai-compatible",
+          "accounts": [
+            "c"
+          ]
+        },
+        {
+          "id": "fake-gpt-1",
+          "upstream": "",
+          "extension": "pluxy/openai-compatible",
+          "accounts": [
+            "c"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "model": "",
+      "input": {
+        "opus": "fake-gpt-1",
+        "opus_1m": false,
+        "sonnet": "fake-gpt-1",
+        "sonnet_1m": false,
+        "haiku": "fake-gpt-1",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a model asked for",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "model": "claude-sonnet-5-5",
+      "input": {
+        "opus": "claude-sonnet-5-5",
+        "opus_1m": false,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-sonnet-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a file pluxy wrote, kept as it is",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": "sonnet",
+        "subagent_model": "haiku",
+        "max_context_tokens": 1000000,
+        "auto_compact_pct": 80,
+        "disable_auto_compact": true,
+        "opus": "claude-opus-5-5[1m]",
+        "opus_1m": true,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": true
+      },
+      "model": "",
+      "input": {
+        "opus": "claude-opus-5-5[1m]",
+        "opus_1m": true,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "sonnet",
+        "subagent_model": "haiku",
+        "max_context_tokens": 1000000,
+        "auto_compact_pct": 80,
+        "disable_auto_compact": true
+      }
+    }
+  ]
+}
