@@ -268,16 +268,19 @@ func TestResponsesClientSendsPluxyItemsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := string(req.Native.Body); strings.Contains(s, "ws_pluxy_") || strings.Contains(s, "ig_pluxy_") {
-		t.Errorf("native body keeps pluxy items: %s", s)
+	if s := string(req.Native.Body); strings.Contains(s, "ws_pluxy_") || strings.Contains(s, "ig_pluxy_") || !strings.Contains(s, `{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AQID","detail":"auto"}]}`) {
+		t.Errorf("native body = %s, want pluxy's image as a user input_image and no pluxy items", s)
 	}
-	if len(req.Items) != 3 {
-		t.Fatalf("items = %+v, want the three messages", req.Items)
+	if len(req.Items) != 4 {
+		t.Fatalf("items = %+v, want the three messages and the image", req.Items)
 	}
 	for i, it := range req.Items {
 		if it.Type != llm.ItemTypeMessage {
 			t.Errorf("items[%d] = %+v, want a message", i, it)
 		}
+	}
+	if img := req.Items[2]; img.Role != llm.RoleUser || len(img.Content) != 1 || img.Content[0].Type != llm.PartImage || img.Content[0].URL != "data:image/png;base64,AQID" {
+		t.Errorf("items[2] = %+v, want the generated image as a user image", img)
 	}
 	encoders := map[string]func(llm.Request) ([]byte, []llm.Loss, error){
 		"responses": func(r llm.Request) ([]byte, []llm.Loss, error) { return openairesponses.EncodeRequest(r) },
@@ -291,10 +294,13 @@ func TestResponsesClientSendsPluxyItemsBack(t *testing.T) {
 		if len(losses) != 0 {
 			t.Errorf("%s losses = %+v, want none", name, losses)
 		}
-		for _, bad := range []string{"_pluxy_", "web_search_call", "image_generation_call", "AQID"} {
+		for _, bad := range []string{"_pluxy_", "web_search_call", "image_generation_call"} {
 			if strings.Contains(string(b), bad) {
 				t.Errorf("%s request holds %s: %s", name, bad, b)
 			}
+		}
+		if !strings.Contains(string(b), "AQID") {
+			t.Errorf("%s request lost the generated image: %s", name, b)
 		}
 	}
 
@@ -306,37 +312,51 @@ func TestResponsesClientSendsPluxyItemsBack(t *testing.T) {
 	if s := string(req.Native.Body); !strings.Contains(s, "ws_abc123") || strings.Contains(s, "_pluxy_") {
 		t.Errorf("native body = %s, want ws_abc123 and no pluxy item", s)
 	}
-	if len(req.Items) != 4 || req.Items[2].Type != llm.ItemTypeNative || req.Items[2].ID != "ws_abc123" || req.Items[2].Origin.Path != "input[2]" {
-		t.Errorf("items = %+v, want the OpenAI search item third", req.Items)
+	if len(req.Items) != 5 || req.Items[3].Type != llm.ItemTypeNative || req.Items[3].ID != "ws_abc123" || req.Items[3].Origin.Path != "input[3]" {
+		t.Errorf("items = %+v, want the OpenAI search item fourth", req.Items)
 	}
 }
 
 func TestResponsesParseLeavesOutOnlyPluxyItems(t *testing.T) {
 	const (
-		user   = `{"type":"message","role":"user","content":"<a> & b"}`
-		kept   = `{"type":"web_search_call","id":"ws_srvtoolu_1","status":"completed"},{"type":"image_generation_call","id":"ig_abc","status":"completed","result":""},{"type":"reasoning","id":"ws_pluxy_not_a_search","summary":[]}`
-		search = `{"type":"web_search_call","id":"ws_pluxy_0123456789abcdef01234567","status":"completed","action":{"type":"search","query":"q"}}`
-		image  = `{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":"AQID"}`
-		escape = `{"type":"web_search_call","id":"ws\u005fpluxy_0123456789abcdef01234567","status":"completed"}`
-		ref    = `{"type":"item_reference","id":"ig_pluxy_0123456789abcdef01234567"}`
+		user    = `{"type":"message","role":"user","content":"<a> & b"}`
+		kept    = `{"type":"web_search_call","id":"ws_srvtoolu_1","status":"completed"},{"type":"image_generation_call","id":"ig_abc","status":"completed","result":""},{"type":"reasoning","id":"ws_pluxy_not_a_search","summary":[]}`
+		search  = `{"type":"web_search_call","id":"ws_pluxy_0123456789abcdef01234567","status":"completed","action":{"type":"search","query":"q"}}`
+		image   = `{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":"AQID"}`
+		escape  = `{"type":"web_search_call","id":"ws\u005fpluxy_0123456789abcdef01234567","status":"completed"}`
+		ref     = `{"type":"item_reference","id":"ig_pluxy_0123456789abcdef01234567"}`
+		asInput = `{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AQID","detail":"auto"}]}`
 	)
 	req, err := openairesponses.ParseRequest([]byte(`{"model":"m","metadata":{"k":"<&>"},"input":[` + user + "," + search + "," + escape + "," + kept + "," + ref + "," + image + `]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"input":[` + user + "," + kept + `],"metadata":{"k":"<&>"},"model":"m"}`; string(req.Native.Body) != want {
+	if want := `{"model":"m","metadata":{"k":"<&>"},"input":[` + user + "," + kept + "," + asInput + `]}`; string(req.Native.Body) != want {
 		t.Errorf("native body = %s, want %s", req.Native.Body, want)
 	}
-	if len(req.Items) != 4 {
-		t.Errorf("items = %+v, want four", req.Items)
+	if len(req.Items) != 5 {
+		t.Errorf("items = %+v, want five", req.Items)
 	}
 
-	only, err := openairesponses.ParseRequest([]byte(`{"model":"m","input":[` + image + `]}`))
+	for _, unusable := range []string{
+		`{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"in_progress","result":"AQID"}`,
+		`{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":""}`,
+		`{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":"AQID","output_format":"tiff"}`,
+	} {
+		only, err := openairesponses.ParseRequest([]byte(`{"model":"m",  "input":[` + unusable + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"model":"m","input":[]}`; string(only.Native.Body) != want || len(only.Items) != 0 {
+			t.Errorf("%s: native body = %s, items = %+v, want an empty input", unusable, only.Native.Body, only.Items)
+		}
+	}
+	jpeg, err := openairesponses.ParseRequest([]byte(`{"model":"m","input":[{"type":"image_generation_call","id":"ig_pluxy_0123456789abcdef01234567","status":"completed","result":"AQID","output_format":"jpeg"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"input":[],"model":"m"}`; string(only.Native.Body) != want || len(only.Items) != 0 {
-		t.Errorf("native body = %s, items = %+v, want an empty input", only.Native.Body, only.Items)
+	if len(jpeg.Items) != 1 || len(jpeg.Items[0].Content) != 1 || jpeg.Items[0].Content[0].URL != "data:image/jpeg;base64,AQID" {
+		t.Errorf("items = %+v, want one user image/jpeg", jpeg.Items)
 	}
 
 	for _, body := range []string{
@@ -386,7 +406,7 @@ func TestResponsesAndMessagesUpstreamsGetNoPluxySearchItem(t *testing.T) {
 
 func TestResponsesEscapedPluxyIDsAreFound(t *testing.T) {
 	escaped := `{"model":"m","input":[{"type":"message","role":"user","content":"Hi"},{"type":"web_search_call","id":"ws\u005fpluxy_0123456789abcdef01234567","status":"completed"}]}`
-	want := `{"input":[{"type":"message","role":"user","content":"Hi"}],"model":"m"}`
+	want := `{"model":"m","input":[{"type":"message","role":"user","content":"Hi"}]}`
 	req, err := openairesponses.ParseRequest([]byte(escaped))
 	if err != nil {
 		t.Fatal(err)
@@ -394,8 +414,8 @@ func TestResponsesEscapedPluxyIDsAreFound(t *testing.T) {
 	if string(req.Native.Body) != want || len(req.Items) != 1 {
 		t.Errorf("parsed native body = %s, items = %d, want %s and one item", req.Native.Body, len(req.Items), want)
 	}
-	if got := string(openairesponses.WithoutOwnItems([]byte(escaped))); got != want {
-		t.Errorf("WithoutOwnItems = %s, want %s", got, want)
+	if got := string(openairesponses.ReplayOwnItems([]byte(escaped))); got != want {
+		t.Errorf("ReplayOwnItems = %s, want %s", got, want)
 	}
 
 	kept := `{"model":"m","input":[{"type":"message","role":"user","content":"caf\u00e9"},{"type":"web_search_call","id":"ws\u005fabc","status":"completed"}]}`
@@ -406,8 +426,8 @@ func TestResponsesEscapedPluxyIDsAreFound(t *testing.T) {
 	if string(req.Native.Body) != kept {
 		t.Errorf("parsed native body = %s, want it as sent", req.Native.Body)
 	}
-	if got := string(openairesponses.WithoutOwnItems([]byte(kept))); got != kept {
-		t.Errorf("WithoutOwnItems = %s, want it as sent", got)
+	if got := string(openairesponses.ReplayOwnItems([]byte(kept))); got != kept {
+		t.Errorf("ReplayOwnItems = %s, want it as sent", got)
 	}
 }
 

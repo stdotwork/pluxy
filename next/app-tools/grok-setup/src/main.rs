@@ -52,6 +52,34 @@ fn text(v: &Value, field: &str, may_be_empty: bool, bare: bool) -> Result<String
     Ok(s)
 }
 
+const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+fn efforts(v: &Value) -> Result<Vec<String>, Error> {
+    let refuse = || {
+        Error::invalid_request(format!(
+            "reasoning_efforts lists each of {} at most once",
+            EFFORTS.join(", ")
+        ))
+    };
+    let list = match v {
+        Value::Null => return Ok(Vec::new()),
+        Value::Array(l) => l,
+        _ => return Err(refuse()),
+    };
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for e in list {
+        let e = e
+            .as_str()
+            .filter(|e| EFFORTS.contains(e))
+            .ok_or_else(refuse)?;
+        if out.iter().any(|x| x == e) {
+            return Err(refuse());
+        }
+        out.push(e.to_string());
+    }
+    Ok(out)
+}
+
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
     check_base_url(base)?;
@@ -79,6 +107,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
             .ok_or_else(|| {
                 Error::invalid_request("context_window is a whole number from 1 to 100000000")
             })?;
+        let reasoning_efforts = efforts(&m["reasoning_efforts"])?;
         if models.iter().any(|x| x.model == model) {
             return Err(Error::invalid_request(format!("{model} is listed twice")));
         }
@@ -86,6 +115,7 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
             name: if name.is_empty() { model.clone() } else { name },
             model,
             context_window,
+            reasoning_efforts,
         });
     }
     let default = text(input, "model", false, true)?;

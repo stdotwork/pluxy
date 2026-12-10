@@ -3,13 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-const maxTools = 200
+const maxTools = 1000
 
 var removedFields = []string{"stop", "previous_response_id", "prompt_cache_retention", "safety_identifier", "stream_options"}
 
@@ -46,6 +47,9 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 	m["model"] = req.Model
 	m["stream"] = req.Stream
 	for _, k := range removedFields {
+		if v, ok := m[k]; ok && v != nil && k != "stream_options" {
+			tr.Losses = llm.AddLoss(tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: k, Detail: "not sent to xAI"})
+		}
 		delete(m, k)
 	}
 	if _, ok := m["store"]; !ok {
@@ -90,14 +94,12 @@ func buildRequest(req llm.Request, injectXSearch bool) ([]byte, *llm.Translation
 	}
 	keepWebSearchName := namespaces != nil && namespaces.refs[webSearchType] != nil || customs.names("", webSearchType)
 	reply.alias = shapeHostedTools(m, req.Model, tr, keepWebSearchName)
+	limitTools(m, tr)
 	if req.DropPolicy == llm.DropReject && tr.Dropped() {
 		return nil, nil, nil, droppedError(tr)
 	}
 	if injectXSearch {
 		injectSearch(m)
-	}
-	if tools, ok := m["tools"].([]any); ok && len(tools) > maxTools {
-		m["tools"] = tools[:maxTools]
 	}
 	if input, ok := m["input"].([]any); ok {
 		items, err := rewriteCustomToolItems(input, namespaces != nil, customs)
@@ -276,48 +278,175 @@ func customCallOutput(out any) string {
 	}
 }
 
-// normalizeSchema inlines the local $ref references of the JSON schema at holder[key] and removes
-// its $defs and definitions, which xAI does not resolve.
+func limitTools(m map[string]any, tr *llm.Translation) {
+	tools, ok := m["tools"].([]any)
+	if !ok || len(tools) <= maxTools {
+		return
+	}
+	fnNames, types := chosenTools(m["tool_choice"])
+	keep := make([]bool, len(tools))
+	keptCount := 0
+	if len(fnNames) > 0 || len(types) > 0 {
+		for i, t := range tools {
+			if keptCount == maxTools {
+				break
+			}
+			if toolChosen(t, fnNames, types) {
+				keep[i] = true
+				keptCount++
+			}
+		}
+	}
+	for i := range tools {
+		if keptCount == maxTools {
+			break
+		}
+		if !keep[i] {
+			keep[i] = true
+			keptCount++
+		}
+	}
+	kept := make([]any, 0, keptCount)
+	for i, t := range tools {
+		if keep[i] {
+			kept = append(kept, t)
+		} else {
+			tr.Losses = llm.AddLoss(tr.Losses, llm.Loss{
+				Kind:   llm.LossDropped,
+				Path:   fmt.Sprintf("tools[%d]", i),
+				Detail: fmt.Sprintf("xAI takes at most %d tools", maxTools),
+			})
+		}
+	}
+	m["tools"] = kept
+}
+
+func chosenTools(choice any) (fnNames, types map[string]bool) {
+	m, ok := choice.(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	add := func(entry map[string]any) {
+		kind := textField(entry, "type")
+		if kind == "" {
+			return
+		}
+		if kind == "function" {
+			if name := textField(entry, "name"); name != "" {
+				if fnNames == nil {
+					fnNames = map[string]bool{}
+				}
+				fnNames[name] = true
+			}
+			return
+		}
+		if types == nil {
+			types = map[string]bool{}
+		}
+		types[kind] = true
+	}
+	if textField(m, "type") == "allowed_tools" {
+		allowed, _ := m["tools"].([]any)
+		for _, v := range allowed {
+			if am, ok := v.(map[string]any); ok {
+				add(am)
+			}
+		}
+		return fnNames, types
+	}
+	add(m)
+	return fnNames, types
+}
+
+func toolChosen(v any, fnNames, types map[string]bool) bool {
+	tm, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	kind := textField(tm, "type")
+	if kind == "function" {
+		return fnNames[textField(tm, "name")]
+	}
+	return types[kind]
+}
+
+const maxRootRefSteps = 8
+
 func normalizeSchema(holder map[string]any, key string) {
 	s, ok := holder[key].(map[string]any)
 	if !ok {
 		return
 	}
-	defs := map[string]any{}
-	for _, k := range []string{"$defs", "definitions"} {
-		if d, ok := s[k].(map[string]any); ok {
-			for name, v := range d {
-				defs["#/"+k+"/"+name] = v
-			}
+	if defs, hasDefinitions := s["definitions"]; hasDefinitions {
+		if _, hasDefs := s["$defs"]; !hasDefs {
+			s["$defs"] = defs
+			delete(s, "definitions")
+			rewriteDefinitionRefs(s)
 		}
 	}
-	out := inline(s, defs, 0).(map[string]any)
-	delete(out, "$defs")
-	delete(out, "definitions")
-	holder[key] = out
+	seen := map[string]bool{}
+	for step := 0; step < maxRootRefSteps; step++ {
+		ref, ok := s["$ref"].(string)
+		if !ok || seen[ref] {
+			break
+		}
+		target, ok := lookupLocalDef(s, ref)
+		if !ok {
+			break
+		}
+		seen[ref] = true
+		merged := make(map[string]any, len(target)+len(s))
+		for k, v := range target {
+			merged[k] = v
+		}
+		for k, v := range s {
+			if k != "$ref" {
+				merged[k] = v
+			}
+		}
+		s = merged
+	}
+	holder[key] = s
 }
 
-func inline(v any, defs map[string]any, depth int) any {
+func rewriteDefinitionRefs(v any) {
 	switch x := v.(type) {
 	case map[string]any:
-		if ref, ok := x["$ref"].(string); ok && depth < 16 {
-			if target, ok := defs[ref]; ok {
-				return inline(target, defs, depth+1)
+		if ref, ok := x["$ref"].(string); ok {
+			if rest, ok := strings.CutPrefix(ref, "#/definitions/"); ok {
+				x["$ref"] = "#/$defs/" + rest
 			}
 		}
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = inline(e, defs, depth)
+		for _, e := range x {
+			rewriteDefinitionRefs(e)
 		}
-		return out
 	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = inline(e, defs, depth)
+		for _, e := range x {
+			rewriteDefinitionRefs(e)
 		}
-		return out
 	}
-	return v
+}
+
+func lookupLocalDef(root map[string]any, ref string) (map[string]any, bool) {
+	for _, k := range []string{"$defs", "definitions"} {
+		if name, ok := strings.CutPrefix(ref, "#/"+k+"/"); ok {
+			d, ok := root[k].(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			if target, ok := d[name].(map[string]any); ok {
+				return target, true
+			}
+			if strings.Contains(name, "~") {
+				unescaped := strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
+				if target, ok := d[unescaped].(map[string]any); ok {
+					return target, true
+				}
+			}
+			return nil, false
+		}
+	}
+	return nil, false
 }
 
 func decodeObject(b []byte) (map[string]any, error) {

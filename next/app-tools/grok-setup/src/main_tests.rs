@@ -50,3 +50,30 @@ fn a_config_grok_build_would_not_take_is_reported_not_failed() {
     );
     assert_eq!(settings_of(None, None)["state"], "not-configured");
 }
+
+fn input_with(efforts: Value) -> Value {
+    json!({
+        "base_url": "http://127.0.0.1:41999",
+        "model": "m",
+        "models": [{"model": "m", "name": "M", "context_window": 1000, "reasoning_efforts": efforts}],
+    })
+}
+
+#[test]
+fn reasoning_efforts_keep_their_order_and_refuse_unknown_or_repeated_ones() {
+    let s = crate::settings(&input_with(json!(["high", "low"])), "k").unwrap();
+    assert_eq!(s.models[0].reasoning_efforts, ["high", "low"]);
+    for none in [json!(null), json!([])] {
+        let s = crate::settings(&input_with(none), "k").unwrap();
+        assert!(s.models[0].reasoning_efforts.is_empty());
+    }
+    for bad in [
+        json!(["turbo"]),
+        json!(["low", "low"]),
+        json!("low"),
+        json!([1]),
+    ] {
+        let e = crate::settings(&input_with(bad.clone()), "k").unwrap_err();
+        assert!(e.message.contains("reasoning_efforts"), "{bad}: {e}");
+    }
+}

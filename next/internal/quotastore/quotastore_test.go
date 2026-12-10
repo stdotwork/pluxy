@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -419,6 +420,43 @@ func TestHistoryFiltersOrdersAndLimits(t *testing.T) {
 	}
 }
 
+func TestHistoryOfOneAccountSkipsLinesOfOthers(t *testing.T) {
+	o, _ := options(t)
+	odd := []string{"a", "ab", "a@b.com", "a+b&c", "tab\there", "é", `quote"d`, `back\slash`}
+	var lines []string
+	for i, account := range odd {
+		r := reading(account, time.Duration(i)*time.Minute, float64(i))
+		r.Quota.Limits[0].Label = "a"
+		lines = append(lines, line(t, r))
+	}
+	lines = append(lines, `{"account":"\u00e9","at":"`+start.Add(time.Hour).Format(time.RFC3339)+`","source":"reply","quota":{"limits":[{"id":"x","used_percent":9}]}}`)
+	write(t, o, historyName, lines...)
+	s := open(t, o)
+	for i, account := range odd {
+		got := history(t, s, account)
+		if account == "é" {
+			if len(got) != 2 {
+				t.Errorf("history of %q has %d readings, want its plain and its escaped line", account, len(got))
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Account != account || *got[0].Quota.Limits[0].UsedPercent != float64(i) {
+			t.Errorf("history of %q = %+v, want only its own reading", account, got)
+		}
+	}
+	if got := history(t, s, "missing"); len(got) != 0 {
+		t.Errorf("history of an unknown account = %+v", got)
+	}
+}
+
+func TestAccountMentionIsOnlyForAccountsWrittenAsTheyAre(t *testing.T) {
+	for account, want := range map[string]string{"a@b.com": `"a@b.com"`, "a+b-c_d": `"a+b-c_d"`, "a&b": "", `q"`: "", "é": "", "": "", "t\tx": ""} {
+		if got := string(accountMention(account)); got != want {
+			t.Errorf("accountMention(%q) = %q, want %q", account, got, want)
+		}
+	}
+}
+
 func TestCorruptFilesAreSurvived(t *testing.T) {
 	for name, content := range map[string]string{
 		"garbage":       "{not json",
@@ -531,5 +569,39 @@ func TestHistoryKeepsNoResets(t *testing.T) {
 	parsed, ok := parse([]byte(`{"account":"a","quota":{"limits":[],"resets":[{"id":"r1","usable":true}]}}`))
 	if !ok || len(parsed.Quota.Resets) != 0 {
 		t.Errorf("parse = %+v, %v, want no resets", parsed, ok)
+	}
+}
+
+func BenchmarkHistoryOfOneAccountAmongTwenty(b *testing.B) {
+	o := Options{Dir: filepath.Join(b.TempDir(), "state"), Now: func() time.Time { return start }}
+	var data bytes.Buffer
+	enc := json.NewEncoder(&data)
+	for i := 0; data.Len() < 20<<20; i++ {
+		used := float64(i % 100)
+		err := enc.Encode(Reading{Account: "account-" + strconv.Itoa(i%20) + "@example.com", At: start.Add(-time.Duration(i) * time.Second), Source: "reply",
+			Quota: &protocol.Quota{Plan: "pro", PlanTier: "t", Limits: []protocol.QuotaLimit{
+				{ID: "five_hour", Label: "5 hours", UsedPercent: &used, ResetsAt: 1000},
+				{ID: "weekly", Label: "Weekly", UsedPercent: &used, ResetsAt: 2000},
+				{ID: "sonnet", Label: "Sonnet weekly", UsedPercent: &used, ResetsAt: 2000},
+			}}})
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Dir, historyName), data.Bytes(), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	s := Open(o)
+	b.Cleanup(s.Close)
+	b.SetBytes(int64(data.Len()))
+	b.ResetTimer()
+	for range b.N {
+		got, err := s.History("account-7@example.com", time.Time{}, time.Time{}, 0)
+		if err != nil || len(got) == 0 {
+			b.Fatalf("%d readings, %v", len(got), err)
+		}
 	}
 }

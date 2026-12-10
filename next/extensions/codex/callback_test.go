@@ -62,7 +62,7 @@ func ended(t *testing.T, done <-chan loginResult) loginResult {
 
 func signInAt(t *testing.T, authURL string) string {
 	t.Helper()
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := sdk.NewClient(sdk.NoRedirects())
 	resp, err := c.Get(authURL)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestBrowserLoginFallsToTheSecondPort(t *testing.T) {
 		return browserLogin(ctx, set, s, nil)
 	})
 	p := s.NextPrompt(t)
-	if want := "http://localhost:" + strconv.Itoa(free) + "/auth/callback"; redirectOf(t, p.URL).String() != want {
+	if want := "http://127.0.0.1:" + strconv.Itoa(free) + "/auth/callback"; redirectOf(t, p.URL).String() != want {
 		t.Errorf("redirect_uri %s, want %s", redirectOf(t, p.URL), want)
 	}
 	if p.ExpiresIn != 900 || !p.Inputs[0].Optional || p.Message != "Open the link and sign in to ChatGPT. If the page you end on does not load, paste its address here." {

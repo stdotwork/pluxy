@@ -9,6 +9,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -23,7 +24,7 @@ func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus) {
 	}
 	about := r.URL.Query().Get("package")
 	if about != "" && !host.ValidID(about) {
-		WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("package %q is not a package ID of the form publisher/name", about))
+		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("package %q is not a package ID of the form publisher/name", about))
 		return
 	}
 	sub := bus.Subscribe(types, about)

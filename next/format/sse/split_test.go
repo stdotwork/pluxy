@@ -33,10 +33,10 @@ func readAll(r io.Reader) read {
 	}
 }
 
-func withLineEnds(streams []formattest.Stream, end string) []formattest.Stream {
-	out := make([]formattest.Stream, len(streams))
+func withLineEnds(streams []formattest.Reply, end string) []formattest.Reply {
+	out := make([]formattest.Reply, len(streams))
 	for i, s := range streams {
-		out[i] = formattest.Stream{Name: s.Name + " " + strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(end), Format: s.Format, Body: bytes.ReplaceAll(s.Body, []byte("\n"), []byte(end))}
+		out[i] = formattest.Reply{Name: s.Name + " " + strings.NewReplacer("\r", `\r`, "\n", `\n`).Replace(end), Format: s.Format, Stream: bytes.ReplaceAll(s.Stream, []byte("\n"), []byte(end))}
 	}
 	return out
 }
@@ -47,7 +47,7 @@ func TestReaderSplits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, end := range []string{"\n", "\r\n", "\r"} {
-		formattest.CheckSplits(t, withLineEnds(streams, end), formattest.DecoderCuts, func(_ formattest.Stream, r io.Reader) read { return readAll(r) })
+		formattest.CheckSplits(t, withLineEnds(streams, end), formattest.DecoderCuts, func(_ formattest.Reply, r io.Reader) read { return readAll(r) })
 	}
 }
 
@@ -57,7 +57,7 @@ func FuzzReader(f *testing.F) {
 		f.Fatal(err)
 	}
 	for _, s := range streams {
-		f.Add(s.Body, uint16(len(s.Body)/2))
+		f.Add(s.Stream, uint16(len(s.Stream)/2))
 	}
 	f.Fuzz(func(t *testing.T, body []byte, cut uint16) {
 		if len(body) > formattest.MaxFuzzBody {

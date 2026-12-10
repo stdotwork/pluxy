@@ -10,6 +10,7 @@ import (
 const (
 	CodePreviousResponseNotFound = "previous_response_not_found"
 	CodeUpstreamWebsocketLost    = "upstream_websocket_lost"
+	CodeUpstreamWebsocketRefused = "upstream_websocket_refused"
 	CodeMessageTooBig            = "message_too_big"
 )
 

@@ -1,5 +1,3 @@
-//go:build unix
-
 package server
 
 import (
@@ -22,6 +20,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -97,19 +96,13 @@ func frameExtension(mode string) {
 func frameServer(t *testing.T, mode string) (*httptest.Server, string) {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	manifest, _ := json.Marshal(map[string]any{
 		"manifest_version": 0,
 		"id":               "servertest/" + mode,
 		"version":          "0.0.0",
 		"protocol":         []int{protocol.Version},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 	})
 	if err := os.WriteFile(filepath.Join(dir, host.ManifestFile), manifest, 0o644); err != nil {
 		t.Fatal(err)
@@ -131,7 +124,7 @@ func frameServer(t *testing.T, mode string) (*httptest.Server, string) {
 	if err := cfg.CORS.prepare(); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}}))
+	srv := httptest.NewServer(NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}}, nil))
 	t.Cleanup(srv.Close)
 	return srv, dir
 }

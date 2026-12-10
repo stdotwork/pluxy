@@ -15,7 +15,7 @@
 // connection. For a package that declares pieces its program gives the data of, each piece's data,
 // in its shape and limits, and a not_found answer for a piece it does not declare. The kit never
 // calls use_reset, which spends something; it checks that an extension listing it reports protocol
-// minor 56 or more and that the resets of its quota reading have distinct ids.
+// minor 57 or more and that the resets of its quota reading have distinct ids.
 //
 // The kit cannot know how to make an extension's upstream behave, so the extension's test gives
 // it a fixture: for each Scenario, the account that makes the extension act it out.
@@ -1077,7 +1077,7 @@ func (k *kit) refresh(t *testing.T) {
 	if !slices.Contains(info.Operations, protocol.OpRefresh) {
 		t.Run("unsupported", func(t *testing.T) {
 			_, e := k.start(t).Refresh(context.Background(), protocol.Account{ID: "conformance",
-				Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "conformance-refresh-token"}})
+				Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "conformance-refresh-token"}}, protocol.RefreshScheduled)
 			if e == nil || e.Code != llm.CodeUnsupported {
 				t.Errorf("refresh on an extension that does not list it got %s, want error %s", jsonString(e), llm.CodeUnsupported)
 			}
@@ -1095,7 +1095,7 @@ func (k *kit) refresh(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
 		defer cancel()
-		got, e = ext.Refresh(ctx, setup.Account)
+		got, e = ext.Refresh(ctx, setup.Account, protocol.RefreshScheduled)
 		return setup.Account.Credential, got, e
 	}
 	t.Run("renewed", func(t *testing.T) {
@@ -1160,7 +1160,7 @@ func (k *kit) lease(t *testing.T) {
 	leased := setup.Account
 	leased.Credential = lease
 	t.Run("cannot_refresh", func(t *testing.T) {
-		got, e := ext.Refresh(ctx, leased)
+		got, e := ext.Refresh(ctx, leased, protocol.RefreshScheduled)
 		if e == nil {
 			t.Errorf("a refresh of the lease returned %s; a lease must hold nothing that renews the sign-in", jsonString(got))
 		}

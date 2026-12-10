@@ -13,7 +13,7 @@ function sampleQuota(now = Date.now()) {
   return {
     fetched_at: new Date(now).toISOString(),
     quota: {
-      plan: "Max 20x",
+      plan: "Ultra",
       limits: [
         {
           id: "5h",

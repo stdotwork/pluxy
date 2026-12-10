@@ -1,12 +1,9 @@
-//go:build unix
-
 package host
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -24,10 +21,13 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
+
+var platformFakes = map[string]func(){}
 
 func TestMain(m *testing.M) {
 	if mode, ok := strings.CutPrefix(os.Getenv(protocol.EnvExtensionID), "hosttest/"); ok {
@@ -203,8 +203,8 @@ func fakeExtension(mode string) {
 		echoPieces()
 		return
 	}
-	if mode == "kill-own-group" {
-		killOwnGroup()
+	if fake, ok := platformFakes[mode]; ok {
+		fake()
 		return
 	}
 	if mode == "crashy" || mode == "crashy-with-child" {
@@ -320,10 +320,9 @@ func TestStartFailuresStayUnderTheDeadline(t *testing.T) {
 			}
 			t.Logf("Start failed after %s: %v", time.Since(start).Round(time.Millisecond), res.err)
 			pid := readPID(t, filepath.Join(dir, "pid"))
-			// Signal 0 reaches a zombie too, so ESRCH means the process was killed and reaped.
-			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-				t.Errorf("after Start failed, process %d still exists or was not reaped (signal 0: %v)", pid, err)
+			if testenv.ProcessExists(pid) {
+				_ = testenv.KillProcess(pid)
+				t.Errorf("after Start failed, process %d still exists or was not reaped", pid)
 			}
 		})
 	}
@@ -359,9 +358,9 @@ func TestStartLimitErrorSaysWhereTheStartWas(t *testing.T) {
 		}
 	}
 	pid := readPID(t, filepath.Join(dir, "pid"))
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		t.Errorf("after Start failed, process %d still exists or was not reaped (signal 0: %v)", pid, err)
+	if testenv.ProcessExists(pid) {
+		_ = testenv.KillProcess(pid)
+		t.Errorf("after Start failed, process %d still exists or was not reaped", pid)
 	}
 }
 
@@ -410,19 +409,13 @@ func TestStartLimitCountsFromTheProgramRunning(t *testing.T) {
 func fakePackage(t *testing.T, mode string) string {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(self, filepath.Join(dir, "ext")); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	b, _ := json.Marshal(map[string]any{
 		"manifest_version": 0,
 		"id":               "hosttest/" + mode,
 		"version":          "0.0.0",
 		"protocol":         []int{protocol.Version},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 	})
 	if err := os.WriteFile(filepath.Join(dir, ManifestFile), b, 0o644); err != nil {
 		t.Fatal(err)
@@ -446,7 +439,7 @@ func readPID(t *testing.T, path string) int {
 func killFromFile(path string) {
 	if b, err := os.ReadFile(path); err == nil {
 		if pid, err := strconv.Atoi(string(b)); err == nil {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			_ = testenv.KillProcess(pid)
 		}
 	}
 }
@@ -548,7 +541,7 @@ func TestExtensionOutputIsRedacted(t *testing.T) {
 	generate(protocol.Account{ID: "set", Settings: json.RawMessage(`{"base_url":"https://up.example/v1","api_key":"` + settingKey + `"}`)})
 	generate(protocol.Account{ID: "set", Settings: json.RawMessage(`{"password":"` + password + `"}`)})
 	if _, e := ext.Refresh(ctx, protocol.Account{ID: "oauth", Credential: &protocol.Credential{
-		Kind: protocol.CredentialOAuth, AccessToken: "old-access-token-1234", RefreshToken: oldRefresh}}); e != nil {
+		Kind: protocol.CredentialOAuth, AccessToken: "old-access-token-1234", RefreshToken: oldRefresh}}, protocol.RefreshScheduled); e != nil {
 		t.Fatal(e)
 	}
 	generate(protocol.Account{ID: "oauth"})
@@ -600,7 +593,7 @@ func TestCallErrorsHoldNoSettingsSecret(t *testing.T) {
 	_, errs["check"] = ext.Check(ctx, account)
 	_, errs["quota"] = ext.Quota(ctx, account)
 	_, errs["models"] = ext.Models(ctx, account)
-	_, errs["refresh"] = ext.Refresh(ctx, account)
+	_, errs["refresh"] = ext.Refresh(ctx, account, protocol.RefreshScheduled)
 	login := ext.Login(ctx, account, protocol.Login{Method: "fail"})
 	errs["login"] = login.Next().Error
 	login.Close()
@@ -663,7 +656,7 @@ func TestFreshCredentialIsNotLoggedBeforeItsResult(t *testing.T) {
 			var got *protocol.Credential
 			if op == "refresh" {
 				var e *llm.Error
-				got, e = ext.Refresh(ctx, protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "old-refresh-1234"}})
+				got, e = ext.Refresh(ctx, protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "old-refresh-1234"}}, protocol.RefreshScheduled)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -845,7 +838,7 @@ func TestAccountClosedRequiresProtocolMinor20(t *testing.T) {
 			if _, e := ext.Quota(ctx, acct); e == nil || e.Code != c.want {
 				t.Errorf("quota: %+v, want code %s", e, c.want)
 			}
-			if _, e := ext.Refresh(ctx, acct); e == nil || e.Code != c.want {
+			if _, e := ext.Refresh(ctx, acct, protocol.RefreshScheduled); e == nil || e.Code != c.want {
 				t.Errorf("refresh: %+v, want code %s", e, c.want)
 			}
 			login := ext.Login(ctx, acct, protocol.Login{Method: "api_key"})

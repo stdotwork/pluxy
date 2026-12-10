@@ -138,6 +138,7 @@ func quotaFailure(status int, body []byte) *llm.Error {
 
 var planNames = map[string]string{
 	"free-tier":          "Free",
+	"g1-plus-tier":       "Plus",
 	"g1-pro-tier":        "Pro",
 	"g1-ultra-tier":      "Ultra",
 	"g1-ultra-lite-tier": "Ultra Lite",
@@ -145,6 +146,7 @@ var planNames = map[string]string{
 
 var planTiers = map[string]string{
 	"free-tier":          "free",
+	"g1-plus-tier":       "5",
 	"g1-pro-tier":        "20",
 	"g1-ultra-lite-tier": "100",
 	"g1-ultra-tier":      "200",

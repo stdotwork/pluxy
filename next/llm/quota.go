@@ -10,8 +10,8 @@ type Quota struct {
 	// PlanEndsAt is when the subscription ends, in Unix seconds; zero means unknown (0.10).
 	PlanEndsAt int64        `json:"plan_ends_at,omitempty"`
 	Limits     []QuotaLimit `json:"limits"`
-	// Resets are the banked resets the account holds (minor version 56). Core drops them from an
-	// extension below minor version 56.
+	// Resets are the banked resets the account holds (minor version 57). Core drops them from an
+	// extension below minor version 57.
 	Resets []QuotaReset `json:"resets,omitempty"`
 	// Raw holds the provider's replies the quota was read from, as one JSON object.
 	Raw json.RawMessage `json:"raw,omitempty"`

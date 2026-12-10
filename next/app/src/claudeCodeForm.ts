@@ -119,4 +119,19 @@ export function withServedModels(f: Form, served: readonly string[]): Form {
   return { ...f, models: { ...f.models, opus: best, sonnet: best, haiku: best } };
 }
 
+export const connectInput = (f: Form, createFolder?: unknown) => ({
+  ...(createFolder ? { create_folder: createFolder } : {}),
+  ...Object.fromEntries(
+    ROLES.flatMap((r) => [
+      [r, f.models[r].trim()],
+      [`${r}_1m`, (r !== "fable" || f.models[r].trim() !== "") && f.oneM[r]],
+    ]),
+  ),
+  startup_model: f.startup.trim(),
+  subagent_model: f.subagent.trim(),
+  max_context_tokens: f.window,
+  auto_compact_pct: f.pct,
+  disable_auto_compact: f.disable,
+});
+
 export const settingsNote = (home?: string) => inHome(home ?? "~", ".claude/settings.json");

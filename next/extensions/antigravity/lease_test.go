@@ -67,7 +67,7 @@ func TestLeaseCannotRefreshAndNeverReachesTheNetwork(t *testing.T) {
 		t.Fatalf("lease failed: %+v", e)
 	}
 	account.Credential = got
-	if _, e := ext.Refresh(context.Background(), account); e == nil || e.Code != llm.CodeUnsupported {
+	if _, e := ext.Refresh(context.Background(), account, protocol.RefreshScheduled); e == nil || e.Code != llm.CodeUnsupported {
 		t.Errorf("refresh of the lease = %+v, want unsupported", e)
 	}
 	if forms := srv.TokenForms(); len(forms) != 0 {

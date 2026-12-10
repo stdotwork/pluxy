@@ -593,6 +593,7 @@ func TestQuotaPlanTier(t *testing.T) {
 		wantTier string
 	}{
 		{"", "Free", "free"},
+		{"g1-plus-tier", "Plus", "5"},
 		{"g1-pro-tier", "Pro", "20"},
 		{"g1-ultra-lite-tier", "Ultra Lite", "100"},
 		{"g1-ultra-tier", "Ultra", "200"},

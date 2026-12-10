@@ -6,6 +6,7 @@ import { strings } from "../strings";
 import { Button, Choices, Facts, Notice, Switch, useAction, useKit, useLoad } from "../ui";
 import {
   accountChange,
+  codexWebSocketsOn,
   draftChanged,
   draftOf,
   type InvalidField,
@@ -39,7 +40,8 @@ const t = strings("accountSettings", {
   disableCoolingHint:
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",
   websockets: "WebSockets (websockets)",
-  websocketsHint: "Enable Responses API websocket transport for this credential.",
+  websocketsHint:
+    "Send turns over the Responses API WebSocket. On by default for OpenAI's own hosts, off for any other base URL; turns go over HTTP when the upstream refuses the upgrade.",
   retry: "Credential request retries",
   inherit: "Inherit",
   custom: "Custom",
@@ -407,7 +409,7 @@ function EditForm(props: {
             <Switch
               label={t("websockets")}
               hint={t("websocketsHint")}
-              checked={settings?.websockets === true}
+              checked={settings !== undefined && codexWebSocketsOn(settings)}
               onChange={(v) => {
                 if (settings === undefined) return setInvalid({ field: "settings" });
                 set("settings", JSON.stringify({ ...settings, websockets: v }, null, 2));

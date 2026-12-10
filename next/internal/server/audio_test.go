@@ -99,7 +99,7 @@ func TestAudioSpeechEndingInsideABase64GroupFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store}})
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: gen, Endpoint: ep, Usage: store}}, nil)
 
 	w := postEndpoint(h, "/v1/audio/speech", `{"model":"tts-1","input":"hi","voice":"alloy"}`, nil)
 	if w.Code != http.StatusOK || w.Body.String() != "ID3" {

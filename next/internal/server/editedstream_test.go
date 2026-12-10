@@ -230,7 +230,7 @@ func stepsHandler(t *testing.T, steps contrib.Steps, reply func(llm.Request) []l
 		t.Fatal(err)
 	}
 	g := &Generation{Config: cfg, Router: router, Attempt: generate, Contributions: contrib.New(steps)}
-	return NewHandler(fixedSource{g})
+	return NewHandler(fixedSource{g}, nil)
 }
 
 func compiledRules(t *testing.T, decls ...rules.Decl) *rules.Set {

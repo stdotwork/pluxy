@@ -40,7 +40,7 @@ func testHandler(t *testing.T, cfg *Config, reply func(req llm.Request) []llm.Ev
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}})
+	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}}, nil)
 }
 
 func hello(llm.Request) []llm.Event {
@@ -94,7 +94,7 @@ func TestCORSListedOrigin(t *testing.T) {
 	if got := hd.Get("Access-Control-Allow-Methods"); got != "GET, POST, OPTIONS" {
 		t.Errorf("Access-Control-Allow-Methods = %q", got)
 	}
-	if got := hd.Get("Access-Control-Expose-Headers"); got != "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By" {
+	if got := hd.Get("Access-Control-Expose-Headers"); got != "X-CPA-TRACE-ID, Retry-After, X-Pluxy-Refused-By, Idempotent-Replayed" {
 		t.Errorf("Access-Control-Expose-Headers = %q", got)
 	}
 

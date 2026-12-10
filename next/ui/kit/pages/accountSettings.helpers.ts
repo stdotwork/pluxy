@@ -177,6 +177,19 @@ export function settingsObject(text: string): Record<string, unknown> | null | u
   }
 }
 
+const openAIHosts = new Set(["api.openai.com", "chatgpt.com"]);
+
+export function codexWebSocketsOn(settings: Record<string, unknown> | null): boolean {
+  if (typeof settings?.websockets === "boolean") return settings.websockets;
+  const base = settings?.base_url;
+  if (typeof base !== "string" || base.trim() === "") return true;
+  try {
+    return openAIHosts.has(new URL(base.trim()).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function headerMap(text: string): Record<string, string> | null | Extract<InvalidField, `headers${string}`> {
   if (text.trim() === "") return null;
   let v: unknown;

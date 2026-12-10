@@ -150,6 +150,7 @@ type Managed struct {
 	ext       *Extension
 	state     string
 	starting  chan struct{}
+	probing   bool
 	leases    int
 	calls     int
 	holds     int
@@ -324,6 +325,12 @@ func (g *Managed) State() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.state
+}
+
+func (g *Managed) InQuarantine() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.state == StateQuarantined || g.probing
 }
 
 func (g *Managed) SetPolicy(p Policy) {
@@ -545,13 +552,13 @@ func (g *Managed) Login(ctx context.Context, account protocol.Account, login pro
 	return l
 }
 
-func (g *Managed) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+func (g *Managed) Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		return nil, e
 	}
-	return ext.Refresh(ctx, account)
+	return ext.Refresh(ctx, account, reason)
 }
 
 func (g *Managed) unavailable(msg string, args ...any) *llm.Error {
@@ -634,7 +641,7 @@ func (g *Managed) start(restart, probe bool) bool {
 		g.restart = nil
 	}
 	ch := make(chan struct{})
-	g.starting = ch
+	g.starting, g.probing = ch, probe
 	g.setState(StateStarting)
 	g.mu.Unlock()
 
@@ -655,7 +662,7 @@ func (g *Managed) start(restart, probe bool) bool {
 		ext.Stop()
 		g.mu.Lock()
 	}
-	g.starting = nil
+	g.starting, g.probing = nil, false
 	close(ch)
 	defer g.mu.Unlock()
 	switch {

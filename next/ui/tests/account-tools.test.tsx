@@ -582,7 +582,7 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   const quota = {
     fetched_at: new Date(now).toISOString(),
     quota: {
-      plan: "Max 20x",
+      plan: "Ultra",
       limits: [
         {
           id: "5h",
@@ -610,13 +610,13 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "data-part" && a.value === "plan-pill"),
   );
   expect(pill?.childNodes.map((n) => n.textContent)).toEqual([
-    "Max 20x",
-    "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+    "Ultra",
+    "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
   ]);
   expect(pill?.childNodes[0]?.attributes.find((a) => a.name === "aria-hidden")?.value).toBe("true");
   expect(pill?.childNodes[1]?.attributes.find((a) => a.name === "class")?.value).toBe("sr-only");
   expect(pill?.attributes.find((a) => a.name === "title")?.value).toBe(
-    "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+    "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
   );
   expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
   const hero = parts(page.root, "account-opening")[0];
