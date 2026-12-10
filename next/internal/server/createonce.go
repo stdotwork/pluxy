@@ -4,16 +4,19 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 const (
 	createReplayLifetime = 24 * time.Hour
 	maxCreateReplays     = 10000
-	maxCreateReplyBytes  = 1 << 20
+	maxCreateReplyBytes  = 64 << 10
 	maxIdempotencyKey    = 255
 	replayedHeader       = "Idempotent-Replayed"
 )
@@ -26,10 +29,12 @@ type createOnce struct {
 
 type createEntry struct {
 	done   chan struct{}
+	body   [32]byte
 	kept   bool
 	until  time.Time
+	status int
 	header http.Header
-	body   []byte
+	reply  []byte
 }
 
 func newCreateOnce() *createOnce {
@@ -52,15 +57,27 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 			h(w, r, g)
 			return
 		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequestBody))
+		if err != nil {
+			r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+			h(w, r, g)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
 		id := sha256.Sum256([]byte(clientToken(r, false) + "\x00" + r.Method + " " + r.URL.Path + "\x00" + key))
+		body := sha256.Sum256(raw)
 		for {
-			e, first := c.claim(id)
-			if e == nil {
+			e, first := c.claim(id, body)
+			switch {
+			case e == nil:
 				h(w, r, g)
 				return
-			}
-			if first {
+			case first:
 				c.serveFirst(w, r, g, h, id, e)
+				return
+			case e.body != body:
+				clientFormat{}.writeError(w, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusUnprocessableEntity, Scope: llm.ScopeRequest,
+					Message: "this idempotency key was already used with a different request body"})
 				return
 			}
 			select {
@@ -70,20 +87,18 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 			}
 			if e.kept {
 				for k, v := range e.header {
-					if k != TraceHeader {
-						w.Header()[k] = v
-					}
+					w.Header()[k] = v
 				}
 				w.Header().Set(replayedHeader, "true")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write(e.body)
+				w.WriteHeader(e.status)
+				_, _ = w.Write(e.reply)
 				return
 			}
 		}
 	}
 }
 
-func (c *createOnce) claim(id [32]byte) (*createEntry, bool) {
+func (c *createOnce) claim(id, body [32]byte) (*createEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
@@ -93,28 +108,36 @@ func (c *createOnce) claim(id [32]byte) (*createEntry, bool) {
 		}
 		delete(c.entries, id)
 	}
-	if len(c.entries) >= maxCreateReplays {
-		for k, e := range c.entries {
-			if e.kept && !now.Before(e.until) {
-				delete(c.entries, k)
-			}
-		}
-		if len(c.entries) >= maxCreateReplays {
-			return nil, false
-		}
+	if len(c.entries) >= maxCreateReplays && !c.evictOldest() {
+		return nil, false
 	}
-	e := &createEntry{done: make(chan struct{})}
+	e := &createEntry{done: make(chan struct{}), body: body}
 	c.entries[id] = e
 	return e, true
 }
 
+func (c *createOnce) evictOldest() bool {
+	var oldest [32]byte
+	var found *createEntry
+	for k, e := range c.entries {
+		if e.kept && (found == nil || e.until.Before(found.until)) {
+			oldest, found = k, e
+		}
+	}
+	if found == nil {
+		return false
+	}
+	delete(c.entries, oldest)
+	return true
+}
+
 func (c *createOnce) serveFirst(w http.ResponseWriter, r *http.Request, g *Generation, h func(w http.ResponseWriter, r *http.Request, g *Generation), id [32]byte, e *createEntry) {
-	rec := &createRecorder{ResponseWriter: w}
+	rec := &createRecorder{ResponseWriter: w, before: w.Header().Clone()}
 	defer func() {
 		c.mu.Lock()
-		if rec.status >= 200 && rec.status <= 299 && !rec.over {
+		if mayHaveCreated(rec.status) && !rec.over {
 			e.kept, e.until = true, c.now().Add(createReplayLifetime)
-			e.header, e.body = rec.header, rec.body.Bytes()
+			e.status, e.header, e.reply = rec.status, rec.header, rec.body.Bytes()
 		} else {
 			delete(c.entries, id)
 		}
@@ -124,8 +147,13 @@ func (c *createOnce) serveFirst(w http.ResponseWriter, r *http.Request, g *Gener
 	h(rec, r.WithContext(context.WithoutCancel(r.Context())), g)
 }
 
+func mayHaveCreated(status int) bool {
+	return status >= 200 && status <= 299 || status >= 500
+}
+
 type createRecorder struct {
 	http.ResponseWriter
+	before http.Header
 	status int
 	header http.Header
 	body   bytes.Buffer
@@ -135,8 +163,12 @@ type createRecorder struct {
 func (w *createRecorder) WriteHeader(code int) {
 	if w.status == 0 {
 		w.status = code
-		w.header = w.ResponseWriter.Header().Clone()
-		w.header.Del("Content-Length")
+		w.header = http.Header{}
+		for k, v := range w.ResponseWriter.Header() {
+			if _, set := w.before[k]; !set && k != TraceHeader && k != "Content-Length" {
+				w.header[k] = v
+			}
+		}
 	}
 	w.ResponseWriter.WriteHeader(code)
 }

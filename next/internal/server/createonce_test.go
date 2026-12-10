@@ -126,3 +126,49 @@ func TestVideoCreateRetryAfterAFailureCreatesAgain(t *testing.T) {
 		t.Fatalf("first %d, retry %d %v, %d creates", first.Code, again.Code, again.Header(), creates(u))
 	}
 }
+
+func TestVideoCreateThatMayHaveRunIsNotRunAgain(t *testing.T) {
+	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	calls := 0
+	u.create = func(string) *llm.Error {
+		calls++
+		return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Message: "xAI did not reply to the video request, and the video may have been created"}
+	}
+	h := createOnceHandler(t, u)
+	key := map[string]string{"X-Idempotency-Key": "k-unsure"}
+	first := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"x"}`, "k", key)
+	again := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"x"}`, "k", key)
+	if first.Code < 500 || again.Code != first.Code || again.Body.String() != first.Body.String() || again.Header().Get(replayedHeader) != "true" || calls != 1 {
+		t.Fatalf("first %d %s, retry %d %s, %d upstream calls", first.Code, first.Body, again.Code, again.Body, calls)
+	}
+}
+
+func TestVideoCreateKeyReusedWithAnotherBodyIsRefused(t *testing.T) {
+	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	h := createOnceHandler(t, u)
+	key := map[string]string{"Idempotency-Key": "k-body"}
+	first := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"a lake"}`, "k", key)
+	other := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"a forest"}`, "k", key)
+	if first.Code != http.StatusOK || other.Code != http.StatusUnprocessableEntity || creates(u) != 1 {
+		t.Fatalf("first %d, other body %d %s, %d creates", first.Code, other.Code, other.Body, creates(u))
+	}
+}
+
+func TestVideoCreateReplayKeepsItsOwnCORSHeaders(t *testing.T) {
+	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	g := videoGeneration(t, u, route.NewState(), videoAccount("a", protocol.CredentialAPIKey))
+	g.Config.CORS = CORSConfig{AllowedOrigins: []string{"https://one.example", "https://two.example"}}
+	if err := g.Config.CORS.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	src := &swapSource{}
+	src.g.Store(g)
+	h := NewHandler(src, nil)
+	key := map[string]string{"Idempotency-Key": "k-cors"}
+	postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"x"}`, "k", map[string]string{"Idempotency-Key": "k-cors", "Origin": "https://one.example"})
+	key["Origin"] = "https://two.example"
+	again := postWithKey(h, context.Background(), "/v1/videos/generations", `{"prompt":"x"}`, "k", key)
+	if got := again.Header().Values("Access-Control-Allow-Origin"); len(got) != 1 || got[0] != "https://two.example" || again.Header().Get(replayedHeader) != "true" {
+		t.Fatalf("replay CORS origin = %v, headers %v", got, again.Header())
+	}
+}
