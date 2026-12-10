@@ -81,7 +81,7 @@ func audioTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 			replyType = "application/json"
 		}
 	}
-	if err := out.StartBody(format, replyType); err != nil {
+	if err := out.StartReply(format, endpointReply(resp, replyType)); err != nil {
 		return err
 	}
 	bw := out.BodyWriter()
