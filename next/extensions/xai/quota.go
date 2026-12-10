@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -162,7 +163,7 @@ func readQuotaReply(ctx context.Context, req *http.Request) ([]byte, *llm.Error)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, upstreamError(resp, "")
+		return nil, replyError(resp, "")
 	}
 	body, err := bounded.ReadAll(resp.Body, quotaBodyLimit)
 	if errors.Is(err, bounded.ErrTooLarge) {
@@ -549,7 +550,15 @@ func planName(user []byte, userErr *llm.Error, settings []byte, settingsErr *llm
 	if d := field(settings, settingsErr, "subscription_tier_display", "subscriptionTierDisplay"); d != "" {
 		return d
 	}
-	return field(user, userErr, "subscriptionTier", "subscription_tier")
+	tier := field(user, userErr, "subscriptionTier", "subscription_tier")
+	return cmp.Or(userTierNames[tier], tier)
+}
+
+var userTierNames = map[string]string{
+	"Free":         "Free",
+	"GrokPro":      "SuperGrok",
+	"SuperGrokPro": "SuperGrok Heavy",
+	"XBasic":       "X Basic",
 }
 
 func planFromAllowance(primary, fallback *billing) string {

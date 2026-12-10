@@ -287,15 +287,15 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	for _, a := range known {
 		a.rev = r.state.revision(a.ID)
 	}
-	old := r.accounts
+	old, cur := tracked(r.known), tracked(known)
 	var changed, fresh []*Account
 	kept := map[string]bool{}
 	for _, a := range old {
-		i := slices.IndexFunc(list, func(b *Account) bool { return b.ID == a.ID })
+		i := slices.IndexFunc(cur, func(b *Account) bool { return b.ID == a.ID })
 		switch {
 		case i < 0:
-		case same != nil && !same(a, list[i]):
-			changed, fresh = append(changed, a), append(fresh, list[i])
+		case same != nil && !same(a, cur[i]):
+			changed, fresh = append(changed, a), append(fresh, cur[i])
 		default:
 			kept[a.endpoint()] = true
 		}
@@ -306,11 +306,26 @@ func (r *Router) SetAccounts(accounts []Account, same func(old, cur *Account) bo
 	r.same = same
 	r.lists.retain(known, changed, same == nil)
 	for _, a := range old {
-		if !slices.ContainsFunc(list, func(b *Account) bool { return b.ID == a.ID }) {
+		if !slices.ContainsFunc(cur, func(b *Account) bool { return b.ID == a.ID }) {
 			r.state.forget(a.ID)
 		}
 	}
 	return nil
+}
+
+func tracked(accounts []*Account) []*Account {
+	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.QuotaOnly || a.Held != "" && a.Held != HealthWaitingForHome })
+}
+
+func (r *Router) Tracked() []Account {
+	r.mu.RLock()
+	accounts := tracked(r.known)
+	r.mu.RUnlock()
+	out := make([]Account, len(accounts))
+	for i, a := range accounts {
+		out[i] = *a
+	}
+	return out
 }
 
 func (r *Router) Accounts() []Account {
@@ -482,7 +497,9 @@ func (c *call) Next() llm.Event {
 			c.r.state.success(c.at.a, c.at.model, c.seq, c.r.now())
 		} else {
 			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
-			c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
+			if !c.at.a.Lent || !credentialRefused(ev.Error) {
+				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
+			}
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
 			}
@@ -730,7 +747,7 @@ func (c *call) attempts() llm.Event {
 				}
 				continue
 			}
-			if c.req.Once && c.sent && mayHaveRun(last) {
+			if c.req.Once && c.sent && MayHaveRun(last) {
 				return ev
 			}
 			if rounded && (last.Code == llm.CodeRateLimit || last.Code == llm.CodeQuota) {
@@ -1079,7 +1096,9 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			call.Credential, version, e = c.creds.Credential(c.ctx, a.Extension, a.ID)
 		}
 		if e != nil {
-			r.failure(a, t.model, seq, e)
+			if !a.Lent {
+				r.failure(a, t.model, seq, e)
+			}
 			r.state.end(a, seq)
 			return errorEvent(e), false
 		}
@@ -1115,6 +1134,10 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 				r.state.end(a, seq)
 				return ev, false
 			}
+		}
+		if a.Lent && credentialRefused(ev.Error) {
+			r.state.end(a, seq)
+			return ev, false
 		}
 		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
@@ -1187,7 +1210,7 @@ func (c *call) searchGoesOn(e *llm.Error) bool {
 	return c.req.ReadOnly && e.Scope != llm.ScopeRequest && e.Code != llm.CodeCancelled
 }
 
-func mayHaveRun(e *llm.Error) bool {
+func MayHaveRun(e *llm.Error) bool {
 	if e == nil || e.Status >= 400 && e.Status < 500 {
 		return false
 	}
@@ -1308,6 +1331,8 @@ func heldMessage(held []target, model, pin string) string {
 		verb = "is turned off"
 	case HealthNeedsLogin:
 		verb = "needs a new sign-in"
+	case HealthWaitingForHome:
+		verb = "is waiting for your home to send a new sign-in"
 	}
 	switch {
 	case pin != "" && model == "":

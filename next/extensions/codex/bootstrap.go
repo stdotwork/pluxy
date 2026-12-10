@@ -78,7 +78,7 @@ func (b *bootstrap) release() error {
 func (b *bootstrap) end(err error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.released && refusedBeforeContent(err) {
+	if !b.sent && refusedBeforeContent(err) {
 		b.released = true
 		b.timer.Stop()
 		b.held = nil

@@ -26,6 +26,7 @@ var contextOverflowMessages = []string{
 	"exceeds the maximum number of tokens allowed", // Gemini
 	"prompt is too long",                           // Anthropic
 	"input context is too long",                    // Google's error table, for a 500 INTERNAL
+	"maximum prompt length is",
 }
 
 func isContextOverflow(message string) bool {

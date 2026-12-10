@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func toolType(v any) string {
@@ -191,7 +192,7 @@ func (f *searchFilter) event(raw []byte) []byte {
 }
 
 type searchDecoder struct {
-	streamDecoder
+	sdk.StreamDecoder
 	filter *searchFilter
 }
 
@@ -200,5 +201,5 @@ func (d *searchDecoder) Decode(raw []byte) ([]llm.Event, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	return d.streamDecoder.Decode(raw)
+	return d.StreamDecoder.Decode(raw)
 }

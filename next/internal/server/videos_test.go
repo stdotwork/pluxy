@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,9 +109,11 @@ func getVideo(h http.Handler, id string, headers map[string]string) *httptest.Re
 	return w
 }
 
+var idempotencyKeys atomic.Int64
+
 func createVideo(t *testing.T, h http.Handler, path, body, pin string) (id, account string) {
 	t.Helper()
-	headers := map[string]string{"X-Idempotency-Key": "idem-1"}
+	headers := map[string]string{"X-Idempotency-Key": fmt.Sprintf("idem-%d", idempotencyKeys.Add(1))}
 	if pin != "" {
 		headers[PinHeader] = pin
 	}
@@ -144,7 +147,7 @@ func TestVideoPollGoesToTheAccountThatMadeIt(t *testing.T) {
 				t.Fatalf("%s: tried %v, reply names %q", path, tried, maker)
 			}
 			req := seen[0]
-			if req.Model != defaultVideoModel || req.Native.Headers["x-idempotency-key"] != "idem-1" || !strings.Contains(string(req.Native.Body), `"a lake"`) {
+			if req.Model != defaultVideoModel || !strings.HasPrefix(req.Native.Headers["x-idempotency-key"], "idem-") || !strings.Contains(string(req.Native.Body), `"a lake"`) {
 				t.Fatalf("%s: create request = %+v %+v", path, req, req.Native)
 			}
 			for range 3 {

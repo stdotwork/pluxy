@@ -69,8 +69,14 @@ func sseRelay(frames ...string) (*collected, error) {
 
 func sessionRelay(t *testing.T, frames ...string) (*collected, error) {
 	t.Helper()
+	return sessionRelayAfter(t, 0, frames...)
+}
+
+func sessionRelayAfter(t *testing.T, silence time.Duration, frames ...string) (*collected, error) {
+	t.Helper()
 	f := newFakeWS(t)
 	f.replies = func(c *websocket.Conn, _ []byte) {
+		time.Sleep(silence)
 		for _, frame := range frames {
 			_ = c.Write(context.Background(), websocket.MessageText, []byte(frame))
 		}
@@ -237,29 +243,70 @@ func TestSessionRefusalBeforeAnyEvent(t *testing.T) {
 		{name: "error frame with a status", frame: statusFrame, code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, status: 503},
 		{name: "error frame with a 500", frame: unlistedStatusFrame, code: llm.CodeUpstream, scope: llm.ScopeEndpoint, status: 500},
 	} {
+		want := c
+		want.retryable = true
 		t.Run(c.name+" first", func(t *testing.T) {
-			_, err := sessionRelay(t, c.frame)
-			want := c
-			want.retryable = true
+			out, err := sessionRelay(t, c.frame)
 			assertRefusal(t, err, want)
+			assertSentNothing(t, out)
 		})
-		t.Run(c.name+" after the start", func(t *testing.T) {
+		t.Run(c.name+" after the held start", func(t *testing.T) {
 			out, err := sessionRelay(t, createdFrame, inProgressFrame, c.frame)
+			assertRefusal(t, err, want)
+			assertSentNothing(t, out)
+		})
+		t.Run(c.name+" after content", func(t *testing.T) {
+			out, err := sessionRelay(t, createdFrame, itemAddedFrame, textDeltaFrame, c.frame)
 			assertRefusal(t, err, c)
 			assertSentStart(t, out)
 		})
 	}
-	t.Run("a rate limit after the start", func(t *testing.T) {
-		out, err := sessionRelay(t, createdFrame, inProgressFrame,
+	t.Run("a rate limit after content", func(t *testing.T) {
+		out, err := sessionRelay(t, createdFrame, itemAddedFrame, textDeltaFrame,
 			`{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"limited"}}`)
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Retryable {
-			t.Errorf("relay: %+v; want an error core may not move once the start was sent", err)
+			t.Errorf("relay: %+v; want an error core may not move once content was sent", err)
 		}
 		assertSentStart(t, out)
 	})
 	t.Run("a plain 503 stays not retryable", func(t *testing.T) {
-		_, err := sessionRelay(t, createdFrame, `{"type":"error","status":503,"error":{"message":"down"}}`)
+		out, err := sessionRelay(t, createdFrame, `{"type":"error","status":503,"error":{"message":"down"}}`)
 		assertRefusal(t, err, refusal{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, status: 503})
+		assertSentStart(t, out)
+	})
+}
+
+func TestSessionRefusalOfTheAccountBeforeContent(t *testing.T) {
+	for _, c := range refusalsOfTheAccount {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := sessionRelay(t, createdFrame, inProgressFrame, c.frame)
+			assertRefusal(t, err, c)
+			assertSentNothing(t, out)
+		})
+	}
+}
+
+func TestRefusalAfterASilentStartIsStillMoved(t *testing.T) {
+	old := bootstrapFor
+	bootstrapFor = 20 * time.Millisecond
+	t.Cleanup(func() { bootstrapFor = old })
+	want := refusal{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, status: 503, retryable: true}
+	t.Run("WebSocket", func(t *testing.T) {
+		out, err := sessionRelayAfter(t, 100*time.Millisecond, overloadedFrame)
+		assertRefusal(t, err, want)
+		assertSentNothing(t, out)
+	})
+	t.Run("SSE", func(t *testing.T) {
+		body, w := io.Pipe()
+		resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body}
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			_, _ = io.WriteString(w, "data: "+overloadedFrame+"\n\n")
+			_ = w.Close()
+		}()
+		out := &collected{}
+		assertRefusal(t, relay(context.Background(), resp, out, newRepairs()), want)
+		assertSentNothing(t, out)
 	})
 }
