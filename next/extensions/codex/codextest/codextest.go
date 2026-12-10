@@ -55,6 +55,7 @@ type Server struct {
 	SIWCGrantScope  string
 	DeviceThrottles int
 	RefreshDelay    time.Duration
+	RefreshNoID     bool
 
 	mu          sync.Mutex
 	throttled   int
@@ -64,6 +65,7 @@ type Server struct {
 	access      map[string]string
 	issued      int
 	refreshes   int
+	renewals    []map[string]string
 	requests    []Request
 	listings    int
 	listHeaders []http.Header
@@ -392,6 +394,10 @@ type tokens struct {
 }
 
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Content-Type") == "application/json" {
+		s.renew(w, r)
+		return
+	}
 	if r.ParseForm() != nil || r.PostForm.Get("client_id") != ClientID {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_client"})
 		return
@@ -411,48 +417,69 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		t := s.issueLocked()
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, t)
-	case "refresh_token":
-		s.mu.Lock()
-		s.refreshes++
-		if s.refreshes == 1 {
-			close(s.started)
-		}
-		block := s.block
-		s.mu.Unlock()
-		if block != nil {
-			<-block
-		}
-		if s.RefreshFailure == "unavailable" {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "temporarily_unavailable"})
-			return
-		}
-		if f.Get("scope") == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_scope"})
-			return
-		}
-		s.mu.Lock()
-		valid, known := s.refresh[f.Get("refresh_token")]
-		if !known || !valid {
-			s.mu.Unlock()
-			code := "invalid_grant"
-			if known {
-				code = "refresh_token_reused"
-			}
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"code": code, "message": "refresh refused"}})
-			return
-		}
-		s.refresh[f.Get("refresh_token")] = false
-		t := s.issueLocked()
-		s.mu.Unlock()
-		select {
-		case <-time.After(s.RefreshDelay):
-		case <-r.Context().Done():
-			return
-		}
-		writeJSON(w, http.StatusOK, t)
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
 	}
+}
+
+func (s *Server) Renewals() []map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.renewals)
+}
+
+func (s *Server) renew(w http.ResponseWriter, r *http.Request) {
+	var f map[string]string
+	if json.NewDecoder(r.Body).Decode(&f) != nil || f["client_id"] != ClientID {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_client"})
+		return
+	}
+	if f["grant_type"] != "refresh_token" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
+		return
+	}
+	if f["scope"] != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_scope"})
+		return
+	}
+	s.mu.Lock()
+	s.refreshes++
+	s.renewals = append(s.renewals, f)
+	if s.refreshes == 1 {
+		close(s.started)
+	}
+	block := s.block
+	s.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+	if s.RefreshFailure == "unavailable" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "temporarily_unavailable"})
+		return
+	}
+	s.mu.Lock()
+	valid, known := s.refresh[f["refresh_token"]]
+	if !known || !valid {
+		s.mu.Unlock()
+		code := "invalid_grant"
+		if known {
+			code = "refresh_token_reused"
+		}
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"code": code, "message": "refresh refused"}})
+		return
+	}
+	s.refresh[f["refresh_token"]] = false
+	t := s.issueLocked()
+	if s.RefreshNoID {
+		t.IDToken = ""
+	}
+	s.mu.Unlock()
+	select {
+	case <-time.After(s.RefreshDelay):
+	case <-r.Context().Done():
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
 }
 
 func (s *Server) Throttled() int {

@@ -49,7 +49,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 	} else {
 		r := req
 		r.Model = model
-		host := takesTier(s, a)
+		host := onOpenAIHost(s, a)
 		var narrowed []llm.Loss
 		if host {
 			r, narrowed = narrowToModel(r)
@@ -99,10 +99,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 		keepOutput: nativeLite && (ws || req.Stream), encryptedReasoning: sh.encryptedReasoning, modelLevelCooling: s.ModelLevelCooling}, nil
 }
 
-// takesTier reports whether the account's upstream is known to take a service tier and a verbosity
-// in a Responses request: the hosts of the two default base URLs, OpenAI's API and the ChatGPT
-// backend Codex uses. Any other base_url may be a third-party host.
-func takesTier(s settings, a account) bool {
+func onOpenAIHost(s settings, a account) bool {
 	u, err := url.Parse(baseURL(s, a))
 	if err != nil {
 		return false

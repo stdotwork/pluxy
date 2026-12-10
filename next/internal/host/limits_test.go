@@ -106,7 +106,7 @@ func TestControlCallsEndAtTheirLimit(t *testing.T) {
 		op   string
 		call func() *llm.Error
 	}{
-		{protocol.OpRefresh, func() *llm.Error { _, e := ext.Refresh(ctx, account); return e }},
+		{protocol.OpRefresh, func() *llm.Error { _, e := ext.Refresh(ctx, account, protocol.RefreshScheduled); return e }},
 		{protocol.OpModels, func() *llm.Error { _, e := ext.Models(ctx, account); return e }},
 		{protocol.OpCheck, func() *llm.Error { _, e := ext.Check(ctx, account); return e }},
 		{protocol.OpQuota, func() *llm.Error { _, e := ext.Quota(ctx, account); return e }},
@@ -157,7 +157,7 @@ func TestLogLineGetsThroughWhileARefreshHangs(t *testing.T) {
 	refresh := func(ctx context.Context, id string) chan *llm.Error {
 		done := make(chan *llm.Error, 1)
 		go func() {
-			_, e := ext.Refresh(ctx, protocol.Account{ID: id, Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "refresh-token-0123456789"}})
+			_, e := ext.Refresh(ctx, protocol.Account{ID: id, Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: "refresh-token-0123456789"}}, protocol.RefreshScheduled)
 			done <- e
 		}()
 		return done
@@ -194,7 +194,10 @@ func TestCredentialLoggedByACallThatTimesOutIsLeftOut(t *testing.T) {
 		op   string
 		call func(ext *Extension) *llm.Error
 	}{
-		{protocol.OpRefresh, func(ext *Extension) *llm.Error { _, e := ext.Refresh(context.Background(), account); return e }},
+		{protocol.OpRefresh, func(ext *Extension) *llm.Error {
+			_, e := ext.Refresh(context.Background(), account, protocol.RefreshScheduled)
+			return e
+		}},
 		{protocol.OpLogin, func(ext *Extension) *llm.Error {
 			l := ext.Login(context.Background(), account, protocol.Login{Method: protocol.LoginAPIKey})
 			defer l.Close()

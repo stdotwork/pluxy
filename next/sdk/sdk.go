@@ -59,6 +59,9 @@ type LoginHandler func(ctx context.Context, call LoginCall, s *LoginSession) (*p
 type RefreshCall struct {
 	ID      string
 	Account protocol.Account
+	// Reason is why core renews the credential: protocol.RefreshScheduled, RefreshExpiry,
+	// RefreshRejected or RefreshManual. Empty from a core below minor version 56.
+	Reason string
 }
 
 // RefreshHandler renews a credential and returns the new one, whole: core replaces the stored
@@ -964,7 +967,7 @@ func (s *server) refresh(conn net.Conn, call protocol.Call) {
 		_, _ = io.Copy(io.Discard, conn)
 		cancel()
 	}()
-	c := RefreshCall{ID: call.ID}
+	c := RefreshCall{ID: call.ID, Reason: call.RefreshReason}
 	if call.Account != nil {
 		c.Account = *call.Account
 	}

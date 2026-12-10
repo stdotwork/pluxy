@@ -97,7 +97,12 @@ func (c *Core) readPiece(ctx context.Context, s *snapshot, p *packagePieces, d u
 		return e
 	}
 	e.FetchedAt = time.Now().UTC()
-	data, err := json.Marshal(c.corePiece(s, p.id, d, params))
+	piece, le := c.corePiece(s, p.id, d, params)
+	if le != nil {
+		e.Error = &management.PieceError{Code: le.Code, Message: le.Message}
+		return e
+	}
+	data, err := json.Marshal(piece)
 	if err == nil {
 		err = protocol.CheckPiece(d.Shape, data)
 	}
@@ -137,24 +142,26 @@ func (c *Core) askProgram(p *packagePieces, d uipiece.Decl, params protocol.Piec
 	return pieceAnswer{at: at, data: reply.Data}
 }
 
-func (c *Core) corePiece(s *snapshot, pkg string, d uipiece.Decl, params protocol.PieceParams) protocol.PieceData {
+func (c *Core) corePiece(s *snapshot, pkg string, d uipiece.Decl, params protocol.PieceParams) (protocol.PieceData, *llm.Error) {
 	switch d.From() {
 	case uipiece.SourceCounter:
 		if d.Shape == protocol.ShapeStat {
-			return protocol.Stat{Value: float64(c.counts.Today(pkg, d.Counter)), Label: d.CounterLabel()}
+			return protocol.Stat{Value: float64(c.counts.Today(pkg, d.Counter)), Label: d.CounterLabel()}, nil
 		}
 		days := c.counts.Days(pkg, d.Counter, uipiece.CounterDays)
 		points := make([][2]float64, len(days))
 		for i, day := range days {
 			points[i] = [2]float64{float64(day.Start.Unix()), float64(day.Count)}
 		}
-		return protocol.Chart{Kind: protocol.ChartBar, Series: []protocol.ChartSeries{{Label: cmp.Or(d.Label, d.Title), Points: points}}}
+		return protocol.Chart{Kind: protocol.ChartBar, Series: []protocol.ChartSeries{{Label: cmp.Or(d.Label, d.Title), Points: points}}}, nil
 	case uipiece.SourceQuotaAccount:
-		return c.accountMeters(params.Account)
+		return c.accountMeters(params.Account), nil
 	case uipiece.SourceQuotaPool:
-		return c.poolMeters(s, time.Now())
+		return c.poolMeters(s, time.Now()), nil
+	case uipiece.SourceQuotaHistory:
+		return c.quotaHistoryPiece(params.Account, time.Now())
 	}
-	return nil
+	return nil, nil
 }
 
 func (c *Core) accountMeters(account string) protocol.Meters {

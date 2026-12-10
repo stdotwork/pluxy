@@ -34,12 +34,12 @@ func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error)
 	if call.Format != protocol.SessionOpenAIResponses {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "the Codex extension holds only openai.responses sessions"}
 	}
-	_, s, _, err := accountFor(ctx, call.Account)
+	_, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {
 		return nil, err
 	}
-	if s.Websockets == nil || !*s.Websockets {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "the account's upstream WebSocket is off (settings.websockets)"}
+	if !websocketsOn(s, a) {
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Message: "the account's upstream WebSocket is off (settings.websockets; off by default for a base_url not on OpenAI's own hosts)"}
 	}
 	sctx, cancel := context.WithCancel(context.Background())
 	return &wsSession{ctx: sctx, cancel: cancel}, nil
@@ -178,6 +178,11 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 }
 
 func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
+	b := holdBootstrap(out)
+	return b.end(s.relayFrames(ctx, c, b, rep))
+}
+
+func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
 	dec := openairesponses.NewStreamDecoder()
 	idleLimit := sdk.IdleTimeout(ctx, wsIdleTimeout)
 	var idle *time.Timer
@@ -187,7 +192,6 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		defer idle.Stop()
 		idleC = idle.C
 	}
-	sent := false
 	accountID := ""
 	if info, ok := sdk.UpstreamInfo(ctx); ok {
 		accountID = info.AccountID
@@ -216,18 +220,12 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 		events, err := dec.Decode(repaired)
 		if err != nil {
 			classified := rep.classify(failedFirst(events, err))
-			err := frameError(data, classified, rep.model, rep.modelLevelCooling)
-			if sent {
-				return afterOutput(err)
-			}
-			refusedBeforeContent(err)
-			return err
+			return frameError(data, classified, rep.model, rep.modelLevelCooling)
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {
 				return err
 			}
-			sent = true
 			if ev.Terminal() {
 				return nil
 			}
@@ -344,6 +342,10 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err != nil {
 		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 			reportQuota(out, a, resp.Header)
+			if refusesWebSockets(resp.StatusCode) {
+				return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Status: resp.StatusCode,
+					ProviderCode: openairesponses.CodeUpstreamWebsocketRefused, Message: "the upstream answered the WebSocket upgrade with " + resp.Status + "; its turns go over HTTP"}
+			}
 			return nil, replyError(resp, ur.model, set.ModelLevelCooling)
 		}
 		if ctx.Err() != nil {
@@ -358,6 +360,21 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	s.conn = c
 	s.mu.Unlock()
 	return c, nil
+}
+
+func websocketsOn(s settings, a account) bool {
+	if s.Websockets != nil {
+		return *s.Websockets
+	}
+	return onOpenAIHost(s, a)
+}
+
+func refusesWebSockets(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusUpgradeRequired, http.StatusNotImplemented:
+		return true
+	}
+	return false
 }
 
 func (s *wsSession) Interrupt(raw json.RawMessage) {

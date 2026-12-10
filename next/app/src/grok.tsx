@@ -24,6 +24,7 @@ import {
   CLIENT,
   type Held,
   heldOf,
+  inputOf,
   MODELS_MAX,
   modelOf,
   PACKAGE,
@@ -135,14 +136,7 @@ export function GrokPage() {
       return r;
     });
   const chosen = form.rows.filter((r) => r.on);
-  const input = () => ({
-    model: form.model.trim(),
-    models: chosen.map((r) => ({
-      model: r.model,
-      name: r.name === r.model ? "" : r.name,
-      context_window: r.window,
-    })),
-  });
+  const input = () => inputOf(form.rows, form.model);
   const held = heldOf(form.rows, form.model).map((h) => HELD[h]());
   const dirty = JSON.stringify(form) !== JSON.stringify(read);
   const st = s.preview?.settings.state === "refused" ? undefined : s.preview?.settings;
