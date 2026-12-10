@@ -427,7 +427,7 @@ func parseMultipartVideoCreate(raw *llm.OpenAIRESTRaw) (xaiBody map[string]any, 
 		name := part.FormName()
 		if name == "input_reference" && (part.FileName() != "" || wirecase.HasTopType(part.Header.Get("Content-Type"), "image")) {
 			ct := wirecase.MediaType(part.Header.Get("Content-Type"))
-			if ct == "" || ct == "application/octet-stream" {
+			if ct == "" || wirecase.IsMediaType(ct, "application/octet-stream") {
 				ct = wirecase.MediaType(http.DetectContentType(partData))
 			}
 			if ct == "" {
