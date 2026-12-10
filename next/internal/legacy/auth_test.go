@@ -170,7 +170,7 @@ func TestReadAuthDir(t *testing.T) {
 	if v.Record.Extension != Gemini || v.Record.Credential.Kind != "service_account" || v.Record.Credential.AccessToken != "" {
 		t.Errorf("vertex: %+v", v.Record)
 	}
-	equalJSON(t, v.Record.Account.Settings, `{"vertex": {"project": "my-project", "location": "us-central1"}}`)
+	equalJSON(t, v.Record.Account.Settings, `{"vertex": {"project": "my-project", "location": "global"}}`)
 	equalJSON(t, v.Record.Credential.Data, `{"client_email": "sa@my-project.iam.gserviceaccount.com", "private_key": `+mustJSON(key)+`}`)
 
 	x := got["xai-user-ab12"]
@@ -265,8 +265,8 @@ func TestVertexInteractionsFlags(t *testing.T) {
 	if len(byID) != 6 {
 		t.Fatalf("read %d accounts, want 6: %v", len(byID), byID)
 	}
-	on := `{"vertex": {"project": "my-project", "location": "us-central1"}, "interactions": true}`
-	off := `{"vertex": {"project": "my-project", "location": "us-central1"}}`
+	on := `{"vertex": {"project": "my-project", "location": "global"}, "interactions": true}`
+	off := `{"vertex": {"project": "my-project", "location": "global"}}`
 	for id, want := range map[string]string{"vertex-on": on, "vertex-native": on, "vertex-text": off,
 		"vertex-off": off, "vertex-inside": off, "vertex-plain": off} {
 		equalJSON(t, byID[id].Record.Account.Settings, want)
