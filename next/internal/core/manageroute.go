@@ -56,7 +56,7 @@ func (c *Core) handleRoute(m *server.Management) {
 		s, release := c.acquire()
 		defer release()
 		if pin != "" && !c.knowsAccount(s, pin) {
-			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q: pluxy account list shows them", pin))
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", pin))
 			return
 		}
 		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session})

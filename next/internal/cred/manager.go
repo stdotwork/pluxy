@@ -459,7 +459,7 @@ func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool 
 func (m *Manager) Refresh(ctx context.Context, id string) (Record, error) {
 	rec, ok := m.store.Get(id)
 	if !ok {
-		return Record{}, ErrNotFound
+		return Record{}, noAccount(id)
 	}
 	if !m.Refreshable(rec) {
 		return rec, fmt.Errorf("%w: account %q's credential cannot be refreshed", ErrConflict, id)
@@ -888,7 +888,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return Record{}, ErrNotFound
+			return Record{}, noAccount(id)
 		}
 		if cur.Home != "" {
 			return cur, leasedError(id)
@@ -929,7 +929,7 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return Record{}, ErrNotFound
+			return Record{}, noAccount(id)
 		}
 		if cur.Home != "" && (change != nil || label != nil || disabled == nil) {
 			return cur, leasedError(id)
