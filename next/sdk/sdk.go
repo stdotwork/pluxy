@@ -208,6 +208,9 @@ type Extension struct {
 	// keys. The SDK's own redaction of a call's credential, UpstreamText, LoginText and NewRedactor
 	// follow it as core does; nil: every value is secret and no key has a public prefix.
 	Credential *protocol.CredentialShape
+	// EndpointFormats, reported in describe (protocol minor version 59), are the native formats
+	// of the endpoint calls Endpoint serves; empty: core sends it every endpoint call.
+	EndpointFormats []string
 	// Check, when set, checks an account without generating anything (protocol minor version
 	// 4). Core calls it when it starts, and when a reload or a login adds or changes an account.
 	Check CheckHandler
@@ -445,6 +448,7 @@ func (s *server) handle(conn net.Conn) {
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
 				Commands: s.ext.commandNames(), Catalogue: s.ext.Catalogue, PayloadChannel: s.ext.PayloadChannel,
 				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, Credential: s.ext.Credential,
+				EndpointFormats: s.ext.EndpointFormats,
 			},
 		})
 	case protocol.OpGenerate:

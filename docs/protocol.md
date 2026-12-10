@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.55
+# pluxy extension protocol, version 0.59
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -663,6 +663,7 @@ ID. Each field is optional, and core uses it only from an extension that reports
 | `model_lists` | The native formats of client model lists the extension writes, such as [`codex.models`](#codexmodels): core sends a client's request for one to the first account of an extension that lists its format. |
 | `credential` | Since 0.54, and only from an extension that reports `protocol_minor` 54 or more: what the provider declares about its credentials. `public` names top-level members of a credential's `data` whose values are not secret, such as an account ID, a project ID or a base URL; core and the Go SDK leave them in what a call sends back (see [Secrets](#secrets)). Only a string, number, boolean or `null` value becomes public: an object or array stays secret, and so does a value whose name `protocol.SecretName` counts as a secret's (such as `id_token` or `private_key`) unless it is an absolute URL. A value that is an absolute URL keeps its user name, password and secret parameter values of 8 bytes or more secret. A name that is empty, longer than 64 bytes, or `api_key`, `access_token` or `refresh_token` declares nothing, and a credential's own fields stay secret whatever `public` names. `key_prefixes` are the public prefixes of the keys and tokens the provider's upstream issues, such as `sk-proj-`; core uses them only for the secrets of that extension's own accounts. A prefix that is empty, longer than 32 bytes, or holds a byte other than an ASCII letter, a digit, `-`, `_` or `.` declares nothing. Without `credential`, every value is secret and no key has a public prefix. Never name a member that holds a token, a key, a private key or a JWT. |
 | `keeps_lite_output` | A turn of a Responses-lite client (the request's `x-openai-internal-codex-responses-lite` header, or its `client_metadata` member `ws_request_header_x_openai_internal_codex_responses_lite`, is `true`) on a [Responses WebSocket](#openairesponses-sessions) that the extension serves gets the output of its final event as the extension sent it. Otherwise core fills an empty `output` of a lite turn's final event from the turn's finished items. |
+| `endpoint_formats` | Since 0.59, and only from an extension that reports `protocol_minor` 59 or more: the `native.format` names of the [endpoint](#endpoint) calls the extension serves, such as `openai.images.generations`. Core sends an endpoint call only to accounts of extensions that list its format, so a call on a resource core does not know (a video poll, a file) asks only the extensions that could have it. An extension that lists none is sent every endpoint call, as before. |
 
 A [login method](#login-and-refresh) may also take a credential file (`file`), which core reads with
 [`login_file`](#login_file).
@@ -3006,7 +3007,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.55. An extension reports the minor version it
+raise the minor version: this document is version 0.59. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3072,4 +3073,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.53 | A model's `native` entry and a model list's `native_format` ([`models`](#models)). |
 | 0.54 | What a provider declares about its credentials: describe's `credential`, with the `data` members that are not secret and its upstream's public key prefixes ([What a provider declares](#what-a-provider-declares), [Secrets](#secrets)). |
 | 0.55 | Previews: `preview` on a [route call](#route-calls). |
+| 0.59 | `endpoint_formats` in [what a provider declares](#what-a-provider-declares). |
 
