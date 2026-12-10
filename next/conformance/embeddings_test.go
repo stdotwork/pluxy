@@ -146,7 +146,7 @@ func TestConformanceGeminiEmbeddings(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := &server.Config{ClientKeys: []string{"k"}}
-		core := httptest.NewServer(server.NewHandler(source{&server.Generation{Config: cfg, Router: router, Attempt: attempt, Endpoint: attempt}}))
+		core := httptest.NewServer(server.NewHandler(source{&server.Generation{Config: cfg, Router: router, Attempt: attempt, Endpoint: attempt}}, nil))
 		t.Cleanup(core.Close)
 
 		for _, tc := range []struct{ path, suffix, body string }{

@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	maxEmbeddingsReply       = 64 << 20
 	maxEmbeddingsTotalValues = 8 << 20
 	// maxEmbeddingsInputs is OpenAI's documented maximum number of inputs in one /v1/embeddings call.
 	maxEmbeddingsInputs = 2048
@@ -359,17 +358,7 @@ func readEmbeddingReply(ctx context.Context, resp *http.Response) ([]byte, error
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return nil, upstreamEmbeddingError("upstream streamed an embedding reply")
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxEmbeddingsReply+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, upstreamEmbeddingError("reading upstream response: " + err.Error())
-	}
-	if len(raw) > maxEmbeddingsReply {
-		return nil, upstreamEmbeddingError(fmt.Sprintf("the upstream's reply is larger than %d MiB", maxEmbeddingsReply>>20))
-	}
-	return raw, nil
+	return sdk.ReadReply(ctx, resp)
 }
 
 func decodeOpenAIEmbeddingsReply(raw []byte, want int) ([][]float64, int64, bool, error) {

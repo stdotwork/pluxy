@@ -44,7 +44,7 @@ func catalogGET(t *testing.T, g *Generation, headers ...string) *httptest.Respon
 		r.Header.Set(headers[i], headers[i+1])
 	}
 	w := httptest.NewRecorder()
-	NewHandler(fixedSource{g}).ServeHTTP(w, r)
+	NewHandler(fixedSource{g}, nil).ServeHTTP(w, r)
 	return w
 }
 
