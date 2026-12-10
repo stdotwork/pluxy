@@ -105,7 +105,7 @@ With `--json` the `code` of an error is one of:
 | `invalid_request` | The command line is invalid (exit 2), or a 400 from core |
 | `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, an extension command (exit 5; 2 for an extension command) |
 | `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
-| `conflict`, `refused`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
+| `conflict`, `in_config`, `refused`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
 | `logging_off` | File logging is off (`pluxy logs`, `pluxy logs clear`) |
 | `unreachable` | No core answered (exit 3) |
 | `waiting` | A sign-in waits for a person (exit 7) |
@@ -571,7 +571,7 @@ Change an account: disabled (true or false), label (its name), priority, weight,
 For an account set in core's config file, core writes the change into that account's entry in the
 file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
 change only in the file. When core runs on a CLIProxyAPI `config.yaml`, its accounts change only in
-that file: the command is refused with a conflict and nothing is written.
+that file: the command is refused (`in_config`) and nothing is written.
 
 ### `pluxy account import <file>`
 

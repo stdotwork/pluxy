@@ -87,7 +87,7 @@ func (m *Management) importFile(name string) http.HandlerFunc {
 		}
 		id := fa.ID
 		if _, ok := m.configured(id); ok {
-			respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is set in core's config", id))
+			respond.Error(w, http.StatusConflict, "in_config", fmt.Sprintf("account %q is set in core's config", id))
 			return
 		}
 		var existing *cred.Record
