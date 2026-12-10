@@ -362,6 +362,106 @@ func checkPassthrough(t *testing.T, stream []string) {
 	}
 }
 
+func TestUpstreamFrameBeforeResponseCreatedKeepsUpstreamResponse(t *testing.T) {
+	stream := []string{
+		`{"type":"codex.rate_limits","plan_type":"plus"}`,
+		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","created_at":7,"status":"in_progress","model":"up","output":[]}}`,
+		`{"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}`,
+		`{"type":"response.output_text.delta","sequence_number":2,"output_index":0,"item_id":"msg_1","content_index":0,"delta":"Hi"}`,
+		`{"type":"response.output_item.done","sequence_number":3,"output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"Hi"}]}}`,
+		`{"type":"response.completed","sequence_number":4,"response":{"id":"resp_1","object":"response","status":"completed","model":"up","output":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"Hi"}]}]}}`,
+	}
+	dec := NewStreamDecoder()
+	var events []llm.Event
+	for i, data := range stream {
+		evs, err := dec.Decode([]byte(data))
+		if err != nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+		events = append(events, evs...)
+	}
+	var start *llm.Event
+	for i := range events {
+		if events[i].Type == llm.EventResponseStart {
+			start = &events[i]
+			break
+		}
+	}
+	if start == nil || start.Response == nil || start.Response.ID != "resp_1" {
+		t.Fatalf("response start %+v, want the upstream response resp_1", start)
+	}
+	if got := upstreamEvent(start.Raw); got != "response.created" {
+		t.Fatalf("response start raw %s, want the response.created frame", start.Raw)
+	}
+	if got, want := strings.Join(messageFrames(t, stream), "\n"), strings.Join(stream[1:], "\n"); got != want {
+		t.Errorf("client got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestMetadataBeforeResponseCreatedKeepsUpstreamResponse(t *testing.T) {
+	stream := []string{
+		`{"type":"response.metadata","headers":{"x-codex-turn-state":"ts"}}`,
+		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","created_at":7,"status":"in_progress","model":"up","output":[]}}`,
+		`{"type":"response.completed","sequence_number":1,"response":{"id":"resp_1","object":"response","status":"completed","model":"up","output":[]}}`,
+	}
+	dec := NewStreamDecoder()
+	var events []llm.Event
+	for i, data := range stream {
+		evs, err := dec.Decode([]byte(data))
+		if err != nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+		events = append(events, evs...)
+	}
+	if len(events) == 0 || events[0].Type != llm.EventResponseStart || events[0].Response.ID != "resp_1" {
+		t.Fatalf("events %+v, want the upstream response resp_1 to start first", events)
+	}
+	if got := upstreamEvent(events[0].Raw); got != "response.created" {
+		t.Fatalf("response start raw %s, want the response.created frame", events[0].Raw)
+	}
+	want := strings.Join([]string{stream[1], stream[0], stream[2]}, "\n")
+	if got := strings.Join(messageFrames(t, stream), "\n"); got != want {
+		t.Errorf("client got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestFramesHeldBeforeResponseCreatedAreBounded(t *testing.T) {
+	dec := NewStreamDecoder()
+	for i := range maxHeldFrames {
+		evs, err := dec.Decode([]byte(`{"type":"codex.rate_limits","plan_type":"plus"}`))
+		if err != nil || len(evs) != 0 {
+			t.Fatalf("frame %d: %v %v, want it held", i, evs, err)
+		}
+	}
+	evs, err := dec.Decode([]byte(`{"type":"codex.rate_limits","plan_type":"plus"}`))
+	if err != nil || len(evs) == 0 || evs[0].Type != llm.EventResponseStart || len(evs) != maxHeldFrames+1 {
+		t.Fatalf("frame past the limit gave %d events (%v), want the response started with the held frames", len(evs), err)
+	}
+}
+
+func messageFrames(t *testing.T, stream []string) []string {
+	t.Helper()
+	req, _ := ParseRequest([]byte(`{"model":"m","input":"hi","stream":true}`))
+	dec := NewStreamDecoder()
+	var frames []string
+	w := NewMessageWriter(func(typ string, data []byte) error {
+		frames = append(frames, string(data))
+		return nil
+	}, req)
+	for _, data := range stream {
+		evs, err := dec.Decode([]byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range evs {
+			if err := w.Write(ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return frames
+}
+
 func TestOpaqueOutput(t *testing.T) {
 	item := `{"type":"response.output_item.done","output_index":2,"item":{"type":"reasoning","encrypted_content":"gAAA","summary":[]}}`
 	if got := OpaqueOutput(json.RawMessage(item)); !reflect.DeepEqual(got, []string{"output[2].encrypted_content"}) {

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
@@ -25,6 +27,9 @@ const (
 
 func (c *Core) handleLogs(m *server.Management) {
 	m.Handle("GET /request-error-logs", func(w http.ResponseWriter, r *http.Request) {
+		if !c.requestLogsWritten(w, r) {
+			return
+		}
 		files, err := server.ErrorLogs(c.logs.Dir())
 		if err != nil {
 			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
@@ -38,10 +43,21 @@ func (c *Core) handleLogs(m *server.Management) {
 			writeLogsError(w, fmt.Errorf("%q is not an error log's name (error-<...>.log)", name))
 			return
 		}
+		if !c.requestLogsWritten(w, r) {
+			return
+		}
 		c.serveLogFile(w, r, name)
 	})
 	m.Handle("GET /request-log-by-id/{id}", func(w http.ResponseWriter, r *http.Request) {
-		name := server.FindRequestLog(c.logs.Dir(), r.PathValue("id"))
+		id := r.PathValue("id")
+		if !server.IsTraceID(id) {
+			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
+			return
+		}
+		if !c.requestLogsWritten(w, r) {
+			return
+		}
+		name := server.FindRequestLog(c.logs.Dir(), id)
 		if name == "" {
 			respond.Error(w, http.StatusNotFound, "not_found", "no request log has this trace ID")
 			return
@@ -144,4 +160,16 @@ func writeLogsError(w http.ResponseWriter, err error) {
 		return
 	}
 	respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+}
+
+const requestLogsWait = 5 * time.Second
+
+func (c *Core) requestLogsWritten(w http.ResponseWriter, r *http.Request) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), requestLogsWait)
+	defer cancel()
+	if err := c.logWriter.Wait(ctx); err != nil {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "request logs are still being written; try again")
+		return false
+	}
+	return true
 }

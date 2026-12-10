@@ -210,9 +210,16 @@ func (s *Store) Broken() []Broken {
 	return slices.Clone(s.broken)
 }
 
+func checkID(id string) error {
+	if !ValidID(id) {
+		return fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", id)
+	}
+	return nil
+}
+
 func (s *Store) Create(r Record) (Record, error) {
-	if !ValidID(r.ID) {
-		return Record{}, fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", r.ID)
+	if err := checkID(r.ID); err != nil {
+		return Record{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

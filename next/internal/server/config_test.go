@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -367,7 +368,7 @@ func TestConfigUsageKeepDays(t *testing.T) {
 }
 
 func TestConfigCatalogueRefreshSwitch(t *testing.T) {
-	const base = `"listen":"127.0.0.1:0","client_keys":["k"],"management_key":"m"`
+	const base = `"listen":"127.0.0.1:0","client_keys":["fake-client-key-01"],"management_key":"m"`
 	for _, tc := range []struct {
 		name, extra string
 		want        bool
@@ -439,7 +440,7 @@ func TestConfigWarnsAboutUnknownKeys(t *testing.T) {
 }
 
 func TestConfigKnownKeysGetNoWarning(t *testing.T) {
-	cfg := `{"Listen":"127.0.0.1:0","client_keys":["k"],"management_key":"m","extension":{"manifest":"m.json","accounts":[{"id":"a","models":["x",{"name":"y","alias":"z"}]}]}}`
+	cfg := `{"Listen":"127.0.0.1:0","client_keys":["fake-client-key-01"],"management_key":"m","extension":{"manifest":"m.json","accounts":[{"id":"a","models":["x",{"name":"y","alias":"z"}]}]}}`
 	c, err := ParseConfig([]byte(cfg), "/tmp/config.json")
 	if err != nil {
 		t.Fatal(err)
@@ -503,14 +504,14 @@ func TestParseConfigRefusesKeyAsLabel(t *testing.T) {
 }
 
 func TestParseConfigClientKeyLabels(t *testing.T) {
-	json := `{"listen": ":1", "management_key": "m", "client_keys": ["a", "b"], "client_key_labels": {"id-a": "  Claude Code ", "id-b": "  "}}`
-	yaml := "server: {host: 127.0.0.1, port: 9100}\naccess:\n  api-keys: [a, b]\nmanagement: {secret-key: m}\nclient_key_labels: {id-a: '  Claude Code ', id-b: ''}\n"
+	json := `{"listen": ":1", "management_key": "m", "client_keys": ["fake-client-key-01", "fake-client-key-02"], "client_key_labels": {"id-a": "  Claude Code ", "id-b": "  "}}`
+	yaml := "server: {host: 127.0.0.1, port: 9100}\naccess:\n  api-keys: [fake-client-key-01, fake-client-key-02]\nmanagement: {secret-key: m}\nclient_key_labels: {id-a: '  Claude Code ', id-b: ''}\n"
 	for name, tc := range map[string]struct{ src, path string }{"json": {json, "/srv/config.json"}, "yaml": {yaml, "/srv/config.yaml"}} {
 		c, err := ParseConfig([]byte(tc.src), tc.path)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if want := map[string]string{"id-a": "Claude Code"}; !maps.Equal(c.ClientKeyLabels, want) || !slices.Equal(c.ClientKeys, []string{"a", "b"}) {
+		if want := map[string]string{"id-a": "Claude Code"}; !maps.Equal(c.ClientKeyLabels, want) || !slices.Equal(c.ClientKeys, []string{"fake-client-key-01", "fake-client-key-02"}) {
 			t.Errorf("%s: labels %q, keys %q; want %q and the plain keys", name, c.ClientKeyLabels, c.ClientKeys, want)
 		}
 		if len(c.Notices) != 0 {
@@ -563,4 +564,131 @@ func TestConfigWithAByteOrderMarkLoads(t *testing.T) {
 	if err != nil || c.Listen != "127.0.0.1:8400" {
 		t.Errorf("a config.json that starts with a UTF-8 byte order mark: %v", err)
 	}
+}
+
+func TestParseConfigWeakClientKeys(t *testing.T) {
+	const good1 = "fake-good-client-key-00001"
+	const good2 = "fake-good-client-key-00002"
+	const mgmt = "fake-management-key-000001"
+	hashedMgmt := testHash(t, mgmt)
+
+	parse := func(t *testing.T, keys []string, mgmtKey string) []string {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{
+			"listen":         "127.0.0.1:0",
+			"client_keys":    keys,
+			"management_key": mgmtKey,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := ParseConfig(b, "/srv/pluxy/config.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Notices
+	}
+
+	t.Run("good keys give no notices", func(t *testing.T) {
+		if got := parse(t, []string{"1234567890abcdef", good1, good2}, hashedMgmt); len(got) != 0 {
+			t.Errorf("notices = %q, want none", got)
+		}
+	})
+
+	t.Run("short key counts untrimmed runes", func(t *testing.T) {
+		shortASCII := "short-secret-15"
+		shortRunes := strings.Repeat("é", 15)
+		got := parse(t, []string{good1, shortASCII, shortRunes}, mgmt)
+		if len(got) != 2 {
+			t.Fatalf("notices = %q, want 2", got)
+		}
+		for i, wantPos := range []string{"client_keys entry 2", "client_keys entry 3"} {
+			if !strings.Contains(got[i], wantPos) || !strings.Contains(got[i], "shorter than 16") {
+				t.Errorf("notice %d = %q, want %q and short warning", i, got[i], wantPos)
+			}
+			for _, secret := range []string{shortASCII, shortRunes, good1, mgmt} {
+				if strings.Contains(got[i], secret) {
+					t.Errorf("notice %q leaks key %q", got[i], secret)
+				}
+			}
+		}
+	})
+
+	t.Run("example keys are not also called short", func(t *testing.T) {
+		got := parse(t, []string{good1, "your-api-key-1"}, mgmt)
+		if len(got) != 1 || !strings.Contains(got[0], ExampleKeyCode) || strings.Contains(got[0], "shorter than 16") {
+			t.Errorf("notices = %q, want only the example-key notice", got)
+		}
+	})
+
+	t.Run("duplicate key gives one notice per repeated key", func(t *testing.T) {
+		got := parse(t, []string{good1, good2, good1, good1}, mgmt)
+		if len(got) != 1 {
+			t.Fatalf("notices = %q, want 1", got)
+		}
+		if !strings.Contains(got[0], "client_keys entry 1") || !strings.Contains(got[0], "1, 3, 4") {
+			t.Errorf("notice = %q, want entry 1 and entries 1, 3, 4", got[0])
+		}
+		if strings.Contains(got[0], good1) || strings.Contains(got[0], good2) {
+			t.Errorf("notice %q leaks a key", got[0])
+		}
+	})
+
+	t.Run("leading or trailing whitespace", func(t *testing.T) {
+		lead := " " + "1234567890abcde"
+		trail := good1 + "\t"
+		got := parse(t, []string{lead, trail}, mgmt)
+		if len(got) != 2 {
+			t.Fatalf("notices = %q, want 2 (16-rune padded key must not also be called short)", got)
+		}
+		for i, wantPos := range []string{"client_keys entry 1", "client_keys entry 2"} {
+			if !strings.Contains(got[i], wantPos) || !strings.Contains(got[i], "whitespace") || !strings.Contains(got[i], "never send") {
+				t.Errorf("notice %d = %q, want %q and whitespace warning", i, got[i], wantPos)
+			}
+			for _, secret := range []string{strings.TrimSpace(lead), good1} {
+				if strings.Contains(got[i], secret) {
+					t.Errorf("notice %q leaks key %q", got[i], secret)
+				}
+			}
+		}
+	})
+
+	t.Run("equal to plain management key", func(t *testing.T) {
+		got := parse(t, []string{good1, mgmt}, mgmt)
+		if len(got) != 1 {
+			t.Fatalf("notices = %q, want 1", got)
+		}
+		if !strings.Contains(got[0], "client_keys entry 2") || !strings.Contains(got[0], "management key") {
+			t.Errorf("notice = %q, want entry 2 and management key warning", got[0])
+		}
+		if strings.Contains(got[0], mgmt) {
+			t.Errorf("notice %q leaks management key", got[0])
+		}
+	})
+
+	t.Run("equal to hashed management key", func(t *testing.T) {
+		b, err := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "extension": map[string]any{},
+			"client_keys": []string{good1, mgmt}, "management_key": hashedMgmt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := ParseConfig(b, "/srv/pluxy/config.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Notices) != 0 {
+			t.Fatalf("parsing alone gave %q: it must not check client keys against a hashed management key, which costs a bcrypt check each", cfg.Notices)
+		}
+		cfg.NoteClientKeysMatchingHashedManagementKey()
+		got := cfg.Notices
+		if len(got) != 1 {
+			t.Fatalf("notices = %q, want 1", got)
+		}
+		if !strings.Contains(got[0], "client_keys entry 2") || !strings.Contains(got[0], "management key") {
+			t.Errorf("notice = %q, want entry 2 and management key warning", got[0])
+		}
+		if strings.Contains(got[0], mgmt) || strings.Contains(got[0], hashedMgmt) {
+			t.Errorf("notice %q leaks management key or hash", got[0])
+		}
+	})
 }
