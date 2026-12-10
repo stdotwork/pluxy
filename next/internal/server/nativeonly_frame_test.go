@@ -131,7 +131,7 @@ func frameServer(t *testing.T, mode string) (*httptest.Server, string) {
 	if err := cfg.CORS.prepare(); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}}))
+	srv := httptest.NewServer(NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: attempt}}, nil))
 	t.Cleanup(srv.Close)
 	return srv, dir
 }

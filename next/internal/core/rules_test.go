@@ -161,7 +161,7 @@ func startEchoCoreAfter(t *testing.T, tweak func(doc map[string]any), beforeStar
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Stop)
-	return &rulesCore{t: t, core: c, dir: dir, handler: server.NewHandler(c)}
+	return &rulesCore{t: t, core: c, dir: dir, handler: server.NewHandler(c, c.Bindings())}
 }
 
 func (r *rulesCore) installRules(manifest string) {
