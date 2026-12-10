@@ -203,7 +203,7 @@ func runAccountUseReset(x *invocation) error {
 		printUseReset(x, r)
 	})
 	var ae *management.APIError
-	if err != nil && (!errors.As(err, &ae) || ae.Status >= http.StatusInternalServerError) {
+	if err != nil && (!errors.As(err, &ae) || ae.Status == http.StatusBadGateway) {
 		x.eprintf("The outcome is unknown: the provider may or may not have used the reset. Retry with the same request id, which never spends a second one: pluxy account use-reset %s %s --request-id %s\n", id, reset, requestID)
 	}
 	return err
