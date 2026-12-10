@@ -235,7 +235,8 @@ func TestUploadIDsAreNotReused(t *testing.T) {
 
 func TestUploadIDsStayOutOfRequestLogs(t *testing.T) {
 	dir := t.TempDir()
-	h, up, _, _ := uploadHandler(t, &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()})
+	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()}
+	h, up, _, _ := uploadHandler(t, l)
 	w := uploadRequest(h, "http://pluxy.example.test/upload/v1beta/files", `{}`, map[string]string{
 		"X-Goog-Api-Key": "k", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "Content-Type": "application/json"})
 	own := w.Header().Get("X-Goog-Upload-URL")
@@ -249,6 +250,7 @@ func TestUploadIDsStayOutOfRequestLogs(t *testing.T) {
 	if len(up.calls) != 2 {
 		t.Fatalf("the upload made %d calls, want 2", len(up.calls))
 	}
+	l.Wait()
 	logs, _ := filepath.Glob(filepath.Join(dir, "*.log"))
 	if len(logs) != 2 {
 		t.Fatalf("request logs: %v, want the start's and the chunk's", logs)
