@@ -424,3 +424,32 @@ func TestHookCallForAnExtensionWithOnlyRoutersClosesTheConnection(t *testing.T) 
 		t.Errorf("log %q", log.String())
 	}
 }
+
+func TestPreviewsReachTheHandlers(t *testing.T) {
+	strategies, models := make(chan bool, 2), make(chan bool, 2)
+	ext := routeExt(map[string]StrategyHandler{"spread": func(_ context.Context, call *StrategyCall) (*StrategyResult, error) {
+		strategies <- call.Preview
+		return &StrategyResult{Order: []string{call.Candidates[0].ID}}, nil
+	}}, map[string]VirtualModelHandler{"auto": func(_ context.Context, call *VirtualModelCall) (*VirtualModelResult, error) {
+		models <- call.Preview
+		return &VirtualModelResult{Targets: []string{"big"}}, nil
+	}})
+	socket, _, _ := startServe(t, ext)
+	h := openHook(t, socket)
+	for _, preview := range []bool{true, false} {
+		s, m := strategyCall("spread"), modelCall("auto")
+		s.Preview, m.Preview = preview, preview
+		if res := h.route(s); res.Error != "" {
+			t.Fatalf("strategy: %+v", res)
+		}
+		if res := h.route(m); res.Error != "" {
+			t.Fatalf("virtual model: %+v", res)
+		}
+		if got := <-strategies; got != preview {
+			t.Errorf("the strategy's handler got Preview %v, want %v", got, preview)
+		}
+		if got := <-models; got != preview {
+			t.Errorf("the virtual model's handler got Preview %v, want %v", got, preview)
+		}
+	}
+}

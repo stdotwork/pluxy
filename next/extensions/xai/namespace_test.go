@@ -57,19 +57,20 @@ func TestNamespaceFlattened(t *testing.T) {
 }
 
 func TestNamespaceFold(t *testing.T) {
-	flat := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"namespace","name":"ns","tools":[`+lookups(200)+`]}]}`)
-	if tools := toolsOf(t, flat); len(tools) != 200 || tools[0]["name"] != "ns__lookup0" {
-		t.Errorf("200 tools in a namespace: %d tools, the first %v", len(tools), tools[0]["name"])
+	flat := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[{"type":"namespace","name":"ns","tools":[`+lookups(maxTools)+`]}]}`)
+	if tools := toolsOf(t, flat); len(tools) != maxTools || tools[0]["name"] != "ns__lookup0" {
+		t.Errorf("%d tools in a namespace: %d tools, the first %v", maxTools, len(tools), tools[0]["name"])
 	}
 	var plain []string
-	for i := 0; i < 205; i++ {
+	for i := 0; i < maxTools+5; i++ {
 		plain = append(plain, fmt.Sprintf(`{"type":"function","name":"plain%d"}`, i))
 	}
 	got := responsesBody(t, `{"model":"grok-4.6","input":[],"tools":[`+strings.Join(plain, ",")+`,
-		{"type":"namespace","name":"ns","description":"The ns.","tools":[{"type":"function","name":"a","description":"does a","parameters":{"type":"object","properties":{"x":{"type":"string"}}}},`+lookups(200)+`]}]}`)
+		{"type":"namespace","name":"ns","description":"The ns.","tools":[{"type":"function","name":"a","description":"does a","parameters":{"type":"object","properties":{"x":{"type":"string"}}}},`+lookups(maxTools)+`]}]}`)
 	tools := toolsOf(t, got)
-	if len(tools) != maxTools || tools[0]["name"] != "ns" || tools[1]["name"] != "plain0" || tools[maxTools-1]["name"] != "plain198" {
-		t.Fatalf("%d tools, the first %v, the second %v; want the dispatcher, then the first 199 plain tools", len(tools), tools[0]["name"], tools[1]["name"])
+	wantLast := fmt.Sprintf("plain%d", maxTools-2)
+	if len(tools) != maxTools || tools[0]["name"] != "ns" || tools[1]["name"] != "plain0" || tools[maxTools-1]["name"] != wantLast {
+		t.Fatalf("%d tools, the first %v, the second %v, the last %v; want the dispatcher, then the first %d plain tools", len(tools), tools[0]["name"], tools[1]["name"], tools[len(tools)-1]["name"], maxTools-1)
 	}
 	d := tools[0]
 	desc, _ := d["description"].(string)
@@ -86,7 +87,7 @@ func TestNamespaceFold(t *testing.T) {
 		Required []string `json:"required"`
 	}
 	_ = json.Unmarshal(params, &p)
-	if len(p.Properties.Name.Enum) != 201 || p.Properties.Name.Enum[0] != "a" || len(p.Required) != 1 {
+	if len(p.Properties.Name.Enum) != maxTools+1 || p.Properties.Name.Enum[0] != "a" || len(p.Required) != 1 {
 		t.Errorf("parameters %s", params)
 	}
 }
@@ -101,7 +102,7 @@ func TestNamespaceHistoryAndChoice(t *testing.T) {
 		{"flattened", `[{"type":"namespace","name":"ns","tools":[{"type":"function","name":"a"}]}]`,
 			`{"type":"function_call","call_id":"c1","name":"ns__a","arguments":"{\"x\":\"1\"}"}`,
 			`{"type":"allowed_tools","mode":"auto","tools":[{"type":"function","name":"ns__a"},{"type":"function","name":"plain"}]}`},
-		{"folded", `[{"type":"namespace","name":"ns","tools":[{"type":"function","name":"a"},` + lookups(200) + `]}]`,
+		{"folded", `[{"type":"namespace","name":"ns","tools":[{"type":"function","name":"a"},` + lookups(maxTools) + `]}]`,
 			`{"type":"function_call","call_id":"c1","name":"ns","arguments":"{\"arguments\":{\"x\":\"1\"},\"name\":\"a\"}"}`,
 			`{"type":"allowed_tools","mode":"auto","tools":[{"type":"function","name":"ns"},{"type":"function","name":"plain"}]}`},
 	} {
@@ -164,7 +165,7 @@ func TestNamespaceFlattenedReply(t *testing.T) {
 }
 
 func TestNamespaceFoldedReply(t *testing.T) {
-	body := `{"model":"grok-4.6","stream":true,"input":[],"tools":[{"type":"namespace","name":"ns","tools":[{"type":"function","name":"a"},` + lookups(200) + `]}]}`
+	body := `{"model":"grok-4.6","stream":true,"input":[],"tools":[{"type":"namespace","name":"ns","tools":[{"type":"function","name":"a"},` + lookups(maxTools) + `]}]}`
 	wrapper := `{"name":"a","arguments":{"x":1}}`
 	started := `{"id":"fc_1","type":"function_call","status":"in_progress","call_id":"call_1","name":"ns","arguments":""}`
 	got, err := replyStream(t, body, sseOf(created(0), added(1, 0, started), argsDelta(2, 0, "fc_1", wrapper), argsDone(3, 0, "fc_1", wrapper),
@@ -277,7 +278,7 @@ func TestNamespaceNamedLikeAFunction(t *testing.T) {
 
 func TestNamespaceDeclaredTwice(t *testing.T) {
 	body := `{"model":"grok-4.6","stream":true,"input":[],"tools":[
-		{"type":"namespace","name":"ns","description":"First.","tools":[` + lookups(201) + `]},
+		{"type":"namespace","name":"ns","description":"First.","tools":[` + lookups(maxTools+1) + `]},
 		{"type":"namespace","name":"ns","description":"Second.","tools":[{"type":"function","name":"lookup0","description":"again"},{"type":"function","name":"last_child"}]}]}`
 	tools := toolsOf(t, responsesBody(t, body))
 	if len(tools) != 1 || tools[0]["name"] != "ns" {
@@ -293,8 +294,8 @@ func TestNamespaceDeclaredTwice(t *testing.T) {
 	}
 	_ = json.Unmarshal(params, &p)
 	enum := p.Properties.Name.Enum
-	if len(enum) != 202 || enum[0] != "lookup0" || enum[201] != "last_child" {
-		t.Errorf("%d children, the last %q; want 202, the last last_child", len(enum), enum[len(enum)-1])
+	if len(enum) != maxTools+2 || enum[0] != "lookup0" || enum[maxTools+1] != "last_child" {
+		t.Errorf("%d children, the last %q; want %d, the last last_child", len(enum), enum[len(enum)-1], maxTools+2)
 	}
 	if d, _ := tools[0]["description"].(string); !strings.HasPrefix(d, "First.\n\n") || strings.Contains(d, "again") {
 		t.Errorf("description %.80q: want the first declaration's, with lookup0 as it first had it", d)
@@ -351,17 +352,17 @@ func TestNamespaceFoldCountsInjectedSearch(t *testing.T) {
 	ns := func(n int, more string) string {
 		return `{"model":"grok-4.6","input":[],"tools":[{"type":"namespace","name":"ns","tools":[` + lookups(n) + `]}` + more + `]}`
 	}
-	if got := build(ns(200, ""), false); len(got) != 200 || got[0]["name"] != "ns__lookup0" {
-		t.Errorf("200 tools, no injection: %d tools, the first %v", len(got), got[0]["name"])
+	if got := build(ns(maxTools, ""), false); len(got) != maxTools || got[0]["name"] != "ns__lookup0" {
+		t.Errorf("%d tools, no injection: %d tools, the first %v", maxTools, len(got), got[0]["name"])
 	}
-	got := build(ns(200, ""), true)
+	got := build(ns(maxTools, ""), true)
 	if len(got) != 2 || got[0]["name"] != "ns" || got[1]["type"] != "x_search" {
-		t.Errorf("200 tools and an injected x_search: %d tools, the first %v; want the dispatcher and x_search", len(got), got[0]["name"])
+		t.Errorf("%d tools and an injected x_search: %d tools, the first %v; want the dispatcher and x_search", maxTools, len(got), got[0]["name"])
 	}
-	if got := build(ns(199, ""), true); len(got) != 200 || got[0]["name"] != "ns__lookup0" || got[199]["type"] != "x_search" {
-		t.Errorf("199 tools and an injected x_search: %d tools, the first %v, the last %v", len(got), got[0]["name"], got[len(got)-1]["type"])
+	if got := build(ns(maxTools-1, ""), true); len(got) != maxTools || got[0]["name"] != "ns__lookup0" || got[maxTools-1]["type"] != "x_search" {
+		t.Errorf("%d tools and an injected x_search: %d tools, the first %v, the last %v", maxTools-1, len(got), got[0]["name"], got[len(got)-1]["type"])
 	}
-	if got := build(ns(199, `,{"type":"x_search"}`), true); len(got) != 200 || got[0]["name"] != "ns__lookup0" || got[199]["type"] != "x_search" {
-		t.Errorf("199 tools and the client's x_search: %d tools, the first %v", len(got), got[0]["name"])
+	if got := build(ns(maxTools-1, `,{"type":"x_search"}`), true); len(got) != maxTools || got[0]["name"] != "ns__lookup0" || got[maxTools-1]["type"] != "x_search" {
+		t.Errorf("%d tools and the client's x_search: %d tools, the first %v", maxTools-1, len(got), got[0]["name"])
 	}
 }

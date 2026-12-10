@@ -136,7 +136,7 @@ pub(super) fn copy(from: &Path, to: &Path, exe: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn unpack(gz: &[u8], into: &Path, exe: &str) -> Result<(), String> {
+pub(super) fn unpack(gz: impl Read, into: &Path, exe: &str) -> Result<(), String> {
     let policy = crate::archive::Policy {
         subject: "the update's archive",
         max_entries: MAX_ENTRIES,
@@ -568,7 +568,7 @@ pub(super) mod tests {
     #[test]
     fn an_archive_of_the_set_unpacks() {
         let tmp = temp("set-unpack");
-        unpack(&payload(b"new program"), &tmp, EXE).unwrap();
+        unpack(&payload(b"new program")[..], &tmp, EXE).unwrap();
         assert_eq!(fs::read(tmp.join(EXE)).unwrap(), b"new program");
         assert_eq!(
             fs::read(tmp.join("bundled/index.json")).unwrap(),
@@ -714,7 +714,7 @@ pub(super) mod tests {
         ];
         for (what, entries, want) in cases {
             let tmp = temp(&format!("set-refuse-{}", what.replace(' ', "-")));
-            let e = unpack(&targz(&entries), &tmp, EXE).unwrap_err();
+            let e = unpack(&targz(&entries)[..], &tmp, EXE).unwrap_err();
             assert!(e.contains(want), "{what}: {e}");
             assert!(!Path::new("/tmp/evil").exists(), "{what}");
             assert!(!tmp.parent().unwrap().join("evil").exists(), "{what}");
@@ -722,10 +722,10 @@ pub(super) mod tests {
         }
         let tmp = temp("set-refuse-many");
         let many: Vec<Entry> = (0..MAX_ENTRIES).map(|_| bundled).chain(set).collect();
-        assert!(unpack(&targz(&many), &tmp, EXE)
+        assert!(unpack(&targz(&many)[..], &tmp, EXE)
             .unwrap_err()
             .contains("more than"));
-        assert!(unpack(b"not gzip", &tmp, EXE).is_err());
+        assert!(unpack(&b"not gzip"[..], &tmp, EXE).is_err());
         fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -741,7 +741,7 @@ pub(super) mod tests {
             (b"pluxy.exe", b'0', 0o755, b"core", ""),
             (b"bundled/index.json", b'0', 0o644, b"index", ""),
         ]);
-        assert!(unpack(&gz, &tmp, EXE).is_err());
+        assert!(unpack(&gz[..], &tmp, EXE).is_err());
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         fs::remove_dir_all(&tmp).unwrap();
         fs::remove_dir_all(&outside).unwrap();
