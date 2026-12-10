@@ -1209,9 +1209,11 @@ func (c *Core) reserved(id string) bool {
 
 func (c *Core) takenByConfig(id string) bool {
 	s := c.cur.Load()
-	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool {
-		return strings.EqualFold(a.ID, id) || c.state.PublicID(a.ID) == id
-	})
+	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool { return c.holds(a.ID, id) })
+}
+
+func (c *Core) holds(held, id string) bool {
+	return strings.EqualFold(held, id) || c.state.PublicID(held) == id
 }
 
 func sameAccount(old, cur *route.Account) bool {
