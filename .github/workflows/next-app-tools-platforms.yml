@@ -56,9 +56,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
-        with:
-          components: clippy
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -c clippy
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -133,9 +137,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
-        with:
-          targets: x86_64-unknown-linux-musl
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -t x86_64-unknown-linux-musl
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

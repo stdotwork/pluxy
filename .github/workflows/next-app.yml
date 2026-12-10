@@ -76,9 +76,13 @@ jobs:
           bun-version: '1.4.3'
           no-cache: ${{ runner.environment != 'github-hosted' }}
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
-        with:
-          components: rustfmt, clippy
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -c rustfmt,clippy
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -183,7 +187,13 @@ jobs:
           bun-version: '1.4.3'
           no-cache: ${{ runner.environment != 'github-hosted' }}
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - name: Cache Rust dependencies and build outputs
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -291,7 +301,13 @@ jobs:
       # Only the release gate builds here (the release app, and its validator).
       - name: Set up Rust
         if: matrix.shard == 'release'
-        uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
       - name: Cache Rust dependencies and build outputs
         if: matrix.shard == 'release'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
