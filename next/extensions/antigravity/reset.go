@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 )
 
 const (
+	otherHostReason    = "listed by a fallback server; try again once the main one answers"
 	defaultResetLabel  = "Quota reset"
 	notAvailableReason = "not available now"
 )
@@ -105,11 +107,7 @@ func (b bankedReset) reset(buckets map[string][]string, now time.Time) (protocol
 		if bucket == "" {
 			continue
 		}
-		limits := buckets[bucket]
-		if len(limits) == 0 {
-			limits = []string{bucket}
-		}
-		for _, l := range limits {
+		for _, l := range buckets[bucket] {
 			if !slices.Contains(r.Clears, l) {
 				r.Clears = append(r.Clears, l)
 			}
@@ -146,7 +144,7 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 		return protocol.ResetResult{}, neverRetried(err)
 	}
 	g, inBand := inBandError(reply)
-	if status >= 200 && status <= 299 && !inBand {
+	if status >= 200 && status <= 299 && !inBand && hasQuotaSummary(reply) {
 		return protocol.ResetResult{Outcome: protocol.ResetUsed}, nil
 	}
 	if unavailableReset(&g) {
@@ -161,7 +159,30 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 	return protocol.ResetResult{}, neverRetried(quotaFailure(status, reply))
 }
 
+func hasQuotaSummary(body []byte) bool {
+	var r map[string]json.RawMessage
+	if json.Unmarshal(body, &r) != nil {
+		return false
+	}
+	summary := r["quotaSummary"]
+	if isEmptyJSON(summary) {
+		summary = r["quota_summary"]
+	}
+	return !isEmptyJSON(summary) && strings.HasPrefix(strings.TrimSpace(string(summary)), "{")
+}
+
 func inBandError(body []byte) (googleError, bool) {
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		var list []json.RawMessage
+		if json.Unmarshal(trimmed, &list) == nil {
+			for _, one := range list {
+				if g, ok := inBandError(one); ok {
+					return g, true
+				}
+			}
+		}
+		return googleError{}, false
+	}
 	var r struct {
 		Error    json.RawMessage `json:"error"`
 		Response *struct {

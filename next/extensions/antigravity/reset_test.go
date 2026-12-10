@@ -50,7 +50,7 @@ func TestQuotaListsBankedResets(t *testing.T) {
 		`{"resetId":"nothing-said"}`,
 	))
 	want := []protocol.QuotaReset{
-		{ID: "full", Label: "Weekly refill", Left: 2, ExpiresAt: farUnix, Usable: true, Clears: []string{"gemini_models_five_hour", "gemini_models_weekly", "gone"}},
+		{ID: "full", Label: "Weekly refill", Left: 2, ExpiresAt: farUnix, Usable: true, Clears: []string{"gemini_models_five_hour", "gemini_models_weekly"}},
 		{ID: "low", Label: "Quota reset", Reason: "only once more of the limit is used", Clears: []string{"gemini_models_five_hour"}},
 		{ID: "manager", Label: "Quota reset", Left: 1, Reason: "only the plan's manager can use it"},
 		{ID: "other", Label: "Quota reset", Reason: "cooling down now"},
@@ -119,7 +119,10 @@ func TestQuotaResetsReadFromTheSummaryOfTheHostThatWon(t *testing.T) {
 	h2.Grant()
 	q, err := readQuota(quotaHostsAccount(map[string]any{"quota_base_urls": []string{h1.URL, h2.URL}}, access))
 	if err != nil || len(q.Resets) != 1 || q.Resets[0].ID != "from-h2" {
-		t.Errorf("quota = %+v, %v, want the reset of the host whose reply had groups", q, err)
+		t.Fatalf("quota = %+v, %v, want the reset of the host whose reply had groups", q, err)
+	}
+	if r := q.Resets[0]; r.Usable || r.Reason != otherHostReason {
+		t.Errorf("reset from a fallback host = %+v, want listed but not usable: a claim goes to the first host", r)
 	}
 }
 
@@ -206,10 +209,12 @@ func TestUseResetOutcomes(t *testing.T) {
 		reply  string
 		want   string
 	}{
-		"2xx without a summary":    {200, `{}`, protocol.ResetUsed},
-		"2xx with an empty body":   {200, ``, protocol.ResetUsed},
+		"2xx without a summary":    {200, `{}`, ""},
+		"2xx with an empty body":   {200, ``, ""},
+		"2xx with a page":          {200, `<html>sign in to the network</html>`, ""},
+		"in-band in a list":        {200, `[{"error":{"code":9,"status":"FAILED_PRECONDITION","message":"too early"}}]`, protocol.ResetUnavailable},
 		"2xx with a summary":       {200, `{"quotaSummary":{"groups":[]}}`, protocol.ResetUsed},
-		"in-band zero code":        {200, `{"error":{"code":0}}`, protocol.ResetUsed},
+		"in-band zero code":        {200, `{"error":{"code":0},"quotaSummary":{"groups":[]}}`, protocol.ResetUsed},
 		"in-band failed":           {200, `{"error":{"code":9,"message":"no quota to reset"}}`, protocol.ResetUnavailable},
 		"in-band status":           {200, `{"error":{"status":"FAILED_PRECONDITION","message":"too early"}}`, protocol.ResetUnavailable},
 		"in-band in a response":    {200, `{"response":{"error":{"code":5,"message":"gone"}}}`, protocol.ResetUnavailable},
@@ -222,6 +227,12 @@ func TestUseResetOutcomes(t *testing.T) {
 		a, _ := s.Grant()
 		s.ClaimStatus, s.ClaimReply = tc.status, tc.reply
 		res, e := spend(quotaAccount(s, a), "r", "req-0001-aaaa")
+		if tc.want == "" {
+			if e == nil || res.Outcome != "" {
+				t.Errorf("%s: use_reset = %+v, %+v, want an upstream error: the outcome is unknown", name, res, e)
+			}
+			continue
+		}
 		if e != nil || res.Outcome != tc.want {
 			t.Errorf("%s: use_reset = %+v, %+v, want %s", name, res, e, tc.want)
 		}
