@@ -50,6 +50,7 @@ type eventSender interface{ Send(llm.Event) error }
 
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
+	out = &turnStateSender{eventSender: out, rep: rep}
 	if !wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		raw, err := sdk.ReadReply(ctx, resp)
 		if err != nil {
@@ -81,6 +82,7 @@ type repairingDecoder struct {
 
 func (d *repairingDecoder) Decode(data []byte) ([]llm.Event, error) {
 	d.rep.frameQuota(data)
+	d.rep.frameTurnState(data)
 	data, err := d.rep.apply(data)
 	if err != nil {
 		return nil, err
@@ -121,6 +123,41 @@ type repairs struct {
 	modelLevelCooling bool
 	limit             string
 	quotaOut          *sdk.Stream
+	turnState         string
+	inbandTurnState   bool
+}
+
+const turnStateKey = "x-codex-turn-state"
+
+func (p *repairs) frameTurnState(data []byte) {
+	if p.inbandTurnState || !bytes.Contains(data, []byte(`"response.metadata"`)) {
+		return
+	}
+	var f struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(data, &f) == nil && f.Type == "response.metadata" && frameHeaders(data).Get(turnStateKey) != "" {
+		p.inbandTurnState = true
+	}
+}
+
+type turnStateSender struct {
+	eventSender
+	rep *repairs
+}
+
+func (t *turnStateSender) Send(ev llm.Event) error {
+	if err := t.eventSender.Send(ev); err != nil {
+		return err
+	}
+	if ev.Type != llm.EventResponseStart || t.rep.turnState == "" || t.rep.inbandTurnState {
+		return nil
+	}
+	raw, err := json.Marshal(map[string]any{"type": "response.metadata", "headers": map[string]string{turnStateKey: t.rep.turnState}})
+	if err != nil {
+		return err
+	}
+	return t.eventSender.Send(llm.Event{Type: llm.EventNative, Raw: raw})
 }
 
 func newRepairs() *repairs { return &repairs{done: map[int]json.RawMessage{}} }
