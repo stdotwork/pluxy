@@ -33,7 +33,7 @@ func (g *Managed) UIData(ctx context.Context, piece string, params protocol.Piec
 	if !ServesPieces(g.info) {
 		return protocol.PieceReply{}, servesNoPieces(g.manifest.ID)
 	}
-	defer g.beginCall()()
+	defer g.beginCall(ctx)()
 	ext, e := g.ensure(ctx)
 	if e != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {

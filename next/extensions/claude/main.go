@@ -239,7 +239,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	events, losses, err := anthropicmessages.DecodeResponseLosses(raw)
+	events, losses, err := anthropicmessages.DecodeResponseLosses(raw, call.Request.Stream)
 	for _, l := range llm.ReplyLosses(losses, call.Request.BodyReachesClient(llm.FormatAnthropicMessages, false)) {
 		fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 	}

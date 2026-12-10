@@ -195,6 +195,9 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 				if errors.Is(err, fs.ErrNotExist) {
 					return nil
 				}
+				if err != nil && strings.Contains(entry.Name(), ".tmp-") {
+					return nil
+				}
 				if err != nil {
 					return err
 				}

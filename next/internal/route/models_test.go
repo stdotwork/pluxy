@@ -926,7 +926,7 @@ func TestAVirtualModelDoesNotWaitForARoutineRefresh(t *testing.T) {
 			}
 			return &protocol.ModelList{Models: []protocol.Model{{ID: "y"}}}, nil
 		})
-		h.r.UseRunning(func(string) bool { return running })
+		h.r.UseHold((&runningSet{on: map[string]bool{"": running}}).hold)
 		h.r.UseRouters(&Routers{Models: map[string]VirtualModel{"auto": &fakeVirtual{answer: func(protocol.RouteModelRequest) ([]string, json.RawMessage, error) {
 			return []string{"y"}, nil, nil
 		}}}})

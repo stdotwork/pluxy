@@ -815,7 +815,14 @@ func eventJSON(fields map[string]any) json.RawMessage {
 	return b
 }
 
-func wholeBlockDelta(index int, typ, key string, block map[string]json.RawMessage, text string) json.RawMessage {
+func wholeBlockDelta(index int, kind string, block map[string]json.RawMessage, text string) json.RawMessage {
+	typ, key := "text_delta", "text"
+	switch kind {
+	case llm.ItemReasoning:
+		typ, key = "thinking_delta", "thinking"
+	case llm.ItemToolCall:
+		return eventJSON(map[string]any{"type": "content_block_delta", "index": index, "delta": map[string]string{"type": "input_json_delta", "partial_json": text}})
+	}
 	quoted := jsonscan.Trim(block[key])
 	if !jsonscan.IsString(quoted) || !utf8.Valid(quoted) || hasFoldedTwin(block, key) {
 		return eventJSON(map[string]any{"type": "content_block_delta", "index": index, "delta": map[string]string{"type": typ, key: text}})
@@ -841,12 +848,16 @@ func hasFoldedTwin(block map[string]json.RawMessage, key string) bool {
 	return false
 }
 
-func DecodeResponse(body []byte) ([]llm.Event, error) {
-	events, _, err := DecodeResponseLosses(body)
+func DecodeResponse(body []byte, clientStreams bool) ([]llm.Event, error) {
+	events, _, err := DecodeResponseLosses(body, clientStreams)
 	return events, err
 }
 
-func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
+// DecodeResponseLosses decodes a whole Message. When the client streams, each event before finish
+// carries in raw the stream event it stands for, so a client in this format gets the stream of
+// that Message. When it does not, the deltas carry no raw: such a client gets the Message itself
+// from finish, so the reply's text crosses the protocol once beside it.
+func DecodeResponseLosses(body []byte, clientStreams bool) ([]llm.Event, []llm.Loss, error) {
 	var m message
 	top := rawjson.Object(body)
 	if err := rawjson.Unmarshal(body, &m); err != nil || top == nil {
@@ -932,16 +943,13 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 			startBlock[k] = v
 		}
 		var deltaType, delta string
-		var deltaRaw json.RawMessage
 		switch kind {
 		case llm.ItemMessage:
 			startBlock["text"] = json.RawMessage(`""`)
 			deltaType, delta = llm.EventTextDelta, cb.Text
-			deltaRaw = wholeBlockDelta(i, "text_delta", "text", b, cb.Text)
 		case llm.ItemReasoning:
 			startBlock["thinking"], startBlock["signature"] = json.RawMessage(`""`), json.RawMessage(`""`)
 			deltaType, delta = llm.EventReasoningDelta, cb.Think
-			deltaRaw = wholeBlockDelta(i, "thinking_delta", "thinking", b, cb.Think)
 		case llm.ItemToolCall:
 			start.CallID, start.Name = cb.ID, cb.Name
 			args, err := compactJSON(cb.Input)
@@ -950,12 +958,15 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 			}
 			startBlock["input"] = json.RawMessage("{}")
 			deltaType, delta = llm.EventToolInputDelta, args
-			deltaRaw = eventJSON(map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]string{"type": "input_json_delta", "partial_json": args}})
 		}
 		out = append(out, llm.Event{Type: llm.EventItemStart, Index: next, Item: &start,
 			Raw: eventJSON(map[string]any{"type": "content_block_start", "index": i, "content_block": startBlock})})
 		if delta != "" {
-			out = append(out, llm.Event{Type: deltaType, Index: next, Delta: delta, Raw: deltaRaw})
+			ev := llm.Event{Type: deltaType, Index: next, Delta: delta}
+			if clientStreams {
+				ev.Raw = wholeBlockDelta(i, kind, b, delta)
+			}
+			out = append(out, ev)
 		}
 		if sig, ok := b["signature"]; ok && kind == llm.ItemReasoning && string(sig) != `""` {
 			out = append(out, llm.Event{Type: llm.EventNative, Raw: eventJSON(map[string]any{"type": "content_block_delta", "index": i,

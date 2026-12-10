@@ -67,8 +67,11 @@ The package version, manifest version, protocol version and the versions of `ui`
 are separate: each can change without the others.
 
 App contributions use manifest version 1 (the desktop app checks them, in `next/app/src-tauri/src`);
-it changes no provider operation or frame. Core
-refuses app-only packages, and uses only the provider part of a mixed package.
+it changes no provider operation or frame. Core installs coding-tool add-ons (`"kind": "client"`
+with a native `app` section, programs and operations, and no `protocol`, `programs`, `ui` or `config`,
+at the top or in `app`),
+verifies their platform archive and app program, and does not start them as extension programs.
+Core refuses every other app-only package, and uses only the provider part of a mixed package.
 
 ### Manifest version 2
 
@@ -314,9 +317,9 @@ that names them: `GET /packages` lists them for each package
 | `virtual_model` | `contributes.routing.models` (version 2, since 0.43) | The same |
 | `piece` | `contributes.pieces` (version 2, since 0.44) | For a [piece](#ui-pieces) whose data core gives, nothing; for one whose data the program gives, the package's program, which core starts on the first [`ui.data`](#uidata) call and stops when it has had no call for a while; such a package is not a `provider` |
 | `command` | `contributes.commands` (version 2, since 0.45) | The package's program, which core starts when a [command](#commands) runs and stops when it has been idle; such a package is not a `provider` |
+| `client` | `"kind": "client"` with a native `app` section (version 1) | Core installs the package and verifies its app program for this platform, and does not start it as an extension program |
 
-The desktop app's tools (`"kind": "client"`, manifest version 1) are the app's, not core's: core
-refuses app-only packages. Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
+Core refuses every other app-only package (such as `web` tier or a native tool without `"kind": "client"`). Two parts of a manifest belong to a package rather than to one kind: `config`, its settings, which
 core stores and sends over the [attach connection](#the-attach-connection), and `ui`, its pages.
 
 When a program runs: core starts it once when a package is installed, upgraded, turned on or its
@@ -388,7 +391,7 @@ newest first, each pinned to its archives' SHA-256 digests and sizes:
 | `revoked` | Version 1, optional: releases nobody should run, each `{"id", "versions", "reason"}`; `versions` lists versions or `"*"` for all of them, and `reason` is one line of at most 300 characters. Core never installs a revoked release, and disables an installed copy of one the next time it reads the index, with the reason ([Revocation](#revocation)). |
 | `packages` | Packages by ID (the manifest's `id`). |
 | `title`, `summary`, `kind` | Since 0.21, optional: what the package is, as its manifest says ([Package manifest](#package-manifest)). Core shows them in management's `GET /registries`. A title or summary that is not one line within its length, or a kind that is not a lower-case identifier (see `kinds`), makes the index invalid. A kind core does not know is shown as it is. |
-| `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case identifier: 1 to 32 characters from `a-z`, `0-9`, `-` and `_`, starting with a letter (as `virtual_model` and `quota_reader` are). A package whose kinds are all data kinds (today `theme`) may list releases with no `protocol`. |
+| `kinds` | Since 0.37, optional: every kind the package adds, such as `["provider", "theme"]`; `kind` is then the first of them, for readers that know only `kind`. Each must be a lower-case identifier: 1 to 32 characters from `a-z`, `0-9`, `-` and `_`, starting with a letter (as `virtual_model` and `quota_reader` are). A package whose kinds are all data kinds (`theme`, `rules`, `piece`), or exactly `client`, may list releases with no `protocol`. |
 | `tier` | Since 0.21, optional: how far the registry vouches for the package. `verified`: reviewed by the registry's maintainers; `unverified` or absent: listed only. Core counts `verified` only in an index signed by a key it trusts ([Trust tiers](#trust-tiers)). The old value `pick` reads as `verified` plus `suggest: ["setup"]`. |
 | `suggest` | Version 1, optional: where the package is offered unasked, as lower-case words; `setup` offers it when a new install is set up. Slots go in `slots`, never here: cores before 0.44 refuse an index whose `suggest` holds anything but lower-case words. |
 | `slots` | Since 0.44, optional: the [slots](#slots) whose pages suggest the package while it is not installed, usually those its pieces go in, such as `home.card`; each is a lower-case word, or two joined by a dot. Core skips a slot it does not know. Cores before 0.43 ignore the field. |
@@ -407,10 +410,11 @@ Core installs a release only when its archive has exactly `size` bytes and the d
 and when the manifest inside has the release's ID and version, a manifest version core reads, and,
 for a package with a program, a protocol version core speaks and a program for core's platform.
 A release with no `protocol` installs only when the package's `kinds` are all data kinds and the
-manifest inside runs no program (it has neither `protocol` nor `programs`); any other is refused,
-with a reason that names its kinds: a `client` package is one the desktop app installs, and a kind core
-does not know may need a newer core. A manifest that runs a program never
-installs from an `any` archive. Core reads at most 8 MiB of an
+manifest inside runs no program (it has neither `protocol` nor `programs`), or when its `kinds` are
+exactly `client` with a platform archive holding the app program for core's platform; any other is
+refused, with a reason that names its kinds: a non-client app-only package is one the desktop app
+installs, and a kind core does not know may need a newer core. Neither a manifest that runs a
+program nor a `client` package installs from an `any` archive. Core reads at most 8 MiB of an
 index. Unknown fields are ignored, so later versions of the format can add optional ones.
 
 ### Signed indexes
@@ -992,8 +996,13 @@ those forms that one piece ends partway through and the next goes on with is rem
 core holds back the end of a piece until the next piece shows what it is:
 
 - The end of a piece that could be the start of one of those forms: fewer bytes than the longest
-  of those forms. In a body read this way, a form under 8 bytes is removed wherever it appears,
-  also inside a word (below).
+  of those forms.
+- A piece that ends partway through a form under 8 bytes that starts or ends with a letter, or
+  less than 64 bytes after one with no byte between that ends the run around it (see
+  [Secrets](#secrets)), so that core can tell whether the form stands inside a word: core holds
+  back that whole piece and those after it, and passes each on whole once a later piece or the end
+  of the body settles it. Once it holds more than 16 KiB, it passes the oldest pieces on, and such
+  a form that is not yet settled is removed.
 - When a secret could be part of a JSON number: a colon, bracket or comma at the end of a piece,
   with any spaces after it and the number that follows, if any (a run of digits, `-`, `+`, `.`,
   `e` and `E` that starts with a digit or `-`), when they take 64 bytes or fewer, so that a
@@ -1121,9 +1130,23 @@ with an escape (`\u0041`) or right after a `\`, a word that follows an escape (`
 into a `\` or `%` (`foo\n`, `foo%`), and a letter that is part of another of these forms, also where
 that form is spelled with escapes, do not count as such letters. In a string of a text that is JSON,
 an escape for a character other than a letter, `\` or `%` (such as `\"`, `\n`, `\t` or `\u002D`)
-ends a word as the character itself does. A body that reaches core in pieces (an endpoint's reply, a
-command's output) is the exception: there such a form is removed wherever it appears, as core cannot
-always see both sides of it at once. In text that is not JSON on its own, a JSON number that holds a
+ends a word as the character itself does. Core keeps such a form inside a word only where the text
+near it settles that, so that the same rule holds when the text reaches core in pieces. The run
+around the form is the bytes on each side of it that are letters, digits, the other characters
+escapes are written with (`\`, `%`, `"` and `/`), bytes of any form core removes, or bytes outside
+ASCII; on each side it must end within 64 bytes of the form, at the start or end of the text or at
+another byte, with no `\` right before that byte on the left. The run must be valid UTF-8 and hold
+no `\` or `%`. Any other form in it must be a word of letters under 8 bytes, not only
+`e` and `E`, that does not overlap the form, and then no form may hold `[` or `]`. The word (the
+form with the letters next to it on both sides) must hold a character other than those of a JSON
+number (digits, `-`, `+`, `.`, `e` and `E`), and a run of those characters at the form's start or
+end must end inside the run. When a secret holds U+FFFD or invalid UTF-8, no form stays inside a
+word. A body that reaches core in pieces (an endpoint's reply, a command's output) is judged by
+the same rule on its bytes as they come, before core reads any JSON in it, so there an escape near
+the word, such as `\n`, removes the form where the whole text read as JSON keeps it. Where core
+gives up on a text (in JSON, on a string) because its escapes nest too deeply and replaces all of it
+with `[redacted]`, a body in pieces can still keep such a form inside a word that no escape
+reaches. In text that is not JSON on its own, a JSON number that holds a
 secret becomes `0`, so the JSON in it stays valid. Where a longer secret starts in that number and
 goes on past its end, the rest of it after the character that ends the number (and any spaces) is
 replaced too, together with the rest of the next number by `0` when it starts that number. Where
@@ -1628,11 +1651,16 @@ JSON; upstream bytes that are not JSON go in as a JSON string. Core writes upstr
 only to a client that speaks the reply's `format`: the `response.start` fields, `native` events
 and the usage `raw` (so fields such as a vendor cost survive); other clients do not get it.
 
-For `openai.responses` and `anthropic.messages`, every event carries the upstream stream event it
-came from in `raw` (an `error` carries it in `error.raw`), and the `finish` of a non-streamed reply
-carries the whole Response or Message object. A client in that format gets those upstream events
-and that object unchanged; events an extension adds itself (such as closing an item the upstream
-left open) carry no `raw` and are not written to it.
+For `openai.responses` and `anthropic.messages`, every event of a streamed reply carries the
+upstream stream event it came from in `raw` (an `error` carries it in `error.raw`), and the `finish`
+of a non-streamed reply carries the whole Response or Message object. A client in that format gets
+those upstream events and that object unchanged; events an extension adds itself (such as closing an
+item the upstream left open) carry no `raw` and are not written to it. When an `anthropic.messages`
+upstream sends its reply whole, on a call the client streams (`request.stream`) each event before
+`finish` carries in `raw` the stream event it stands for, so a Messages client gets the stream of
+that Message; on a call the client does not stream, the `text.delta`, `reasoning.delta` and
+`tool_input.delta` events carry no `raw`, so the reply's text crosses once beside the Message on
+`finish`.
 
 For `openai.chat`, a `tool_call`'s `item.start` carries the call's `extra_content` in `raw`, as
 `{"extra_content": ...}`, when the upstream sent one with the call's first delta (its `item.end`
@@ -1701,7 +1729,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `provider_code` | The upstream's own error code, when there was one. |
 | `retryable` | True only when the upstream certainly did not run the request (it was refused), so trying again, on this account later or on another account, is safe. For `login` and `refresh` calls, see [Errors in login and refresh calls](#errors-in-login-and-refresh-calls). |
 | `scope` | What the failure is about: `request` (this request alone: it is bad, or the upstream's reply to it failed, such as a 2xx stream that ended before the reply finished; nothing is held against the account, model or endpoint, except an `account_closed` error, below), `credential` (this account), `model` (this model on this account), `endpoint` (the upstream endpoint). A rate limit or quota is `model` unless the provider says it covers the whole account, such as a subscription's used-up usage window; core holds back only the model for a plain 429. When `scope` is absent, core takes `model` for `rate_limit`, `quota` and `not_found`, `credential` for `auth`, `permission` and `account_closed`, and `endpoint` for `upstream`, `unavailable` and `extension_timeout`. |
-| `retry_after_ms` | When the upstream said to try again, in milliseconds from now. In Go, `sdk.RetryAfter` turns a `Retry-After` header (seconds or an HTTP date) into this value. |
+| `retry_after_ms` | When the upstream said to try again, in milliseconds from now. In Go, `sdk.RetryAfter` turns a `Retry-After` header (seconds or an HTTP date) into this value, and `sdk.RateLimitRetryAfter` falls back, for a `rate_limit` 429 without a usable `Retry-After`, to the reset headers OpenAI (`x-ratelimit-reset-*` durations) and Anthropic (`anthropic-*-reset` RFC 3339 timestamps) document. Those give when a limit is fully replenished, an upper bound, and are used only for a limit whose `remaining` header is `0` and when nothing better is given. |
 | `raw` | The upstream's error body, as the extension got it. Core removes the account's secrets from it before passing it on, as from `message`. |
 | `usage` | Usage the upstream reported before the failure, in the same form as `finish.usage`; absent when it reported none. A reply that fails partway may still have cost tokens. |
 | `quota_window_minutes` | Since 0.6. For code `quota`: the length, in minutes, of the usage window that is used up, when the upstream said (such as 300 for a five-hour window). Core passes it on in its usage-limit reply (`routing.quota_response_mode: usage-limit`). |
@@ -2433,6 +2461,7 @@ Core refuses a package with more than 32 pieces, a field it does not know, two p
 | `request.detail` | One request's view | `request`: the request it shows |
 | `extension.detail` | The package's own view under Extensions | none |
 | `tools.connection` | Tools | none |
+| `tray` | A line in the desktop app's tray menu: `<title>: <value> <unit>`; `stat` only | none |
 
 The params say which account or request a piece is shown for; a program gets them in
 [`ui.data`](#uidata).

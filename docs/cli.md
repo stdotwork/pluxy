@@ -685,7 +685,7 @@ can be reached.
 
 ### `pluxy route <model>`
 
-The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other pool, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. For a virtual model it names the package's router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
+The accounts a request for a model would try now, in order, and why each other account is left out. Nothing is sent. The table of accounts to try shows, for each, why it sits there (`pinned`, only account, first choice, last free in its group, backup, or what its strategy does: takes turns, fills first, by weight, least busy, soonest reset), the name upstream gets when it differs from the one asked (an alias or a prefix), its tightest quota window for the model when pluxy has read one, and a note when the account is on trial after being taken out or its provider program crashed. Lines under it say when a request stops after a number of tries and when a conversation already under way stays on its account. The left-out table gives each account's reason (cooling down, usage used up, busy, banned, needs sign-in, turned off, quota only, excluded, renamed, needs prefix, other kind of access or other provider, not in the chain step, weight 0, not the named account), when it comes back, and the detail. Accounts that do not offer the model are counted in one line, and accounts of a provider that is turned off, not installed or not running are counted per provider. For a virtual model it names the package's router, which chooses when the request arrives. With `--json` it prints the reply of `GET /route` as it is; when no account serves the model it still prints that reply, writes nothing to standard error, and exits 5.
 
 | Flag | What it does |
 | --- | --- |
@@ -703,7 +703,7 @@ The fallback chains.
 
 ### `pluxy chain set <name> <step>...`
 
-Set a model name's fallback chain; a step is model[@provider][:account,account] (a model with a colon in its name ends with @: llama3:8b@; what follows the last @ is a provider only when it is an extension ID, so claude-opus-4-7@20260416 is a model).
+Set a model name's fallback chain; a step is `model[@provider][+kind][:account,account]`, where `kind` is the kind of access of an account: `oauth` (a subscription sign-in), `api_key`, or one an extension defines such as `service_account`, in lowercase letters, digits and underscores (a model with a colon, or a `+` and such a word at its end, ends with `@`: `llama3:8b@`; what follows the last `@` is a provider only when it is an extension ID, so `claude-opus-4-7@20260416` is a model).
 
 ### `pluxy chain remove <name>`
 
@@ -728,7 +728,7 @@ Ask providers for their model lists again now.
 ### `pluxy ext list`
 
 Installed extension packages and their state: each package's ID, version, title, kinds (what it
-adds, such as `provider` or `theme`, with the number of each contribution, as in `theme (2)`),
+adds, such as `provider`, `client` or `theme`, with the number of each contribution, as in `theme (2)`),
 whether it is enabled, its state (with `(on trial until core stops)` for a [trial](#pluxy-ext-try-source-id)), its trust and the source it came from, such as `registry bundled`,
 `github:acme/pluxy-alerts@v0.3.0` or `folder /home/you/my-extension`. Trust is `Verified by <key>`
 (a key core trusts signed its registry's index), `Comes with pluxy` (from the registry this build

@@ -147,7 +147,7 @@ func (r *Router) quotaOnlyTargets(steps []Step, accounts []*Account, served map[
 			continue
 		}
 		for _, a := range accounts {
-			if s.Provider != "" && a.Extension != s.Provider || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
+			if s.Provider != "" && a.Extension != s.Provider || s.Kind != "" && a.kind() != s.Kind || len(s.Accounts) > 0 && !slices.Contains(s.Accounts, a.ID) {
 				continue
 			}
 			out = a.appendTargets(out, s, i, r.cfg.ForceModelPrefix, served[a.ID])
@@ -177,7 +177,28 @@ func (c *call) explain() *llm.Explain {
 		l.ID = t.a.ID
 		e.LeftOut = append(e.LeftOut, l)
 	}
+	e.LeftOut = append(e.LeftOut, c.asideLeftOut()...)
 	return e
+}
+
+func (c *call) asideLeftOut() []llm.LeftOut {
+	var out []llm.LeftOut
+	listed := map[string]bool{}
+	for _, t := range slices.Concat(c.capable, c.held) {
+		listed[t.a.ID] = true
+	}
+	for _, t := range c.aside {
+		if listed[t.a.ID] {
+			continue
+		}
+		listed[t.a.ID] = true
+		l := llm.LeftOut{ID: t.a.ID, Account: c.r.state.PublicID(t.a.ID), State: DropOtherPool}
+		if c.chain {
+			l.Provider, l.Model = t.a.Extension, t.model
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 type triedAttempt struct {
@@ -485,7 +506,7 @@ func dropWhy(d dropped) string {
 	case MissPrefix:
 		return fmt.Sprintf("serves its models only as %s/<model>", d.Rule)
 	case DropNotInStep:
-		return fmt.Sprintf("the chain's step %s names other accounts or another provider", d.Rule)
+		return fmt.Sprintf("the chain's step %s names other accounts, another provider, or another kind of access", d.Rule)
 	case DropOtherPool:
 		extension, kind, _ := strings.Cut(d.Rule, " ")
 		access := map[string]string{protocol.CredentialOAuth: "subscription", protocol.CredentialAPIKey: "API key"}[kind]

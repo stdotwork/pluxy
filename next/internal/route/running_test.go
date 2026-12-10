@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,11 +12,23 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
+type heldKey struct{}
+
 type runningSet struct {
-	on map[string]bool
+	on   map[string]bool
+	held atomic.Int32
 }
 
-func (s *runningSet) runs(extension string) bool { return s.on[extension] }
+func (s *runningSet) hold(ctx context.Context, extension string) (context.Context, func(), bool) {
+	if !s.on[extension] {
+		return ctx, nil, false
+	}
+	s.held.Add(1)
+	var once sync.Once
+	return context.WithValue(ctx, heldKey{}, extension), func() { once.Do(func() { s.held.Add(-1) }) }, true
+}
+
+func heldIn(ctx context.Context) bool { return ctx.Value(heldKey{}) != nil }
 
 func extAccts(pairs ...string) []Account {
 	var out []Account
@@ -27,6 +40,7 @@ func extAccts(pairs ...string) []Account {
 
 type countingCatalog struct {
 	calls   atomic.Int32
+	held    atomic.Int32
 	hold    atomic.Bool
 	release chan struct{}
 	ids     map[string]string
@@ -36,8 +50,11 @@ func newCountingCatalog() *countingCatalog {
 	return &countingCatalog{release: make(chan struct{}), ids: map[string]string{}}
 }
 
-func (c *countingCatalog) read(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+func (c *countingCatalog) read(ctx context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 	c.calls.Add(1)
+	if heldIn(ctx) {
+		c.held.Add(1)
+	}
 	if c.hold.Load() {
 		<-c.release
 	}
@@ -65,7 +82,7 @@ func TestRefreshDueSkipsAccountsWhoseProviderIsNotRunning(t *testing.T) {
 	cat := newCountingCatalog()
 	h.r.UseCatalog(cat.read)
 	rs := &runningSet{on: map[string]bool{"x": true, "y": true}}
-	h.r.UseRunning(rs.runs)
+	h.r.UseHold(rs.hold)
 	h.listIDs("a")
 	h.listIDs("b")
 	if got := cat.calls.Load(); got != 2 {
@@ -87,9 +104,12 @@ func TestRefreshDueSkipsAccountsWhoseProviderIsNotRunning(t *testing.T) {
 	if got := cat.calls.Load(); got != 5 {
 		t.Fatalf("reads once y runs = %d, want 5", got)
 	}
+	if got, open := cat.held.Load(), rs.held.Load(); got != 3 || open != 0 {
+		t.Fatalf("refreshes made while holding the provider = %d, holds left = %d; want the 3 refreshes held and every hold released", got, open)
+	}
 }
 
-func TestRefreshDueWithoutRunningFuncRefreshesEverything(t *testing.T) {
+func TestRefreshDueWithoutAHoldFuncRefreshesEverything(t *testing.T) {
 	h := newHarness(t, Config{}, extAccts("a", "x", "b", "y")...)
 	cat := newCountingCatalog()
 	h.r.UseCatalog(cat.read)
@@ -107,7 +127,7 @@ func TestListOfKeepsADueListWhileItsProviderIsNotRunning(t *testing.T) {
 	cat := newCountingCatalog()
 	h.r.UseCatalog(cat.read)
 	rs := &runningSet{on: map[string]bool{"x": true}}
-	h.r.UseRunning(rs.runs)
+	h.r.UseHold(rs.hold)
 	if got := h.listIDs("a"); !slices.Equal(got, []string{"m-a"}) {
 		t.Fatalf("first list = %v", got)
 	}
@@ -139,13 +159,16 @@ func TestListOfKeepsADueListWhileItsProviderIsNotRunning(t *testing.T) {
 	if got := h.listIDs("a"); !slices.Equal(got, []string{"changed"}) {
 		t.Fatalf("list after the refresh = %v, want [changed]", got)
 	}
+	if got, open := cat.held.Load(), rs.held.Load(); got != 1 || open != 0 {
+		t.Fatalf("refreshes made while holding the provider = %d, holds left = %d; want the one refresh held and its hold released", got, open)
+	}
 }
 
 func TestListOfStillReadsFirstForAProviderThatIsNotRunning(t *testing.T) {
 	h := newHarness(t, Config{}, extAccts("a", "x")...)
 	cat := newCountingCatalog()
 	h.r.UseCatalog(cat.read)
-	h.r.UseRunning(func(string) bool { return false })
+	h.r.UseHold((&runningSet{}).hold)
 	if got := h.listIDs("a"); !slices.Equal(got, []string{"m-a"}) {
 		t.Fatalf("first list = %v, want a first read even though nothing runs", got)
 	}
@@ -161,7 +184,7 @@ func TestQuotaRefreshReadsOnlyRunningProvidersAndEachAccountOnItsOwnClock(t *tes
 	}}
 	h.r.UseReadings(rd)
 	rs := &runningSet{on: map[string]bool{"x": true}}
-	h.r.UseRunning(rs.runs)
+	h.r.UseHold(rs.hold)
 	h.r.Refresh(context.Background())
 	if !slices.Equal(rd.calls, []string{"a"}) {
 		t.Fatalf("readings = %v, want only a's", rd.calls)
@@ -182,6 +205,9 @@ func TestQuotaRefreshReadsOnlyRunningProvidersAndEachAccountOnItsOwnClock(t *tes
 	if !slices.Equal(rd.calls, []string{"a", "b", "a", "b"}) {
 		t.Fatalf("readings = %v, want b read again on its own clock", rd.calls)
 	}
+	if !slices.Equal(rd.held, []bool{true, true, true, true}) || rs.held.Load() != 0 {
+		t.Fatalf("readings held = %v, holds left = %d; want every reading made while holding its provider, and every hold released", rd.held, rs.held.Load())
+	}
 }
 
 func blockedHarness(t *testing.T) (*harness, *fakeReadings, *runningSet) {
@@ -192,7 +218,7 @@ func blockedHarness(t *testing.T) (*harness, *fakeReadings, *runningSet) {
 	}}
 	h.r.UseReadings(rd)
 	rs := &runningSet{on: map[string]bool{"x": true}}
-	h.r.UseRunning(rs.runs)
+	h.r.UseHold(rs.hold)
 	h.on("a", quotaOut(5*time.Hour))
 	h.runOK("m")
 	return h, rd, rs
@@ -218,6 +244,51 @@ func TestCheckSkipsABlockWhoseProviderIsNotRunning(t *testing.T) {
 	if got := h.healthOf("a"); got.State != HealthOK {
 		t.Fatalf("a after its check = %+v, want ok", got)
 	}
+	if !slices.Equal(rd.held, []bool{true}) || rs.held.Load() != 0 {
+		t.Fatalf("readings held = %v, holds left = %d; want the check made while holding the provider, and the hold released", rd.held, rs.held.Load())
+	}
+}
+
+func TestCheckHoldsAProviderOnlyForItsAccountsReading(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, extAccts("a", "x", "b", "x", "c", "x")...)
+	rs := &runningSet{on: map[string]bool{"x": true}}
+	var most int32
+	rd := &fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) {
+		most = max(most, rs.held.Load())
+		return room(h.now), nil
+	}}
+	h.r.UseReadings(rd)
+	h.r.UseHold(rs.hold)
+	h.takeOutOnFirstFailure()
+	h.on("a", closed())
+	h.on("b", closed())
+	h.takeOut("m")
+	h.takeOut("m")
+	if !h.r.state.IsBanned("a") || !h.r.state.IsBanned("b") {
+		t.Fatalf("attempts %v; want a and b taken out", h.attempts)
+	}
+	h.now = h.now.Add(banCheckFirst)
+	h.r.Check(context.Background())
+	if !slices.Equal(rd.calls, []string{"a", "b"}) || most != 1 || rs.held.Load() != 0 {
+		t.Fatalf("readings = %v, most holds open during one = %d, holds left = %d; want a and b read, each under its own hold only", rd.calls, most, rs.held.Load())
+	}
+}
+
+func TestCheckSkipsAnAccountWhoseProviderStopsBeforeItsReading(t *testing.T) {
+	h, rd, rs := blockedHarness(t)
+	h.now = h.now.Add(defaultCheckEvery)
+	holds := 0
+	h.r.UseHold(func(ctx context.Context, ext string) (context.Context, func(), bool) {
+		holds++
+		if holds > 2 {
+			return ctx, nil, false
+		}
+		return rs.hold(ctx, ext)
+	})
+	h.r.Check(context.Background())
+	if len(rd.calls) != 0 || rs.held.Load() != 0 {
+		t.Fatalf("readings = %v, holds left = %d; want none: a's provider stopped after the probe and nothing wanted a", rd.calls, rs.held.Load())
+	}
 }
 
 func TestCheckProbesAStoppedProviderWhenARequestWantedIt(t *testing.T) {
@@ -229,6 +300,9 @@ func TestCheckProbesAStoppedProviderWhenARequestWantedIt(t *testing.T) {
 	h.r.Check(context.Background())
 	if !slices.Equal(rd.calls, []string{"a"}) {
 		t.Fatalf("readings = %v, want a probed: a request met its block a minute ago", rd.calls)
+	}
+	if !slices.Equal(rd.held, []bool{false}) {
+		t.Fatalf("readings held = %v, want the probe made without a hold, so it may start the provider", rd.held)
 	}
 }
 
@@ -370,7 +444,7 @@ func TestARequestForAModelMissingFromAStoppedProvidersDueListReadsItAgain(t *tes
 	cat := newCountingCatalog()
 	h.r.UseCatalog(cat.read)
 	rs := &runningSet{on: map[string]bool{"x": true}}
-	h.r.UseRunning(rs.runs)
+	h.r.UseHold(rs.hold)
 	if got := h.listIDs("a"); !slices.Equal(got, []string{"m-a"}) {
 		t.Fatalf("first list = %v", got)
 	}

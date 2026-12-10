@@ -181,7 +181,7 @@ func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
 	t.Run("a native Messages reply above half the limit is sent", func(t *testing.T) {
 		raw := `{"id":"m","type":"message","role":"assistant","model":"m1","content":[{"type":"text","text":"` +
 			strings.Repeat("a", MaxResponseBody/2+4<<20) + `"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
-		evs, err := anthropicmessages.DecodeResponse([]byte(raw))
+		evs, err := anthropicmessages.DecodeResponse([]byte(raw), false)
 		if err != nil {
 			t.Fatal(err)
 		}

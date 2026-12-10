@@ -229,7 +229,7 @@ addresses: see [Where a call comes from](management-api.md#where-a-call-comes-fr
 | `quota_response_mode` | string | `usage-limit` | Whether the client is told when quota returns, when every account for the request is out of quota until a reset the upstream named. `usage-limit`: the error says when, as `resets_at` (Unix seconds) and `reset_seconds`; with the reset more than 5 minutes away it is the final usage-limit reply, which tells the client to stop until then (see [What client replies carry](management-api.md#what-client-replies-carry)). `retryable`: the plain 429, without the reset. |
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts of every account: time to response headers, longest gap between body bytes, total time. `0` turns a limit off; a field left out keeps its default. With a limit off, core still ends a call on which the extension has sent nothing for the longest of the limits it waits on, an off limit counting as one hour, plus a minute ([alive frames](protocol.md#alive-frames)). Each is 0 to 30 days. An account's own `timeouts` win per field. A request that is not streamed has no `header_ms` limit unless you set one, because the upstream sends its headers only after the whole answer (it keeps `total_ms`). A limit that fires before the first reply byte (no headers, or no body byte for `idle_ms`) moves the request to another account; after the first byte it ends the reply with an error. |
-| `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "accounts": ["id"]}`; `provider` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. A step without `accounts` uses one provider's accounts of one kind, as a request without a chain does (below); name accounts in a step to use the other kind. |
+| `chains` | object | none | Fallback chains by requested model name: a list of 1 to 8 steps `{"model": "...", "provider": "pluxy/claude", "kind": "api_key", "accounts": ["id"]}`; `provider`, `kind` and `accounts` are optional. A step names a model, never another chain, and no two steps are equal. `kind` is the kind of access an account has, the `kind` that [`GET /accounts`](management-api.md) shows: `oauth` for a subscription sign-in, `api_key` for an API key, or one an extension defines (Gemini's `service_account`); it is lowercase letters, digits and underscores. A step with `kind` takes only the accounts of that kind, so `"kind": "api_key"` is every API key account, those added later too; with `provider` or `accounts` as well, an account must match all of them. A `kind` step without `provider` still uses one provider's accounts, the one the model goes to, as a request without a chain does (below). A step without `kind` or `accounts` uses one provider's accounts of one kind; set `kind` or name accounts in a step to use the other kind. Setting a chain through the management API or `pluxy chain set` is refused for a `kind` no account serves; a config file that has such a step loads, and core logs the step. |
 | `quota_refresh_ms` | whole number | `1800000` | How old an account's usage reading may get before core reads it from the provider while its provider runs, for each account that takes requests and under every strategy, so `soonest-reset`, quota views and packages see current windows. Replies keep the reading of an account that serves fresh, so such an account is read only when a window it showed has reset, and at least every 12 times this interval for what replies do not show (such as the plan). `0`: no readings. 0 to 30 days. |
 | `ignition` | object | none | Moved out of core: starting usage windows early is now part of the package Keep the prompt cache warm. Core reads this key only to move it into that package's settings, as below. |
 
@@ -291,15 +291,17 @@ the extension's own. The kind is that of the highest-`priority` account serving 
 `weighted`, an account of `weight` 0 does not count, and a `quota_only` account never does); at equal priority a sign-in or an extension's own
 kind comes before `api_key`, and an account with no credential comes last. When every account of that kind is out, the
 request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
-kind, so a subscription running out never starts spending from an API key. pluxy itself never turns
+kind, so a subscription running out never starts spending from an API key; the error of a failed
+request lists the accounts of the other kind in `left_out` as `other_pool`. pluxy itself never turns
 on paid credits or extra usage; billing an account has switched on at the provider (such as Claude's
 extra usage) is the provider's. To use API keys once subscriptions are out, add a chain whose last
-step names them:
+step names the `api_key` kind (so any API key added later is picked up automatically) or specific
+accounts:
 
 ```json
 "chains": {"claude-sonnet-4-6": [
   {"model": "claude-sonnet-4-6"},
-  {"model": "claude-sonnet-4-6", "accounts": ["anthropic-key"]}
+  {"model": "claude-sonnet-4-6", "kind": "api_key"}
 ]}
 ```
 
@@ -360,7 +362,7 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | --- | --- | --- | --- |
 | `manifest` | string | none | `extension` only: path of the extension's manifest. |
 | `accounts` | list of accounts | none | The accounts this extension serves. See [Accounts](#accounts). |
-| `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. `0`: keeps it running. A program that takes its package's settings over the [attach connection](protocol.md#the-attach-connection) is stopped the same way, and gets the settings as they are when it starts again. |
+| `idle_stop_ms` | whole number | `600000` | Stops the extension's program after this long without requests; the next request starts it. Core's background work (usage readings, model list refreshes, block checks) does not count as use and does not start a stopped program; a reading in progress only holds the stop off until it ends. Two kinds of read do start a stopped program: the check of a block a request met within the last check interval, and an account's first model list read (for a request, a model list, or the fallback chains a config load checks). `0`: keeps it running. A program that takes its package's settings over the [attach connection](protocol.md#the-attach-connection) is stopped the same way, and gets the settings as they are when it starts again. |
 | `drain_timeout_ms` | whole number | `600000` | Longest a replaced version may keep finishing its requests. |
 | `restart.backoff_ms` | whole number | `1000` | Wait before the first restart after a crash; it doubles with each further crash within `restart.stable_ms`. |
 | `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |

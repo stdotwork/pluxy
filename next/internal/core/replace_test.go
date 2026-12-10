@@ -45,7 +45,7 @@ func TestReplacingARunningPackageAtTheSameVersionKeepsTheOldFolderUntilItsProgra
 	for !s.Next().Terminal() {
 	}
 	s.Close()
-	if !old.Running() {
+	if old.State() != host.StateActive {
 		t.Fatalf("after a request the program does not run: %s", old.State())
 	}
 	oldFolder := filepath.Dir(old.Path())
@@ -246,7 +246,7 @@ func finishRequest(t *testing.T, g *host.Managed) {
 	for !s.Next().Terminal() {
 	}
 	s.Close()
-	if !g.Running() {
+	if g.State() != host.StateActive {
 		t.Fatalf("after a request the program does not run: %s", g.State())
 	}
 }
@@ -268,7 +268,7 @@ func TestASecondReplaceWhileTheFirstOldCopyRunsGoesInAFolderOfItsOwn(t *testing.
 		first.Release()
 	})
 	defer release()
-	waitUntil(t, "the first copy's program to run", first.Running)
+	waitUntil(t, "the first copy's program to run", func() bool { return first.State() == host.StateActive })
 
 	if err := os.WriteFile(filepath.Join(src, "notes.txt"), []byte("second copy"), 0o644); err != nil {
 		t.Fatal(err)

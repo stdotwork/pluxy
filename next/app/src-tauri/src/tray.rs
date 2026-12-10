@@ -5,21 +5,43 @@ use crate::conn::{Mode, View};
 use crate::launcher;
 #[cfg(feature = "native-test")]
 use crate::native_test;
+use crate::panel::{self, Panel};
+use crate::tray_lines::{self, Live};
 use crate::{long_conn, open_window, quit, App, DISPLAY_NAME, MAIN};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Url, Wry};
+
+const TRAY_ID: &str = "pluxy";
+const LIVE_EVERY: Duration = Duration::from_secs(30);
+const LIVE_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub(crate) struct Tray {
     status: Mutex<Option<MenuItem<Wry>>>,
     core_actions: Mutex<Vec<MenuItem<Wry>>>,
     quit_item: Mutex<Option<MenuItem<Wry>>>,
+    menu: Mutex<Option<Menu<Wry>>>,
+    live_items: Mutex<Vec<MenuItem<Wry>>>,
+    live: Mutex<Live>,
+    tooltip: Mutex<String>,
+    wake: Mutex<Option<Sender<()>>>,
+    panel: Mutex<Panel>,
     shown: Mutex<Shown>,
     busy: AtomicBool,
     built: AtomicBool,
+}
+
+fn icon(panel: Panel) -> Image<'static> {
+    match panel {
+        Panel::Dark => tauri::include_image!("icons/tray-light.png"),
+        Panel::Light => tauri::include_image!("icons/tray-dark.png"),
+    }
 }
 
 impl Tray {
@@ -109,6 +131,9 @@ fn presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
 }
 
 pub(crate) fn show(app: &AppHandle, v: View) {
+    if let Some(wake) = app.state::<App>().tray.wake.lock().unwrap().as_ref() {
+        let _ = wake.send(());
+    }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = handle.state::<App>();
@@ -117,6 +142,96 @@ pub(crate) fn show(app: &AppHandle, v: View) {
             apply(&handle, &shown);
         }
     });
+}
+
+fn read_live(app: &AppHandle) -> Live {
+    let caller = app.state::<App>().conn.grab().caller();
+    if !caller.signed_in() {
+        return Live::default();
+    }
+    let body = |path: &str| {
+        let r = caller.call_within("GET", path, LIVE_WITHIN);
+        (r.status == 200).then_some(r.body).flatten()
+    };
+    Live::read(body("/glance").as_ref(), body("/pieces?slot=tray").as_ref())
+}
+
+fn follow_live(app: AppHandle, wake: mpsc::Receiver<()>) {
+    loop {
+        if app.state::<App>().quitting.load(Ordering::SeqCst) {
+            return;
+        }
+        let live = read_live(&app);
+        let st = app.state::<App>();
+        let changed = std::mem::replace(&mut *st.tray.live.lock().unwrap(), live.clone()) != live;
+        if changed {
+            refresh(&app);
+        }
+        match wake.recv_timeout(LIVE_EVERY) {
+            Err(RecvTimeoutError::Disconnected) => return,
+            _ => while wake.try_recv().is_ok() {},
+        }
+    }
+}
+
+fn set_panel(app: &AppHandle, panel: Panel) {
+    *app.state::<App>().tray.panel.lock().unwrap() = panel;
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_icon(Some(icon(panel)));
+    }
+    #[cfg(feature = "native-test")]
+    native_test::log("tray-icon", serde_json::json!({ "panel": panel }));
+}
+
+fn menu_text(line: &str) -> String {
+    line.replace('&', "&&")
+}
+
+fn place_live(app: &AppHandle, live: &Live) -> bool {
+    let st = app.state::<App>();
+    let lines: Vec<String> = live.lines().iter().map(|l| menu_text(l)).collect();
+    let mut items = st.tray.live_items.lock().unwrap();
+    if items
+        .iter()
+        .map(|i| i.text().unwrap_or_default())
+        .eq(lines.iter().cloned())
+    {
+        return false;
+    }
+    let menu = st.tray.menu.lock().unwrap();
+    let Some(menu) = menu.as_ref() else {
+        return false;
+    };
+    for item in items.drain(..) {
+        let _ = menu.remove(&item);
+    }
+    let needs = live.needs_line().as_deref().map(menu_text);
+    for (at, line) in lines.iter().enumerate() {
+        let (id, acts) = if at == 0 && needs.as_ref() == Some(line) {
+            ("needs".to_string(), live.needs_you.unwrap_or(0) > 0)
+        } else {
+            (format!("live:{at}"), false)
+        };
+        if let Ok(item) = MenuItem::with_id(app, id, line, acts, None::<&str>) {
+            if menu.insert(&item, at + 1).is_ok() {
+                items.push(item);
+            }
+        }
+    }
+    true
+}
+
+fn place_tooltip(app: &AppHandle, text: String) -> bool {
+    let st = app.state::<App>();
+    let mut shown = st.tray.tooltip.lock().unwrap();
+    if *shown == text {
+        return false;
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(&text));
+    }
+    *shown = text;
+    true
 }
 
 fn refresh(app: &AppHandle) {
@@ -134,6 +249,16 @@ fn apply(app: &AppHandle, shown: &Shown) {
     };
     let st = app.state::<App>();
     let (text, enabled) = presentation(v, st.tray.busy.load(Ordering::SeqCst));
+    let live = st.tray.live.lock().unwrap().clone();
+    let tooltip = tray_lines::tooltip(&text, &live);
+    let placed = place_live(app, &live);
+    if place_tooltip(app, tooltip.clone()) || placed {
+        #[cfg(feature = "native-test")]
+        native_test::log(
+            "tray-live",
+            serde_json::json!({ "tooltip": tooltip, "lines": live.lines() }),
+        );
+    }
     if let Some(item) = st.tray.status.lock().unwrap().as_ref() {
         let _ = item.set_text(text);
     }
@@ -204,7 +329,9 @@ fn refused(action: &str, mode: Option<Mode>, reason: &str) {
 }
 
 pub(crate) fn item_acts(id: &str, quitting: bool) -> bool {
-    !quitting || !(matches!(id, "open" | "quit" | "launch-settings") || id.starts_with("launch:"))
+    !quitting
+        || !(matches!(id, "open" | "needs" | "quit" | "launch-settings")
+            || id.starts_with("launch:"))
 }
 
 pub(crate) fn usable(app: &AppHandle) -> Result<(), String> {
@@ -215,13 +342,81 @@ pub(crate) fn usable(app: &AppHandle) -> Result<(), String> {
 }
 
 pub(crate) fn build(app: &AppHandle) {
-    match try_build(app) {
-        Ok(()) => app.state::<App>().tray.built.store(true, Ordering::SeqCst),
-        Err(e) => eprintln!("pluxy-app: no tray icon: {e}"),
+    let handle = app.clone();
+    let panel = panel::watch(move |panel| {
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || set_panel(&app, panel));
+    });
+    *app.state::<App>().tray.panel.lock().unwrap() = panel;
+    if !place(app) {
+        #[cfg(target_os = "linux")]
+        when_a_tray_host_comes(app);
     }
 }
 
-fn try_build(app: &AppHandle) -> tauri::Result<()> {
+fn place(app: &AppHandle) -> bool {
+    let st = app.state::<App>();
+    if st.tray.built() {
+        return true;
+    }
+    let panel = *st.tray.panel.lock().unwrap();
+    if let Err(e) = try_build(app, panel) {
+        eprintln!("pluxy-app: no tray icon: {e}");
+        return false;
+    }
+    st.tray.built.store(true, Ordering::SeqCst);
+    #[cfg(feature = "native-test")]
+    native_test::log("tray-icon", serde_json::json!({ "panel": panel }));
+    let (wake, woken) = mpsc::channel();
+    *st.tray.wake.lock().unwrap() = Some(wake);
+    let follow = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("tray-live".into())
+        .spawn(move || follow_live(follow, woken));
+    refresh(app);
+    true
+}
+
+#[cfg(target_os = "linux")]
+fn when_a_tray_host_comes(app: &AppHandle) {
+    use gtk::gio::{self, DBusSignalFlags};
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
+        return;
+    };
+    for (sender, interface, member, path, arg0) in [
+        (
+            "org.freedesktop.DBus",
+            "org.freedesktop.DBus",
+            "NameOwnerChanged",
+            "/org/freedesktop/DBus",
+            Some("org.kde.StatusNotifierWatcher"),
+        ),
+        (
+            "org.kde.StatusNotifierWatcher",
+            "org.kde.StatusNotifierWatcher",
+            "StatusNotifierHostRegistered",
+            "/StatusNotifierWatcher",
+            None,
+        ),
+    ] {
+        let app = app.clone();
+        bus.signal_subscribe(
+            Some(sender),
+            Some(interface),
+            Some(member),
+            Some(path),
+            arg0,
+            DBusSignalFlags::NONE,
+            move |_, _, _, _, _, _| {
+                if crate::window::tray_host().is_ok() {
+                    place(&app);
+                }
+            },
+        );
+    }
+}
+
+fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "pluxy: Not connected", false, None::<&str>)?;
     let open = MenuItem::with_id(
         app,
@@ -260,8 +455,17 @@ fn try_build(app: &AppHandle) -> tauri::Result<()> {
     )?;
     #[cfg(native_stack)]
     menu.insert(&launches, 6)?;
-    let mut tray = TrayIconBuilder::with_id("pluxy")
-        .tooltip(DISPLAY_NAME)
+    let tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(DISPLAY_NAME);
+    #[cfg(target_os = "linux")]
+    let tray = tray.title(DISPLAY_NAME);
+    #[cfg(not(target_os = "macos"))]
+    let tray = tray.icon(icon(panel));
+    #[cfg(target_os = "macos")]
+    let tray = {
+        let _ = panel;
+        tray.icon(icon(Panel::Light)).icon_as_template(true)
+    };
+    let tray = tray
         .menu(&menu)
         .on_menu_event(|app, e| menu_event(app, e.id().as_ref()))
         .on_tray_icon_event(|tray, e| {
@@ -277,11 +481,9 @@ fn try_build(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
     tray.build(app)?;
     let st = app.state::<App>();
+    *st.tray.menu.lock().unwrap() = Some(menu);
     *st.tray.status.lock().unwrap() = Some(status);
     *st.tray.core_actions.lock().unwrap() = vec![start, stop, restart];
     *st.tray.quit_item.lock().unwrap() = Some(quit_item);
@@ -296,7 +498,7 @@ pub(crate) fn menu_event(app: &AppHandle, id: &str) {
 
 fn menu(app: &AppHandle, id: &str) {
     match id {
-        "open" => {
+        "open" | "needs" => {
             let _ = open_window(app);
         }
         "core-start" | "core-stop" | "core-restart" => core_action(app, id),

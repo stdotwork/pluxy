@@ -729,6 +729,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
+		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
 	}
 	var steps contrib.Steps
 	for _, r := range next.rules {
@@ -748,9 +749,12 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	c.prepareCommands(next)
 	router.UseRouters(routerSet(cfg.Routing.Strategy, next.routers))
-	router.UseRunning(func(ext string) bool {
+	router.UseHold(func(ctx context.Context, ext string) (context.Context, func(), bool) {
 		g := next.exts[ext]
-		return g != nil && g.Running()
+		if g == nil {
+			return ctx, nil, false
+		}
+		return g.Hold(ctx)
 	})
 	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)

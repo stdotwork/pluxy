@@ -343,16 +343,14 @@ func upstreamError(status int, raw []byte, h http.Header, model string, now time
 		}
 	case status == http.StatusTooManyRequests:
 		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
-		if h != nil {
-			e.RetryAfterMS = sdk.RetryAfter(h.Get("Retry-After"), now)
-		}
-		if resetMS > 0 {
-			e.RetryAfterMS = resetMS
-		}
 		if subscriptionQuota(parsed, code) {
 			e.Code, e.Scope = llm.CodeQuota, llm.ScopeCredential
 		} else if k := limitkind.Of(code, parsed.Error.Type, parsed.Error.Message, string(raw)); k != "" {
 			e.Code = k
+		}
+		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, h, now)
+		if resetMS > 0 {
+			e.RetryAfterMS = resetMS
 		}
 	case status == http.StatusServiceUnavailable || status == 529:
 		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
