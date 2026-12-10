@@ -155,6 +155,13 @@ export interface AccountTestResult {
   error?: AccountError;
 }
 
+export interface UseResetReply {
+  outcome: "used" | "already_used" | "not_needed" | "unavailable";
+  message?: string;
+  request_id: string;
+  quota: QuotaReply | null;
+}
+
 export interface AuthImport {
   imported: { id: string; extension: string; ignored?: string[] }[];
   skipped: string[];
@@ -174,6 +181,11 @@ export const accountsApi = (host: Host) => ({
     host.call<{ result: AccountTestResult }>("POST", `/accounts/${one(id)}/test`, { model }),
   resetCooldown: (id: string) =>
     host.call<{ cleared: number; account: Account }>("POST", `/accounts/${one(id)}/cooldown/reset`),
+  useReset: (id: string, reset: string, requestId?: string) =>
+    host.call<UseResetReply>("POST", `/accounts/${one(id)}/resets/use`, {
+      reset,
+      request_id: requestId,
+    }),
   removeAccount: (id: string) => host.call<void>("DELETE", `/accounts/${one(id)}`),
   importAuthFile: (name: string, content: string) =>
     host.call<AuthImport>("POST", "/accounts/import", { name, content }),
