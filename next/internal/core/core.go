@@ -583,6 +583,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if err != nil {
 		return nil, err
 	}
+	cfg.NoteClientKeysMatchingHashedManagementKey()
 	fileTLS := cfg.TLS
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
@@ -1361,6 +1362,9 @@ func (c *Core) Status() Status {
 	cur := c.cur.Load()
 	c.mu.Unlock()
 	if cur != nil {
+		if len(cur.Config.Notices) > 0 {
+			s.Notices = slices.Clone(cur.Config.Notices)
+		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {
 			s.Extensions = append(s.Extensions, ExtensionStatus{Status: cur.exts[id].Status(), Current: true})
 		}

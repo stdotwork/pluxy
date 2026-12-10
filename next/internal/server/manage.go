@@ -12,7 +12,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,9 +95,7 @@ type Management struct {
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
 	state             *route.State
-	lockout           *lockout
-	proxyLockout      *lockout
-	proxiedLockout    *lockout
+	throttle          *throttle
 	routes            []string
 	Redactor          AccountRedactor
 	Keys              *KeyCheck
@@ -117,8 +114,8 @@ var ErrStaleSecret = errors.New("a redacted value matches no secret the account'
 var ErrSecretCopy = errors.New("settings")
 
 func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) *Management {
-	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, lockout: newLockout(lockoutFailures),
-		proxyLockout: newLockout(lockoutProxyFailures), proxiedLockout: newLockout(lockoutFailures), Keys: NewKeyCheck()}
+	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, throttle: newThrottle("management"),
+		Keys: NewKeyCheck()}
 	m.Handle("GET /accounts", m.list)
 	m.Handle("POST /accounts", m.add)
 	m.Handle("PATCH /accounts/{id}", m.patch)
@@ -155,7 +152,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
-	g := m.gateFor(r)
+	g := m.throttle.gateFor(r)
 	if !here {
 		if left := g.blocked(); left > 0 {
 			writeBlocked(w, left, "management keys")
@@ -179,7 +176,8 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.route(w, r)
 		return
 	}
-	if !g.record(w, right, "management keys") {
+	if left := g.record(right, "management keys"); left > 0 {
+		writeBlocked(w, left, "management keys")
 		return
 	}
 	if !right {
@@ -216,49 +214,8 @@ func (u *unrouted) Header() http.Header         { return u.header }
 func (u *unrouted) Write(b []byte) (int, error) { return len(b), nil }
 func (u *unrouted) WriteHeader(status int)      { u.status = status }
 
-type gate struct {
-	m             *Management
-	client, proxy netip.Addr
-	counts        *lockout
-}
-
-func (m *Management) gateFor(r *http.Request) gate {
-	g := gate{m: m, client: ClientIP(r), counts: m.lockout}
-	if a, ok := rootProxied(r); ok {
-		g.client, g.proxy, g.counts = a, g.client, m.proxiedLockout
-	}
-	return g
-}
-
-func (g gate) blocked() time.Duration {
-	left := g.counts.blocked(g.client)
-	if g.proxy.IsValid() {
-		left = max(left, g.m.proxyLockout.blocked(g.proxy))
-	}
-	return left
-}
-
-func (g gate) record(w http.ResponseWriter, right bool, what string) bool {
-	left, blockedNow := g.counts.attempt(g.client, right)
-	if left == 0 && g.proxy.IsValid() {
-		var proxyBlockedNow bool
-		left, proxyBlockedNow = g.m.proxyLockout.attempt(g.proxy, right)
-		if proxyBlockedNow {
-			log.Printf("management: %d failed %s in a row through the proxy at %s; refusing every call through it for %s", lockoutProxyFailures, what, g.proxy, lockoutFor)
-		}
-	}
-	if left > 0 {
-		writeBlocked(w, left, what)
-		return false
-	}
-	if !right && blockedNow {
-		log.Printf("management: %d failed %s in a row from %s; refusing it for %s", lockoutFailures, what, g.client, lockoutFor)
-	}
-	return true
-}
-
 func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool) {
-	g := m.gateFor(r)
+	g := m.throttle.gateFor(r)
 	if left := g.blocked(); left > 0 {
 		writeBlocked(w, left, what)
 		return "", false
@@ -269,7 +226,9 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 		return "", false
 	}
 	if !valid(token) {
-		if g.record(w, false, what) {
+		if left := g.record(false, what); left > 0 {
+			writeBlocked(w, left, what)
+		} else {
 			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
 		}
 		return "", false

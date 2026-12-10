@@ -168,7 +168,7 @@ Minimal config with one API-key account:
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `listen` | string | required | `host:port` of the client API, the management API and the web panel (at `/panel/`; a browser opening `/` is sent there). Needs a restart to change, except when the [switch from CLIProxyAPI](management-api.md#switch-from-cliproxyapi) moves it, which core applies at once. |
-| `client_keys` | list of strings | at least one required | Keys clients send as a bearer token (the `Bearer` scheme in any letter case) or in `x-api-key`; Gemini clients may also use `x-goog-api-key` or the `key` query parameter. A request with a missing or wrong key gets a 401 with `X-Should-Retry: false`. A reload or management change that would leave the list empty is refused. |
+| `client_keys` | list of strings | at least one required | Keys clients send as a bearer token (the `Bearer` scheme in any letter case) or in `x-api-key`; Gemini clients may also use `x-goog-api-key` or the `key` query parameter. A request with a missing or wrong key gets a 401 with `X-Should-Retry: false`. Wrong client keys from another machine (not through a proxy on this machine that core cannot tell callers apart behind) are counted and blocked as wrong management keys are ([management-api.md](management-api.md), "Wrong keys"), on a count of their own: once blocked, every client request from that address that carries a key is 429 with a `Retry-After` header. A reload or management change that would leave the list empty is refused. |
 | `client_key_labels` | object | none | A label per client key, by key ID as `pluxy key list` shows it. One line, at most 64 characters, not equal to any client key or the management key (checked against its hash). |
 | `management_key` | string | required | A bcrypt hash of the key of the management API and the web panel. A key in clear also works: core replaces it with its hash when it loads the file (a key longer than 72 bytes stays in clear). See [management-api.md](management-api.md#where-the-key-is-kept). |
 | `management_allow_remote` | bool | `false` | Serves the management API to clients on other machines. Off, a caller that is not on this machine gets a 403 `remote_disabled`. |
@@ -194,6 +194,12 @@ Client keys `your-api-key-1`, `your-api-key-2` and `your-api-key-3` are the exam
 keys. With one in `client_keys`, core starts and logs a notice, but answers every request that
 carries a configured key with a 403 (`unsafe_example_api_key`) until none is left. The management
 API stays open.
+
+Core also logs a notice (and shows it in `pluxy status` and `POST /config/validate`, without
+refusing the config) for any `client_keys` entry that is shorter than 16 characters, listed more
+than once, has leading or trailing whitespace (HTTP headers and `Bearer` auth trim surrounding
+whitespace, so clients cannot send it in a header), or equals `management_key` (plain or hashed).
+Notices identify entries by position and never include the key itself.
 
 `trusted_proxies` finds the client address for logs. For a connection from a trusted proxy, core
 reads all `X-Forwarded-For` lines as one list and takes the last address that is not a trusted
