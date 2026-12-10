@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -168,10 +168,13 @@ func readModelList(ctx context.Context, endpoint string, query url.Values, s set
 	if err != nil {
 		return nil, requestFailure(err)
 	}
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
+	raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 	resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
+	if errors.Is(readErr, bounded.ErrTooLarge) {
+		return nil, fmt.Sprintf("the reply is larger than %d MiB", modelsMaxBody>>20)
 	}
 	if readErr != nil {
 		return nil, "reading the reply failed"

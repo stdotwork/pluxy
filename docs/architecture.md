@@ -18,7 +18,7 @@ folder is named.
 | `next/format/` | One package per client API format: `openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate` |
 | `next/protocol` | The extension protocol's frames, and secret redaction |
 | `next/sdk` | The Go SDK for writing an extension |
-| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Quota from other services (`quota-readers`), a quota reader for Ollama Cloud and Z.ai accounts, Quota history (`quota-history`), a chart piece for each account's page with no program, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
+| `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `next/quotereader`, Quota history (`quota-history`), a chart piece for each account's page with no program, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
@@ -429,7 +429,10 @@ match.
 - Resources an upstream keeps for an account (files, caches, batches, background jobs):
   `next/internal/resources` remembers which account (and model) holds each one, by a kind and id
   the caller names, so later calls on it go to that account. A binding lasts its kind's lifetime or
-  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first.
+  the expiry the upstream gave, and the least recently used of the 10,000 kept goes first. Core
+  keeps the store in `state/bindings.json` (`next/internal/core/bindings.go`), saved within 2
+  seconds after a binding is added, moves or goes, and at a stop, so a call after a restart goes to
+  the right account first.
   Core binds OpenAI's files, uploads, batches, stored responses and videos
   (`next/internal/server/openairest.go`, the `openai.rest` endpoint) and the video jobs of the
   `xai.videos.*` endpoints (`next/internal/server/videos.go`), in one store with the machinery in
@@ -562,7 +565,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
 | `next/extensions/meta/metatest` | Meta device-code login, key minting, and Muse Responses |
-| `next/extensions/quota-readers/quotareaderstest` | Ollama Cloud's balance and Z.ai's quota limit calls |
+| `next/quotereader/quotereadertest` | Ollama Cloud's balance and Z.ai's quota limit calls |
 | `next/extensions/xai/xaitest` | xAI Responses, images, speech and transcription, models, billing and profile, and Grok CLI sign-in |
 | `next/examples/oauth/oauthtest` | A generic OAuth 2.0 provider (device, PKCE, refresh rotation) with chat and quota |
 | `next/format/formattest` | Loads corpus and literal JSON client requests for format tests |

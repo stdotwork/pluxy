@@ -33,7 +33,7 @@ func countHandlerWith(t *testing.T, cfg *Config, count func(req llm.Request) []l
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Count: cnt}}), &seen
+	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Count: cnt}}, nil), &seen
 }
 
 func counted(format string, n int64, raw string) func(llm.Request) []llm.Event {
@@ -234,7 +234,7 @@ func TestCountTokensEstimateInAMixedPool(t *testing.T) {
 		}
 		cfg := c.cfg
 		cfg.ClientKeys = []string{"k"}
-		h := NewHandler(fixedSource{&Generation{Config: &cfg, Router: router, Attempt: gen, Count: cnt}})
+		h := NewHandler(fixedSource{&Generation{Config: &cfg, Router: router, Attempt: gen, Count: cnt}}, nil)
 		w := postCount(h, "/v1/messages/count_tokens", countBody)
 		if w.Code != c.want || (c.want == http.StatusOK) != strings.Contains(w.Body.String(), `"input_tokens":27`) {
 			t.Errorf("%s first, estimate %v: answered %d: %s, want %d", c.first, cfg.TokenCountEstimateOn(), w.Code, w.Body, c.want)

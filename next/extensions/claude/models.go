@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -175,13 +175,16 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, li
 		if err != nil {
 			return fail(requestFailure(err))
 		}
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, modelsMaxBody))
+		raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 		resp.Body.Close()
 		switch {
 		case len(models) == 0 && slices.Contains([]int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented}, resp.StatusCode):
 			return absent(fmt.Sprintf("HTTP %d", resp.StatusCode))
 		case resp.StatusCode < 200 || resp.StatusCode > 299:
 			return fail(fmt.Sprintf("HTTP %d", resp.StatusCode))
+		}
+		if errors.Is(readErr, bounded.ErrTooLarge) {
+			return fail(fmt.Sprintf("the reply is larger than %d MiB", modelsMaxBody>>20))
 		}
 		if readErr != nil {
 			return fail("reading the reply failed")
