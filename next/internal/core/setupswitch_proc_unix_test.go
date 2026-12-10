@@ -954,7 +954,7 @@ func TestSwitchBackTurnsOffTheAccountAPlainImportBroughtAfterARenewal(t *testing
 	e.switchWith(4242)
 	e.mustSwitchBack()
 	writeTestFile(t, filepath.Join(e.authDir, "claude-a.json"), claudeAuthFile("fake-access-cpa-new", "fake-refresh-cpa-new"))
-	if _, err := e.c.ImportCPA(management.SetupImportRequest{Config: e.cpaConfig}); err != nil {
+	if _, err := e.c.ImportCPA(management.SetupImportRequest{Config: e.cpaConfig}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rep := e.switchWith(4343)

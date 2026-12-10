@@ -1,0 +1,123 @@
+{
+  "case": "corpus: gemini-generate/gemini-api-key/stream-text#0",
+  "format": "gemini.generate_content",
+  "parsed": {
+    "model": "gemini-corpus",
+    "stream": true,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Say hello",
+            "origin": {
+              "format": "gemini.generate_content",
+              "path": "contents[0].parts[0]"
+            }
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "gemini.generate_content",
+          "path": "contents[0]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "gemini.generate_content"
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Say hello",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gemini-corpus",
+        "stream": true
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Say hello"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gemini-corpus",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ]
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "gemini-corpus",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Say hello"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "gemini-corpus",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Say hello",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": true
+      }
+    }
+  }
+}

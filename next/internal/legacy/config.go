@@ -215,7 +215,7 @@ var rules = map[string]rule{
 	"requests.streaming":                     {dropped, "off by default and no need found"},
 
 	"client.codex.enable-apply-patch":      {later, "built when someone uses a non-Codex model through the Codex client and needs apply_patch on it"},
-	"client.codex.optimize-multi-agent-v2": {later, "built when Codex multi-agent v2 sub-agents need to reach non-Codex providers"},
+	"client.codex.optimize-multi-agent-v2": {dropped, "pluxy always lets a non-OpenAI model picked in the Codex client start and message sub-agents"},
 	"client.codex.web-search-result-cache": {dropped, "off by default and no need found"},
 	"client.claude.show-codex-commentary":  {dropped, "off by default and no need found"},
 
@@ -1735,12 +1735,12 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 				fmt.Sprintf("use-max-completion-tokens on %d of %d models: it now applies to all of them", maxCompletion, modelCount))
 		}
 	case "codex":
-		ws, err := boolean_(field(g, k, "websockets"), path+".websockets")
-		if err != nil {
-			return nil, err
-		}
-		if ws {
-			settings["websockets"] = true
+		if v := field(g, k, "websockets"); value(v) != nil {
+			ws, err := boolean_(v, path+".websockets")
+			if err != nil {
+				return nil, err
+			}
+			settings["websockets"] = ws
 		}
 		search, err := boolean_(field(g, k, "alpha-search"), path+".alpha-search")
 		if err != nil {

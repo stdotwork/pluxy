@@ -33,7 +33,7 @@ func (signInProvider) Login(ctx context.Context, _ protocol.Account, _ protocol.
 	return signInCall{ctx, prompts}
 }
 
-func (signInProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (signInProvider) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	return nil, &llm.Error{Code: llm.CodeUnsupported}
 }
 
@@ -189,17 +189,12 @@ func TestLoginRunningReturnsCodeAndLoginID(t *testing.T) {
 	}
 }
 
-func TestWriteFileLoginFailureKeepsDifferentAccountAsBadRequest(t *testing.T) {
-	w := httptest.NewRecorder()
-	writeFileLoginFailure(w, cred.LoginView{
+func TestFileLoginFailureKeepsDifferentAccountAsBadRequest(t *testing.T) {
+	e := fileLoginFailure(cred.LoginView{
 		State: cred.LoginFailed,
 		Error: &llm.Error{Code: cred.CodeDifferentAccount, Message: "the login signed in to a different account"},
 	}, &protocol.FileAccount{})
-	var errBody management.ErrorBody
-	if err := json.Unmarshal(w.Body.Bytes(), &errBody); err != nil {
-		t.Fatalf("decode error reply: %v", err)
-	}
-	if w.Code != http.StatusBadRequest || errBody.Error.Code != "invalid_request" {
-		t.Fatalf("writeFileLoginFailure = %d %+v, want 400 invalid_request", w.Code, errBody.Error)
+	if e.Status != http.StatusBadRequest || e.Body.Error.Code != "invalid_request" {
+		t.Fatalf("fileLoginFailure = %d %+v, want 400 invalid_request", e.Status, e.Body.Error)
 	}
 }

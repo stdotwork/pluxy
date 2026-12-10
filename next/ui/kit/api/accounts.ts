@@ -22,6 +22,7 @@ export interface Account {
   label?: string;
   version?: number;
   expires_at?: number;
+  serves_until?: string;
   refreshable: boolean;
   renewal_error?: { code: string; message: string };
   created_at?: string;
@@ -71,7 +72,7 @@ export interface AccountHealth {
   action?: string;
 }
 
-const LEFT_OUT = ["banned", "exhausted", "needs_login", "broken"] as const;
+const LEFT_OUT = ["banned", "exhausted", "needs_login", "waiting_for_home", "broken"] as const;
 export type LeftOut = (typeof LEFT_OUT)[number];
 
 export function leftOut(a: Account): LeftOut | undefined {

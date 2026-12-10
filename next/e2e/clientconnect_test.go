@@ -36,6 +36,7 @@ func TestClientConnect(t *testing.T) {
 	}
 	client := &mgmt.Client{URL: base, Key: managementKey}
 	ctx := context.Background()
+	installClientAddOns(t, base)
 
 	settings := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
@@ -88,7 +89,7 @@ func TestClientConnect(t *testing.T) {
 	}
 	key := file.Env["ANTHROPIC_AUTH_TOKEN"]
 	made = append(made, key)
-	if file.Env["ANTHROPIC_BASE_URL"] != base || key == "" || file.Theme != "dark" || file.Model != "" {
+	if file.Env["ANTHROPIC_BASE_URL"] != base || key == "" || file.Theme != "dark" || file.Model != "opus" {
 		t.Errorf("settings after connect:\n%s", b)
 	}
 	if _, ok := file.Env["ANTHROPIC_API_KEY"]; ok {
@@ -97,7 +98,7 @@ func TestClientConnect(t *testing.T) {
 	if code := accepts(key); code != http.StatusOK {
 		t.Errorf("core answers the key connect wrote with %d", code)
 	}
-	if !conn.KeyMade || conn.Key == nil || conn.Key.Label != "Claude Code" || conn.Model != "" || conn.Client.State != mgmt.ClientStateConfigured || !conn.Client.ConnectedByPluxy {
+	if !conn.KeyMade || conn.Key == nil || conn.Key.Label != "Claude Code" || conn.Model != "claude-opus-5-5" || conn.Client.State != mgmt.ClientStateConfigured || !conn.Client.ConnectedByPluxy {
 		t.Errorf("connect reply = %+v", conn)
 	}
 	raw, _ := json.Marshal(conn)
@@ -110,32 +111,19 @@ func TestClientConnect(t *testing.T) {
 	}
 
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
-	r := runCLI(t, cliEnv, "client", "connect", "codex")
-	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: created\n") || !strings.Contains(r.stdout, "Connected Codex CLI.") ||
-		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") {
-		t.Fatalf("pluxy client connect codex: %s", r)
-	}
-	toml, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
-	if err != nil {
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	var codexKey string
-	for _, line := range strings.Split(string(toml), "\n") {
-		if v, ok := strings.CutPrefix(line, "experimental_bearer_token = "); ok {
-			codexKey = strings.Trim(v, `"`)
-		}
+	r := runCLI(t, cliEnv, "client", "connect", "codex")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "add an account first") {
+		t.Fatalf("pluxy client connect codex with no served model: %s", r)
 	}
-	made = append(made, codexKey)
-	if !strings.HasPrefix(string(toml), "model_provider = \"pluxy\"\n") || !strings.Contains(string(toml), "base_url = \""+base+"/v1\"\n") || codexKey == "" || codexKey == key || strings.Contains(string(toml), "<model-id>") || strings.Contains(string(toml), "\nmodel = ") {
-		t.Errorf("config.toml after connect:\n%s", toml)
+	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
+		t.Errorf("a refused connect wrote config.toml: %v", err)
 	}
-	if code := accepts(codexKey); code != http.StatusOK {
-		t.Errorf("core answers Codex's key with %d", code)
-	}
-	secretFree("pluxy client connect codex", r.stdout+r.stderr)
 	keys, err := client.ClientKeys(ctx)
-	if err != nil || len(keys) != 3 {
-		t.Errorf("client keys after two connects: %+v %v", keys, err)
+	if err != nil || len(keys) != 2 {
+		t.Errorf("client keys after a connect and a refused one: %+v %v", keys, err)
 	}
 
 	var apiErr *mgmt.APIError
@@ -143,13 +131,6 @@ func TestClientConnect(t *testing.T) {
 		t.Errorf("connect opencode: %v", err)
 	}
 
-	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
-	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
-		t.Errorf("pluxy client disconnect codex: %s", r)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".codex")); !os.IsNotExist(err) {
-		t.Errorf("~/.codex after disconnect: %v", err)
-	}
 	off, err := client.DisconnectClient(ctx, "claude-code")
 	if err != nil {
 		t.Fatalf("disconnect claude-code: %v", err)
@@ -194,7 +175,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
-				"id": "walk", "models": []string{"fake-gpt-1", "claude-sonnet-5-5", "gpt-6.1-codex"},
+				"id": "walk", "models": []string{"fake-gpt-1", "claude-sonnet-5-5", "gpt-6.1-sol", "gpt-6-luna"},
 				"settings":   map[string]string{"base_url": srv.URL},
 				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
 			}},
@@ -209,6 +190,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	}
 	client := &mgmt.Client{URL: base, Key: managementKey}
 	ctx := context.Background()
+	installClientAddOns(t, base)
 
 	settings := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
@@ -218,11 +200,11 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn, err := client.ConnectClient(ctx, "claude-code", "", "")
-	if err != nil || conn.Model != "claude-sonnet-5-5" {
+	if err != nil || conn.Model != "claude-opus-5-5" {
 		t.Fatalf("connect claude-code: %+v, %v", conn, err)
 	}
 	b, _ := os.ReadFile(settings)
-	for _, want := range []string{`"model": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-sonnet-5-5"`} {
+	for _, want := range []string{`"model": "opus"`, `"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5"`, `"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("claude settings lack %s:\n%s", want, b)
 		}
@@ -243,15 +225,15 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(codexPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(codexPath, []byte("model = \"gpt-6.1-sol\"\n\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(codexPath, []byte("model = \"gpt-5-old\"\n\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	conn, err = client.ConnectClient(ctx, "codex", "", "")
-	if err != nil || conn.Model != "gpt-6.1-codex" {
+	if err != nil || conn.Model != "gpt-6-luna" {
 		t.Fatalf("connect codex: %+v, %v", conn, err)
 	}
 	tb, _ := os.ReadFile(codexPath)
-	if !strings.Contains(string(tb), `model = "gpt-6.1-codex"`) {
+	if !strings.Contains(string(tb), `model = "gpt-6-luna"`) {
 		t.Errorf("codex config lacks served model:\n%s", tb)
 	}
 	editedToml := strings.Replace(string(tb), `"trusted"`, `"untrusted"`, 1)
@@ -262,17 +244,38 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterToml, _ := os.ReadFile(codexPath)
-	if !strings.Contains(string(afterToml), `model = "gpt-6.1-sol"`) {
+	if !strings.Contains(string(afterToml), `model = "gpt-5-old"`) || !strings.Contains(string(afterToml), `"untrusted"`) {
 		t.Errorf("codex config after disconnect did not restore model:\n%s", afterToml)
 	}
 
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
-	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "fake-gpt-1")
-	if r.code != 0 {
-		t.Fatalf("pluxy client connect codex --model fake-gpt-1: %s", r)
+	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
+	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: changed\n") || !strings.Contains(r.stdout, "~/.codex/pluxy-model-catalog.json: created\n") ||
+		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") {
+		t.Fatalf("pluxy client connect codex --model gpt-6.1-sol: %s", r)
 	}
 	tb, _ = os.ReadFile(codexPath)
-	if !strings.Contains(string(tb), `model = "fake-gpt-1"`) {
-		t.Errorf("codex config after --model fake-gpt-1:\n%s", tb)
+	if !strings.Contains(string(tb), `model = "gpt-6.1-sol"`) || !strings.Contains(string(tb), "base_url = \""+base+"/v1\"") {
+		t.Errorf("codex config after --model gpt-6.1-sol:\n%s", tb)
+	}
+	var codexKey string
+	for _, line := range strings.Split(string(tb), "\n") {
+		if v, ok := strings.CutPrefix(line, "experimental_bearer_token = "); ok {
+			codexKey = strings.Trim(v, `"`)
+		}
+	}
+	if codexKey == "" || strings.Contains(r.stdout+r.stderr, codexKey) {
+		t.Errorf("Codex's key is missing from its config, or the CLI printed it: %s", r)
+	}
+	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+codexKey)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("core answers the key written for Codex with %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
+	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
+	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/pluxy-model-catalog.json: removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
+		t.Errorf("pluxy client disconnect codex: %s", r)
 	}
 }

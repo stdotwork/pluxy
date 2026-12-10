@@ -160,7 +160,7 @@ func handlerErrorCodes(t *testing.T, llmConsts map[string]string, dirs ...string
 						continue
 					}
 					switch fd.Name.Name {
-					case "writeError", "writeManagementError", "WriteError":
+					case "importError":
 						continue
 					}
 					vars, maps := assignedLiterals(fd.Body)
@@ -230,9 +230,11 @@ func (c *handlerCodes) walk(t *testing.T, body *ast.BlockStmt, consts, llmConsts
 				return true
 			}
 			switch name {
-			case "writeError", "writeManagementError", "WriteError":
+			case "importError":
+				c.add(t, x.Args[1], consts, llmConsts, vars)
+			case "Error":
 				c.add(t, x.Args[2], consts, llmConsts, vars)
-			case "writeJSON", "WriteJSON":
+			case "JSON":
 				arg := x.Args[2]
 				if id, ok := arg.(*ast.Ident); ok && maps[id.Name] != nil {
 					arg = maps[id.Name]
@@ -256,11 +258,13 @@ func (c *handlerCodes) walk(t *testing.T, body *ast.BlockStmt, consts, llmConsts
 
 func calledName(fun ast.Expr) string {
 	switch f := fun.(type) {
-	case *ast.Ident:
-		return f.Name
 	case *ast.SelectorExpr:
-		if pkg, ok := f.X.(*ast.Ident); ok && pkg.Name == "manage" {
+		if pkg, ok := f.X.(*ast.Ident); ok && pkg.Name == "respond" {
 			return f.Sel.Name
+		}
+	case *ast.Ident:
+		if f.Name == "importError" {
+			return f.Name
 		}
 	}
 	return ""

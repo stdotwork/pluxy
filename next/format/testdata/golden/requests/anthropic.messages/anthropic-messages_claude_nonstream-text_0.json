@@ -1,0 +1,165 @@
+{
+  "case": "corpus: anthropic-messages/claude/nonstream-text#0",
+  "format": "anthropic.messages",
+  "parsed": {
+    "model": "claude-test",
+    "stream": false,
+    "items": [
+      {
+        "type": "message",
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "Be brief."
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "system"
+        }
+      },
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Say hello"
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "anthropic.messages",
+          "path": "messages[0]"
+        }
+      }
+    ],
+    "options": {
+      "max_output_tokens": 256
+    },
+    "origin": {
+      "format": "anthropic.messages"
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 256,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Say hello",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "claude-test",
+        "stream": false,
+        "system": [
+          {
+            "text": "Be brief.",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Say hello"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {
+          "maxOutputTokens": 256
+        },
+        "model": "claude-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "systemInstruction": {
+          "parts": [
+            {
+              "text": "Be brief."
+            }
+          ]
+        }
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "claude-test",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Be brief."
+          },
+          {
+            "role": "user",
+            "content": "Say hello"
+          }
+        ],
+        "stream": false,
+        "max_tokens": 256
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "claude-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Be brief.",
+                "type": "input_text"
+              }
+            ],
+            "role": "system",
+            "type": "message"
+          },
+          {
+            "content": [
+              {
+                "text": "Say hello",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          }
+        ],
+        "stream": false,
+        "max_output_tokens": 256
+      }
+    }
+  }
+}

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -1466,7 +1467,7 @@ func runAccountImport(x *invocation) error {
 	var name string
 	var err error
 	if path == "-" {
-		raw, err = io.ReadAll(io.LimitReader(x.stdin, maxImportFile+1))
+		raw, err = bounded.ReadAll(x.stdin, maxImportFile)
 	} else {
 		var st os.FileInfo
 		if st, err = os.Stat(path); err != nil {
@@ -1483,14 +1484,14 @@ func runAccountImport(x *invocation) error {
 			return err
 		}
 		defer f.Close()
-		raw, err = io.ReadAll(io.LimitReader(f, maxImportFile+1))
+		raw, err = bounded.ReadAll(f, maxImportFile)
 		name = filepath.Base(path)
+	}
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return fmt.Errorf("%s is larger than the 1 MiB core reads", dash(path))
 	}
 	if err != nil {
 		return err
-	}
-	if len(raw) > maxImportFile {
-		return fmt.Errorf("%s is larger than the 1 MiB core reads", dash(path))
 	}
 	if serviceAccountKey(raw) {
 		form, err := management.NewMultipartBody("file", "service-account.json", raw, nil)
@@ -1510,6 +1511,25 @@ func runAccountImport(x *invocation) error {
 			line += ", " + x.cell(r.Email)
 		}
 		x.printf("%s\n", line)
+		return nil
+	}
+	if codexSignIn(raw) {
+		form, err := management.NewMultipartBody("file", "auth.json", raw, nil)
+		if err != nil {
+			return err
+		}
+		var r struct {
+			Account string `json:"account"`
+			Email   string `json:"email"`
+		}
+		body, err := x.client.CallForm(x.ctx, http.MethodPost, "/codex/import", nil, form, &r)
+		if err != nil {
+			return err
+		}
+		if x.json {
+			return x.writeBody(body)
+		}
+		x.printf("account %s imported: %s; Codex keeps its own copy, so sign out of Codex or point it at pluxy\n", x.cell(r.Account), x.cell(dash(r.Email)))
 		return nil
 	}
 	if path == "-" {
@@ -1538,6 +1558,15 @@ func runAccountImport(x *invocation) error {
 			x.printf("skipped: %s\n", x.cell(why))
 		}
 	})
+}
+
+func codexSignIn(raw []byte) bool {
+	var f struct {
+		AuthMode *string         `json:"auth_mode"`
+		Tokens   json.RawMessage `json:"tokens"`
+		Type     string          `json:"type"`
+	}
+	return json.Unmarshal(raw, &f) == nil && f.Type == "" && (f.AuthMode != nil || len(f.Tokens) > 0 && string(f.Tokens) != "null")
 }
 
 func serviceAccountKey(raw []byte) bool {

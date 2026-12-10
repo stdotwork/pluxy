@@ -9,6 +9,7 @@ import (
 	"net/url"
 
 	"github.com/stdotwork/pluxy/next/internal/events"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -37,24 +38,24 @@ type Core interface {
 
 func Register(m *server.Management, c Core) {
 	m.Handle("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, c.Status())
+		respond.JSON(w, http.StatusOK, c.Status())
 	})
 	m.Handle("POST /reload", func(w http.ResponseWriter, r *http.Request) {
 		code := http.StatusOK
 		if err := c.Reload("management API"); err != nil {
 			code = http.StatusUnprocessableEntity
 		}
-		WriteJSON(w, code, c.Status())
+		respond.JSON(w, code, c.Status())
 	})
 	m.Handle("GET /packages", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, management.PackagesReply{Packages: c.Packages()})
+		respond.JSON(w, http.StatusOK, management.PackagesReply{Packages: c.Packages()})
 	})
 	m.Handle("GET /registries", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, management.RegistriesReply{Registries: c.Registries(r.Context())})
+		respond.JSON(w, http.StatusOK, management.RegistriesReply{Registries: c.Registries(r.Context())})
 	})
 	m.Handle("POST /packages", func(w http.ResponseWriter, r *http.Request) {
 		var req management.InstallRequest
-		if !ReadJSON(w, r, &req) {
+		if !respond.ReadJSON(w, r, &req) {
 			return
 		}
 		src, err := InstallSource(req)
@@ -63,7 +64,7 @@ func Register(m *server.Management, c Core) {
 			return
 		}
 		if src.Local() && !server.FromThisMachine(r) {
-			WriteError(w, http.StatusForbidden, "local_only", fmt.Sprintf("a %s source is read on core's machine, so core takes it only from a client on that machine: build a package file with pluxy-pack and upload it (POST /packages/upload, or pluxy ext install <file>)", src.Kind))
+			respond.Error(w, http.StatusForbidden, "local_only", fmt.Sprintf("a %s source is read on core's machine, so core takes it only from a client on that machine: build a package file with pluxy-pack and upload it (POST /packages/upload, or pluxy ext install <file>)", src.Kind))
 			return
 		}
 		v, err := c.Install(r.Context(), req)
@@ -72,16 +73,16 @@ func Register(m *server.Management, c Core) {
 	m.Handle("POST /packages/upload", func(w http.ResponseWriter, r *http.Request) {
 		req, err := uploadRequest(r.URL.Query())
 		if err != nil {
-			WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		if r.ContentLength > packages.MaxArchive {
-			WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("the package file is larger than the %d MiB core takes", packages.MaxArchive>>20))
+			respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", fmt.Sprintf("the package file is larger than the %d MiB core takes", packages.MaxArchive>>20))
 			return
 		}
 		v, err := c.InstallUpload(r.Context(), r.Body, req)
 		if errors.Is(err, packages.ErrTooLarge) {
-			WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request", err.Error())
+			respond.Error(w, http.StatusRequestEntityTooLarge, "invalid_request", err.Error())
 			return
 		}
 		WriteInstalled(w, v, err, c.ModelClash)
@@ -107,31 +108,31 @@ func Register(m *server.Management, c Core) {
 		serveEvents(w, r, c.Events())
 	})
 	m.Handle("GET /notifications", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, management.NotificationsReply{Notifications: c.Notifications()})
+		respond.JSON(w, http.StatusOK, management.NotificationsReply{Notifications: c.Notifications()})
 	})
 	m.Handle("GET /models", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, management.ModelsReply{Models: c.ServedModels(r.Context())})
+		respond.JSON(w, http.StatusOK, management.ModelsReply{Models: c.ServedModels(r.Context())})
 	})
 	m.Handle("GET /routing/strategies", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, c.Strategies())
+		respond.JSON(w, http.StatusOK, c.Strategies())
 	})
 	m.Handle("GET /extensions/commands", func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, management.CommandsReply{Commands: c.Commands()})
+		respond.JSON(w, http.StatusOK, management.CommandsReply{Commands: c.Commands()})
 	})
 	m.Handle("POST /extensions/commands/run", func(w http.ResponseWriter, r *http.Request) {
 		serveCommandRun(w, r, c)
 	})
 	m.Handle("POST /models/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var req management.RefreshModelsRequest
-		if !ReadOptionalJSON(w, r, &req) {
+		if !respond.ReadOptional(w, r, &req) {
 			return
 		}
 		reply, ok := c.RefreshModels(r.Context(), req.Account)
 		if !ok {
-			WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", req.Account))
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", req.Account))
 			return
 		}
-		WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 }
 
