@@ -467,7 +467,8 @@ match.
   ones share one kind, so
   `GET /v1/videos/{id}` polls either, and an edit or extension that names a known `video.id` goes
   where that video is. The OpenAI-compatible extension serves the poll, edits and extensions
-  through the same path as `openai.rest` (`next/extensions/openai-compatible/videos.go`). A call on
+  through the same path as `openai.rest` (`next/extensions/openai-compatible/videos.go`). The xAI
+  extension serves OpenAI-shaped videos in `next/extensions/xai/videos.go`. A call on
   a resource core does not know goes to each account in turn, and an account that answers that the
   resource is not its own is skipped without counting against it. A background Responses request
   goes as an `openai.rest` call, not a generate call, since core's Responses renderer cannot carry
