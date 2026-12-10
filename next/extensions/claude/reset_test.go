@@ -100,24 +100,26 @@ func TestResetUsability(t *testing.T) {
 		usable bool
 		reason string
 	}{
-		"plain":                {`{"eligible": true, "grants": [` + grant("") + `]}`, true, ""},
-		"not eligible":         {`{"eligible": false, "ineligible_reason": "tier", "grants": [` + grant("") + `]}`, false, "not eligible: tier"},
-		"not eligible why":     {`{"eligible": false, "grants": [` + grant("") + `]}`, false, "not eligible"},
-		"paused":               {`{"eligible": true, "grants": [` + grant(`, "paused": true`) + `]}`, false, "paused"},
-		"not usable now":       {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false}]}`, false, "not available now"},
-		"needs a limit":        {`{"eligible": true, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, false, "only once a limit is reached"},
-		"needs a limit, at it": {`{"eligible": true, "at_limit": true, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, true, ""},
-		"needs_limit":          {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "needs_limit"}]}`, false, "only once a limit is reached"},
-		"blocked":              {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "blocked_seven_day"}]}`, false, "blocked by another limit"},
-		"grant cooldown":       {`{"eligible": true, "cooldown_until": "` + future + `", "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "cooldown"}]}`, false, "cooling down until " + future},
-		"block cooldown":       {`{"eligible": true, "cooldown_until": "` + future + `", "grants": [` + grant("") + `]}`, false, "cooling down until " + future},
-		"cooldown over":        {`{"eligible": true, "cooldown_until": "` + past + `", "grants": [` + grant("") + `]}`, true, ""},
-		"not started":          {`{"eligible": true, "grants": [` + grant(`, "starts_at": "`+future+`"`) + `]}`, false, "not started yet"},
-		"started":              {`{"eligible": true, "grants": [` + grant(`, "starts_at": "`+past+`", "ends_at": "`+future+`"`) + `]}`, true, ""},
-		"ended":                {`{"eligible": true, "grants": [` + grant(`, "ends_at": "`+past+`"`) + `]}`, false, "expired"},
-		"other reason":         {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "cannot_clear"}]}`, false, "cannot clear"},
+		"plain":                 {`{"eligible": true, "grants": [` + grant("") + `]}`, true, ""},
+		"not eligible":          {`{"eligible": false, "ineligible_reason": "tier", "grants": [` + grant("") + `]}`, false, "not eligible: tier"},
+		"not eligible why":      {`{"eligible": false, "grants": [` + grant("") + `]}`, false, "not eligible"},
+		"paused":                {`{"eligible": true, "grants": [` + grant(`, "paused": true`) + `]}`, false, "paused"},
+		"not usable now":        {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false}]}`, false, "not available now"},
+		"needs a limit":         {`{"eligible": true, "at_limit": false, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, false, "only once a limit is reached"},
+		"needs a limit, unsaid": {`{"eligible": true, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, true, ""},
+		"odd grant beside":      {`{"eligible": true, "grants": [{"id": "x", "paused": "yes"}, ` + grant("") + `]}`, true, ""},
+		"needs a limit, at it":  {`{"eligible": true, "at_limit": true, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, true, ""},
+		"needs_limit":           {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "needs_limit"}]}`, false, "only once a limit is reached"},
+		"blocked":               {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "blocked_seven_day"}]}`, false, "blocked by another limit"},
+		"grant cooldown":        {`{"eligible": true, "cooldown_until": "` + future + `", "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "cooldown"}]}`, false, "cooling down until " + future},
+		"block cooldown":        {`{"eligible": true, "cooldown_until": "` + future + `", "grants": [` + grant("") + `]}`, false, "cooling down until " + future},
+		"cooldown over":         {`{"eligible": true, "cooldown_until": "` + past + `", "grants": [` + grant("") + `]}`, true, ""},
+		"not started":           {`{"eligible": true, "grants": [` + grant(`, "starts_at": "`+future+`"`) + `]}`, false, "not started yet"},
+		"started":               {`{"eligible": true, "grants": [` + grant(`, "starts_at": "`+past+`", "ends_at": "`+future+`"`) + `]}`, true, ""},
+		"ended":                 {`{"eligible": true, "grants": [` + grant(`, "ends_at": "`+past+`"`) + `]}`, false, "expired"},
+		"other reason":          {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "cannot_clear"}]}`, false, "cannot clear"},
 	} {
-		resets := resetsFrom(json.RawMessage(tc.block), now)
+		resets := resetsFrom(json.RawMessage(tc.block), now, false)
 		if len(resets) != 1 || resets[0].Usable != tc.usable || resets[0].Reason != tc.reason {
 			t.Errorf("%s: resets = %+v, want usable %v with reason %q", name, resets, tc.usable, tc.reason)
 		}
@@ -129,7 +131,7 @@ func TestResetLabelsFallBackByType(t *testing.T) {
 	  {"id": "a", "type": "session", "resets_left": 1}, {"id": "b", "type": "weekly", "resets_left": 1},
 	  {"id": "c", "type": "full", "resets_left": 1}, {"id": "d", "label": "  ", "resets_left": 1}]}`
 	var labels []string
-	for _, r := range resetsFrom(json.RawMessage(block), time.Now()) {
+	for _, r := range resetsFrom(json.RawMessage(block), time.Now(), false) {
 		labels = append(labels, r.Label)
 	}
 	if want := []string{"Five-hour reset", "Weekly reset", "Full reset", "Reset"}; !slices.Equal(labels, want) {
@@ -143,7 +145,7 @@ func TestResetsKeepAtMostTheLimitCoreTakes(t *testing.T) {
 		grants = append(grants, fmt.Sprintf(`{"id":"g%d","resets_left":1,"usable_now":true}`, i))
 	}
 	block := `{"eligible":true,"grants":[` + strings.Join(grants, ",") + `]}`
-	if n := len(resetsFrom(json.RawMessage(block), time.Now())); n != protocol.MaxQuotaResets {
+	if n := len(resetsFrom(json.RawMessage(block), time.Now(), false)); n != protocol.MaxQuotaResets {
 		t.Errorf("resets = %d, want %d", n, protocol.MaxQuotaResets)
 	}
 }
@@ -267,5 +269,25 @@ func TestUseResetNeedsASubscription(t *testing.T) {
 	acct := protocol.Account{ID: "claude", Settings: srv.Settings(""), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()}}
 	if _, e := spend(t, acct, "g", "req-0007-abcd"); e == nil || e.Code != llm.CodeUnsupported {
 		t.Errorf("error = %+v, want unsupported", e)
+	}
+}
+
+func TestSetupTokenResetsAreListedButNotUsable(t *testing.T) {
+	block := `{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": true}]}`
+	got := resetsFrom(json.RawMessage(block), time.Now(), true)
+	if len(got) != 1 || got[0].Usable || got[0].Reason != setupTokenReason {
+		t.Fatalf("resets for a setup token = %+v, want one listed, not usable, saying why", got)
+	}
+}
+
+func TestUseResetRefusesASetupTokenBeforeAskingAnything(t *testing.T) {
+	srv := claudetest.New(t)
+	srv.SetCedarEmber(grantBlock)
+	acct := protocol.Account{ID: "claude", Settings: srv.Settings(""), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-ant-oat01-setup"}}
+	if _, e := spend(t, acct, "g-session", "req-0008-abcd"); e == nil || e.Code != llm.CodeUnsupported {
+		t.Errorf("error = %+v, want unsupported", e)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("requests = %d, want none for a setup token", n)
 	}
 }

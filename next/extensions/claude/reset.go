@@ -42,25 +42,28 @@ type resetGrant struct {
 }
 
 type resetProgramBlock struct {
-	Eligible         bool         `json:"eligible"`
-	IneligibleReason string       `json:"ineligible_reason"`
-	AtLimit          bool         `json:"at_limit"`
-	CooldownUntil    string       `json:"cooldown_until"`
-	Grants           []resetGrant `json:"grants"`
+	Eligible         bool              `json:"eligible"`
+	IneligibleReason string            `json:"ineligible_reason"`
+	AtLimit          *bool             `json:"at_limit"`
+	CooldownUntil    string            `json:"cooldown_until"`
+	Grants           []json.RawMessage `json:"grants"`
 }
 
-func resetsFrom(raw json.RawMessage, now time.Time) []protocol.QuotaReset {
+const setupTokenReason = "a setup token cannot use resets: sign in to the account instead"
+
+func resetsFrom(raw json.RawMessage, now time.Time, setupToken bool) []protocol.QuotaReset {
 	var b resetProgramBlock
 	if json.Unmarshal(raw, &b) != nil {
 		return nil
 	}
 	cooldown := parseTime(b.CooldownUntil)
 	var out []protocol.QuotaReset
-	for _, g := range b.Grants {
+	for _, one := range b.Grants {
 		if len(out) == protocol.MaxQuotaResets {
 			break
 		}
-		if !grantID.MatchString(g.ID) || !g.ResetsLeft.ok || g.ResetsLeft.v < 1 {
+		var g resetGrant
+		if json.Unmarshal(one, &g) != nil || !grantID.MatchString(g.ID) || !g.ResetsLeft.ok || g.ResetsLeft.v < 1 {
 			continue
 		}
 		label := sdk.UpstreamText(g.Label)
@@ -73,6 +76,9 @@ func resetsFrom(raw json.RawMessage, now time.Time) []protocol.QuotaReset {
 		starts, ends := parseTime(g.StartsAt), parseTime(g.EndsAt)
 		r := protocol.QuotaReset{ID: g.ID, Label: label, Left: int(g.ResetsLeft.v), ExpiresAt: ends, Clears: clearedLimits(g.Clears)}
 		r.Reason = unusableReason(b, g, starts, ends, cooldown, now.Unix())
+		if setupToken && r.Reason == "" {
+			r.Reason = setupTokenReason
+		}
 		r.Usable = r.Reason == ""
 		out = append(out, r)
 	}
@@ -86,7 +92,7 @@ func unusableReason(b resetProgramBlock, g resetGrant, starts, ends, cooldown, n
 		}
 		return "cooling down"
 	}
-	needsLimit := g.UseRequiresLimit && !b.AtLimit
+	needsLimit := g.UseRequiresLimit && b.AtLimit != nil && !*b.AtLimit
 	switch {
 	case !b.Eligible:
 		if why := sdk.UpstreamText(strings.ReplaceAll(b.IneligibleReason, "_", " ")); why != "" {
@@ -147,6 +153,9 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 	}
 	if !hasPlan(call.Account.Credential) {
 		return protocol.ResetResult{}, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no subscription plan to reset", Scope: llm.ScopeCredential}
+	}
+	if isSetupToken(call.Account.Credential) {
+		return protocol.ResetResult{}, &llm.Error{Code: llm.CodeUnsupported, Message: setupTokenReason, Scope: llm.ScopeCredential}
 	}
 	ctx, cancel := context.WithTimeout(ctx, resetTimeout)
 	defer cancel()
@@ -215,6 +224,9 @@ func useReset(ctx context.Context, call sdk.UseResetCall) (protocol.ResetResult,
 	switch {
 	case outcome == protocol.ResetUnavailable:
 		res.Message = sdk.UpstreamText(reply.Reason)
+		if res.Message == "" {
+			res.Message = strings.ReplaceAll(reply.Result, "_", " ")
+		}
 	case outcome == protocol.ResetUsed && reply.ResetsLeft.ok:
 		res.Message = fmt.Sprintf("resets left: %d", int(reply.ResetsLeft.v))
 	case outcome == protocol.ResetUsed && len(reply.Cleared) > 0:
