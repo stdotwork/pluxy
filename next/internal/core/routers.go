@@ -10,6 +10,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type packageRouters struct {
@@ -36,6 +37,7 @@ func (c *Core) prepareRouters(next, prev *snapshot) error {
 			return err
 		}
 		pkg.Pool = g.HookPool
+		pkg.Previews = func() bool { return g.Info().ProtocolMinor >= protocol.PreviewMinor }
 		next.routers = append(next.routers, packageRouters{g: g, pkg: pkg})
 	}
 	slices.SortFunc(next.routers, func(a, b packageRouters) int { return strings.Compare(a.pkg.ID, b.pkg.ID) })

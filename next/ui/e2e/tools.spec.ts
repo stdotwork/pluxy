@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { goTo, openPanel, signIn, useCore } from "./support";
@@ -76,7 +75,8 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
   await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
   const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
   expect(written).not.toContain("<model-id>");
-  expect(written).not.toContain('"model"');
+  expect(written).toContain('"model": "opus"');
+  expect(written).toContain(`"ANTHROPIC_BASE_URL": "${core.base}"`);
   const read = await core.mgmt<{
     found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
   }>("GET", "/setup");
@@ -108,14 +108,15 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
 test("a refused Connect says why under the row and changes nothing", async ({ page }) => {
   const home = join(dirname(core.config), "home");
   expect(existsSync(home)).toBe(true);
-  const link = join(home, ".claude");
-  symlinkSync(mkdtempSync(join(tmpdir(), "claude-elsewhere-")), link);
+  const folder = join(home, ".claude");
+  const settings = join(folder, "settings.json");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(settings, '{"env": ');
   try {
     const claude = row(page, "Claude Code");
     await claude.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(claude.locator('[data-part="tool-note"]')).toContainText(
-      "Could not connect Claude Code. ~/.claude is a link: pluxy changes only a folder that is itself in the home folder",
-    );
+    await expect(claude.locator('[data-part="tool-note"]')).toContainText("Could not connect Claude Code.");
+    expect(readFileSync(settings, "utf8")).toBe('{"env": ');
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
     await expect(claude.locator(".tools-row-status")).toHaveText("Not connected");
     await expect(keys(page)).toContainText("Keys (1)");
@@ -123,7 +124,7 @@ test("a refused Connect says why under the row and changes nothing", async ({ pa
     await page.locator('[data-part="tool-by-hand"] summary').click();
     await expect(page.locator('[data-part="tool-steps"]')).toBeVisible();
   } finally {
-    unlinkSync(link);
+    rmSync(settings);
   }
 });
 
