@@ -430,9 +430,9 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 	}
 }
 
-func (c *Core) SetUpdateCheck(on bool) error {
+func (c *Core) SetUpdateCheck(on bool, check versionCheck) error {
 	if c.Config().Packages.UpdateCheck != on {
-		err := c.WriteConfig(fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigIf(check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
 			return d.Set(configdoc.Bool(on), "packages", "update_check")
 		}))
 		if err != nil {
@@ -558,8 +558,13 @@ func (c *Core) handleSetup(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
+		check := c.ifMatchCheck(r)
+		if err := c.checkOnDisk(check); err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
 		if req.UpdateCheck != nil {
-			if err := c.SetUpdateCheck(*req.UpdateCheck); err != nil {
+			if err := c.SetUpdateCheck(*req.UpdateCheck, check); err != nil {
 				c.writeChangeError(w, err)
 				return
 			}
