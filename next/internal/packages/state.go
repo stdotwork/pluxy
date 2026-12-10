@@ -96,7 +96,7 @@ type stateFile struct {
 }
 
 func LoadState(dir string) (s State, ok bool, err error) {
-	b, err := os.ReadFile(filepath.Join(dir, StateFile))
+	b, err := private.ReadFile(filepath.Join(dir, StateFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return State{}, false, nil
 	}

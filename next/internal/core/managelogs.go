@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"math"
 	"mime"
 	"net/http"
@@ -118,7 +119,7 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 		respond.Error(w, http.StatusNotFound, "not_found", "no log file of that name")
 		return
 	}
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		respond.Error(w, http.StatusNotFound, "not_found", "no log file of that name")
 		return

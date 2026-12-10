@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -22,6 +21,7 @@ import (
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/commands"
 	"github.com/stdotwork/pluxy/next/internal/hooks"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/routers"
 	"github.com/stdotwork/pluxy/next/internal/rules"
 	"github.com/stdotwork/pluxy/next/internal/uipiece"
@@ -409,7 +409,7 @@ func (m *Manifest) readThemes(files []string) ([]Theme, error) {
 }
 
 func readLimited(name string, limit int64) ([]byte, error) {
-	f, err := os.Open(name)
+	f, err := private.Open(name)
 	if err != nil {
 		return nil, err
 	}

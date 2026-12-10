@@ -12,6 +12,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -61,7 +62,7 @@ func readSignInFile(path string) (signInFile, error) {
 	case !info.Mode().IsRegular():
 		return signInFile{}, &editError{http.StatusConflict, "conflict", path + " is not a regular file, so pluxy leaves it alone"}
 	}
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		return signInFile{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 	}

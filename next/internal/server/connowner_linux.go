@@ -7,16 +7,17 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"net/netip"
-	"os"
 	"strconv"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 const tcpEstablished = "01"
 
 func connOwner(peer, local netip.AddrPort) (uint32, bool) {
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		b, err := os.ReadFile(table)
+		b, err := private.ReadFile(table)
 		if err != nil {
 			continue
 		}

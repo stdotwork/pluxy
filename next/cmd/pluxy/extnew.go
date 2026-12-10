@@ -239,7 +239,7 @@ func (p *newPackage) useSDK(sdk string) error {
 	if err != nil {
 		return err
 	}
-	b, err := os.ReadFile(filepath.Join(abs, "go.mod"))
+	b, err := private.ReadFile(filepath.Join(abs, "go.mod"))
 	first, _, _ := bytes.Cut(bytes.TrimSpace(b), []byte("\n"))
 	if err != nil || string(bytes.TrimSpace(first)) != "module "+sdkModule {
 		return usageError{fmt.Sprintf("--sdk %s is not pluxy's next folder: it has no go.mod for %s", sdk, sdkModule)}

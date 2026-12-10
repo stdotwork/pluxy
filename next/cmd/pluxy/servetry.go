@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -62,7 +63,7 @@ func tryPackage(ctx context.Context, c *core.Core, source string) (management.Pa
 	if spec.file == "" {
 		return c.Install(ctx, spec.req)
 	}
-	f, err := os.Open(spec.file)
+	f, err := private.Open(spec.file)
 	if err != nil {
 		return management.Package{}, err
 	}
