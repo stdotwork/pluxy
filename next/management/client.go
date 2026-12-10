@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/bounded"
 )
 
 var maxReply int64 = 64 << 20
@@ -121,12 +123,12 @@ func (c *Client) callRaw(ctx context.Context, method, path string, query url.Val
 
 func (c *Client) readReply(r io.Reader, method, path string) ([]byte, error) {
 	limit := maxReply
-	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	b, err := bounded.ReadAll(r, limit)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, fmt.Errorf("reply of %s %s is over the %s limit", method, path, formatLimit(limit))
+	}
 	if err != nil {
 		return nil, c.cutOff(method, path, err)
-	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("reply of %s %s is over the %s limit", method, path, formatLimit(limit))
 	}
 	return b, nil
 }
