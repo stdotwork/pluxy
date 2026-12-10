@@ -105,7 +105,7 @@ func TestWebSocketTurnPastTheHeldLimitFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: NewHandler(src)}
+	srv := &http.Server{Handler: NewHandler(src, nil)}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 

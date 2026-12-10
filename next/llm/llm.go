@@ -692,6 +692,9 @@ type Error struct {
 	// RefusedBy, set only by core, is the ID of the package whose rule or hook refused the request
 	// or ended its reply. It never travels over the protocol.
 	RefusedBy string `json:"-"`
+	// Paused, set only by core, is the provider package whose accounts routing held back because
+	// it kept failing, when that is why the request ended. It never travels over the protocol.
+	Paused string `json:"-"`
 	// Routed, set only by core, is the same explanation for core's own log: routing sets it on
 	// every error that ends a request, also when routing.explain keeps Explain from the client.
 	// It never travels over the protocol or reaches a client.

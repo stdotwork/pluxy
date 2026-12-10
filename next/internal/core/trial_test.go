@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -242,20 +243,10 @@ func TestAnInstallOverATrialReplacesIt(t *testing.T) {
 func loggingPackage(t *testing.T, id string) string {
 	t.Helper()
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	prog, err := os.ReadFile(self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "ext"), prog, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	program := testenv.Program(t, dir, "ext")
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": id, "version": "0.0.1", "protocol": []int{protocol.Version},
-		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"},
+		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program},
 	})
 	if err := os.WriteFile(filepath.Join(dir, "pluxy-extension.json"), m, 0o644); err != nil {
 		t.Fatal(err)

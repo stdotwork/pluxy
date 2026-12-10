@@ -45,6 +45,14 @@ const t = strings("routing.rules", {
   keepalive: "Keep a waiting answer open (seconds)",
   keepaliveAbout:
     "For a tool that does not stream, pluxy sends a blank line this often while the AI service works, so the tool does not give up. 0 sends nothing until the answer.",
+  headerTimeout: "Wait for an AI service to start answering (seconds)",
+  headerTimeoutAbout:
+    "Default for every account before pluxy tries another. Until you change it, requests that do not stream have no start limit. 0 turns the limit off.",
+  idleTimeout: "Longest pause while an answer is coming in (seconds)",
+  idleTimeoutAbout:
+    "Default for every account. Ends a stalled answer, or tries another account if nothing has arrived yet. 0 turns the limit off.",
+  totalTimeout: "Longest total time for an answer (seconds)",
+  totalTimeoutAbout: "Default for every account from start to finish. 0 turns the limit off.",
   notNumber: "Enter a number.",
   notWhole: "Enter a whole number.",
   tooSmall: "Enter {min} or more.",
@@ -64,6 +72,7 @@ export interface RuleDef {
   nullable?: boolean;
   jsonOnly?: boolean;
   perShown?: number;
+  defaultValue?: number;
 }
 
 export const RULES: readonly RuleDef[] = [
@@ -147,6 +156,36 @@ export const RULES: readonly RuleDef[] = [
     jsonOnly: true,
     perShown: 1000,
   },
+  {
+    key: "routing.timeouts.header_ms",
+    kind: "number",
+    file: { json: "routing.timeouts.header_ms" },
+    min: 0,
+    max: 2_592_000,
+    jsonOnly: true,
+    perShown: 1000,
+    defaultValue: 60_000,
+  },
+  {
+    key: "routing.timeouts.idle_ms",
+    kind: "number",
+    file: { json: "routing.timeouts.idle_ms" },
+    min: 0,
+    max: 2_592_000,
+    jsonOnly: true,
+    perShown: 1000,
+    defaultValue: 300_000,
+  },
+  {
+    key: "routing.timeouts.total_ms",
+    kind: "number",
+    file: { json: "routing.timeouts.total_ms" },
+    min: 0,
+    max: 2_592_000,
+    jsonOnly: true,
+    perShown: 1000,
+    defaultValue: 600_000,
+  },
 ];
 
 export interface RuleWords {
@@ -175,6 +214,9 @@ const WORDS: Record<string, () => RuleWords> = {
   "routing.pause_provider_after": () => ({ name: t("pauseAfter"), about: t("pauseAfterAbout") }),
   "routing.max_provider_attempts": () => ({ name: t("providerAttempts"), about: t("providerAttemptsAbout") }),
   "routing.nonstream_keepalive_ms": () => ({ name: t("keepalive"), about: t("keepaliveAbout") }),
+  "routing.timeouts.header_ms": () => ({ name: t("headerTimeout"), about: t("headerTimeoutAbout") }),
+  "routing.timeouts.idle_ms": () => ({ name: t("idleTimeout"), about: t("idleTimeoutAbout") }),
+  "routing.timeouts.total_ms": () => ({ name: t("totalTimeout"), about: t("totalTimeoutAbout") }),
 };
 
 export const ruleWords = (key: string): RuleWords => (WORDS[key] ?? (() => ({ name: key, about: "" })))();

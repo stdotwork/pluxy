@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -37,18 +39,6 @@ func redactionExtension() Extension {
 				Redact(ctx, testDerived)
 				return out.Send(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "refused " + testAccessToken + " and " + testDerived,
 					Raw: json.RawMessage(`{"detail":"` + testAccessToken + `","also":"` + testDerived + `"}`)}})
-			case "split-body":
-				Redact(ctx, testDerived)
-				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
-					return err
-				}
-				half := len(testDerived) / 2
-				for _, piece := range []string{"before " + testAccessToken[:5], testAccessToken[5:] + " mid " + testDerived[:half], testDerived[half:] + " after"} {
-					if err := out.Body(piece); err != nil {
-						return err
-					}
-				}
-				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 			case "split-body-held-at-finish":
 				if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
 					return err
@@ -196,15 +186,6 @@ func TestStreamEventsAreRedacted(t *testing.T) {
 			t.Errorf("response.start = %+v, want the registered secret redacted", r.Response)
 		}
 	})
-	t.Run("a secret split across body pieces", func(t *testing.T) {
-		body := bodyOf(t, socket, account, "split-body")
-		if strings.Contains(body, testAccessToken) || strings.Contains(body, testDerived) || strings.Contains(body, testAccessToken[:5]) || strings.Contains(body, testDerived[:len(testDerived)/2]) {
-			t.Errorf("the body carries part of a secret: %q", body)
-		}
-		if !strings.HasPrefix(body, "before ") || !strings.HasSuffix(body, " after") || strings.Count(body, protocol.Redacted) != 2 || !strings.Contains(body, " mid ") {
-			t.Errorf("body = %q, want the text around both secrets kept and each replaced by %s", body, protocol.Redacted)
-		}
-	})
 	t.Run("text held back in case a secret follows is sent when the reply finishes", func(t *testing.T) {
 		if body := bodyOf(t, socket, account, "split-body-held-at-finish"); body != "tail "+testAccessToken[:6] {
 			t.Errorf("body = %q, want %q", body, "tail "+testAccessToken[:6])
@@ -220,6 +201,38 @@ func TestStreamEventsAreRedacted(t *testing.T) {
 		if r.Error == nil || !strings.Contains(r.Error.Message, testDerived) || strings.Contains(r.Error.Message, testAccessToken) {
 			t.Errorf("got %+v, want the credential redacted and the unregistered secret left", r.Error)
 		}
+	})
+}
+
+func TestStreamBodyNeverLeaksASecretCutAcrossPieces(t *testing.T) {
+	var round atomic.Pointer[secretshapes.LeakCase]
+	socket, _, _ := startServe(t, Extension{ID: "test/redact-body", Version: "0.0.0",
+		Generate: func(ctx context.Context, _ Call, out *Stream) error {
+			c := round.Load()
+			Redact(ctx, c.Secrets[1:]...)
+			if err := out.StartBody(llm.FormatOpenAIChat, "text/plain"); err != nil {
+				return err
+			}
+			for _, piece := range c.Pieces {
+				if err := out.Body(piece); err != nil {
+					return err
+				}
+			}
+			return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+		},
+	})
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 7, Secrets: 3, Glued: true, WholeRunes: true}, func(c secretshapes.LeakCase) []string {
+		round.Store(&c)
+		account := &protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: c.Secrets[0]}}
+		creds := []*protocol.Credential{account.Credential}
+		for _, s := range c.Secrets[1:] {
+			creds = append(creds, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: s})
+		}
+		body := bodyOf(t, socket, account, "m")
+		if want := protocol.NewRedactor(creds...).String(c.Text); body != want {
+			t.Fatalf("body = %q, want what the redactor makes of the whole text, %q", body, want)
+		}
+		return []string{body}
 	})
 }
 
