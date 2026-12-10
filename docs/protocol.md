@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.55
+# pluxy extension protocol, version 0.56
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -614,6 +614,7 @@ Core opens a connection and writes one call frame:
 | `settings`, `generation` | Since 0.39, for `attach`: the package's settings and the config revision the program was started for (see [The attach connection](#the-attach-connection)). |
 | `command` | Since 0.45, for `command`: the command to run, its arguments and whether its output reaches a terminal (see [Commands](#commands)). |
 | `raw_parts` | Since 0.49, for `generate`: true when core takes [`raw.part`](#events) events on the call. Core sets it only for an extension that reports `protocol_minor` 49 or more. Absent: false. |
+| `refresh_reason` | Since 0.56, for `refresh`: why core renews the credential (see [`refresh`](#refresh)). |
 
 An extension that gets an `op` it does not know replies with an `error` event whose code is
 `unsupported`.
@@ -1917,8 +1918,16 @@ from an error, and from the program's output while the call runs, as for a login
 ### `refresh`
 
 ```json
-{"type": "call", "id": "c-12", "op": "refresh", "account": {"id": "work", "settings": {...}, "credential": {...}}}
+{"type": "call", "id": "c-12", "op": "refresh", "account": {"id": "work", "settings": {...}, "credential": {...}}, "refresh_reason": "scheduled"}
 ```
+
+Since 0.56, and only to an extension that reports `protocol_minor` 56 or more, `refresh_reason` says why
+core renews the credential, for a provider whose token endpoint takes the reason: `scheduled` (the
+time core renews it at has come: its `refresh_at`, or an earlier one for a sign-in it
+[shares](#lease)), `expiry` (its `expires_at` is within 5 minutes or past), `rejected` (the upstream
+refused it) or `manual` (someone asked for a renewal through the management API). A renewal already
+running when another reason comes up carries the reason of the one that started it. An extension that
+does not know the value treats it as absent.
 
 The reply is one frame: `refresh.done` with the renewed credential, whole (core replaces the
 stored one with it; keep the old refresh token when the provider did not send a new one), or an
@@ -3013,7 +3022,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.55. An extension reports the minor version it
+raise the minor version: this document is version 0.56. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3079,4 +3088,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.53 | A model's `native` entry and a model list's `native_format` ([`models`](#models)). |
 | 0.54 | What a provider declares about its credentials: describe's `credential`, with the `data` members that are not secret and its upstream's public key prefixes ([What a provider declares](#what-a-provider-declares), [Secrets](#secrets)). |
 | 0.55 | Previews: `preview` on a [route call](#route-calls). |
+| 0.56 | A refresh call's `refresh_reason` ([`refresh`](#refresh)). |
 

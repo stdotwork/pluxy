@@ -1412,13 +1412,13 @@ func (p provider) Login(ctx context.Context, account protocol.Account, login pro
 	return &leasedLogin{LoginCall: g.Login(ctx, account, login), release: release}
 }
 
-func (p provider) Refresh(ctx context.Context, account protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p provider) Refresh(ctx context.Context, account protocol.Account, reason string) (*protocol.Credential, *llm.Error) {
 	g, release := p.c.lease(p.id)
 	if g == nil {
 		return nil, unavailableEvent(p.id).Error
 	}
 	defer release()
-	return g.Refresh(ctx, account)
+	return g.Refresh(ctx, account, reason)
 }
 
 func (p provider) LoginFile(ctx context.Context, existing *protocol.Account, login protocol.Login) (*protocol.FileAccount, *llm.Error) {
