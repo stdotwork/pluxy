@@ -102,6 +102,7 @@ type Core struct {
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
+	resetting      sync.Map
 	pkgDir         string
 	registryClient *http.Client
 

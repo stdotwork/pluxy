@@ -1447,6 +1447,15 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 				l.Models[j] = r.String(l.Models[j])
 			}
 		}
+		q.Resets = slices.Clone(q.Resets)
+		for i := range q.Resets {
+			x := &q.Resets[i]
+			x.ID, x.Label, x.Reason = r.String(x.ID), r.String(x.Label), r.String(x.Reason)
+			x.Clears = slices.Clone(x.Clears)
+			for j := range x.Clears {
+				x.Clears[j] = r.String(x.Clears[j])
+			}
+		}
 		ev.AccountQuota = &q
 	}
 	if ev.Opaque != nil {

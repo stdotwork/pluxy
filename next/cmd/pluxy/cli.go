@@ -64,6 +64,7 @@ type opts struct {
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
 	linkName                                       string
+	requestID                                      string
 	session                                        string
 }
 
@@ -226,6 +227,13 @@ var commands = []command{
 		run: runAccountTest},
 	{words: "account quota", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota"}, summary: "an account's usage windows, as its provider reports them",
 		run: runAccountQuota},
+	{words: "account use-reset", args: []string{"id", "reset"}, routes: []string{"GET /accounts/{id}/quota", "POST /accounts/{id}/resets/use"},
+		summary: "spend one of an account's banked resets, which resets its usage limits and cannot be undone; account quota lists them",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.yes, "yes", false, "use the reset without asking")
+			fs.StringVar(&o.requestID, "request-id", "", "the `id` a failed attempt printed, to retry it: the same id never spends a second reset")
+		},
+		run: runAccountUseReset},
 	{words: "account quota-history", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota/history"},
 		summary: "the quota readings pluxy kept of an account, oldest first, without asking its provider",
 		flags: func(fs *flag.FlagSet, o *opts) {

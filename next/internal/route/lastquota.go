@@ -41,7 +41,7 @@ func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) {
 		return
 	}
 	kept := *q
-	kept.Limits = slices.Clone(q.Limits)
+	kept.Limits, kept.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.keepReading(id, QuotaReading{At: at, Checked: at, Quota: &kept, Source: SourceCheck}, asked, at)
@@ -60,7 +60,7 @@ func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time
 		merged = mergedQuota(prev.Quota, q)
 	} else {
 		merged = *q
-		merged.Limits = slices.Clone(q.Limits)
+		merged.Limits, merged.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
 	}
 	r = QuotaReading{At: asked, Checked: prev.Checked, Quota: &merged, Source: SourceReply}
 	s.keepReading(id, r, asked, at)
@@ -76,7 +76,7 @@ func (s *State) keepReading(id string, r QuotaReading, asked, now time.Time) {
 
 func mergedQuota(prev, q *protocol.Quota) protocol.Quota {
 	out := *prev
-	out.Limits, out.Raw = slices.Clone(prev.Limits), nil
+	out.Limits, out.Resets, out.Raw = slices.Clone(prev.Limits), cloneResets(prev.Resets), nil
 	if q.Plan != "" {
 		out.Plan = q.Plan
 	}
@@ -96,8 +96,22 @@ func mergedQuota(prev, q *protocol.Quota) protocol.Quota {
 	return out
 }
 
+func cloneResets(resets []protocol.QuotaReset) []protocol.QuotaReset {
+	out := slices.Clone(resets)
+	for i := range out {
+		out[i].Clears = slices.Clone(out[i].Clears)
+	}
+	return out
+}
+
 func sameQuota(a, b *protocol.Quota) bool {
 	if a.Plan != b.Plan || a.PlanTier != b.PlanTier || a.PlanEndsAt != b.PlanEndsAt || len(a.Limits) != len(b.Limits) {
+		return false
+	}
+	if !slices.EqualFunc(a.Resets, b.Resets, func(x, y protocol.QuotaReset) bool {
+		return x.ID == y.ID && x.Label == y.Label && x.Left == y.Left && x.ExpiresAt == y.ExpiresAt &&
+			x.Usable == y.Usable && x.Reason == y.Reason && slices.Equal(x.Clears, y.Clears)
+	}) {
 		return false
 	}
 	for i := range a.Limits {

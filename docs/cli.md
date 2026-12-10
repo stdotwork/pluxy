@@ -607,7 +607,21 @@ Send one small request through an account. An account that only shows its quota 
 
 ### `pluxy account quota <id>`
 
-An account's usage windows, as its provider reports them: it asks the provider now.
+An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now.
+
+### `pluxy account use-reset <id> <reset>`
+
+Spend one of an account's banked resets, which resets some of its usage limits and cannot be undone.
+`pluxy account quota <id>` lists the resets under `resets:`, each with the `<reset>` id to give here.
+Without `--yes` it asks `Use reset "<label>" on <id>? It cannot be undone. [y/N]` on a terminal, and
+refuses to run without one: add `--yes`. It prints the outcome and how many resets are left. When
+the provider's answer is lost (exit 1 with a 502), the command prints a request id: run it again with
+`--request-id <id>`, which never spends a second reset.
+
+| Flag | What it does |
+| --- | --- |
+| `--request-id <id>` | the `id` a failed attempt printed, to retry it: the same id never spends a second reset |
+| `--yes` | use the reset without asking |
 
 ### `pluxy account quota-history <id>`
 

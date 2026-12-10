@@ -26,7 +26,6 @@ type settings struct {
 	Gate             string   `json:"gate"`
 	FiveHourResetsAt int64    `json:"five_hour_resets_at"`
 	WeeklyResetsAt   int64    `json:"weekly_resets_at"`
-	ManualResets     *int64   `json:"manual_resets"`
 	ExhaustedUntil   int64    `json:"exhausted_until"`
 	ExhaustedFile    string   `json:"exhausted_file"`
 	GenerateLog      string   `json:"generate_log"`
@@ -599,10 +598,6 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if w := s.ModelWindow; w != nil {
 		limits = append(limits, protocol.QuotaLimit{ID: "model_weekly", Label: "Model weekly limit", UsedPercent: pct(w.Percent), ResetsAt: w.ResetsAt,
 			WindowSeconds: weeklyWindowSec, Models: w.Models})
-	}
-	if s.ManualResets != nil {
-		n := float64(*s.ManualResets)
-		limits = append(limits, protocol.QuotaLimit{ID: "reset_credits", Label: "Manual resets", Remaining: &n, Unit: "resets"})
 	}
 	return &protocol.Quota{Plan: plan, PlanEndsAt: 1924992000, Limits: limits}, nil
 }

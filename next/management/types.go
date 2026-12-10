@@ -420,6 +420,18 @@ type QuotaReply struct {
 	Quota     *protocol.Quota `json:"quota"`
 }
 
+type UseResetRequest struct {
+	Reset     string `json:"reset"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+type UseResetReply struct {
+	Outcome   string      `json:"outcome"`
+	Message   string      `json:"message,omitempty"`
+	RequestID string      `json:"request_id"`
+	Quota     *QuotaReply `json:"quota"`
+}
+
 type QuotaHistoryReply struct {
 	Account  string       `json:"account"`
 	Readings []QuotaReply `json:"readings"`
