@@ -1,5 +1,5 @@
 {
-  "description": "A function's local $ref references are inlined and its $defs removed before xAI sees the schema.",
+  "description": "A function's local $ref references and $defs are sent as written to xAI; CLIProxyAPI inlined them and stripped $defs.",
   "source": [
     "core/internal/runtime/executor/xai_executor_request.go",
     "core/internal/runtime/executor/xai_executor_execute.go",
@@ -163,6 +163,28 @@
       "kind": "intended",
       "reason": "The xAI extension names itself in its User-Agent (pluxy-xai and its version) and does not copy the Grok CLI's identity; today's core sends the Grok workspace's User-Agent unless the client sent one.",
       "want": "pluxy-xai/0.1.0"
+    },
+    {
+      "path": "upstream[0].body.tools[0].parameters",
+      "kind": "intended",
+      "reason": "xAI documents support for $ref and $defs in tool schemas, so pluxy sends the schema as written instead of inlining local refs as CLIProxyAPI did.",
+      "want": {
+        "$defs": {
+          "Unit": {
+            "enum": [
+              "c",
+              "f"
+            ],
+            "type": "string"
+          }
+        },
+        "properties": {
+          "unit": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "type": "object"
+      }
     },
     {
       "path": "client.events[*].data.response.usage.input_tokens_details",

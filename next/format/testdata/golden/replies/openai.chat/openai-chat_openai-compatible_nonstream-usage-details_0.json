@@ -1,0 +1,220 @@
+{
+  "case": "openai-chat/openai-compatible/nonstream-usage-details#0",
+  "format": "openai.chat",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "chatcmpl-corpus",
+        "model": "gpt-test-upstream",
+        "created": 1700000001,
+        "format": "openai.chat",
+        "raw": {
+          "system_fingerprint": "fp_corpus"
+        }
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "message"
+      }
+    },
+    {
+      "type": "text.delta",
+      "index": 0,
+      "delta": "Hi there."
+    },
+    {
+      "type": "item.end",
+      "index": 0
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "stop",
+        "raw_reason": "stop"
+      },
+      "usage": {
+        "input_tokens": 9,
+        "output_tokens": 3,
+        "cached_input_tokens": 4,
+        "reasoning_tokens": 1,
+        "raw": {
+          "prompt_tokens": 9,
+          "completion_tokens": 3,
+          "total_tokens": 12,
+          "prompt_tokens_details": {
+            "cached_tokens": 4
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 1
+          },
+          "cost": 0.0001
+        }
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "body": {
+        "content": [
+          {
+            "text": "Hi there.",
+            "type": "text"
+          }
+        ],
+        "id": "chatcmpl-corpus",
+        "model": "gpt-test-upstream",
+        "role": "assistant",
+        "stop_reason": "end_turn",
+        "stop_sequence": null,
+        "type": "message",
+        "usage": {
+          "cache_read_input_tokens": 4,
+          "input_tokens": 5,
+          "output_tokens": 3,
+          "output_tokens_details": {
+            "thinking_tokens": 1
+          }
+        }
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "response.system_fingerprint",
+          "detail": "reply field with no place in a Message"
+        },
+        {
+          "kind": "dropped",
+          "path": "usage.cost",
+          "detail": "usage field with no place in a Message"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "body": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Hi there."
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "gpt-test-upstream",
+        "responseId": "chatcmpl-corpus",
+        "usageMetadata": {
+          "cachedContentTokenCount": 4,
+          "candidatesTokenCount": 2,
+          "promptTokenCount": 9,
+          "thoughtsTokenCount": 1,
+          "totalTokenCount": 12
+        }
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "response.system_fingerprint",
+          "detail": "reply field with no place in a GenerateContentResponse"
+        },
+        {
+          "kind": "dropped",
+          "path": "usage.cost",
+          "detail": "usage field with no place in usageMetadata"
+        }
+      ]
+    },
+    "openai.chat": {
+      "body": {
+        "id": "chatcmpl-corpus",
+        "object": "chat.completion",
+        "created": 1700000001,
+        "model": "gpt-test-upstream",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hi there."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 9,
+          "completion_tokens": 3,
+          "total_tokens": 12,
+          "prompt_tokens_details": {
+            "cached_tokens": 4
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 1
+          },
+          "cost": 0.0001
+        },
+        "system_fingerprint": "fp_corpus"
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "background": false,
+        "created_at": 1700000001,
+        "error": null,
+        "id": "chatcmpl-corpus",
+        "incomplete_details": null,
+        "model": "m",
+        "object": "response",
+        "output": [
+          {
+            "content": [
+              {
+                "annotations": [],
+                "logprobs": [],
+                "text": "Hi there.",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_chatcmpl-corpus_0",
+            "role": "assistant",
+            "status": "completed",
+            "type": "message"
+          }
+        ],
+        "status": "completed",
+        "usage": {
+          "input_tokens": 9,
+          "input_tokens_details": {
+            "cached_tokens": 4
+          },
+          "output_tokens": 3,
+          "output_tokens_details": {
+            "reasoning_tokens": 1
+          },
+          "total_tokens": 12
+        }
+      },
+      "losses": [
+        {
+          "kind": "dropped",
+          "path": "response.system_fingerprint",
+          "detail": "reply field with no place in a Response"
+        },
+        {
+          "kind": "dropped",
+          "path": "usage.cost",
+          "detail": "usage field with no place in a Response"
+        }
+      ]
+    }
+  }
+}

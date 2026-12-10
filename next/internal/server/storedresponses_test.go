@@ -40,7 +40,7 @@ func TestBackgroundResponsesStayOnTheirAccount(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("a", 10), restAccount("b", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	pinB := map[string]string{PinHeader: state.PublicID("b")}
 
 	create := `{"model":"gpt-test","background":true,"input":"hi"}`
@@ -112,7 +112,7 @@ func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, nil, state, restAccount("chat", 10), restAccount("responses", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	create := []byte(`{"model":"gpt-test","background":true,"input":"hi"}`)
 
 	w := restCall(h, http.MethodPost, "/v1/responses", "application/json", create, nil)
@@ -135,7 +135,7 @@ func TestGeneratePinsByPreviousResponse(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, u.generate, state, restAccount("a", 10), restAccount("b", 0)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	pinB := map[string]string{PinHeader: state.PublicID("b")}
 	stored := func(body string) string {
 		t.Helper()
@@ -198,7 +198,7 @@ func TestInputTokensAfterAnAccountSaidThePreviousResponseIsNotThere(t *testing.T
 		u.cannotCount = func(account string) bool { return account == "chat" }
 		src := &swapSource{}
 		src.g.Store(restGeneration(t, u, nil, nil, restAccount(order[0], 10), restAccount(order[1], 0)))
-		w := postEndpoint(NewHandler(src), "/v1/responses/input_tokens", `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"the previous turns are long"}`, nil)
+		w := postEndpoint(NewHandler(src, nil), "/v1/responses/input_tokens", `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"the previous turns are long"}`, nil)
 		tried, _ := u.take()
 		if w.Code == http.StatusOK || !slices.Equal(tried, order) {
 			t.Errorf("%v: %d %s after %v, want the not-here error, not core's estimate", order, w.Code, w.Body, tried)
@@ -218,7 +218,7 @@ func TestOpenAIRequestNamingAResourceOnAHeldAccount(t *testing.T) {
 		src := &swapSource{}
 		a, b := restAccount("a", 10), restAccount("b", 0)
 		src.g.Store(restGeneration(t, u, u.generate, state, a, b))
-		h := NewHandler(src)
+		h := NewHandler(src, nil)
 		pinB := map[string]string{PinHeader: state.PublicID("b")}
 		response := replyID(t, postEndpoint(h, "/v1/responses", `{"model":"gpt-test","input":"hi"}`, pinB))
 		file := replyID(t, restCall(h, http.MethodPost, "/v1/files", "text/plain", []byte("x"), pinB))
@@ -259,7 +259,7 @@ func TestAContinuationNoAccountHasStaysOffOtherExtensions(t *testing.T) {
 		}
 		src := &swapSource{}
 		src.g.Store(&Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: u.generate, Endpoint: u.endpoint})
-		w := postEndpoint(NewHandler(src), path, `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
+		w := postEndpoint(NewHandler(src, nil), path, `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
 		tried, _ := u.take()
 		if w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
 			t.Errorf("%s: %d %s after %v, want a's not-here error and no call to the other extension's account", path, w.Code, w.Body, tried)
@@ -276,7 +276,7 @@ func TestAContinuationGoesOnToItsOwnExtensionOnlyUnderReject(t *testing.T) {
 	u.refuse = func(account string) bool { return account == "chat" }
 	src := &swapSource{}
 	src.g.Store(restGeneration(t, u, u.generate, nil, restAccount("a", 10), restAccount("chat", 0)))
-	w := postEndpoint(NewHandler(src), "/v1/responses", `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
+	w := postEndpoint(NewHandler(src, nil), "/v1/responses", `{"model":"gpt-test","previous_response_id":"resp_nowhere","input":"more"}`, nil)
 	u.mu.Lock()
 	tried, reqs := u.tried, u.reqs
 	u.mu.Unlock()

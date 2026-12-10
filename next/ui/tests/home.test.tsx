@@ -85,7 +85,7 @@ const pool = () => {
     account("old", { label: "Old", extension: codex, kind: "oauth", state: "reauth_required" }),
   ];
   const windows = new Map<string, Windows>([
-    ["work", read("Max 20x", 38, 22)],
+    ["work", read("Ultra", 38, 22)],
     ["home", read("Max 5x", 81, 64)],
     ["side", read("Pro", 100, 7, HOUR)],
     ["claude-key", { state: "none", limits: [], plan: "API" }],
@@ -144,7 +144,7 @@ describe("pools by provider and kind of access", () => {
     const [c] = providersOf({ accounts, windows, running, now: NOW });
     const plans = c?.pools.flatMap((p) => p.members.map((m) => [m.account.id, m.plan?.name, m.plan?.step]));
     expect(plans).toEqual([
-      ["work", "Max 20x", "200"],
+      ["work", "Ultra", "200"],
       ["home", "Max 5x", "100"],
       ["side", "Pro", "20"],
       ["team", undefined, undefined],

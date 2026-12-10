@@ -108,10 +108,10 @@ func TestStreamWriterEndsAStreamThatHoldsMoreThanItsLimit(t *testing.T) {
 			t.Fatalf("last event = %q, want message_stop", last)
 		}
 	})
-	t.Run("a block started again gives back what the first one held", func(t *testing.T) {
+	t.Run("a waiting block started again still holds its text until it is sent", func(t *testing.T) {
 		s := newHeldStream(t)
-		s.write(toolStart(1), toolDelta(1, heldLimit), toolStart(1), toolDelta(1, heldLimit))
-		s.noError()
+		s.write(toolStart(1), toolDelta(1, heldLimit), toolStart(1))
+		s.overflows(toolDelta(1, 1), finish)
 	})
 	t.Run("the signature of a held block counts", func(t *testing.T) {
 		s := newHeldStream(t)

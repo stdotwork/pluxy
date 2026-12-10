@@ -6,14 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -201,15 +200,39 @@ func gitRepoWith(t *testing.T, files map[string]string) string {
 	return bare
 }
 
+func TestMain(m *testing.M) {
+	testenv.ApplyProgramEnv()
+	switch os.Getenv("PACKAGESTEST_PROGRAM") {
+	case "filter":
+		_ = os.WriteFile(os.Getenv("PACKAGESTEST_MARKER"), nil, 0o644)
+		_, _ = io.Copy(os.Stdout, os.Stdin)
+		os.Exit(0)
+	case "git":
+		fakeGitWithAChild()
+	case "sleep":
+		time.Sleep(30 * time.Second)
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func fakeGitWithAChild() {
+	child := exec.Command(os.Getenv("PACKAGESTEST_SLEEPER"))
+	if err := child.Start(); err != nil {
+		os.Exit(1)
+	}
+	_ = os.WriteFile(os.Getenv("PACKAGESTEST_PIDFILE"), []byte(strconv.Itoa(child.Process.Pid)), 0o644)
+	_ = child.Wait()
+	os.Exit(0)
+}
+
 func TestGitCloneRunsNoFilterFromTheUsersConfig(t *testing.T) {
 	bare := gitRepoWith(t, map[string]string{".gitattributes": "* filter=probe\n"})
 	marker := filepath.Join(t.TempDir(), "filter-ran")
-	probe := filepath.Join(t.TempDir(), "probe")
-	if err := os.WriteFile(probe, []byte("#!/bin/sh\ntouch '"+marker+"'\nexec cat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	probeDir := t.TempDir()
+	probe := filepath.Join(probeDir, testenv.Program(t, probeDir, "probe", "PACKAGESTEST_PROGRAM=filter", "PACKAGESTEST_MARKER="+marker))
 	global := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(global, []byte("[filter \"probe\"]\n\tsmudge = "+probe+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(global, []byte("[filter \"probe\"]\n\tsmudge = "+filepath.ToSlash(probe)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
@@ -299,15 +322,11 @@ func TestCloneCapCountsLinksAndFolders(t *testing.T) {
 }
 
 func TestCancelledGitStopsItsChildren(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a shell script stands in for git")
-	}
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "child.pid")
-	fake := filepath.Join(dir, "git")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nsleep 30 &\necho $! > '"+pidFile+"'\nwait\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	sleeperDir := t.TempDir()
+	sleeper := filepath.Join(sleeperDir, testenv.Program(t, sleeperDir, "sleeper", "PACKAGESTEST_PROGRAM=sleep"))
+	fake := filepath.Join(dir, testenv.Program(t, dir, "git", "PACKAGESTEST_PROGRAM=git", "PACKAGESTEST_SLEEPER="+sleeper, "PACKAGESTEST_PIDFILE="+pidFile))
 	setFor(t, &gitProgram, fake)
 	setFor(t, &GitTimeout, 300*time.Millisecond)
 	in, _ := installer(t, "")
@@ -323,10 +342,9 @@ func TestCancelledGitStopsItsChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, _ := os.FindProcess(pid)
-	t.Cleanup(func() { _ = child.Kill() })
+	t.Cleanup(func() { _ = testenv.KillProcess(pid) })
 	deadline := time.Now().Add(3 * time.Second)
-	for child.Signal(syscall.Signal(0)) == nil {
+	for testenv.ProcessExists(pid) {
 		if time.Now().After(deadline) {
 			t.Fatalf("git's child %d still runs after the clone was cancelled", pid)
 		}

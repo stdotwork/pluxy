@@ -98,6 +98,10 @@ func forgetAll(store *resources.Store, refs []binding) {
 	}
 }
 
+func notIdempotent(method string) bool {
+	return method == http.MethodPost || method == http.MethodPatch
+}
+
 func notHereError(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeUnsupported && (e.Status == http.StatusNotFound || e.Status == http.StatusMethodNotAllowed)
 }
