@@ -1113,6 +1113,8 @@ const CacheWrite1hMinor = 62
 
 const ReportedCostMinor = 64
 
+const ReasoningFieldMinor = 65
+
 const CodeExecutionsMinor = 32
 
 const OutputMediaMinor = 33
@@ -1178,6 +1180,11 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 			errCopy.Usage = &usageCopy
 			ev.Error = &errCopy
 		}
+	}
+	if e.info.ProtocolMinor < ReasoningFieldMinor && ev.Item != nil && ev.Item.ReasoningField != "" {
+		itemCopy := *ev.Item
+		itemCopy.ReasoningField = ""
+		ev.Item = &itemCopy
 	}
 	if e.info.ProtocolMinor < CodeExecutionsMinor {
 		ev.CodeExecutions = nil

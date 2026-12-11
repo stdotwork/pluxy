@@ -3,6 +3,8 @@ package openaichat
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 // reasoningFields are the fields a Chat message or delta may carry reasoning in. Upstreams name
@@ -22,6 +24,16 @@ func (f reasoningFields) text() string {
 		return t
 	}
 	return detailsText(f.Details)
+}
+
+func (f reasoningFields) field() string {
+	switch {
+	case fieldText(f.ReasoningContent) != "":
+		return llm.ReasoningFieldReasoningContent
+	case fieldText(f.Reasoning) != "":
+		return llm.ReasoningFieldReasoning
+	}
+	return ""
 }
 
 func fieldText(raw json.RawMessage) string {
