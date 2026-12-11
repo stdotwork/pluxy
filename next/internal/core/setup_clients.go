@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -167,18 +169,20 @@ func atCoreV1(address, coreURL string) bool {
 	return ok && atCore(base, coreURL)
 }
 
-// Go opens a "tcp" listener on 0.0.0.0, :: or no host as one IPv6 socket that takes IPv4 as well
-// when the system allows it (it turns IPV6_V6ONLY off, whatever the system's default), and
-// otherwise as a socket of the address's own family. A listener on 0.0.0.0 opened the same way
-// shows which: the system names it by an IPv6 address only in the first case.
 var wildcardDualStack = sync.OnceValue(func() bool {
-	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
+		var err error
+		if cerr := c.Control(func(fd uintptr) { err = allowIPv4(fd) }); cerr != nil {
+			return cerr
+		}
+		return err
+	}}
+	ln, err := lc.Listen(context.Background(), "tcp6", "[::1]:0")
 	if err != nil {
 		return false
 	}
-	defer ln.Close()
-	a, ok := ln.Addr().(*net.TCPAddr)
-	return ok && a.IP.To4() == nil
+	ln.Close()
+	return true
 })
 
 func codexBaseURL(address string) string {
