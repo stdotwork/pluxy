@@ -25,7 +25,7 @@ const (
 	summaryVersion      = 1
 	seqMarkVersion      = 1
 	defaultCloseTimeout = 5 * time.Second
-	defaultFlushTimeout = 200 * time.Millisecond
+	defaultFlushTimeout = 2 * time.Second
 	dayLayout           = "2006-01-02"
 	daySuffix           = ".jsonl"
 	summarySubdir       = "summary"
@@ -427,6 +427,7 @@ func (s *Store) countWriteError(ev Event, err error) {
 }
 
 func (s *Store) writeEvent(w *dayWriter, e Event) error {
+	defer s.wrote.Add(1)
 	t := e.Timestamp
 	if t.IsZero() {
 		t = e.recorded
@@ -608,24 +609,58 @@ func (s *Store) flushWriter() {
 	closed := s.closed
 	s.mu.Unlock()
 	if closed {
-		select {
-		case <-s.done:
-		case <-time.After(s.flushTimeout):
-		}
+		s.awaitWriter(func(stalled <-chan time.Time) bool {
+			select {
+			case <-s.done:
+				return true
+			case <-stalled:
+				return false
+			}
+		})
 		return
 	}
 	ack := make(chan struct{})
-	select {
-	case s.flushCh <- ack:
-	case <-s.done:
-		return
-	case <-time.After(s.flushTimeout):
+	queued := false
+	s.awaitWriter(func(stalled <-chan time.Time) bool {
+		select {
+		case s.flushCh <- ack:
+			queued = true
+			return true
+		case <-s.done:
+			return true
+		case <-stalled:
+			return false
+		}
+	})
+	if !queued {
 		return
 	}
-	select {
-	case <-ack:
-	case <-s.done:
-	case <-time.After(s.flushTimeout):
+	s.awaitWriter(func(stalled <-chan time.Time) bool {
+		select {
+		case <-ack:
+			return true
+		case <-s.done:
+			return true
+		case <-stalled:
+			return false
+		}
+	})
+}
+
+func (s *Store) awaitWriter(wait func(stalled <-chan time.Time) (finished bool)) {
+	seen := s.wrote.Load()
+	for {
+		timer := time.NewTimer(s.flushTimeout)
+		finished := wait(timer.C)
+		timer.Stop()
+		if finished {
+			return
+		}
+		now := s.wrote.Load()
+		if now == seen {
+			return
+		}
+		seen = now
 	}
 }
 
