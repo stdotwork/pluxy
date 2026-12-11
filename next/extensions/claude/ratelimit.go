@@ -13,22 +13,21 @@ import (
 )
 
 const (
-	hUnifiedStatus      = "Anthropic-Ratelimit-Unified-Status"
-	hUnifiedReset       = "Anthropic-Ratelimit-Unified-Reset"
-	h5hStatus           = "Anthropic-Ratelimit-Unified-5h-Status"
-	h5hReset            = "Anthropic-Ratelimit-Unified-5h-Reset"
-	h5hUtilization      = "Anthropic-Ratelimit-Unified-5h-Utilization"
-	h7dStatus           = "Anthropic-Ratelimit-Unified-7d-Status"
-	h7dReset            = "Anthropic-Ratelimit-Unified-7d-Reset"
-	h7dUtilization      = "Anthropic-Ratelimit-Unified-7d-Utilization"
-	h7dOIStatus         = "Anthropic-Ratelimit-Unified-7d_oi-Status"
-	h7dOIReset          = "Anthropic-Ratelimit-Unified-7d_oi-Reset"
-	h7dOIUtilization    = "Anthropic-Ratelimit-Unified-7d_oi-Utilization"
-	hOverageStatus      = "Anthropic-Ratelimit-Unified-Overage-Status"
-	hOverageReset       = "Anthropic-Ratelimit-Unified-Overage-Reset"
-	hOverageUtilization = "Anthropic-Ratelimit-Unified-Overage-Utilization"
-	hOverageReason      = "Anthropic-Ratelimit-Unified-Overage-Disabled-Reason"
-	hRepresentative     = "Anthropic-Ratelimit-Unified-Representative-Claim"
+	hUnifiedStatus   = "Anthropic-Ratelimit-Unified-Status"
+	hUnifiedReset    = "Anthropic-Ratelimit-Unified-Reset"
+	h5hStatus        = "Anthropic-Ratelimit-Unified-5h-Status"
+	h5hReset         = "Anthropic-Ratelimit-Unified-5h-Reset"
+	h5hUtilization   = "Anthropic-Ratelimit-Unified-5h-Utilization"
+	h7dStatus        = "Anthropic-Ratelimit-Unified-7d-Status"
+	h7dReset         = "Anthropic-Ratelimit-Unified-7d-Reset"
+	h7dUtilization   = "Anthropic-Ratelimit-Unified-7d-Utilization"
+	h7dOIStatus      = "Anthropic-Ratelimit-Unified-7d_oi-Status"
+	h7dOIReset       = "Anthropic-Ratelimit-Unified-7d_oi-Reset"
+	h7dOIUtilization = "Anthropic-Ratelimit-Unified-7d_oi-Utilization"
+	hOverageStatus   = "Anthropic-Ratelimit-Unified-Overage-Status"
+	hOverageReset    = "Anthropic-Ratelimit-Unified-Overage-Reset"
+	hOverageReason   = "Anthropic-Ratelimit-Unified-Overage-Disabled-Reason"
+	hRepresentative  = "Anthropic-Ratelimit-Unified-Representative-Claim"
 )
 
 // maxLimitWait is the longest window Anthropic has (7 days) plus an hour for clock skew. A later

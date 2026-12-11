@@ -1121,14 +1121,6 @@ const GeminiEmbeddingsMinor = 36
 
 const UnifiedRateLimitHeadersMinor = 60
 
-var rateLimitHeaderGates = []struct {
-	minor int
-	name  func(string) bool
-}{
-	{CodexRateLimitHeadersMinor, llm.CodexRateLimitHeaderName},
-	{UnifiedRateLimitHeadersMinor, llm.AnthropicUnifiedRateLimitHeaderName},
-}
-
 func hasRateLimitHeader(h map[string]string, name func(string) bool) bool {
 	for k := range h {
 		if name(k) {
@@ -1138,18 +1130,12 @@ func hasRateLimitHeader(h map[string]string, name func(string) bool) bool {
 	return false
 }
 
-func withoutRateLimitHeaders(h map[string]string, name func(string) bool) map[string]string {
-	var out map[string]string
-	for k, v := range h {
-		if name(k) {
-			continue
-		}
-		if out == nil {
-			out = make(map[string]string, len(h))
-		}
-		out[k] = v
-	}
-	return out
+var rateLimitHeaderGates = []struct {
+	minor int
+	name  func(string) bool
+}{
+	{CodexRateLimitHeadersMinor, llm.CodexRateLimitHeaderName},
+	{UnifiedRateLimitHeadersMinor, llm.AnthropicUnifiedRateLimitHeaderName},
 }
 
 func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
@@ -1196,12 +1182,12 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 		}
 		if ev.Response != nil && hasRateLimitHeader(ev.Response.Headers, gate.name) {
 			respCopy := *ev.Response
-			respCopy.Headers = withoutRateLimitHeaders(respCopy.Headers, gate.name)
+			respCopy.Headers = llm.WithoutRateLimitHeaders(respCopy.Headers, gate.name)
 			ev.Response = &respCopy
 		}
 		if ev.Error != nil && hasRateLimitHeader(ev.Error.Headers, gate.name) {
 			errCopy := *ev.Error
-			errCopy.Headers = withoutRateLimitHeaders(errCopy.Headers, gate.name)
+			errCopy.Headers = llm.WithoutRateLimitHeaders(errCopy.Headers, gate.name)
 			ev.Error = &errCopy
 		}
 	}

@@ -211,12 +211,24 @@ func (c *call) explained(e *llm.Error) *llm.Error {
 		return e
 	}
 	x := *e
+	if c.severalAccounts() {
+		x.Headers = llm.WithoutRateLimitHeaders(x.Headers, llm.AnthropicUnifiedRateLimitHeaderName)
+	}
 	x.Routed = c.explain()
 	x.Routed.Model = c.req.LLM.Model
 	if c.r.cfg.ExplainOn() {
 		x.Explain = public(x.Routed)
 	}
 	return &x
+}
+
+func (c *call) severalAccounts() bool {
+	for _, t := range c.capable {
+		if t.a.ID != c.capable[0].a.ID {
+			return true
+		}
+	}
+	return false
 }
 
 func public(x *llm.Explain) *llm.Explain {

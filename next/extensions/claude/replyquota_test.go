@@ -219,25 +219,15 @@ func TestHeaderQuotaPercent(t *testing.T) {
 	}
 }
 
-func TestHeaderQuotaReadsTheOverageWindows(t *testing.T) {
+func TestHeaderQuotaReadsTheOverageIncludedWindow(t *testing.T) {
 	q := headerQuota(http.Header{
 		h7dOIStatus: {"allowed"}, h7dOIUtilization: {"0.12"}, h7dOIReset: {"1794646800"},
-		hOverageStatus: {"allowed"}, hOverageUtilization: {"0.5"}, hOverageReset: {"1796083200"},
+		hOverageStatus: {"allowed"}, "Anthropic-Ratelimit-Unified-Overage-Utilization": {"0.5"}, hOverageReset: {"1796083200"},
 	})
-	if q == nil || len(q.Limits) != 2 {
-		t.Fatalf("limits = %+v", q)
+	if q == nil || len(q.Limits) != 1 {
+		t.Fatalf("limits = %+v, want only the 7d_oi window: extra usage is read from the usage endpoint, with its amounts", q)
 	}
-	for i, want := range []struct {
-		id      string
-		percent float64
-		resets  int64
-	}{{"seven_day_overage_included", 12, 1794646800}, {"overage", 50, 1796083200}} {
-		l := q.Limits[i]
-		if l.ID != want.id || !l.Feature || !near(l.UsedPercent, want.percent) || l.ResetsAt != want.resets {
-			t.Errorf("limit %d = %+v, want %+v", i, l, want)
-		}
-	}
-	if q := headerQuota(http.Header{hOverageStatus: {"rejected"}, hOverageReset: {"1796083200"}}); q != nil {
-		t.Errorf("an overage refusal with no utilization is not a used-up window: %+v", q)
+	if l := q.Limits[0]; l.ID != "seven_day_overage_included" || !l.Feature || !near(l.UsedPercent, 12) || l.ResetsAt != 1794646800 {
+		t.Errorf("limit = %+v", l)
 	}
 }

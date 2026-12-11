@@ -403,3 +403,60 @@ func TestAnthropicUnifiedRateLimitValuesAreShaped(t *testing.T) {
 		}
 	}
 }
+
+func TestAnthropicUnifiedRateLimitHeadersComeFirstUnderTheCap(t *testing.T) {
+	h := http.Header{}
+	for _, n := range anthropicPerMinuteRateLimitHeaders {
+		h.Set(n, "1")
+	}
+	for _, n := range anthropicUnifiedRateLimitHeaders {
+		switch {
+		case strings.HasSuffix(n, "-reset"), strings.HasSuffix(n, "-utilization"), strings.HasSuffix(n, "-surpassed-threshold"):
+			h.Set(n, "1")
+		default:
+			h.Set(n, "allowed")
+		}
+	}
+	extracted := ExtractRateLimitHeaders(FormatAnthropicMessages, h)
+	filtered := FilterRateLimitHeaders(FormatAnthropicMessages, flatten(h))
+	for what, got := range map[string]map[string]string{"extract": extracted, "filter": filtered} {
+		if len(got) != MaxRateLimitHeaders {
+			t.Errorf("%s kept %d headers, want %d", what, len(got), MaxRateLimitHeaders)
+		}
+		for _, n := range anthropicUnifiedRateLimitHeaders {
+			if got[n] == "" {
+				t.Errorf("%s dropped %s under the cap", what, n)
+			}
+		}
+	}
+}
+
+func TestAnthropicUnifiedResetValues(t *testing.T) {
+	name := "anthropic-ratelimit-unified-reset"
+	for v, ok := range map[string]bool{"1796977445": true, "2026-12-11T07:24:05Z": true, "-1": false, "6m0s": false, "soon": false, "": false} {
+		if got := ValidRateLimitHeaders(map[string]string{name: v}) == nil; got != ok {
+			t.Errorf("%q accepted = %v, want %v", v, got, ok)
+		}
+	}
+}
+
+func TestWithoutRateLimitHeaders(t *testing.T) {
+	h := map[string]string{"a": "1", "b": "2"}
+	if got := WithoutRateLimitHeaders(h, func(n string) bool { return n == "a" }); !maps.Equal(got, map[string]string{"b": "2"}) || len(h) != 2 {
+		t.Errorf("got %v, input %v", got, h)
+	}
+	if got := WithoutRateLimitHeaders(h, func(string) bool { return false }); !maps.Equal(got, h) {
+		t.Errorf("nothing to drop: %v", got)
+	}
+	if got := WithoutRateLimitHeaders(h, func(string) bool { return true }); got != nil {
+		t.Errorf("everything dropped: %v", got)
+	}
+}
+
+func flatten(h http.Header) map[string]string {
+	out := make(map[string]string, len(h))
+	for k := range h {
+		out[k] = h.Get(k)
+	}
+	return out
+}
