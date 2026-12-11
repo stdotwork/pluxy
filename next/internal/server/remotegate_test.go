@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -154,6 +155,9 @@ func TestManagementGateOwnAddress(t *testing.T) {
 }
 
 func TestManagementGateOwnAddressOverTheNetwork(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("CI") == "" {
+		t.Skip("listening beyond loopback raises a Windows Firewall prompt on a desktop; this runs in CI")
+	}
 	addrs := networkAddresses(t)
 	if len(addrs) == 0 {
 		if os.Getenv("CI") != "" {

@@ -126,6 +126,7 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	body = cleanToolSchemas(body)
+	body = fixSystemInstruction(fixSignatures(body, signatureHostOf(s)))
 	body = fixTurns(body, s.Vertex != nil, !tr.Passthrough)
 	send := &reporting{out: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
 	if !tr.Passthrough {

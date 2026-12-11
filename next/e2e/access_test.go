@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -185,6 +186,7 @@ func TestManagementRemoteGate(t *testing.T) {
 }
 
 func TestCLIAtCoreNetworkAddress(t *testing.T) {
+	skipListenBeyondLoopbackOnADesktop(t)
 	host := networkAddress(t)
 	if host == "" {
 		if os.Getenv("CI") != "" {
@@ -208,6 +210,13 @@ func TestCLIAtCoreNetworkAddress(t *testing.T) {
 	}
 	if resp := managementFrom(t, base, "198.51.100.9", managementKey); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("a call at %s forwarded by a proxy core does not trust: %d, want 403", base, resp.StatusCode)
+	}
+}
+
+func skipListenBeyondLoopbackOnADesktop(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" && os.Getenv("CI") == "" {
+		t.Skip("listening beyond loopback raises a Windows Firewall prompt on a desktop; this runs in CI")
 	}
 }
 
