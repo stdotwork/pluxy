@@ -550,6 +550,7 @@ dependencies = [
  "pluxy-files",
  "pluxy-program",
  "saphyr",
+ "serde",
  "serde_json",
  "sha2",
  "toml_edit",

@@ -247,7 +247,7 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     }
     root.insert("autoCompactWindow".into(), json!(s.max_context_tokens));
     root.insert("autoCompactEnabled".into(), json!(!s.disable_auto_compact));
-    Json::render(&Value::Object(root))
+    Json::render_like(&Value::Object(root), before)
 }
 
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, Error> {

@@ -12,6 +12,7 @@ getrandom = "0.4"
 pluxy-files = { path = "../files" }
 pluxy-program = { path = "../program" }
 # Keys keep their order and numbers their digits in the files the library rewrites.
+serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 sha2 = "=0.11.1"
 # The in-place config editors, each behind its own feature so a tool compiles only the parser it uses.
