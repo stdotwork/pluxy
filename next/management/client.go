@@ -35,12 +35,7 @@ type APIError struct {
 	Body          []byte
 }
 
-func (e *APIError) Error() string {
-	if e.Code == "" {
-		return e.Message
-	}
-	return e.Message + " (" + e.Code + ")"
-}
+func (e *APIError) Error() string { return e.Message }
 
 type UnreachableError struct {
 	URL string

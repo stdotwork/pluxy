@@ -11,7 +11,9 @@ import (
 
 func FuzzParseRequest(f *testing.F) {
 	parse := func(body []byte) (llm.Request, error) { return geminigenerate.ParseRequest("gemini-x", true, body) }
-	formattest.FuzzParse(f, "../..", llm.FormatGeminiGenerate, parse, geminigenerate.EncodeRequest)
+	formattest.FuzzParse(f, "../..", llm.FormatGeminiGenerate, parse, func(in llm.Request) ([]byte, []llm.Loss, error) {
+		return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+	})
 }
 
 func FuzzStreamDecoder(f *testing.F) {

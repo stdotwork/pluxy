@@ -15,7 +15,9 @@ var formatEncoders = map[string]func(llm.Request) ([]byte, []llm.Loss, error){
 	llm.FormatOpenAIResponses:   openairesponses.EncodeRequest,
 	llm.FormatOpenAIChat:        openaichat.EncodeRequest,
 	llm.FormatAnthropicMessages: anthropicmessages.EncodeRequest,
-	llm.FormatGeminiGenerate:    geminigenerate.EncodeRequest,
+	llm.FormatGeminiGenerate: func(in llm.Request) ([]byte, []llm.Loss, error) {
+		return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+	},
 }
 
 func TestReplayedCitationsAreNotDropped(t *testing.T) {
@@ -74,7 +76,7 @@ func TestDocumentCitationSettingStillDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, losses, err := geminigenerate.EncodeRequest(roundTripReq(t, req))
+	_, losses, err := geminigenerate.EncodeRequestWith(roundTripReq(t, req), geminigenerate.EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -67,7 +67,7 @@ func TestAllowedFunctionNamesToChat(t *testing.T) {
 				t.Errorf("Chat tool_choice = %s, want allowed_tools mode %s tools %q", body, c.wantMode, c.wantNames)
 			}
 
-			back, _, err := EncodeRequest(req)
+			back, _, err := EncodeRequestWith(req, EncodeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +115,7 @@ func TestAllowedToolsFromChatToGemini(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			body, losses, err := EncodeRequest(req)
+			body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

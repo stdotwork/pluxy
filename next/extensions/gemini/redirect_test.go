@@ -14,13 +14,13 @@ import (
 
 func trustProbe(t *testing.T, p sdktest.RedirectProbe) {
 	t.Helper()
-	originalClient, originalToken := client, tokenClient
+	originalClient, originalToken := client, authClient
 	trusting := func() http.RoundTripper {
 		return sdk.Upstream(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: p.RootCAs}})
 	}
 	client = &http.Client{Transport: trusting(), CheckRedirect: originalClient.CheckRedirect}
-	tokenClient = &http.Client{Transport: trusting(), CheckRedirect: originalToken.CheckRedirect}
-	t.Cleanup(func() { client, tokenClient = originalClient, originalToken })
+	authClient = &http.Client{Transport: trusting(), CheckRedirect: originalToken.CheckRedirect}
+	t.Cleanup(func() { client, authClient = originalClient, originalToken })
 }
 
 func probeAccount(t *testing.T, p sdktest.RedirectProbe) protocol.Account {
@@ -69,7 +69,7 @@ func TestCredentialedRequestsDoNotFollowCrossOriginRedirects(t *testing.T) {
 	t.Run("api key login", func(t *testing.T) {
 		sdktest.CrossOriginRedirects(t, func(ctx context.Context, p sdktest.RedirectProbe) error {
 			trustProbe(t, p)
-			_, err := apiKeyLogin(ctx, settings{BaseURL: p.URL}, p.Secret)
+			_, err := apiKeyLogin(ctx, sdk.LoginCall{Input: map[string]string{"api_key": p.Secret}}, settings{BaseURL: p.URL})
 			return err
 		})
 	})

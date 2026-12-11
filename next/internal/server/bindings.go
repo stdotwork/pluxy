@@ -76,6 +76,24 @@ func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
 	}
 }
 
+func (g *Generation) keepToServers(rr *route.Request, format string) {
+	also := rr.Extensions
+	serves := func(extension string) bool {
+		formats := g.info(extension).EndpointFormats
+		return len(formats) == 0 || slices.Contains(formats, format)
+	}
+	rr.Extensions = func(extension string) bool {
+		return (also == nil || also(extension)) && serves(extension)
+	}
+	model := rr.LLM.Model
+	mayServe := func(a route.Account) bool {
+		return model == "" || len(a.Models) == 0 || slices.ContainsFunc(a.Models, func(m route.ModelEntry) bool { return m.Name == model || m.Alias == model })
+	}
+	if rr.Only == "" && g.Router != nil && slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return !serves(a.Extension) && mayServe(a) }) {
+		rr.Only = "only an account whose extension serves " + format + " can serve it"
+	}
+}
+
 func (g *Generation) keepToGemini(rr *route.Request, uses string) {
 	rr.Extensions = func(extension string) bool {
 		return host.PayloadChannel(g.info(extension), extension) == geminiChannel

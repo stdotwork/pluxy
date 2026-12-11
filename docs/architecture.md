@@ -202,7 +202,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
   only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
-  makes it follow none, for login and token requests. Antigravity, Claude, Codex, xAI and
+  makes it follow none, for login and token requests. Antigravity, Claude, Codex, Gemini, xAI and
   `next/examples/oauth` build their clients with `sdk.NewClient` (Claude's login and token requests
   use its one client, which follows same-origin redirects); the other provider extensions still
   build their own clients and redirect checks. Codex's token renewal and sign-in code exchange have
@@ -218,7 +218,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   (error text and codes, raw data, response and call IDs, usage and the like; the deltas and item
   names of generated events are left as they are, those of candidate events are not), from every
   error a handler returns, and from `Stream.Body` pieces, including a secret cut between two pieces
-  and one registered after the piece that carried it, while that piece is still held back.
+  and one registered after the piece that carried it, while that piece is still held back. Gemini
+  registers the Vertex AI access token it gets for a service account key this way.
 - `sdk.RetryAfter` reads an upstream's `Retry-After`: seconds, fractions of a second or an HTTP
   date, at most `sdk.MaxRetryAfter`. For a 429 whose code is `rate_limit`, `sdk.RateLimitRetryAfter`
   falls back to `sdk.RateLimitReset` when `Retry-After` is absent or unusable. That reads the
@@ -235,7 +236,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   endpoint. `sdk.RefusesModel` reads a 403's message the same way, so a refusal of one model rests
   that model and not the account.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
-  refine it for one upstream. An error returned as `*llm.Error` sets its
+  refine it for one upstream. It reads the error as an object, the first element of an array (as
+  Google's OpenAI-compatible endpoint sends it) or a string, and a 429 with no wait in its headers
+  waits for the `retryDelay` of a Google `RetryInfo` in the error's details. `sdk.ReadStatusBody`
+  reads a body the same way. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
   `cancelled` when the context ended.
 - `sdk.RelayStream` reads an upstream's SSE body, sends the events a format package's stream
@@ -244,13 +248,15 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
   when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
   whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity, Claude, Codex and xAI relay their streams with
+  retryable only before any event was sent. Antigravity, Claude, Codex, Gemini and xAI relay their streams with
   `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
   extension's own screen or classifier returns, and is retryable only when the probe was never
-  sent. xAI's API key sign-in uses it.
+  sent. The API key sign-ins of Gemini and xAI use it. Gemini checks a Gemini API key against the
+  model list, and a Vertex AI express mode key with a `countTokens` request, the cheapest call express
+  mode serves.
 - `sdk.BindKeyAddress` records on an API key the address its sign-in checked it against, when that
   is not the provider's own, and `sdk.BoundKey` reads it back. `sdk.KeyAt` refuses a URL outside it,
   and `sdk.WithKeyAddress` with `sdk.KeyRedirect` keeps redirects inside it. The Claude and Codex
@@ -413,7 +419,15 @@ match.
   (`next/extensions/codex/bootstrap.go`), so an overload, rate limit or used-up quota the upstream
   sends inside a stream it has opened reaches core before anything else and moves to another
   account, as does one that arrives after the 5 seconds when nothing was sent yet. A WebSocket
-  client sees `response.created`, and can interrupt, only once the hold ends. A 401 on a sign-in
+  client sees `response.created`, and can interrupt, only once the hold ends. A Responses
+  WebSocket keeps the whole conversation even while its turns run on an upstream WebSocket
+  (`next/internal/server/responses_ws.go`), so routing only prefers the client socket's account
+  (`route.Request.Prefer`): while that account is busy and not blocked the turn is refused as busy
+  rather than moved, and a turn the account refuses before any content moves to another account
+  over HTTP with the whole conversation. A fresh `response.create` after an upstream WebSocket turn
+  starts the kept conversation again, as the upstream does. When a turn served on an upstream
+  WebSocket leaves a conversation past 24 MiB, the request body limit, core drops its copy and the
+  socket's later turns are pinned to that account. A 401 on a sign-in
   account first renews the credential and retries once, unless its provider already refused to
   renew it. A prompt over the context window fails that request alone and blocks nothing.
 - A provider whose upstream keeps failing is paused (`next/internal/route/pause.go`): after

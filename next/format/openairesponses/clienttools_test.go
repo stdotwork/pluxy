@@ -36,7 +36,9 @@ type target struct {
 func targets() []target {
 	return []target{
 		{"messages", llm.FormatAnthropicMessages, anthropicmessages.EncodeRequest, anthropicmessages.ToolNames, readMessages, 64},
-		{"gemini", llm.FormatGeminiGenerate, geminigenerate.EncodeRequest, geminigenerate.ToolNames, readGemini, 128},
+		{"gemini", llm.FormatGeminiGenerate, func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		}, geminigenerate.ToolNames, readGemini, 128},
 		{"chat", llm.FormatOpenAIChat, openaichat.EncodeRequest, openaichat.ToolNames, readChat, 64},
 	}
 }
@@ -1170,7 +1172,7 @@ func TestAgentMessageTranslation(t *testing.T) {
 	})
 
 	t.Run("gemini", func(t *testing.T) {
-		b, _, err := geminigenerate.EncodeRequest(req)
+		b, _, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
@@ -564,9 +565,10 @@ func TestVertexImportOtherAccountWithTheIDIsRefused(t *testing.T) {
 	k := newImportKey(t, "import@demo.iam.gserviceaccount.example")
 	tok.accept(k)
 
+	express := geminitest.New(t)
 	var started map[string]any
 	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "vertex-demo", "extension": "pluxy/gemini", "method": "api_key",
-		"input": map[string]string{"api_key": "express-key-e2e"}, "settings": map[string]any{"vertex": map[string]any{}}}, &started); code != http.StatusAccepted {
+		"input": map[string]string{"api_key": express.IssueKey()}, "settings": map[string]any{"base_url": express.URL, "vertex": map[string]any{}}}, &started); code != http.StatusAccepted {
 		t.Fatalf("POST /accounts = %d %v", code, started)
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {

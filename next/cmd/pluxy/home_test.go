@@ -225,8 +225,8 @@ func TestInitWritesPluxysHome(t *testing.T) {
 	first, _ := os.ReadFile(h.homeCfg)
 	out.Reset()
 	errOut.Reset()
-	if code := initConfig([]string{"-port", "0"}, &out, &errOut, h.getenv); code != exitFailed {
-		t.Errorf("init again: %d, want %d", code, exitFailed)
+	if code := initConfig([]string{"-port", "0"}, &out, &errOut, h.getenv); code != exitChange {
+		t.Errorf("init again: %d, want %d", code, exitChange)
 	}
 	mustContain(t, "init again", errOut.String(), h.homeCfg+" already exists", "pluxy serve,")
 	if again, _ := os.ReadFile(h.homeCfg); !bytes.Equal(first, again) {
@@ -238,7 +238,7 @@ func TestInitWritesPluxysHome(t *testing.T) {
 	writeConfig(t, filepath.Join(dir2, "config.json"), 18412, "fake-folder-key")
 	out.Reset()
 	errOut.Reset()
-	if code := initConfig([]string{"-port", "0"}, &out, &errOut, h2.getenv); code != exitFailed {
+	if code := initConfig([]string{"-port", "0"}, &out, &errOut, h2.getenv); code != exitChange {
 		t.Errorf("init beside config.json: %d", code)
 	}
 	mustContain(t, "init beside config.json", errOut.String(), "already exists. Start core with: pluxy serve -config "+filepath.Join(dir2, "config.json"))

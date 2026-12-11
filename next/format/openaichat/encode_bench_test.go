@@ -31,20 +31,10 @@ func benchRequest() llm.Request {
 
 func BenchmarkEncodeRequest(b *testing.B) {
 	req := benchRequest()
-	b.Run("new", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			if _, _, err := EncodeRequest(req); err != nil {
-				b.Fatal(err)
-			}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, _, err := EncodeRequest(req); err != nil {
+			b.Fatal(err)
 		}
-	})
-	b.Run("old", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			if _, _, err := encodeRequestRef(req); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
+	}
 }
