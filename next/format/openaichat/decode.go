@@ -633,7 +633,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		if r := ch.Delta.text() + ch.Delta.Content.thinkingText(); r != "" {
 			d.closeItem(&d.text, &out)
 			if d.reasoning < 0 {
-				d.reasoning = d.open(llm.ItemReasoning, &out, llm.ItemStart{})
+				d.reasoning = d.open(llm.ItemReasoning, &out, llm.ItemStart{ReasoningField: ch.Delta.field()})
 			}
 			out = append(out, llm.Event{Type: llm.EventReasoningDelta, Index: d.reasoning, Delta: r})
 		}
@@ -1297,7 +1297,7 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		reasoning := m.text() + m.Content.thinkingText()
 		tagged, text := parseThink(content)
 		if reasoning != "" {
-			item(llm.ItemStart{Kind: llm.ItemReasoning}, reasoning, llm.EventReasoningDelta, nil, nil)
+			item(llm.ItemStart{Kind: llm.ItemReasoning, ReasoningField: m.field()}, reasoning, llm.EventReasoningDelta, nil, nil)
 		}
 		if tagged != "" && tagged != reasoning {
 			item(llm.ItemStart{Kind: llm.ItemReasoning}, tagged, llm.EventReasoningDelta, nil, nil)

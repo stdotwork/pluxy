@@ -61,6 +61,7 @@ type chatMessage struct {
 	ToolCalls        []json.RawMessage `json:"tool_calls"`
 	ToolCallID       string            `json:"tool_call_id"`
 	ReasoningContent *string           `json:"reasoning_content"`
+	Reasoning        json.RawMessage   `json:"reasoning"`
 }
 
 type chatToolCall struct {
@@ -345,11 +346,28 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 		return nil, err
 	}
 	var items []llm.Item
-	if m.Role == llm.RoleAssistant && m.ReasoningContent != nil && *m.ReasoningContent != "" {
-		items = append(items, llm.Item{Type: llm.ItemTypeReasoning, Text: *m.ReasoningContent,
-			Origin: &llm.Origin{Format: format, Path: path + ".reasoning_content"}})
+	known := []string{"role", "content", "tool_calls", "tool_call_id"}
+	if m.Role == llm.RoleAssistant {
+		field, text := llm.ReasoningFieldReasoningContent, ""
+		if m.ReasoningContent != nil {
+			text = *m.ReasoningContent
+		}
+		if text == "" {
+			field = llm.ReasoningFieldReasoning
+			if json.Unmarshal(m.Reasoning, &text) != nil {
+				text = ""
+			}
+		}
+		if text != "" {
+			items = append(items, llm.Item{Type: llm.ItemTypeReasoning, Text: text,
+				Origin: &llm.Origin{Format: format, Path: path + "." + field}})
+			known = append(known, field)
+		}
 	}
-	origin := rawjson.Origin(format, path, obj, []string{"role", "content", "tool_calls", "tool_call_id", "reasoning_content"}, nil)
+	if m.ReasoningContent != nil && !slices.Contains(known, llm.ReasoningFieldReasoningContent) {
+		known = append(known, llm.ReasoningFieldReasoningContent)
+	}
+	origin := rawjson.Origin(format, path, obj, known, nil)
 	if len(parts) > 0 || len(m.ToolCalls) == 0 || len(origin.Raw) > 0 {
 		items = append(items, llm.Item{Type: llm.ItemTypeMessage, Role: m.Role, Content: parts, TextContent: textContent, Origin: origin})
 	}
@@ -437,6 +455,7 @@ type outMessage struct {
 	Role             string            `json:"role"`
 	Content          any               `json:"content,omitempty"`
 	ReasoningContent string            `json:"reasoning_content,omitempty"`
+	Reasoning        string            `json:"reasoning,omitempty"`
 	ToolCalls        []json.RawMessage `json:"tool_calls,omitempty"`
 	ToolCallID       string            `json:"tool_call_id,omitempty"`
 
@@ -717,12 +736,17 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	}
 
 	var msgs []*outMessage
-	reasoning := ""
+	reasoning, reasoningField := "", ""
+	takeReasoning := func(m *outMessage) {
+		m.setReasoning(reasoning, reasoningField)
+		reasoning, reasoningField = "", ""
+	}
 	flushReasoning := func() {
 		if reasoning != "" {
 			empty := ""
-			msgs = append(msgs, &outMessage{Role: llm.RoleAssistant, Content: &empty, ReasoningContent: reasoning})
-			reasoning = ""
+			m := &outMessage{Role: llm.RoleAssistant, Content: &empty}
+			takeReasoning(m)
+			msgs = append(msgs, m)
 		}
 	}
 	var relay toolMedia
@@ -752,6 +776,9 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				e.lose(llm.LossApproximated, p, "reasoning summary sent as the next assistant message's reasoning_content")
 			}
 			e.kept(it.Origin)
+			if reasoning == "" {
+				reasoningField = reasoningFieldOf(it.Origin)
+			}
 			reasoning = joinReasoning(reasoning, it.Text)
 		case llm.ItemTypeMessage:
 			if emptyForeign(it, format) {
@@ -794,7 +821,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			}
 			m := &outMessage{Role: it.Role, Content: content, raw: raw}
 			if it.Role == llm.RoleAssistant {
-				m.ReasoningContent, reasoning = reasoning, ""
+				takeReasoning(m)
 			}
 			msgs = append(msgs, m)
 		case llm.ItemTypeToolCall:
@@ -806,7 +833,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				msgs = append(msgs, last)
 			}
 			if reasoning != "" {
-				last.ReasoningContent, reasoning = reasoning, ""
+				takeReasoning(last)
 			}
 			if it.Custom {
 				var tc customToolCall
@@ -1025,6 +1052,21 @@ func joinContent(have, next any) any {
 		return nil
 	}
 	return append(parts(have), parts(next)...)
+}
+
+func reasoningFieldOf(o *llm.Origin) string {
+	if o != nil && o.Format == format && strings.HasSuffix(o.Path, "."+llm.ReasoningFieldReasoning) {
+		return llm.ReasoningFieldReasoning
+	}
+	return llm.ReasoningFieldReasoningContent
+}
+
+func (m *outMessage) setReasoning(text, field string) {
+	if field == llm.ReasoningFieldReasoning {
+		m.Reasoning = text
+		return
+	}
+	m.ReasoningContent = text
 }
 
 func joinReasoning(have, next string) string {

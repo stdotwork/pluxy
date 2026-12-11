@@ -116,3 +116,23 @@ func TestReportedCostMinorGating(t *testing.T) {
 		t.Errorf("minor %d error usage = %+v, want the cost kept", ReportedCostMinor, got)
 	}
 }
+
+func TestReasoningFieldMinorGating(t *testing.T) {
+	if ReasoningFieldMinor != 65 || protocol.Minor < ReasoningFieldMinor {
+		t.Fatalf("ReasoningFieldMinor = %d and protocol.Minor = %d, want 65 and at least that", ReasoningFieldMinor, protocol.Minor)
+	}
+	start := llm.Event{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemReasoning, ReasoningField: llm.ReasoningFieldReasoning}}
+
+	old := &Extension{info: protocol.Info{ProtocolMinor: ReasoningFieldMinor - 1}}
+	if got := old.normalizeEvent(start).Item; got.Kind != llm.ItemReasoning || got.ReasoningField != "" {
+		t.Errorf("minor %d item = %+v, want the kind and no reasoning field", ReasoningFieldMinor-1, got)
+	}
+	if start.Item.ReasoningField == "" {
+		t.Error("normalising changed the caller's event")
+	}
+
+	current := &Extension{info: protocol.Info{ProtocolMinor: ReasoningFieldMinor}}
+	if got := current.normalizeEvent(start).Item; got.ReasoningField != llm.ReasoningFieldReasoning {
+		t.Errorf("minor %d item = %+v, want the reasoning field kept", ReasoningFieldMinor, got)
+	}
+}
