@@ -7,8 +7,8 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func vertexCallIDs(from string) bool {
-	return from != llm.FormatOpenAIResponses && from != llm.FormatOpenAIChat
+func vertexDropsCallIDs(from string) bool {
+	return from == llm.FormatOpenAIChat || from == llm.FormatOpenAIResponses
 }
 
 func stripCallIDs(body []byte) []byte {

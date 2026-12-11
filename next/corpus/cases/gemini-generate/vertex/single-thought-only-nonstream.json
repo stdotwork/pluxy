@@ -47,6 +47,18 @@
       "kind": "intended",
       "reason": "A request in the upstream's own format passes through unchanged (the plan's same-format passthrough). Today's core rewrites it: it adds model and default safetySettings that turn every filter off, renames functionDeclarations to function_declarations, parameters to parametersJsonSchema and responseSchema to responseJsonSchema, fills in empty functionResponse names, and replaces a thoughtSignature it does not recognise as one Gemini issued (as with this case's synthetic signature) with skip_thought_signature_validator, which throws that reasoning state away. The new core keeps every thought signature on the part it came with, unchecked.",
       "absent": true
+    },
+    {
+      "path": "upstream[1].body.contents[1]",
+      "kind": "intended",
+      "reason": "The new core repairs the turns of a Vertex request in one order, streamed or not: it drops trailing thought-only model turns while keeping at least one of the client's turns, then adds an empty user turn before a leading model turn and after a trailing one. Today's core does that for a stream, but for a reply that is not streamed it adds the leading user turn first, so this request, one thought turn, went upstream as a lone empty user turn.",
+      "want": {"parts": [{"text": "Planning.", "thought": true}], "role": "model"}
+    },
+    {
+      "path": "upstream[1].body.contents[2]",
+      "kind": "intended",
+      "reason": "The new core repairs the turns of a Vertex request in one order, streamed or not: it drops trailing thought-only model turns while keeping at least one of the client's turns, then adds an empty user turn before a leading model turn and after a trailing one. Today's core does that for a stream, but for a reply that is not streamed it adds the leading user turn first, so this request, one thought turn, went upstream as a lone empty user turn.",
+      "want": {"parts": [{"text": ""}], "role": "user"}
     }
   ],
   "recorded_old_core": {

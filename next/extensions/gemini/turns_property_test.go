@@ -109,12 +109,12 @@ func TestFixTurnsAddsOnlyEmptyUserTurnsAndDropsOnlyTrailingThoughts(t *testing.T
 		for i := range turns {
 			turns[i] = kinds[r.IntN(len(kinds))]
 		}
-		vertex, stream, translated := r.IntN(2) == 0, r.IntN(2) == 0, r.IntN(2) == 0
+		vertex, translated := r.IntN(2) == 0, r.IntN(2) == 0
 		body := []byte(`{"contents":[` + strings.Join(turns, ",") + `],"generationConfig":{"seed":9007199254740993},"note":"<a&b>"}`)
-		out := fixTurns(body, vertex, stream, translated)
+		out := fixTurns(body, vertex, translated)
 		fail := func(format string, args ...any) {
 			t.Helper()
-			t.Fatalf(format+"\nvertex=%v stream=%v translated=%v\nin:  %s\nout: %s", append(args, vertex, stream, translated, body, out)...)
+			t.Fatalf(format+"\nvertex=%v translated=%v\nin:  %s\nout: %s", append(args, vertex, translated, body, out)...)
 		}
 		for _, keep := range []string{`"seed":9007199254740993`, `"note":"<a&b>"`} {
 			if !bytes.Contains(out, []byte(keep)) {
@@ -158,7 +158,7 @@ func TestFixTurnsAddsOnlyEmptyUserTurnsAndDropsOnlyTrailingThoughts(t *testing.T
 		if hasTrail != wantTrail {
 			fail("a closing empty user turn is %v, want %v", hasTrail, wantTrail)
 		}
-		if again := fixTurns(out, vertex, stream, translated); !bytes.Equal(again, out) {
+		if again := fixTurns(out, vertex, translated); !bytes.Equal(again, out) {
 			fail("fixing the fixed request changed it again:\n%s", again)
 		}
 		if !hasLead && !hasTrail && k == len(turns) && !bytes.Equal(out, body) {
