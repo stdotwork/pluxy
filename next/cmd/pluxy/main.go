@@ -392,10 +392,10 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 				msg = fmt.Sprintf("%s already exists: pluxy's home has a config. Start core with: pluxy serve, or pick another file with -config.", path)
 			}
 			if *asJSON {
-				return fail(exitFailed, errors.New(msg))
+				return fail(exitChange, changeRefused{msg})
 			}
 			fmt.Fprintf(stderr, "pluxy: %s\n", msg)
-			return exitFailed
+			return exitChange
 		}
 		printError(stderr, *asJSON, err)
 		return exitFailed

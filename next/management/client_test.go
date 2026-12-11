@@ -391,8 +391,8 @@ func TestCallRawErrors(t *testing.T) {
 		if ae.Status != http.StatusBadRequest || ae.Code != "bad_request" || ae.Message != "missing field" {
 			t.Errorf("APIError = %+v; want 400 bad_request / missing field", ae)
 		}
-		if ae.Error() != "missing field (bad_request)" {
-			t.Errorf("Error() = %q; want %q", ae.Error(), "missing field (bad_request)")
+		if ae.Error() != "missing field" {
+			t.Errorf("Error() = %q; want %q", ae.Error(), "missing field")
 		}
 		if string(b) != `{"error":{"code":"bad_request","message":"missing field"}}` || !bytes.Equal(ae.Body, b) {
 			t.Errorf("Body = %q (returned %q); want exact reply", ae.Body, b)

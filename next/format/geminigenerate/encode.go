@@ -72,10 +72,6 @@ type outContent struct {
 	parts []json.RawMessage
 }
 
-func EncodeRequest(req llm.Request) ([]byte, []llm.Loss, error) {
-	return EncodeRequestWith(req, EncodeOptions{})
-}
-
 type EncodeOptions struct {
 	ServiceTier    bool
 	WebSearch      bool

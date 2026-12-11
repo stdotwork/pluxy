@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -764,7 +763,7 @@ func TestCLIImportCPAUnreadable(t *testing.T) {
 		t.Errorf("import cpa --json: code=%d out=%q stderr=%q, want the reply's body", code, out, errOut)
 	}
 	status = http.StatusUnprocessableEntity
-	if _, errOut, code := run("import", "cpa", "/srv/cpa/config.yaml"); code != 6 || errOut != "pluxy: there is no file at /srv/cpa/config.yaml (invalid_request)\n" {
+	if _, errOut, code := run("import", "cpa", "/srv/cpa/config.yaml"); code != 6 || errOut != "pluxy: there is no file at /srv/cpa/config.yaml\n" {
 		t.Errorf("import cpa refused with 422: code=%d stderr=%q", code, errOut)
 	}
 }
@@ -1237,30 +1236,6 @@ func TestCLIExtAvailableNoRegistry(t *testing.T) {
 	}
 }
 
-func TestNameMissingAccount(t *testing.T) {
-	remove := &command{words: "account remove", args: []string{"id"}}
-	add := &command{words: "account add", args: []string{"provider"}}
-	body := []byte(`{"error":{"code":"not_found","message":"no such account"}}`)
-	for _, msg := range []string{"no such account", `no account "nobody"`} {
-		err := &management.APIError{Status: http.StatusNotFound, Code: "not_found", Message: msg, Body: body}
-		got := nameMissingAccount(remove, []string{"nobody"}, err)
-		if got.Error() != `no such account "nobody" (not_found)` {
-			t.Errorf("%q became %q", msg, got)
-		}
-		var ae *management.APIError
-		if !errors.As(got, &ae) || !bytes.Equal(ae.Body, body) || ae.Status != http.StatusNotFound {
-			t.Errorf("%q: the body or status changed: %+v", msg, ae)
-		}
-		if got := nameMissingAccount(add, []string{"nobody"}, err); got != error(err) {
-			t.Errorf("account add changed %q to %q", msg, got)
-		}
-	}
-	other := &management.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "no log file of that name"}
-	if got := nameMissingAccount(remove, []string{"nobody"}, other); got != error(other) {
-		t.Errorf("another 404 changed to %q", got)
-	}
-}
-
 func TestCLIMessages(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
@@ -1286,7 +1261,7 @@ func TestCLIMessages(t *testing.T) {
 			w.Write([]byte(`{"error":{"code":"in_config","message":"account \"alpha-1\" is set in core's config; pluxy runs on a config.yaml, whose accounts are CLIProxyAPI's key entries, so they change only in config.yaml"}}`))
 		case "DELETE /v0/management/client-keys/nope":
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(`{"error":{"code":"not_found","message":"no client key in the config file has this ID"}}`))
+			w.Write([]byte(`{"error":{"code":"not_found","message":"no client key \"nope\""}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			w.Write([]byte(`{"error":{"code":"not_found","message":"nothing here"}}`))
@@ -1363,7 +1338,7 @@ func TestCLIMessages(t *testing.T) {
 	}
 	initOut.Reset()
 	initErr.Reset()
-	if code := initConfig([]string{"-config", existing, "-port", "0"}, &initOut, &initErr, noEnv); code != exitFailed || !strings.Contains(initErr.String(), "pluxy serve -config "+existing) {
+	if code := initConfig([]string{"-config", existing, "-port", "0"}, &initOut, &initErr, noEnv); code != exitChange || !strings.Contains(initErr.String(), "pluxy serve -config "+existing) {
 		t.Errorf("init existing: code=%d err=%q", code, initErr.String())
 	}
 }

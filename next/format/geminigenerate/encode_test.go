@@ -24,7 +24,7 @@ func TestEncodeChatRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestEncodeParallelToolCallsFalseKeepsFunctionCalling(t *testing.T) {
 		{"messages, named tool", messages(`"type":"tool","name":"f"`), `{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f"]}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			body, losses, err := EncodeRequest(c.req)
+			body, losses, err := EncodeRequestWith(c.req, EncodeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ func TestThoughtSignatureCarriesOver(t *testing.T) {
 		"messages":  {msgs, `{"role":"model","parts":[{"functionCall":{"id":"t1","name":"f","args":{}},"thoughtSignature":"` + geminiSig + `"}]}`},
 		"responses": {resp, `{"role":"model","parts":[{"text":"Calling.","thoughtSignature":"` + geminiSig + `"},{"functionCall":{"id":"t1","name":"f","args":{}},"thoughtSignature":"skip_thought_signature_validator"}]}`},
 	} {
-		body, losses, err := EncodeRequest(c.req)
+		body, losses, err := EncodeRequestWith(c.req, EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestThoughtSignatureCarriesOver(t *testing.T) {
 
 	claude, _ := anthropicmessages.ParseRequest([]byte(`{"model":"m","max_tokens":5,"messages":[{"role":"user","content":"hi"},
 		{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"EqQBCkgIARABGAIiQ"},{"type":"text","text":"ok"}]}]}`))
-	body, losses, _ := EncodeRequest(claude)
+	body, losses, _ := EncodeRequestWith(claude, EncodeOptions{})
 	if strings.Contains(string(body), "EqQB") || len(losses) == 0 {
 		t.Errorf("a Claude signature reached Gemini (%s) or was not reported (%+v)", body, losses)
 	}
@@ -200,7 +200,7 @@ func TestEncodeChatAudioInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

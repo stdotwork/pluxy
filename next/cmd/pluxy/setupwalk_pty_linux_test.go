@@ -46,8 +46,8 @@ func TestSetupWalkTerminal(t *testing.T) {
 		p := startWalkPTY(t, "walk")
 		p.waitOutput("Install Claude? [Y/n/s, or numbers to change the ticks]: ")
 		p.signal(t, syscall.SIGINT)
-		p.waitExit(t, 1)
-		p.wantChild(t, "code=1", "accounts=0", "done=0")
+		p.waitExit(t, exitInterrupted)
+		p.wantChild(t, "code=130", "accounts=0", "done=0")
 		if out := p.childOutput(); !strings.Contains(out, "setup stopped; run pluxy setup to carry on where it stopped") {
 			t.Errorf("Ctrl-C said nothing about stopping: %q", out)
 		}
@@ -61,15 +61,15 @@ func TestSetupWalkTerminal(t *testing.T) {
 		p.waitOutput("API key: ")
 		p.waitEcho(false)
 		p.signal(t, syscall.SIGINT)
-		p.waitExit(t, 1)
+		p.waitExit(t, exitInterrupted)
 		p.waitEcho(true)
-		p.wantChild(t, "code=1", "accounts=0", "done=0")
+		p.wantChild(t, "code=130", "accounts=0", "done=0")
 	})
 	t.Run("Ctrl-D at a prompt stops the walk", func(t *testing.T) {
 		p := startWalkPTY(t, "walk")
 		p.waitOutput("Install Claude? [Y/n/s, or numbers to change the ticks]: ")
 		p.write(t, "\x04")
-		p.waitExit(t, 1)
+		p.waitExit(t, exitFailed)
 		p.wantChild(t, "code=1", "accounts=0", "done=0")
 		if out := p.childOutput(); !strings.Contains(out, "standard input ended, so setup stopped") {
 			t.Errorf("Ctrl-D said nothing about stopping: %q", out)

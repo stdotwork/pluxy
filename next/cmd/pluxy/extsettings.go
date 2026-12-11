@@ -41,7 +41,7 @@ func runExtSettings(x *invocation) error {
 			return usageError{fmt.Sprintf("%q is not name=value: name a setting as pluxy ext settings %s prints it", pair, id)}
 		}
 		if _, dup := given[name]; dup {
-			return usageError{fmt.Sprintf("%q is given twice", name)}
+			return usageError{fmt.Sprintf("%q is given twice: give each setting once", name)}
 		}
 		given[name] = value
 		order = append(order, name)

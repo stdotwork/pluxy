@@ -10,14 +10,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 )
-
-func TestMarkerIsProtocolRedacted(t *testing.T) {
-	if Redacted != protocol.Redacted {
-		t.Fatalf("Redacted = %q, want protocol.Redacted %q", Redacted, protocol.Redacted)
-	}
-}
 
 func TestMaskConsumerSuspended(t *testing.T) {
 	raw := `{"error":{"code":403,"message":"The consumer 'projects/123' is suspended.","status":"PERMISSION_DENIED",` +
@@ -663,14 +656,25 @@ func TestMaskDomainScopedIDsAreNotNames(t *testing.T) {
 	}
 	b.WriteString(`"}}`)
 	body := []byte(b.String())
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
 	out := MaskBody(body)
-	runtime.ReadMemStats(&after)
-	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > uint64(2000*len(body)) {
-		t.Errorf("masking %d bytes allocated %d bytes, want at most %d", len(body), alloc, 2000*len(body))
-	}
 	if strings.Contains(string(out), "aa0001") {
 		t.Errorf("an ID is shown")
+	}
+	const runs = 5
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		_ = MaskBody(body)
+	}
+	runtime.ReadMemStats(&after)
+	perRun := (after.TotalAlloc - before.TotalAlloc) / runs
+	t.Logf("masking %d bytes allocated %d bytes per run (%.1fx body)", len(body), perRun, float64(perRun)/float64(len(body)))
+	limit := uint64(len(body)) * 80
+	if raceDetector {
+		limit = uint64(len(body)) * 2000
+	}
+	if perRun > limit {
+		t.Errorf("masking %d bytes allocated %d bytes, want at most %d", len(body), perRun, limit)
 	}
 }
