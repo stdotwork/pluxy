@@ -3,12 +3,11 @@ mod config;
 
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
-use pluxy_setup::{check_base_url, check_key, pinned_read, targets};
+use pluxy_setup::{check_base_url, check_key, pinned_read, targets, Base};
 use pluxy_transactions::{
     backup_call, data_dir, json_leaves, Json, Merge, Pin, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
-use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -20,12 +19,10 @@ const FILES: [&str; 2] = ["config.toml", catalog::FILE];
 
 struct Codex;
 
-fn default_files(home: Option<OsString>) -> Result<(PathBuf, [PathBuf; 2]), Error> {
-    let home = home
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))?;
-    let folder = home.join(".codex");
+const FOLDER_VAR: &str = "CODEX_HOME";
+
+fn default_files(base: &Base) -> Result<(PathBuf, [PathBuf; 2]), Error> {
+    let folder = base.folder(FOLDER_VAR, ".codex")?;
     let files = FILES.map(|name| folder.join(name));
     Ok((folder, files))
 }
@@ -38,7 +35,7 @@ fn unmade(folder: &Path, files: &[PathBuf; 2]) -> Result<Value, Error> {
     let parent = folder.parent().unwrap_or(folder);
     let real = std::fs::canonicalize(parent)
         .map_err(|e| Error::unavailable(format!("{}: {e}", parent.display())))?;
-    let dir = real.join(".codex");
+    let dir = real.join(folder.file_name().unwrap_or_default());
     Ok(Value::Array(
         FILES
             .iter()
@@ -61,8 +58,8 @@ enum Default {
     Unmade { folder: PathBuf, targets: Value },
 }
 
-fn default_selections(home: Option<OsString>) -> Result<Default, Error> {
-    let (folder, files) = default_files(home)?;
+fn default_selections(base: &Base) -> Result<Default, Error> {
+    let (folder, files) = default_files(base)?;
     if absent(&folder) {
         let targets = unmade(&folder, &files)?;
         return Ok(Default::Unmade { folder, targets });
@@ -100,9 +97,9 @@ const CHANGED: &str = "a configuration file";
 
 const TARGETS: &str = "targets holds config.toml and the model catalog";
 
-fn selections(input: &Value, home: Option<OsString>) -> Result<Default, Error> {
+fn selections(input: &Value, base: &Base) -> Result<Default, Error> {
     match input.get("targets") {
-        None => default_selections(home),
+        None => default_selections(base),
         Some(_) => targets::<_, 2>(input, TARGETS, Selection::from_json).map(Default::Files),
     }
 }
@@ -276,10 +273,10 @@ fn preview(
     vault: &dyn Vault,
     data: PathBuf,
     input: &Value,
-    home: Option<OsString>,
+    base: impl Into<Base>,
 ) -> Result<Value, Error> {
     let base_url = input["base_url"].as_str();
-    let sels = match selections(input, home)? {
+    let sels = match selections(input, &base.into())? {
         Default::Files(sels) => sels,
         Default::Unmade { folder, targets } => {
             return Ok(json!({
@@ -308,7 +305,7 @@ fn apply(
     data: PathBuf,
     input: &Value,
     secrets: &Map<String, Value>,
-    home: Option<OsString>,
+    base: impl Into<Base>,
 ) -> Result<Value, Error> {
     let key = input["key"]
         .as_str()
@@ -321,7 +318,7 @@ fn apply(
         let (s, models, approval) = settings(input, key, &sels)?;
         return write(vault, data, &pins, &s, &models, &approval);
     };
-    let (folder, files) = default_files(home)?;
+    let (folder, files) = default_files(&base.into())?;
     let sels = files.clone().map(Selection::File);
     let (s, models, approval) = settings(input, key, &sels)?;
     let expected = unmade(&folder, &files)?;
@@ -376,8 +373,8 @@ fn write(
 }
 
 fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
-    let (folder, _) = default_files(std::env::var_os("HOME"))?;
-    let home = folder.parent().unwrap_or(Path::new("/"));
+    let home = Base::from_env(FOLDER_VAR).home()?;
+    let home = home.as_path();
     match target {
         "cli" => Ok(json!({"client": "Codex", "kind": "terminal", "program": "codex", "args": []})),
         "app" => match program.filter(|p| p.starts_with('/')) {
@@ -401,7 +398,7 @@ fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
 impl Handler for Codex {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
-        let home = || std::env::var_os("HOME");
+        let base = || Base::from_env(FOLDER_VAR);
         if !matches!(call.op.as_str(), "preview" | "apply") && is_unmade(input) {
             return Err(unmade_refusal(&call.op));
         }
@@ -412,9 +409,9 @@ impl Handler for Codex {
             }
         }
         match call.op.as_str() {
-            "preview" => preview(call, data_dir()?, input, home()),
+            "preview" => preview(call, data_dir()?, input, base()),
             "import" => catalog::import(&input["models"]),
-            "apply" => apply(call, data_dir()?, input, &call.secrets, home()),
+            "apply" => apply(call, data_dir()?, input, &call.secrets, base()),
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
                 &targets::<_, 2>(input, TARGETS, Pin::from_json)?,

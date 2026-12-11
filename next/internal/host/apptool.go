@@ -841,6 +841,8 @@ func parseAppError(raw json.RawMessage, redactor *protocol.Redactor) (string, st
 	return e.Code, e.Message
 }
 
+var appToolFolderVars = []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR"}
+
 func appToolEnv(t *AppTool, dataDir string) []string {
 	env := []string{
 		"PLUXY_APP_CONTRACT_VERSIONS=0",
@@ -848,6 +850,11 @@ func appToolEnv(t *AppTool, dataDir string) []string {
 		"PLUXY_APP_ARTIFACT_SHA256=" + t.SHA256,
 		"HOME=" + t.Home,
 		"PLUXY_TOOL_DATA_DIR=" + dataDir,
+	}
+	for _, k := range appToolFolderVars {
+		if v := os.Getenv(k); v != "" {
+			env = append(env, k+"="+v)
+		}
 	}
 	if runtime.GOOS == "windows" {
 		for _, k := range []string{"SystemRoot", "APPDATA", "LOCALAPPDATA"} {
