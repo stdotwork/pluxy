@@ -73,7 +73,7 @@
     {
       "path": "upstream[*].headers.User-Agent",
       "kind": "gap",
-      "reason": "The old core forwards the client's User-Agent upstream (cli-proxy-openai-compat when the client sends none); the new core forwards it for Responses, Messages, Chat Completions, completions and embeddings clients, and for the others (Gemini clients) sends pluxy-openai-compatible/<version> (core does not pass those clients' User-Agent to the extension)."
+      "reason": "The old core forwards the client's User-Agent upstream (cli-proxy-openai-compat when the client sends none); the new core forwards it for Responses, Messages, Chat Completions, completions and embeddings clients, and for the others (Gemini's routes and the audio endpoints) sends pluxy-openai-compatible/<version> (core does not pass those clients' User-Agent to the extension)."
     },
     {
       "path": "upstream[*].headers.Cache-Control",
