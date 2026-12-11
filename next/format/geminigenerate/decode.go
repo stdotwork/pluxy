@@ -207,8 +207,9 @@ type StreamDecoder struct {
 	losses        []llm.Loss
 	// splitText is set once a media part has closed a text item: Google's offsets then no longer
 	// map onto one item's text, so citations carry no range.
-	splitText bool
-	cands     map[int]*candState
+	splitText  bool
+	cands      map[int]*candState
+	candidates bool
 }
 
 type msgItem struct {
@@ -474,6 +475,7 @@ func (d *StreamDecoder) decode(c chunk, out []llm.Event) []llm.Event {
 	if u := decodeUsage(c.UsageMetadata); u != nil && (d.usage == nil || reportsTokens(u)) {
 		d.usage = u
 	}
+	d.candidates = d.candidates || len(c.Candidates) > 0
 	seenZero := false
 	for i, rawCand := range c.Candidates {
 		var cand rawCandidate
@@ -939,6 +941,9 @@ func (d *StreamDecoder) Close() ([]llm.Event, error) {
 	if d.malformed {
 		return nil, d.withUsage(malformedCall(d.malformedText))
 	}
+	if d.finish == nil && d.chunkNo > 0 && !d.candidates {
+		return nil, d.withUsage(noCandidates())
+	}
 	if d.finish == nil {
 		return nil, streamerror.Unfinished(d.usage)
 	}
@@ -994,6 +999,9 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 	d := NewStreamDecoder()
 	out := d.decode(c, nil)
 	out[0].Raw = append(json.RawMessage(nil), body...)
+	if d.finish == nil && !d.candidates {
+		return nil, d.Losses(), d.withUsage(noCandidates())
+	}
 	if d.finish == nil {
 		d.finish = &llm.Finish{Reason: llm.FinishOther}
 	}
@@ -1002,6 +1010,11 @@ func DecodeResponseLosses(body []byte) ([]llm.Event, []llm.Loss, error) {
 		return nil, d.Losses(), err
 	}
 	return append(out, end...), d.Losses(), nil
+}
+
+func noCandidates() *llm.Error {
+	return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest,
+		Message: "upstream replied with no candidates and no block reason, so the reply is empty"}
 }
 
 func isGoogleError(raw json.RawMessage) bool {
