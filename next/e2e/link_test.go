@@ -140,6 +140,7 @@ var matchShown = regexp.MustCompile(`match phrase: ([a-z]+-[a-z]+-[a-z]+)`)
 
 func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 	home, dev := startLinkCore(t), startLinkCore(t)
+	waitForSetupScan(t, &mgmt.Client{URL: home.base, Key: managementKey})
 	before := home.files(t)
 	if r := linkGet(t, home.base+"/v0/link/connect", "pxd_x"); r.StatusCode != http.StatusNotFound {
 		t.Fatalf("a standalone core under /v0/link/: %d, want 404", r.StatusCode)
