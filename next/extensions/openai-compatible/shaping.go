@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -118,18 +117,11 @@ var tierHosts = map[string]map[string]tierFields{
 }
 
 func tierFieldsOf(s settings, format string) tierFields {
-	u, err := url.Parse(s.BaseURL)
-	if err != nil {
-		return tierFields{}
-	}
-	return tierHosts[strings.ToLower(u.Hostname())][format]
+	return tierHosts[s.profile().name()][format]
 }
 
 func shapingOf(s settings) shaping {
-	var p preset
-	if u, err := url.Parse(s.BaseURL); err == nil {
-		p = presets[strings.ToLower(u.Hostname())]
-	}
+	p := presets[s.profile().name()]
 	sh := shaping{developerRole: roleDeveloper, passback: p.passback, maxTokensField: p.maxTokensField}
 	if p.developerRole != "" {
 		sh.developerRole = p.developerRole

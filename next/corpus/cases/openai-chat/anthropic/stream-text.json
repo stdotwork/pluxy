@@ -152,12 +152,6 @@
       "reason": "The OpenAI-compatible Messages wire uses the configured base URL as-is; the Claude extension adds its beta query parameter."
     },
     {
-      "path": "upstream[0].headers.User-Agent",
-      "kind": "intended",
-      "want": "pluxy-openai-compatible/0.1.0",
-      "reason": "The OpenAI-compatible extension sends its own default User-Agent instead of forwarding the client's identification."
-    },
-    {
       "path": "upstream[0].headers.Accept-Encoding",
       "kind": "intended",
       "reason": "The OpenAI-compatible extension leaves Accept-Encoding to Go; the Claude extension asks for identity."

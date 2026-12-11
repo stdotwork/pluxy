@@ -652,6 +652,7 @@ func parseNativeBody(req llm.Request) (llm.Request, error) {
 }
 
 var nativeHeaderNames = map[string][]string{
+	llm.FormatOpenAIChat:        openaichat.Headers,
 	llm.FormatAnthropicMessages: slices.Concat(anthropicmessages.Headers, anthropicmessages.ClientHeaders, anthropicmessages.ClaudeCodeHeaders),
 	llm.FormatOpenAIResponses:   openairesponses.Headers,
 }
