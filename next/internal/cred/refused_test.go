@@ -335,3 +335,21 @@ func TestRefreshByHandClearsAHoldThatLifted(t *testing.T) {
 		t.Fatalf("Refresh after the hold lifted = state %q reason %q, %v; want active", rec.State, rec.Reason, err)
 	}
 }
+
+func TestAnExpiredCredentialRefusedForAHoldAnswersAccountClosed(t *testing.T) {
+	p := &fakeProvider{fail: onHold()}
+	m, store := newManager(t, p, -time.Minute)
+	_, _, e := m.Credential(context.Background(), provID, "acct")
+	if e == nil || e.Code != llm.CodeAccountClosed || e.Retryable {
+		t.Fatalf("Credential = %+v, want a terminal account_closed", e)
+	}
+	if rec, _ := store.Get("acct"); rec.State != StateHeld {
+		t.Fatalf("state %q, want %q", rec.State, StateHeld)
+	}
+	if _, _, e := m.Credential(context.Background(), provID, "acct"); e == nil {
+		t.Error("a second Credential served an account on hold")
+	}
+	if c := p.refreshCalls(); c != 1 {
+		t.Errorf("refresh calls = %d, want 1", c)
+	}
+}
