@@ -90,3 +90,36 @@ func TestForeignSearchRefusalIsSentAgainOnceWithoutSearch(t *testing.T) {
 		})
 	}
 }
+
+func TestForeignSearchRefusalOfATokenCountIsSentAgainWithoutSearch(t *testing.T) {
+	var bodies []string
+	old := client.Transport
+	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		message := "messages.1.content.1: Invalid `encrypted_content` in `search_result` block"
+		if len(bodies) > 1 {
+			message = "stopped here"
+		}
+		return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(`{"type":"error","error":{"type":"invalid_request_error","message":"` + message + `"}}`)), Request: r}, nil
+	})
+	t.Cleanup(func() { client.Transport = old })
+	call := countCall(nil)
+	call.Request = claudeRequest("claude-opus-4-6", searchHistory)
+	e := llmError(t, countTokens(context.Background(), call, nil))
+	if !strings.Contains(e.Message, "stopped here") {
+		t.Errorf("error = %+v, want the second request's refusal", e)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("upstream got %d count requests, want 2", len(bodies))
+	}
+	if !strings.Contains(bodies[0], "encrypted_content") {
+		t.Errorf("the first count request lost the search content: %s", bodies[0])
+	}
+	for _, left := range []string{"encrypted_", "web_search_tool_result", "server_tool_use"} {
+		if strings.Contains(bodies[1], left) {
+			t.Errorf("the second count request still holds %q: %s", left, bodies[1])
+		}
+	}
+}
