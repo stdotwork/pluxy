@@ -199,7 +199,7 @@ func TestQuotaSummaryLimits(t *testing.T) {
 		{"displayName":"Empty","buckets":[{"remainingFraction":"x"}]}]}`), &qs); err != nil {
 		t.Fatal(err)
 	}
-	got := qs.limits()
+	got, _ := qs.limits()
 	type row struct {
 		id, label string
 		used      float64
