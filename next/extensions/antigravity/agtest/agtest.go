@@ -46,6 +46,8 @@ type Server struct {
 	Models        map[string]map[string]any
 	ModelsReply   string
 	TotalTokens   int64
+	ClaimStatus   int
+	ClaimReply    string
 
 	mu       sync.Mutex
 	n        int
@@ -55,6 +57,107 @@ type Server struct {
 	refresh  map[string]bool
 	requests []Request
 	onboards int
+	resets   []BankedReset
+	claims   []Claim
+	claimed  map[string]bool
+}
+
+type BankedReset struct {
+	ID               string   `json:"resetId"`
+	Label            string   `json:"displayLabel,omitempty"`
+	ExpireTime       string   `json:"expireTime,omitempty"`
+	Claimable        bool     `json:"claimable"`
+	IneligibleReason string   `json:"ineligibleReason,omitempty"`
+	RemainingCount   int      `json:"remainingCount"`
+	BucketIDs        []string `json:"bucketIds,omitempty"`
+}
+
+type Claim struct {
+	Project   string `json:"project"`
+	ResetID   string `json:"resetId"`
+	RequestID string `json:"requestId"`
+}
+
+func (s *Server) SetBankedResets(resets ...BankedReset) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resets = append([]BankedReset(nil), resets...)
+}
+
+func (s *Server) BankedResets() []BankedReset {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]BankedReset(nil), s.resets...)
+}
+
+func (s *Server) Claims() []Claim {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Claim(nil), s.claims...)
+}
+
+func (s *Server) quotaBody() string {
+	body := s.QuotaSummary
+	if body == "" {
+		body = DefaultQuota
+	}
+	s.mu.Lock()
+	resets := append([]BankedReset(nil), s.resets...)
+	s.mu.Unlock()
+	if len(resets) == 0 {
+		return body
+	}
+	var summary map[string]json.RawMessage
+	if json.Unmarshal([]byte(body), &summary) != nil {
+		return body
+	}
+	summary["bankedResets"], _ = json.Marshal(resets)
+	out, _ := json.Marshal(summary)
+	return string(out)
+}
+
+func (s *Server) claim(w http.ResponseWriter, req Request) {
+	var c Claim
+	_ = json.Unmarshal(req.Body, &c)
+	s.mu.Lock()
+	s.claims = append(s.claims, c)
+	s.mu.Unlock()
+	if s.ClaimStatus != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(s.ClaimStatus)
+		io.WriteString(w, s.ClaimReply)
+		return
+	}
+	s.mu.Lock()
+	known := s.claimed[c.RequestID]
+	status, status2 := 0, ""
+	if !known {
+		i := -1
+		for j, r := range s.resets {
+			if r.ID == c.ResetID {
+				i = j
+			}
+		}
+		switch {
+		case i < 0:
+			status, status2 = http.StatusNotFound, "NOT_FOUND"
+		case s.resets[i].RemainingCount < 1 || !s.resets[i].Claimable:
+			status, status2 = http.StatusBadRequest, "FAILED_PRECONDITION"
+		default:
+			s.resets[i].RemainingCount--
+			if s.claimed == nil {
+				s.claimed = map[string]bool{}
+			}
+			s.claimed[c.RequestID] = true
+		}
+	}
+	s.mu.Unlock()
+	if status != 0 {
+		writeJSON(w, status, googleError(status, "the banked reset cannot be claimed", status2))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, `{"quotaSummary":`+s.quotaBody()+`}`)
 }
 
 type code struct{ redirect, challenge string }
@@ -222,12 +325,10 @@ func (s *Server) cloudCode(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, s.QuotaStatus, googleError(s.QuotaStatus, "the fake was told to fail", "INTERNAL"))
 			return
 		}
-		body := s.QuotaSummary
-		if body == "" {
-			body = DefaultQuota
-		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, body)
+		io.WriteString(w, s.quotaBody())
+	case "/v1internal:claimBankedQuotaReset":
+		s.claim(w, req)
 	case "/v1internal:onboardUser":
 		s.mu.Lock()
 		s.onboards++
