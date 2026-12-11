@@ -686,11 +686,16 @@ that blocking should reach your upstream read. This is how a slow client slows t
 instead of filling memory.
 
 Extensions do not retry on their own: report what happened with a structured error and let core
-decide. Two built-in extensions resend once, before any content has been sent to core:
+decide. Three built-in extensions resend once, before any content has been sent to core:
 
 - Codex drops encrypted reasoning items and resends on an upstream HTTP 400 that refuses foreign
   encrypted reasoning (`invalid_encrypted_content`, or a message that the encrypted content could
   not be verified or decrypted), unless `drop_policy` is `reject`.
+- Claude removes the web search calls, results and citations with encrypted content and resends on
+  an upstream HTTP 400 whose message is one of Anthropic's three for search content it cannot
+  decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text
+  block`, `Failed to decrypt web search result content`), unless `drop_policy` is `reject`. A
+  `generate` call reports the removed blocks as dropped losses; `count_tokens` resends the same way.
 - Gemini resends a `GenerateContent` request when the upstream reply ends with
   `MALFORMED_FUNCTION_CALL` before any content is sent.
 
