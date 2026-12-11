@@ -599,7 +599,17 @@ type ItemStart struct {
 	Kind   string `json:"kind"`
 	CallID string `json:"call_id,omitempty"`
 	Name   string `json:"name,omitempty"`
+	// ReasoningField, on a reasoning item (protocol minor version 65), is the name of the field the
+	// upstream's Chat reply carried the reasoning in: ReasoningFieldReasoning or
+	// ReasoningFieldReasoningContent. A Chat client gets the reasoning under it, so the client
+	// sends it back under the name the upstream reads.
+	ReasoningField string `json:"reasoning_field,omitempty"`
 }
+
+const (
+	ReasoningFieldReasoning        = "reasoning"
+	ReasoningFieldReasoningContent = "reasoning_content"
+)
 
 const (
 	FinishStop          = "stop"

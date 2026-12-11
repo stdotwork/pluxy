@@ -58,6 +58,7 @@ type outDelta struct {
 	Content          *string         `json:"content,omitempty"`
 	Refusal          *string         `json:"refusal,omitempty"`
 	ReasoningContent *string         `json:"reasoning_content,omitempty"`
+	Reasoning        *string         `json:"reasoning,omitempty"`
 	ToolCalls        []outToolCall   `json:"tool_calls,omitempty"`
 	Annotations      json.RawMessage `json:"annotations,omitempty"`
 	Audio            json.RawMessage `json:"audio,omitempty"`
@@ -89,6 +90,7 @@ type outMsg struct {
 	Content          *string       `json:"content"`
 	Refusal          *string       `json:"refusal,omitempty"`
 	ReasoningContent *string       `json:"reasoning_content,omitempty"`
+	Reasoning        *string       `json:"reasoning,omitempty"`
 	ToolCalls        []outToolCall `json:"tool_calls,omitempty"`
 	Annotations      any           `json:"annotations,omitempty"`
 	Audio            any           `json:"audio,omitempty"`
@@ -252,6 +254,7 @@ type StreamWriter struct {
 	head         outCompletion
 	up           upstream
 	tools        map[int]int
+	reasoning    map[int]string
 	images       int
 	refused      bool
 	cands        map[int]*outCandStream
@@ -267,7 +270,14 @@ type outCandStream struct {
 }
 
 func NewStreamWriter(w io.Writer, includeUsage bool) *StreamWriter {
-	return &StreamWriter{w: w, includeUsage: includeUsage, tools: map[int]int{}, head: outCompletion{Object: "chat.completion.chunk"}}
+	return &StreamWriter{w: w, includeUsage: includeUsage, tools: map[int]int{}, reasoning: map[int]string{}, head: outCompletion{Object: "chat.completion.chunk"}}
+}
+
+func reasoningOut(field string, text *string) (reasoningContent, reasoning *string) {
+	if field == llm.ReasoningFieldReasoning {
+		return nil, text
+	}
+	return text, nil
 }
 
 func (s *StreamWriter) Losses() []llm.Loss { return s.losses }
@@ -340,6 +350,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		empty := ""
 		return s.delta(outDelta{Role: llm.RoleAssistant, Content: &empty})
 	case llm.EventItemStart:
+		if ev.Item.Kind == llm.ItemReasoning {
+			s.reasoning[ev.Index] = ev.Item.ReasoningField
+		}
 		if ev.Item.Kind != llm.ItemToolCall {
 			return nil
 		}
@@ -368,7 +381,8 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		return s.chunk([]outChoice{c}, nil)
 	case llm.EventReasoningDelta:
 		d := ev.Delta
-		return s.delta(outDelta{ReasoningContent: &d})
+		rc, r := reasoningOut(s.reasoning[ev.Index], &d)
+		return s.delta(outDelta{ReasoningContent: rc, Reasoning: r})
 	case llm.EventToolInputDelta:
 		n, ok := s.tools[ev.Index]
 		if !ok {
@@ -549,6 +563,7 @@ type Aggregator struct {
 	text              strings.Builder
 	refusal           strings.Builder
 	reasoning         strings.Builder
+	reasoningField    string
 	tools             []outToolCall
 	toolArgs          []*strings.Builder
 	toolIdx           map[int]int
@@ -720,6 +735,9 @@ func (a *Aggregator) add(ev llm.Event) {
 	case llm.EventItemStart:
 		if ev.Item.Kind == llm.ItemMessage {
 			a.msgStart[ev.Index] = a.totalRunes
+		}
+		if ev.Item.Kind == llm.ItemReasoning && a.reasoningField == "" {
+			a.reasoningField = ev.Item.ReasoningField
 		}
 		if ev.Item.Kind == llm.ItemToolCall {
 			a.meter.Built(replysize.Text(ev.Item.CallID) + replysize.Text(ev.Item.Name) + toolCallOverhead)
@@ -1140,7 +1158,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 	}
 	if a.reasoning.Len() > 0 {
 		r := a.reasoning.String()
-		msg.ReasoningContent = &r
+		msg.ReasoningContent, msg.Reasoning = reasoningOut(a.reasoningField, &r)
 	}
 	if len(a.nativeAnnotations) > 0 {
 		msg.Annotations = a.nativeAnnotations

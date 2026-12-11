@@ -1367,8 +1367,9 @@ var (
 	formats  = set(llm.FormatOpenAIChat, llm.FormatOpenAIResponses, llm.FormatAnthropicMessages, llm.FormatGeminiGenerate,
 		llm.FormatOpenAIResponsesCompact, llm.FormatCodexAlphaSearch, llm.FormatGeminiInteractions,
 		llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.OpaqueDevin)
-	mediaKinds     = set(llm.MediaImage, llm.MediaAudio)
-	candidateKinds = set(
+	mediaKinds      = set(llm.MediaImage, llm.MediaAudio)
+	reasoningFields = set(llm.ReasoningFieldReasoning, llm.ReasoningFieldReasoningContent)
+	candidateKinds  = set(
 		llm.CandidateTextDelta, llm.CandidateReasoningDelta,
 		llm.CandidateToolCallStart, llm.CandidateToolInputDelta, llm.CandidateToolCallEnd,
 		llm.CandidateMedia, llm.CandidateFinish,
@@ -1427,6 +1428,7 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 	if ev.Item != nil {
 		it := *ev.Item
 		it.CallID = r.String(it.CallID)
+		it.ReasoningField = r.field(it.ReasoningField, reasoningFields)
 		ev.Item = &it
 	}
 	if ev.Finish != nil {
