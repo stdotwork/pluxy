@@ -38,6 +38,8 @@ type chatRequest struct {
 	} `json:"stream_options"`
 }
 
+var Headers = []string{"user-agent"}
+
 var requestFields = []string{"model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens",
 	"temperature", "top_p", "stop", "tools", "tool_choice", "parallel_tool_calls", "response_format", "reasoning_effort"}
 
