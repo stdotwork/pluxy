@@ -64,15 +64,14 @@ func errorTextMatches(f *source) []ast.Node {
 }
 
 var errtextAllowed = map[string]int{
-	"cmd/pluxy/errors.go":                  4,
-	"extensions/claude/errors.go":          1,
-	"extensions/gemini/main.go":            2,
-	"extensions/kimi/main.go":              1,
-	"extensions/meta/main.go":              1,
-	"extensions/openai-compatible/main.go": 1,
-	"internal/configdoc/doc.go":            1,
-	"internal/server/config.go":            1,
-	"sdk/statuserror.go":                   1,
+	"cmd/pluxy/errors.go":         4,
+	"extensions/claude/errors.go": 1,
+	"extensions/gemini/main.go":   2,
+	"extensions/kimi/main.go":     1,
+	"extensions/meta/main.go":     1,
+	"internal/configdoc/doc.go":   1,
+	"internal/server/config.go":   1,
+	"sdk/statuserror.go":          1,
 }
 
 func TestErrtextRuleFindsMessageMatching(t *testing.T) {
