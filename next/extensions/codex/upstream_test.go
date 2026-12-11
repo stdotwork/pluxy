@@ -352,7 +352,7 @@ func TestPaymentRequired(t *testing.T) {
 		provider string
 		message  string
 	}{
-		{"detail object", `{"detail":{"code":"deactivated_workspace"}}`, "deactivated_workspace", "upstream returned 402 Payment Required"},
+		{"detail object", `{"detail":{"code":"deactivated_workspace"}}`, "deactivated_workspace", "deactivated_workspace"},
 		{"detail object with message", `{"detail":{"code":"deactivated_workspace","message":"This workspace is deactivated"}}`, "deactivated_workspace", "This workspace is deactivated"},
 		{"detail string", `{"detail":"Payment required"}`, "", "Payment required"},
 		{"error object", `{"error":{"code":"payment_required","message":"Pay up"}}`, "payment_required", "Pay up"},
