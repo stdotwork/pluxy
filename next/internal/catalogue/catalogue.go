@@ -38,6 +38,7 @@ const (
 var (
 	canonicalEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 	dateSuffixRE     = regexp.MustCompile(`-\d{8}$`)
+	effortSuffixRE   = regexp.MustCompile(`-(?:` + strings.Join(append(slices.Clone(canonicalEfforts), "thinking"), "|") + `)$`)
 )
 
 var keptProviders = []string{
@@ -158,7 +159,7 @@ func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage,
 	defer c.mu.RUnlock()
 	for _, provider := range providersFor(decl, settings) {
 		prices := c.prices[provider]
-		for _, k := range []string{key, strings.TrimSuffix(key, "[1m]"), stripDate(key), stripDate(strings.TrimSuffix(key, "[1m]"))} {
+		for _, k := range priceKeys(key) {
 			if p, ok := prices[k]; ok {
 				p.Tiers = slices.Clone(p.Tiers)
 				return p, true
@@ -166,6 +167,14 @@ func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage,
 		}
 	}
 	return usage.Price{}, false
+}
+
+func priceKeys(key string) []string {
+	keys := []string{key, strings.TrimSuffix(key, "[1m]"), stripDate(key), stripDate(strings.TrimSuffix(key, "[1m]"))}
+	if bare := effortSuffixRE.ReplaceAllString(key, ""); bare != key && bare != "" {
+		keys = append(keys, bare, stripDate(bare))
+	}
+	return keys
 }
 
 func providersFor(decl *protocol.Catalogue, settings json.RawMessage) []string {

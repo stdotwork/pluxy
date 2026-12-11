@@ -1312,7 +1312,8 @@ account (`account_kind` `oauth`) the cost is what the same request would have co
 API prices; the subscription did not charge it. Prices come from core's models.dev catalogue
 (`models.catalogue_refresh` in [config.md](config.md#models)): the copy built into core, and the
 refreshed copy while that setting is on. Core looks a model up by the name its account was asked
-for, then the name the reply gave, also without a date suffix (`-20251001`) or Claude's `[1m]`; it
+for, then the name the reply gave, also without a date suffix (`-20251001`), Claude's `[1m]`, or a trailing effort or `-thinking`
+(`gemini-3.8-flash-high`, `claude-opus-4-6-thinking`, as Antigravity names them); it
 never guesses a price from a similar name. A request to an OpenAI-compatible account has no price,
 since its upstream's own prices are not known. With no cost, `cost_missing` says why: `no_price`
 (core has no price for the model) or `no_tokens` (the upstream reported no token counts). A request
