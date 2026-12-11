@@ -66,7 +66,7 @@ func TestMaskGoogleLeavesOtherErrorsAlone(t *testing.T) {
 func TestUpstreamErrorKeepsTheProject(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests", Header: http.Header{},
 		Body: io.NopCloser(strings.NewReader(googleQuotaError))}
-	e := upstreamError(resp, "")
+	e := replyError(resp, "", "")
 	if !strings.Contains(e.Message, "738291456021") || !strings.Contains(string(e.Raw), "acme-prod-4821") {
 		t.Errorf("the project is gone: %q %s", e.Message, e.Raw)
 	}
@@ -194,4 +194,16 @@ func TestMaskGoogleHostErrors(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestUpstreamErrorReadsGoogleArrayBodies(t *testing.T) {
+	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests", Header: http.Header{},
+		Body: io.NopCloser(strings.NewReader("[" + googleQuotaError + "]"))}
+	e := replyError(resp, "gemini-test", llm.FormatOpenAIChat)
+	if e.Message != "Quota exceeded for project 738291456021." || e.ProviderCode != "RESOURCE_EXHAUSTED" || e.RetryAfterMS != 34_000 {
+		t.Errorf("message %q provider code %q retry after %d ms, want Google's message, RESOURCE_EXHAUSTED and 34000", e.Message, e.ProviderCode, e.RetryAfterMS)
+	}
+	if e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel || !e.Retryable {
+		t.Errorf("code %q scope %q retryable %v, want a retryable used-up quota on the model", e.Code, e.Scope, e.Retryable)
+	}
 }

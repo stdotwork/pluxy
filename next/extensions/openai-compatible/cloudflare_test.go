@@ -34,7 +34,7 @@ func TestUpstreamErrorCloudflareChallenge(t *testing.T) {
 				h = http.Header{}
 			}
 			resp := &http.Response{StatusCode: tc.status, Status: http.StatusText(tc.status), Header: h, Body: io.NopCloser(strings.NewReader(tc.body))}
-			e := upstreamError(resp, "m")
+			e := replyError(resp, "m", "")
 			if !tc.challenge {
 				if e.Message == cloudflareChallengeMessage || (tc.status == 403 && (e.Code != llm.CodePermission || e.Scope != llm.ScopeCredential)) {
 					t.Errorf("not a challenge, got %+v", e)

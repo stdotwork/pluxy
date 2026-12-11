@@ -25,7 +25,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
-	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
@@ -270,7 +269,7 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 		return &protocol.ModelList{Models: []protocol.Model{}}, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, upstreamError(resp, "")
+		return nil, replyError(resp, "", "")
 	}
 	raw, err := bounded.ReadAll(resp.Body, modelsMaxBody)
 	if errors.Is(err, bounded.ErrTooLarge) {
@@ -367,7 +366,7 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "the upstream has no model list to check the key with", Scope: llm.ScopeCredential}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, upstreamError(resp, "")
+		return nil, replyError(resp, "", "")
 	}
 	var list struct {
 		Data   []json.RawMessage `json:"data"`
@@ -432,9 +431,7 @@ func postBody(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
-		e := upstreamError(resp, call.Request.Model)
-		e.Headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
-		return nil, e
+		return nil, replyError(resp, call.Request.Model, wire.format)
 	}
 	return resp, nil
 }
@@ -734,103 +731,4 @@ func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event,
 		return anthropicmessages.DecodeResponseLosses(raw, clientStreams)
 	}
 	return nil, nil, &llm.Error{Code: llm.CodeInternal, Message: "no decoder for upstream format " + format}
-}
-
-func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-	var parsed struct {
-		Error struct {
-			Message string `json:"message"`
-			Type    string `json:"type"`
-			Code    any    `json:"code"`
-			Status  string `json:"status"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &parsed)
-	e := &llm.Error{Status: resp.StatusCode, Message: parsed.Error.Message}
-	codeText := ""
-	if parsed.Error.Code != nil {
-		codeText = fmt.Sprint(parsed.Error.Code)
-	}
-	if c := parsed.Error.Code; parsed.Error.Status != "" {
-		e.ProviderCode = parsed.Error.Status
-	} else if c != nil {
-		e.ProviderCode = fmt.Sprint(c)
-	} else {
-		e.ProviderCode = parsed.Error.Type
-	}
-	if e.Message == "" {
-		e.Message = fmt.Sprintf("upstream returned %s", resp.Status)
-	}
-	if json.Valid(raw) {
-		e.Raw = raw
-	}
-	switch s := resp.StatusCode; {
-	case cloudflareChallenge(s, resp.Header, raw):
-		e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, true, http.StatusServiceUnavailable
-		e.Message = cloudflareChallengeMessage
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
-	case s >= 300 && s < 400:
-		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
-		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
-	case s == http.StatusUnauthorized:
-		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden && sdk.RefusesModel(e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
-	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case s == http.StatusNotFound:
-		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		if modelRefused(e, model) {
-			e.Retryable = true
-		}
-	case s == http.StatusTooManyRequests:
-		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
-		if model == "" {
-			e.Scope = llm.ScopeCredential
-		}
-		if e.ProviderCode == "insufficient_quota" || parsed.Error.Type == "insufficient_quota" || codeText == "insufficient_quota" {
-			e.Code = llm.CodeQuota
-		} else if k := limitkind.Of(codeText, parsed.Error.Type, parsed.Error.Status, parsed.Error.Message, string(raw)); k != "" {
-			e.Code = k
-		}
-		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, resp.Header, time.Now())
-	case s == http.StatusServiceUnavailable:
-		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
-	case s >= 500:
-		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
-		if s == 529 {
-			e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
-		}
-	default:
-		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
-		_ = llm.MarkContextOverflow(e)
-	}
-	return e
-}
-
-const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"
-
-func cloudflareChallenge(status int, h http.Header, body []byte) bool {
-	if status >= 500 {
-		return false
-	}
-	if strings.EqualFold(strings.TrimSpace(h.Get("Cf-Mitigated")), "challenge") {
-		return true
-	}
-	if json.Valid(body) {
-		return false
-	}
-	text := strings.ToLower(string(body))
-	for _, marker := range []string{"challenge-platform", "cf-mitigated", "cloudflare challenge"} {
-		if strings.Contains(text, marker) {
-			return true
-		}
-	}
-	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
-}
-
-func modelRefused(e *llm.Error, model string) bool {
-	return e.ProviderCode == "model_not_found" || (model != "" && strings.Contains(e.Message, model))
 }

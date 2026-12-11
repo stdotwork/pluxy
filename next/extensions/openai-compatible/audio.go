@@ -117,7 +117,7 @@ func audioTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 }
 
 func audioEndpointStatusError(resp *http.Response, model string) *llm.Error {
-	e := upstreamError(resp, model)
+	e := replyError(resp, model, "")
 	if e.Code == llm.CodeNotFound && !e.Retryable {
 		e.Scope = llm.ScopeRequest
 	}
