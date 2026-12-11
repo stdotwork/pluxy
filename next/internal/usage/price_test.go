@@ -378,6 +378,11 @@ func TestPriceWithUsesAPriceEnteredForAnyNameTheRequestCarried(t *testing.T) {
 	if e.Price == nil || e.Price.Source != SourceModelsDev {
 		t.Errorf("a price entered for another model changed the price: %+v", e.Price)
 	}
+	e = Event{Account: "a", Model: "fast", UpstreamModel: "glm-5", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
+	e.PriceWith(catalogue, map[string]Rates{"fast": {Input: 1, Output: 1}, "glm-5": {Input: 2, Output: 8}})
+	if e.Price == nil || e.Price.Model != "glm-5" {
+		t.Errorf("with prices for both names, the more specific upstream name should win: %+v", e.Price)
+	}
 	e = Event{Account: "a", Model: "fast", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
 	e.PriceWith(nil, map[string]Rates{"fast": {Input: 2, Output: 8}})
 	if e.CostUSD == nil {
