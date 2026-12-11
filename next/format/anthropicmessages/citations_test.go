@@ -1176,8 +1176,7 @@ func TestSearchBlockCarriesQuery(t *testing.T) {
 		{"two queries", []string{"oslo weather", "bergen rain"}, sources, map[string]any{"query": "oslo weather"},
 			"a Messages search block holds one query; the rest are left out"},
 		{"no query", nil, sources, map[string]any{}, ""},
-		{"no sources", []string{"oslo weather"}, nil, nil,
-			"a Message with no web search results has no search block to hold the queries"},
+		{"no sources", []string{"oslo weather"}, nil, map[string]any{"query": "oslo weather"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			whole, streamed, wholeLosses, streamLosses := searchInputs(t, searchReply(tc.queries, tc.sources))
@@ -1194,6 +1193,68 @@ func TestSearchBlockCarriesQuery(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestQueryOnlySearchIsAPairWithNoResults(t *testing.T) {
+	evs := searchReply([]string{"oslo weather"}, nil)
+	body, _ := aggregateReply(t, evs)
+	var whole struct {
+		Content []map[string]any `json:"content"`
+		Usage   struct {
+			ServerToolUse struct {
+				WebSearchRequests int `json:"web_search_requests"`
+			} `json:"server_tool_use"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(body, &whole); err != nil {
+		t.Fatal(err)
+	}
+	if whole.Usage.ServerToolUse.WebSearchRequests != 1 {
+		t.Errorf("whole: web_search_requests = %d, want 1", whole.Usage.ServerToolUse.WebSearchRequests)
+	}
+	_, lines, _ := streamReply(t, evs)
+	var streamed []map[string]any
+	var streamedRequests float64
+	for _, line := range lines {
+		name, data, _ := strings.Cut(line, " ")
+		var ev struct {
+			Block map[string]any `json:"content_block"`
+			Usage map[string]any `json:"usage"`
+		}
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if name == "content_block_start" {
+			streamed = append(streamed, ev.Block)
+		}
+		if st, ok := ev.Usage["server_tool_use"].(map[string]any); name == "message_delta" && ok {
+			streamedRequests, _ = st["web_search_requests"].(float64)
+		}
+	}
+	if streamedRequests != 1 {
+		t.Errorf("stream: web_search_requests = %v, want 1", streamedRequests)
+	}
+	for mode, blocks := range map[string][]map[string]any{"whole": whole.Content, "stream": streamed} {
+		var call, result map[string]any
+		for _, blk := range blocks {
+			switch blk["type"] {
+			case "server_tool_use":
+				call = blk
+			case "web_search_tool_result":
+				result = blk
+			}
+		}
+		if call == nil || result == nil {
+			t.Fatalf("%s: blocks = %v, want a server_tool_use and its web_search_tool_result", mode, blocks)
+		}
+		id, _ := call["id"].(string)
+		if !strings.HasPrefix(id, serverToolIDPrefix) || result["tool_use_id"] != id {
+			t.Errorf("%s: call id %q, result tool_use_id %v, want one srvtoolu_ id on both", mode, id, result["tool_use_id"])
+		}
+		if got, ok := result["content"].([]any); !ok || len(got) != 0 {
+			t.Errorf("%s: result content = %v, want an empty list", mode, result["content"])
+		}
 	}
 }
 
