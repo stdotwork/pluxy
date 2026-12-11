@@ -44,7 +44,7 @@ const t = strings("codex", {
   root: "Folder",
   rootHint: "A full path, such as your CODEX_HOME; the folder may be a link (as chezmoi can make).",
   providerChange:
-    "Codex lists past conversations by provider. After Connect, conversations started with {provider} stay hidden from resume. The app does not change past conversations.",
+    'Codex 0.167 and later lists conversations from every provider when you resume, so past conversations stay listed after Connect. Older Codex, "codex fork" and "codex exec resume" list only the provider in use, so conversations started with {provider} are not listed there. A past conversation keeps the provider it started with when resumed. The app does not change past conversations.',
   profile: "The Codex profile {profile} is in use and may override these settings.",
   models: "Models",
   model: "Default model",
