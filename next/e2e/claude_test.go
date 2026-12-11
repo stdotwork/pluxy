@@ -240,8 +240,8 @@ func TestClaudeAPIKey(t *testing.T) {
 		t.Fatalf("status %d: %s", code, body)
 	}
 	got := srv.Requests()[0]
-	if got.Header.Get("X-Api-Key") != key || got.Header.Get("Authorization") != "" {
-		t.Errorf("upstream X-Api-Key = %q, Authorization = %q; want the key in x-api-key only", got.Header.Get("X-Api-Key"), got.Header.Get("Authorization"))
+	if got.Header.Get("X-Api-Key") != key || got.Header.Get("Authorization") != "Bearer "+key {
+		t.Errorf("upstream X-Api-Key = %q, Authorization = %q; want the key in both x-api-key and a bearer token", got.Header.Get("X-Api-Key"), got.Header.Get("Authorization"))
 	}
 	if v := got.Header.Get("Anthropic-Beta"); v != "claude-code-20250219,interleaved-thinking-2025-05-14" {
 		t.Errorf("upstream Anthropic-Beta = %q, want the client's", v)

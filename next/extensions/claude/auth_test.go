@@ -54,7 +54,7 @@ func TestIsSetupToken(t *testing.T) {
 func TestSetAuthHeaders(t *testing.T) {
 	for _, key := range []string{"gw-sk-ant-oat01-x", "sk-ant-api03-sk-ant-oat", "sk-ant-api03-plain-fake"} {
 		h := http.Header{}
-		if err := setAuth(h, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}); err != nil {
+		if err := setAuth(h, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}, false); err != nil {
 			t.Fatalf("setAuth(%q): %v", key, err)
 		}
 		if got := h.Get("X-Api-Key"); got != key {
@@ -71,7 +71,7 @@ func TestSetAuthHeaders(t *testing.T) {
 	t.Run("api key with oauth prefix uses bearer and oauth beta", func(t *testing.T) {
 		h := http.Header{}
 		const token = "sk-ant-oat01-fake-token"
-		if err := setAuth(h, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: token}); err != nil {
+		if err := setAuth(h, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: token}, false); err != nil {
 			t.Fatal(err)
 		}
 		if got := h.Get("Authorization"); got != "Bearer "+token {
@@ -88,7 +88,7 @@ func TestSetAuthHeaders(t *testing.T) {
 	t.Run("oauth access token uses bearer and oauth beta", func(t *testing.T) {
 		h := http.Header{}
 		const token = "fake-access-token"
-		if err := setAuth(h, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}); err != nil {
+		if err := setAuth(h, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}, false); err != nil {
 			t.Fatal(err)
 		}
 		if got := h.Get("Authorization"); got != "Bearer "+token {
@@ -111,7 +111,7 @@ func TestSetAuthHeaders(t *testing.T) {
 		{"empty oauth token", &protocol.Credential{Kind: protocol.CredentialOAuth}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := setAuth(http.Header{}, tc.cred)
+			err := setAuth(http.Header{}, tc.cred, false)
 			e := llmError(t, err)
 			if e.Code != llm.CodeAuth || e.Scope != llm.ScopeCredential {
 				t.Errorf("error = %+v, want auth on credential", e)

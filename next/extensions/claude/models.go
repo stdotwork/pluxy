@@ -133,7 +133,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, li
 		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "the gateway has no model list, so the account takes any model name")
 		return nil, listAbsent
 	}
-	if setAuth(make(http.Header), call.Account.Credential) != nil {
+	if setAuth(make(http.Header), call.Account.Credential, gateway) != nil {
 		return fail("the account has no usable credential")
 	}
 	if err != nil {
