@@ -207,6 +207,11 @@ fn read_back_shows_the_state_never_the_key() {
     let v = read_back(Some(&applied), Some("http://127.0.0.1:41999")).unwrap();
     assert_eq!(v["state"], "configured");
     assert_eq!(v["key_set"], true);
+    assert_eq!(
+        v["key_sha256"],
+        "ad44dc8e51cfbfa55e81ddbb626b466241069045066846e7e4cd096131505290"
+    );
+    assert_eq!(none["key_sha256"], serde_json::Value::Null);
     assert_eq!(v["provider"], "pluxy");
     assert_eq!(v["remote_compaction"], true);
     assert!(!v.to_string().contains("the-key"));

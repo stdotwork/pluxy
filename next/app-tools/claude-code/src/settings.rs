@@ -1,7 +1,7 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key};
-use pluxy_transactions::{Json, Merge};
+use pluxy_transactions::{sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
 pub const SCHEMA: &str = "https://json.schemastore.org/claude-code-settings.json";
@@ -272,6 +272,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
         "state": state,
         "base_url": var("ANTHROPIC_BASE_URL"),
         "key_set": key_set,
+        "key_sha256": sha256_of(var("ANTHROPIC_AUTH_TOKEN").filter(|k| !k.is_empty()).map(str::as_bytes)),
         "startup_model": root.get("model").and_then(Value::as_str),
         "subagent_model": var("CLAUDE_CODE_SUBAGENT_MODEL").unwrap_or_default(),
         "max_context_tokens": var("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
