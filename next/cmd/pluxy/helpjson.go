@@ -54,9 +54,13 @@ func helpJSON(w io.Writer, prefix string) {
 }
 
 func takeJSONFlag(args []string) ([]string, bool) {
-	i := slices.IndexFunc(args, func(a string) bool { return wantsJSON([]string{a}) })
-	if i < 0 {
-		return args, false
+	for i, a := range args {
+		if a == "--" {
+			return args, false
+		}
+		if isJSONFlag(a) {
+			return slices.Delete(slices.Clone(args), i, i+1), true
+		}
 	}
-	return slices.Delete(slices.Clone(args), i, i+1), true
+	return args, false
 }

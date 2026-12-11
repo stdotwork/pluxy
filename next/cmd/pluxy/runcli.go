@@ -29,14 +29,43 @@ func find(args []string) (*command, []string) {
 	return best, args[n:]
 }
 
+func isJSONFlag(a string) bool {
+	return a == "--json" || a == "-json" || a == "--json=true" || a == "-json=true"
+}
+
 func wantsJSON(args []string) bool {
 	for _, a := range args {
 		if a == "--" {
 			return false
 		}
-		if a == "--json" || a == "-json" || a == "--json=true" || a == "-json=true" {
+		if isJSONFlag(a) {
 			return true
 		}
+	}
+	return false
+}
+
+func endedAtDoubleDash(fs *flag.FlagSet, args []string, consumed int) bool {
+	for i := 0; i < consumed; i++ {
+		a := args[i]
+		if a == "--" {
+			return i == consumed-1
+		}
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			return false
+		}
+		name := strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		if strings.Contains(name, "=") {
+			continue
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			return false
+		}
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			continue
+		}
+		i++
 	}
 	return false
 }
@@ -56,13 +85,20 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 				groupHelp(stdout, prefix)
 				return exitOK
 			}
-			if len(args) > 1 && strings.HasPrefix(args[1], "-") {
-				fmt.Fprintf(stderr, "pluxy: %s needs a command before flags, such as pluxy %s\n", args[0], groupExample(prefix))
-			} else if len(args) > 1 {
-				fmt.Fprintf(stderr, "pluxy: unknown %s command %q\n", args[0], args[1])
-			} else {
-				fmt.Fprintf(stderr, "pluxy: %s needs a command\n", args[0])
+			var msg string
+			switch {
+			case len(args) > 1 && strings.HasPrefix(args[1], "-"):
+				msg = fmt.Sprintf("%s needs a command before flags, such as pluxy %s", args[0], groupExample(prefix))
+			case len(args) > 1:
+				msg = fmt.Sprintf("unknown %s command %q", args[0], args[1])
+			default:
+				msg = fmt.Sprintf("%s needs a command", args[0])
 			}
+			if wantsJSON(args) {
+				printError(stderr, true, usageError{msg + "; pluxy help " + args[0] + " lists them"})
+				return exitUsage
+			}
+			fmt.Fprintf(stderr, "pluxy: %s\n", msg)
 			groupHelp(stderr, prefix)
 		} else if slices.ContainsFunc(commands, func(c command) bool { return c.words == args[0] }) {
 			fmt.Fprintf(stderr, "pluxy: %s takes no subcommand %q\n", args[0], args[1])
@@ -103,11 +139,16 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			fmt.Fprintf(stderr, "pluxy: %v. See pluxy help %s.\n", err, cmd.words)
 			return exitUsage
 		}
-		if fs.NArg() == 0 {
+		rem := fs.Args()
+		if len(rem) == 0 {
 			break
 		}
-		pos = append(pos, fs.Arg(0))
-		rest = fs.Args()[1:]
+		if endedAtDoubleDash(fs, rest, len(rest)-len(rem)) {
+			pos = append(pos, rem...)
+			break
+		}
+		pos = append(pos, rem[0])
+		rest = rem[1:]
 		if len(pos) == cmd.verbatimAfter {
 			pos = append(pos, rest...)
 			*jsonOut = *jsonOut || wantsJSON(rest)
@@ -115,12 +156,12 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 	}
 	if len(pos) != len(cmd.args) && !(cmd.more && len(pos) > len(cmd.args)) && !(cmd.optional && len(pos) == len(cmd.args)-1) {
-		if *jsonOut {
-			printError(stderr, true, usageError{fmt.Sprintf("usage: pluxy %s%s [flags]", cmd.words, argsUsage(cmd))})
-			return exitUsage
+		usage := fmt.Sprintf("usage: pluxy %s%s [flags]", cmd.words, argsUsage(cmd))
+		if !cmd.more && len(pos) > len(cmd.args) {
+			usage = fmt.Sprintf("unexpected argument %q; %s", pos[len(cmd.args)], usage)
 		}
-		fmt.Fprintf(stderr, "pluxy: usage: pluxy %s%s [flags]\n", cmd.words, argsUsage(cmd))
-		if cmd.words == "client show" && len(pos) == 0 {
+		printError(stderr, *jsonOut, usageError{usage})
+		if !*jsonOut && cmd.words == "client show" && len(pos) == 0 {
 			fmt.Fprintln(stderr, "tools:")
 			for _, id := range core.ClientSnippetTools {
 				snip, _ := core.ClientSnippetFor(id, "", "", "")
@@ -133,11 +174,20 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		printError(stderr, *jsonOut, usageError{"--input: " + o.input.bad.Error()})
 		return exitUsage
 	}
+	var urlFlagSet, keyFlagSet bool
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "url":
+			urlFlagSet = true
+		case "key":
+			keyFlagSet = true
+		}
+	})
 	var t target
 	var err, notRunning error
 	urlGiven := *addr != "" || getenv("PLUXY_URL") != ""
 	if !cmd.noCore && !cmd.alone {
-		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, getenv: getenv, local: cmd.local})
+		t, err = findCore(where{configFlag: *configPath, urlFlag: *addr, keyFlag: *key, urlSet: urlFlagSet, keySet: keyFlagSet, getenv: getenv, local: cmd.local})
 		if err == nil {
 			err = t.missingKey()
 		}
@@ -146,7 +196,11 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 	}
 	if *verbose && err == nil && notRunning == nil && !cmd.local {
-		printError(stderr, false, errors.New(t.describe()))
+		if *jsonOut {
+			fmt.Fprintf(stderr, "%s\n", t.describeJSON())
+		} else {
+			printError(stderr, false, errors.New(t.describe()))
+		}
 	}
 	if err != nil {
 		printError(stderr, *jsonOut, err)
