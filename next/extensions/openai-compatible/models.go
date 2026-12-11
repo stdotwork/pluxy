@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -41,7 +40,7 @@ type listedModel struct {
 }
 
 func openRouterModelsQuery(baseURL string) string {
-	if u, err := url.Parse(baseURL); err == nil && u.Hostname() == "openrouter.ai" {
+	if profileOf(baseURL).host == "openrouter.ai" {
 		return "output_modalities=all"
 	}
 	return ""

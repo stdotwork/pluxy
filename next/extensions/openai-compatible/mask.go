@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
-	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -51,29 +49,6 @@ func googleBaseURL(a protocol.Account) (bool, []string) {
 	if json.Unmarshal(a.Settings, &s) != nil || s.BaseURL == "" {
 		return false, nil
 	}
-	raw := strings.TrimSpace(s.BaseURL)
-	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false, nil
-	}
-	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if host != "googleapis.com" && !strings.HasSuffix(host, ".googleapis.com") {
-		return false, nil
-	}
-	parts := strings.Split(u.Path, "/")
-	escapedParts := strings.Split(u.EscapedPath(), "/")
-	for i := 0; i+1 < len(parts); i++ {
-		if parts[i] == "projects" && parts[i+1] != "" {
-			decoded := parts[i+1]
-			known := []string{decoded}
-			if i+1 < len(escapedParts) && escapedParts[i+1] != "" && escapedParts[i+1] != decoded {
-				known = append(known, escapedParts[i+1])
-			}
-			return true, known
-		}
-	}
-	return true, nil
+	p := profileOf(s.BaseURL)
+	return p.google, p.projects
 }
