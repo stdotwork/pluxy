@@ -2237,3 +2237,27 @@ func TestNonStreamedTextDeltaWithInvalidUTF8(t *testing.T) {
 	}
 	t.Fatal("no text delta")
 }
+
+func TestUsageCacheWriteSplitsByDuration(t *testing.T) {
+	for _, c := range []struct {
+		raw  string
+		want *int64
+	}{
+		{`{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":60}}`, llm.Int64(60)},
+		{`{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":100,"ephemeral_1h_input_tokens":0}}`, llm.Int64(0)},
+		{`{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_1h_input_tokens":900}}`, llm.Int64(100)},
+		{`{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":100}`, nil},
+		{`{"input_tokens":5,"output_tokens":1,"cache_creation":{"ephemeral_1h_input_tokens":60}}`, nil},
+	} {
+		u := decodeUsage(json.RawMessage(c.raw))
+		if (u.CacheWrite1hInputTokens == nil) != (c.want == nil) || (c.want != nil && *u.CacheWrite1hInputTokens != *c.want) {
+			t.Errorf("%s: one-hour writes %v, want %v", c.raw, u.CacheWrite1hInputTokens, c.want)
+		}
+	}
+	merged := mergeUsage(
+		json.RawMessage(`{"input_tokens":5,"cache_creation_input_tokens":100,"cache_creation":{"ephemeral_5m_input_tokens":40,"ephemeral_1h_input_tokens":60}}`),
+		json.RawMessage(`{"output_tokens":9}`))
+	if u := decodeUsage(merged); u.CacheWrite1hInputTokens == nil || *u.CacheWrite1hInputTokens != 60 {
+		t.Errorf("a stream's last usage leaves out the split; the first one's was lost: %v", u.CacheWrite1hInputTokens)
+	}
+}

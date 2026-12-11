@@ -1305,9 +1305,9 @@ generation (embeddings, images, audio, compaction).
 `cost_usd` is what the request cost in US dollars at the provider's list price, worked out when the
 request is recorded and kept with it: a later change of price leaves it as it is. `price` holds the
 price used: `model` and `source` (`models.dev`), the rates per million tokens `input`, `output` and,
-when the source lists them, `cache_read`, `cache_write` and `reasoning`, and `above_tokens` when a
+when the source lists them, `cache_read`, `cache_write`, `cache_write_1h` and `reasoning`, and `above_tokens` when a
 long-context price applied (the request had more input tokens than that). Input tokens read from a
-cache are priced at `cache_read`, written to one at `cache_write`, the rest at `input`; reasoning
+cache are priced at `cache_read`, written to one at `cache_write` (a write to a one-hour cache, which `tokens.cache_creation_1h_tokens` counts, at `cache_write_1h`; Anthropic's is twice its input price, which models.dev does not list, so core adds it), the rest at `input`; reasoning
 tokens at `reasoning` when there is one, else with the rest of the output at `output`. For a sign-in
 account (`account_kind` `oauth`) the cost is what the same request would have cost at the provider's
 API prices; the subscription did not charge it. Prices come from core's models.dev catalogue

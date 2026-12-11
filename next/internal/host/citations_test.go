@@ -63,3 +63,27 @@ func TestSearchQueriesMinorGating(t *testing.T) {
 		t.Errorf("minor 48 search queries = %q, want them kept", got)
 	}
 }
+
+func TestCacheWrite1hMinorGating(t *testing.T) {
+	if CacheWrite1hMinor != 62 || protocol.Minor < CacheWrite1hMinor {
+		t.Fatalf("CacheWrite1hMinor = %d and protocol.Minor = %d, want 62 and at least that", CacheWrite1hMinor, protocol.Minor)
+	}
+	usage := &llm.Usage{InputTokens: llm.Int64(10), CacheWriteInputTokens: llm.Int64(4), CacheWrite1hInputTokens: llm.Int64(3)}
+	fin := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Usage: usage}
+	failed := llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Usage: usage}}
+
+	old := &Extension{info: protocol.Info{ProtocolMinor: 61}}
+	if got := old.normalizeEvent(fin).Usage; got.CacheWrite1hInputTokens != nil || got.CacheWriteInputTokens == nil {
+		t.Errorf("minor 61 usage = %+v, want the one-hour count dropped and the writes kept", got)
+	}
+	if got := old.normalizeEvent(failed).Error.Usage; got.CacheWrite1hInputTokens != nil {
+		t.Errorf("minor 61 error usage = %+v, want the one-hour count dropped", got)
+	}
+	if usage.CacheWrite1hInputTokens == nil {
+		t.Error("the extension's own usage was changed")
+	}
+	current := &Extension{info: protocol.Info{ProtocolMinor: 62}}
+	if got := current.normalizeEvent(fin).Usage; got.CacheWrite1hInputTokens == nil || *got.CacheWrite1hInputTokens != 3 {
+		t.Errorf("minor 62 usage = %+v, want the one-hour count kept", got)
+	}
+}

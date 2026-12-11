@@ -667,3 +667,16 @@ func TestRefreshKeepsTheKeysInstalledProvidersDeclare(t *testing.T) {
 	}
 	check("after a 304", restarted)
 }
+
+func TestPriceForAnthropicHasAOneHourCacheWriteAtTwiceInput(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	p, ok := cat.PriceFor(anthropicDecl, nil, "claude-sonnet-5-5")
+	if !ok || p.CacheWrite == nil || p.CacheWrite1h == nil || *p.CacheWrite1h != 4 || p.Input != 2 {
+		t.Fatalf("claude-sonnet-5-5: %+v, found %v; want a one-hour write at 4, twice its input of 2", p, ok)
+	}
+	google := &protocol.Catalogue{Providers: []string{"google"}}
+	if p, ok := cat.PriceFor(google, nil, "gemini-3.8-flash"); !ok || p.CacheWrite1h != nil {
+		t.Errorf("gemini-3.8-flash: %+v, found %v; want no one-hour write rate", p, ok)
+	}
+}

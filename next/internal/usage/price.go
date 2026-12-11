@@ -18,11 +18,12 @@ const (
 )
 
 type Rates struct {
-	Input      float64  `json:"input"`
-	Output     float64  `json:"output"`
-	CacheRead  *float64 `json:"cache_read,omitempty"`
-	CacheWrite *float64 `json:"cache_write,omitempty"`
-	Reasoning  *float64 `json:"reasoning,omitempty"`
+	Input        float64  `json:"input"`
+	Output       float64  `json:"output"`
+	CacheRead    *float64 `json:"cache_read,omitempty"`
+	CacheWrite   *float64 `json:"cache_write,omitempty"`
+	CacheWrite1h *float64 `json:"cache_write_1h,omitempty"`
+	Reasoning    *float64 `json:"reasoning,omitempty"`
 }
 
 type Tier struct {
@@ -49,6 +50,7 @@ func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
 		return 0, AppliedPrice{}, false
 	}
 	in, cached, written := deref(t.Input), deref(t.Cached), deref(t.CacheWrite)
+	hour := min(deref(t.CacheWrite1h), written)
 	out := deref(t.Output)
 	reasoning := min(deref(t.Reasoning), out)
 	applied := AppliedPrice{Model: p.Model, Source: p.Source, Rates: p.Rates}
@@ -61,7 +63,8 @@ func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
 	r := applied.Rates
 	perMillion := float64(max(in-cached-written, 0))*r.Input +
 		float64(cached)*rateOr(r.CacheRead, r.Input) +
-		float64(written)*rateOr(r.CacheWrite, r.Input)
+		float64(written-hour)*rateOr(r.CacheWrite, r.Input) +
+		float64(hour)*rateOr(r.CacheWrite1h, rateOr(r.CacheWrite, r.Input))
 	if r.Reasoning != nil {
 		perMillion += float64(out-reasoning)*r.Output + float64(reasoning)*(*r.Reasoning)
 	} else {
