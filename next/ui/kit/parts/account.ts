@@ -17,6 +17,7 @@ const t = strings("parts.account", {
   waitingForHome: "{provider} is waiting for your home to send a new sign-in.",
   keyRefused: "{provider} refused its key. Change it in pluxy's settings file.",
   closed: "{provider} closed this account. Check it with {provider}, then turn it back on.",
+  onHold: "{provider} put this account on hold. Appeal it with {provider}, then sign in again.",
   cannotBeRead: "pluxy cannot read this account's saved sign-in.",
   providerStopped: "{provider} is not running, so nothing reaches this account.",
   limitUsedUp: "Its limit is used up.",
@@ -96,7 +97,7 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
   if (out === "broken") return { kind: "broken", group: "needs", resting: [] };
   if (out === "needs_login" || a.state === "reauth_required")
     return { kind: "needs_login", group: "needs", resting: [] };
-  if (out === "banned") return { kind: "banned", group: "needs", resting: [] };
+  if (out === "banned" || a.state === "on_hold") return { kind: "banned", group: "needs", resting: [] };
   if (providerMissing(a, running)) return { kind: "no_provider", group: "needs", resting: [] };
   if (out === "waiting_for_home") return { kind: "waiting_for_home", group: "waiting", resting: [] };
   const blocks = a.cooldowns ?? [];
@@ -194,7 +195,7 @@ export function accountReason(a: Account, c: Condition, now = Date.now()): strin
     case "waiting_for_home":
       return t("waitingForHome", { provider });
     case "banned":
-      return t("closed", { provider });
+      return a.state === "on_hold" ? t("onHold", { provider }) : t("closed", { provider });
     case "broken":
       return t("cannotBeRead");
     case "no_provider":
@@ -245,6 +246,9 @@ export function accountFix(a: Account, c: Condition): Fix | undefined {
     case "no_provider":
       return { label: t("openExtensions"), variant: "primary", href: "#/extensions" };
     case "banned":
+      return a.state === "on_hold"
+        ? { label: t("signInAgain"), variant: "quiet", href: accountHref(a.id, "sign-in") }
+        : { label: t("turnOn"), variant: "quiet", run: "turnOn" };
     case "off":
       return { label: t("turnOn"), variant: "quiet", run: "turnOn" };
     case "cooling":

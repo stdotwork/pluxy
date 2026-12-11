@@ -401,6 +401,8 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 			out := credentialError(llm.CodeUnavailable, "the credential has expired and renewing it failed: "+e.Message)
 			if rejectedGrant(e) {
 				out.Code = llm.CodeAuth
+			} else if heldGrant(e) {
+				out.Code, out.Retryable = llm.CodeAccountClosed, false
 			} else if until := m.retryAt(rec); until.After(now) {
 				out.RetryAfterMS = until.Sub(now).Milliseconds()
 			}
@@ -697,6 +699,10 @@ func rejectedGrant(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeAuth && e.Scope == llm.ScopeCredential && !e.Retryable
 }
 
+func heldGrant(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeAccountClosed && e.Scope == llm.ScopeCredential && !e.Retryable
+}
+
 func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential, perr *llm.Error) (Record, *llm.Error) {
 	now := m.now()
 	switch {
@@ -724,6 +730,24 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 		m.setRenewal(next, rn)
 		m.credentialChanged(next.ID)
 		return next, nil
+	case heldGrant(perr):
+		next, err := m.updateRenewed(m.store.Keep, cur, true, func(r *Record) {
+			r.State, r.Reason, r.Renewing = StateHeld, perr.Message, nil
+		})
+		var unsaved *UnsavedError
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return Record{}, credentialError(llm.CodeUnavailable, "the account was removed")
+		case errors.Is(err, ErrStale):
+			return m.unclaimStale(next, cur, earlier), nil
+		case errors.As(err, &unsaved):
+			log.Printf("error: credentials: account %s: saving that the provider put it on hold failed; core keeps that in memory and tries again to save it: %v", route.LogName(cur.ID, cur.Name()), unsaved.Err)
+			m.saveLater(cur.ID)
+		}
+		log.Printf("error: credentials: account %s: the provider put it on hold, so core stops renewing it: %s", route.LogName(cur.ID, cur.Name()), perr.Message)
+		m.setRenewal(next, &renewal{at: now, err: perr})
+		m.changed()
+		return next, perr
 	case rejectedGrant(perr):
 		reason := perr.Message
 		if earlier != nil {
@@ -860,6 +884,8 @@ func describeState(r Record) string {
 		return "disabled"
 	case r.State == StateReauth:
 		return "waiting for a new login"
+	case r.State == StateHeld:
+		return "on hold with its provider"
 	}
 	return r.State
 }

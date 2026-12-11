@@ -6,10 +6,11 @@ import (
 )
 
 type profile struct {
-	host     string
-	valid    bool
-	google   bool
-	projects []string
+	host       string
+	valid      bool
+	google     bool
+	reportsUSD bool
+	projects   []string
 }
 
 func (s settings) profile() profile { return profileOf(s.BaseURL) }
@@ -31,6 +32,7 @@ func profileOf(baseURL string) profile {
 		return p
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	p.reportsUSD = host == "openrouter.ai"
 	if host != "googleapis.com" && !strings.HasSuffix(host, ".googleapis.com") {
 		return p
 	}

@@ -310,6 +310,7 @@ type UsageRecord struct {
 	Tokens        UsageTokens   `json:"tokens"`
 	CostUSD       *float64      `json:"cost_usd,omitempty"`
 	CostMissing   string        `json:"cost_missing,omitempty"`
+	CostSource    string        `json:"cost_source,omitempty"`
 	Price         *UsagePrice   `json:"price,omitempty"`
 }
 

@@ -292,6 +292,8 @@ func TestHeldModelErrorSaysWhy(t *testing.T) {
 			`no account can serve model "m": every account that serves it is turned off`},
 		{"all need a sign-in", []Account{served("a", HealthNeedsLogin)}, "",
 			`no account can serve model "m": every account that serves it needs a new sign-in`},
+		{"all on hold", []Account{served("a", HealthBanned)}, "",
+			`no account can serve model "m": every account that serves it was closed or put on hold by its provider`},
 		{"a mix", []Account{served("a", HealthDisabled), served("b", HealthNeedsLogin)}, "",
 			`no account can serve model "m": every account that serves it is turned off or needs a new sign-in`},
 		{"pinned turned off", []Account{served("a", HealthDisabled), served("b", HealthNeedsLogin)}, "a",

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -723,51 +725,6 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 	}
 }
 
-func TestUsagePricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
-	srv := claudetest.New(t)
-	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"id":"msg_1h","type":"message","role":"assistant","model":"claude-opus-4-6","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,`+
-			`"usage":{"input_tokens":100,"output_tokens":10,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":400000,"ephemeral_1h_input_tokens":600000}}}`)
-	}
-	base := startClaudeCore(t)
-	subscriptionLogin(t, base, srv, "cl")
-	if code, body := postClaudeCode(t, base); code != http.StatusOK {
-		t.Fatalf("request: status %d: %s", code, body)
-	}
-	c := &mcore{base: base}
-	var page struct {
-		Events []struct {
-			Tokens struct {
-				CacheWrite   *int64 `json:"cache_creation_tokens"`
-				CacheWrite1h *int64 `json:"cache_creation_1h_tokens"`
-			} `json:"tokens"`
-			CostUSD *float64 `json:"cost_usd"`
-			Price   *struct {
-				Model        string   `json:"model"`
-				CacheWrite   *float64 `json:"cache_write"`
-				CacheWrite1h *float64 `json:"cache_write_1h"`
-			} `json:"price"`
-		} `json:"events"`
-	}
-	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage/events", nil), &page); err != nil || len(page.Events) != 1 {
-		t.Fatalf("usage events: %+v, %v", page.Events, err)
-	}
-	e := page.Events[0]
-	if !i64Is(e.Tokens.CacheWrite, 1000000) || !i64Is(e.Tokens.CacheWrite1h, 600000) {
-		t.Errorf("tokens: cache writes %v, one-hour %v; want 1000000 and 600000", e.Tokens.CacheWrite, e.Tokens.CacheWrite1h)
-	}
-	if e.Price == nil || e.Price.CacheWrite == nil || *e.Price.CacheWrite != 6.25 || e.Price.CacheWrite1h == nil || *e.Price.CacheWrite1h != 10 {
-		t.Errorf("price %+v; want claude-opus-4-6 with 6.25 for a five-minute write and 10 for a one-hour write", e.Price)
-	}
-	if e.CostUSD == nil {
-		t.Fatal("the request has no cost")
-	}
-	if *e.CostUSD != 8.50075 {
-		t.Errorf("cost %v; want 8.50075 (100 input at 5, 400000 five-minute writes at 6.25, 600000 one-hour writes at 10, 10 output at 25)", *e.CostUSD)
-	}
-}
-
 func TestUsageCostsAModelAPersonPriced(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -842,4 +799,151 @@ func TestUsageCostsAModelAPersonPriced(t *testing.T) {
 	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage", nil), &sum); err != nil || sum.CostUSD != 0.012 || sum.UnpricedRequests != 1 {
 		t.Errorf("usage totals: %+v, %v; want 0.012 spent and 1 request still unpriced", sum, err)
 	}
+}
+
+func TestUsagePricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
+	srv := claudetest.New(t)
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"msg_1h","type":"message","role":"assistant","model":"claude-opus-4-6","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,`+
+			`"usage":{"input_tokens":100,"output_tokens":10,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":400000,"ephemeral_1h_input_tokens":600000}}}`)
+	}
+	base := startClaudeCore(t)
+	subscriptionLogin(t, base, srv, "cl")
+	if code, body := postClaudeCode(t, base); code != http.StatusOK {
+		t.Fatalf("request: status %d: %s", code, body)
+	}
+	c := &mcore{base: base}
+	var page struct {
+		Events []struct {
+			Tokens struct {
+				CacheWrite   *int64 `json:"cache_creation_tokens"`
+				CacheWrite1h *int64 `json:"cache_creation_1h_tokens"`
+			} `json:"tokens"`
+			CostUSD *float64 `json:"cost_usd"`
+			Price   *struct {
+				Model        string   `json:"model"`
+				CacheWrite   *float64 `json:"cache_write"`
+				CacheWrite1h *float64 `json:"cache_write_1h"`
+			} `json:"price"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage/events", nil), &page); err != nil || len(page.Events) != 1 {
+		t.Fatalf("usage events: %+v, %v", page.Events, err)
+	}
+	e := page.Events[0]
+	if !i64Is(e.Tokens.CacheWrite, 1000000) || !i64Is(e.Tokens.CacheWrite1h, 600000) {
+		t.Errorf("tokens: cache writes %v, one-hour %v; want 1000000 and 600000", e.Tokens.CacheWrite, e.Tokens.CacheWrite1h)
+	}
+	if e.Price == nil || e.Price.CacheWrite == nil || *e.Price.CacheWrite != 6.25 || e.Price.CacheWrite1h == nil || *e.Price.CacheWrite1h != 10 {
+		t.Errorf("price %+v; want claude-opus-4-6 with 6.25 for a five-minute write and 10 for a one-hour write", e.Price)
+	}
+	if e.CostUSD == nil {
+		t.Fatal("the request has no cost")
+	}
+	if *e.CostUSD != 8.50075 {
+		t.Errorf("cost %v; want 8.50075 (100 input at 5, 400000 five-minute writes at 6.25, 600000 one-hour writes at 10, 10 output at 25)", *e.CostUSD)
+	}
+}
+
+func TestUsageUsesTheCostOpenRouterReports(t *testing.T) {
+	t.Parallel()
+	const reply = `{"id":"gen-1","object":"chat.completion","created":1700000000,"model":"gpt-4o","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2000,"completion_tokens":1000,"total_tokens":3000,"cost":0.00345}}`
+	const streamed = `data: {"id":"gen-2","object":"chat.completion.chunk","created":1700000000,"model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}
+
+data: {"id":"gen-2","object":"chat.completion.chunk","created":1700000000,"model":"gpt-4o","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"gen-2","object":"chat.completion.chunk","created":1700000000,"model":"gpt-4o","choices":[],"usage":{"prompt_tokens":2000,"completion_tokens":1000,"total_tokens":3000,"cost":0.00345}}
+
+data: [DONE]
+
+`
+	type event struct {
+		CostUSD     *float64 `json:"cost_usd"`
+		CostMissing string   `json:"cost_missing"`
+		CostSource  string   `json:"cost_source"`
+		Price       *struct {
+			Source string `json:"source"`
+		} `json:"price"`
+	}
+	run := func(t *testing.T, openRouter bool) (*mcore, []event) {
+		u := newUpstream(t)
+		u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
+			if strings.Contains(string(body), `"stream":true`) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, streamed)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, reply)
+		}
+		account := map[string]any{
+			"id":         "upstream-or",
+			"settings":   map[string]any{"base_url": u.URL + "/v1"},
+			"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
+		}
+		if openRouter {
+			account["proxy_url"] = newHTTPProxy(t, false).URL("http")
+			account["settings"] = map[string]any{"base_url": "http://" + net.JoinHostPort("openrouter.ai", port(t, u.URL)) + "/v1"}
+		}
+		base := runCore(t, map[string]any{
+			"listen":         "127.0.0.1:0",
+			"client_keys":    []string{clientKey},
+			"management_key": managementKeyHash,
+			"extension":      map[string]any{"manifest": filepath.Join(binDir, "pluxy-extension.json"), "accounts": []any{account}},
+		})
+		c := &mcore{base: base}
+		for _, stream := range []bool{false, true} {
+			if code, _, body := chatReply(t, base, clientKey, stream); code != http.StatusOK {
+				t.Fatalf("stream %v: status %d: %s", stream, code, body)
+			}
+		}
+		var page struct {
+			Events []event `json:"events"`
+		}
+		if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage/events", nil), &page); err != nil || len(page.Events) != 2 {
+			t.Fatalf("usage events: %+v, %v", page.Events, err)
+		}
+		return c, page.Events
+	}
+
+	t.Run("openrouter.ai", func(t *testing.T) {
+		t.Parallel()
+		c, events := run(t, true)
+		for i, e := range events {
+			if e.CostUSD == nil || *e.CostUSD != 0.00345 || e.CostSource != "upstream" || e.Price != nil || e.CostMissing != "" {
+				t.Errorf("request %d: cost %v, source %q, price %+v, missing %q; want the 0.00345 the upstream reported", i, e.CostUSD, e.CostSource, e.Price, e.CostMissing)
+			}
+		}
+		c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"models":{"prices":{"gpt-4o":{"input":2,"output":8}}}}`)
+		if code, _, body := chatReply(t, c.base, clientKey, false); code != http.StatusOK {
+			t.Fatalf("after entering a price: status %d: %s", code, body)
+		}
+		var page struct {
+			Events []event `json:"events"`
+		}
+		if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage/events", nil), &page); err != nil || len(page.Events) != 3 {
+			t.Fatalf("usage events: %+v, %v", page.Events, err)
+		}
+		if e := page.Events[2]; e.CostUSD == nil || *e.CostUSD != 0.00345 || e.CostSource != "upstream" {
+			t.Errorf("with a price entered too: cost %v, source %q; want the reported cost", e.CostUSD, e.CostSource)
+		}
+		var sum struct {
+			CostUSD          float64 `json:"cost_usd"`
+			UnpricedRequests int64   `json:"unpriced_requests"`
+		}
+		if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage", nil), &sum); err != nil || math.Abs(sum.CostUSD-3*0.00345) > 1e-9 || sum.UnpricedRequests != 0 {
+			t.Errorf("usage totals: %+v, %v; want three requests costing 0.01035 and none unpriced", sum, err)
+		}
+	})
+
+	t.Run("any other host", func(t *testing.T) {
+		t.Parallel()
+		_, events := run(t, false)
+		for i, e := range events {
+			if e.CostUSD != nil || e.CostSource != "" || e.CostMissing != "no_price" {
+				t.Errorf("request %d: cost %v, source %q, missing %q; want a reported cost ignored from a host not known to report USD", i, e.CostUSD, e.CostSource, e.CostMissing)
+			}
+		}
+	})
 }

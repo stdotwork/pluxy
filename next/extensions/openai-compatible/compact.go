@@ -132,6 +132,9 @@ func compactChat(ctx context.Context, call sdk.Call, s settings, wire wireInfo, 
 	if err != nil {
 		return err
 	}
+	if s.profile().reportsUSD {
+		usage = usageWithCost(usage)
+	}
 	if err := out.StartBody(llm.FormatOpenAIResponsesCompact, "application/json"); err != nil {
 		return err
 	}

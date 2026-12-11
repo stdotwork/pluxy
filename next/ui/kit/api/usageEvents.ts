@@ -38,6 +38,7 @@ export interface UsageEvent {
   tokens: UsageTokens;
   cost_usd?: number;
   cost_missing?: "no_price" | "no_tokens";
+  cost_source?: "upstream";
   price?: AppliedPrice;
 }
 

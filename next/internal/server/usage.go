@@ -122,7 +122,7 @@ func (m *meter) finish(ev llm.Event) {
 		return
 	}
 	e := m.event(cmp.Or(m.sent, http.StatusOK), "ok")
-	e.Tokens = usage.TokensOf(ev.Usage)
+	e.Tokens, e.Reported = usage.TokensOf(ev.Usage), usage.ReportedCost(ev.Usage)
 	m.record(e)
 }
 
@@ -134,7 +134,7 @@ func (m *meter) fail(e *llm.Error, status int) {
 		status = m.sent
 	}
 	ev := m.event(status, route.ResultCode(e))
-	ev.Failed, ev.ErrorCode, ev.Tokens = true, route.UsageCode(e), usage.TokensOf(e.Usage)
+	ev.Failed, ev.ErrorCode, ev.Tokens, ev.Reported = true, route.UsageCode(e), usage.TokensOf(e.Usage), usage.ReportedCost(e.Usage)
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
 	}

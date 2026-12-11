@@ -222,6 +222,8 @@ func checkImported(e Event, now time.Time) error {
 		return errors.New("has a negative time")
 	case e.CostUSD != nil && (*e.CostUSD < 0 || math.IsNaN(*e.CostUSD) || math.IsInf(*e.CostUSD, 0)):
 		return errors.New("has a negative or unreadable cost")
+	case e.CostSource != "" && e.CostSource != SourceUpstream:
+		return errors.New("has an unknown cost source")
 	}
 	for _, n := range []*int64{e.Tokens.Input, e.Tokens.Output, e.Tokens.Reasoning, e.Tokens.Cached, e.Tokens.CacheWrite, e.Tokens.CacheWrite1h, e.Tokens.Total} {
 		if n != nil && *n < 0 {

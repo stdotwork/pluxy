@@ -87,3 +87,32 @@ func TestCacheWrite1hMinorGating(t *testing.T) {
 		t.Errorf("minor 62 usage = %+v, want the one-hour count kept", got)
 	}
 }
+
+func TestReportedCostMinorGating(t *testing.T) {
+	if ReportedCostMinor != 64 || protocol.Minor < ReportedCostMinor {
+		t.Fatalf("ReportedCostMinor = %d and protocol.Minor = %d, want 64 and at least that", ReportedCostMinor, protocol.Minor)
+	}
+	cost := 0.25
+	tokens := int64(7)
+	fin := llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Usage: &llm.Usage{InputTokens: &tokens, CostUSD: &cost}}
+	failed := llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Usage: &llm.Usage{InputTokens: &tokens, CostUSD: &cost}}}
+
+	old := &Extension{info: protocol.Info{ProtocolMinor: ReportedCostMinor - 1}}
+	if got := old.normalizeEvent(fin).Usage; got == nil || got.CostUSD != nil || got.InputTokens == nil || *got.InputTokens != 7 {
+		t.Errorf("minor %d finish usage = %+v, want the tokens and no cost", ReportedCostMinor-1, got)
+	}
+	if got := old.normalizeEvent(failed).Error.Usage; got == nil || got.CostUSD != nil || got.InputTokens == nil {
+		t.Errorf("minor %d error usage = %+v, want the tokens and no cost", ReportedCostMinor-1, got)
+	}
+	if fin.Usage.CostUSD == nil || failed.Error.Usage.CostUSD == nil {
+		t.Error("normalising changed the caller's event")
+	}
+
+	current := &Extension{info: protocol.Info{ProtocolMinor: ReportedCostMinor}}
+	if got := current.normalizeEvent(fin).Usage; got == nil || got.CostUSD == nil || *got.CostUSD != 0.25 {
+		t.Errorf("minor %d finish usage = %+v, want the cost kept", ReportedCostMinor, got)
+	}
+	if got := current.normalizeEvent(failed).Error.Usage; got == nil || got.CostUSD == nil {
+		t.Errorf("minor %d error usage = %+v, want the cost kept", ReportedCostMinor, got)
+	}
+}

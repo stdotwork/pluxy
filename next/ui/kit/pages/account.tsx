@@ -803,7 +803,7 @@ function More(props: {
 function About(props: { account: Account; all: Account[]; ids: readonly string[] }) {
   const p = usePrivacy();
   const a = props.account;
-  const signedOut = a.state === "reauth_required" || leftOut(a) === "needs_login";
+  const signedOut = a.state === "reauth_required" || a.state === "on_hold" || leftOut(a) === "needs_login";
   const sign =
     a.kind === "api_key"
       ? undefined
