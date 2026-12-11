@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 		frameExtension(mode)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(testenv.Run(m))
 }
 
 type frameSeen struct {
@@ -95,7 +95,7 @@ func frameExtension(mode string) {
 
 func frameServer(t *testing.T, mode string) (*httptest.Server, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	manifest, _ := json.Marshal(map[string]any{
 		"manifest_version": 0,

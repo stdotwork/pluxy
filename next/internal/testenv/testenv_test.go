@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(Run(m))
 }
 
 func TestProgramRunsTheTestBinaryWithItsEnv(t *testing.T) {
@@ -133,5 +133,21 @@ func TestProcessExistsUntilKillProcess(t *testing.T) {
 	}
 	if ProcessExists(0) {
 		t.Error("ProcessExists(0) = true")
+	}
+}
+
+func TestAProgramHeldOpenThroughItsCleanupFailsNoTest(t *testing.T) {
+	var held *os.File
+	t.Run("held", func(t *testing.T) {
+		dir := Dir(t)
+		Program(t, dir, "ext")
+		f, err := os.Open(filepath.Join(dir, Exe("ext")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = f
+	})
+	if held != nil {
+		held.Close()
 	}
 }

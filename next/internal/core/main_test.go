@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 	for k, v := range homeEnv(home) {
 		os.Setenv(k, v)
 	}
-	code := m.Run()
+	code := testenv.Run(m)
 	os.RemoveAll(home)
 	os.Exit(code)
 }

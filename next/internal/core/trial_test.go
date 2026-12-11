@@ -242,7 +242,7 @@ func TestAnInstallOverATrialReplacesIt(t *testing.T) {
 
 func loggingPackage(t *testing.T, id string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": id, "version": "0.0.1", "protocol": []int{protocol.Version},

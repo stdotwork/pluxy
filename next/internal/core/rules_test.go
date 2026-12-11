@@ -122,7 +122,7 @@ func startEchoCore(t *testing.T, tweak func(doc map[string]any)) *rulesCore {
 
 func startEchoCoreAfter(t *testing.T, tweak func(doc map[string]any), beforeStart func(configPath string)) *rulesCore {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	m, _ := json.Marshal(map[string]any{
 		"manifest_version": 0, "id": echoFakeID, "version": "0.0.0", "protocol": []int{protocol.Version},

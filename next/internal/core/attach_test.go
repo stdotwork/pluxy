@@ -98,7 +98,7 @@ func settingsLog(t *testing.T, dir string) []string {
 }
 
 func TestSnapshotSwapWaitsForASettingsChangeThatReadTheOldOne(t *testing.T) {
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	testenv.Program(t, dir, "ext")
 	writeSettingsFake(t, dir, "0.0.1")
 	cfg, _ := json.Marshal(map[string]any{

@@ -63,7 +63,7 @@ func serveFakeLoginFile(flaw string) {
 
 func startFakeLoginFile(t *testing.T, flaw string) *host.Extension {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=login-file", "PLUXY_CONFORMANCE_LOGIN_FILE_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":0,"id":"test/loginfile","version":"0.1.0","protocol":[0],"programs":{%q:%q}}`, runtime.GOOS+"/"+runtime.GOARCH, program)
 	mpath := filepath.Join(dir, host.ManifestFile)

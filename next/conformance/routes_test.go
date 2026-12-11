@@ -96,7 +96,7 @@ func serveFakeRoutes() {
 
 func fakeRoutesManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=routes", "PLUXY_CONFORMANCE_ROUTE_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/routes","version":"0.1.0","title":"Fake routers","summary":"Routers for the conformance kit's tests.",
 		"protocol":[0],"programs":{%q:%q},"contributes":{"routing":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, program, fakeRouting)

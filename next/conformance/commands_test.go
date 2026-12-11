@@ -83,7 +83,7 @@ func serveFakeCommands() {
 
 func fakeCommandsManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=commands", "PLUXY_CONFORMANCE_COMMAND_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/commands","version":"0.1.0","title":"Fake commands","summary":"Commands for the conformance kit's tests.",
 		"protocol":[0],"programs":{%q:%q},"contributes":{"commands":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, program, fakeCommands)
