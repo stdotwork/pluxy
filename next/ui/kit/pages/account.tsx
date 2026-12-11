@@ -53,10 +53,10 @@ import { clockText, fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import {
   balanceLabel,
-  extraUsageReason,
   isBalanceLimit,
   limitTitle,
   paceOf,
+  paidUsageReason,
   resetLabel,
 } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
@@ -961,9 +961,7 @@ function LimitList(props: {
           limit={l}
           account={props.name}
           now={props.now}
-          reason={
-            l.extra_usage ? extraUsageReason(w.limits, a.spend_extra_usage === true, props.now) : undefined
-          }
+          reason={l.paid ? paidUsageReason(w.limits, a.spend_paid_usage === true, props.now) : undefined}
         />
       ))}
       {w.resets && <BankedResets account={a} name={props.name} resets={w.resets} done={props.resetDone} />}

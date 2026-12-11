@@ -104,8 +104,8 @@ func (r *Router) leftOut(targets []target, skip func(target) bool, named bool, n
 			switch {
 			case !blockedUntil.IsZero():
 				state, until = HealthCooling, &blockedUntil
-				if r.state.heldBack(a, t.model, now).ExtraUsage {
-					state = LeftExtraUsage
+				if r.state.heldBack(a, t.model, now).PaidUsage {
+					state = LeftPaidUsage
 				}
 			case busy:
 				state = LeftBusy
@@ -544,8 +544,8 @@ func (r *Router) notFree(t target, step int, now time.Time) PlanLeftOut {
 		if hb.Exhausted {
 			l.State = HealthExhausted
 		}
-		if hb.ExtraUsage {
-			l.State = LeftExtraUsage
+		if hb.PaidUsage {
+			l.State = LeftPaidUsage
 		}
 	}
 	out.Reason, out.LeftOut = l.State, l

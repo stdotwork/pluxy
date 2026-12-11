@@ -1273,8 +1273,8 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 		wait = time.Second
 	}
 	what := "is cooling down"
-	if reason != nil && reason.ProviderCode == providerExtraUsage {
-		what = "has its plan limits used up and spend_extra_usage off"
+	if reason != nil && reason.ProviderCode == providerPaidUsage {
+		what = "has its plan limits used up and spend_paid_usage off"
 	}
 	e := &llm.Error{
 		Code:         llm.CodeRateLimit,

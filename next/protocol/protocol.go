@@ -29,8 +29,8 @@ const Version = 0
 // index, and changes no call.
 const Minor = 61
 
-// ExtraUsageMinor is the minor version that adds a quota limit's extra_usage and note.
-const ExtraUsageMinor = 61
+// PaidMinor is the minor version that adds a quota limit's paid and note.
+const PaidMinor = 61
 
 // MaxLimitNote is the longest note a quota limit may carry, in bytes; core drops a longer one.
 const MaxLimitNote = 200

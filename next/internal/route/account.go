@@ -14,30 +14,30 @@ import (
 )
 
 type Account struct {
-	ID              string               `json:"id"`
-	Models          []ModelEntry         `json:"models,omitempty"`
-	ExcludedModels  []string             `json:"excluded_models,omitempty"`
-	ModelAlias      []ModelAlias         `json:"model_alias,omitempty"`
-	Prefix          string               `json:"prefix,omitempty"`
-	Priority        int                  `json:"priority,omitempty"`
-	Weight          *int                 `json:"weight,omitempty"`
-	QuotaOnly       bool                 `json:"quota_only,omitempty"`
-	SpendExtraUsage bool                 `json:"spend_extra_usage,omitempty"`
-	DisableCooling  *bool                `json:"disable_cooling,omitempty"`
-	MaxConcurrency  int                  `json:"max_concurrency,omitempty"`
-	RequestRetry    *int                 `json:"request_retry,omitempty"`
-	Endpoint        string               `json:"endpoint,omitempty"`
-	Settings        json.RawMessage      `json:"settings,omitempty"`
-	ProxyURL        string               `json:"proxy_url,omitempty"`
-	Headers         map[string]string    `json:"headers,omitempty"`
-	Timeouts        *protocol.Timeouts   `json:"timeouts,omitempty"`
-	Credential      *protocol.Credential `json:"credential,omitempty"`
-	Managed         bool                 `json:"-"`
-	Name            string               `json:"-"`
-	Kind            string               `json:"-"`
-	Extension       string               `json:"-"`
-	Held            string               `json:"-"`
-	Lent            bool                 `json:"-"`
+	ID             string               `json:"id"`
+	Models         []ModelEntry         `json:"models,omitempty"`
+	ExcludedModels []string             `json:"excluded_models,omitempty"`
+	ModelAlias     []ModelAlias         `json:"model_alias,omitempty"`
+	Prefix         string               `json:"prefix,omitempty"`
+	Priority       int                  `json:"priority,omitempty"`
+	Weight         *int                 `json:"weight,omitempty"`
+	QuotaOnly      bool                 `json:"quota_only,omitempty"`
+	SpendPaidUsage bool                 `json:"spend_paid_usage,omitempty"`
+	DisableCooling *bool                `json:"disable_cooling,omitempty"`
+	MaxConcurrency int                  `json:"max_concurrency,omitempty"`
+	RequestRetry   *int                 `json:"request_retry,omitempty"`
+	Endpoint       string               `json:"endpoint,omitempty"`
+	Settings       json.RawMessage      `json:"settings,omitempty"`
+	ProxyURL       string               `json:"proxy_url,omitempty"`
+	Headers        map[string]string    `json:"headers,omitempty"`
+	Timeouts       *protocol.Timeouts   `json:"timeouts,omitempty"`
+	Credential     *protocol.Credential `json:"credential,omitempty"`
+	Managed        bool                 `json:"-"`
+	Name           string               `json:"-"`
+	Kind           string               `json:"-"`
+	Extension      string               `json:"-"`
+	Held           string               `json:"-"`
+	Lent           bool                 `json:"-"`
 
 	gen      uint64
 	rev      uint64

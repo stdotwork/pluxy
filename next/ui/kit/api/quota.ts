@@ -14,7 +14,7 @@ export interface QuotaLimit {
   window_seconds?: number;
   models?: string[];
   feature?: boolean;
-  extra_usage?: boolean;
+  paid?: boolean;
   note?: string;
 }
 
