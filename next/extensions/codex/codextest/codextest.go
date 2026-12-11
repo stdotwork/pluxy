@@ -1,6 +1,7 @@
 package codextest
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -53,6 +54,8 @@ type Server struct {
 	ResetCredits    string
 	ConsumeCode     string
 	RefuseResponses bool
+	PaymentRequired bool
+	ReplyFrames     []string
 	AccessTTL       func(n int) time.Duration
 	SIWCGrantScope  string
 	DeviceThrottles int
@@ -539,7 +542,12 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	for k, vs := range s.ReplyHeaders {
 		w.Header()[k] = slices.Clone(vs)
 	}
+	paymentRequired, frames := s.PaymentRequired, slices.Clone(s.ReplyFrames)
 	s.mu.Unlock()
+	if paymentRequired {
+		writeJSON(w, http.StatusPaymentRequired, map[string]any{"detail": map[string]string{"code": "deactivated_workspace"}})
+		return
+	}
 	switch behaviour {
 	case "text", "hang":
 	case "usage_limit":
@@ -571,6 +579,17 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 		flush()
 	}
 	ev("response.created", map[string]any{"response": resp})
+	for _, frame := range frames {
+		var kind struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal([]byte(frame), &kind)
+		var line bytes.Buffer
+		if json.Compact(&line, []byte(frame)) == nil {
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind.Type, line.Bytes())
+			flush()
+		}
+	}
 	if compactionAsked(body) {
 		ev("response.output_item.done", map[string]any{"output_index": 0,
 			"item": map[string]any{"id": CompactionID, "type": "compaction", "encrypted_content": CompactionContent}})

@@ -313,6 +313,11 @@ func TestSocketFramesReportQuota(t *testing.T) {
 		q.Plan, q.PlanTier = "", ""
 		return q
 	}
+	used, balance := 99.0, 12.5
+	otherLimitQuota := &llm.Quota{Limits: []llm.QuotaLimit{
+		{ID: "codex_bengalfox_five_hour", Label: "codex_bengalfox 5-hour limit", UsedPercent: &used, ResetsAt: 1794268800, WindowSeconds: 18000, Feature: true},
+		{ID: "credits", Label: "Credit balance", Remaining: &balance, Unit: "credits"},
+	}}
 	for _, c := range []struct {
 		name    string
 		cred    *protocol.Credential
@@ -324,8 +329,8 @@ func TestSocketFramesReportQuota(t *testing.T) {
 		{"finished turn", subscribed, []string{rateLimitsFrame, createdFrame, completedFrame}, llm.EventFinish, llm.EventResponseStart, operationLimits(t, frameLimitIDs)},
 		{"failed turn", subscribed, []string{createdFrame, rateLimitsFrame, overloadedFrame}, llm.EventError, llm.EventError, operationLimits(t, frameLimitIDs)},
 		{"error frame headers", subscribed, []string{refusedFrame}, llm.EventError, llm.EventError, withoutPlan("five_hour")},
-		{"another metered limit", subscribed, []string{createdFrame, otherLimit, completedFrame}, llm.EventFinish, llm.EventResponseStart, withoutPlan("credits")},
-		{"another metered limit after content", subscribed, []string{createdFrame, itemAddedFrame, textDeltaFrame, otherLimit, completedFrame}, llm.EventFinish, llm.EventFinish, withoutPlan("credits")},
+		{"another metered limit", subscribed, []string{createdFrame, otherLimit, completedFrame}, llm.EventFinish, llm.EventResponseStart, otherLimitQuota},
+		{"another metered limit after content", subscribed, []string{createdFrame, itemAddedFrame, textDeltaFrame, otherLimit, completedFrame}, llm.EventFinish, llm.EventFinish, otherLimitQuota},
 		{"no frame", subscribed, []string{createdFrame, completedFrame}, llm.EventFinish, "", nil},
 		{"API key", &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}, []string{createdFrame, rateLimitsFrame, completedFrame}, llm.EventFinish, "", nil},
 	} {

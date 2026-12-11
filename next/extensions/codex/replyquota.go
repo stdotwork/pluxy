@@ -96,6 +96,8 @@ func (s *seenQuota) quota() *llm.Quota {
 	}
 	if metered = strings.ToLower(strings.TrimSpace(metered)); metered == "" || metered == sharedLimit {
 		u.RateLimit = s.RateLimits.rateLimit()
+	} else if r := s.RateLimits.rateLimit(); r != nil {
+		u.Additional = append(u.Additional, extraRate{LimitName: strings.TrimSpace(s.LimitName), MeteredFeature: strings.TrimSpace(s.MeteredLimitName), RateLimit: r})
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Additional)) {
 		if len(modelsNamed(name, true)) == 0 {
