@@ -13,21 +13,17 @@ import (
 
 func headerQuota(h http.Header) *llm.Quota {
 	usage := map[string]json.RawMessage{}
-	for _, w := range []struct {
-		key, status, utilization, reset string
-		rejectedMeansFull               bool
-	}{
-		{"five_hour", h5hStatus, h5hUtilization, h5hReset, true},
-		{"seven_day", h7dStatus, h7dUtilization, h7dReset, true},
-		{"seven_day_overage_included", h7dOIStatus, h7dOIUtilization, h7dOIReset, true},
-		{"overage", hOverageStatus, hOverageUtilization, hOverageReset, false},
+	for _, w := range []struct{ key, status, utilization, reset string }{
+		{"five_hour", h5hStatus, h5hUtilization, h5hReset},
+		{"seven_day", h7dStatus, h7dUtilization, h7dReset},
+		{"seven_day_overage_included", h7dOIStatus, h7dOIUtilization, h7dOIReset},
 	} {
 		percent := 100.0
 		fraction, err := strconv.ParseFloat(strings.TrimSpace(h.Get(w.utilization)), 64)
 		switch {
 		case err == nil && fraction >= 0 && !math.IsInf(fraction, 0):
 			percent = math.Round(fraction*1e8) / 1e6
-		case !w.rejectedMeansFull || limitStatus(h, w.status) != "rejected":
+		case limitStatus(h, w.status) != "rejected":
 			continue
 		}
 		reset, ok := parseReset(h.Get(w.reset))

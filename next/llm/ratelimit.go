@@ -46,7 +46,7 @@ var (
 		"anthropic-fast-output-tokens-remaining",
 		"anthropic-fast-output-tokens-reset",
 	}
-	anthropicRateLimitHeaders = slices.Concat(anthropicPerMinuteRateLimitHeaders, anthropicUnifiedRateLimitHeaders)
+	anthropicRateLimitHeaders = slices.Concat(anthropicUnifiedRateLimitHeaders, anthropicPerMinuteRateLimitHeaders)
 
 	// OpenAI Chat Completions and Responses: https://developers.openai.com/api/docs/guides/rate-limits
 	// plus OpenRouter 429 rate-limit headers: https://openrouter.ai/docs/api_reference/limits.
@@ -125,10 +125,33 @@ func AnthropicUnifiedRateLimitHeaderName(name string) bool {
 	return ok && anthropicUnifiedSet[n]
 }
 
+// WithoutRateLimitHeaders returns h without the headers whose name drop accepts: h itself when
+// none match, nil when none remain.
+func WithoutRateLimitHeaders(h map[string]string, drop func(string) bool) map[string]string {
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(h)), drop) {
+		return h
+	}
+	var out map[string]string
+	for k, v := range h {
+		if drop(k) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(h))
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func validUnifiedRateLimitValue(name, v string) bool {
 	switch {
 	case strings.HasSuffix(name, unifiedReset):
-		return ValidRateLimitHeaderValue(v)
+		if RateLimitInteger(v) {
+			return true
+		}
+		_, err := time.Parse(time.RFC3339, v)
+		return len(v) <= maxRateLimitShapedValue && err == nil
 	case strings.HasSuffix(name, unifiedUtilization), strings.HasSuffix(name, unifiedThreshold):
 		return unifiedFraction.MatchString(v)
 	default:
@@ -399,6 +422,9 @@ func FilterRateLimitHeaders(format string, headers map[string]string) map[string
 	var out map[string]string
 	keys := slices.Sorted(maps.Keys(headers))
 	slices.SortStableFunc(keys, func(a, b string) int {
+		if c := compareBool(!AnthropicUnifiedRateLimitHeaderName(a), !AnthropicUnifiedRateLimitHeaderName(b)); c != 0 {
+			return c
+		}
 		return compareBool(!fixedRateLimitHeader(a), !fixedRateLimitHeader(b))
 	})
 	for _, k := range keys {
