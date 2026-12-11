@@ -226,7 +226,7 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 		events, err := dec.Decode(repaired)
 		if err != nil {
 			classified := rep.classify(failedFirst(events, err))
-			return frameError(data, classified, rep.model, rep.modelLevelCooling)
+			return llm.MarkContextOverflow(frameError(data, classified, rep.model, rep.modelLevelCooling))
 		}
 		for _, ev := range events {
 			if err := out.Send(ev); err != nil {

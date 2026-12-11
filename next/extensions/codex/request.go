@@ -124,6 +124,8 @@ var removedFields = []string{
 	"generate",
 }
 
+var outputLimitFields = []string{"max_completion_tokens", "max_tokens"}
+
 type shaper struct {
 	m         map[string]json.RawMessage
 	req       llm.Request
@@ -166,7 +168,7 @@ func (h *shaper) shape() error {
 	m["store"] = raw(false)
 	h.include()
 	if _, ok := m["max_output_tokens"]; !ok {
-		for _, k := range []string{"max_completion_tokens", "max_tokens"} {
+		for _, k := range outputLimitFields {
 			if v, ok := m[k]; ok && string(v) != "null" {
 				m["max_output_tokens"] = v
 				break
@@ -180,6 +182,9 @@ func (h *shaper) shape() error {
 		}
 		if k == "prompt_cache_retention" && h.s.PromptCacheRetentionPassthrough {
 			continue
+		}
+		if v, ok := m[k]; ok && string(v) != "null" && !slices.Contains(outputLimitFields, k) {
+			h.tr.Losses = llm.AddLoss(h.tr.Losses, llm.Loss{Kind: llm.LossDropped, Path: k, Detail: "the Codex endpoint does not take " + k})
 		}
 		delete(m, k)
 	}
