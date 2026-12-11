@@ -178,6 +178,34 @@ func TestReasoningPassbackWithTools(t *testing.T) {
 	}
 }
 
+func TestReasoningPassbackByVendor(t *testing.T) {
+	for _, c := range []struct {
+		name, settings, model string
+		want                  bool
+	}{
+		{"moonshot.ai", `{"base_url":"https://api.moonshot.ai/v1"}`, "kimi-k2.6", true},
+		{"moonshot.cn", `{"base_url":"https://api.moonshot.cn/v1"}`, "kimi-k2.6", true},
+		{"moonshot setting off", `{"base_url":"https://api.moonshot.ai/v1","reasoning_passback":false}`, "kimi-k2.6", false},
+		{"openrouter deepseek model", `{"base_url":"https://openrouter.ai/api/v1"}`, "deepseek/deepseek-v3.2", true},
+		{"openrouter deepseek model in capitals", `{"base_url":"https://openrouter.ai/api/v1"}`, "DeepSeek/DeepSeek-V3.2", true},
+		{"openrouter other model", `{"base_url":"https://openrouter.ai/api/v1"}`, "openai/gpt-5", false},
+		{"openrouter deepseek-like name", `{"base_url":"https://openrouter.ai/api/v1"}`, "someone/deepseek/x", false},
+		{"openrouter deepseek model, setting off", `{"base_url":"https://openrouter.ai/api/v1","reasoning_passback":false}`, "deepseek/deepseek-v3.2", false},
+		{"other host, deepseek model name", `{"base_url":"https://example.test/v1"}`, "deepseek/deepseek-v3.2", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := strings.Replace(toolTurnRequest, `"model":"deepseek-flash"`, `"model":"`+c.model+`"`, 1)
+			msgs, _, _ := shaped(t, c.settings, body)
+			if filled := reasoningOf(msgs[3]) == " "; filled != c.want {
+				t.Errorf("answer turn reasoning_content = %#v, placeholder sent %v, want %v", reasoningOf(msgs[3]), filled, c.want)
+			}
+			if got := reasoningOf(msgs[1]); got != "I need the date." && !strings.Contains(c.name, "setting off") {
+				t.Errorf("tool-call turn reasoning_content = %#v, want it kept", got)
+			}
+		})
+	}
+}
+
 func TestReasoningPassbackNotNeeded(t *testing.T) {
 	noTools := strings.Replace(toolTurnRequest, `"tools":[{"type":"function","function":{"name":"get_date","parameters":{"type":"object"}}}],`, "", 1)
 	off := strings.Replace(toolTurnRequest, `"messages"`, `"thinking":{"type":"disabled"},"messages"`, 1)
