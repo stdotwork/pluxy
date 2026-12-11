@@ -31,7 +31,7 @@ setup, then Home, Accounts, Usage, Requests, Tools, Extensions and Settings. The
 ## Quick start
 
 This builds pluxy from source and sends one request through it. You need
-[Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.11 or newer and
+[Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12 or newer and
 [Bun](https://bun.sh) 1.4.3. The commands are for Linux and macOS.
 
 Build core with the panel inside it, and the provider extensions beside it:

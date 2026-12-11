@@ -433,6 +433,33 @@ func TestPriceForFindsTheBaseModelOfADatedOrOneMillionContextForm(t *testing.T) 
 	}
 }
 
+func TestPriceForFindsTheBaseModelOfAnEffortOrThinkingForm(t *testing.T) {
+	t.Parallel()
+	cat := New(Options{})
+	decl := &protocol.Catalogue{Providers: []string{"anthropic", "google"}}
+	for id, want := range map[string]string{
+		"claude-opus-5-5-high":     "claude-opus-5-5",
+		"claude-opus-4-6-thinking": "claude-opus-4-6",
+		"claude-sonnet-4-6":        "claude-sonnet-4-6",
+		"gemini-3.8-flash-high":    "gemini-3.8-flash",
+		"gemini-3.8-flash-low":     "gemini-3.8-flash",
+	} {
+		base, ok := cat.PriceFor(decl, nil, want)
+		if !ok {
+			t.Fatalf("%s has no price in the snapshot", want)
+		}
+		p, ok := cat.PriceFor(decl, nil, id)
+		if !ok || p.Model != base.Model || p.Input != base.Input || p.Output != base.Output {
+			t.Errorf("%s: price %+v, found %v; want %s's %+v", id, p, ok, want, base)
+		}
+	}
+	for _, id := range []string{"-high", "gpt-oss-120b-medium", "gemini-3-flash"} {
+		if p, ok := cat.PriceFor(decl, nil, id); ok {
+			t.Errorf("%s: priced %+v", id, p)
+		}
+	}
+}
+
 func TestPriceForGivesNoPriceWhereThereIsNoneToGive(t *testing.T) {
 	t.Parallel()
 	cat := New(Options{})
