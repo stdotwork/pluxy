@@ -8,6 +8,7 @@ export interface PriceForm {
   output: string;
   cache_read: string;
   cache_write: string;
+  reasoning: string;
 }
 
 export const EMPTY_PRICE_FORM: PriceForm = {
@@ -16,6 +17,7 @@ export const EMPTY_PRICE_FORM: PriceForm = {
   output: "",
   cache_read: "",
   cache_write: "",
+  reasoning: "",
 };
 
 export type PriceField = keyof PriceForm;
@@ -40,6 +42,8 @@ export function parsePriceForm(form: PriceForm): ParsedPrice {
   if (read === null) return { ok: false, field: "cache_read" };
   const write = rate(form.cache_write);
   if (write === null) return { ok: false, field: "cache_write" };
+  const thinking = rate(form.reasoning);
+  if (thinking === null) return { ok: false, field: "reasoning" };
   return {
     ok: true,
     model,
@@ -48,6 +52,7 @@ export function parsePriceForm(form: PriceForm): ParsedPrice {
       output,
       ...(read === undefined ? {} : { cache_read: read }),
       ...(write === undefined ? {} : { cache_write: write }),
+      ...(thinking === undefined ? {} : { reasoning: thinking }),
     },
   };
 }
@@ -78,5 +83,6 @@ export function formFor(model: string, price?: ModelPrice): PriceForm {
     output: price ? String(price.output) : "",
     cache_read: price?.cache_read === undefined ? "" : String(price.cache_read),
     cache_write: price?.cache_write === undefined ? "" : String(price.cache_write),
+    reasoning: price?.reasoning === undefined ? "" : String(price.reasoning),
   };
 }

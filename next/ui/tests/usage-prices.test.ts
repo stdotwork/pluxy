@@ -54,6 +54,17 @@ test("setting a price replaces the entry for the same model in any letter case",
   expect(withoutPrice(prices, "GPT-4o")).toEqual({ other: { input: 3, output: 4 } });
 });
 
+test("a thinking rate goes through the form and back", () => {
+  const form = formFor("m", { input: 2, output: 8, reasoning: 12 });
+  expect(form.reasoning).toBe("12");
+  expect(parsePriceForm(form)).toEqual({
+    ok: true,
+    model: "m",
+    price: { input: 2, output: 8, reasoning: 12 },
+  });
+  expect(parsePriceForm({ ...form, reasoning: "x" })).toEqual({ ok: false, field: "reasoning" });
+});
+
 test("editing a price fills the form with its rates", () => {
   expect(formFor("m", { input: 2, output: 8, cache_write: 2.5 })).toEqual({
     model: "m",
@@ -61,5 +72,6 @@ test("editing a price fills the form with its rates", () => {
     output: "8",
     cache_read: "",
     cache_write: "2.5",
+    reasoning: "",
   });
 });
