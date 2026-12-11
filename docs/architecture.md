@@ -236,7 +236,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   endpoint. `sdk.RefusesModel` reads a 403's message the same way, so a refusal of one model rests
   that model and not the account.
 - `sdk.StatusError` turns an upstream's non-2xx reply into the `*llm.Error`, with an option to
-  refine it for one upstream. An error returned as `*llm.Error` sets its
+  refine it for one upstream. It reads the error as an object, the first element of an array (as
+  Google's OpenAI-compatible endpoint sends it) or a string, and a 429 with no wait in its headers
+  waits for the `retryDelay` of a Google `RetryInfo` in the error's details. `sdk.ReadStatusBody`
+  reads a body the same way. An error returned as `*llm.Error` sets its
   code, `Retryable`, `Scope` and `RetryAfterMS`; any other error is sent as `internal`, or
   `cancelled` when the context ended.
 - `sdk.RelayStream` reads an upstream's SSE body, sends the events a format package's stream
