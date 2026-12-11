@@ -377,7 +377,7 @@ func poolPackageEvent(rng *rand.Rand, day time.Time) usage.Event {
 		TTFTMS:      poolTTFT(rng, latency),
 		Tokens:      poolTokens(rng, "demo/claude"),
 	}
-	e.PriceWith(poolPriceFor)
+	e.PriceWith(poolPriceFor, nil)
 	return e
 }
 
@@ -404,7 +404,7 @@ func poolFailureEvent(rng *rand.Rand, day time.Time, keyIDs []string, spec poolF
 		e.Attempts = 1
 		e.Tried = []llm.Tried{{Account: spec.account, Provider: spec.provider, Model: spec.model, Result: spec.code}}
 	}
-	e.PriceWith(poolPriceFor)
+	e.PriceWith(poolPriceFor, nil)
 	return e
 }
 
@@ -420,7 +420,7 @@ func poolEvent(rng *rand.Rand, day time.Time, age int, keyIDs []string) usage.Ev
 	m, served := poolModels[model]
 	if !served {
 		e.Attempts, e.Failed, e.Status, e.ErrorCode = 0, true, http.StatusNotFound, llm.CodeNotFound
-		e.PriceWith(poolPriceFor)
+		e.PriceWith(poolPriceFor, nil)
 		return e
 	}
 	e.Provider = m.provider
@@ -444,7 +444,7 @@ func poolEvent(rng *rand.Rand, day time.Time, age int, keyIDs []string) usage.Ev
 	}
 	if e.Failed {
 		e.Tried = []llm.Tried{{Account: e.Account, Provider: e.Provider, Model: e.Model, Result: e.ErrorCode}}
-		e.PriceWith(poolPriceFor)
+		e.PriceWith(poolPriceFor, nil)
 		return e
 	}
 	e.Status = http.StatusOK
@@ -452,7 +452,7 @@ func poolEvent(rng *rand.Rand, day time.Time, age int, keyIDs []string) usage.Ev
 	e.TTFTMS = poolTTFT(rng, e.LatencyMS)
 	e.Why = poolWhy(rng, e.Account)
 	poolRetry(rng, &e)
-	e.PriceWith(poolPriceFor)
+	e.PriceWith(poolPriceFor, nil)
 	return e
 }
 

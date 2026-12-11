@@ -204,10 +204,6 @@ func (m ModelsConfig) CatalogueRefreshOn() bool {
 	return m.CatalogueRefresh == nil || *m.CatalogueRefresh
 }
 
-func (m ModelsConfig) PriceFor(model string) (usage.Price, bool) {
-	return usage.EnteredPrice(m.Prices, model)
-}
-
 func (p PackagesConfig) Keys() ([]packages.PublicKey, error) {
 	var keys []packages.PublicKey
 	if packages.OfficialKey != "" {
@@ -490,6 +486,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		if keys := unknownKeys(b, reflect.TypeOf(c)); len(keys) > 0 {
 			c.Notices = append(c.Notices, unknownKeysNotice(path, keys))
 		}
+	}
+	if err := usage.CheckPriceFields(b); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	if c.Listen == "" {
 		return nil, errors.New("config: listen is required")

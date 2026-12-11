@@ -19,6 +19,7 @@ type meter struct {
 	finished  func(usage.Event)
 	listening func() bool
 	price     PriceFunc
+	entered   map[string]usage.Rates
 	ev        usage.Event
 	start     time.Time
 	sent      int
@@ -39,6 +40,9 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 		return nil
 	}
 	m := &meter{store: g.Usage, start: start, price: g.Price}
+	if g.Config != nil {
+		m.entered = g.Config.Models.Prices
+	}
 	if g.Finished != nil && g.Listening != nil {
 		m.finished, m.listening = g.Finished, g.Listening
 	}
@@ -190,7 +194,7 @@ func (m *meter) priced(e *usage.Event) {
 	if m.price != nil {
 		find = func(model string) (usage.Price, bool) { return m.price(e.Provider, m.settings, model) }
 	}
-	e.PriceWith(find)
+	e.PriceWith(find, m.entered)
 }
 
 type metered struct {

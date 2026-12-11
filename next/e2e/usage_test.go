@@ -795,6 +795,9 @@ func TestUsageCostsAModelAPersonPriced(t *testing.T) {
 	if code, b := c.call(t, http.MethodPatch, "/settings", `{"models":{"prices":{"GPT-4o":{"input":-1,"output":8}}}}`); code != http.StatusBadRequest {
 		t.Errorf("a negative price: status %d: %s; want 400", code, b)
 	}
+	if code, b := c.call(t, http.MethodPatch, "/settings", `{"models":{"prices":{"GPT-4o":{"output":8}}}}`); code != http.StatusBadRequest {
+		t.Errorf("a price without an input rate: status %d: %s; want 400", code, b)
+	}
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"models":{"prices":{"GPT-4o":{"input":2,"output":8,"cache_read":0.5}}}}`)
 	var settings struct {
 		Models struct {

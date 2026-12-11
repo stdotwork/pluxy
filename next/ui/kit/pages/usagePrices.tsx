@@ -4,6 +4,7 @@ import type { CoreSettings, ModelPrice } from "../api/settings";
 import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { Button, Notice, useKit } from "../ui";
+import { changeSettingGuarded } from "./settingsWrite.rules";
 import {
   EMPTY_PRICE_FORM,
   formFor,
@@ -25,6 +26,7 @@ const t = strings("usage.prices", {
   output: "Output",
   cacheRead: "Cached input",
   cacheWrite: "Cache writes",
+  thinking: "Thinking output",
   optional: "optional",
   save: "Save price",
   edit: "Edit",
@@ -39,6 +41,9 @@ const t = strings("usage.prices", {
   ratesMore: "{input} in, {output} out, {more} per million tokens",
   cached: "{rate} cached",
   written: "{rate} cache writes",
+  thought: "{rate} thinking",
+  changedElsewhere:
+    "Your prices changed somewhere else while you were editing. They are shown as they are now; enter yours again.",
 });
 
 const FIELD_NAME: Record<Exclude<PriceField, "model">, string> = {
@@ -46,12 +51,14 @@ const FIELD_NAME: Record<Exclude<PriceField, "model">, string> = {
   output: t("output"),
   cache_read: t("cacheRead"),
   cache_write: t("cacheWrite"),
+  reasoning: t("thinking"),
 };
 
 const ratesText = (p: ModelPrice) => {
   const more = [
     p.cache_read === undefined ? "" : t("cached", { rate: exactMoney(p.cache_read) }),
     p.cache_write === undefined ? "" : t("written", { rate: exactMoney(p.cache_write) }),
+    p.reasoning === undefined ? "" : t("thought", { rate: exactMoney(p.reasoning) }),
   ].filter(Boolean);
   const input = exactMoney(p.input);
   const output = exactMoney(p.output);
@@ -64,13 +71,14 @@ type Prices = CoreSettings["models"]["prices"];
 
 export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () => void }) {
   const { api, unauthorized } = useKit();
-  const [prices, setPrices] = useState<Prices>();
+  const [settings, setSettings] = useState<CoreSettings>();
   const [loadError, setLoadError] = useState<string>();
   const [form, setForm] = useState<PriceForm>(EMPTY_PRICE_FORM);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [saving, setSaving] = useState(false);
   const list = useId();
+  const prices = settings?.models.prices ?? (settings ? {} : undefined);
 
   useEffect(() => {
     let live = true;
@@ -78,7 +86,7 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
       if (!live) return;
       if (r.status === 401) return unauthorized();
       const why = problem(r);
-      if (why === undefined && r.body) setPrices(r.body.models.prices ?? {});
+      if (why === undefined && r.body) setSettings(r.body);
       else setLoadError(why ?? t("loadFailed"));
     });
     return () => {
@@ -86,18 +94,28 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
     };
   }, [api, unauthorized]);
 
-  const write = async (next: Prices, said?: string) => {
+  const write = async (next: Prices, said?: string): Promise<boolean> => {
     setSaving(true);
     setError(undefined);
     setDone(undefined);
-    const r = await api.changeCoreSettings({ models: { prices: next } });
+    const { reply: r, fresh } = await changeSettingGuarded(api, settings, "models.prices", next, {
+      changedElsewhere: t("changedElsewhere"),
+    });
     setSaving(false);
-    if (r.status === 401) return unauthorized();
+    if (fresh) setSettings(fresh);
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
     const why = problem(r);
-    if (why !== undefined || !r.body) return setError(why ?? t("loadFailed"));
-    setPrices(r.body.models.prices ?? {});
+    if (why !== undefined || !r.body) {
+      setError(why ?? t("loadFailed"));
+      return false;
+    }
+    setSettings(r.body);
     setDone(said);
     props.onSaved();
+    return true;
   };
 
   const save = async () => {
@@ -109,8 +127,11 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
           : t("needRate", { field: FIELD_NAME[parsed.field as Exclude<PriceField, "model">] }),
       );
     }
-    await write(withPrice(prices ?? {}, parsed.model, parsed.price), t("saved", { model: parsed.model }));
-    setForm(EMPTY_PRICE_FORM);
+    if (
+      await write(withPrice(prices ?? {}, parsed.model, parsed.price), t("saved", { model: parsed.model }))
+    ) {
+      setForm(EMPTY_PRICE_FORM);
+    }
   };
 
   if (loadError) return <Notice tone="danger">{loadError}</Notice>;
@@ -177,6 +198,7 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
         {field("output", t("output"), false)}
         {field("cache_read", t("cacheRead"), true)}
         {field("cache_write", t("cacheWrite"), true)}
+        {field("reasoning", t("thinking"), true)}
         <Button variant="primary" busy={saving} onClick={() => void save()}>
           {t("save")}
         </Button>

@@ -2,6 +2,7 @@ package usage
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -62,6 +63,33 @@ func EnteredPrice(prices map[string]Rates, model string) (Price, bool) {
 		}
 	}
 	return Price{}, false
+}
+
+func CheckPriceFields(doc []byte) error {
+	var top struct {
+		Models struct {
+			Prices json.RawMessage `json:"prices"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(doc, &top) != nil {
+		return nil
+	}
+	return CheckPriceEntries(top.Models.Prices)
+}
+
+func CheckPriceEntries(raw json.RawMessage) error {
+	var entries map[string]map[string]json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		for _, field := range []string{"input", "output"} {
+			if v, ok := entries[name][field]; !ok || string(v) == "null" {
+				return fmt.Errorf("models.prices[%q] needs %s", name, field)
+			}
+		}
+	}
+	return nil
 }
 
 func CheckPrices(prices map[string]Rates) error {
@@ -143,12 +171,22 @@ func roundUSD(v float64) float64 {
 	return math.Round(v*1e9) / 1e9
 }
 
-func (e *Event) PriceWith(find func(model string) (Price, bool)) {
-	if find == nil || e.Account == "" {
+func (e *Event) PriceWith(find func(model string) (Price, bool), entered map[string]Rates) {
+	if e.Account == "" {
 		e.Priced(Price{}, false)
 		return
 	}
 	model := cmp.Or(e.UpstreamModel, e.Model)
+	for _, name := range []string{e.Model, model, e.ServedModel} {
+		if p, ok := EnteredPrice(entered, name); ok {
+			e.Priced(p, true)
+			return
+		}
+	}
+	if find == nil {
+		e.Priced(Price{}, false)
+		return
+	}
 	p, ok := find(model)
 	if !ok && e.ServedModel != "" && e.ServedModel != model {
 		p, ok = find(e.ServedModel)

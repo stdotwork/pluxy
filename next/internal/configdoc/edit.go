@@ -368,6 +368,9 @@ func (d *Doc) applyPrices(raw json.RawMessage) error {
 	if d.YAML {
 		return fmt.Errorf("%w: a config.yaml has no key for models.prices; only pluxy's JSON config can hold it", ErrYAMLConflict)
 	}
+	if err := usage.CheckPriceEntries(raw); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	var prices map[string]usage.Rates
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
