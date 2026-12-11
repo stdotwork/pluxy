@@ -72,15 +72,9 @@
       "reason": "Go's HTTP client asks for gzip and decodes it; today's core also offers deflate, br and zstd."
     },
     {
-      "path": "upstream[*].headers.Authorization",
-      "kind": "intended",
-      "reason": "The Claude extension sends an API key in x-api-key, as Anthropic's API defines it; today's core sends it as a bearer token whenever the base URL is not api.anthropic.com (it uses x-api-key only there).",
-      "absent": true
-    },
-    {
       "path": "upstream[*].headers.X-Api-Key",
       "kind": "intended",
-      "reason": "The Claude extension sends an API key in x-api-key, as Anthropic's API defines it; today's core sends it as a bearer token whenever the base URL is not api.anthropic.com (it uses x-api-key only there)."
+      "reason": "The Claude extension also sends an API key in x-api-key, as Anthropic's API defines it, beside the bearer token; today's core uses x-api-key only for api.anthropic.com."
     }
   ],
   "recorded_old_core": {
