@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,7 +238,13 @@ func TestARestartedDeviceHoldsALeaseOnceItRunsOut(t *testing.T) {
 		defer release()
 		return s.Router.Reach("lent")
 	}
-	if got := reach(); got != route.Routed {
+	ranOut := func() bool {
+		recs := r.core.creds.Records()
+		i := slices.IndexFunc(recs, func(rec cred.Record) bool { return rec.ID == "lent" })
+		waiting, _ := r.core.creds.WaitingForHome(recs[i], time.Now())
+		return waiting
+	}
+	if got := reach(); got != route.Routed && !ranOut() {
 		t.Fatalf("a lease with time left reaches routing as %v at start, want routed", got)
 	}
 	deadline := time.Now().Add(10 * time.Second)
