@@ -444,6 +444,9 @@ func TestAtCore(t *testing.T) {
 }
 
 func TestWildcardDualStack(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("CI") == "" {
+		t.Skip("a listener on 0.0.0.0 makes Windows Firewall ask the user to allow it; CI's Windows runners do not ask")
+	}
 	ln, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Skip(err)
