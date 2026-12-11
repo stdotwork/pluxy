@@ -162,6 +162,7 @@ fn read_back_shows_the_applied_values_and_never_the_key() {
             "state": "configured",
             "base_url": "http://127.0.0.1:41999",
             "key_set": true,
+            "key_sha256": "ad44dc8e51cfbfa55e81ddbb626b466241069045066846e7e4cd096131505290",
             "startup_model": "opus",
             "subagent_model": "",
             "max_context_tokens": 272000,
@@ -179,6 +180,7 @@ fn read_back_shows_the_applied_values_and_never_the_key() {
     let none = read_back(Some(ORIGINAL.as_bytes()), None).unwrap();
     assert_eq!(none["state"], "not-configured");
     assert_eq!(none["key_set"], false);
+    assert_eq!(none["key_sha256"], Value::Null);
     assert_eq!(none["startup_model"], "sonnet");
 }
 
