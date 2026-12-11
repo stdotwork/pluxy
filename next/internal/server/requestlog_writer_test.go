@@ -206,7 +206,7 @@ func TestRequestLogWriterSkipsAnEntryThatPanics(t *testing.T) {
 	dir := t.TempDir()
 	l := &RequestLog{Dir: dir, All: true, Redact: protocol.NewRedactor()}
 	broken := logEntry("/v1/responses", newTrace().id, time.Now())
-	broken.url = nil
+	broken.reply = &capture{at: 1}
 	l.write(broken)
 	id := newTrace().id
 	l.write(logEntry("/v1/responses", id, time.Now()))
