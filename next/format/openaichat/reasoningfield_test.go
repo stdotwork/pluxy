@@ -166,3 +166,27 @@ func TestClientReasoningFieldIsReadFromEitherName(t *testing.T) {
 		}
 	}
 }
+
+func TestReasoningThatIsNotTextStaysAsSent(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"m","messages":[{"role":"user","content":"q","reasoning":{"x":1}}]}`,
+		`{"model":"m","messages":[{"role":"user","content":"q"},{"role":"assistant","content":"Hi","reasoning":["a","b"]}]}`,
+	} {
+		req, err := ParseRequest([]byte(body))
+		if err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		for _, it := range req.Items {
+			if it.Type == llm.ItemTypeReasoning {
+				t.Errorf("%s: reasoning item %+v made from a field that is not text", body, it)
+			}
+		}
+		out, _, err := EncodeRequest(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out), `"reasoning":`) {
+			t.Errorf("%s: body = %s, want the field kept as sent", body, out)
+		}
+	}
+}

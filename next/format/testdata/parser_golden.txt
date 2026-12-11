@@ -1,7 +1,7 @@
 # What the format packages' parsers make of requests, so TestParserVersion can tell when
 # one of them changes: one line per request, the SHA-256 (first 8 bytes, hex) of its route
 # and body, then of what an extension gets from it (its items, tools and origin, or that
-# core or the extension refuses it). Recorded at format.ParserVersion 11 by TestParserVersion.
+# core or the extension refuses it). Recorded at format.ParserVersion 12 by TestParserVersion.
 #
 # Every gathered request must be recorded here; a request that is here but is no longer
 # gathered is ignored. Record it with PLUXY_FORMAT_GOLDEN_UPDATE=1 go test ./format/ in next/
@@ -357,6 +357,7 @@
 2c4c16e03d991685 7eeb63e77a763e72
 2c5ec2f9979a7f82 0ab2e8b43379521c
 2c66a02e2a971dc1 d8a40de3dd2c7578
+2c6e1cfa5b527946 d8a40de3dd2c7578
 2cb342e29a35657c d8a40de3dd2c7578
 2cc6876bac29936b 428a740c07cb0ce4
 2cd75f28c4da289d 57fc17f58083db90
@@ -365,6 +366,7 @@
 2ceda869038038c7 f5e650bc7e52f85a
 2d055e03f6cb54b7 13273f74e31218bb
 2d2273e250c52c2a 6b1bd5f47f221703
+2d2ea5d293719902 1ceea28fbfb7ed34
 2d647970ef79e91c 0ab2e8b43379521c
 2d85f27e85b83994 0ab2e8b43379521c
 2d9c4b537ad0408e 9788a6cce9b5be03
@@ -1062,6 +1064,7 @@
 8a7129bd621a8d45 33d18aed46a2f0df
 8aacb3a56c24b4f5 4030753e0be0b083
 8aaf9b6051fdd15a 0ab2e8b43379521c
+8ab757c784cca6cc 619ee145039f3c25
 8ae14e3f982b0608 d8a40de3dd2c7578
 8af1bd1c877302b6 aedcf710bb3c47bf
 8b1bff89e9bed7e0 13100b1456774c05
@@ -1238,6 +1241,7 @@ a35be0a23a88e657 d8a40de3dd2c7578
 a36162ddfbe8cc59 96e5c2148b77ef34
 a376bb5103951ad9 7bfe2f833ef6be18
 a3b260f0d1a30bf0 0ab2e8b43379521c
+a3c72d405c28a605 d8a40de3dd2c7578
 a44845cf361494f4 0ed2b5ea112d658a
 a48c67dd2e0330ee 0ab2e8b43379521c
 a4a583ac3d7a2fd6 0ab2e8b43379521c
