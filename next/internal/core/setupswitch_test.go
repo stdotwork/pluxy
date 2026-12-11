@@ -569,3 +569,18 @@ func TestSwitchEnvNeverGivesCoreTheCLIProxyAPIPort(t *testing.T) {
 		t.Fatalf("CLIProxyAPI on %s and core on %s, want %s and %s", e.cpaAddr, e.coreListen, taken, other)
 	}
 }
+
+func TestSwitchSaysHowManyAccountsNeedAPackageNoRegistryOffers(t *testing.T) {
+	e := newSwitchEnv(t, "")
+	code, rep, body := e.switchCPA(true)
+	if code != http.StatusOK {
+		t.Fatalf("dry run: %d %s", code, body)
+	}
+	s := stepOf(rep, "install pluxy/claude")
+	if s == nil || s.Status != management.SwitchStepSkipped {
+		t.Fatalf("steps %v, want the install of pluxy/claude skipped", stepStatuses(rep))
+	}
+	if want := "no registry of this core offers it; 2 accounts need it"; s.Detail != want {
+		t.Errorf("detail %q, want %q", s.Detail, want)
+	}
+}
