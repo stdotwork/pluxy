@@ -128,7 +128,14 @@ func AnthropicUnifiedRateLimitHeaderName(name string) bool {
 // WithoutRateLimitHeaders returns h without the headers whose name drop accepts: h itself when
 // none match, nil when none remain.
 func WithoutRateLimitHeaders(h map[string]string, drop func(string) bool) map[string]string {
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(h)), drop) {
+	found := false
+	for k := range h {
+		if drop(k) {
+			found = true
+			break
+		}
+	}
+	if !found {
 		return h
 	}
 	var out map[string]string

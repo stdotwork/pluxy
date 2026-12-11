@@ -223,8 +223,14 @@ func (c *call) explained(e *llm.Error) *llm.Error {
 }
 
 func (c *call) severalAccounts() bool {
+	first := ""
 	for _, t := range c.capable {
-		if t.a.ID != c.capable[0].a.ID {
+		if c.r.state.IsBanned(t.a.ID) {
+			continue
+		}
+		if first == "" {
+			first = t.a.ID
+		} else if t.a.ID != first {
 			return true
 		}
 	}
