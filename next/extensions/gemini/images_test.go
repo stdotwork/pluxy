@@ -294,8 +294,8 @@ func TestGeminiImagesEditRefusals(t *testing.T) {
 				if e.Code != llm.CodeInvalidRequest {
 					t.Fatalf("error = %+v, want invalid_request", e)
 				}
-			} else if e.Code != tc.code || e.Scope != llm.ScopeCredential || !e.Retryable {
-				t.Fatalf("error = %+v, want a retryable %s on the credential", e, tc.code)
+			} else if e.Code != tc.code || e.Scope != llm.ScopeCredential || !e.Retryable || len(e.Dropped) != 0 {
+				t.Fatalf("error = %+v, want a retryable %s on the credential, with no dropped paths (the request's policy is report)", e, tc.code)
 			}
 			if !strings.Contains(e.Message, tc.says) {
 				t.Errorf("message %q does not say %q", e.Message, tc.says)
