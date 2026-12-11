@@ -64,6 +64,8 @@ type opts struct {
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
 	linkName                                       string
+	requestID                                      string
+	session                                        string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -201,8 +203,8 @@ var commands = []command{
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
 		summary: "change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back)",
 		run:     runAccountSet},
-	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import"},
-		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, any other file as a CLIProxyAPI credential file (- reads a service account key from standard input)",
+	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
+		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
 		run:     runAccountImport},
 	{words: "account list", routes: []string{"GET /accounts"}, summary: "every account and its state",
 		run: runAccountList},
@@ -225,6 +227,13 @@ var commands = []command{
 		run: runAccountTest},
 	{words: "account quota", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota"}, summary: "an account's usage windows, as its provider reports them",
 		run: runAccountQuota},
+	{words: "account use-reset", args: []string{"id", "reset"}, routes: []string{"GET /accounts/{id}/quota", "POST /accounts/{id}/resets/use"},
+		summary: "spend one of an account's banked resets, which resets its usage limits and cannot be undone; account quota lists them",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.yes, "yes", false, "use the reset without asking")
+			fs.StringVar(&o.requestID, "request-id", "", "the `id` a failed attempt printed, to retry it: the same id never spends a second reset")
+		},
+		run: runAccountUseReset},
 	{words: "account quota-history", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota/history"},
 		summary: "the quota readings pluxy kept of an account, oldest first, without asking its provider",
 		flags: func(fs *flag.FlagSet, o *opts) {

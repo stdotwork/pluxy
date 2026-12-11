@@ -164,7 +164,7 @@ func videoHostsHandler(t *testing.T, u *videoHosts, state *route.State, accounts
 	t.Helper()
 	src := &swapSource{}
 	src.g.Store(videoHostsGeneration(t, u, state, accounts...))
-	return NewHandler(src), src
+	return NewHandler(src, nil), src
 }
 
 func videoHostsGeneration(t *testing.T, u *videoHosts, state *route.State, accounts ...route.Account) *Generation {

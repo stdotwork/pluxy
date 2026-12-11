@@ -9,21 +9,13 @@ import (
 	"io"
 	"iter"
 	"math/rand/v2"
-	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
 
-	"github.com/stdotwork/pluxy/next/corpus"
-	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
-	"github.com/stdotwork/pluxy/next/format/geminigenerate"
-	"github.com/stdotwork/pluxy/next/format/openaichat"
-	"github.com/stdotwork/pluxy/next/format/openairesponses"
-	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -34,46 +26,23 @@ const (
 	MaxFuzzBody = 64 << 10
 )
 
-type Stream struct {
-	Name   string
-	Format string
-	Body   []byte
-}
-
-var decoders = map[string]func() sdk.StreamDecoder{
-	llm.FormatOpenAIChat:        func() sdk.StreamDecoder { return openaichat.NewStreamDecoder() },
-	llm.FormatOpenAIResponses:   func() sdk.StreamDecoder { return openairesponses.NewStreamDecoder() },
-	llm.FormatAnthropicMessages: func() sdk.StreamDecoder { return anthropicmessages.NewStreamDecoder() },
-	llm.FormatGeminiGenerate:    func() sdk.StreamDecoder { return geminigenerate.NewStreamDecoder() },
-}
-
-func CorpusStreams(next string) ([]Stream, error) {
-	cases, err := corpus.LoadCases(filepath.Join(next, "corpus", "cases"))
+func CorpusStreams(next string) ([]Reply, error) {
+	replies, err := Replies(next)
 	if err != nil {
 		return nil, err
 	}
-	var out []Stream
+	var out []Reply
 	seen := map[string]bool{}
 	perFormat := map[string]int{}
-	for _, c := range cases {
-		for i, rep := range c.Upstream {
-			if len(rep.SSE) == 0 {
-				continue
-			}
-			var body bytes.Buffer
-			for _, ev := range rep.SSE {
-				body.Write(corpus.EncodeSSE(ev))
-			}
-			if seen[body.String()] {
-				continue
-			}
-			seen[body.String()] = true
-			f := upstreamFormat(body.Bytes())
-			perFormat[f]++
-			out = append(out, Stream{Name: c.Format + "/" + c.Provider + "/" + c.Name + "#" + strconv.Itoa(i), Format: f, Body: body.Bytes()})
+	for _, r := range replies {
+		if r.Stream == nil || seen[string(r.Stream)] {
+			continue
 		}
+		seen[string(r.Stream)] = true
+		perFormat[r.Format]++
+		out = append(out, r)
 	}
-	for f := range decoders {
+	for _, f := range []string{llm.FormatOpenAIChat, llm.FormatOpenAIResponses, llm.FormatAnthropicMessages, llm.FormatGeminiGenerate} {
 		if perFormat[f] < 10 {
 			return nil, fmt.Errorf("only %d corpus streams in %s", perFormat[f], f)
 		}
@@ -81,36 +50,8 @@ func CorpusStreams(next string) ([]Stream, error) {
 	return out, nil
 }
 
-func StreamsOf(streams []Stream, format string) []Stream {
-	return slices.DeleteFunc(slices.Clone(streams), func(s Stream) bool { return s.Format != format })
-}
-
-func upstreamFormat(body []byte) string {
-	r := sse.NewReader(bytes.NewReader(body))
-	for {
-		e, err := r.Next()
-		if err != nil {
-			return ""
-		}
-		var head struct {
-			Type       string          `json:"type"`
-			Choices    json.RawMessage `json:"choices"`
-			Candidates json.RawMessage `json:"candidates"`
-		}
-		if json.Unmarshal([]byte(e.Data), &head) != nil {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(head.Type, "response."):
-			return llm.FormatOpenAIResponses
-		case strings.HasPrefix(head.Type, "message_") || strings.HasPrefix(head.Type, "content_block_"):
-			return llm.FormatAnthropicMessages
-		case head.Candidates != nil:
-			return llm.FormatGeminiGenerate
-		case head.Choices != nil:
-			return llm.FormatOpenAIChat
-		}
-	}
+func StreamsOf(streams []Reply, format string) []Reply {
+	return slices.DeleteFunc(slices.Clone(streams), func(s Reply) bool { return s.Format != format })
 }
 
 func cuts(name string, n, most int) []int {
@@ -145,12 +86,12 @@ func splitReaders(name string, body []byte, most int) iter.Seq2[string, io.Reade
 	}
 }
 
-func CheckSplits[T any](t *testing.T, streams []Stream, most int, run func(Stream, io.Reader) T) {
+func CheckSplits[T any](t *testing.T, streams []Reply, most int, run func(Reply, io.Reader) T) {
 	t.Helper()
 	var failed []string
 	for _, s := range streams {
-		want := run(s, bytes.NewReader(s.Body))
-		for label, r := range splitReaders(s.Name, s.Body, most) {
+		want := run(s, bytes.NewReader(s.Stream))
+		for label, r := range splitReaders(s.Name, s.Stream, most) {
 			if got := run(s, r); !reflect.DeepEqual(got, want) {
 				if len(failed) < 3 {
 					t.Errorf("%s, %s: %s", s.Name, label, Mismatch(want, got))
@@ -235,13 +176,10 @@ func (c *collector) Send(ev llm.Event) error {
 	return nil
 }
 
-func relay(body io.Reader, dec sdk.StreamDecoder) relayed {
+func relay(body io.Reader, dec Decoder) relayed {
 	var c collector
 	err := sdk.RelayStream(context.Background(), body, &c, dec)
-	r := relayed{Events: c.events, Err: err, Usage: dec.Usage()}
-	if l, ok := dec.(interface{ Losses() []llm.Loss }); ok {
-		r.Losses = l.Losses()
-	}
+	r := relayed{Events: c.events, Err: err, Losses: dec.Losses(), Usage: dec.Usage()}
 	return r
 }
 
@@ -254,14 +192,14 @@ func CheckStreamSplits(t *testing.T, next, format string, newWriter func(io.Writ
 		t.Fatal(err)
 	}
 	t.Run("decoder", func(t *testing.T) {
-		CheckSplits(t, StreamsOf(streams, format), DecoderCuts, func(_ Stream, r io.Reader) relayed {
-			return relay(r, decoders[format]())
+		CheckSplits(t, StreamsOf(streams, format), DecoderCuts, func(_ Reply, r io.Reader) relayed {
+			return relay(r, NewDecoder(format))
 		})
 	})
 	t.Run("writer", func(t *testing.T) {
-		CheckSplits(t, slices.DeleteFunc(slices.Clone(streams), func(s Stream) bool { return s.Format == "" }), writerCuts, func(s Stream, r io.Reader) written {
+		CheckSplits(t, slices.DeleteFunc(slices.Clone(streams), func(s Reply) bool { return s.Format == "" }), writerCuts, func(s Reply, r io.Reader) written {
 			var out bytes.Buffer
-			return writeAll(newWriter(&out), &out, relay(r, decoders[s.Format]()).Events)
+			return writeAll(newWriter(&out), &out, relay(r, NewDecoder(s.Format)).Events)
 		})
 	})
 }
@@ -271,31 +209,24 @@ type written struct {
 	Err    error
 }
 
-var unstable = regexp.MustCompile(`[0-9a-f]{24}|"created(_at)?":[0-9]+`)
-
 func writeAll(w EventWriter, out *bytes.Buffer, events []llm.Event) written {
 	for _, ev := range events {
 		if err := w.Write(ev); err != nil {
-			return written{Client: unstable.ReplaceAll(out.Bytes(), []byte("~")), Err: err}
+			return written{Client: MaskIDs(MaskClock(out.Bytes())), Err: err}
 		}
 	}
-	return written{Client: unstable.ReplaceAll(out.Bytes(), []byte("~"))}
+	return written{Client: MaskIDs(MaskClock(out.Bytes()))}
 }
 
-func requestBodies(next string, keep func(route string) bool) ([][]byte, error) {
-	cs, err := CorpusRequests(next)
-	if err != nil {
-		return nil, err
-	}
-	ls, err := LiteralRequests(next)
+func requestBodies(next, format string) ([][]byte, error) {
+	reqs, err := ClientRequests(next, true)
 	if err != nil {
 		return nil, err
 	}
 	var out [][]byte
 	seen := map[string]bool{}
-	for _, r := range append(cs, ls...) {
-		route, _, _ := strings.Cut(r.Path, "?")
-		if keep(route) && !seen[string(r.Body)] {
+	for _, r := range reqs {
+		if r.Format == format && !seen[string(r.Body)] {
 			seen[string(r.Body)] = true
 			out = append(out, r.Body)
 		}
@@ -306,8 +237,8 @@ func requestBodies(next string, keep func(route string) bool) ([][]byte, error) 
 	return out, nil
 }
 
-func FuzzParse(f *testing.F, next string, keep func(route string) bool, parse func([]byte) (llm.Request, error), encode func(llm.Request) ([]byte, []llm.Loss, error)) {
-	bodies, err := requestBodies(next, keep)
+func FuzzParse(f *testing.F, next, format string, parse func([]byte) (llm.Request, error), encode func(llm.Request) ([]byte, []llm.Loss, error)) {
+	bodies, err := requestBodies(next, format)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -334,17 +265,17 @@ func FuzzStreamDecoder(f *testing.F, next, format string, newWriter func(io.Writ
 		f.Fatal(err)
 	}
 	for _, s := range StreamsOf(streams, format) {
-		f.Add(s.Body)
+		f.Add(s.Stream)
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
 		if len(body) > MaxFuzzBody {
 			return
 		}
-		whole := relay(bytes.NewReader(body), decoders[format]())
-		if again := relay(bytes.NewReader(body), decoders[format]()); !reflect.DeepEqual(again, whole) {
+		whole := relay(bytes.NewReader(body), NewDecoder(format))
+		if again := relay(bytes.NewReader(body), NewDecoder(format)); !reflect.DeepEqual(again, whole) {
 			t.Skip("decoding this input twice gives different results, so splitting it cannot be compared")
 		}
-		if split := relay(iotest.OneByteReader(bytes.NewReader(body)), decoders[format]()); !reflect.DeepEqual(split, whole) {
+		if split := relay(iotest.OneByteReader(bytes.NewReader(body)), NewDecoder(format)); !reflect.DeepEqual(split, whole) {
 			t.Fatalf("one byte per read: %s", Mismatch(whole, split))
 		}
 		var out bytes.Buffer

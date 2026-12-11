@@ -191,6 +191,40 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .account-resets {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .account-resets h3 {
+    margin: 0;
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .account-reset-list {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .account-reset {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s) calc(var(--s) * 4);
+  }
+
+  .account-reset-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s) calc(var(--s) * 3);
+    font-variant-numeric: tabular-nums;
+  }
+
   .account-limits-foot {
     display: flex;
     flex-wrap: wrap;

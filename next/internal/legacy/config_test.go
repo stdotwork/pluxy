@@ -420,6 +420,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 		"api-keys.xai.websockets", "routing.session-affinity-subagents (",
 		"upstream.codex.upstream-request-compression (", "upstream.codex.upstream-request-compression-min-bytes (",
 		"upstream.codex.stream-bootstrap-buffering (pluxy's Codex provider always holds", "upstream.codex.stream-bootstrap-timeout (",
+		"client.codex.optimize-multi-agent-v2 (pluxy always lets",
 		"multimedia.gpt-image-2-base-model (", "multimedia.video-result-auth-cache-ttl (",
 		"models.catalog (", "models.codex-catalog (", "models.devin-catalog (",
 	} {
@@ -433,7 +434,7 @@ models: {catalog: "https://example.com/models.json", codex-catalog: /etc/codex.j
 	for _, want := range []string{
 		"api-keys.vertex.openapi (built when",
 		"api-keys.vertex.openapi-location (built when", "api-keys.vertex.models.openapi (built when",
-		"client.codex.enable-apply-patch (built when", "client.codex.optimize-multi-agent-v2 (built when",
+		"client.codex.enable-apply-patch (built when",
 	} {
 		if !strings.Contains(later, want) {
 			t.Errorf("not named as not supported yet: %q\n%s", want, notices(r))

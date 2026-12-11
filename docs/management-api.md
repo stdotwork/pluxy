@@ -72,6 +72,16 @@ Behind a proxy on another machine that is not in `trusted_proxies`, every client
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
 
+Wrong client keys on the client API are counted the same way, with the same numbers, but apart
+from wrong management keys: a client blocked for wrong client keys can still manage core, and the
+other way round. A blocked client's requests that carry a key are 429 in the client's own error format, with a
+`Retry-After` header, and core logs a line naming the client (`client API: 5 failed client keys in
+a row from ...`).
+Wrong client keys that arrive through a proxy on this machine that core cannot tell callers apart
+behind (one not in `trusted_proxies` and not a root proxy on Linux, above) are not counted, so one
+caller cannot block every caller of that proxy. Put such a proxy in `trusted_proxies` to have its
+callers counted one by one.
+
 Behind a root proxy on this machine (above), each client is counted on its own, and all of them
 together are counted too: 50 wrong keys in a row through that proxy, from any mix of clients, block
 every call through it for 30 minutes, and a right key from any of them clears that count. Through a
@@ -151,8 +161,11 @@ caller that sends no forwarding header counts as from this machine (above).
   | 403 | `remote_disabled` | The call came from another machine while `management_allow_remote` is off |
   | 403 | `local_only` | A package source that core reads on its own machine (a folder, a path or a git URL) came from another machine |
   | 403 | `blocked` | Too many wrong keys came from the caller's address; `Retry-After` says for how long |
-  | 404 | `not_found` | No such account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
-  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages |
+  | 404 | `not_found` | No such route, account, package, chain, key, log, theme, login, request, command, device or link request; for `POST /vertex/import`, no installed provider that takes the file |
+  | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
+  | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages, or an account lent by its home takes a reset use |
+  | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account |
+  | 409 | `in_config` | The account is set in core's config file, so the call cannot change it: it is signed in to, renewed and removed only there, and on a CLIProxyAPI `config.yaml` it changes only there |
   | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
   | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
@@ -162,6 +175,7 @@ caller that sends no forwarding header counts as from this machine (above).
   | 422 | `invalid_config` | An extension's settings do not pass the checks its manifest declares, or `GET /config` found the config file does not parse |
   | 422 | `invalid_request` | An account test names no model, and the account lists none |
   | 422 | `refused` | Core checked the change and will not apply it; `message` says why; nothing was changed |
+  | 422 | `unserved` | A fallback chain step names a model or account no account can serve |
   | 422 | `unsupported` | The extension that would answer does not take that account call |
   | 429 | `rate_limit` | A package already runs 8 commands, or two uploads without `allow_unverified` are already being read, or two git repositories are already being cloned to show their consent |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
@@ -169,7 +183,7 @@ caller that sends no forwarding header counts as from this machine (above).
   | 502 | `home_unreachable` | `POST /link`: nothing answered at the home's address |
   | 502 | `home_refused` | `POST /link`: the home refused the link request for another reason (`message` gives the home's), or did not answer as a pluxy home |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
-  | 503 | `unavailable` | The program of the package that declares a command cannot start; or a home cannot read `state/devices.json` (the `/devices` calls); or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); try again |
+  | 503 | `unavailable` | The program of the package that declares a command cannot start; or a home cannot read `state/devices.json` (the `/devices` calls); or core waited 2 seconds to check a management key while other checks ran (see [Where the key is kept](#where-the-key-is-kept)); or the request logs were still being written after 5 seconds (the request log routes); try again |
   | 503 | `extension_unavailable` | The extension that would answer an account's models or quota call, or an account test that must list models first, is not running |
   | 504 | `unavailable` | The service account login in `POST /vertex/import` did not finish in time |
 
@@ -190,7 +204,7 @@ is the JSON object named in its row; `204` means an empty reply.
 
 | Call | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row` (the crashes within the extension's `restart.stable_ms`), `last_error`, `retry_at` (when `state` is `crashed` or `quarantined`: the time core next tries to start it) and `active_requests`; `rules`, one entry per enabled package with [rules](protocol.md#rules): `package`, `budget_ms`, `breaker` (`open` while core has paused the package's request rules after repeated overruns, otherwise `closed`), `breaker_opened` (how often it opened) and `rules`, each with `package`, `rule`, `phase`, `on_error`, `runs`, `matches`, `refused`, `overruns` and `time_ms`, counted since the package was loaded (left out when no package has rules); `hooks`, one entry per enabled package with [hooks](protocol.md#hooks): `package`, its program's open, idle and waiting hook connections (`connections`, `idle`, `waiting`), and `hooks`, each with `hook`, `phase`, `mode`, `on_error`, `budget_ms`, `calls`, `passed`, `replaced`, `refused`, `timeouts`, `overloads` (calls that found no free connection in time), `errors`, `skipped` (not called while its breaker was open), `dropped` (observe calls not made, and reply events not sent, over the limit), `p50_ms` and `p99_ms` over its last 512 calls, `breaker` (`open` or `closed`) and `breaker_opened`, counted since the package was loaded (left out when no package has hooks); `routers`, one entry per enabled package with [routing strategies or virtual models](protocol.md#routing-strategies-and-virtual-models): `package`, `connections`, `idle`, `waiting`, and `routers`, each with `router` (its id), `kind` (`strategy` or `model`), `title`, `budget_ms`, `fallback` (a virtual model's fallback model), `reads_prompt`, `in_use` (a strategy: `routing.strategy` selects it; a virtual model: requests for its name reach it), `shadowed` (why a virtual model is not in use: another package has the name), `calls`, `decided`, `fallbacks` (requests core routed without its answer), `timeouts`, `overloads`, `errors`, `skipped`, `p50_ms`, `p99_ms`, `breaker`, `breaker_opened` and `last_error` (left out when no package has routers); `strategy`, when `routing.strategy` names a package's strategy: `name`, `installed` and `default` (the built-in strategy that routes while it is not installed); `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); `management_api`; and `core_id`, this pluxy's id among a home and its devices ([link.md](link.md)) |
+| `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `notices`, the active config's notices (left out when there are none); `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row` (the crashes within the extension's `restart.stable_ms`), `last_error`, `retry_at` (when `state` is `crashed` or `quarantined`: the time core next tries to start it) and `active_requests`; `rules`, one entry per enabled package with [rules](protocol.md#rules): `package`, `budget_ms`, `breaker` (`open` while core has paused the package's request rules after repeated overruns, otherwise `closed`), `breaker_opened` (how often it opened) and `rules`, each with `package`, `rule`, `phase`, `on_error`, `runs`, `matches`, `refused`, `overruns` and `time_ms`, counted since the package was loaded (left out when no package has rules); `hooks`, one entry per enabled package with [hooks](protocol.md#hooks): `package`, its program's open, idle and waiting hook connections (`connections`, `idle`, `waiting`), and `hooks`, each with `hook`, `phase`, `mode`, `on_error`, `budget_ms`, `calls`, `passed`, `replaced`, `refused`, `timeouts`, `overloads` (calls that found no free connection in time), `errors`, `skipped` (not called while its breaker was open), `dropped` (observe calls not made, and reply events not sent, over the limit), `p50_ms` and `p99_ms` over its last 512 calls, `breaker` (`open` or `closed`) and `breaker_opened`, counted since the package was loaded (left out when no package has hooks); `routers`, one entry per enabled package with [routing strategies or virtual models](protocol.md#routing-strategies-and-virtual-models): `package`, `connections`, `idle`, `waiting`, and `routers`, each with `router` (its id), `kind` (`strategy` or `model`), `title`, `budget_ms`, `fallback` (a virtual model's fallback model), `reads_prompt`, `in_use` (a strategy: `routing.strategy` selects it; a virtual model: requests for its name reach it), `shadowed` (why a virtual model is not in use: another package has the name), `calls`, `decided`, `fallbacks` (requests core routed without its answer), `timeouts`, `overloads`, `errors`, `skipped`, `p50_ms`, `p99_ms`, `breaker`, `breaker_opened` and `last_error` (left out when no package has routers); `strategy`, when `routing.strategy` names a package's strategy: `name`, `installed` and `default` (the built-in strategy that routes while it is not installed); `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); `management_api`; and `core_id`, this pluxy's id among a home and its devices ([link.md](link.md)) |
 | `GET /glance` | A one-glance summary for the desktop app's tray menu and status lines: `{"needs_you", "pools": [...]}`. `needs_you` counts accounts that are not turned off and need attention: their `health.state` is `needs_login`, `banned` or `broken`, their `state` is `reauth_required`, or their `extension` is not running (quota-only accounts count too). `pools` lists each provider that has serving, non-quota-only, non-disabled accounts not counted in `needs_you` with a quota reading, sorted by `title` then `extension`: `extension` (the provider's ID), `title` (its manifest title, or its ID when it has none), `accounts` (how many of those accounts it pools) and `limits` (overall limits across those accounts, leaving out per-model and feature limits, sorted by `left_percent` ascending then `id`), each with `id`, `label`, `left_percent` (the rounded mean share left, 0 to 100) and `resets_at` (the soonest future reset among accounts that have used part of the limit, in Unix seconds, left out when none) |
 | `POST /reload` | Reloads the config file now. 200 with the status when the new revision is active; 422 with the status when it was refused (`desired.error` says why), and the active revision stays |
 | `GET /ui` | `{"pages_origin", "pages_error", "extensions": [...]}`. `extensions` lists each running extension that declares pages or settings, sorted by `id`: `id`, `version`, `permissions` (those its pages declare), `pages` (each `id`, `title`, `short`, `url`) and `config` (true when it declares settings). `pages_origin` is the origin of the separate listener that serves extension pages, and each page `url` is under it. It is `extension_pages.url` when set (refused when its host is on the same site as the call's `Host`); else `http://localhost:<pages port>` for a call made to `127.0.0.1` or `::1`, and `http://127.0.0.1:<pages port>` for a call made to `localhost`. For any other `Host` with no `extension_pages.url`, or a refused one, `pages_origin` is left out, the page `url`s are empty and `pages_error` says why |
@@ -213,23 +227,24 @@ overwriting each other's change without seeing it. `GET /config`, `GET /settings
 `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
 `"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
 `PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`,
-`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, and `POST`
-and `DELETE` on `/trusted-keys` take an `If-Match` header with one or more of those values,
+`POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, `POST`
+and `DELETE` on `/trusted-keys`, `POST /setup/apply`, `POST /setup/import` and `POST /setup/switch`
+take an `If-Match` header with one or more of those values,
 and the replies of `PUT /config` and `PATCH /settings` send the new file's `ETag`. When the file on
 disk is no longer a version `If-Match` names (another writer or a hand edit changed it, or it holds a
 change core has not loaded yet), the call is 412 `conflict`, says which, and writes nothing; read
 again and make the change on what is there now. An empty `If-Match` names no version, so it is 412
-too. `If-Match: *` and a call without `If-Match` write whatever the file holds. The setup, import,
-switch and connect calls take no `If-Match`: each changes only what it names, in the file as it is
-when it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
+too. `If-Match: *` and a call without `If-Match` write whatever the file holds. A dry run of
+`POST /setup/import` or `POST /setup/switch` writes nothing and does not check it. `POST /setup/apply`
+and `POST /setup/switch` check `If-Match` before they start, since installing a pick or a switch's
+own steps change the file. `POST /setup/switch/back` and the connect calls take no `If-Match`: each
+changes only what it names (the address it put back, its own client key), in the file as it is when
+it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
 with 409 `conflict`. The panel and the app send `base_hash` with each setting changed on their
 settings and routing pages: when only other settings changed since they read, they send the change
 again on the new version, and when the same setting changed, they show its new value and say the
 change was not saved. Their config file editor sends `base_hash` too, and when the file changed it
-saves nothing and asks you to refresh the file and make your edits again. Their fallback editor and
-client key list send `If-Match` with the `ETag` of the list they show: when only other parts of the
-file changed since, they send the change again on the new version, and when the same fallback or
-key changed, they save nothing, show it as it is now and say so.
+saves nothing and asks you to refresh the file and make your edits again.
 
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with
@@ -244,7 +259,7 @@ to `remote-management.secret-key` when only that is there.
 | Call | What it does |
 | --- | --- |
 | `GET /config` | `{"format", "hash", "content"}`: `format` is `json` or `yaml`, `hash` is the SHA-256 of the file as `sha256:<hex>`, and `content` is the file with each secret replaced by a placeholder such as `pluxy-redacted-4f1c...`. 422 `invalid_config` when the file does not parse |
-| `POST /config/validate` | `{"content": "..."}`: checks a document as a reload would, without starting extensions or writing anything, with placeholders put back as `PUT /config` puts them. 200 with `{"valid": true, "notices": [...]}`, the `notices` being what a load logs (a `config.yaml`'s unsupported settings, a JSON config's unknown keys), or `{"valid": false, "error": "..."}` for a document core would refuse, including one with a placeholder where its secret is not (see [Placeholders](#placeholders)). A refused document is not a 4xx here; only a placeholder that matches no secret in the file now is 409 `conflict`. 400 `invalid_request` when `content` is missing |
+| `POST /config/validate` | `{"content": "..."}`: checks a document as a reload would, without starting extensions or writing anything, with placeholders put back as `PUT /config` puts them. 200 with `{"valid": true, "notices": [...]}`, the `notices` being what a load logs (a `config.yaml`'s unsupported settings, a JSON config's unknown keys, weak or example client keys), or `{"valid": false, "error": "..."}` for a document core would refuse, including one with a placeholder where its secret is not (see [Placeholders](#placeholders)). A refused document is not a 4xx here; only a placeholder that matches no secret in the file now is 409 `conflict`. 400 `invalid_request` when `content` is missing |
 | `PUT /config` | `{"content": "...", "base_hash": "..."}`: replaces the file with the document and applies it. 200 with the file as `GET /config` shows it. 409 `conflict` when `base_hash` is set and the file has changed since, or a placeholder's secret is no longer in the file; 422 `refused` when core refuses the document, naming the line where it can; a refused document writes nothing |
 | `GET /routing/strategies` | `{"strategies": [...], "selected", "in_use"}`: core's built-in strategies, then those of the packages that are turned on, each with `id` (the value `routing.strategy` takes), `title`, `summary`, `built_in` or `package`, and `selected`. `selected` is the strategy the config names (core's default when it names none); `in_use` is the one routing uses, which is core's default while the selected package strategy is not installed or turned off |
 | `GET /settings` | The basic and routing settings by name (below), `token_count_estimate`, and `hash` (the SHA-256 of the config file as core last loaded it, which the settings shown come from; it differs from `GET /config`'s `hash` while the file holds a change core has not loaded) |
@@ -431,6 +446,7 @@ only on `POST /setup/scan`.
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
 
 `found`:
@@ -442,7 +458,7 @@ only on `POST /setup/scan`.
      "config": "~/.claude/settings.json", "state": "not-configured"}
   ],
   "sign_ins": [
-    {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer"}
+    {"provider": "pluxy/codex", "from": "codex", "label": "Codex is signed in on this computer", "movable": true}
   ],
   "imports": [
     {"kind": "cliproxyapi", "config": "~/cliproxyapi/config.yaml", "auth_dir": "~/.cli-proxy-api", "accounts": 7,
@@ -473,7 +489,10 @@ both are left out when false.
 - `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`. Core does not read their
   settings, so it cannot say whether they point at this core, and it has no paste text for them.
 
-`sign_ins` only says a sign-in exists; core reads no token from it.
+`sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
+[use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
+take over that way (Codex's `~/.codex/auth.json`); Claude Code's is only pointed out. Once a scan has
+run, `GET /setup` looks for these files again on each call.
 
 `imports` lists the CLIProxyAPI setups of the user core runs as: those a running CLIProxyAPI program
 uses (its `-config`, or `config.yaml` in its working folder), those a user service in
@@ -562,7 +581,7 @@ Optional query parameters:
 - `model`: the model the tool starts with (trimmed, at most 240 characters of valid UTF-8, no control
   characters, else 400 `invalid_request`). Without `model`, core chooses the best match among the
   models `GET /models` lists (sorted by name): a model made for the tool (for Claude Code, one whose
-  name holds `claude-opus`, `claude-sonnet`, `claude`, `opus` or `sonnet`; for Codex, `codex` or
+  name holds `claude-opus`, `claude-sonnet` or `claude`; for Codex, `codex` or
   `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
   realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
   `streamGenerateContent`). When core serves no chat model, `model` is left out and the files hold `<model-id>`.
@@ -572,32 +591,54 @@ Errors: 400 `invalid_request` for a caller on another machine whose `Host` heade
 
 ### Connect and disconnect a coding tool
 
-`POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core: core writes into the
-tool's settings file the settings `GET /setup/clients/{tool}/paste` shows, with core's own address, a
-client key made for the tool, and the model the tool starts with, and keeps the file as it was.
+`POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core, with core's own
+address, a client key made for the tool and the model the tool starts with. Core does not write the
+tool's files itself: it runs the tool's add-on, the same program the desktop app runs to connect it
+(`pluxy/claude-code` for `claude-code`, `pluxy/codex-setup` for `codex`), on core's machine, as the
+user core runs as, with the same input the app's form sends, so both write the same file. The add-on
+keeps the files as they were, to put them back.
 
 - An optional JSON body takes `label` (names the key made for the tool, as `POST /client-keys` does;
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
-  valid UTF-8, no control characters, else 400 `invalid_request`). Without `model`, core picks the
-  best match among the models it serves; when core serves no chat model, it writes no placeholder
-  and leaves any existing model setting alone.
-- Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml`), in the home
-  folder of the user core runs as. Every other setting in the file stays as written; Claude Code's
-  `ANTHROPIC_API_KEY` and the pluxy provider's `env_key` and `requires_openai_auth` in Codex's config
-  are taken out, since they would send another credential.
-- A missing folder is made `0700` and a missing file `0600`; a file that holds a key afterwards is
-  readable by its owner alone. When the file already holds a client key core holds, that key stays and
-  none is made.
-- 404 `not_found` for a tool core does not connect. 422 `refused` for a file the tool's writer in the
-  desktop app would refuse: a link where the folder or the file is, anything but a file, a folder or
-  file another user owns, or a file over 2 MiB; then nothing is written and no key made.
+  valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
+  model of its Opus, Sonnet and Haiku; without it, the tool keeps the models it has, and a tool not yet
+  pointed at pluxy gets Claude Code's own models, or the best match among the models core serves when
+  core serves none of those. For Codex, `model` must be one core serves that Codex has a template for;
+  without it, the tool keeps its model when its model catalog or the models core serves list it, else
+  core picks the best match. Codex
+  also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
+  that Codex has a template for; 422 `refused` when there is none ("add an account first").
+- Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
+  in the home folder of the user core runs as. When the tool's folder (`~/.claude`, `~/.codex`) does
+  not exist yet (the tool has not run on the machine), its add-on makes it. Every other setting in the file stays as written;
+  settings that would send another credential are taken out.
+- When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
+  `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
+  revoked, when its files changed since it was installed, or when it cannot run with this core.
+- When the tool's file or its folder is a link, the add-on changes the file the link leads to,
+  names that file in `files`, and keeps the link (on Windows it refuses a link).
+- 404 `not_found` for a tool core does not connect. 422 `refused` for a file the add-on refuses (a
+  link on Windows, a file that is not the tool's settings, a setting it does not recognise); then no file is
+  written, and a key made for the connect is removed again. 503 `unavailable` when the add-on cannot
+  be run (the key made for the connect is then removed again), and when it stops, is cancelled or
+  answers in a way core cannot read after the call was sent: then whether it wrote is unknown, and
+  the key stays.
+- 409 `conflict` when an earlier pluxy connected the tool and kept the file as it was itself: this
+  pluxy cannot put that file back, so it stops counting the tool as connected, keeps that record as
+  `state/tools/<id>.earlier.json` (the file as it was is in its `files[].original`, base64-encoded)
+  and asks for the file to be changed by hand. A connect after that works, and treats the file as it
+  then is as the one to put back.
+- A connect again keeps the client key the last connect made, while core still holds it.
 
-`POST /setup/clients/{tool}/disconnect` puts back what `connect` changed: the file as it was before
-the first connect when it still holds what the connect wrote, else (it changed since) each setting the
-connect changed and nobody changed since (including `model` and Claude Code's `ANTHROPIC_DEFAULT_*`
-settings); a file or folder the connect made goes. The client key the connect made goes too, unless
-another connected tool sends it or it is the last client key. 409 `conflict` when core did not connect
-the tool, so it keeps nothing to put back.
+`POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
+it was before the first connect when nobody changed it since (`restored`), else each setting the
+connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
+The client key the connect made goes too, unless another connected tool sends it or it is the last
+client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back, and
+when the add-on keeps no copy of the files as they were (its state was lost or is for other files,
+or an earlier pluxy connected the tool, as above): core then stops counting the tool as connected and
+changes no file, and the client key stays until it is removed. Change the file by hand before
+connecting again: a connect treats the file as it then is as the one to put back.
 
 The reply to connect and disconnect has:
 
@@ -607,10 +648,33 @@ The reply to connect and disconnect has:
 | `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect; `restored`, `merged`, `removed` or `unchanged` for a disconnect |
 | `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
-| `model` | A connect's: the model written for the tool to start with; left out when core served no chat model and none was asked for, and on disconnect |
+| `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with); left out on disconnect |
 
-Core keeps each connect's record, the files as they were among it, in `state/tools/<id>.json`,
-readable by core's user alone, and logs which files it changed, never a key.
+Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
+core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
+which files changed, never a key.
+
+### Use a sign-in found on this computer
+
+`POST /setup/sign-ins/{from}/use` (`from` as in `sign_ins`; today only `codex`) moves the sign-in a
+tool keeps on core's machine into pluxy, so only one program renews it: two programs renewing one
+single-use refresh token sign each other out. In order, core:
+
+1. reads the file (`~/.codex/auth.json`: a regular file, not a link, of at most 1 MiB; 409 `conflict`
+   otherwise, 404 `not_found` when it is gone);
+2. adds its account through the login method of an installed extension that takes the file (the
+   Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
+   pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
+   is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
+3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
+4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core;
+5. reads the file once more and removes it if it is still the one core took.
+
+It replies 200 with `{"account", "removed", "connected", "problem"}` once the account is in pluxy:
+`removed` is the file core removed, `connected` is what `connect` replies, and `problem`, when a later
+step failed, says which, that the file stays, and what to do (press again, or sign out of the tool).
+404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for `claude-code`, and
+500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 
@@ -944,7 +1008,7 @@ change does. A check that fails leaves nothing installed.
 
 Package changes go through the same steps as a config change: core reads the config file, prepares
 everything with the package change applied, and switches in one step, so a config file that does not
-load also refuses a package change. One package change runs at a time. Replacing a version that is installed with other files at the same version puts the new files in a folder of their own beside the old ones, so the old copy is never moved while its program runs: core removes the old files once the change has gone through and their program has exited, and removes the new files instead when the change fails. When core starts, it also removes each copy in an installed package's folder that the install record does not name (as the installed or the `previous` version), such as one left when core stopped before an install was recorded or before an old copy's program had exited, and logs each removal. Older cores set the old files aside in the `.staging` folder of the packages folder, with a journal beside them. When such a core stopped before the change was finished, core reads those journals at its next start and puts a set-aside copy back when the folder of the version the install record lists (as the installed or the `previous` version) is missing, or when the files in that folder differ from the record while the set-aside copy matches it. When a journal is missing or cannot be read, core reads the manifest of the copy set aside beside it and puts that copy back the same way when its id, version and fingerprint match the record; otherwise it keeps that staging folder, logs where it is, and starts. It logs each repair and never deletes a copy that matches the record.
+load also refuses a package change. One package change runs at a time. Replacing a version that is installed keeps its files aside until the change has gone through, and puts them back when it fails. Before it sets the files aside, core writes a journal beside them in the `.staging` folder of the packages folder. When core stops before the change is finished, it reads the journals at its next start and puts a set-aside copy back when the folder of the version the install record lists (as the installed or the `previous` version) is missing, or when the files in that folder differ from the record while the set-aside copy matches it. When a journal is missing or cannot be read, core reads the manifest of the copy set aside beside it and puts that copy back the same way when its id, version and fingerprint match the record; otherwise it keeps that staging folder, logs where it is, and starts. It logs each repair and never deletes a copy that matches the record.
 
 ### Updates, pins and rollback
 
@@ -975,27 +1039,29 @@ An account is one way into a provider: a sign-in or an API key.
 | `GET /accounts` | `{"accounts": [...]}`: every account (see [Account fields](#account-fields)) |
 | `GET /login-methods` | `{"extensions": [{"extension", "methods"}]}`: how each extension core has loaded can add an account, from its kept `describe` reply, so its program need not run. A method has `method` (the name a sign-in call uses), `kind` (`browser`, `device` or `api_key`), `label` and `inputs`; each input has `name`, `label`, `secret` (the value is to be hidden as typed) and `optional` |
 | `POST /accounts` | Starts a sign-in that adds an account, and replies 202 with `{"login": {...}}`; see [Sign-ins](#sign-ins) |
-| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `conflict` for an account set in the config or lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
+| `POST /accounts/{id}/login` | `{"method", "input", "login_proxy_url"}`: signs in again to an account added by a login, followed as a new sign-in is, and checked to be the same upstream account (see [Sign-ins](#sign-ins)). 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home; 409 `login_running`, with the running sign-in's ID in `error.login`, while a sign-in for the account runs |
 | `PATCH /accounts/{id}` | Changes an account; see below |
-| `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `conflict` for an account set in the config or lent by this pluxy's home (it goes when the link ends) |
+| `DELETE /accounts/{id}` | Removes an account added by a login: 204. 409 `in_config` for an account set in the config; 409 `conflict` for an account lent by this pluxy's home (it goes when the link ends) |
 | `POST /accounts/{id}/refresh` | Renews the account's credential now. 200 with `{"account": {...}}`. 409 `conflict` when the credential cannot be renewed (an API key, or an account lent by this pluxy's home) or the account is disabled; 404 for a broken account |
 | `POST /accounts/{id}/cooldown/reset` | Forgets the cooldowns routing holds against the account; a ban stays. Replies `{"account": {...}, "cleared": n}` |
+| `POST /accounts/{id}/resets/use` | Spends one of the account's banked resets (listed in `quota.resets` of [Quota readings](#quota-readings)), which resets some of its limits and cannot be undone; only a person asking here spends one, never routing. Takes `{"reset": "<id>", "request_id": "<optional>"}`: `request_id` is 8 to 64 bytes of letters, digits and `-` (core makes one when it is absent), the provider's idempotency key, so the same `request_id` never spends a second reset. Replies `{"outcome", "message", "request_id", "quota"}`: `outcome` is `used`, `already_used` (this `request_id` was spent before), `not_needed` or `unavailable` (the last two spent nothing). After `used` and `already_used` core forgets the cooldowns routing holds against the account, as `cooldown/reset` does, then reads its quota again, as `GET /accounts/{id}/quota` does, and returns it as `quota`; when that read fails `quota` is `null` and the reply is still 200. 400 `invalid_request` for no `reset` or a bad `request_id`, 404 for an unknown account, 422 `unsupported` when the account's extension cannot use resets, 409 `conflict` for an account its home lends (use the reset on the home), 409 `busy` while another `resets/use` call for the account runs, 503 when the account's extension cannot run. 502 with the provider's `error` means the outcome is unknown: the reply carries `request_id`, and sending the same one again retries safely. When the provider refuses the account's credential, core renews it and calls once more with the same `request_id`. A client that goes away does not stop a call already sent to the provider |
 | `POST /accounts/{id}/test` | Sends the account one small request, straight to its extension, leaving routing and cooldowns as they are. Optional `{"model": "..."}`, named by its upstream name (what `GET /accounts/{id}/models` shows as the model's own ID), not by a name clients use (one ending in a [thinking suffix](config.md#thinking-suffixes) is sent as routing sends it); without one core takes the first model the account serves (422 `invalid_request` when it lists none). An account that only shows its quota (`quota_only`) takes no test request: 400 `invalid_request`. The request is `Hi`, with at most 16 output tokens. Replies `{"result": {"ok", "model", "served_model", "latency_ms", "reply", "finish_reason", "usage", "error"}}`; `ok` is false, with `error`, when the upstream refused |
-| `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `10`, `3` or `free`; absent when the provider does not say; a Claude subscription has `20` for Pro, `100` for Max 5x, `200` for Max 20x or `free`, and none for Team or Enterprise), `plan_ends_at` (Unix seconds), `limits` and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
+| `GET /accounts/{id}/quota` | The account's plan and usage windows as its provider reports them: `{"fetched_at", "quota"}`. `quota` has `plan`, `plan_tier` (where the plan sits on a fixed ladder: `500`, `200`, `api`, `100`, `80`, `50`, `30`, `20`, `15`, `10`, `8`, `5`, `3` or `free`; absent when the provider does not say; a Claude subscription has `20` for Pro, `100` for Max 5x, `200` for Ultra or `free`, and none for Team or Enterprise), `plan_ends_at` (Unix seconds), `limits`, `resets` (the account's banked resets, when it holds any: each `{"id", "label", "left", "expires_at", "usable", "reason", "clears"}`, spent with `POST /accounts/{id}/resets/use`) and `raw` (the provider's own replies, for what `limits` has no place for). Each limit has `id` and `label`, and of these what the provider gives: `used_percent`, `used`, `limit`, `remaining`, `unit`, `unlimited`, `resets_at` (Unix seconds), `window_seconds`, `models` (when the limit covers only some of the account's models) and `feature` (true for a limit on one feature of the plan, which core never holds the account or a model on). 422 `unsupported` for an account with no plan or balance to read (such as an API key of a provider that has plans, or an upstream with no quota endpoint) or whose extension reads no quota; 502, with the provider's code, when the provider refuses |
 | `GET /accounts/{id}/quota/history` | The readings core kept of the account, oldest first: `{"account", "readings": [{"fetched_at", "source", "quota"}, ...]}`, each as `GET /accounts/{id}/quota` gives it but without `raw` (see [Quota readings](#quota-readings)). Takes `since` (an RFC 3339 time, or a duration back from now such as `24h` or `7d`) and `until` (an RFC 3339 time), as the usage calls do; at most the newest 5000. Reads nothing from providers. 400 `invalid_request` for a bad `since` or `until`, 404 for an unknown account |
 | `GET /accounts/{id}/models` | `{"models": [...], "from"}`: the models the account serves, each with `names` (what clients ask for it by after the account's exclusions, aliases and prefix) and `excluded`. `from` is `account` (read from the provider), `extension` (the extension's built-in list), or left out when the config lists them |
+| `POST /codex/import` | Adds a Codex CLI sign-in (its `auth.json`) as a Codex account, through the login method of an installed provider that takes such a file (the Codex provider's `codex_cli`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the file in the field `file`. The account's ID is `codex-`, the sign-in's email and the first 8 characters of its ChatGPT account ID (`codex-` and those characters alone without an email; each character other than a letter, a digit, `.`, `_` and `-` becomes `_`). A file that is not JSON is 400 `invalid_json`; one signed in with an API key, with no ChatGPT tokens, with no ChatGPT account, or made for another app is 400 `invalid_codex_sign_in`. Replies `{"status": "ok", "account", "email"}`. The Codex CLI keeps renewing its own copy: [`POST /setup/sign-ins/codex/use`](#use-a-sign-in-found-on-this-computer) moves it instead |
 | `POST /accounts/import` | Adds the accounts of one CLIProxyAPI credential file: `{"name": "<file>.json", "content": "<its text>"}`. Core reads no file of its own machine for it. `name` is a `.json` file name with no folder, and gives the account its ID. Replies `{"imported": [{"id", "extension", "ignored"}], "skipped": [...]}`: `ignored` lists the file's settings core does not support yet and the alias entries left out because an earlier one has the same alias, and `skipped` says why another account of the file was not added (a Codex file can hold two). 400 when nothing could be added: a `name` that is not a `.json` file name, a file that is not a JSON object, of a type the import does not take, with no token, or with routing fields the router refuses. 409 when every account was one core already has: the store or the config has the ID, a running sign-in will take it (letter case aside), the ID or its public ID is another account's, or another account already holds its sign-in. 413 for a file over 1 MiB. Neither the reply nor core's log holds anything of the file but the account IDs, the extension, the names of the settings it ignored, and the alias and model names of the alias entries left out; never a token |
-| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `us-central1` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that a config account, another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
+| `POST /vertex/import` | Adds a Google service account key as a Vertex account, through the login method of an installed provider that takes such a file (the Gemini provider's `service_account`; see [protocol.md](protocol.md#login_file)); 404 `not_found` when none is installed. Multipart form data with the key in the field `file` and an optional `location` (a form field or a query parameter; a new account gets `global` without one). Importing a key whose account `vertex-<project>` exists keeps that account's location, and a different `location` is 409 `conflict`, as is an ID that another provider's account or a non-Vertex account holds, and a key that more than one installed provider's login method takes; an ID that a config account holds is 409 `in_config`. Replies `{"status": "ok", "account", "project_id", "email", "location"}` |
 
 Calls that name an account by `{id}` take its ID. An account set in the config is signed in to and
-removed only in the config: `DELETE` and `POST /accounts/{id}/login` on one answer 409 `conflict`.
+removed only in the config: `DELETE`, `POST /accounts/{id}/login` and `POST /accounts/{id}/refresh` on one answer 409 `in_config`.
 `PATCH` changes one as it changes any account (see below): core writes the change into the account's
 entry in the config file, leaving every other byte of the file as it was, and loads the file at once.
 `disabled` on a config account turns it off (`true`) or on (`false`, which also lifts its ban)
 without touching the file. Core keeps the config accounts a person turned off in
 `state/turned-off.json` beside the config, so they stay off across a reload and a restart; a reload
 drops an ID the config no longer has, so an account removed and later added back starts on. The calls that change nothing about the
-account (`cooldown/reset`, `test`, `models` and `quota`) work on a config account as on any other.
+account (`cooldown/reset`, `test`, `models`, `quota` and `resets/use`) work on a config account as on any other.
 
 An account lent by this pluxy's home ([link.md](link.md#accounts-a-home-lends)) is changed only on the
 home: `DELETE`, `POST /accounts/{id}/login` and a `PATCH` of anything but `disabled` answer 409
@@ -1020,10 +1086,10 @@ account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 For an account set in the config, a member whose value is the one the account has now is not
 written; `null` or a default value removes the field from the entry. The account's `id`, `endpoint`
 and `credential` (its key) change only in the file. The change is refused, and the file left as it
-is, with 409 `conflict` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
-says so), when the file on disk holds a change core has not loaded yet or could not load (the reply
-quotes why), when core loaded a new config while the edit was being made, and when the file no
-longer holds the account; and with 422 `refused` when the edited file would not load.
+is, with 409 `in_config` when core runs on a CLIProxyAPI `config.yaml` (the account's `edit_in_file`
+says so); with 409 `conflict` when the file on disk holds a change core has not loaded yet or could
+not load (the reply quotes why), when core loaded a new config while the edit was being made, and
+when the file no longer holds the account; and with 422 `refused` when the edited file would not load.
 
 ### Account fields
 
@@ -1034,7 +1100,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `public_id` | The short stable ID client replies name the account by, never an email address or a label: `acc_` and 8 hex digits, a keyed digest of the ID. An ID of that shape is its own `public_id`. The key is made at the first start and kept in `state/account-key` beside the config. `X-Pluxy-Account`, the header a request pins an account by, takes either ID |
 | `source` | `config` for an account set in the config, `login` for one added by a login, `home` for one your home lends this device |
 | `edit_in_file` | For an account set in the config whose fields `PATCH` cannot write, why: core runs on a CLIProxyAPI `config.yaml`, so they change only in that file. Absent otherwise |
-| `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back), and its label |
+| `extension`, `kind`, `state`, `label` | The provider's extension, the credential's kind (such as `api_key` or `oauth`), `state` of its credential (`active`, or `reauth_required` when the provider refused the grant itself, so only a new sign-in brings the account back; pluxy sends no more automatic renewals for it (a refresh by hand still works), and it still serves requests with its access token until `expires_at`, unless the renewal was tried because the provider refused that token: then it is held at once), and its label |
 | `disabled`, `reason` | Whether a person turned it off (an account set in the config too: see `PATCH /accounts/{id}`); why it needs a new sign-in |
 | `health` | The account's state in one word (below) |
 | `priority`, `weight`, `quota_only`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `endpoint`, `proxy_url`, `headers`, `timeouts` | Its routing fields. `proxy_url` and secret header values are shown with placeholders. `quota_only` is `true` for an account that only shows its quota, which every account of a quota reader does |
@@ -1043,6 +1109,7 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `check` | The result of core's last account check: `state` (`checking`, `ok`, `failed`, `not_checked`), `detail`, `error` and `at`. Absent while core has none |
 | `quota` | `{"fetched_at", "source", "quota"}`, the last quota reading of the account ([Quota readings](#quota-readings)): `source` is `check` for a reading core asked the provider for (`GET /accounts/{id}/quota`, routing, a package), and `reply` for one a reply the account served showed, merged into the one before. Kept across restarts until the account is removed, and absent for an account never read. The list reads nothing from providers to fill it |
 | `created_at`, `updated_at`, `version`, `expires_at`, `refreshable`, `renewal_error` | The credential's record for an account added by a login |
+| `serves_until` | For an account added by a login whose renewal the provider refused (`reauth_required`) and that still serves requests with its access token, when that token expires and routing holds it. Absent otherwise |
 
 `health`:
 
@@ -1056,9 +1123,10 @@ longer holds the account; and with 422 `refused` when the edited file would not 
 | `ok` | Serving | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
 | `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check or any usage reading finds it has room |
-| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
+| `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row. After a refused renewal the account keeps serving until its access token expires (`serves_until`), and `why` ends with that time; when a refused request started the renewal, it is held at once | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, or when a try at `next_check` works |
 | `banned` | The provider closed or suspended the account, or refused it (no credit, no access) three times in a row | When a check at `next_check` finds it works again, or when a person enables it or signs in again |
 | `disabled` | Turned off by a person | When a person enables it |
+| `waiting_for_home` | An account its home lends ([link.md](link.md#accounts-a-home-lends)) whose token ran out, or that the provider refused, before the home sent a new one | When the home sends a new one; after a refusal, also 5 minutes later, when the account is tried again |
 | `broken` | Its credential file cannot be read; `why` names the file | When the file is fixed or replaced and core restarts, or the account is removed |
 
 `source` is `provider` when `until` is the provider's own word, `backoff` when core chose it, and
@@ -1078,7 +1146,8 @@ refusal's `code`, `status` and `said` (the provider's words, with each value tha
 or token replaced by `[redacted]`, as [protocol.md](protocol.md#secrets) says). An `ok` account has it after one or two refusals; three take the account out. `action` is
 the one thing that fixes the account: `sign_in` (sign in again), `new_key` (enter a new key),
 `edit_config` (change the account's key in the config), `check_provider` (fix the account with its
-provider, then turn it back on), `wait` (it comes back by itself, or clear its cooldown) or `turn_on`.
+provider, then turn it back on), `wait` (it comes back by itself, or clear its cooldown), `turn_on`,
+or `check_home` (the sign-in is on the home: check that the home is online, and fix the account there).
 
 ```json
 {"state": "needs_login", "why": "Invalid API key", "source": "provider", "next_check": "2026-11-19T12:30:00Z",
@@ -1134,7 +1203,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   `GET /login-methods` is 400 `invalid_request` naming it and the inputs the method takes, and
   nothing is sent to the provider (the same holds for `POST /accounts/{id}/login`). Without `id`,
   core makes one (`acc_` and 8 hex digits). An `id` that, or whose public ID, is another account's
-  ID or public ID is 409 `conflict`; so is an account set in the config. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
+  ID or public ID is 409 `conflict`; an account set in the config is 409 `in_config`. While a sign-in for that ID runs, it is 409 `login_running`, with that sign-in's ID in `error.login`. `extension` can be left out while only one runs. The call waits
   up to 10 seconds for the provider's first prompt, so the reply usually carries it, and the sign-in
   goes on either way.
 - `login_proxy_url`, on `POST /accounts` and `POST /accounts/{id}/login`, is a proxy for this sign-in
@@ -1193,9 +1262,9 @@ random delay, and each read has 15 seconds. In safe mode `POST /models/refresh` 
 | Call | What it does |
 | --- | --- |
 | `GET /chains` | `{"chains": [{"name", "steps"}]}`, sorted by name: the fallback chains |
-| `PUT /chains/{name}` | `{"steps": [{"model": "...", "provider": "pluxy/claude", "kind": "api_key", "accounts": ["..."]}]}`: sets the chain of a model name; `provider`, `kind` and `accounts` are optional, and when more than one is given all must match. `kind` is the kind of access of an account, the `kind` `GET /accounts` shows: `oauth` for a subscription sign-in, `api_key`, or one an extension defines, such as Gemini's `service_account`; it is lowercase letters, digits and underscores. A step with `kind` and no `provider` still takes the accounts of one provider, the one its model goes to. Replies with the chain, `{"name", "steps"}`. 422 `refused` for a step no account (or no account of that `kind`) can serve, a step naming an account core does not know or one that does not serve it, a `kind` that is not lowercase letters, digits and underscores, a `provider` that is not an extension's ID (`publisher/name`), more than 8 steps, a step naming another chain, or a step that repeats another. 409 `conflict` for a `config.yaml`, which cannot hold chains |
+| `PUT /chains/{name}` | `{"steps": [{"model": "...", "provider": "pluxy/claude", "kind": "api_key", "accounts": ["..."]}]}`: sets the chain of a model name; `provider`, `kind` and `accounts` are optional, and when more than one is given all must match. `kind` is the kind of access of an account, the `kind` `GET /accounts` shows: `oauth` for a subscription sign-in, `api_key`, or one an extension defines, such as Gemini's `service_account`; it is lowercase letters, digits and underscores. A step with `kind` and no `provider` still takes the accounts of one provider, the one its model goes to. Replies with the chain, `{"name", "steps"}`. 422 `unserved` for a step no account (or no account of that `kind`) can serve, or a step naming an account core does not know, one that only shows its quota, or one that does not serve it; 422 `refused` for a `kind` that is not lowercase letters, digits and underscores, a `provider` that is not an extension's ID (`publisher/name`), more than 8 steps, a step naming another chain, or a step that repeats another. 409 `conflict` for a `config.yaml`, which cannot hold chains |
 | `DELETE /chains/{name}` | Removes the chain; the name goes back to the accounts of one provider, the same model. 204. 404 `not_found` when there is no such chain |
-| `GET /route?model=<name>[&account=<id>]` | Says what a request for the model would do now, and sends nothing (a [thinking suffix](config.md#thinking-suffixes) on the name counts as it does on a request): `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `name`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `name`, `state` and `until`; an account that serves the model but only shows its quota is there with `state` `quota_only`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. For a virtual model, `virtual` names its router (`<package>/<id>`) and `order` and `left_out` are empty: the router chooses when a request arrives. `account` (optional) is an account's ID or public ID, the values of the `X-Pluxy-Account` header: the reply is for a request that names it, `account` in the reply repeats it, its entry is the only one in `order` with `pick` `pinned`, and every other account is left out with `reason` `not_pinned`. Each `order` entry also has `priority`; `pick`, why it sits there: `pinned`, `only` (the only account for the model or chain step), `first` (alone in the highest priority group), `only-free` (the last free account of its group), `backup` (a lower priority group, used when every account above is out or fails), or the name of the built-in strategy that placed it among its group (`round-robin`, `fill-first`, `weighted`, `least-active`, `soonest-reset`); `via`, how the asked name reaches `model`, when it is not the same name on a listed model (`alias`, `prefix`, `unlisted`); `check` when the account was taken out but its check is due, so the next request tries it once; `quota`, the tightest window of the last quota reading for this model (`label`, `left_percent`, `resets_at`, `read_at`); and `extension` (`state`, `until`, `why`) when its provider program cannot take requests now: a request tries it, fails fast and moves on. The reply also has `strategy`, the built-in strategy in use; `decided_by`, the package (`<package>/<id>`) whose strategy picks among the first group when the request arrives (`order` is then what pluxy uses without it); `affinity` when session affinity is on, so a conversation already under way stays on its account whatever the order says; and `tries_at_most` when `routing.max_attempts` stops a request after that many tries (`max_accounts` counts accounts per pass, and a request may pass again after a wait, so it is not a stop). Each `left_out` entry also has `reason`, `why` (the reason in plain words) and `rule` (the pattern, alias, prefix, pool, chain step or pin behind it): `cooling` (until `until`), `exhausted` (its usage window is used up until `until`), `paused` (its provider failed several times in a row and pluxy holds back all its accounts until `until`), `busy` (at its `max_concurrency`), `banned`, `needs_login`, `disabled`, `quota_only`, `not_offered` (does not offer this model: most accounts of other providers), `excluded` (an `excluded_models` pattern), `alias` (`model_alias` or a `models` entry renames the model), `prefix` (the account serves its models only as `<prefix>/<model>`), `other_pool` (another provider or kind of access serves it: pluxy never mixes them by default), `not_in_step` (a chain step names other accounts, another provider, or another kind of access), `weight_zero` and `not_pinned`. `providers_off` lists accounts of a provider that is `turned_off`, `not_installed` or `not_running`, which the router never sees: `[{"provider", "state", "accounts"}]`, the accounts as IDs. 404 `not_found` when `account` names no account; an account whose provider is off is known, and its reply has an empty `order` and the provider in `providers_off`. 400 `invalid_request` without `model` |
+| `GET /route?model=<name>[&account=<id>][&session=<id>]` | Says what a request for the model would do now, and sends nothing (a [thinking suffix](config.md#thinking-suffixes) on the name counts as it does on a request): `{"model", "order", "left_out"}`. `order` lists each account in the order it would be tried (`id`, `name`, `account`, `provider`, `model`); `left_out` lists each account left out, with its `name`, `state` and `until`; an account that serves the model but only shows its quota is there with `state` `quota_only`. `id` is the account's ID, which only this API shows, and `account` its public ID, which client replies use. For a model with a chain, `chain` holds its steps, each account has its `step` (from 1), and `left_out` entries name their `provider` and `model`. Under the `soonest-reset` strategy each `order` entry has `rank`: `reset` (the reset of its longest usage window that applies to the model, rounded to the hour), `window_seconds` and `full_until` when a reading gives them, `{}` when no reading is known. For a virtual model, `virtual` names its router (`<package>/<id>`), and core asks the router for a [preview](protocol.md#route-calls): what it would answer now, which changes nothing the router or core keeps. Its answer is planned as a chain: `chain` holds the real models it gave, in order, and each account has its `step`. With `session`, the router gets what it kept for that session under the same client key, as the session's next request would; a router that reads the prompt gets none. When the router fails, gives no model an account serves, or core does not ask it because its breaker is open, the plan is its fallback model as a one-step `chain`, with `fallback` `true`; without a fallback model, or when its program is older than protocol 0.55 and answers no previews, `order` and `left_out` are empty: the router chooses when a request arrives. `account` (optional) is an account's ID or public ID, the values of the `X-Pluxy-Account` header: the reply is for a request that names it, `account` in the reply repeats it, its entry is the only one in `order` with `pick` `pinned`, and every other account is left out with `reason` `not_pinned`. Each `order` entry also has `priority`; `pick`, why it sits there: `pinned`, `only` (the only account for the model or chain step), `first` (alone in the highest priority group), `only-free` (the last free account of its group), `backup` (a lower priority group, used when every account above is out or fails), `session` (the account `session` is bound to), the name of the built-in strategy that placed it among its group (`round-robin`, `fill-first`, `weighted`, `least-active`, `soonest-reset`), or the package strategy (`<package>/<id>`) that ordered the first group; `via`, how the asked name reaches `model`, when it is not the same name on a listed model (`alias`, `prefix`, `unlisted`); `check` when the account was taken out but its check is due, so the next request tries it once; `quota`, the tightest window of the last quota reading for this model (`label`, `left_percent`, `resets_at`, `read_at`); and `extension` (`state`, `until`, `why`) when its provider program cannot take requests now: a request tries it, fails fast and moves on. The reply also has `strategy`, the built-in strategy in use; `decided_by`, the package (`<package>/<id>`) whose strategy picks among the first group when the request arrives: core asks it for a preview of that group's order (or uses the order it still keeps from a request), and the entries it placed have its name as `pick`; when its program is older than protocol 0.55, fails or is held back by its breaker, `order` is what pluxy uses without it, and a request asks it again when it arrives; `affinity` when session affinity is on, so a conversation already under way stays on its account whatever the order says; `session` (optional), the session key as a client sends it in a session header or body field (normalised as for a request: trimmed, and one over 256 bytes as `sha256:<hex>`): the reply repeats it and, when session affinity holds a binding for it and the model asked (for the client key that used the session last, since the caller has none), has `bound` (`id`, `name`, `account`, `model` (the name upstream) and `expires`), and puts that account first with `pick` `session` when it is free now, as the session's next request would; only the session's own binding counts, not its parent's, its opening's or a conversation's it continues; and `tries_at_most` when `routing.max_attempts` stops a request after that many tries (`max_accounts` counts accounts per pass, and a request may pass again after a wait, so it is not a stop). Each `left_out` entry also has `reason`, `why` (the reason in plain words) and `rule` (the pattern, alias, prefix, pool, chain step or pin behind it): `cooling` (until `until`), `exhausted` (its usage window is used up until `until`), `paused` (its provider failed several times in a row and pluxy holds back all its accounts until `until`), `busy` (at its `max_concurrency`), `banned`, `needs_login`, `disabled`, `waiting_for_home`, `quota_only`, `not_offered` (does not offer this model: most accounts of other providers), `excluded` (an `excluded_models` pattern), `alias` (`model_alias` or a `models` entry renames the model), `prefix` (the account serves its models only as `<prefix>/<model>`), `other_pool` (another provider or kind of access serves it: pluxy never mixes them by default), `not_in_step` (a chain step names other accounts, another provider, or another kind of access), `weight_zero` and `not_pinned`. `providers_off` lists accounts of a provider that is `turned_off`, `not_installed` or `not_running`, which the router never sees: `[{"provider", "state", "accounts"}]`, the accounts as IDs. 404 `not_found` when `account` names no account; an account whose provider is off is known, and its reply has an empty `order` and the provider in `providers_off`. 400 `invalid_request` without `model`, or with a `session` that holds control characters |
 
 Chains are kept in the JSON config.
 
@@ -1222,7 +1291,8 @@ account's `upstream_model` when it differs, the `served_model` the upstream repl
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
 `tokens`. `error_code` is the failure's error code (`rate_limit`, `unavailable`, ...), or
 `provider_paused` when the request failed because pluxy had paused its provider (see
-[`routing.pause_provider_after`](config.md#routing)).
+[`routing.pause_provider_after`](config.md#routing)); such a request that no account took has that
+`provider` and no `account`.
 
 `ttft_ms`, the time to first token, runs from when core received the request to when the first part
 of the model's output (text, reasoning, tool call input or generated media) reached core, retries
@@ -1267,9 +1337,9 @@ either way.
 | --- | --- |
 | `GET /logs` | `{"lines", "line-count", "latest-timestamp"}`: core's log lines. `after` is a time in Unix seconds (pass back `latest-timestamp` to read only newer lines); `limit` is 1 to 10000 (default 1000); a value that is not valid is 400 `invalid_request`. Without `after` the reply is the newest `limit` lines; with it, the oldest `limit` lines written after that time. Lines written together share one time, so a page that ends inside them holds the rest of them and can have a few more than `limit`; a line with no time of its own counts as written with the line before it. `latest-timestamp` is the time of the newest line returned, in seconds with milliseconds, or `after` itself when no line is returned. Reading on from it misses no line |
 | `DELETE /logs` | Empties `main.log` and deletes its rotated files; request and error logs stay. Replies `{"removed": n}`, the rotated files deleted. When a file cannot be deleted or emptied it still tries the rest, then answers 500 `internal` with how many it deleted |
-| `GET /request-error-logs` | `{"files": [{"name", "size", "modified"}]}`: the error logs, newest first; `size` in bytes, `modified` in Unix seconds |
+| `GET /request-error-logs` | `{"files": [{"name", "size", "modified"}]}`: the error logs, newest first; `size` in bytes, `modified` in Unix seconds. This route and the two below first wait until core has written the request logs it is writing: 503 `unavailable` when that takes more than 5 seconds |
 | `GET /request-error-logs/{name}` | One error log (`error-<...>.log`) as a plain-text download. With `format=json` the reply is `{"name", "size", "content"}`, and a file larger than 2 MiB is 413 `log_too_large`. 400 `invalid_request` for a name that is not an error log's (`error-<...>.log`); 404 `not_found` when there is no such file or the name is a link, not a regular file |
-| `GET /request-log-by-id/{id}` | The request log of the request with that trace ID, in the same two forms. 404 `not_found` when no request log has it, and for an ID that is not a trace ID's shape |
+| `GET /request-log-by-id/{id}` | The request log of the request with that trace ID, in the same two forms. When several logs have it (the turns of one Responses WebSocket share the socket's trace ID), the newest. 404 `not_found` when no request log has it, and for an ID that is not a trace ID's shape |
 
 ## Requests
 
@@ -1284,7 +1354,7 @@ How a home and its devices link is in [link.md](link.md). On the home:
 
 | Call | What it does |
 | --- | --- |
-| `GET /devices` | `{"linking", "devices", "requests"}`. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen` and `address` (where it last connected from). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address`, `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
+| `GET /devices` | `{"linking", "devices", "requests", "accounts"}`. `linking` is `{"open", "until"}` (`until` only while open). Each device has `id` (its core id), `name`, `os`, `version`, `match` (the phrase it linked with), `linked_at`, `online`, `since` (while online: since when), `last_seen` and `address` (where it last connected from). Each request waiting for an answer has `id`, `core_id`, `name`, `os`, `version`, `match`, `address`, `replaces` (when its core id is a linked device's: that device's name, which approving it unlinks), `asked_at` and `expires_at`, oldest first. While a device is linked, `accounts` lists this pluxy's sign-ins that are turned on (not the config file's accounts), each `{"id", "lent"}`, with `why` when `lent` is false: why its devices do not get it now, such as a provider that cannot lend accounts, a sign-in that names no project or needs signing in again, or a lease the home could not make yet ([link.md](link.md#accounts-a-home-lends)); empty otherwise. 503 `unavailable` when `state/devices.json` cannot be read; so are the other calls below that change it ([link.md](link.md#the-connection)) |
 | `POST /devices/linking` | `{"seconds": n}` (optional; default 600, at most 3600): take link requests until then. Replies `linking`. 409 `conflict` while this pluxy is linked to a home or waiting for one; 400 `invalid_request` over an hour |
 | `DELETE /devices/linking` | Stop taking link requests now; the requests still waiting are declined. Replies `linking` |
 | `POST /devices/requests/{id}/approve` | Links the device that asked: it gets its link token with its next look at the answer. `{"device": {...}}`. 404 `not_found` for no such request (or one expired), 409 `conflict` when it was already answered, or when this pluxy is linked to a home or waiting for one |
@@ -1337,13 +1407,13 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | --- | --- |
 | `package.changed` | A package's `state`, `version` or `error`, as `GET /packages` shows them, changed: `id`, `version` (left out when not known), `old_state`, `state`, and `error` when `state` is `failed`. The states are the ones `GET /packages` has (`active`, `idle`, `starting`, `crashed`, `quarantined`, `draining`, `stopped`, `disabled`, `failed`) and `not_installed`: the `old_state` of an install and the `state` of a removal. It is sent for an install, enable, disable, a new version, a removal, and a package's program starting, going idle, crashing or being quarantined. A package change that leaves everything `GET /packages` shows as it was sends nothing |
 | `request.finished` | A client request ended, whatever the result: `data` is the request's usage record, the same JSON object as one entry of `GET /usage/events` ([Usage](#usage)), with `seq` 0 when the record is not stored because usage statistics are off. It is sent once per generate and endpoint request, per Responses WebSocket turn, and for each `generate` host call a package makes (`endpoint` `package`, with `package` naming it). A request that ends before any account is tried is sent too |
-| `account.changed` | An account's health, as `GET /accounts` shows it in `health`, or its label or turned-off state changed: `id`, `public_id`, `name`, `label` and `provider` (the account's extension; each left out when empty), `old_state`, `state`, `until` (when the state ends, left out when it has no end) and `reason` (the health's `why`). The states are the ones `health.state` has (`ok`, `cooling`, `exhausted`, `needs_login`, `banned`, `disabled`, `broken`) and `none`: the `old_state` of an account added and the `state` of one removed. A cooldown that ends by itself sends its return to `ok` within a second of `until` |
+| `account.changed` | An account's health, as `GET /accounts` shows it in `health`, or its label or turned-off state changed: `id`, `public_id`, `name`, `label` and `provider` (the account's extension; each left out when empty), `old_state`, `state`, `until` (when the state ends, left out when it has no end) and `reason` (the health's `why`). The states are the ones `health.state` has (`ok`, `cooling`, `exhausted`, `needs_login`, `banned`, `disabled`, `broken`, `waiting_for_home`) and `none`: the `old_state` of an account added and the `state` of one removed. A cooldown that ends by itself sends its return to `ok` within a second of `until` |
 | `quota.updated` | A quota reading of an account succeeded, whichever call asked for it, or a reply showed a change in the account's quota: `account`, `public_id`, `name`, `label` and `provider` (left out when empty), `fetched_at`, `source` (`check` or `reply`) and `quota`, as `GET /accounts/{id}/quota` replies with them (a reply's reading has no `raw`) |
 | `config.changed` | A new config revision replaced an older one and a top-level section of the config differs: `revision`, `sections` (the JSON names of the sections that differ, such as `routing` or `client_keys`, sorted) and `reason` (what asked for the reload, such as `management API` or `SIGHUP`). It never holds a value. A reload that changes no section sends nothing |
 | `notification` | A package raised a [notification](#notifications): the notification as `GET /notifications` lists it |
 | `ext.<package>.<event>` | A package published one of its own events with the `events.emit` host call ([protocol.md](protocol.md#host-calls)), such as `ext.acme/quota-alerts.running_low`: `data` is the data it sent, with the package's secrets removed |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
-| `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some piece shows quota |
+| `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some `quota.account` or `quota.pool` piece shows them. A `quota.history` piece sends none: the panel and the app read it again every `refresh_seconds` |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed`,
@@ -1365,7 +1435,8 @@ A package can declare UI pieces in its manifest (`contributes.pieces`): small ca
 charts or annotations that the panel and the app draw in named slots of their pages. A piece's data
 comes from the package's program (`source` `program`, the default), or core computes it with no
 program: `counter` (one of the package's daily counters), `quota.account` (the account's last quota
-reading) or `quota.pool` (each provider's quota pooled across its accounts). The slots are
+reading), `quota.pool` (each provider's quota pooled across its accounts) or `quota.history` (the
+account's quota readings of the last 30 days). The slots are
 `home.card`, `account.detail`, `usage.chart`, `request.detail`, `extension.detail`,
 `tools.connection` and `tray` (a line in the desktop app's tray menu: `<title>: <value> <unit>`;
 `stat` only); `routing.strategy` takes no pieces yet, and shows only
@@ -1406,6 +1477,16 @@ turned off, removed, or its files change. Core's own sources are computed at eac
   are not turned off,
   labelled `<provider title> · <limit label>`: the share left is the mean of the accounts' shares
   left, and `resets_at` the soonest reset among the accounts that will get quota back.
+- `quota.history`: a `line` `chart` with unit `%`, in `account.detail` only: one series (at most 4)
+  per limit of the account's newest reading in the last 30 days that has a percent (or a `used`
+  and `limit` that give one), in that reading's order, labelled as `quota.account` labels its
+  items and matched across readings by the limit's `id`; each point is `[t, used percent]` with
+  the value held between 0 and 100. Core thins the readings so a series never has more than 500
+  points: by a reading's age, those of the last 24 hours in 12-minute slots, of the last 7 days in
+  2-hour slots and older ones in 12-hour slots, keeping the lowest and the highest reading of each
+  slot, then adds the newest reading as the last point. Readings dated after now are left out. With
+  nothing to draw (no reading in the last 30 days, or the newest has no limit with a percent) it is one series
+  labelled `Used` with no points, and an error reading the readings comes as the piece's `error`.
 
 `suggestions` lists packages that a registry core reads (each configured registry, then the one
 that comes with pluxy) suggests for the slot (its index lists the slot in the package's `slots`;
@@ -1482,8 +1563,12 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
   (`X-CPA-TRACE-ID`): the time in UTC (`YYYYMMDDhhmmss`), a hyphen and 16 random hexadecimal digits,
   such as `20261109061500-3f9a0c2e5b7d4e18`. It is there also when no account was tried (a body that
   does not parse, no account for the model, every account blocked). A reply refused for its client key
-  (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, and none of the
+  (401 or 403) has none. The handshake of a Responses WebSocket has a trace ID, which each of its turns'
+  usage event, request log and `GET /requests` entry carry; the handshake has none of the
   `X-Pluxy-*` headers.
+- A client request body may be at most 24 MiB (413). On a Responses WebSocket a larger message
+  closes the socket (close code 1009), and a turn whose conversation, merged with the socket's earlier
+  turns, is larger gets an `error` message with status 413, and the socket stays open.
 - Once a request has gone to an account, its reply has `X-Pluxy-Account` (its public ID),
   `X-Pluxy-Provider`, `X-Pluxy-Model` (the name sent upstream, left out for an endpoint that takes no
   model) and `X-Pluxy-Attempts`. An error from an account's refusal carries them too, for the last

@@ -191,7 +191,7 @@ func writeRunState(f *os.File, st RunState) error {
 }
 
 func ReadRunState(dir string) (RunState, bool, error) {
-	f, err := os.Open(filepath.Join(dir, RunStateFile))
+	f, err := private.Open(filepath.Join(dir, RunStateFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return RunState{}, false, nil
 	}
@@ -267,7 +267,7 @@ func (o *outputLog) append(text []byte) {
 }
 
 func (o *outputLog) keepTail() {
-	f, err := os.Open(o.path)
+	f, err := private.Open(o.path)
 	if err != nil {
 		return
 	}
@@ -313,7 +313,7 @@ func (o *outputLog) note(format string, args ...any) {
 }
 
 func LastLines(path string, n int) string {
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		return ""
 	}

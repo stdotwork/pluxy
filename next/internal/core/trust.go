@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -89,25 +89,25 @@ func setTrustedKeys(d *configdoc.Doc, keys []packages.TrustedKey) error {
 func (c *Core) handleTrust(m *server.Management) {
 	m.Handle("GET /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
 		c.setLoadedETag(w)
-		manage.WriteJSON(w, http.StatusOK, management.TrustedKeysReply{Keys: c.trustedKeys()})
+		respond.JSON(w, http.StatusOK, management.TrustedKeysReply{Keys: c.trustedKeys()})
 	})
 	m.Handle("POST /trusted-keys", func(w http.ResponseWriter, r *http.Request) {
 		var req packages.TrustedKey
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		if req.Name == packages.OfficialKeyName {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("the name %q is pluxy's own key's: give the key another name", req.Name))
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("the name %q is pluxy's own key's: give the key another name", req.Name))
 			return
 		}
 		k, err := packages.ParsePublicKey(req.Name, req.Key)
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		for _, o := range c.trustedKeys() {
 			if o.Name == k.Name || o.KeyID == k.ID() {
-				manage.WriteError(w, http.StatusConflict, "conflict", fmt.Sprintf("core already trusts the key %s (%s)", o.Name, o.KeyID))
+				respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("core already trusts the key %s (%s)", o.Name, o.KeyID))
 				return
 			}
 		}
@@ -124,17 +124,17 @@ func (c *Core) handleTrust(m *server.Management) {
 			return
 		}
 		log.Printf("trusted key %s (%s) added", k.Name, k.ID())
-		manage.WriteJSON(w, http.StatusOK, management.TrustedKeyReply{Key: trustedKeyView(k, entry.Key)})
+		respond.JSON(w, http.StatusOK, management.TrustedKeyReply{Key: trustedKeyView(k, entry.Key)})
 	})
 	m.Handle("DELETE /trusted-keys/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		if name == packages.OfficialKeyName && packages.OfficialKey != "" {
-			manage.WriteError(w, http.StatusConflict, "conflict", "pluxy's own key is built into core and cannot be removed")
+			respond.Error(w, http.StatusConflict, "conflict", "pluxy's own key is built into core and cannot be removed")
 			return
 		}
 		named := func(t packages.TrustedKey) bool { return t.Name == name }
 		if !slices.ContainsFunc(c.Config().Packages.TrustedKeys, named) {
-			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no trusted key named %q", name))
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no trusted key named %q", name))
 			return
 		}
 		removed := slices.DeleteFunc(c.trustedKeys(), func(k management.TrustedKey) bool { return k.Name != name || k.Official })

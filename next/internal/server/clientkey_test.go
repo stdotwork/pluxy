@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestAuthorizedMatchesClientKeys(t *testing.T) {
+func TestClientKeyCheckMatchesClientKeys(t *testing.T) {
 	cfg := &Config{ClientKeys: []string{"client-a", "client-b"}}
 	for _, prepared := range []bool{false, true} {
 		if prepared {
@@ -30,14 +30,14 @@ func TestAuthorizedMatchesClientKeys(t *testing.T) {
 			if tc.token != "" {
 				r.Header.Set("Authorization", "Bearer "+tc.token)
 			}
-			if got := authorized(cfg, r, false); got != tc.want {
+			if got := refused(cfg, r, false) == nil; got != tc.want {
 				t.Errorf("prepared %v, token %q: authorized = %v, want %v", prepared, tc.token, got, tc.want)
 			}
 		}
 	}
 }
 
-func TestAuthorizedDoesNotShowKeyLength(t *testing.T) {
+func TestClientKeyCheckDoesNotShowKeyLength(t *testing.T) {
 	prepared := func(n int) *Config {
 		pad := strings.Repeat("k", n-1)
 		cfg := &Config{ClientKeys: []string{pad + "1", pad + "2", pad + "3", pad + "4"}}
@@ -57,7 +57,7 @@ func TestAuthorizedDoesNotShowKeyLength(t *testing.T) {
 		}
 		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		r.Header.Set("Authorization", "Bearer "+token)
-		return authorized(cfg, r, false), hashed
+		return refused(cfg, r, false) == nil, hashed
 	}
 	for _, tc := range []struct {
 		name   string
@@ -112,7 +112,7 @@ func TestParseConfigPreparesClientKeys(t *testing.T) {
 	}
 }
 
-func TestAuthorizedTakesTheBearerSchemeInAnyCase(t *testing.T) {
+func TestClientKeyCheckTakesTheBearerSchemeInAnyCase(t *testing.T) {
 	cfg := &Config{ClientKeys: []string{"client-a"}}
 	for header, want := range map[string]bool{
 		"Bearer client-a":   true,
@@ -125,7 +125,7 @@ func TestAuthorizedTakesTheBearerSchemeInAnyCase(t *testing.T) {
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		r.Header.Set("Authorization", header)
-		if got := authorized(cfg, r, false); got != want {
+		if got := refused(cfg, r, false) == nil; got != want {
 			t.Errorf("Authorization %q: authorized = %v, want %v", header, got, want)
 		}
 	}

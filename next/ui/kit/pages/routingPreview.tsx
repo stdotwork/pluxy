@@ -51,6 +51,8 @@ const t = strings("routing.preview", {
   modelHint: "Type or pick a model",
   account: "Account",
   anyAccount: "Any account",
+  session: "Conversation",
+  sessionHint: "Session ID, if any",
   loading: "Working out the route…",
   failed: "Could not work out the route.",
   unreadable: "pluxy sent a reply this page cannot read.",
@@ -80,6 +82,21 @@ const t = strings("routing.preview", {
     "{model} is a virtual model: {router} picks the real model for each request, so there is no fixed order.",
   decidedBy:
     "{router} picks among the first group when a request arrives. This is the order it falls back to.",
+  decidedAsked:
+    "{router} put the first group in this order when asked just now. It is asked again when a request arrives.",
+  virtualAsked:
+    "{model} is a virtual model: asked just now, {router} would try these models in turn. It is asked again when a request arrives.",
+  virtualFallback:
+    "{model} is a virtual model: {router} gave no model an account serves, or could not be asked just now, so a request goes to its fallback model.",
+  sessionBound:
+    "Conversation {session} is on {name} ({upstream}) until {when}, so its next request tries that account first.",
+  sessionBoundOut:
+    "Conversation {session} is on {name} ({upstream}) until {when}, but that account can't take a request right now.",
+  sessionVirtual: "Conversation {session} is on {name} ({upstream}) until {when}.",
+  sessionNone:
+    "Conversation {session} has no account of its own for {model}. Only its own is looked up here, not one it took over from an earlier conversation.",
+  sessionOff:
+    "Keeping a conversation on one account is off, so conversation {session} doesn't choose the account.",
   affinity: "A conversation already under way stays on its account, whatever this order says.",
   orderLabel: "Accounts a request tries, in order",
   step: "Step {n}: {model}",
@@ -94,6 +111,8 @@ const t = strings("routing.preview", {
   stopRule: "Change it in {rules}",
   rules: "Rules",
   pinned: "Named by the request",
+  bound: "This conversation's account",
+  byPackage: "Ordered by {router}",
   only: "The only account for this model",
   onlyStep: "The only account for this step",
   first: "First choice",
@@ -132,6 +151,7 @@ const t = strings("routing.preview", {
   "left.paused": "Provider paused",
   "left.busy": "At their limit of requests at once",
   "left.needs_login": "Needs sign-in",
+  "left.waiting_for_home": "Waiting for home",
   "left.banned": "Closed by provider",
   "left.disabled": "Turned off",
   "left.quota_only": "Only show quota",
@@ -192,11 +212,11 @@ type RouteState =
   | { kind: "ready"; key: string; plan: RoutePlan }
   | { kind: "failed"; key: string; error: string; plan?: RoutePlan };
 
-function useRoute(model: string, pin: string, version: unknown) {
+function useRoute(model: string, pin: string, session: string, version: unknown) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<RouteState>({ kind: "idle" });
   const [n, setN] = useState(0);
-  const key = `${model}\n${pin}`;
+  const key = `${model}\n${pin}\n${session}`;
   useEffect(() => {
     if (!model) {
       setState({ kind: "idle" });
@@ -206,7 +226,7 @@ function useRoute(model: string, pin: string, version: unknown) {
     setState((s) => (s.kind !== "idle" && s.key === key ? s : { kind: "loading", key }));
     const kept = (s: RouteState) =>
       s.kind !== "idle" && s.kind !== "loading" && s.key === key ? s.plan : undefined;
-    api.route(model, pin || undefined).then(
+    api.route(model, pin || undefined, session || undefined).then(
       (r) => {
         if (!live) return;
         if (r.status === 401) return unauthorized();
@@ -265,6 +285,8 @@ function pickText(plan: RoutePlan, entry: RouteStep): string {
   switch (entry.pick) {
     case "pinned":
       return t("pinned");
+    case "session":
+      return t("bound");
     case "only":
       return plan.chain?.length ? t("onlyStep") : t("only");
     case "first":
@@ -280,7 +302,9 @@ function pickText(plan: RoutePlan, entry: RouteStep): string {
     case "soonest-reset":
       return t(entry.pick, { count: others });
     default:
-      return t("shares", { count: others });
+      return entry.pick === plan.decided_by
+        ? t("byPackage", { router: entry.pick })
+        : t("shares", { count: others });
   }
 }
 
@@ -427,6 +451,7 @@ function groupTitle(reason: string): string {
     case "paused":
     case "busy":
     case "needs_login":
+    case "waiting_for_home":
     case "banned":
     case "disabled":
     case "quota_only":
@@ -654,6 +679,42 @@ function Sentence(props: { plan: RoutePlan; look: Look; now: number }) {
   }
 }
 
+function VirtualNote(props: { plan: RoutePlan }) {
+  const { plan } = props;
+  if (!plan.virtual || !plan.chain?.length) return null;
+  const vars = {
+    model: <code class="route-model">{plan.model}</code>,
+    router: <code class="route-model">{plan.virtual}</code>,
+  };
+  return <p class="route-note">{rich(plan.fallback ? t("virtualFallback") : t("virtualAsked"), vars)}</p>;
+}
+
+function SessionNote(props: { plan: RoutePlan; look: Look }) {
+  const { plan } = props;
+  if (!plan.session) return null;
+  const session = <code class="route-model">{plan.session}</code>;
+  const b = plan.bound;
+  let text: ComponentChildren;
+  if (!plan.affinity) text = rich(t("sessionOff"), { session });
+  else if (!b)
+    text = rich(t("sessionNone"), { session, model: <code class="route-model">{plan.model}</code> });
+  else
+    text = rich(
+      plan.virtual && !plan.chain?.length
+        ? t("sessionVirtual")
+        : plan.order[0]?.id === b.id
+          ? t("sessionBound")
+          : t("sessionBoundOut"),
+      {
+        session,
+        name: <strong>{props.look.name(b.id, b.name)}</strong>,
+        upstream: <code class="route-model">{b.model}</code>,
+        when: <Time value={b.expires} />,
+      },
+    );
+  return <p class="route-note">{text}</p>;
+}
+
 function Answer(props: { plan: RoutePlan; look: Look }) {
   const { plan } = props;
   const now = Date.now();
@@ -664,15 +725,21 @@ function Answer(props: { plan: RoutePlan; look: Look }) {
       <div aria-live="polite">
         <Sentence plan={plan} look={props.look} now={now} />
       </div>
-      {!plan.virtual && plan.order.length > 0 && (
+      <VirtualNote plan={plan} />
+      <SessionNote plan={plan} look={props.look} />
+      {plan.order.length > 0 && (
         <>
           {plan.decided_by && (
             <p class="route-note">
-              {rich(t("decidedBy"), { router: <code class="route-model">{plan.decided_by}</code> })}
+              {rich(plan.order.some((e) => e.pick === plan.decided_by) ? t("decidedAsked") : t("decidedBy"), {
+                router: <code class="route-model">{plan.decided_by}</code>,
+              })}
             </p>
           )}
           <Order plan={plan} look={props.look} now={now} />
-          {plan.affinity && !plan.account && <p class="route-note route-affinity">{t("affinity")}</p>}
+          {plan.affinity && !plan.account && !plan.session && (
+            <p class="route-note route-affinity">{t("affinity")}</p>
+          )}
         </>
       )}
       {(groups.length > 0 || off.length > 0) && (
@@ -711,8 +778,9 @@ export function RoutePreview(props: {
   const [typed, setTyped] = useState("");
   const [asked, setAsked] = useState("");
   const [pin, setPin] = useState("");
+  const [session, setSession] = useState("");
   const suggestions = useMemo(() => suggestionsOf(props.models, props.chains), [props.models, props.chains]);
-  const { state, reload } = useRoute(asked, pin, props.version);
+  const { state, reload } = useRoute(asked, pin, session, props.version);
   const choices = useMemo(
     () =>
       props.accounts
@@ -769,6 +837,17 @@ export function RoutePreview(props: {
                 </option>
               ))}
             </select>
+          </label>
+          <label class="field route-ask-session" data-part="field">
+            <span class="label">{t("session")}</span>
+            <input
+              type="text"
+              class="mono"
+              placeholder={t("sessionHint")}
+              autocomplete="off"
+              spellcheck={false}
+              onChange={(e) => setSession(e.currentTarget.value.trim())}
+            />
           </label>
         </form>
         {state.kind === "loading" && <StatePane kind="loading" title={t("loading")} rows={0} />}

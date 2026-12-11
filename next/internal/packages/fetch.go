@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"os"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 var (
@@ -108,7 +110,7 @@ func sizeText(n int64) string {
 
 func open(ctx context.Context, client *http.Client, loc string, limit int64) (io.ReadCloser, string, error) {
 	if !isHTTPS(loc) {
-		f, err := os.Open(loc)
+		f, err := private.Open(loc)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, "", fmt.Errorf("%w: %w: %v", ErrFetch, errMissing, err)
 		}

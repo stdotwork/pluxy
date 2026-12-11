@@ -26,7 +26,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cpa"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -101,7 +101,7 @@ func newSetupManager(statePath string, coreTarget func() (string, bool), inUse b
 }
 
 func (m *setupManager) load() {
-	b, err := os.ReadFile(m.statePath)
+	b, err := private.ReadFile(m.statePath)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(bytes.TrimSpace(b)) == 0 {
 		return
 	}
@@ -407,6 +407,9 @@ func (c *Core) setupCoreTarget() (string, bool) {
 func (c *Core) Setup(ctx context.Context) management.Setup {
 	firstRun, scanning, scannedAt, found := c.setup.snapshot()
 	c.liveImports(found.Imports)
+	if scannedAt != nil {
+		found.SignIns = scanSignIns(userHomeDir())
+	}
 	listen, _ := c.setupCoreTarget()
 	if listen != "" {
 		found.Core = setupCoreInfo(listen)
@@ -430,9 +433,9 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 	}
 }
 
-func (c *Core) SetUpdateCheck(on bool) error {
+func (c *Core) SetUpdateCheck(on bool, check versionCheck) error {
 	if c.Config().Packages.UpdateCheck != on {
-		err := c.WriteConfig(fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigIf(check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
 			return d.Set(configdoc.Bool(on), "packages", "update_check")
 		}))
 		if err != nil {
@@ -540,26 +543,31 @@ func (c *Core) DoneSetup() (management.SetupDoneReply, error) {
 
 func (c *Core) handleSetup(m *server.Management) {
 	m.Handle("GET /setup", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.Setup(r.Context()))
+		respond.JSON(w, http.StatusOK, c.Setup(r.Context()))
 	})
 	m.Handle("POST /setup/scan", func(w http.ResponseWriter, r *http.Request) {
-		manage.WriteJSON(w, http.StatusOK, c.StartSetupScan(r.Context()))
+		respond.JSON(w, http.StatusOK, c.StartSetupScan(r.Context()))
 	})
 	m.Handle("POST /setup/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupApplyRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		if len(req.Picks) == 0 && req.UpdateCheck == nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package, or update_check must be given")
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "picks must name at least one package, or update_check must be given")
 			return
 		}
 		if err := checkSetupConsents(req.Picks, req.Consents); err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		check := c.ifMatchCheck(r)
+		if err := c.checkOnDisk(check); err != nil {
+			c.writeChangeError(w, err)
 			return
 		}
 		if req.UpdateCheck != nil {
-			if err := c.SetUpdateCheck(*req.UpdateCheck); err != nil {
+			if err := c.SetUpdateCheck(*req.UpdateCheck, check); err != nil {
 				c.writeChangeError(w, err)
 				return
 			}
@@ -572,43 +580,43 @@ func (c *Core) handleSetup(m *server.Management) {
 			on := c.Config().Packages.UpdateCheck
 			reply.UpdateCheck = &on
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 	m.Handle("POST /setup/done", func(w http.ResponseWriter, r *http.Request) {
 		reply, err := c.DoneSetup()
 		if err != nil {
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 	m.Handle("POST /setup/skip", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupSkipRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		if !slices.Contains(management.SetupSteps, req.Step) {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request",
+			respond.Error(w, http.StatusBadRequest, "invalid_request",
 				fmt.Sprintf("step %q is not a setup step; use one of: %s", req.Step, strings.Join(management.SetupSteps, ", ")))
 			return
 		}
 		if err := c.setup.skipStep(req.Step); err != nil {
-			manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, c.Setup(r.Context()))
+		respond.JSON(w, http.StatusOK, c.Setup(r.Context()))
 	})
 	m.Handle("GET /setup/clients/{id}/paste", func(w http.ResponseWriter, r *http.Request) {
 		rawID := r.PathValue("id")
 		id, ok := clientSnippetID(rawID)
 		if !ok {
-			manage.WriteError(w, http.StatusNotFound, "not_found",
+			respond.Error(w, http.StatusNotFound, "not_found",
 				fmt.Sprintf("no settings to paste for client tool %q (supported: %s)", rawID, strings.Join(ClientSnippetTools, ", ")))
 			return
 		}
 		model, err := checkClientModel(r.URL.Query().Get("model"))
 		if err != nil {
-			manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		key := "<client-key>"
@@ -616,7 +624,7 @@ func (c *Core) handleSetup(m *server.Management) {
 			keys := c.Config().ClientKeys
 			i := slices.IndexFunc(keys, func(k string) bool { return c.keyView(k).ID == keyID })
 			if i < 0 {
-				manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key with id %q", keyID))
+				respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID))
 				return
 			}
 			v := c.keyView(keys[i])
@@ -625,13 +633,13 @@ func (c *Core) handleSetup(m *server.Management) {
 		listen, tlsEnable := c.setupCoreTarget()
 		baseURL, err := server.LocalURL(listen, tlsEnable)
 		if err != nil {
-			manage.WriteError(w, http.StatusInternalServerError, "internal", "core's own address is not known: "+err.Error())
+			respond.Error(w, http.StatusInternalServerError, "internal", "core's own address is not known: "+err.Error())
 			return
 		}
 		if !server.FromThisMachine(r) {
 			baseURL, err = server.ReachedURL(r)
 			if err != nil {
-				manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+				respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 				return
 			}
 		}
@@ -642,7 +650,7 @@ func (c *Core) handleSetup(m *server.Management) {
 		for _, f := range snip.Files {
 			reply.Files = append(reply.Files, management.ClientPasteFile{Path: f.Path, Content: f.Content})
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 }
 
@@ -1120,43 +1128,6 @@ func parseVersionOutput(out string) string {
 		return m[1]
 	}
 	return ""
-}
-
-func scanSignIns(home string) []management.SetupSignIn {
-	out := []management.SetupSignIn{}
-	if home == "" {
-		return out
-	}
-	checks := []struct {
-		path     string
-		provider string
-		from     string
-		label    string
-	}{
-		{
-			path:     filepath.Join(home, ".codex", "auth.json"),
-			provider: "pluxy/codex",
-			from:     "codex",
-			label:    "Codex is signed in on this computer",
-		},
-		{
-			path:     filepath.Join(home, ".claude", ".credentials.json"),
-			provider: "pluxy/claude",
-			from:     "claude-code",
-			label:    "Claude Code is signed in on this computer",
-		},
-	}
-	for _, c := range checks {
-		info, err := os.Stat(c.path)
-		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-			out = append(out, management.SetupSignIn{
-				Provider: c.provider,
-				From:     c.from,
-				Label:    c.label,
-			})
-		}
-	}
-	return out
 }
 
 var scanProcRoot = "/proc"

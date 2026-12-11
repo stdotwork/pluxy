@@ -105,7 +105,8 @@ func contributionsHandler(t *testing.T, step *editStep) (http.Handler, *seenRequ
 	g := &Generation{Config: cfg, Router: router, Attempt: generate, Count: count, Endpoint: endpoint,
 		RequestLog:    &RequestLog{Dir: logs, All: true, Redact: protocol.NewRedactor()},
 		Contributions: contrib.New(contrib.Steps{Body: []contrib.BodyStep{step}, Request: []contrib.RequestStep{step}, Reply: []contrib.ReplyStep{step}})}
-	return NewHandler(fixedSource{g}), seen, logs
+	t.Cleanup(g.RequestLog.Wait)
+	return NewHandler(fixedSource{g}, nil), seen, logs
 }
 
 func waitRequestLogs(t *testing.T, dir string, n int) {
@@ -126,7 +127,7 @@ func waitRequestLogs(t *testing.T, dir string, n int) {
 func loggedText(t *testing.T, dir string) string {
 	t.Helper()
 	var all strings.Builder
-	files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	files := logFilesOnceWritten(dir, 1)
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {

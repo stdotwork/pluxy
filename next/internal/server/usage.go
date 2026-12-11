@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -116,7 +117,7 @@ func (m *meter) finish(ev llm.Event) {
 	if m == nil || m.done {
 		return
 	}
-	e := m.event(http.StatusOK, "ok")
+	e := m.event(cmp.Or(m.sent, http.StatusOK), "ok")
 	e.Tokens = usage.TokensOf(ev.Usage)
 	m.record(e)
 }
@@ -132,6 +133,9 @@ func (m *meter) fail(e *llm.Error, status int) {
 	ev.Failed, ev.ErrorCode, ev.Tokens = true, route.UsageCode(e), usage.TokensOf(e.Usage)
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
+	}
+	if ev.Provider == "" {
+		ev.Provider = e.Paused
 	}
 	m.record(ev)
 }

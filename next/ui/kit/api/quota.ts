@@ -16,11 +16,22 @@ export interface QuotaLimit {
   feature?: boolean;
 }
 
+export interface QuotaReset {
+  id: string;
+  label?: string;
+  left?: number;
+  expires_at?: number;
+  usable: boolean;
+  reason?: string;
+  clears?: string[];
+}
+
 export interface Quota {
   plan?: string;
   plan_tier?: string;
   plan_ends_at?: number;
   limits: QuotaLimit[];
+  resets?: QuotaReset[];
 }
 
 export interface QuotaReply {

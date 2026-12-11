@@ -47,6 +47,12 @@ func NewRedactor(cs ...*Credential) *Redactor {
 		_ = json.Unmarshal(b, &m)
 		delete(m, "kind")
 		secrets = collectStrings(m, secrets)
+		for _, s := range []string{c.APIKey, c.AccessToken, c.RefreshToken} {
+			if !utf8.ValidString(s) {
+				secrets = append(secrets, s)
+			}
+		}
+		secrets = append(secrets, invalidStrings(c.Data, secrets)...)
 	}
 	for _, s := range secrets {
 		if t := strings.TrimSpace(s); t != s && len(t) >= minFragment {
@@ -331,6 +337,33 @@ func collectStrings(v any, out []string) []string {
 	return out
 }
 
+func invalidStrings(data []byte, secrets []string) []string {
+	if utf8.Valid(data) {
+		return nil
+	}
+	var out []string
+	for i := 0; i < len(data); i++ {
+		if data[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(data) && data[end] != '"' {
+			if data[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		content := view(data[i+1 : min(end, len(data))])
+		if raw, _, _ := unescapeLayer(content, nil, false, jsonEscapes); !utf8.ValidString(raw) {
+			if fixed, _, _ := unescapeLayer(content, nil, false, jsonEscapes|fixUTF8); slices.Contains(secrets, fixed) {
+				out = append(out, raw)
+			}
+		}
+		i = end
+	}
+	return out
+}
+
 const minFragment = 8
 
 func encodings(s string) []string {
@@ -366,10 +399,10 @@ func (r *Redactor) String(s string) string {
 const maxDepth = 8
 
 func (r *Redactor) text(s string, depth int, c around) string {
-	if len(s) < r.min || !r.mayHold(s) {
+	if c.forced == nil && (len(s) < r.min || !r.mayHold(s)) {
 		return s
 	}
-	if depth < maxDepth {
+	if depth < maxDepth && c.forced == nil {
 		if t := strings.TrimSpace(s); t != "" && strings.IndexByte(`{["`, t[0]) >= 0 && json.Valid([]byte(t)) {
 			return string(r.redactJSON([]byte(s), depth+1, c.json()))
 		}
@@ -378,19 +411,25 @@ func (r *Redactor) text(s string, depth int, c around) string {
 		c.spelled = &spelling{r: r, s: s}
 	}
 	out := r.replaceForms(s, c)
-	if r.liveEscape(out) {
+	if !c.nested && r.liveEscape(out) {
 		out = r.escaped(out)
 	}
 	return out
 }
 
 func (r *Redactor) replaceForms(s string, c around) string {
-	if !r.holds(s) {
+	if c.forced == nil && !r.holds(s) {
 		return s
 	}
 	var b strings.Builder
 	last := 0
 	for i := 0; i < len(s); {
+		if k, _ := slices.BinarySearchFunc(c.forced, i+1, func(sp span, t int) int { return cmp.Compare(sp.lo(), t) }); k > 0 && i < c.forced[k-1].hi() {
+			b.WriteString(s[last:i])
+			b.WriteString(Redacted)
+			i, last = c.forced[k-1].hi(), c.forced[k-1].hi()
+			continue
+		}
 		if end, cross, inside := r.secretNumber(s, i, c); inside || cross > end {
 			from, to, zero := crossedTail(s, end, cross)
 			if inside || to > from {
@@ -489,15 +528,17 @@ type around struct {
 	spans   []span
 	spelled *spelling
 	pieces  bool
+	nested  bool
+	forced  []span
 	body    *BodyRedactor
 	at      int
 }
 
 func (c around) json() around {
 	if c.spans != nil {
-		return around{pieces: c.pieces}
+		return around{pieces: c.pieces, nested: c.nested}
 	}
-	return around{pieces: c.pieces, body: c.body, at: c.at}
+	return around{pieces: c.pieces, nested: c.nested, body: c.body, at: c.at}
 }
 
 type spelling struct {
@@ -509,7 +550,7 @@ type spelling struct {
 
 func (p *spelling) holds(i int) bool {
 	if !p.found {
-		cuts, _ := p.r.escapeCuts(p.s, true)
+		cuts, _ := p.r.escapeCuts(p.s, true, maxDecodings)
 		slices.SortFunc(cuts, func(a, b span) int { return cmp.Compare(a.start, b.start) })
 		for _, sp := range cuts {
 			if n := len(p.cuts); n > 0 && sp.start <= p.cuts[n-1].end {
@@ -864,33 +905,171 @@ func unescapeLayer(s string, from []span, track bool, kinds int) (string, []span
 }
 
 func (r *Redactor) escaped(s string) string {
-	hit, over := r.decodings(s, false, func(d string, _ []span) bool { return r.holds(d) })
-	if !hit && !over {
-		return s
-	}
-	cuts, over2 := r.escapeCuts(s, false)
-	if over || over2 {
+	cuts, all := r.spelledCuts(s, maxDecodings)
+	if all {
 		return Redacted
 	}
+	return string(cutOut([]byte(s), cuts))
+}
+
+func (r *Redactor) spelledCuts(s string, limit int) (cuts []span, all bool) {
+	hit, over := r.decodingsUpTo(s, limit, false, func(d string, _ []span) bool { return r.holds(d) })
+	if !hit && !over {
+		return nil, false
+	}
+	cuts, over2 := r.escapeCuts(s, false, limit)
+	return cuts, over || over2
+}
+
+func (r *Redactor) escapedContent(raw []byte) []byte {
+	if !r.liveEscape(view(raw)) {
+		return raw
+	}
+	quoted := append(append([]byte{'"'}, raw...), '"')
+	s, fixed := view(quoted), []span(nil)
+	if r.fffd && !utf8.Valid(quoted) {
+		s, fixed, _ = unescapeLayer(s, nil, true, fixUTF8)
+	}
+	if len(s) < r.min || !r.liveEscape(s) {
+		return raw
+	}
+	cuts, all := r.spelledCuts(s, rawDecodings)
+	if all {
+		return []byte(Redacted)
+	}
+	if len(cuts) == 0 {
+		return raw
+	}
+	bounds := charBounds(raw, newSpan(0, len(raw)))
+	inside := cuts[:0]
+	for _, c := range cuts {
+		if fixed != nil {
+			c = span{fixed[c.lo()].start, fixed[c.hi()-1].end}
+		}
+		if lo, hi := max(c.lo(), 1)-1, min(c.hi(), len(raw)+1)-1; lo < hi {
+			inside = append(inside, boundSpan(bounds, lo, hi))
+		}
+	}
+	if len(inside) == 0 {
+		return raw
+	}
+	return cutOut(raw, apartFrom(raw, inside, innerMarks(raw)))
+}
+
+type marks struct{ quotes, escapes []span }
+
+func innerMarks(raw []byte) marks {
+	var m marks
+	if d, spans, changed := unescapeLayer(view(raw), nil, true, jsonEscapes); changed {
+		m.add(d, spans, 1)
+	}
+	slices.SortFunc(m.quotes, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	slices.SortFunc(m.escapes, func(a, b span) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end)) })
+	outer := m.escapes[:0]
+	for _, u := range m.escapes {
+		if n := len(outer); n == 0 || u.lo() >= outer[n-1].hi() {
+			outer = append(outer, u)
+		}
+	}
+	m.escapes = outer
+	return m
+}
+
+func (m *marks) add(d string, spans []span, depth int) {
+	if depth > maxDepth || !json.Valid([]byte(d)) {
+		return
+	}
+	for i := 0; i < len(d); i++ {
+		if d[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(d) && d[end] != '"' {
+			if d[end] == '\\' {
+				n := 2
+				if d[end+1] == 'u' {
+					n = 6
+				}
+				m.escapes = append(m.escapes, span{spans[end].start, spans[end+n-1].end})
+				end += n
+				continue
+			}
+			end++
+		}
+		m.quotes = append(m.quotes, spans[i], spans[end])
+		if content := d[i+1 : end]; strings.IndexByte(content, '\\') >= 0 {
+			if inner, innerSpans, ok := unescapeLayer(content, spans[i+1:end], true, jsonEscapes); ok {
+				m.add(inner, innerSpans, depth+1)
+			}
+		}
+		i = end
+	}
+}
+
+func apartFrom(raw []byte, cuts []span, m marks) []span {
+	if len(m.quotes) == 0 {
+		return cuts
+	}
+	quotes := m.quotes
+	out := cuts[:0:0]
+	for _, c := range cuts {
+		c = widened(c, m.escapes)
+		var pieces []span
+		lo, split := c.lo(), false
+		for k := endsAfter(quotes, c.lo()); k < len(quotes) && quotes[k].lo() < c.hi(); k++ {
+			if q := quotes[k]; q.lo() > lo {
+				pieces = append(pieces, newSpan(lo, q.lo()))
+			}
+			lo, split = max(lo, quotes[k].hi()), true
+		}
+		if !split {
+			out = append(out, c)
+			continue
+		}
+		if lo < c.hi() {
+			pieces = append(pieces, newSpan(lo, c.hi()))
+		}
+		for _, p := range pieces {
+			if bytes.ContainsAny(raw[p.lo():p.hi()], `\%`) {
+				out = append(out, pieces...)
+				break
+			}
+		}
+	}
+	return out
+}
+
+func widened(c span, units []span) span {
+	if k := endsAfter(units, c.lo()); k < len(units) && units[k].lo() < c.lo() {
+		c.start = units[k].start
+	}
+	if k := endsAfter(units, c.hi()-1); k < len(units) && units[k].lo() < c.hi() {
+		c.end = max(c.end, units[k].end)
+	}
+	return c
+}
+
+func cutOut(b []byte, cuts []span) []byte {
+	if len(cuts) == 0 {
+		return b
+	}
 	slices.SortFunc(cuts, func(a, b span) int { return cmp.Compare(a.start, b.start) })
-	var b strings.Builder
+	var out []byte
 	last := 0
 	for i := 0; i < len(cuts); {
 		c := cuts[i]
 		for i++; i < len(cuts) && cuts[i].start < c.end; i++ {
 			c.end = max(c.end, cuts[i].end)
 		}
-		b.WriteString(s[last:c.start])
-		b.WriteString(Redacted)
+		out = append(append(out, b[last:c.lo()]...), Redacted...)
 		last = c.hi()
 	}
-	b.WriteString(s[last:])
-	return b.String()
+	return append(out, b[last:]...)
 }
 
-func (r *Redactor) escapeCuts(s string, spelledOnly bool) ([]span, bool) {
+func (r *Redactor) escapeCuts(s string, spelledOnly bool, limit int) ([]span, bool) {
 	var cuts []span
-	_, over := r.decodings(s, true, func(d string, spans []span) bool {
+	_, over := r.decodingsUpTo(s, limit, true, func(d string, spans []span) bool {
 		for _, f := range r.forms {
 			for off := 0; ; {
 				k := strings.Index(d[off:], f)
@@ -912,7 +1091,13 @@ func (r *Redactor) escapeCuts(s string, spelledOnly bool) ([]span, bool) {
 
 const maxDecodings = 16
 
+const rawDecodings = 3 * maxDecodings
+
 func (r *Redactor) decodings(s string, track bool, visit func(string, []span) bool) (found, over bool) {
+	return r.decodingsUpTo(s, maxDecodings, track, visit)
+}
+
+func (r *Redactor) decodingsUpTo(s string, limit int, track bool, visit func(string, []span) bool) (found, over bool) {
 	type layer struct {
 		s    string
 		from []span
@@ -930,7 +1115,7 @@ func (r *Redactor) decodings(s string, track bool, visit func(string, []span) bo
 				if !changed || seen[d] {
 					continue
 				}
-				if seen[d] = true; len(seen) > maxDecodings {
+				if seen[d] = true; len(seen) > limit {
 					return false, true
 				}
 				if visit(d, spans) {
@@ -966,6 +1151,7 @@ func (r *Redactor) Raw(b json.RawMessage) json.RawMessage { return r.raw(b) }
 func view(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
 
 func (r *Redactor) redactJSON(b []byte, depth int, c around) []byte {
+	cuts := r.cutsAcrossQuotes(b, c)
 	var out []byte
 	last := 0
 	for i := 0; i < len(b); i++ {
@@ -991,15 +1177,25 @@ func (r *Redactor) redactJSON(b []byte, depth int, c around) []byte {
 			}
 			end++
 		}
-		if content := b[i+1 : end]; (len(content) >= r.min || r.fffd) && r.mayHold(view(content)) {
+		content := b[i+1 : end]
+		red := content
+		forced := within(cuts, i+1, end)
+		if forced != nil || (len(content) >= r.min || r.fffd) && r.mayHold(view(content)) {
 			s, spans := string(content), []span(nil)
 			if bytes.IndexByte(content, '\\') >= 0 || r.fffd && !utf8.Valid(content) {
 				s, spans, _ = unescapeLayer(view(content), nil, true, jsonEscapes|fixUTF8)
 			}
-			if red := r.text(s, depth, around{spans: spans, pieces: c.pieces, body: c.body, at: c.at + i + 1}); red != s {
-				out = append(append(out, b[last:i]...), keepBytes(content, s, spans, red)...)
-				last = end + 1
+			cc := around{spans: spans, pieces: c.pieces, nested: true, forced: decodedSpans(forced, spans), body: c.body, at: c.at + i + 1}
+			if t := r.text(s, depth, cc); t != s {
+				red = keepBytes(content, s, spans, t)
 			}
+		}
+		if !c.nested {
+			red = r.escapedContent(red)
+		}
+		if !bytes.Equal(red, content) {
+			out = append(append(append(append(out, b[last:i]...), '"'), red...), '"')
+			last = end + 1
 		}
 		i = end
 	}
@@ -1007,6 +1203,120 @@ func (r *Redactor) redactJSON(b []byte, depth int, c around) []byte {
 		return b
 	}
 	return append(out, b[last:]...)
+}
+
+func within(cuts []span, lo, hi int) []span {
+	var out []span
+	for k := endsAfter(cuts, lo); k < len(cuts) && cuts[k].lo() < hi; k++ {
+		out = append(out, newSpan(max(cuts[k].lo(), lo)-lo, min(cuts[k].hi(), hi)-lo))
+	}
+	return out
+}
+
+func decodedSpans(raw []span, spans []span) []span {
+	if raw == nil || spans == nil {
+		return raw
+	}
+	at := func(x int) int {
+		k, _ := slices.BinarySearchFunc(spans, x, func(sp span, t int) int { return cmp.Compare(sp.lo(), t) })
+		return k
+	}
+	out := make([]span, 0, len(raw))
+	for _, c := range raw {
+		out = append(out, newSpan(at(c.lo()), at(c.hi())))
+	}
+	return out
+}
+
+func (r *Redactor) cutsAcrossQuotes(b []byte, c around) []span {
+	if !r.chars['"'] {
+		return nil
+	}
+	var strs []span
+	for i := 0; i < len(b); i++ {
+		if b[i] != '"' {
+			continue
+		}
+		end := i + 1
+		for end < len(b) && b[end] != '"' {
+			if b[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		strs = append(strs, newSpan(i+1, min(end, len(b))))
+		i = end
+	}
+	var cuts []span
+	for _, f := range r.forms {
+		if strings.IndexByte(f, '"') < 0 {
+			continue
+		}
+		for off := 0; ; off++ {
+			k := bytes.Index(b[off:], []byte(f))
+			if k < 0 {
+				break
+			}
+			off += k
+			p, q := off, off+len(f)
+			var touched []span
+			for k := endsAfter(strs, p); k < len(strs) && strs[k].lo() < q; k++ {
+				touched = append(touched, strs[k])
+			}
+			if len(touched) == 0 || len(touched) == 1 && touched[0].lo() <= p && q <= touched[0].hi() || r.inWord(view(b), p, q, c) {
+				continue
+			}
+			for _, sp := range touched {
+				cuts = append(cuts, charSpan(b, sp, max(p, sp.lo()), min(q, sp.hi())))
+			}
+		}
+	}
+	slices.SortFunc(cuts, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	merged := cuts[:0]
+	for _, c := range cuts {
+		if n := len(merged); n > 0 && c.lo() <= merged[n-1].hi() {
+			merged[n-1].end = max(merged[n-1].end, c.end)
+		} else {
+			merged = append(merged, c)
+		}
+	}
+	return merged
+}
+
+func charSpan(b []byte, str span, from, to int) span {
+	return boundSpan(charBounds(b, str), from, to)
+}
+
+func charBounds(b []byte, str span) []int {
+	bounds := make([]int, 1, str.hi()-str.lo()+1)
+	bounds[0] = str.lo()
+	for i := str.lo(); i < str.hi(); {
+		n := 1
+		switch {
+		case b[i] == '\\' && i+1 < str.hi() && b[i+1] == 'u':
+			n = min(6, str.hi()-i)
+		case b[i] == '\\':
+			n = min(2, str.hi()-i)
+		case b[i] >= utf8.RuneSelf:
+			_, n = utf8.DecodeRune(b[i:str.hi()])
+		}
+		i += n
+		bounds = append(bounds, i)
+	}
+	return bounds
+}
+
+func boundSpan(bounds []int, from, to int) span {
+	starts, ends := bounds[:max(len(bounds)-1, 1)], bounds[1:]
+	k, _ := slices.BinarySearch(starts, from+1)
+	lo := starts[max(k, 1)-1]
+	hi := bounds[0]
+	if to > hi {
+		if e, _ := slices.BinarySearch(ends, to); e < len(ends) {
+			hi = ends[e]
+		}
+	}
+	return newSpan(lo, max(hi, lo))
 }
 
 func keepBytes(raw []byte, s string, spans []span, red string) []byte {
@@ -1035,10 +1345,9 @@ func keepBytes(raw []byte, s string, spans []span, red string) []byte {
 		}
 	}
 	mid := encodeString(red[p : len(red)-q])
-	out := append([]byte{'"'}, raw[:rawStart]...)
+	out := append([]byte(nil), raw[:rawStart]...)
 	out = append(out, mid[1:len(mid)-1]...)
-	out = append(out, raw[rawEnd:]...)
-	return append(out, '"')
+	return append(out, raw[rawEnd:]...)
 }
 
 func encodeString(s string) []byte {
@@ -1136,6 +1445,15 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 			l.Models = slices.Clone(l.Models)
 			for j := range l.Models {
 				l.Models[j] = r.String(l.Models[j])
+			}
+		}
+		q.Resets = slices.Clone(q.Resets)
+		for i := range q.Resets {
+			x := &q.Resets[i]
+			x.ID, x.Label, x.Reason = r.String(x.ID), r.String(x.Label), r.String(x.Reason)
+			x.Clears = slices.Clone(x.Clears)
+			for j := range x.Clears {
+				x.Clears[j] = r.String(x.Clears[j])
 			}
 		}
 		ev.AccountQuota = &q

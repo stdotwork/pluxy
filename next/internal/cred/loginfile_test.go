@@ -16,7 +16,7 @@ func (p infoProvider) Login(context.Context, protocol.Account, protocol.Login) L
 	panic("not used")
 }
 
-func (p infoProvider) Refresh(context.Context, protocol.Account) (*protocol.Credential, *llm.Error) {
+func (p infoProvider) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
 	panic("not used")
 }
 

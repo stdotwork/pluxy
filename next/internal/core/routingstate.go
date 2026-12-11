@@ -88,7 +88,7 @@ func (c *Core) runQuotaRefresh(ctx context.Context, r *routing) {
 }
 
 func (c *Core) loadRouting(r *routing) {
-	b, err := os.ReadFile(r.path)
+	b, err := private.ReadFile(r.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
@@ -163,15 +163,24 @@ func (c *Core) runRouting(ctx context.Context, r *routing) {
 	tick := time.NewTicker(max(r.every/15, 10*time.Millisecond))
 	defer tick.Stop()
 	c.checkRouting(ctx)
+	var saveBindings <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			c.saveRouting(r)
 			c.saveLists()
+			c.bindings.save()
 			return
 		case <-c.state.Changes():
 			c.saveRouting(r)
 			c.saveLists()
+		case <-c.bindings.store.Changes():
+			if saveBindings == nil {
+				saveBindings = time.After(bindingsSaveDelay)
+			}
+		case <-saveBindings:
+			saveBindings = nil
+			c.bindings.save()
 		case <-c.state.Wakes():
 			c.checkRouting(ctx)
 		case <-tick.C:

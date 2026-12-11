@@ -76,6 +76,14 @@ func (r *Record) setLabel(label string) {
 
 func (r Record) Usable() bool { return r.State == StateActive && !r.Disabled }
 
+func (r Record) lastsUntil(now time.Time) (time.Time, bool) {
+	c := r.Credential
+	if r.State != StateReauth || keyless(c) || c.ExpiresAt <= now.Unix() {
+		return time.Time{}, false
+	}
+	return time.Unix(c.ExpiresAt, 0), true
+}
+
 type Broken struct {
 	ID   string
 	Path string
@@ -93,9 +101,22 @@ type Backend interface {
 
 var (
 	ErrExists   = errors.New("an account with this ID already exists")
-	ErrNotFound = errors.New("no such account")
+	ErrNotFound = errors.New("not found")
 	ErrStale    = errors.New("the account changed since it was read")
 )
+
+type NotFoundError struct {
+	Kind string
+	ID   string
+}
+
+func (e *NotFoundError) Error() string { return fmt.Sprintf("no %s %q", e.Kind, e.ID) }
+
+func (e *NotFoundError) Is(target error) bool { return target == ErrNotFound }
+
+func noAccount(id string) error { return &NotFoundError{Kind: "account", ID: id} }
+
+func noSignIn(id string) error { return &NotFoundError{Kind: "sign-in", ID: id} }
 
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
@@ -202,9 +223,16 @@ func (s *Store) Broken() []Broken {
 	return slices.Clone(s.broken)
 }
 
+func checkID(id string) error {
+	if !ValidID(id) {
+		return fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", id)
+	}
+	return nil
+}
+
 func (s *Store) Create(r Record) (Record, error) {
-	if !ValidID(r.ID) {
-		return Record{}, fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", r.ID)
+	if err := checkID(r.ID); err != nil {
+		return Record{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -240,7 +268,7 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	defer s.mu.Unlock()
 	cur, ok := s.recs[id]
 	if !ok {
-		return Record{}, ErrNotFound
+		return Record{}, noAccount(id)
 	}
 	if cur.Registration != registration || cur.Version != version {
 		return cur, ErrStale
@@ -275,7 +303,7 @@ func (s *Store) SetRenewing(id, registration string, version uint64, renewing *R
 	defer s.mu.Unlock()
 	cur, ok := s.recs[id]
 	if !ok {
-		return Record{}, ErrNotFound
+		return Record{}, noAccount(id)
 	}
 	if cur.Registration != registration || cur.Version != version {
 		return cur, ErrStale
@@ -322,7 +350,7 @@ func (s *Store) Delete(id string) error {
 	_, known := s.recs[id]
 	broken := slices.ContainsFunc(s.broken, func(b Broken) bool { return b.ID == id })
 	if !known && !broken {
-		return ErrNotFound
+		return noAccount(id)
 	}
 	if err := s.b.Delete(id); err != nil {
 		return err

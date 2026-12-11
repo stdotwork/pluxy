@@ -66,6 +66,7 @@ type AppTool struct {
 type AppToolError struct {
 	Code    string
 	Message string
+	Unknown bool
 }
 
 func (e *AppToolError) Error() string {
@@ -213,6 +214,7 @@ func (t *AppTool) Call(ctx context.Context, op string, input map[string]any, sec
 	out, aerr, ok := t.waitCall(ctx, sess, vault, callID, op, redactor)
 	if !ok {
 		sess.kill()
+		aerr.Unknown = true
 		aerr.Message += "; its outcome is unknown, and it is not sent again"
 		if err := vault.recordUnknown(appVaultUnknown{ID: callID, Op: op, Generation: t.SHA256}); err != nil {
 			aerr.Message += fmt.Sprintf(" (pluxy could not keep a note of it: %v)", err)
@@ -231,7 +233,7 @@ func (t *AppTool) checkProgram() error {
 	if err != nil || !filepath.IsAbs(t.Program) || !filepath.IsLocal(rel) {
 		return &AppToolError{Code: "incompatible", Message: fmt.Sprintf("%s: its program is not a file inside its package folder", t.ID)}
 	}
-	f, err := os.Open(t.Program)
+	f, err := private.Open(t.Program)
 	if err != nil {
 		return &AppToolError{Code: "extension_unavailable", Message: fmt.Sprintf("%s: %v", t.ID, err)}
 	}

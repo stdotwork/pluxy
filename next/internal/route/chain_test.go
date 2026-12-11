@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -384,8 +385,8 @@ func TestCheckSteps(t *testing.T) {
 		{[]Step{{Model: "opus", Provider: claudeExt, Accounts: []string{"c1", "h1"}}}, `"h1"`},
 	} {
 		err := h.r.CheckSteps(context.Background(), c.steps)
-		if (err != nil) != (c.bad != "") || err != nil && !strings.Contains(err.Error(), c.bad) {
-			t.Errorf("CheckSteps(%+v) = %v, want an error naming %q", c.steps, err, c.bad)
+		if (err != nil) != (c.bad != "") || err != nil && (!strings.Contains(err.Error(), c.bad) || !errors.Is(err, ErrUnserved)) {
+			t.Errorf("CheckSteps(%+v) = %v, want ErrUnserved naming %q", c.steps, err, c.bad)
 		}
 	}
 }
@@ -616,7 +617,7 @@ func TestChainStepKindServiceAccount(t *testing.T) {
 		t.Errorf("plan order = %v, want [vertex]", got)
 	}
 	err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Kind: "vertex_file"}})
-	if err == nil || !strings.Contains(err.Error(), "no vertex_file account serves it") {
+	if err == nil || !strings.Contains(err.Error(), "no vertex_file account serves it") || !errors.Is(err, ErrUnserved) {
 		t.Errorf("CheckSteps for a kind nobody has = %v", err)
 	}
 }
@@ -639,10 +640,10 @@ func TestChainStepKindMatchingAndCheckSteps(t *testing.T) {
 	if err := h.r.CheckSteps(context.Background(), chains["m"]); err != nil {
 		t.Fatalf("CheckSteps = %v, want nil", err)
 	}
-	if err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Provider: codexExt, Kind: protocol.CredentialOAuth}}); err == nil || !strings.Contains(err.Error(), "no subscription (oauth) account serves it") {
+	if err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Provider: codexExt, Kind: protocol.CredentialOAuth}}); err == nil || !strings.Contains(err.Error(), "no subscription (oauth) account serves it") || !errors.Is(err, ErrUnserved) {
 		t.Errorf("CheckSteps with no oauth account on codex = %v, want no subscription (oauth) account serves it", err)
 	}
-	if err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Provider: claudeExt, Kind: protocol.CredentialAPIKey, Accounts: []string{"sub1"}}}); err == nil || !strings.Contains(err.Error(), `account "sub1" is not an API key account`) {
+	if err := h.r.CheckSteps(context.Background(), []Step{{Model: "m", Provider: claudeExt, Kind: protocol.CredentialAPIKey, Accounts: []string{"sub1"}}}); err == nil || !strings.Contains(err.Error(), `account "sub1" is not an API key account`) || !errors.Is(err, ErrUnserved) {
 		t.Errorf("CheckSteps with mismatched account kind = %v, want account sub1 is not an API key account", err)
 	}
 

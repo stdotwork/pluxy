@@ -34,7 +34,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if !hasPlan(c) {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no subscription plan to report", Scope: llm.ScopeCredential}
 	}
-	usage, err := getJSON(ctx, call.Account.Credential, s.BaseURL+usagePath)
+	usage, err := getJSON(ctx, call.Account.Credential, s.BaseURL+usagePath+"?"+resetProgram+"=1")
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if json.Unmarshal(usage, &u) != nil || u == nil {
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the usage reply is not a JSON object", Scope: llm.ScopeEndpoint}
 	}
-	q := &protocol.Quota{Limits: usageLimits(u)}
+	q := &protocol.Quota{Limits: usageLimits(u), Resets: resetsFrom(u[resetProgram], time.Now(), setupToken)}
 	raw := map[string]json.RawMessage{"usage": usage}
 	// A setup token belongs to a subscription, so its usage is read, but not its profile: such a
 	// token is made for inference and lacks the profile scope.
@@ -79,7 +79,7 @@ func getJSON(ctx context.Context, cred *protocol.Credential, url string) (json.R
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := upstreamError(resp, "", false)
+		e := replyError(resp, "", false)
 		if e.Code == llm.CodeNotFound {
 			e.Scope = llm.ScopeEndpoint
 		}
@@ -305,7 +305,7 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 }
 
 // Monthly list prices in US dollars: https://claude.com/pricing
-var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Max 20x": "200"}
+var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Ultra": "200"}
 
 func planOf(profile json.RawMessage) (plan, tier string) {
 	var p struct {
@@ -329,7 +329,7 @@ func planOf(profile json.RawMessage) (plan, tier string) {
 	case organization == "claude_team" && lower(o.SubscriptionStatus) == "active":
 		plan = "Team"
 	case strings.HasSuffix(rateLimits, "claude_max_20x"):
-		plan = "Max 20x"
+		plan = "Ultra"
 	case strings.HasSuffix(rateLimits, "claude_max_5x"):
 		plan = "Max 5x"
 	case p.Account.HasClaudeMax.on():

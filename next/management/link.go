@@ -56,6 +56,13 @@ type DevicesReply struct {
 	Linking  Linking       `json:"linking"`
 	Devices  []Device      `json:"devices"`
 	Requests []LinkRequest `json:"requests"`
+	Accounts []LentAccount `json:"accounts"`
+}
+
+type LentAccount struct {
+	ID   string `json:"id"`
+	Lent bool   `json:"lent"`
+	Why  string `json:"why,omitempty"`
 }
 
 type OpenLinkingRequest struct {

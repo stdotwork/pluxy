@@ -1,0 +1,452 @@
+{
+  "case": "anthropic-messages/claude/stream-tool-use#0",
+  "format": "anthropic.messages",
+  "decoded": [
+    {
+      "type": "response.start",
+      "index": 0,
+      "response": {
+        "id": "msg_corpus",
+        "model": "claude-test-upstream",
+        "format": "anthropic.messages"
+      },
+      "raw": {
+        "type": "message_start",
+        "message": {
+          "id": "msg_corpus",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "model": "claude-test-upstream",
+          "stop_reason": null,
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 40,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+            "output_tokens": 1
+          }
+        }
+      }
+    },
+    {
+      "type": "item.start",
+      "index": 0,
+      "item": {
+        "kind": "tool_call",
+        "call_id": "toolu_01B",
+        "name": "get_weather"
+      },
+      "raw": {
+        "type": "content_block_start",
+        "index": 0,
+        "content_block": {
+          "type": "tool_use",
+          "id": "toolu_01B",
+          "name": "get_weather",
+          "input": {}
+        }
+      }
+    },
+    {
+      "type": "tool_input.delta",
+      "index": 0,
+      "delta": "{\"city\":",
+      "raw": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"city\":"
+        }
+      }
+    },
+    {
+      "type": "tool_input.delta",
+      "index": 0,
+      "delta": "\"Paris\"}",
+      "raw": {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "\"Paris\"}"
+        }
+      }
+    },
+    {
+      "type": "item.end",
+      "index": 0,
+      "raw": {
+        "type": "content_block_stop",
+        "index": 0
+      }
+    },
+    {
+      "type": "native",
+      "index": 0,
+      "raw": {
+        "type": "message_delta",
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null
+        },
+        "usage": {
+          "output_tokens": 15
+        }
+      }
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "finish": {
+        "reason": "tool_calls",
+        "raw_reason": "tool_use"
+      },
+      "usage": {
+        "input_tokens": 40,
+        "output_tokens": 15,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "raw": {
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "input_tokens": 40,
+          "output_tokens": 15
+        }
+      },
+      "raw": {
+        "type": "message_stop"
+      }
+    }
+  ],
+  "rendered": {
+    "anthropic.messages": {
+      "stream": [
+        {
+          "type": "message_start",
+          "message": {
+            "id": "msg_corpus",
+            "type": "message",
+            "role": "assistant",
+            "content": [],
+            "model": "claude-test-upstream",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 40,
+              "cache_read_input_tokens": 0,
+              "cache_creation_input_tokens": 0,
+              "output_tokens": 1
+            }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "type": "tool_use",
+            "id": "toolu_01B",
+            "name": "get_weather",
+            "input": {}
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "input_json_delta",
+            "partial_json": "{\"city\":"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "input_json_delta",
+            "partial_json": "\"Paris\"}"
+          }
+        },
+        {
+          "type": "content_block_stop",
+          "index": 0
+        },
+        {
+          "type": "message_delta",
+          "delta": {
+            "stop_reason": "tool_use",
+            "stop_sequence": null
+          },
+          "usage": {
+            "output_tokens": 15
+          }
+        },
+        {
+          "type": "message_stop"
+        }
+      ]
+    },
+    "gemini.generate_content": {
+      "stream": [
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "functionCall": {
+                      "args": {
+                        "city": "Paris"
+                      },
+                      "id": "toolu_01B",
+                      "name": "get_weather"
+                    }
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "modelVersion": "claude-test-upstream",
+          "responseId": "msg_corpus",
+          "usageMetadata": {
+            "candidatesTokenCount": 15,
+            "promptTokenCount": 40,
+            "totalTokenCount": 55
+          }
+        }
+      ]
+    },
+    "openai.chat": {
+      "stream": [
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "role": "assistant",
+                "content": ""
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "id": "toolu_01B",
+                    "type": "function",
+                    "function": {
+                      "name": "get_weather",
+                      "arguments": ""
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "{\"city\":"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {
+                "tool_calls": [
+                  {
+                    "index": 0,
+                    "function": {
+                      "arguments": "\"Paris\"}"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": null
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [
+            {
+              "index": 0,
+              "delta": {},
+              "finish_reason": "tool_calls"
+            }
+          ]
+        },
+        {
+          "id": "msg_corpus",
+          "object": "chat.completion.chunk",
+          "created": 0,
+          "model": "claude-test-upstream",
+          "choices": [],
+          "usage": {
+            "prompt_tokens": 40,
+            "completion_tokens": 15,
+            "total_tokens": 55,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            }
+          }
+        },
+        "[DONE]"
+      ]
+    },
+    "openai.responses": {
+      "stream": [
+        {
+          "response": {
+            "background": false,
+            "created_at": 0,
+            "error": null,
+            "id": "msg_corpus",
+            "model": "m",
+            "object": "response",
+            "output": [],
+            "status": "in_progress"
+          },
+          "sequence_number": 1,
+          "type": "response.created"
+        },
+        {
+          "response": {
+            "created_at": 0,
+            "id": "msg_corpus",
+            "model": "m",
+            "object": "response",
+            "output": [],
+            "status": "in_progress"
+          },
+          "sequence_number": 2,
+          "type": "response.in_progress"
+        },
+        {
+          "item": {
+            "arguments": "",
+            "call_id": "toolu_01B",
+            "id": "fc_toolu_01B",
+            "name": "get_weather",
+            "status": "in_progress",
+            "type": "function_call"
+          },
+          "output_index": 0,
+          "sequence_number": 3,
+          "type": "response.output_item.added"
+        },
+        {
+          "delta": "{\"city\":",
+          "item_id": "fc_toolu_01B",
+          "output_index": 0,
+          "sequence_number": 4,
+          "type": "response.function_call_arguments.delta"
+        },
+        {
+          "delta": "\"Paris\"}",
+          "item_id": "fc_toolu_01B",
+          "output_index": 0,
+          "sequence_number": 5,
+          "type": "response.function_call_arguments.delta"
+        },
+        {
+          "arguments": "{\"city\":\"Paris\"}",
+          "item_id": "fc_toolu_01B",
+          "output_index": 0,
+          "sequence_number": 6,
+          "type": "response.function_call_arguments.done"
+        },
+        {
+          "item": {
+            "arguments": "{\"city\":\"Paris\"}",
+            "call_id": "toolu_01B",
+            "id": "fc_toolu_01B",
+            "name": "get_weather",
+            "status": "completed",
+            "type": "function_call"
+          },
+          "output_index": 0,
+          "sequence_number": 7,
+          "type": "response.output_item.done"
+        },
+        {
+          "response": {
+            "background": false,
+            "created_at": 0,
+            "error": null,
+            "id": "msg_corpus",
+            "model": "m",
+            "object": "response",
+            "output": [
+              {
+                "arguments": "{\"city\":\"Paris\"}",
+                "call_id": "toolu_01B",
+                "id": "fc_toolu_01B",
+                "name": "get_weather",
+                "status": "completed",
+                "type": "function_call"
+              }
+            ],
+            "status": "completed",
+            "usage": {
+              "input_tokens": 40,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 15,
+              "output_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "total_tokens": 55
+            }
+          },
+          "sequence_number": 8,
+          "type": "response.completed"
+        }
+      ]
+    }
+  }
+}

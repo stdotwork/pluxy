@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"maps"
 	"net/http"
 	"slices"
@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -46,19 +47,19 @@ func (c *Core) handleAccounts(m *server.Management) {
 				out = append(out, LoginMethods{Extension: id, Methods: info.LoginMethods})
 			}
 		}
-		manage.WriteJSON(w, http.StatusOK, map[string]any{"extensions": out})
+		respond.JSON(w, http.StatusOK, map[string]any{"extensions": out})
 	})
 	m.Handle("POST /accounts/{id}/cooldown/reset", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
 		defer release()
 		a, ok := c.account(s, r.PathValue("id"))
 		if !ok {
-			manage.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", r.PathValue("id")))
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", r.PathValue("id")))
 			return
 		}
 		cleared := c.state.Reset(a, time.Now())
 		v, _ := m.View(a.ID)
-		manage.WriteJSON(w, http.StatusOK, management.CooldownResetReply{Account: v, Cleared: cleared})
+		respond.JSON(w, http.StatusOK, management.CooldownResetReply{Account: v, Cleared: cleared})
 	})
 	m.Handle("GET /accounts/{id}/models", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
@@ -68,7 +69,7 @@ func (c *Core) handleAccounts(m *server.Management) {
 			writeAccountError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 	m.Handle("GET /accounts/{id}/quota", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
@@ -78,12 +79,21 @@ func (c *Core) handleAccounts(m *server.Management) {
 			writeAccountError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, reply)
+		respond.JSON(w, http.StatusOK, reply)
 	})
 	m.Handle("GET /accounts/{id}/quota/history", c.handleQuotaHistory)
+	m.Handle("POST /accounts/{id}/resets/use", func(w http.ResponseWriter, r *http.Request) {
+		var req management.UseResetRequest
+		if !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		s, release := c.acquire()
+		defer release()
+		c.useReset(w, r, s, r.PathValue("id"), req)
+	})
 	m.Handle("POST /accounts/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		var req management.TestRequest
-		if r.ContentLength != 0 && !manage.ReadJSON(w, r, &req) {
+		if r.ContentLength != 0 && !respond.ReadJSON(w, r, &req) {
 			return
 		}
 		s, release := c.acquire()
@@ -93,12 +103,12 @@ func (c *Core) handleAccounts(m *server.Management) {
 			writeAccountError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, management.TestReply{Result: res})
+		respond.JSON(w, http.StatusOK, management.TestReply{Result: res})
 	})
 }
 
 var (
-	errNoAccount = errors.New("no such account")
+	errNoAccount = errors.New("no account")
 	errNoModel   = errors.New("no model to test with")
 	errQuotaOnly = errors.New("only shows its quota and takes no requests")
 )
@@ -114,15 +124,15 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		case llm.CodeUnsupported:
 			code = http.StatusUnprocessableEntity
 		}
-		manage.WriteJSON(w, code, map[string]any{"error": route.Brief(le)})
+		respond.JSON(w, code, map[string]any{"error": route.Brief(le)})
 	case errors.Is(err, errNoAccount):
-		manage.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+		respond.Error(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, errNoModel):
-		manage.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
+		respond.Error(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
 	case errors.Is(err, errQuotaOnly):
-		manage.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 	default:
-		manage.WriteError(w, http.StatusInternalServerError, "internal", err.Error())
+		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 	}
 }
 
@@ -281,6 +291,88 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 		}
 		return nil, e
 	}
+}
+
+func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id string, req management.UseResetRequest) {
+	a, ok := c.account(s, id)
+	if !ok {
+		respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", id))
+		return
+	}
+	req.Reset = strings.TrimSpace(req.Reset)
+	switch {
+	case req.Reset == "" || len(req.Reset) > protocol.MaxResetIDBytes:
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "reset must name one of the account's banked resets")
+		return
+	case req.RequestID != "" && !protocol.ValidResetRequestID(req.RequestID):
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "request_id must be 8 to 64 bytes of letters, digits and -")
+		return
+	}
+	if req.RequestID == "" {
+		req.RequestID = protocol.NewResetRequestID()
+	}
+	if rec, ok := c.loginRecord(id); ok && rec.Home != "" {
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
+		return
+	}
+	g := s.exts[a.Extension]
+	if g == nil {
+		writeResetError(w, &llm.Error{Code: llm.CodeExtensionUnavailable, Message: fmt.Sprintf("extension %s does not run", a.Extension)}, req.RequestID)
+		return
+	}
+	if !host.UsesResets(g.Info()) {
+		respond.Error(w, http.StatusUnprocessableEntity, "unsupported", fmt.Sprintf("extension %s cannot use banked resets", a.Extension))
+		return
+	}
+	if _, running := c.resetting.LoadOrStore(id, struct{}{}); running {
+		respond.Error(w, http.StatusConflict, "busy", fmt.Sprintf("a reset is already being used on account %q", id))
+		return
+	}
+	defer c.resetting.Delete(id)
+	ctx := context.WithoutCancel(r.Context())
+	var res *protocol.ResetResult
+	for try := 0; ; try++ {
+		cr, version, err := c.credential(ctx, a)
+		if err != nil {
+			var le *llm.Error
+			if !errors.As(err, &le) {
+				respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
+				return
+			}
+			writeResetError(w, le, req.RequestID)
+			return
+		}
+		var e *llm.Error
+		res, e = g.UseReset(ctx, protocol.Account{ID: a.ID, Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers},
+			protocol.ResetUse{ID: req.Reset, RequestID: req.RequestID})
+		if e == nil {
+			break
+		}
+		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {
+			continue
+		}
+		writeResetError(w, e, req.RequestID)
+		return
+	}
+	reply := management.UseResetReply{Outcome: res.Outcome, Message: res.Message, RequestID: req.RequestID}
+	if res.Outcome == protocol.ResetUsed || res.Outcome == protocol.ResetAlreadyUsed {
+		c.state.Reset(a, time.Now())
+		if q, err := c.accountQuota(ctx, s, id); err == nil {
+			reply.Quota = q
+		}
+	}
+	respond.JSON(w, http.StatusOK, reply)
+}
+
+func writeResetError(w http.ResponseWriter, e *llm.Error, requestID string) {
+	code := http.StatusBadGateway
+	switch e.Code {
+	case llm.CodeExtensionUnavailable:
+		code = http.StatusServiceUnavailable
+	case llm.CodeUnsupported:
+		code = http.StatusUnprocessableEntity
+	}
+	respond.JSON(w, code, map[string]any{"error": route.Brief(e), "request_id": requestID})
 }
 
 func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (TestResult, error) {

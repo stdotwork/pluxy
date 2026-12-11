@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -24,6 +23,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/casefold"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/private"
@@ -145,7 +145,10 @@ func readKeyIDIn(root *os.Root, dir, name string) ([]byte, error) {
 		f.Close()
 		return nil, err
 	}
-	key, err := io.ReadAll(io.LimitReader(f, KeyIDSize+1))
+	key, err := bounded.ReadAll(f, KeyIDSize+1)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		err = nil
+	}
 	if err == nil {
 		err = f.Close()
 	} else {

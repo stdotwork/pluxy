@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,9 +109,11 @@ func getVideo(h http.Handler, id string, headers map[string]string) *httptest.Re
 	return w
 }
 
+var idempotencyKeys atomic.Int64
+
 func createVideo(t *testing.T, h http.Handler, path, body, pin string) (id, account string) {
 	t.Helper()
-	headers := map[string]string{"X-Idempotency-Key": "idem-1"}
+	headers := map[string]string{"X-Idempotency-Key": fmt.Sprintf("idem-%d", idempotencyKeys.Add(1))}
 	if pin != "" {
 		headers[PinHeader] = pin
 	}
@@ -128,7 +132,7 @@ func TestVideoPollGoesToTheAccountThatMadeIt(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(videoGeneration(t, u, state, videoAccount("a", protocol.CredentialAPIKey), videoAccount("b", protocol.CredentialAPIKey)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	public := map[string]string{state.PublicID("a"): "a", state.PublicID("b"): "b"}
 
 	for _, path := range []string{"/v1/videos/generations", "/v1/videos/edits", "/v1/videos/extensions"} {
@@ -143,7 +147,7 @@ func TestVideoPollGoesToTheAccountThatMadeIt(t *testing.T) {
 				t.Fatalf("%s: tried %v, reply names %q", path, tried, maker)
 			}
 			req := seen[0]
-			if req.Model != defaultVideoModel || req.Native.Headers["x-idempotency-key"] != "idem-1" || !strings.Contains(string(req.Native.Body), `"a lake"`) {
+			if req.Model != defaultVideoModel || !strings.HasPrefix(req.Native.Headers["x-idempotency-key"], "idem-") || !strings.Contains(string(req.Native.Body), `"a lake"`) {
 				t.Fatalf("%s: create request = %+v %+v", path, req, req.Native)
 			}
 			for range 3 {
@@ -180,7 +184,7 @@ func TestVideoPollFindsAJobCoreDoesNotKnow(t *testing.T) {
 		route.Account{ID: "chat", Extension: "pluxy/claude", Models: []route.ModelEntry{{Name: "claude-x"}}}))
 	u.owner["started-elsewhere"] = "team-a"
 
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	w := getVideo(h, "started-elsewhere", nil)
 	tried, _ := u.take()
 	if w.Code != http.StatusOK || w.Header().Get(PinHeader) != state.PublicID("key") || tried[len(tried)-1] != "key" {
@@ -220,7 +224,7 @@ func TestVideoPollAfterItsAccountIsGone(t *testing.T) {
 	state := route.NewState()
 	src := &swapSource{}
 	src.g.Store(videoGeneration(t, u, state, videoAccount("old", protocol.CredentialAPIKey)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	id, _ := createVideo(t, h, "/v1/videos/generations", `{"prompt":"x"}`, "")
 	u.take()
 
@@ -242,7 +246,7 @@ func TestVideoCreateFailureBindsNothing(t *testing.T) {
 	first := videoAccount("a", protocol.CredentialAPIKey)
 	first.Priority = 10
 	src.g.Store(videoGeneration(t, u, nil, first, videoAccount("b", protocol.CredentialAPIKey)))
-	h := NewHandler(src)
+	h := NewHandler(src, nil)
 	w := postEndpoint(h, "/v1/videos/generations", `{"prompt":""}`, nil)
 	if w.Code != http.StatusBadRequest || w.Body.String() != `{"code":"invalid-argument","error":"prompt is required","request_id":"vid-9"}` {
 		t.Fatalf("got %d %s, want xAI's own error", w.Code, w.Body)
@@ -267,7 +271,7 @@ func TestVideoPollWhileItsAccountIsHeld(t *testing.T) {
 		src := &swapSource{}
 		maker, other := videoAccount("maker", protocol.CredentialAPIKey), videoAccount("other", protocol.CredentialAPIKey)
 		src.g.Store(videoGeneration(t, u, state, maker, other))
-		h := NewHandler(src)
+		h := NewHandler(src, nil)
 		id, _ := createVideo(t, h, "/v1/videos/generations", `{"prompt":"x"}`, state.PublicID("maker"))
 		u.take()
 
@@ -320,7 +324,7 @@ func TestVideoPollSearchGoesPastAnAccountThatFailed(t *testing.T) {
 		state := route.NewState()
 		src := &swapSource{}
 		src.g.Store(videoGeneration(t, u, state, tc.bad, videoAccount("owner", protocol.CredentialAPIKey)))
-		h := NewHandler(src)
+		h := NewHandler(src, nil)
 
 		w := getVideo(h, "job-1", nil)
 		tried, _ := u.take()
@@ -342,8 +346,30 @@ func TestVideoPollSearchGoesPastAnAccountThatFailed(t *testing.T) {
 	first.Priority = 10
 	src := &swapSource{}
 	src.g.Store(videoGeneration(t, u, nil, first, videoAccount("owner", protocol.CredentialAPIKey)))
-	w := getVideo(NewHandler(src), "job-1", nil)
+	w := getVideo(NewHandler(src, nil), "job-1", nil)
 	if tried, _ := u.take(); w.Code != http.StatusBadRequest || len(tried) != 1 {
 		t.Fatalf("a request-scoped failure: got %d %s after %v, want 400 from the first account only", w.Code, w.Body, tried)
+	}
+}
+
+func TestVideoCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
+	for _, path := range []string{"/v1/videos/generations", "/v1/videos/edits", "/v1/videos/extensions"} {
+		t.Run(path, func(t *testing.T) {
+			u := newVideoUpstream(map[string]string{"a": "team-a", "b": "team-b"})
+			u.create = func(account string) *llm.Error {
+				if account != "a" {
+					return nil
+				}
+				return &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "upstream response header timeout after 2s"}
+			}
+			src := &swapSource{}
+			first := videoAccount("a", protocol.CredentialAPIKey)
+			first.Priority = 10
+			src.g.Store(videoGeneration(t, u, nil, first, videoAccount("b", protocol.CredentialAPIKey)))
+			w := postEndpoint(NewHandler(src, nil), path, `{"prompt":"a cat","video":{"url":"https://example.com/v.mp4"}}`, nil)
+			if tried, _ := u.take(); w.Code == http.StatusOK || !slices.Equal(tried, []string{"a"}) {
+				t.Fatalf("got %d %s after %v, want an error after a alone", w.Code, w.Body, tried)
+			}
+		})
 	}
 }

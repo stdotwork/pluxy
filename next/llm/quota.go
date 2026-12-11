@@ -10,6 +10,9 @@ type Quota struct {
 	// PlanEndsAt is when the subscription ends, in Unix seconds; zero means unknown (0.10).
 	PlanEndsAt int64        `json:"plan_ends_at,omitempty"`
 	Limits     []QuotaLimit `json:"limits"`
+	// Resets are the banked resets the account holds (minor version 57). Core drops them from an
+	// extension below minor version 57.
+	Resets []QuotaReset `json:"resets,omitempty"`
 	// Raw holds the provider's replies the quota was read from, as one JSON object.
 	Raw json.RawMessage `json:"raw,omitempty"`
 }
@@ -38,4 +41,21 @@ type QuotaLimit struct {
 	// models (minor version 18). Core never holds an account or a model on such a limit. A
 	// feature's limit lists no Models.
 	Feature bool `json:"feature,omitempty"`
+}
+
+// QuotaReset is a banked reset the account holds: something a person may spend, through
+// protocol.OpUseReset, to reset some of the account's limits.
+type QuotaReset struct {
+	// ID is the provider's name for the reset, sent back unchanged to use it.
+	ID    string `json:"id"`
+	Label string `json:"label,omitempty"`
+	// Left is how many uses it has left; 0 means 1.
+	Left int `json:"left,omitempty"`
+	// ExpiresAt is when it can no longer be used, in Unix seconds.
+	ExpiresAt int64 `json:"expires_at,omitempty"`
+	// Usable is true when it can be used now; Reason says why not otherwise.
+	Usable bool   `json:"usable"`
+	Reason string `json:"reason,omitempty"`
+	// Clears are the IDs of the limits it resets.
+	Clears []string `json:"clears,omitempty"`
 }

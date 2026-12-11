@@ -1,0 +1,269 @@
+{
+  "case": "corpus: openai-chat/openai-compatible/tool-result-turn#0",
+  "format": "openai.chat",
+  "parsed": {
+    "model": "gpt-test",
+    "stream": false,
+    "items": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Weather in Paris?"
+          }
+        ],
+        "text_content": true,
+        "origin": {
+          "format": "openai.chat",
+          "path": "messages[0]"
+        }
+      },
+      {
+        "type": "tool_call",
+        "call_id": "call_abc",
+        "name": "get_weather",
+        "arguments": "{\"city\":\"Paris\"}",
+        "origin": {
+          "format": "openai.chat",
+          "path": "messages[1].tool_calls[0]"
+        }
+      },
+      {
+        "type": "tool_result",
+        "call_id": "call_abc",
+        "output": "18C and sunny",
+        "origin": {
+          "format": "openai.chat",
+          "path": "messages[2]"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "get_weather",
+        "parameters": {
+          "type": "object"
+        },
+        "origin": {
+          "format": "openai.chat",
+          "path": "tools[0]"
+        }
+      }
+    ],
+    "options": {},
+    "origin": {
+      "format": "openai.chat"
+    }
+  },
+  "encoded": {
+    "anthropic.messages": {
+      "body": {
+        "max_tokens": 32000,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Weather in Paris?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "id": "call_abc",
+                "input": {
+                  "city": "Paris"
+                },
+                "name": "get_weather",
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": "18C and sunny",
+                "tool_use_id": "call_abc",
+                "type": "tool_result"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "stream": false,
+        "tools": [
+          {
+            "input_schema": {
+              "properties": {},
+              "type": "object"
+            },
+            "name": "get_weather"
+          }
+        ]
+      }
+    },
+    "gemini.generate_content": {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Weather in Paris?"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "parts": [
+              {
+                "functionCall": {
+                  "args": {
+                    "city": "Paris"
+                  },
+                  "id": "call_abc",
+                  "name": "get_weather"
+                },
+                "thoughtSignature": "skip_thought_signature_validator"
+              }
+            ],
+            "role": "model"
+          },
+          {
+            "parts": [
+              {
+                "functionResponse": {
+                  "id": "call_abc",
+                  "name": "get_weather",
+                  "response": {
+                    "result": "18C and sunny"
+                  }
+                }
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-test",
+        "safetySettings": [
+          {
+            "category": "HARM_CATEGORY_HARASSMENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_HATE_SPEECH",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "threshold": "OFF"
+          },
+          {
+            "category": "HARM_CATEGORY_CIVIC_INTEGRITY",
+            "threshold": "BLOCK_NONE"
+          }
+        ],
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "name": "get_weather",
+                "parametersJsonSchema": {
+                  "type": "object"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "openai.chat": {
+      "body": {
+        "model": "gpt-test",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Weather in Paris?"
+          },
+          {
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "id": "call_abc",
+                "type": "function",
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Paris\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "18C and sunny",
+            "tool_call_id": "call_abc"
+          }
+        ],
+        "stream": false,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "openai.responses": {
+      "body": {
+        "model": "gpt-test",
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Weather in Paris?",
+                "type": "input_text"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          },
+          {
+            "arguments": "{\"city\":\"Paris\"}",
+            "call_id": "call_abc",
+            "name": "get_weather",
+            "type": "function_call"
+          },
+          {
+            "call_id": "call_abc",
+            "output": "18C and sunny",
+            "type": "function_call_output"
+          }
+        ],
+        "stream": false,
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "parameters": {
+              "type": "object"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

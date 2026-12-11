@@ -68,6 +68,13 @@ func ownHome(dir string) error {
 			os.Setenv(k, vals[i])
 		}
 	}
+	if real, err := os.UserHomeDir(); err == nil {
+		for k, d := range map[string]string{"RUSTUP_HOME": ".rustup", "CARGO_HOME": ".cargo"} {
+			if os.Getenv(k) == "" {
+				os.Setenv(k, filepath.Join(real, d))
+			}
+		}
+	}
 	home := filepath.Join(dir, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return err
