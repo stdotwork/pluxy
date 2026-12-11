@@ -329,6 +329,10 @@ func unencryptedCitation(raw json.RawMessage) bool {
 }
 
 func withoutUnencryptedCitations(raw json.RawMessage) (json.RawMessage, bool) {
+	return withoutCitations(raw, unencryptedCitation)
+}
+
+func withoutCitations(raw json.RawMessage, drop func(json.RawMessage) bool) (json.RawMessage, bool) {
 	m := rawjson.Object(raw)
 	if m == nil || readBlock(raw).Type != "text" {
 		return raw, false
@@ -338,7 +342,7 @@ func withoutUnencryptedCitations(raw json.RawMessage) (json.RawMessage, bool) {
 		return raw, false
 	}
 	n := len(cites)
-	cites = slices.DeleteFunc(cites, unencryptedCitation)
+	cites = slices.DeleteFunc(cites, drop)
 	if len(cites) == n {
 		return raw, false
 	}
