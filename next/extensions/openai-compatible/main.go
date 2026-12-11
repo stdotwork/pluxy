@@ -150,6 +150,13 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
+	if s.WireAPI != wireResponses {
+		if handled, err := sdk.CompactionTurn(ctx, call, out, func(ctx context.Context, call sdk.Call, reply *sdk.CompactionReply) error {
+			return compactTo(ctx, call, reply)
+		}); handled {
+			return err
+		}
+	}
 	if err := continuesOffResponsesWire(call.Request, wire); err != nil {
 		return err
 	}
