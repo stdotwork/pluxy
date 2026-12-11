@@ -92,7 +92,7 @@ func (p *fakeProxy) dial(ctx context.Context, hostport string) (net.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	if host != proxiedHost && host != "127.0.0.1" {
+	if host != proxiedHost && host != "127.0.0.1" && host != "openrouter.ai" {
 		return nil, fmt.Errorf("fake proxy: %s is not a test host", host)
 	}
 	var d net.Dialer

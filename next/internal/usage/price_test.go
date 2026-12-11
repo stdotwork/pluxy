@@ -279,44 +279,6 @@ func TestFirstOutputIsTheEventsThatCarryTheModelsOutput(t *testing.T) {
 	}
 }
 
-func TestCostPricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
-	t.Parallel()
-	tokens := Tokens{Input: i64(1_000_100), Cached: i64(0), CacheWrite: i64(1_000_000), CacheWrite1h: i64(600_000), Output: i64(10)}
-	p := Price{Model: "m", Rates: Rates{Input: 5, Output: 25, CacheWrite: f64(6.25), CacheWrite1h: f64(10)}}
-	cost, applied, ok := p.Cost(tokens)
-	if !ok || !near(cost, 8.50075) || applied.CacheWrite1h == nil || *applied.CacheWrite1h != 10 {
-		t.Fatalf("cost = %v (%v), applied %+v; want 8.50075 with the one-hour rate", cost, ok, applied)
-	}
-	p.CacheWrite1h = nil
-	if cost, _, _ := p.Cost(tokens); !near(cost, 6.25075) {
-		t.Errorf("without a one-hour rate every write is priced at cache_write: cost = %v, want 6.25075", cost)
-	}
-	p.CacheWrite = nil
-	if cost, _, _ := p.Cost(tokens); !near(cost, 5.00075) {
-		t.Errorf("without any write rate, writes are priced at input: cost = %v, want 5.00075", cost)
-	}
-	over := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(500), Output: i64(0)}
-	p = Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}
-	if cost, _, _ := p.Cost(over); !near(cost, (900*1+100*2)/1e6) {
-		t.Errorf("a one-hour count above the writes is held to them: cost = %v", cost)
-	}
-}
-
-func TestCostPricesAOneHourCacheWriteAtATierRate(t *testing.T) {
-	t.Parallel()
-	p := Price{Model: "m", Rates: Rates{Input: 0.1, Output: 0.5, CacheWrite: f64(0.125), CacheWrite1h: f64(0.2)},
-		Tiers: []Tier{{Above: 100_000, Rates: Rates{Input: 0.5, Output: 2.5, CacheWrite: f64(0.625), CacheWrite1h: f64(1)}}}}
-	tokens := Tokens{Input: i64(200_000), CacheWrite: i64(100_000), CacheWrite1h: i64(100_000), Output: i64(0)}
-	cost, applied, _ := p.Cost(tokens)
-	if applied.Above != 100_000 || applied.CacheWrite1h == nil || *applied.CacheWrite1h != 1 || !near(cost, (100_000*0.5+100_000*1)/1e6) {
-		t.Errorf("cost = %v, applied %+v; want the tier's one-hour rate of 1", cost, applied)
-	}
-	negative := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(-50), Output: i64(0)}
-	if cost, _, _ := (Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}).Cost(negative); !near(cost, (900+100*1.25)/1e6) {
-		t.Errorf("a negative one-hour count priced as %v", cost)
-	}
-}
-
 func TestEnteredPriceFindsAModelInAnyLetterCase(t *testing.T) {
 	t.Parallel()
 	prices := map[string]Rates{"My-Model": {Input: 2, Output: 8}}
@@ -407,5 +369,130 @@ func TestCheckPriceEntriesNeedsInputAndOutput(t *testing.T) {
 	}
 	if err := CheckPriceFields([]byte(`{"listen":"x"}`)); err != nil {
 		t.Errorf("a config with no prices: %v", err)
+	}
+}
+
+func TestCostPricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
+	t.Parallel()
+	tokens := Tokens{Input: i64(1_000_100), Cached: i64(0), CacheWrite: i64(1_000_000), CacheWrite1h: i64(600_000), Output: i64(10)}
+	p := Price{Model: "m", Rates: Rates{Input: 5, Output: 25, CacheWrite: f64(6.25), CacheWrite1h: f64(10)}}
+	cost, applied, ok := p.Cost(tokens)
+	if !ok || !near(cost, 8.50075) || applied.CacheWrite1h == nil || *applied.CacheWrite1h != 10 {
+		t.Fatalf("cost = %v (%v), applied %+v; want 8.50075 with the one-hour rate", cost, ok, applied)
+	}
+	p.CacheWrite1h = nil
+	if cost, _, _ := p.Cost(tokens); !near(cost, 6.25075) {
+		t.Errorf("without a one-hour rate every write is priced at cache_write: cost = %v, want 6.25075", cost)
+	}
+	p.CacheWrite = nil
+	if cost, _, _ := p.Cost(tokens); !near(cost, 5.00075) {
+		t.Errorf("without any write rate, writes are priced at input: cost = %v, want 5.00075", cost)
+	}
+	over := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(500), Output: i64(0)}
+	p = Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}
+	if cost, _, _ := p.Cost(over); !near(cost, (900*1+100*2)/1e6) {
+		t.Errorf("a one-hour count above the writes is held to them: cost = %v", cost)
+	}
+}
+
+func TestCostPricesAOneHourCacheWriteAtATierRate(t *testing.T) {
+	t.Parallel()
+	p := Price{Model: "m", Rates: Rates{Input: 0.1, Output: 0.5, CacheWrite: f64(0.125), CacheWrite1h: f64(0.2)},
+		Tiers: []Tier{{Above: 100_000, Rates: Rates{Input: 0.5, Output: 2.5, CacheWrite: f64(0.625), CacheWrite1h: f64(1)}}}}
+	tokens := Tokens{Input: i64(200_000), CacheWrite: i64(100_000), CacheWrite1h: i64(100_000), Output: i64(0)}
+	cost, applied, _ := p.Cost(tokens)
+	if applied.Above != 100_000 || applied.CacheWrite1h == nil || *applied.CacheWrite1h != 1 || !near(cost, (100_000*0.5+100_000*1)/1e6) {
+		t.Errorf("cost = %v, applied %+v; want the tier's one-hour rate of 1", cost, applied)
+	}
+	negative := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(-50), Output: i64(0)}
+	if cost, _, _ := (Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}).Cost(negative); !near(cost, (900+100*1.25)/1e6) {
+		t.Errorf("a negative one-hour count priced as %v", cost)
+	}
+}
+
+func TestReportedCostIsKeptOnlyWhenItCanBeUSD(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		usage *llm.Usage
+		want  *float64
+	}{
+		"no usage":       {nil, nil},
+		"not reported":   {&llm.Usage{}, nil},
+		"a cost":         {&llm.Usage{CostUSD: f64(0.0012)}, f64(0.0012)},
+		"free":           {&llm.Usage{CostUSD: f64(0)}, f64(0)},
+		"rounded":        {&llm.Usage{CostUSD: f64(0.1234567891234)}, f64(0.123456789)},
+		"negative":       {&llm.Usage{CostUSD: f64(-1)}, nil},
+		"not a number":   {&llm.Usage{CostUSD: f64(math.NaN())}, nil},
+		"infinite":       {&llm.Usage{CostUSD: f64(math.Inf(1))}, nil},
+		"over the limit": {&llm.Usage{CostUSD: f64(MaxReportedUSD + 1)}, nil},
+		"at the limit":   {&llm.Usage{CostUSD: f64(MaxReportedUSD)}, f64(MaxReportedUSD)},
+	} {
+		got := ReportedCost(tc.usage)
+		if (got == nil) != (tc.want == nil) || got != nil && !near(*got, *tc.want) {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestPriceWithPrefersAReportedCostToEveryPrice(t *testing.T) {
+	t.Parallel()
+	catalogue := func(string) (Price, bool) {
+		return Price{Model: "catalogue", Source: SourceModelsDev, Rates: Rates{Input: 9, Output: 9}}, true
+	}
+	entered := map[string]Rates{"m": {Input: 2, Output: 8}}
+	e := Event{Account: "a", Model: "m", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}, Reported: f64(0.0042), CostMissing: MissingPrice}
+	e.PriceWith(catalogue, entered)
+	if e.CostUSD == nil || *e.CostUSD != 0.0042 || e.CostSource != SourceUpstream || e.Price != nil || e.CostMissing != "" {
+		t.Errorf("cost %v, source %q, price %+v, missing %q", e.CostUSD, e.CostSource, e.Price, e.CostMissing)
+	}
+
+	e = Event{Account: "a", Model: "m", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}, Reported: f64(0.0042)}
+	e.PriceWith(nil, nil)
+	if e.CostUSD == nil || e.CostSource != SourceUpstream {
+		t.Errorf("a reported cost needs no price: cost %v, source %q", e.CostUSD, e.CostSource)
+	}
+
+	e = Event{Account: "a", Model: "m", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
+	e.PriceWith(catalogue, entered)
+	if e.CostSource != "" || e.Price == nil || e.Price.Source != SourceConfig {
+		t.Errorf("without a reported cost the price table still applies: source %q, price %+v", e.CostSource, e.Price)
+	}
+
+	e = Event{Model: "m", Reported: f64(1)}
+	e.PriceWith(catalogue, entered)
+	if e.CostUSD != nil || e.CostSource != "" {
+		t.Errorf("a record without an account was costed: %v %q", e.CostUSD, e.CostSource)
+	}
+}
+
+func TestPricedClearsTheSourceOfAnEarlierReportedCost(t *testing.T) {
+	t.Parallel()
+	e := Event{Account: "a", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}, CostUSD: f64(1), CostSource: SourceUpstream}
+	e.Priced(Price{Model: "m", Source: SourceModelsDev, Rates: Rates{Input: 1, Output: 1}}, true)
+	if e.CostSource != "" || e.Price == nil {
+		t.Errorf("source %q, price %+v", e.CostSource, e.Price)
+	}
+}
+
+func TestReportedCostSerialisesItsSource(t *testing.T) {
+	t.Parallel()
+	e := Event{Account: "a", Tokens: Tokens{Input: i64(1), Output: i64(1)}, Reported: f64(0.5)}
+	e.PriceWith(nil, nil)
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["cost_usd"] != 0.5 || m["cost_source"] != "upstream" {
+		t.Errorf("cost_usd %v, cost_source %v", m["cost_usd"], m["cost_source"])
+	}
+	if _, ok := m["price"]; ok {
+		t.Error("a reported cost carries no applied price")
+	}
+	if _, ok := m["Reported"]; ok {
+		t.Error("the staging field leaked into the record")
 	}
 }
