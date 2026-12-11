@@ -944,6 +944,18 @@ describe("models", () => {
     expect(page.text()).not.toContain("odd-model");
   });
 
+  test("Codex says which listings keep past conversations when another provider is in use", async () => {
+    const ch = channel();
+    const page = await mount(() => <CodexPage />, ch.invoke);
+    const read = codex("not-configured") as { settings: Record<string, unknown> };
+    ch.reads[0]?.answer({ ...read, settings: { ...read.settings, provider: "openai" } });
+    await settle();
+    const text = page.text();
+    expect(text).toContain("Codex 0.167 and later lists conversations from every provider when you resume");
+    expect(text).toContain("conversations started with openai are not listed there");
+    expect(text).not.toContain("stay hidden from resume");
+  });
+
   test("Codex's Connect is held, with its reason, until a default model from the list is chosen", async () => {
     const ch = channel();
     const page = await mount(() => <CodexPage />, ch.invoke);
