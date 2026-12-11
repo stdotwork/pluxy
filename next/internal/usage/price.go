@@ -2,14 +2,21 @@ package usage
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
+	"maps"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
 const (
 	SourceModelsDev = "models.dev"
+	SourceConfig    = "config"
+
+	MaxRate = 1e6
 
 	KindSubscription = "oauth"
 
@@ -24,6 +31,58 @@ type Rates struct {
 	CacheWrite   *float64 `json:"cache_write,omitempty"`
 	CacheWrite1h *float64 `json:"cache_write_1h,omitempty"`
 	Reasoning    *float64 `json:"reasoning,omitempty"`
+}
+
+func (r Rates) Check() error {
+	for _, f := range []struct {
+		name string
+		v    *float64
+	}{{"input", &r.Input}, {"output", &r.Output}, {"cache_read", r.CacheRead}, {"cache_write", r.CacheWrite}, {"reasoning", r.Reasoning}} {
+		if f.v != nil && (math.IsNaN(*f.v) || *f.v < 0 || *f.v > MaxRate) {
+			return fmt.Errorf("%s must be between 0 and %g US dollars per million tokens", f.name, MaxRate)
+		}
+	}
+	return nil
+}
+
+const MaxPrices = 1000
+
+func PriceKey(model string) string {
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
+}
+
+func EnteredPrice(prices map[string]Rates, model string) (Price, bool) {
+	key := PriceKey(model)
+	if key == "" {
+		return Price{}, false
+	}
+	for name, r := range prices {
+		if PriceKey(name) == key {
+			return Price{Model: key, Source: SourceConfig, Rates: r}, true
+		}
+	}
+	return Price{}, false
+}
+
+func CheckPrices(prices map[string]Rates) error {
+	if len(prices) > MaxPrices {
+		return fmt.Errorf("models.prices holds at most %d models", MaxPrices)
+	}
+	seen := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(prices)) {
+		key := PriceKey(name)
+		if key == "" {
+			return errors.New("models.prices has a model with no name")
+		}
+		if other, dup := seen[key]; dup {
+			return fmt.Errorf("models.prices names %q twice (%q and %q)", key, other, name)
+		}
+		seen[key] = name
+		if err := prices[name].Check(); err != nil {
+			return fmt.Errorf("models.prices[%q]: %w", name, err)
+		}
+	}
+	return nil
 }
 
 type Tier struct {

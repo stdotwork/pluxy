@@ -552,6 +552,7 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models, and the prices it records each request's cost with) in the background when the saved copy in `state/catalogue.json` is more than a day old, or when an installed extension declares a models.dev provider the saved copy was not fetched with ([protocol.md](protocol.md)). `false`: core never fetches it, and uses the copy built into it and the last saved one, so a model newer than those has no price and a price changed since is not seen. Read live, no restart. Not run in safe mode. |
+| `prices` | object | none | Prices a person enters for models, keyed by the model name as the request records it (`pluxy usage events` shows it; case and a leading `models/` do not matter): `{"my-model": {"input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5, "reasoning": 8}}`, in US dollars per million tokens. `input` and `output` are required, the others optional, each between 0 and 1000000; at most 1000 models. A price here wins over the catalogue's for the same name, and prices a model of any account, such as one of an OpenAI-compatible account. It applies to requests recorded after it is set; a request already recorded keeps its cost. Read live, no restart. |
 
 ### `extension_pages`
 
