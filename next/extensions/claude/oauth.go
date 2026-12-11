@@ -168,7 +168,7 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
-	req.Header.Set("X-Api-Key", key)
+	setKey(req.Header, key, !isAnthropicBase(set.BaseURL))
 	req.Header.Set("Anthropic-Version", anthropicVersion)
 	service := "Anthropic"
 	if !isAnthropicBase(set.BaseURL) {
