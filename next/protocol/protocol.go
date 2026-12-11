@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 64
+const Minor = 66
 
 // PaidMinor is the minor version that adds a quota limit's paid and note.
 const PaidMinor = 63
@@ -68,6 +68,9 @@ const EndpointStatusMinor = 58
 
 // NativeModelsMinor is the minor version that adds a listed model's Native entry.
 const NativeModelsMinor = 53
+
+// NativeModelsCodexMinor is the minor version that adds NativeModelsCodex entries.
+const NativeModelsCodexMinor = 66
 
 // LeaseMinor is the minor version that adds the lease operation: a credential that makes calls
 // on an account and cannot renew or re-create its sign-in.
@@ -574,8 +577,16 @@ type Model struct {
 // NativeModelsAnthropic is the format of an entry of Anthropic's model list (GET /v1/models).
 const NativeModelsAnthropic = "anthropic.models"
 
-// MaxNativeModel is the size of the largest NativeModel entry core keeps, in bytes.
+// NativeModelsCodex is the format of an entry of the Codex backend's model list (GET /models
+// with a client_version), the model catalog the Codex CLI reads.
+const NativeModelsCodex = "codex.models"
+
+// MaxNativeModel is the size of the largest NativeModelsAnthropic entry core keeps, in bytes.
 const MaxNativeModel = 16 << 10
+
+// MaxNativeModelCodex is the size of the largest NativeModelsCodex entry core keeps, in bytes. A
+// Codex entry carries the model's system prompt.
+const MaxNativeModelCodex = 256 << 10
 
 // NativeModel is one entry of an upstream's model list in that list's own format; Entry is a JSON
 // object.
@@ -584,10 +595,23 @@ type NativeModel struct {
 	Entry  json.RawMessage `json:"entry"`
 }
 
-// Valid reports whether core keeps the entry: its format is NativeModelsAnthropic and Entry is a
-// JSON object of at most MaxNativeModel bytes.
+// Valid reports whether core keeps the entry: its format is NativeModelsAnthropic or
+// NativeModelsCodex and Entry is a JSON object within that format's size limit (MaxNativeModel or
+// MaxNativeModelCodex).
 func (n *NativeModel) Valid() bool {
-	if n == nil || n.Format != NativeModelsAnthropic || len(n.Entry) > MaxNativeModel {
+	if n == nil {
+		return false
+	}
+	var limit int
+	switch n.Format {
+	case NativeModelsAnthropic:
+		limit = MaxNativeModel
+	case NativeModelsCodex:
+		limit = MaxNativeModelCodex
+	default:
+		return false
+	}
+	if len(n.Entry) > limit {
 		return false
 	}
 	var entry map[string]json.RawMessage
