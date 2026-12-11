@@ -104,6 +104,89 @@ func TestRemovedConfigAccountBanEnds(t *testing.T) {
 	assertNoBan(t, routingPath, "config-a")
 }
 
+func startSignedOutLoginAccount(t *testing.T) string {
+	t.Helper()
+	pkg := testPackageID(t, "test/ban", "1.0.0")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	writeConfig(t, path, map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": filepath.Join(dir, "credentials"),
+		"extension": map[string]any{
+			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	})
+	base, _, _, err := startCoreStoppable(t, filepath.Join(binDir, "pluxy"), append([]string{"-config", path}, noWatch...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var l loginReply
+	if code := manage(t, base, http.MethodPost, "/accounts", map[string]any{
+		"id": "login-a", "method": "api_key", "input": map[string]string{"api_key": "sk-login-a"},
+	}, &l); code != http.StatusAccepted {
+		t.Fatalf("login: %d", code)
+	}
+	for deadline := time.Now().Add(10 * time.Second); l.Login.State == "pending" && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		manage(t, base, http.MethodGet, "/logins/"+l.Login.ID, nil, &l)
+	}
+	if l.Login.State != "done" {
+		t.Fatalf("login: %+v", l.Login)
+	}
+	if code := manage(t, base, http.MethodPatch, "/accounts/login-a", map[string]any{"settings": map[string]any{"auth_refused_model": "server-error"}}, nil); code != http.StatusOK {
+		t.Fatalf("PATCH settings: %d", code)
+	}
+	for range 3 {
+		if code, body := ask(t, base, "server-error"); code != http.StatusUnauthorized {
+			t.Fatalf("a refused request: %d %s, want 401", code, body)
+		}
+	}
+	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthNeedsLogin {
+		t.Fatalf("login-a after refusals: %+v, want needs_login", h)
+	}
+	return base
+}
+
+func TestSavingChangedSettingsLiftsASignInRefusal(t *testing.T) {
+	base := startSignedOutLoginAccount(t)
+	if code := manage(t, base, http.MethodPatch, "/accounts/login-a", map[string]any{"label": "renamed"}, nil); code != http.StatusOK {
+		t.Fatalf("PATCH label: %d", code)
+	}
+	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthNeedsLogin {
+		t.Fatalf("login-a after a rename: %+v, want it still signed out", h)
+	}
+	if code := manage(t, base, http.MethodPatch, "/accounts/login-a", map[string]any{"settings": map[string]any{"auth_refused_model": "other"}}, nil); code != http.StatusOK {
+		t.Fatalf("PATCH settings: %d", code)
+	}
+	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthOK {
+		t.Fatalf("login-a after saving changed settings: %+v, want ok", h)
+	}
+	if code, body := ask(t, base, "fake-model"); code != http.StatusOK {
+		t.Fatalf("a request after the ban lifted: %d %s", code, body)
+	}
+}
+
+func TestASuccessfulTestLiftsASignInRefusal(t *testing.T) {
+	base := startSignedOutLoginAccount(t)
+	var failed struct{ Result struct{ OK bool } }
+	if code := manage(t, base, http.MethodPost, "/accounts/login-a/test", map[string]string{"model": "server-error"}, &failed); code != http.StatusOK || failed.Result.OK {
+		t.Fatalf("a test the provider refuses: status %d, ok %v", code, failed.Result.OK)
+	}
+	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthNeedsLogin {
+		t.Fatalf("login-a after a failed test: %+v, want it still signed out", h)
+	}
+	var passed struct{ Result struct{ OK bool } }
+	if code := manage(t, base, http.MethodPost, "/accounts/login-a/test", map[string]string{"model": "fake-model"}, &passed); code != http.StatusOK || !passed.Result.OK {
+		t.Fatalf("a test the provider answers: status %d, ok %v", code, passed.Result.OK)
+	}
+	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthOK {
+		t.Fatalf("login-a after a good test: %+v, want ok", h)
+	}
+}
+
 func routingHasBan(path, id string) (bool, []byte, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

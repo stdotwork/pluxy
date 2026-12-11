@@ -282,7 +282,7 @@ whatever its scope; a refusal of one model rests only that model. Core brings ba
 
 An account taken out because its sign-in or key was refused is tried again 30 minutes later, then
 1, 2 and 4 hours after each try that fails, and every 8 hours from then on. A renewed sign-in brings
-it back at once, as does a new sign-in, a new key or a changed key in the config. An account taken
+it back at once, as does a new sign-in, a new key, a changed key in the config, saving the account's settings with a change, or a test that works. An account taken
 out because the provider closed or refused it is checked again an hour after, then 2, 4, 8 and 16
 hours after each check that finds it still refused, and every 24 hours from then on; renewing its
 sign-in does not bring it back. A try is a usage reading, or, for an account with no usage
