@@ -21,6 +21,7 @@ type shaping struct {
 	developerRole  string
 	stringContent  bool
 	passback       *bool
+	reasoningField string
 	maxTokensField string
 }
 
@@ -29,6 +30,7 @@ type preset struct {
 	stringContent  *bool
 	passback       *bool
 	passbackModel  string
+	reasoningField string
 	maxTokensField string
 }
 
@@ -67,17 +69,22 @@ func ptr(b bool) *bool { return &b }
 //     (https://openrouter.ai/docs/use-cases/reasoning-tokens) and answers 400 to an empty one
 //     (https://github.com/open-webui/open-webui/issues/34177).
 //
-// Groq has none: its documentation names no role, content or field it needs shaped. It says
-// messages[].name is refused, which no setting here covers.
+//   - Groq: an assistant message's reasoning is the field reasoning, which its SDK changelog adds
+//     for chat completion assistant messages
+//     (https://console.groq.com/docs/changelog, June 12, 2025), and reasoning_content on one is
+//     refused with a 400 ("property 'reasoning_content' is unsupported",
+//     https://github.com/BerriAI/litellm/issues/47931). It also says messages[].name is refused,
+//     which no setting here covers.
 var presets = map[string]preset{
-	"api.deepseek.com": {developerRole: roleSystem, stringContent: ptr(true), passback: ptr(true)},
+	"api.deepseek.com": {developerRole: roleSystem, stringContent: ptr(true), passback: ptr(true), reasoningField: llm.ReasoningFieldReasoningContent},
+	"api.groq.com":     {reasoningField: llm.ReasoningFieldReasoning},
 	"api.mistral.ai":   {developerRole: roleSystem, passback: ptr(false)},
-	"api.moonshot.ai":  {passback: ptr(true)},
-	"api.moonshot.cn":  {passback: ptr(true)},
+	"api.moonshot.ai":  {passback: ptr(true), reasoningField: llm.ReasoningFieldReasoningContent},
+	"api.moonshot.cn":  {passback: ptr(true), reasoningField: llm.ReasoningFieldReasoningContent},
 	"api.openai.com":   {maxTokensField: fieldMaxCompletionTokens},
 	"api.z.ai":         {developerRole: roleSystem},
 	"open.bigmodel.cn": {developerRole: roleSystem},
-	"openrouter.ai":    {passback: ptr(true), passbackModel: "deepseek/"},
+	"openrouter.ai":    {passback: ptr(true), passbackModel: "deepseek/", reasoningField: llm.ReasoningFieldReasoningContent},
 }
 
 type tierFields struct {
@@ -138,9 +145,9 @@ func tierFieldsOf(s settings, format string) tierFields {
 func shapingOf(s settings, body []byte) shaping {
 	p := presets[s.profile().name()]
 	if p.passbackModel != "" && !strings.HasPrefix(strings.ToLower(requestModel(body)), p.passbackModel) {
-		p.passback = nil
+		p.passback, p.reasoningField = nil, ""
 	}
-	sh := shaping{developerRole: roleDeveloper, passback: p.passback, maxTokensField: p.maxTokensField}
+	sh := shaping{developerRole: roleDeveloper, passback: p.passback, reasoningField: p.reasoningField, maxTokensField: p.maxTokensField}
 	if p.developerRole != "" {
 		sh.developerRole = p.developerRole
 	}
@@ -197,7 +204,7 @@ func renameMaxTokens(top map[string]json.RawMessage, field string) bool {
 func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 	sh := shapingOf(s, body)
 	stripAnnotations := !tierFieldsOf(s, llm.FormatOpenAIChat).assistantAnnotations && bytes.Contains(body, []byte(`"annotations"`))
-	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.maxTokensField == "" && !stripAnnotations {
+	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.reasoningField == "" && sh.maxTokensField == "" && !stripAnnotations {
 		return body, nil, nil
 	}
 	var top map[string]json.RawMessage
@@ -242,16 +249,24 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 					Detail: "Chat Completions assistant messages do not take annotations"})
 			}
 		}
-		if sh.passback == nil || role != "assistant" {
+		if role != "assistant" {
+			continue
+		}
+		if sh.reasoningField != "" && renameReasoning(m, sh.reasoningField) {
+			messagesChanged = true
+		}
+		if sh.passback == nil {
 			continue
 		}
 		switch {
 		case !*sh.passback:
-			if _, ok := m["reasoning_content"]; ok {
-				delete(m, "reasoning_content")
-				messagesChanged = true
+			for _, field := range reasoningFields {
+				if _, ok := m[field]; ok {
+					delete(m, field)
+					messagesChanged = true
+				}
 			}
-		case fill && !hasText(m["reasoning_content"]):
+		case fill && !hasText(m["reasoning_content"]) && !hasText(m["reasoning"]):
 			// DeepSeek answers 400 to an earlier assistant turn without reasoning_content. One
 			// space is the least it takes; the model gets a blank reasoning chain for the turn.
 			m["reasoning_content"] = json.RawMessage(`" "`)
@@ -271,6 +286,24 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 	}
 	out, err := json.Marshal(top)
 	return out, losses, err
+}
+
+var reasoningFields = []string{llm.ReasoningFieldReasoningContent, llm.ReasoningFieldReasoning}
+
+func renameReasoning(m map[string]json.RawMessage, field string) bool {
+	renamed := false
+	for _, other := range reasoningFields {
+		raw, ok := m[other]
+		if other == field || !ok {
+			continue
+		}
+		if !hasText(m[field]) && hasText(raw) {
+			m[field] = raw
+		}
+		delete(m, other)
+		renamed = true
+	}
+	return renamed
 }
 
 func requestModel(body []byte) string {

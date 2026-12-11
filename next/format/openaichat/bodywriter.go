@@ -220,6 +220,10 @@ func appendMessage(dst []byte, m *outMessage) []byte {
 		dst = append(dst, `,"reasoning_content":`...)
 		dst = appendString(dst, m.ReasoningContent)
 	}
+	if m.Reasoning != "" {
+		dst = append(dst, `,"reasoning":`...)
+		dst = appendString(dst, m.Reasoning)
+	}
 	if len(m.ToolCalls) > 0 {
 		dst = append(dst, `,"tool_calls":`...)
 		dst = appendList(dst, m.ToolCalls)
@@ -232,7 +236,7 @@ func appendMessage(dst []byte, m *outMessage) []byte {
 }
 
 func (m *outMessage) size() int {
-	n := 64 + len(m.Role) + len(m.raw) + quoted(m.ReasoningContent) + quoted(m.ToolCallID)
+	n := 64 + len(m.Role) + len(m.raw) + quoted(m.ReasoningContent) + quoted(m.Reasoning) + quoted(m.ToolCallID)
 	switch c := m.Content.(type) {
 	case string:
 		n += quoted(c)
