@@ -160,6 +160,9 @@ func shapingOf(s settings, body []byte) shaping {
 	}
 	if s.ReasoningPassback != nil {
 		sh.passback = s.ReasoningPassback
+		if *s.ReasoningPassback && sh.reasoningField == "" {
+			sh.reasoningField = llm.ReasoningFieldReasoningContent
+		}
 	}
 	if s.MaxTokensField != "" {
 		sh.maxTokensField = s.MaxTokensField
@@ -269,9 +272,13 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 		case fill && !hasText(m["reasoning_content"]) && !hasText(m["reasoning"]):
 			// DeepSeek answers 400 to an earlier assistant turn without reasoning_content. One
 			// space is the least it takes; the model gets a blank reasoning chain for the turn.
-			m["reasoning_content"] = json.RawMessage(`" "`)
+			blank := llm.ReasoningFieldReasoningContent
+			if sh.reasoningField != "" {
+				blank = sh.reasoningField
+			}
+			m[blank] = json.RawMessage(`" "`)
 			messagesChanged = true
-			losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossApproximated, Path: fmt.Sprintf("messages[%d].reasoning_content", i),
+			losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossApproximated, Path: fmt.Sprintf("messages[%d].%s", i, blank),
 				Detail: "no reasoning was kept for this turn; a blank one was sent, as the upstream refuses a turn without it"})
 		}
 	}
@@ -294,7 +301,8 @@ func renameReasoning(m map[string]json.RawMessage, field string) bool {
 	renamed := false
 	for _, other := range reasoningFields {
 		raw, ok := m[other]
-		if other == field || !ok {
+		var text *string
+		if other == field || !ok || json.Unmarshal(raw, &text) != nil {
 			continue
 		}
 		if !hasText(m[field]) && hasText(raw) {

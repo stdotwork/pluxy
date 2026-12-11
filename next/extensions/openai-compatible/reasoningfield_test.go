@@ -62,3 +62,30 @@ func TestReasoningFieldOnOpenRouter(t *testing.T) {
 		t.Errorf("another model: assistant message = %v, want reasoning: think as sent", msgs[1])
 	}
 }
+
+func TestBlankReasoningIsSentUnderTheHostsField(t *testing.T) {
+	msgs, _, _ := shaped(t, `{"base_url":"https://api.groq.com/openai/v1","reasoning_passback":true}`, toolTurnRequest)
+	for i, m := range msgs {
+		if _, ok := m["reasoning_content"]; ok {
+			t.Errorf("message %d = %v, want no reasoning_content for Groq", i, m)
+		}
+	}
+	if msgs[3]["reasoning"] != " " {
+		t.Errorf("answer turn = %v, want a blank reasoning", msgs[3])
+	}
+}
+
+func TestPassbackOnTakesReasoningAsReasoningContent(t *testing.T) {
+	msgs, _, _ := shaped(t, `{"base_url":"https://example.test/v1","reasoning_passback":true}`, replayedReasoning("reasoning"))
+	if msgs[1]["reasoning_content"] != "think" || msgs[1]["reasoning"] != nil {
+		t.Errorf("assistant message = %v, want reasoning_content: think", msgs[1])
+	}
+}
+
+func TestRenameLeavesAReasoningThatIsNotText(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a","reasoning":{"x":1}},{"role":"user","content":"q2"}]}`
+	msgs, _, _ := shaped(t, `{"base_url":"https://api.deepseek.com"}`, body)
+	if msgs[1]["reasoning"] == nil {
+		t.Errorf("assistant message = %v, want the object kept", msgs[1])
+	}
+}

@@ -61,7 +61,7 @@ type chatMessage struct {
 	ToolCalls        []json.RawMessage `json:"tool_calls"`
 	ToolCallID       string            `json:"tool_call_id"`
 	ReasoningContent *string           `json:"reasoning_content"`
-	Reasoning        *string           `json:"reasoning"`
+	Reasoning        json.RawMessage   `json:"reasoning"`
 }
 
 type chatToolCall struct {
@@ -348,12 +348,18 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 	var items []llm.Item
 	known := []string{"role", "content", "tool_calls", "tool_call_id"}
 	if m.Role == llm.RoleAssistant {
-		field, text := llm.ReasoningFieldReasoningContent, m.ReasoningContent
-		if text == nil || *text == "" {
-			field, text = llm.ReasoningFieldReasoning, m.Reasoning
+		field, text := llm.ReasoningFieldReasoningContent, ""
+		if m.ReasoningContent != nil {
+			text = *m.ReasoningContent
 		}
-		if text != nil && *text != "" {
-			items = append(items, llm.Item{Type: llm.ItemTypeReasoning, Text: *text,
+		if text == "" {
+			field = llm.ReasoningFieldReasoning
+			if json.Unmarshal(m.Reasoning, &text) != nil {
+				text = ""
+			}
+		}
+		if text != "" {
+			items = append(items, llm.Item{Type: llm.ItemTypeReasoning, Text: text,
 				Origin: &llm.Origin{Format: format, Path: path + "." + field}})
 			known = append(known, field)
 		}
