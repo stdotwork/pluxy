@@ -1125,15 +1125,11 @@ func startCore(bin, cfgPath, index string, env []string) (*core, error) {
 }
 
 func (c *core) waitListening(ctx context.Context) (string, error) {
-	timer := time.NewTimer(startTimeout)
-	defer timer.Stop()
 	select {
 	case base := <-c.listening:
 		return base, nil
 	case <-c.done:
 		return "", fmt.Errorf("core exited before listening: %v", c.err)
-	case <-timer.C:
-		return "", fmt.Errorf("core did not report its listening address within %s", startTimeout)
 	case <-ctx.Done():
 		return "", errors.New("interrupted before core listened")
 	}

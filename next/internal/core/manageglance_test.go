@@ -106,6 +106,7 @@ func TestGlanceNeedsYouHTTP(t *testing.T) {
 	writeRec(cred.Record{Format: cred.RecordFormat, ID: "reauth", Extension: "acme/a", State: cred.StateReauth, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-fake-1"}, CreatedAt: now, UpdatedAt: now})
 	writeRec(cred.Record{Format: cred.RecordFormat, ID: "missing-ext", Extension: "acme/b", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-fake-2"}, CreatedAt: now, UpdatedAt: now})
 	writeRec(cred.Record{Format: cred.RecordFormat, ID: "quota-only-reauth", Extension: "acme/a", State: cred.StateReauth, Account: route.Account{QuotaOnly: true}, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-fake-3"}, CreatedAt: now, UpdatedAt: now})
+	writeRec(cred.Record{Format: cred.RecordFormat, ID: "held", Extension: "acme/a", State: cred.StateHeld, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-fake-5"}, CreatedAt: now, UpdatedAt: now})
 	writeRec(cred.Record{Format: cred.RecordFormat, ID: "disabled-reauth", Extension: "acme/a", State: cred.StateReauth, Disabled: true, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-fake-4"}, CreatedAt: now, UpdatedAt: now})
 	if err := os.WriteFile(filepath.Join(credDir, "broken.json"), []byte("{not-json"), 0o600); err != nil {
 		t.Fatal(err)
@@ -128,8 +129,8 @@ func TestGlanceNeedsYouHTTP(t *testing.T) {
 	t.Cleanup(c.Stop)
 
 	got := readGlanceReply(t, c)
-	if got.NeedsYou != 4 {
-		t.Errorf("GET /glance needs_you = %d, want 4 (reauth, missing-ext, quota-only-reauth, broken)", got.NeedsYou)
+	if got.NeedsYou != 5 {
+		t.Errorf("GET /glance needs_you = %d, want 5 (reauth, held, missing-ext, quota-only-reauth, broken)", got.NeedsYou)
 	}
 	if got.Pools == nil || len(got.Pools) != 0 {
 		t.Errorf("GET /glance pools = %#v, want empty non-nil slice", got.Pools)

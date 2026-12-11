@@ -12,6 +12,8 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 fn next_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -49,6 +51,18 @@ fn dirs(root: &Path) -> Dirs {
     }
 }
 
+fn echo_stderr(stderr: std::process::ChildStderr) -> (Arc<Mutex<Vec<String>>>, JoinHandle<()>) {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&lines);
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            eprintln!("panelcore: {line}");
+            kept.lock().unwrap().push(line);
+        }
+    });
+    (lines, reader)
+}
+
 struct Core {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -69,13 +83,22 @@ impl Core {
             .current_dir(next_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("go run ./e2e/panelcore");
+        let (stderr, reader) = echo_stderr(child.stderr.take().unwrap());
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
+        if line.is_empty() {
+            let status = child.wait().unwrap();
+            reader.join().unwrap();
+            panic!(
+                "panelcore ended with {status} before its first line; it said on stderr:\n{}",
+                stderr.lock().unwrap().join("\n")
+            );
+        }
         let v: Value =
             serde_json::from_str(&line).unwrap_or_else(|e| panic!("panelcore said {line:?}: {e}"));
         Core {

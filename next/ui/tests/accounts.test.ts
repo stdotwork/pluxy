@@ -445,4 +445,21 @@ test("an account pluxy took out says how often it was refused and when pluxy tri
   );
   expect(said("shut")[0]).toBe("Closed");
   expect(said("shut")[1]).toStartWith("Claude closed or suspended it. It was refused 3 times in a row.");
+  const held = lineOf(
+    [
+      account("held", {
+        kind: "oauth",
+        state: "on_hold",
+        health: { state: "banned", action: "check_provider" },
+      }),
+    ],
+    "held",
+  ).status;
+  expect([held.kind, held.group, held.word, held.sentence, held.fix]).toEqual([
+    "closed",
+    "needs",
+    "On hold",
+    "Claude put it on hold. Appeal it with Claude, then sign in again.",
+    { kind: "link", label: "Sign in again", href: "#/accounts/held/sign-in", primary: false },
+  ]);
 });

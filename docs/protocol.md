@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.63
+# pluxy extension protocol, version 0.64
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -1790,6 +1790,7 @@ Usage, in `finish.usage`; a field that is absent was not reported, which is diff
 | `cache_write_input_tokens` | Input tokens written to a cache. Anthropic counts cache reads and writes apart from its `input_tokens`; `input_tokens` here is their sum. |
 | `cache_write_1h_input_tokens` | Since 0.62, and only from an extension that reports `protocol_minor` 62 or more: the part of `cache_write_input_tokens` written to a one-hour cache, which Anthropic prices at twice its input price and a five-minute write at 1.25 times; the rest of the writes are five-minute ones. Anthropic reports it as `cache_creation.ephemeral_1h_input_tokens`. Absent when the upstream does not split its writes by duration. |
 | `reasoning_tokens` | Output tokens spent on reasoning. |
+| `cost_usd` | What the upstream itself says the request cost, in US dollars (from 0.64). Report it only when the upstream states a cost in dollars; an upstream that states one in another unit, or none, leaves it out. Core records it as the request's cost instead of working one out from a price, and ignores a negative, unreadable or implausibly large value. |
 | `raw` | The upstream's usage object, unchanged. |
 
 ## Errors
@@ -3097,7 +3098,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.63. An extension reports the minor version it
+raise the minor version: this document is version 0.64. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3170,4 +3171,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.60 | Anthropic's plan-limit headers (`anthropic-ratelimit-unified-` status, reset, window and overage headers) in `response.start`'s and `error`'s `headers` on an `anthropic.messages` reply ([Events](#events)). |
 | 0.62 | `cache_write_1h_input_tokens` in `finish.usage` ([Events](#events)). |
 | 0.63 | A quota limit's `paid` and `note` ([quota](#quota)). |
+| 0.64 | `cost_usd` in a reply's usage ([Events](#events)). |
 
