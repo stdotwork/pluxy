@@ -139,7 +139,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), account: call.Account.ID,
 		calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
-	resp, err := post(ctx, call, s, "/v1/messages", body, tr.Passthrough, call.Request.Stream, out)
+	resp, err := postResendingWithoutSearch(ctx, call, s, "/v1/messages", body, tr, call.Request.Stream, out)
 	if err != nil {
 		return err
 	}
@@ -295,7 +295,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if body, err = count(body); err != nil {
 		return err
 	}
-	resp, err := post(ctx, call, s, "/v1/messages/count_tokens", body, tr.Passthrough, false, out)
+	resp, err := postResendingWithoutSearch(ctx, call, s, "/v1/messages/count_tokens", body, tr, false, out)
 	if err != nil {
 		return err
 	}
