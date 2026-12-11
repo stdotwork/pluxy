@@ -594,3 +594,36 @@ func TestSocketDialTakesTheBaseURLSchemeInAnyCase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionRelayMarksAPromptTooLong(t *testing.T) {
+	for _, frame := range []string{
+		`{"type":"response.failed","response":{"id":"r","status":"failed","output":[],"error":{"message":"Input tokens exceed the configured limit of 272000 tokens."}}}`,
+		`{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"Input tokens exceed the configured limit of 272000 tokens."}}`,
+	} {
+		f := newFakeWS(t)
+		f.replies = func(c *websocket.Conn, _ []byte) {
+			_ = c.Write(context.Background(), websocket.MessageText, []byte(frame))
+		}
+		s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
+		a, _ := accountOf(acct.Credential)
+		req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
+		ur, _ := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+		c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := make(chan struct{})
+		c.mu.Lock()
+		c.turn = turn
+		c.mu.Unlock()
+		if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
+			t.Fatal(err)
+		}
+		err = s.relay(context.Background(), c, &collected{}, newRepairs())
+		close(turn)
+		var e *llm.Error
+		if !errors.As(err, &e) || e.ProviderCode != llm.ProviderContextLengthExceeded || e.Status != http.StatusBadRequest || e.Scope != llm.ScopeRequest || e.Retryable {
+			t.Errorf("relay of %s: %+v; want a request-scoped 400 context_length_exceeded", frame, err)
+		}
+	}
+}
