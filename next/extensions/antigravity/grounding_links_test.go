@@ -505,9 +505,9 @@ func TestGroundingRedirectSkipsOtherHostsAndNonWebSearchCalls(t *testing.T) {
 
 func TestGroundingRedirectHangingServerKeepsOriginalLink(t *testing.T) {
 	release := make(chan struct{})
-	var hits atomic.Int32
+	entered := make(chan struct{}, 2)
 	hangingSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
+		entered <- struct{}{}
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -538,8 +538,9 @@ func TestGroundingRedirectHangingServerKeepsOriginalLink(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("hanging redirect took %v, want fast timeout", elapsed)
 	}
-	if hits.Load() != 1 {
-		t.Fatalf("hanging server saw %d hits, want 1", hits.Load())
+	<-entered
+	if extra := len(entered); extra != 0 {
+		t.Fatalf("hanging server saw %d more lookups, want 1 in all", extra)
 	}
 	citations, sources := collectCitationsAndSources(events)
 	if len(citations) != 1 || citations[0].URL != link {
