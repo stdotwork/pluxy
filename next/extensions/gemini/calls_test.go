@@ -214,8 +214,8 @@ func TestMalformedFunctionCallRetriedOnce(t *testing.T) {
 
 func TestVertexNativeOrderKeepsSignatures(t *testing.T) {
 	srv := geminitest.New(t)
-	const body = `{"contents":[{"role":"user","parts":[{"text":"Weather and time?"}]},` +
-		`{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"CiQsigA"},` +
+	body := `{"contents":[{"role":"user","parts":[{"text":"Weather and time?"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"` + vertexSignature + `"},` +
 		`{"functionCall":{"id":"fc-b","name":"get_time","args":{}}}]},` +
 		`{"role":"user","parts":[{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}},` +
 		`{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}}]}]}`
@@ -232,7 +232,7 @@ func TestVertexNativeOrderKeepsSignatures(t *testing.T) {
 		t.Fatalf("requests %+v, want one to Vertex", reqs)
 	}
 	want := `{"contents":[{"role":"user","parts":[{"text":"Weather and time?"}]},` +
-		`{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"CiQsigA"},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"fc-a","name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"` + vertexSignature + `"},` +
 		`{"functionCall":{"id":"fc-b","name":"get_time","args":{}}}]},` +
 		`{"role":"user","parts":[{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}},` +
 		`{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]}]}`
