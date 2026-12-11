@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func (r *Rule) scan(in []byte, isJSON bool, deadline time.Time, stopAtMatch bool) (out []byte, matches int, done, refused bool) {
+func (r *Rule) scan(in []byte, isJSON bool, deadline time.Time, now func() time.Time, stopAtMatch bool) (out []byte, matches int, done, refused bool) {
 	repl := r.replace
 	if isJSON {
 		repl = r.jsonRepl
@@ -14,7 +14,7 @@ func (r *Rule) scan(in []byte, isJSON bool, deadline time.Time, stopAtMatch bool
 	var tr tracker
 	last := 0
 	for pos := 0; pos < len(in); {
-		if !time.Now().Before(deadline) {
+		if !now().Before(deadline) {
 			if buf == nil {
 				return in, 0, false, false
 			}
@@ -23,7 +23,7 @@ func (r *Rule) scan(in []byte, isJSON bool, deadline time.Time, stopAtMatch bool
 		end := min(len(in), pos+piece)
 		off := pos
 		for n := 1; off < end; n++ {
-			if n%checkEvery == 0 && !time.Now().Before(deadline) {
+			if n%checkEvery == 0 && !now().Before(deadline) {
 				if buf == nil {
 					return in, 0, false, false
 				}
@@ -317,12 +317,12 @@ func (s *Set) anyMatch(in []byte, isJSON bool, deadline time.Time) (found, done 
 	var tr tracker
 	var hits [8]int
 	for pos := 0; pos < len(in); pos += piece {
-		if !time.Now().Before(deadline) {
+		if !s.now().Before(deadline) {
 			return false, false
 		}
 		end := min(len(in), pos+piece)
 		for n, off := 1, pos; off < end; n++ {
-			if n%checkEvery == 0 && !time.Now().Before(deadline) {
+			if n%checkEvery == 0 && !s.now().Before(deadline) {
 				return false, false
 			}
 			p, rs := f.find(in, off, end, next, hits[:0])
