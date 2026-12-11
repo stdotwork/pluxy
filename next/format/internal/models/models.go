@@ -16,6 +16,7 @@ type Caps struct {
 	CandidateCount           bool
 	SearchWithCode           bool
 	CombinesStructuredOutput bool
+	CombinesFunctionTools    bool
 }
 
 var (
@@ -210,7 +211,7 @@ func geminiCandidateCount(m string) bool {
 	return matchesFamily(m, geminiCandidateCountModels)
 }
 
-func geminiCombinesStructuredOutput(m string) bool {
+func geminiThreeOrLater(m string) bool {
 	for _, series := range []string{"gemini-3-", "gemini-3.", "gemini-4-", "gemini-4."} {
 		if strings.HasPrefix(m, series) {
 			return true
@@ -224,7 +225,8 @@ func Gemini(model string) Caps {
 	return Caps{
 		WebSearch:                geminiWebSearch(m),
 		SearchWithCode:           !strings.HasPrefix(m, "gemini-2.0-"),
-		CombinesStructuredOutput: geminiCombinesStructuredOutput(m),
+		CombinesStructuredOutput: geminiThreeOrLater(m),
+		CombinesFunctionTools:    geminiThreeOrLater(m),
 		CodeExecution:            geminiCodeExecution(m),
 		CandidateCount:           geminiCandidateCount(m),
 	}

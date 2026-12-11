@@ -290,6 +290,10 @@ func takesWebSearch(s settings) bool {
 	return err == nil && strings.EqualFold(u.Hostname(), "generativelanguage.googleapis.com")
 }
 
+func takesToolCombination(s settings) bool {
+	return s.Vertex == nil && takesWebSearch(s)
+}
+
 // takesCandidateCount reports whether the account's upstream is documented to take
 // generationConfig.candidateCount > 1 for this request: the Gemini API at
 // generativelanguage.googleapis.com takes it for both streaming and non-streaming; Vertex AI
@@ -339,11 +343,12 @@ func buildBodyOn(req llm.Request, s settings) ([]byte, *llm.Translation, error) 
 		extra = append(extra, llm.Loss{Kind: llm.LossDropped, Path: "max_tokens", Detail: "a Messages client's required max_tokens is left to the Gemini model's own limit"})
 	}
 	body, losses, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{
-		ServiceTier:    takesServiceTier(s),
-		WebSearch:      takesWebSearch(s),
-		CodeExecution:  takesWebSearch(s),
-		Vertex:         s.Vertex != nil,
-		CandidateCount: takesCandidateCount(s, req.Stream),
+		ServiceTier:     takesServiceTier(s),
+		WebSearch:       takesWebSearch(s),
+		CodeExecution:   takesWebSearch(s),
+		Vertex:          s.Vertex != nil,
+		CandidateCount:  takesCandidateCount(s, req.Stream),
+		ToolCombination: takesToolCombination(s),
 	})
 	if err != nil {
 		return nil, nil, err
