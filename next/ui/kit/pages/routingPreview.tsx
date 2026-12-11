@@ -148,6 +148,7 @@ const t = strings("routing.preview", {
   back: "back {when}",
   "left.cooling": "Cooling down",
   "left.exhausted": "Limit used up",
+  "left.paid_usage": "Plan used up, paid extra usage not enabled",
   "left.paused": "Provider paused",
   "left.busy": "At their limit of requests at once",
   "left.needs_login": "Needs sign-in",
@@ -448,6 +449,7 @@ function groupTitle(reason: string): string {
   switch (reason) {
     case "cooling":
     case "exhausted":
+    case "paid_usage":
     case "paused":
     case "busy":
     case "needs_login":

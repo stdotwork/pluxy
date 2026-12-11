@@ -287,7 +287,8 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 		l.Unit, l.Note = "", extraUsageOffNote(x.DisabledReason, x.UserDisabled.v)
 		return l, true
 	}
-	if !x.MonthlyLimit.ok && !x.UsedCredits.ok && !x.Utilization.ok {
+	enabled := x.IsEnabled != nil && *x.IsEnabled
+	if !x.MonthlyLimit.ok && !x.UsedCredits.ok && !x.Utilization.ok && !enabled {
 		return protocol.QuotaLimit{}, false
 	}
 	if c := strings.ToLower(strings.TrimSpace(x.Currency)); c != "" {
@@ -312,6 +313,8 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 	if x.SpendLimitReached.v {
 		full := 100.0
 		l.UsedPercent, l.Note = &full, "The monthly spend limit is reached."
+	} else if enabled && !x.MonthlyLimit.ok {
+		l.Unlimited = true
 	}
 	return l, true
 }

@@ -376,12 +376,16 @@ func TestExtraUsageRowSaysWhyItIsOffOrSpent(t *testing.T) {
 		{"off by the user", `{"is_enabled": true, "user_disabled": true}`, "Switched off by the user.", -1, false},
 		{"off, no reason", `{"is_enabled": false}`, "Off.", -1, false},
 		{"monthly limit reached", `{"is_enabled": true, "monthly_limit": 5000, "used_credits": 5000, "utilization": 100, "spend_limit_reached": true}`, "The monthly spend limit is reached.", 100, false},
+		{"on without a cap", `{"is_enabled": true, "monthly_limit": null, "used_credits": 12.5, "utilization": null}`, "", -1, true},
 		{"on", `{"is_enabled": true, "monthly_limit": 5000, "used_credits": 120, "utilization": 2.4, "currency": "USD"}`, "", 2.4, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l, ok := extraUsage(json.RawMessage(c.body))
 			if !ok || !l.Paid || l.ID != "extra_usage" || l.Note != c.note {
 				t.Fatalf("limit = %+v, ok %v, want note %q", l, ok, c.note)
+			}
+			if c.open != (l.Unlimited || l.UsedPercent != nil && *l.UsedPercent < 100) {
+				t.Errorf("limit %+v: open = %v, want %v", l, !c.open, c.open)
 			}
 			if c.percent < 0 && l.UsedPercent != nil || c.percent >= 0 && !near(l.UsedPercent, c.percent) {
 				t.Errorf("used percent = %v, want %v", l.UsedPercent, c.percent)

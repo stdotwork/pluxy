@@ -123,6 +123,7 @@ function usedUp(l: QuotaLimit, now: number): boolean {
   return (
     !l.feature &&
     !l.paid &&
+    !l.models?.length &&
     !l.unlimited &&
     (l.resets_at ?? 0) * 1000 > now &&
     ((l.used_percent !== undefined && l.used_percent >= 100) ||

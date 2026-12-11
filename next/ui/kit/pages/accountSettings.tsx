@@ -190,7 +190,13 @@ export function AccountSettings(props: { account: Account }) {
           [t("priority"), a.priority ?? 0],
           [t("weight"), a.weight],
           [t("disableCooling"), flag(a.disable_cooling)],
-          [t("spendPaidUsage"), flag(a.spend_paid_usage ?? (a.kind === "oauth" ? false : undefined))],
+          [
+            t("spendPaidUsage"),
+            flag(
+              a.spend_paid_usage ??
+                (a.kind === "oauth" && a.extension === "pluxy/claude" ? false : undefined),
+            ),
+          ],
           [t("retry"), a.request_retry ?? t("inherit")],
           [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
@@ -409,7 +415,7 @@ function EditForm(props: {
             checked={draft.disableCooling}
             onChange={(v) => set("disableCooling", v)}
           />
-          {a.kind === "oauth" && (
+          {a.kind === "oauth" && a.extension === "pluxy/claude" && (
             <Switch
               label={t("spendPaidUsage")}
               hint={t("spendPaidUsageHint")}
