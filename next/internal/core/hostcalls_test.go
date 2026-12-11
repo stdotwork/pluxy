@@ -805,8 +805,11 @@ func TestAllowedNativeHeaders(t *testing.T) {
 			}
 		}
 	}
-	if got := allowedNativeHeaders(llm.FormatOpenAIChat, map[string]string{"user-agent": "x"}); got != nil {
-		t.Errorf("openai.chat kept headers %q, want none", got)
+	if got := allowedNativeHeaders(llm.FormatOpenAIChat, map[string]string{"user-agent": "x", "x-app": "cli"}); !maps.Equal(got, map[string]string{"user-agent": "x"}) {
+		t.Errorf("openai.chat kept headers %q, want only user-agent", got)
+	}
+	if got := allowedNativeHeaders(llm.FormatGeminiGenerate, map[string]string{"user-agent": "x"}); got != nil {
+		t.Errorf("gemini.generate_content kept headers %q, want none", got)
 	}
 }
 

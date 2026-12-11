@@ -105,6 +105,7 @@ var chatFormat = clientFormat{
 		return openaichat.NewStreamWriter(w, openaichat.WantsStreamUsage(req))
 	},
 	aggregate: func(llm.Request) aggregator { return openaichat.NewAggregator() },
+	headers:   openaichat.Headers,
 }
 
 // completionsFormat serves OpenAI's legacy text completions as Chat Completions (see
@@ -116,6 +117,7 @@ var completionsFormat = clientFormat{
 		return openaichat.NewCompletionsStreamWriter(w, openaichat.WantsStreamUsage(req))
 	},
 	aggregate: func(llm.Request) aggregator { return openaichat.NewCompletionsAggregator() },
+	headers:   openaichat.Headers,
 }
 
 var responsesFormat = clientFormat{
