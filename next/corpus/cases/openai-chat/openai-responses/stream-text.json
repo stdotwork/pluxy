@@ -158,12 +158,6 @@
       "absent": true
     },
     {
-      "path": "upstream[0].headers.User-Agent",
-      "kind": "intended",
-      "reason": "The OpenAI-compatible extension sends its own default User-Agent instead of the xAI extension identity.",
-      "want": "pluxy-openai-compatible/0.1.0"
-    },
-    {
       "path": "client.events",
       "kind": "intended",
       "reason": "The new core writes Chat chunks from a Codex reply as OpenAI's own Chat streams are written: role and empty content in the first chunk only, finish_reason in its own chunk, usage only in the chunk stream_options.include_usage asks for, no native_finish_reason, and reasoning summary parts joined without a separator. Today's Codex translator repeats the role on every chunk, adds a non-standard native_finish_reason, puts usage on the finish chunk unasked and writes a blank line after each reasoning summary part.",
