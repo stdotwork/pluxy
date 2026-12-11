@@ -490,17 +490,16 @@ func TestAReplyOverItsBudgetWithRefuseEndsWithAnErrorAndNothingAfter(t *testing.
 
 func TestBudgetOfAReplyIsTheTimeInRulesAcrossTheWholeReply(t *testing.T) {
 	delta := slowBody(1)[:2<<10]
+	clock := &stepClock{at: time.Unix(0, 0), step: time.Millisecond}
 	probe := slowReplySet(t, OnErrorRefuse)
 	probe.budget = time.Hour
-	one := time.Duration(1 << 62)
-	for range 3 {
-		c := newCollector(t, probe)
-		start := time.Now()
-		c.push(textDelta(0, delta))
-		one = min(one, time.Since(start))
-	}
+	probe.now = clock.now
+	start := clock.at
+	newCollector(t, probe).push(textDelta(0, delta))
+	one := clock.at.Sub(start)
 	s := slowReplySet(t, OnErrorRefuse)
 	s.budget = 6 * one
+	s.now = clock.now
 	c := newCollector(t, s)
 	pushed := 0
 	for ; pushed < 200 && (len(c.events) == 0 || c.events[len(c.events)-1].Type != llm.EventError); pushed++ {
@@ -512,6 +511,16 @@ func TestBudgetOfAReplyIsTheTimeInRulesAcrossTheWholeReply(t *testing.T) {
 	if pushed < 2 {
 		t.Fatalf("the budget of the whole reply (%v) ran out in the first delta (%v)", s.budget, one)
 	}
+}
+
+type stepClock struct {
+	at   time.Time
+	step time.Duration
+}
+
+func (c *stepClock) now() time.Time {
+	c.at = c.at.Add(c.step)
+	return c.at
 }
 
 func spent(s *Set) { s.budget = -time.Nanosecond }
