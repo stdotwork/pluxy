@@ -36,6 +36,7 @@ func TestRecordsAddUpAcrossRestartsAndPruning(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					s.flushTimeout = time.Hour
 					return s
 				}
 				s := open()
