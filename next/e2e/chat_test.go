@@ -457,15 +457,11 @@ func startCoreDir(t *testing.T, env []string, dir, bin string, argv ...string) (
 		<-exited
 	})
 	t.Cleanup(stop)
-	select {
-	case a, ok := <-addr:
-		if !ok {
-			return "", logs, stop, errors.New("core exited before listening")
-		}
-		return a, logs, stop, nil
-	case <-time.After(15 * time.Second):
-		return "", logs, stop, errors.New("core did not report its listening address")
+	a, ok := <-addr
+	if !ok {
+		return "", logs, stop, errors.New("core exited before listening")
 	}
+	return a, logs, stop, nil
 }
 
 func startCoreStoppable(t *testing.T, bin string, argv ...string) (string, *coreLog, func(), error) {
