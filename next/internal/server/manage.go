@@ -46,7 +46,7 @@ type AccountCheck = management.AccountCheck
 
 func setFields(v *AccountView, a route.Account, state *route.State, hold route.Hold, red AccountRedactor) {
 	v.Priority, v.Weight, v.MaxConcurrency, v.Prefix, v.QuotaOnly = a.Priority, a.Weight, a.MaxConcurrency, a.Prefix, a.QuotaOnly
-	v.DisableCooling, v.RequestRetry = a.DisableCooling, a.RequestRetry
+	v.DisableCooling, v.RequestRetry, v.SpendPaidUsage = a.DisableCooling, a.RequestRetry, a.SpendPaidUsage
 	if state != nil {
 		if q, ok := state.LastQuota(a.ID); ok {
 			v.Quota = &management.QuotaReply{FetchedAt: q.At.UTC(), Source: q.Source, Quota: q.Quota}
@@ -611,6 +611,10 @@ var patchFields = map[string]func(a *route.Account, raw json.RawMessage) error{
 	"quota_only": func(a *route.Account, raw json.RawMessage) error {
 		a.QuotaOnly = false
 		return unmarshalSet(raw, &a.QuotaOnly)
+	},
+	"spend_paid_usage": func(a *route.Account, raw json.RawMessage) error {
+		a.SpendPaidUsage = false
+		return unmarshalSet(raw, &a.SpendPaidUsage)
 	},
 	"disable_cooling": func(a *route.Account, raw json.RawMessage) error {
 		a.DisableCooling = nil
