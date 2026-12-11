@@ -354,10 +354,10 @@ func (m *setupManager) recordImport(config string, rec management.SetupLastImpor
 }
 
 func (m *setupManager) stop() {
+	m.cancel()
 	m.mu.Lock()
 	m.stopped = true
 	m.mu.Unlock()
-	m.cancel()
 	m.wg.Wait()
 }
 

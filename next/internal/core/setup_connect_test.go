@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -785,5 +786,26 @@ func TestDisconnectKeepsTheIndentOfAFile(t *testing.T) {
 	want := "{\n    \"theme\": \"light\",\n    \"permissions\": {\n        \"allow\": [\n            \"Bash(ls)\"\n        ]\n    }\n}\n"
 	if got, _ := os.ReadFile(settings); string(got) != want {
 		t.Errorf("settings after disconnect:\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestInspectionSeparatesARefusedFileFromAnAddOnThatCannotRun(t *testing.T) {
+	for _, c := range []struct {
+		code    string
+		unknown bool
+		refuses bool
+	}{
+		{"refused", false, true},
+		{"invalid_request", false, true},
+		{"permission", false, true},
+		{"extension_unavailable", false, false},
+		{"extension_crashed", false, false},
+		{"incompatible", false, false},
+		{"refused", true, false},
+	} {
+		err := fmt.Errorf("add-on: %w", &host.AppToolError{Code: c.code, Unknown: c.unknown})
+		if got := refusesTheFile(err); got != c.refuses {
+			t.Errorf("refusesTheFile(%s, unknown %v) = %v, want %v", c.code, c.unknown, got, c.refuses)
+		}
 	}
 }
