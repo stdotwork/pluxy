@@ -8,7 +8,7 @@
 # pluxy-pack as the bundled packages, which core installs only when asked.
 
 ARG BUN_VERSION=1.4.3
-ARG GO_VERSION=1.26.11
+ARG GO_VERSION=1.26.12
 ARG ALPINE_VERSION=3.23
 
 # The web panel core embeds. It does not depend on the platform, so it is built once, on the
