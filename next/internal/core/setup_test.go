@@ -109,55 +109,6 @@ func TestInspectClientStates(t *testing.T) {
 		ref = management.ClientStateRefused
 	)
 
-	t.Run("claude-code", func(t *testing.T) {
-		const f = ".claude/settings.json"
-		env := func(base string) string {
-			return `{"$schema": "https://json.schemastore.org/claude-code-settings.json", "env": {"ANTHROPIC_BASE_URL": "` + base +
-				`", "ANTHROPIC_AUTH_TOKEN": "sk-client", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1", "CLAUDE_CODE_AUTO_MODE_SERVER": "0"}}`
-		}
-		run(t, inspectClaudeCode, []step{
-			{"no file", nil, nc},
-			{"empty file", map[string]string{f: " \n"}, nc},
-			{"no base URL", map[string]string{f: `{"env": {"OTHER": "x"}}`}, nc},
-			{"configured", map[string]string{f: env(coreURL)}, ok},
-			{"localhost is another address", map[string]string{f: env("http://localhost:8317")}, nu},
-			{"a final slash is another address", map[string]string{f: env(coreURL + "/")}, nu},
-			{"another port", map[string]string{f: env("http://127.0.0.1:9999")}, nu},
-			{"flags missing", map[string]string{f: `{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317", "ANTHROPIC_AUTH_TOKEN": "sk"}}`}, nu},
-			{"another schema", map[string]string{f: `{"$schema": "https://example.com/s.json"}`}, ref},
-			{"not JSON", map[string]string{f: `{"env": `}, ref},
-			{"byte-order mark", map[string]string{f: "\xEF\xBB\xBF" + env(coreURL)}, ref},
-			{"env not strings", map[string]string{f: `{"env": {"ANTHROPIC_BASE_URL": 1}}`}, ref},
-			{"not an object", map[string]string{f: `[]`}, ref},
-			{"null", map[string]string{f: `null`}, ref},
-		})
-	})
-
-	t.Run("codex", func(t *testing.T) {
-		const f = ".codex/config.toml"
-		run(t, inspectCodex, []step{
-			{"no file", nil, nc},
-			{"no pluxy provider", map[string]string{f: "model = \"x\"\n"}, nc},
-			{"configured without a model catalog", map[string]string{f: `# comment
-model_provider = "pluxy"
-
-[model_providers."pluxy"]
-name = "pluxy"
-base_url = "http://127.0.0.1:8317/v1" # trailing comment
-wire_api = "responses"
-experimental_bearer_token = "sk-client"
-`}, ok},
-			{"dotted keys", map[string]string{f: "model_provider = 'pluxy'\nmodel_providers.pluxy.base_url = \"http://127.0.0.1:8317/v1\"\nmodel_providers.pluxy.experimental_bearer_token = \"sk\"\n"}, ok},
-			{"no /v1", map[string]string{f: "model_provider = \"pluxy\"\n[model_providers.pluxy]\nbase_url = \"http://127.0.0.1:8317\"\nexperimental_bearer_token = \"sk\"\n"}, nu},
-			{"another provider in use", map[string]string{f: "model_provider = \"openai\"\n[model_providers.pluxy]\nbase_url = \"http://127.0.0.1:8317/v1\"\nexperimental_bearer_token = \"sk\"\n"}, nu},
-			{"another wire API", map[string]string{f: "[model_providers.pluxy]\nwire_api = \"chat\"\n"}, ref},
-			{"agents not a table", map[string]string{f: "agents = 1\n"}, ref},
-			{"agents an array of tables", map[string]string{f: "[[agents]]\nenabled = true\n"}, ref},
-			{"providers an inline table", map[string]string{f: "model_providers = { pluxy = { base_url = \"x\" } }\n"}, ref},
-			{"not UTF-8", map[string]string{f: "model = \"\xff\"\n"}, ref},
-		})
-	})
-
 	t.Run("opencode", func(t *testing.T) {
 		const jsonc, json = ".config/opencode/opencode.jsonc", ".config/opencode/opencode.json"
 		configured := `{
@@ -253,6 +204,9 @@ func TestClientSnippetsReadAsConfigured(t *testing.T) {
 			if !ok {
 				t.Fatalf("no client spec for %s", tool)
 			}
+			if spec.inspect == nil {
+				t.Skipf("%s is read through its add-on: TestClientSnippetsReadThroughTheAddOns", tool)
+			}
 			if _, state := spec.inspect(home, coreURL); state != management.ClientStateConfigured {
 				t.Errorf("state %q, want configured; files: %+v", state, snip.Files)
 			}
@@ -319,18 +273,33 @@ func TestCodexSnippetPutsTopLevelKeysBeforeTables(t *testing.T) {
 	}
 
 	const existing = "[projects.\"/work\"]\ntrust_level = \"trusted\"\n"
-	inspect := func(config string) string {
-		home := setTestHome(t)
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h)
+	provider := func(config string) string {
 		writeTestFile(t, filepath.Join(home, ".codex", "config.toml"), config)
-		_, state := inspectCodex(home, coreURL)
-		return state
+		prog, err := c.clientTool(context.Background(), "codex", "Codex CLI", home, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := previewTool(context.Background(), prog, map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read struct {
+			Provider string `json:"provider"`
+		}
+		if err := json.Unmarshal(p.Settings, &read); err != nil {
+			t.Fatal(err)
+		}
+		return read.Provider
 	}
 	keys, table, _ := strings.Cut(text, "\n\n")
-	if got := inspect(keys + "\n\n" + existing + "\n" + table + "\n"); got != management.ClientStateConfigured {
-		t.Errorf("a config that follows the note reads %q, want configured", got)
+	if got := provider(keys + "\n\n" + existing + "\n" + table + "\n"); got != "pluxy" {
+		t.Errorf("a config that follows the note selects the provider %q, want pluxy", got)
 	}
-	if got := inspect(existing + "\n" + text + "\n"); got == management.ClientStateConfigured {
-		t.Errorf("the text appended after a table reads as configured, but its keys are in that table")
+	if got := provider(existing + "\n" + text + "\n"); got == "pluxy" {
+		t.Errorf("the text appended after a table selects the provider, but its keys are in that table")
 	}
 }
 
@@ -610,7 +579,7 @@ func TestScanWritesNothingOutsideItsOwnFolder(t *testing.T) {
 	before := treeOf(t, home)
 	state := filepath.Join(t.TempDir(), "state")
 
-	found := scanMachine(context.Background(), state, "127.0.0.1:8317", false, setupProbeTimeout)
+	found := scanMachine(context.Background(), state, "127.0.0.1:8317", false, setupProbeTimeout, inspectNoAddons)
 	for _, c := range found.Clients {
 		if (c.ID == "claude-code" || c.ID == "codex") && (!c.Installed || c.Version != "2.4.1") {
 			t.Errorf("%s: installed %v, version %q: the probe did not run", c.ID, c.Installed, c.Version)
@@ -779,13 +748,13 @@ func TestSetupSkipWriteFailureIs500AndKeepsState(t *testing.T) {
 func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("PATH", t.TempDir())
-	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"),
-		`{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1234", "ANTHROPIC_AUTH_TOKEN": "k", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1", "CLAUDE_CODE_AUTO_MODE_SERVER": "0"}}`)
+	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
+		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://127.0.0.1:1234/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeTestFile(t, path, safeConfig)
-	claudeState := func(f management.SetupFound) string {
+	openCodeState := func(f management.SetupFound) string {
 		for _, c := range f.Clients {
-			if c.ID == "claude-code" {
+			if c.ID == "opencode" {
 				return c.State
 			}
 		}
@@ -806,8 +775,8 @@ func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 		_, scanning, at, found := c.setup.snapshot()
 		if !scanning && at != nil {
 			kept = *at
-			if s := claudeState(found); s != management.ClientStateConfigured {
-				t.Errorf("claude-code state %q, want configured", s)
+			if s := openCodeState(found); s != management.ClientStateConfigured {
+				t.Errorf("opencode state %q, want configured", s)
 			}
 			break
 		}
@@ -828,17 +797,17 @@ func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	if !firstRun || scanning || at == nil || !at.Equal(kept) {
 		t.Errorf("second start: first run %v, scanning %v, scanned at %v; want the kept scan of %v", firstRun, scanning, at, kept)
 	}
-	if found.Core.Listen != "127.0.0.1:5678" || claudeState(found) != management.ClientStateNeedsUpdate {
-		t.Errorf("second start: listen %q, claude-code %q; want 127.0.0.1:5678 and needs-update", found.Core.Listen, claudeState(found))
+	if found.Core.Listen != "127.0.0.1:5678" || openCodeState(found) != management.ClientStateNeedsUpdate {
+		t.Errorf("second start: listen %q, opencode %q; want 127.0.0.1:5678 and needs-update", found.Core.Listen, openCodeState(found))
 	}
 }
 
 func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
 	home := setTestHome(t)
-	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"),
-		`{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1234", "ANTHROPIC_AUTH_TOKEN": "k", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1", "CLAUDE_CODE_AUTO_MODE_SERVER": "0"}}`)
+	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
+		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://127.0.0.1:1234/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
 	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, setupFileName), `{"format": 0, "first_run": false, "scanned_at": "2026-11-20T00:00:00Z", "found": {"clients": [{"id": "claude-code", "name": "Claude Code", "installed": true, "config": "~/.claude/settings.json", "state": "`+management.ClientStateConfigured+`"}], "sign_ins": [], "imports": [], "core": {"listen": "127.0.0.1:1234", "reachable_from_network": false}}}`)
+	writeTestFile(t, filepath.Join(dir, setupFileName), `{"format": 0, "first_run": false, "scanned_at": "2026-11-20T00:00:00Z", "found": {"clients": [{"id": "opencode", "name": "OpenCode", "installed": true, "config": "~/.config/opencode/opencode.jsonc", "state": "`+management.ClientStateConfigured+`"}], "sign_ins": [], "imports": [], "core": {"listen": "127.0.0.1:1234", "reachable_from_network": false}}}`)
 	target := func() (string, bool) { return "127.0.0.1:1234", true }
 	m := newSetupManager(filepath.Join(dir, setupFileName), target, false)
 	defer m.stop()
@@ -846,12 +815,12 @@ func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
 	_, _, _, found := m.snapshot()
 	state := ""
 	for _, c := range found.Clients {
-		if c.ID == "claude-code" {
+		if c.ID == "opencode" {
 			state = c.State
 		}
 	}
 	if state != management.ClientStateNeedsUpdate {
-		t.Errorf("claude-code state %q after a tls-only change, want needs-update", state)
+		t.Errorf("opencode state %q after a tls-only change, want needs-update", state)
 	}
 }
 
@@ -1105,7 +1074,7 @@ func TestUnreadToolsAreUnchecked(t *testing.T) {
 		}
 		kept.Clients = append(kept.Clients, management.SetupClient{ID: id, Installed: true, State: management.ClientStateNotConfigured})
 	}
-	for _, c := range refreshCoreState(kept, "127.0.0.1:8317", false).Clients {
+	for _, c := range refreshCoreState(context.Background(), kept, "127.0.0.1:8317", false, inspectNoAddons).Clients {
 		if c.State != management.ClientStateUnchecked {
 			t.Errorf("%s: refreshed state %q, want %q", c.ID, c.State, management.ClientStateUnchecked)
 		}

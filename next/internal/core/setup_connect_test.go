@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -110,6 +112,31 @@ func installClientTools(t *testing.T, h http.Handler) {
 	}
 }
 
+var inspectNoAddons clientInspector = (&setupManager{}).inspectClient
+
+var tokenInFile = regexp.MustCompile(`(?:ANTHROPIC_AUTH_TOKEN"\s*:\s*"|experimental_bearer_token\s*=\s*")([^"]+)"`)
+
+func writtenToken(b []byte) string {
+	if m := tokenInFile.FindSubmatch(b); m != nil {
+		return string(m[1])
+	}
+	return ""
+}
+
+func startConnectCore(t *testing.T, config string) (*Core, http.Handler) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Start(Options{ConfigPath: path, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	return c, c.Management()
+}
+
 func connectHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -171,7 +198,7 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := claudeToken(b)
+	token := writtenToken(b)
 	cfg, _ := os.ReadFile(cfgPath)
 	if token == "" || !strings.Contains(string(cfg), token) || strings.Contains(body, token) {
 		t.Errorf("the file's key %q is not a key in the config, or the reply shows it: %s", token, body)
@@ -228,11 +255,11 @@ func TestConnectDisconnectCodex(t *testing.T) {
 		reply.Key == nil || reply.Key.Label != "Codex" || reply.Model != "gpt-6-luna" {
 		t.Fatalf("connect = %d %+v %s", rec.Code, reply, rec.Body)
 	}
-	if _, state := inspectCodex(home, connectURL); state != stateConfigured {
-		t.Errorf("config after connect reads %q", state)
+	if reply.Client.State != stateConfigured {
+		t.Errorf("config after connect reads %q", reply.Client.State)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "config.toml"))
-	if !strings.Contains(string(b), `model = "gpt-6-luna"`) || codexToken(b) == "" {
+	if !strings.Contains(string(b), `model = "gpt-6-luna"`) || writtenToken(b) == "" {
 		t.Errorf("config after connect:\n%s", b)
 	}
 	if code, again, body := connectCall(t, h, "connect", "codex"); code != http.StatusOK || again.KeyMade || again.Files[0].Change != management.ClientFileUnchanged {
@@ -317,7 +344,7 @@ func TestConnectWritesWhereALinkPoints(t *testing.T) {
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("the link after connect: %v, %v; want it kept", fi, err)
 	}
-	if b, _ := os.ReadFile(elsewhere); claudeToken(b) == "" {
+	if b, _ := os.ReadFile(elsewhere); writtenToken(b) == "" {
 		t.Errorf("the file the link points to has no key after connect:\n%s", b)
 	}
 	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK {
@@ -488,6 +515,9 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
 		}
 		spec, _ := clientSpecByID(tool)
+		if spec.inspect == nil {
+			continue
+		}
 		if _, state := spec.inspect(home, core); state != stateConfigured {
 			t.Errorf("%s at %s reads %q against %s", tool, reached, state, core)
 		}
@@ -593,8 +623,8 @@ func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
 		reply.Files[1] != (management.ClientConnectionFile{Path: "~/.codex/pluxy-model-catalog.json", Change: management.ClientFileCreated}) {
 		t.Fatalf("connect with no ~/.codex = %d %s", code, body)
 	}
-	if _, state := inspectCodex(home, connectURL); state != stateConfigured {
-		t.Errorf("config after connect reads %q", state)
+	if reply.Client.State != stateConfigured {
+		t.Errorf("config after connect reads %q", reply.Client.State)
 	}
 	code, off, body := connectCall(t, h, "disconnect", "codex")
 	if code != http.StatusOK || len(off.Files) != 2 || off.Files[0].Change != management.ClientFileRemoved || off.Files[1].Change != management.ClientFileRemoved {
@@ -607,5 +637,93 @@ func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
 	}
 	if fi, err := os.Stat(filepath.Join(home, ".codex")); err != nil || !fi.IsDir() {
 		t.Errorf("~/.codex after disconnect: %v, want the folder kept", err)
+	}
+}
+
+func TestDetectionReadsThroughTheAddOns(t *testing.T) {
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	state := func(tool string) string {
+		spec, _ := clientSpecByID(tool)
+		_, got := c.inspectAddon(context.Background(), spec, home, connectURL)
+		return got
+	}
+	claudeEnv := func(base string) string {
+		return `{"env": {"ANTHROPIC_BASE_URL": "` + base + `", "ANTHROPIC_AUTH_TOKEN": "sk-client", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1", "CLAUDE_CODE_AUTO_MODE_SERVER": "0"}}`
+	}
+	claude := filepath.Join(home, ".claude", "settings.json")
+	writeTestFile(t, claude, claudeEnv(connectURL))
+	if got := state("claude-code"); got != stateNotConfigured {
+		t.Errorf("a configured file with the add-on not installed reads %q, want %q", got, stateNotConfigured)
+	}
+	installClientTools(t, h)
+
+	for _, step := range []struct {
+		name, file, want string
+	}{
+		{"no file", "", stateNotConfigured},
+		{"empty file", " \n", stateNotConfigured},
+		{"no base URL", `{"env": {"OTHER": "x"}}`, stateNotConfigured},
+		{"configured", claudeEnv(connectURL), stateConfigured},
+		{"localhost is another address", claudeEnv("http://localhost:8317"), stateNeedsUpdate},
+		{"a final slash is another address", claudeEnv(connectURL + "/"), stateNeedsUpdate},
+		{"another port", claudeEnv("http://127.0.0.1:9999"), stateNeedsUpdate},
+		{"flags missing", `{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317", "ANTHROPIC_AUTH_TOKEN": "sk"}}`, stateNeedsUpdate},
+		{"not JSON", `{"env": `, stateRefused},
+		{"env not strings", `{"env": {"ANTHROPIC_BASE_URL": 1}}`, stateRefused},
+		{"not an object", `[]`, stateRefused},
+	} {
+		if step.file == "" {
+			os.Remove(claude)
+		} else {
+			writeTestFile(t, claude, step.file)
+		}
+		if got := state("claude-code"); got != step.want {
+			t.Errorf("claude-code, %s: state %q, want %q", step.name, got, step.want)
+		}
+	}
+
+	codex := filepath.Join(home, ".codex", "config.toml")
+	const provider = "model_provider = \"pluxy\"\n[model_providers.pluxy]\nname = \"pluxy\"\nbase_url = \"http://127.0.0.1:8317/v1\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"sk-client\"\n"
+	for _, step := range []struct {
+		name, file, want string
+	}{
+		{"no file", "", stateNotConfigured},
+		{"no pluxy provider", "model = \"x\"\n", stateNotConfigured},
+		{"no model catalog", provider, stateNeedsUpdate},
+		{"another address", strings.Replace(provider, "8317", "9999", 1), stateNeedsUpdate},
+		{"not TOML", "model = \n", stateRefused},
+	} {
+		if step.file == "" {
+			os.Remove(codex)
+		} else {
+			writeTestFile(t, codex, step.file)
+		}
+		if got := state("codex"); got != step.want {
+			t.Errorf("codex, %s: state %q, want %q", step.name, got, step.want)
+		}
+	}
+
+	os.Remove(codex)
+	code, reply, body := connectCall(t, h, "connect", "codex")
+	if code != http.StatusOK || reply.Client.State != stateConfigured || state("codex") != stateConfigured {
+		t.Fatalf("connect codex = %d %s, state %q", code, body, state("codex"))
+	}
+	b, _ := os.ReadFile(codex)
+	writeTestFile(t, codex, strings.Replace(string(b), "127.0.0.1:8317", "localhost:8317", 1))
+	if got := state("codex"); got != stateNeedsUpdate {
+		t.Errorf("codex pointed at localhost reads %q, want %q", got, stateNeedsUpdate)
+	}
+}
+
+func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h)
+	snip, _ := ClientSnippetFor("claude-code", connectURL, connectKey, "claude-sonnet-5-5")
+	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"), snip.Files[0].Content)
+	spec, _ := clientSpecByID("claude-code")
+	if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
+		t.Errorf("Claude Code's paste text reads %q, want %q", got, stateConfigured)
 	}
 }

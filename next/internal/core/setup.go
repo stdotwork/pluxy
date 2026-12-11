@@ -60,6 +60,8 @@ type setupManager struct {
 	coreTarget func() (listen string, tlsEnable bool)
 	timeout    time.Duration
 
+	inspectAddon clientInspector
+
 	toolsMu sync.Mutex
 
 	mu        sync.Mutex
@@ -254,7 +256,7 @@ func (m *setupManager) listening(listen string, tlsEnable bool) {
 		return
 	}
 	m.statesFor = statesFor
-	refreshed := refreshCoreState(m.found, listen, tlsEnable)
+	refreshed := refreshCoreState(m.ctx, m.found, listen, tlsEnable, m.inspectClient)
 	if slices.Equal(refreshed.Clients, m.found.Clients) && refreshed.Core == m.found.Core {
 		return
 	}
@@ -283,7 +285,7 @@ func (m *setupManager) runLoop() {
 	defer m.wg.Done()
 	for {
 		listen, tlsEnable := m.coreTarget()
-		found := scanMachine(m.ctx, filepath.Dir(m.statePath), listen, tlsEnable, m.timeout)
+		found := scanMachine(m.ctx, filepath.Dir(m.statePath), listen, tlsEnable, m.timeout, m.inspectClient)
 		m.mu.Lock()
 		if m.ctx.Err() != nil {
 			m.scanning, m.rescan = false, false
@@ -291,7 +293,7 @@ func (m *setupManager) runLoop() {
 			return
 		}
 		now := time.Now().UTC()
-		m.found = refreshCoreState(found, listen, tlsEnable)
+		m.found = refreshCoreState(m.ctx, found, listen, tlsEnable, m.inspectClient)
 		m.scannedAt = &now
 		m.statesFor = coreAddress(listen, tlsEnable)
 		if err := m.saveLocked(); err != nil {
@@ -800,7 +802,19 @@ func coreAddress(listen string, tlsEnable bool) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-func refreshCoreState(found management.SetupFound, listen string, tlsEnable bool) management.SetupFound {
+type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string)
+
+func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+	switch {
+	case spec.inspect != nil:
+		return spec.inspect(home, coreURL)
+	case m.inspectAddon == nil:
+		return spec.display, stateNotConfigured
+	}
+	return m.inspectAddon(ctx, spec, home, coreURL)
+}
+
+func refreshCoreState(ctx context.Context, found management.SetupFound, listen string, tlsEnable bool, inspect clientInspector) management.SetupFound {
 	found.Core = setupCoreInfo(listen)
 	home := userHomeDir()
 	coreURL := coreAddress(listen, tlsEnable)
@@ -808,7 +822,7 @@ func refreshCoreState(found management.SetupFound, listen string, tlsEnable bool
 	for i := range found.Clients {
 		c := &found.Clients[i]
 		if spec, ok := clientSpecByID(c.ID); ok {
-			c.Config, c.State = spec.inspect(home, coreURL)
+			c.Config, c.State = inspect(ctx, spec, home, coreURL)
 		}
 	}
 	return found
@@ -829,6 +843,7 @@ type clientProbeSpec struct {
 	paths     func(home string) []string
 	apps      func(home string) []string
 	noVersion bool
+	display   string
 	inspect   func(home, coreURL string) (cfg string, state string)
 }
 
@@ -844,7 +859,7 @@ var clientSpecs = []clientProbeSpec{
 				filepath.Join(home, ".claude", "local", exe),
 			}
 		},
-		inspect: inspectClaudeCode,
+		display: "~/.claude/settings.json",
 	},
 	{
 		id:      "codex",
@@ -853,7 +868,7 @@ var clientSpecs = []clientProbeSpec{
 		paths: func(home string) []string {
 			return []string{filepath.Join(home, ".local", "bin", exeName("codex"))}
 		},
-		inspect: inspectCodex,
+		display: "~/.codex/config.toml",
 	},
 	{
 		id:      "opencode",
@@ -986,7 +1001,7 @@ func exeName(name string) string {
 	return name
 }
 
-func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, timeout time.Duration) management.SetupFound {
+func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, timeout time.Duration, inspect clientInspector) management.SetupFound {
 	home := userHomeDir()
 	coreURL := coreAddress(listen, tlsEnable)
 	clients := make([]management.SetupClient, len(clientSpecs))
@@ -1004,7 +1019,7 @@ func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, ti
 			} else if spec.apps != nil {
 				installed = slices.ContainsFunc(spec.apps(home), isDir)
 			}
-			cfg, state := spec.inspect(home, coreURL)
+			cfg, state := inspect(ctx, spec, home, coreURL)
 			clients[i] = management.SetupClient{
 				ID:        spec.id,
 				Name:      spec.name,
