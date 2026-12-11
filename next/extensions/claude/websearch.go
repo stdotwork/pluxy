@@ -6,9 +6,10 @@ import (
 	"sync"
 )
 
-// Anthropic encrypts a web_search_result's encrypted_content for the credential that ran the
-// search and refuses it from another credential (a 400 naming the search_result block), while
-// routing can send a client's history to any of the extension's accounts.
+// Anthropic refuses a web_search_result's encrypted_content or a citation's encrypted_index that
+// another credential's search made (a 400 naming the search_result or text block), while routing
+// can send a client's history to any of the extension's accounts:
+// https://code.claude.com/docs/en/errors#invalid-encrypted-content-in-search-result-block
 
 const searchOwnerMax = 16384
 
@@ -54,29 +55,47 @@ func (c *searchOwnersCache) mintedBy(enc, account string) bool {
 	return !recorded || owner == account
 }
 
-type searchResultBlock struct {
+type replyEvent struct {
 	Type         string `json:"type"`
 	ContentBlock struct {
-		Type    string          `json:"type"`
-		Content json.RawMessage `json:"content"`
+		Type      string          `json:"type"`
+		Content   json.RawMessage `json:"content"`
+		Citations []citation      `json:"citations"`
 	} `json:"content_block"`
+	Delta struct {
+		Type     string   `json:"type"`
+		Citation citation `json:"citation"`
+	} `json:"delta"`
+}
+
+type citation struct {
+	EncryptedIndex string `json:"encrypted_index"`
 }
 
 func rememberSearchResults(raw json.RawMessage, account string) {
 	if account == "" || len(raw) == 0 {
 		return
 	}
-	var ev searchResultBlock
-	if json.Unmarshal(raw, &ev) != nil || ev.Type != "content_block_start" || ev.ContentBlock.Type != "web_search_tool_result" {
+	var ev replyEvent
+	if json.Unmarshal(raw, &ev) != nil {
 		return
 	}
-	var entries []struct {
-		EncryptedContent string `json:"encrypted_content"`
-	}
-	if json.Unmarshal(ev.ContentBlock.Content, &entries) != nil {
-		return
-	}
-	for _, e := range entries {
-		searchOwners.remember(e.EncryptedContent, account)
+	switch {
+	case ev.Type == "content_block_start" && ev.ContentBlock.Type == "web_search_tool_result":
+		var entries []struct {
+			EncryptedContent string `json:"encrypted_content"`
+		}
+		if json.Unmarshal(ev.ContentBlock.Content, &entries) != nil {
+			return
+		}
+		for _, e := range entries {
+			searchOwners.remember(e.EncryptedContent, account)
+		}
+	case ev.Type == "content_block_start" && ev.ContentBlock.Type == "text":
+		for _, c := range ev.ContentBlock.Citations {
+			searchOwners.remember(c.EncryptedIndex, account)
+		}
+	case ev.Type == "content_block_delta" && ev.Delta.Type == "citations_delta":
+		searchOwners.remember(ev.Delta.Citation.EncryptedIndex, account)
 	}
 }
