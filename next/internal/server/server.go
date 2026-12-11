@@ -98,6 +98,8 @@ type aggregator interface {
 // lossReporter is a writer or aggregator that reports what the client format could not carry.
 type lossReporter interface{ Losses() []llm.Loss }
 
+var userAgentHeader = []string{"user-agent"}
+
 var chatFormat = clientFormat{
 	format: llm.FormatOpenAIChat,
 	parse:  bodyOnly(openaichat.ParseRequest),
@@ -105,6 +107,7 @@ var chatFormat = clientFormat{
 		return openaichat.NewStreamWriter(w, openaichat.WantsStreamUsage(req))
 	},
 	aggregate: func(llm.Request) aggregator { return openaichat.NewAggregator() },
+	headers:   userAgentHeader,
 }
 
 // completionsFormat serves OpenAI's legacy text completions as Chat Completions (see
@@ -116,6 +119,7 @@ var completionsFormat = clientFormat{
 		return openaichat.NewCompletionsStreamWriter(w, openaichat.WantsStreamUsage(req))
 	},
 	aggregate: func(llm.Request) aggregator { return openaichat.NewCompletionsAggregator() },
+	headers:   userAgentHeader,
 }
 
 var responsesFormat = clientFormat{
