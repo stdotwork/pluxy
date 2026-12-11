@@ -43,8 +43,11 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 					return nil, nil, err
 				}
 			}
-			var foreign, repaired, fitted, sampling, cached []llm.Loss
+			var foreign, foreignSearch, repaired, fitted, sampling, cached []llm.Loss
 			if body, foreign, err = anthropicmessages.DropForeignThinking(body, req.Model); err != nil {
+				return nil, nil, err
+			}
+			if body, foreignSearch, err = anthropicmessages.DropForeignSearch(body, opts.SearchResultOwned); err != nil {
 				return nil, nil, err
 			}
 			if body, repaired, err = anthropicmessages.RepairTurns(body, req.Model); err != nil {
@@ -63,7 +66,7 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 			if body, cached, err = fitCacheBreakpoints(body, cacheTTL, !anthropicmessages.IsClaudeCode(n.Headers)); err != nil {
 				return nil, nil, err
 			}
-			for _, l := range slices.Concat(losses, foreign, repaired, fitted, sampling, upstream, cached) {
+			for _, l := range slices.Concat(losses, foreign, foreignSearch, repaired, fitted, sampling, upstream, cached) {
 				tr.Losses = llm.AddLoss(tr.Losses, l)
 			}
 			if err := refuseDrops(req, tr); err != nil {
