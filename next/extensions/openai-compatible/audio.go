@@ -144,6 +144,10 @@ func audioMultipart(raw json.RawMessage) ([]byte, string, error) {
 		return nil, "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "the audio request's file is not base64", Scope: llm.ScopeRequest}
 	}
 
+	if err := checkPartMediaType(file.ContentType); err != nil {
+		return nil, "", err
+	}
+
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	keys := make([]string, 0, len(fields))
