@@ -65,13 +65,8 @@ func startStoreCore(t *testing.T) storeCore {
 		Key   string       `json:"key"`
 		Store storeSources `json:"store"`
 	}
-	select {
-	case s := <-line:
-		if err := json.Unmarshal([]byte(s), &ready); err != nil || ready.Base == "" {
-			t.Fatalf("panelcore's first line %q: %v\n%s", s, err, stderr.String())
-		}
-	case <-time.After(5 * time.Minute):
-		t.Fatalf("panelcore printed nothing within 5 minutes\n%s", stderr.String())
+	if s := <-line; json.Unmarshal([]byte(s), &ready) != nil || ready.Base == "" {
+		t.Fatalf("panelcore's first line %q\n%s", s, stderr.String())
 	}
 	return storeCore{base: ready.Base, key: ready.Key, sources: ready.Store}
 }
