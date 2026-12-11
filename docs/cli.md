@@ -608,7 +608,7 @@ Forget what routing holds against an account.
 
 ### `pluxy account test <id>`
 
-Send one small request through an account. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2.
+Send one small request through an account. An account that only shows its quota (`quota_only`) takes none: core refuses it and the command exits 2. A test that works also ends a ban routing put on the account.
 
 | Flag | What it does |
 | --- | --- |

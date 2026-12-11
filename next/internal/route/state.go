@@ -504,13 +504,26 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 			s.drop(k)
 		}
 	}
+	var lifted []string
 	for id := range revs {
 		delete(s.last, id)
 		s.distrust(id)
 		delete(s.read, id)
 		delete(s.streaks, id)
+		if ban, ok := s.bans[id]; ok && ban.class == outSignIn {
+			delete(s.bans, id)
+			delete(s.banLevels, id)
+			s.unbannedSeq[id] = max(s.unbannedSeq[id], s.seq, ban.mark)
+			lifted = append(lifted, id)
+		}
+	}
+	if len(lifted) > 0 {
+		s.notify()
 	}
 	s.mu.Unlock()
+	for _, id := range lifted {
+		log.Printf("routing: account %q is back: its settings changed", id)
+	}
 	for _, a := range fresh {
 		a.rev = revs[a.ID]
 	}

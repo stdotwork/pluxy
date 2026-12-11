@@ -307,3 +307,47 @@ func TestATakeOutKeepsNoKeyTheRefusalEchoed(t *testing.T) {
 		}
 	}
 }
+
+func TestChangedSettingsEndAnAccountsBan(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.on("a", keyRefused())
+	for range 3 {
+		h.runOK("m")
+	}
+	if got := h.healthOf("a"); got.State != HealthNeedsLogin {
+		t.Fatalf("a after three refusals = %+v, want needs_login", got)
+	}
+	same := func(old, cur *Account) bool { return string(old.Settings) == string(cur.Settings) }
+	if err := h.r.SetAccounts([]Account{{ID: "a"}, {ID: "b"}}, same); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.healthOf("a"); got.State != HealthNeedsLogin {
+		t.Fatalf("a after accounts set with its settings as they were = %+v, want it still out", got)
+	}
+	if err := h.r.SetAccounts([]Account{{ID: "a", Settings: json.RawMessage(`{"base_url":"https://gateway.example"}`)}, {ID: "b"}}, same); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.healthOf("a"); got.State != HealthOK {
+		t.Fatalf("a after its settings changed = %+v, want ok", got)
+	}
+	h.attempts = nil
+	h.runOK("m")
+	h.wantAttempts("a", "b")
+}
+
+func TestAnAnsweredTestEndsASignInRefusalAndLeavesAProviderRefusal(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.on("a", keyRefused())
+	h.takeOut("m")
+	if !h.r.state.Answered("a") {
+		t.Fatal("Answered = false for an account out for a refused sign-in, want its refusal ended")
+	}
+	if got := h.healthOf("a"); got.State != HealthOK {
+		t.Fatalf("a after an answered test = %+v, want ok", got)
+	}
+	h.on("b", closed())
+	h.takeOut("m")
+	if h.r.state.Answered("b") {
+		t.Fatal("Answered = true for an account the provider closed, want its refusal to stay")
+	}
+}
