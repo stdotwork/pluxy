@@ -617,9 +617,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			bindStoredResponse(bindings, ev.Response, req, served.Load())
 		}
 	}
+	shown := echoedRequest(req, t.replyModel)
 	if !req.Stream {
 		open.shareHeaders(func(w http.ResponseWriter) { f.writeRateLimitHeaders(w, replyHeaders) })
-		agg := f.aggregate(req)
+		agg := f.aggregate(shown)
 		defer func() { logTranslation(r, request, agg) }()
 		tooLarge := func() {
 			fail(&llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply is larger than %d MiB, the limit for a non-streamed response; send the request with \"stream\": true", MaxResponseBody>>20)})
@@ -682,7 +683,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		defer ka.stop()
 		out, flush = ka, ka.Flush
 	}
-	sw := f.stream(out, req)
+	sw := f.stream(out, shown)
 	defer func() { logTranslation(r, request, sw) }()
 	for {
 		// Writes block while the client is slow, and the next event is not read until the

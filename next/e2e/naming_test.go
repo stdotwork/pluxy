@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -100,6 +101,58 @@ func TestThinkingSuffixesInModelNames(t *testing.T) {
 	var saw extensionSaw
 	if err := json.NewDecoder(strings.NewReader(test.Result.Reply)).Decode(&saw); err != nil || saw.Model != "request-echo" || saw.Suffix != "low" {
 		t.Errorf("an account test of request-echo(low) reached the extension as %s, %v", test.Result.Reply, err)
+	}
+}
+
+func TestResponsesReplyEchoesTheModelAsAsked(t *testing.T) {
+	base := startTestextCore(t, nil, map[string]any{"id": "a", "models": []any{
+		map[string]any{"name": "request-echo", "alias": "pro"},
+	}})
+	for _, c := range []struct {
+		asked  string
+		stream bool
+		want   string
+	}{
+		{"pro(high)", false, "pro(high)"},
+		{"pro(HIGH)", false, "pro(high)"},
+		{"pro", false, "pro"},
+		{"pro(high)", true, "pro(high)"},
+		{"pro", true, "pro"},
+	} {
+		body := `{"model":"` + c.asked + `","stream":` + strconv.FormatBool(c.stream) + `,"input":"hi"}`
+		resp := postPath(t, context.Background(), base, "/v1/responses", clientKey, body)
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", c.asked, resp.StatusCode, raw)
+		}
+		if !c.stream {
+			var reply struct {
+				Model string `json:"model"`
+			}
+			if err := json.Unmarshal(raw, &reply); err != nil || reply.Model != c.want {
+				t.Errorf("%s: the reply names the model %q (%v), want %q", c.asked, reply.Model, err, c.want)
+			}
+			continue
+		}
+		var named []string
+		for line := range strings.Lines(string(raw)) {
+			data, ok := strings.CutPrefix(line, "data: ")
+			if !ok {
+				continue
+			}
+			var ev struct {
+				Response struct {
+					Model string `json:"model"`
+				} `json:"response"`
+			}
+			if json.Unmarshal([]byte(data), &ev) == nil && ev.Response.Model != "" {
+				named = append(named, ev.Response.Model)
+			}
+		}
+		if len(named) == 0 || slices.ContainsFunc(named, func(m string) bool { return m != c.want }) {
+			t.Errorf("%s streamed: the events name the models %q, want %q in each", c.asked, named, c.want)
+		}
 	}
 }
 

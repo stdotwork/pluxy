@@ -33,6 +33,13 @@ func TakeThinkingSuffix(req *llm.Request) {
 	req.Native = &native
 }
 
+func echoedRequest(req llm.Request, replyModel string) llm.Request {
+	if replyModel == "" {
+		req.Model = askedModel(req)
+	}
+	return req
+}
+
 func askedModel(req llm.Request) string {
 	if s := req.Options.ThinkingSuffix; req.Model != "" && s != "" {
 		return req.Model + "(" + s + ")"
