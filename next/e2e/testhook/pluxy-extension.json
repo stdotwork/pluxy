@@ -38,9 +38,9 @@
       {"id": "gate-pass", "phase": "request", "mode": "gate", "on_error": "pass", "budget_ms": 1000},
       {"id": "gate-refuse", "phase": "request", "mode": "gate", "on_error": "refuse", "budget_ms": 1000},
       {"id": "observe-last", "phase": "request", "mode": "observe", "fields": ["messages.last"]},
-      {"id": "rewrite", "phase": "request", "mode": "transform", "formats": ["anthropic.messages", "openai.chat", "openai.responses"]},
-      {"id": "skip-account", "phase": "attempt", "mode": "gate", "on_error": "pass"},
-      {"id": "set-header", "phase": "attempt", "mode": "transform"},
+      {"id": "rewrite", "phase": "request", "mode": "transform", "budget_ms": 2000, "formats": ["anthropic.messages", "openai.chat", "openai.responses"]},
+      {"id": "skip-account", "phase": "attempt", "mode": "gate", "on_error": "pass", "budget_ms": 2000},
+      {"id": "set-header", "phase": "attempt", "mode": "transform", "budget_ms": 2000},
       {"id": "tap-reply", "phase": "reply", "mode": "observe", "budget_ms": 2000}
     ]
   }
