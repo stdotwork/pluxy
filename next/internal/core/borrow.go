@@ -79,8 +79,7 @@ func cleanText(s string) string {
 	return s
 }
 
-func (c *Core) wakeForLeases() {
-	now := time.Now()
+func (c *Core) wakeForLeases(now time.Time) {
 	var next time.Time
 	for _, r := range c.creds.Records() {
 		if _, at := c.creds.WaitingForHome(r, now); at.After(now) && (next.IsZero() || at.Before(next)) {
