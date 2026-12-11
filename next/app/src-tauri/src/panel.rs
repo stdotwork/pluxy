@@ -116,8 +116,8 @@ mod linux {
     const COLOR_SCHEME: &str = "color-scheme";
     const READ_MS: i32 = 10_000;
 
-    fn innermost(mut v: Variant) -> Variant {
-        while let Some(inner) = v.as_variant() {
+    pub(super) fn innermost(mut v: Variant) -> Variant {
+        while let Some(inner) = v.is::<Variant>().then(|| v.as_variant()).flatten() {
             v = inner;
         }
         v
@@ -194,5 +194,29 @@ mod tests {
         assert_eq!(from_color_scheme(1), Panel::Dark);
         assert_eq!(from_color_scheme(2), Panel::Light);
         assert_eq!(from_color_scheme(7), Panel::Dark);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_color_scheme_read_logs_no_glib_criticals() {
+        use gtk::glib::{self, LogLevels, ToVariant};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let criticals = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&criticals);
+        let handler = glib::log_set_handler(
+            Some("GLib"),
+            LogLevels::LEVEL_CRITICAL,
+            false,
+            false,
+            move |_, _, _| {
+                seen.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        let reply = 2u32.to_variant().to_variant().to_variant();
+        let scheme = linux::innermost(reply).get::<u32>();
+        glib::log_remove_handler(Some("GLib"), handler);
+        assert_eq!(scheme, Some(2));
+        assert_eq!(criticals.load(Ordering::SeqCst), 0);
     }
 }
