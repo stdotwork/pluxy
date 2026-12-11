@@ -263,33 +263,31 @@ func TestCodeExecutionToGeminiCombinations(t *testing.T) {
 		t.Errorf("web_search + code_execution: unexpected dropped losses: %+v", trWS.Losses)
 	}
 
-	for _, model := range []string{"gemini-2.5-flash", "gemini-4-hydrogen"} {
-		reqFn, err := openairesponses.ParseRequest([]byte(`{
-			"model":"` + model + `",
-			"input":"compute or call weather",
-			"tools":[
-				{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}},
-				{"type":"code_interpreter","container":{"type":"auto"}}
-			]
-		}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		reqFn = roundTripReq(t, reqFn)
-		bodyFn, trFn, err := buildBodyOn(reqFn, settings{BaseURL: defaultBaseURL})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var gotFn struct {
-			Tools []map[string]json.RawMessage `json:"tools"`
-		}
-		_ = json.Unmarshal(bodyFn, &gotFn)
-		if len(gotFn.Tools) != 1 || gotFn.Tools[0]["functionDeclarations"] == nil || gotFn.Tools[0]["codeExecution"] != nil {
-			t.Errorf("model %s with fn: tools = %v, want only functionDeclarations (body: %s)", model, gotFn.Tools, bodyFn)
-		}
-		if !slices.Contains(trFn.DroppedPaths(), "tools[1]") {
-			t.Errorf("model %s with fn: dropped = %v, want tools[1] in %+v", model, trFn.DroppedPaths(), trFn.Losses)
-		}
+	reqFn, err := openairesponses.ParseRequest([]byte(`{
+		"model":"gemini-2.5-flash",
+		"input":"compute or call weather",
+		"tools":[
+			{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}},
+			{"type":"code_interpreter","container":{"type":"auto"}}
+		]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqFn = roundTripReq(t, reqFn)
+	bodyFn, trFn, err := buildBodyOn(reqFn, settings{BaseURL: defaultBaseURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotFn struct {
+		Tools []map[string]json.RawMessage `json:"tools"`
+	}
+	_ = json.Unmarshal(bodyFn, &gotFn)
+	if len(gotFn.Tools) != 1 || gotFn.Tools[0]["functionDeclarations"] == nil || gotFn.Tools[0]["codeExecution"] != nil {
+		t.Errorf("with fn: tools = %v, want only functionDeclarations (body: %s)", gotFn.Tools, bodyFn)
+	}
+	if !slices.Contains(trFn.DroppedPaths(), "tools[1]") {
+		t.Errorf("with fn: dropped = %v, want tools[1] in %+v", trFn.DroppedPaths(), trFn.Losses)
 	}
 }
 

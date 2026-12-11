@@ -78,6 +78,10 @@ type EncodeOptions struct {
 	CodeExecution  bool
 	Vertex         bool
 	CandidateCount bool
+	// ToolCombination is set for an upstream that takes built-in tools beside function
+	// declarations when toolConfig.includeServerSideToolInvocations is true: the Gemini API at its
+	// own host, not Vertex AI.
+	ToolCombination bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -132,6 +136,8 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			break
 		}
 	}
+	combineTools := hasFunctionTools && opts.ToolCombination && models.Gemini(req.Model).CombinesFunctionTools
+	separateTools := hasFunctionTools && !combineTools
 	var decls []json.RawMessage
 	var tools []json.RawMessage
 	hasOwnTools := false
@@ -164,7 +170,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				droppedBuiltIn = true
 				continue
 			}
-			if hasFunctionTools {
+			if separateTools {
 				e.lose(llm.LossDropped, p, "GenerateContent does not combine codeExecution with functionDeclarations")
 				droppedBuiltIn = true
 				continue
@@ -196,7 +202,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				e.lose(llm.LossDropped, p, fmt.Sprintf("GenerateContent model %q does not support googleSearch", req.Model))
 				continue
 			}
-			if hasFunctionTools {
+			if separateTools {
 				e.lose(llm.LossDropped, p, "GenerateContent does not combine googleSearch with functionDeclarations")
 				continue
 			}
@@ -222,7 +228,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				why = "nothing says this upstream takes a URL context tool, so it is not sent"
 			case !caps.WebSearch:
 				why = fmt.Sprintf("GenerateContent model %q does not support urlContext", req.Model)
-			case hasFunctionTools:
+			case separateTools:
 				why = "GenerateContent does not combine urlContext with functionDeclarations"
 			case structured && !caps.CombinesStructuredOutput:
 				why = fmt.Sprintf("GenerateContent model %q does not combine urlContext with structured output", req.Model)
@@ -257,6 +263,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 		decls = append(decls, marshalWith(fd, e.kept(t.Origin)))
 	}
+	builtInSent := searchSent || urlContextSent
 	if len(codeTools) > 0 {
 		var why string
 		switch {
@@ -272,6 +279,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				tools = slices.Delete(tools, codeTools[k].at, codeTools[k].at+1)
 			}
 		}
+		builtInSent = builtInSent || why == ""
 		for _, c := range codeTools {
 			if why != "" {
 				e.lose(llm.LossDropped, c.path, why)
@@ -309,6 +317,9 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	}
 
 	e.validateStrict(o.ToolChoice, strictPaths, out)
+	if combineTools && builtInSent {
+		serverSideInvocations(out)
+	}
 
 	var system []json.RawMessage
 	var contents []*outContent
@@ -489,6 +500,18 @@ func (e *encoder) validateStrict(tc *llm.ToolChoice, strictPaths []string, out m
 	}
 	for _, p := range strictPaths {
 		e.lose(llm.LossDropped, p, "GenerateContent holds function arguments to their schema in VALIDATED mode, which is not sent for this tool choice")
+	}
+}
+
+func serverSideInvocations(out map[string]any) {
+	config, _ := out["toolConfig"].(map[string]any)
+	if config == nil {
+		config = map[string]any{}
+		out["toolConfig"] = config
+	}
+	config["includeServerSideToolInvocations"] = true
+	if calling, _ := config["functionCallingConfig"].(map[string]any); calling["mode"] == "AUTO" {
+		calling["mode"] = "VALIDATED"
 	}
 }
 

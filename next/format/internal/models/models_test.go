@@ -78,12 +78,12 @@ func TestGeminiCaps(t *testing.T) {
 		{"models/gemini-2.5-pro", Caps{WebSearch: true, SearchWithCode: true, CodeExecution: true, CandidateCount: true}},
 		{"gemini-2.0-flash", Caps{WebSearch: true, CodeExecution: true, CandidateCount: true}},
 		{"gemini-2.0-flash-lite", Caps{CandidateCount: true}},
-		{"gemini-3-flash-preview", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CodeExecution: true}},
-		{"gemini-3.1-flash-image-preview", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true}},
+		{"gemini-3-flash-preview", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true, CodeExecution: true}},
+		{"gemini-3.1-flash-image-preview", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true}},
 		{"gemini-2.5-flash-image", Caps{SearchWithCode: true}},
 		{"gemini-2.5-flash-tts", Caps{SearchWithCode: true}},
 		{"gemini-2.5-pro-computer-use", Caps{WebSearch: true, SearchWithCode: true, CodeExecution: true}},
-		{"gemini-4-neon", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CodeExecution: true}},
+		{"gemini-4-neon", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true, CodeExecution: true}},
 		{"text-embedding-004", Caps{SearchWithCode: true}},
 	} {
 		if got := Gemini(c.model); got != c.want {
