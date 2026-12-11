@@ -62,6 +62,19 @@ func TestDeclaredClearsTheCredentialShapeBelow54(t *testing.T) {
 	}
 }
 
+func TestDeclaredClearsTheEndpointFormatsBelow59(t *testing.T) {
+	t.Parallel()
+	info := declaringInfo(protocol.EndpointFormatsMinor - 1)
+	info.EndpointFormats = []string{"openai.rest"}
+	if got := declared(info); got.EndpointFormats != nil || got.Credential == nil {
+		t.Errorf("minor 58: endpoint formats %v, credential %+v; want the formats cleared and the rest kept", got.EndpointFormats, got.Credential)
+	}
+	info.ProtocolMinor = protocol.EndpointFormatsMinor
+	if got := declared(info); !slices.Equal(got.EndpointFormats, []string{"openai.rest"}) {
+		t.Errorf("minor 59 lost the endpoint formats: %v", got.EndpointFormats)
+	}
+}
+
 func payloadFrom(t *testing.T, id, channel string) *payload.Rules {
 	t.Helper()
 	rules := &payload.Rules{Override: []payload.Rule{
