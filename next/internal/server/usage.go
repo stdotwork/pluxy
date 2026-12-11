@@ -45,7 +45,7 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 	if t := traceOf(r); t != nil {
 		m.running = t.running
 	}
-	m.ev = usage.Event{Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: req.Model}
+	m.ev = usage.Event{Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: askedModel(req)}
 	if m.running != nil {
 		m.ev.KeyID = m.running.keyID
 	} else {
