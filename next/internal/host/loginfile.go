@@ -23,6 +23,9 @@ func declared(info protocol.Info) protocol.Info {
 	if info.ProtocolMinor < protocol.CredentialShapeMinor {
 		info.Credential = nil
 	}
+	if info.ProtocolMinor < protocol.EndpointFormatsMinor {
+		info.EndpointFormats = nil
+	}
 	if info.ProtocolMinor >= protocol.DeclaresMinor {
 		return info
 	}
