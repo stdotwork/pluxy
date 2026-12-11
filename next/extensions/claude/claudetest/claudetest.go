@@ -61,6 +61,7 @@ type Server struct {
 	ProfileStatus  int
 	DenySignIn     bool
 	TokenDown      bool
+	HoldRefresh    bool
 	ClaimResult    string
 	ClaimStatus    int
 
@@ -254,6 +255,12 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "refresh_token":
+		if s.HoldRefresh {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":"invalid_grant","error_description":"account_on_hold","error_uri":"https://claude.ai/restricted?ref=TS-claudetest"}`)
+			return
+		}
 		if !s.refresh[in["refresh_token"]] {
 			oauthError(w, http.StatusBadRequest, "invalid_grant")
 			return

@@ -6,7 +6,7 @@ import { costTile } from "../kit/pages/requestPane";
 import { reasonCounts } from "../kit/pages/requests";
 import { remainderOf } from "../kit/pages/usage";
 import { barFigures } from "../kit/pages/usageChart";
-import { exactMoney, money, priceText, requestCost } from "../kit/parts/cost";
+import { exactMoney, money, priceLine, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
 
 test("money keeps two significant digits under a dollar, cents up to a thousand, then whole dollars", () => {
@@ -161,4 +161,12 @@ test("an hourly bucket that starts before the first local day counts in that day
   expect(bars[0]?.start.getTime()).toBe(firstDay.getTime());
   expect(bars[0]?.cost).toBe(5);
   expect(bars[0]?.requests).toBe(2);
+});
+
+test("a request costed by the upstream's own figure says so where a price would be", () => {
+  expect(priceLine({ cost_source: "upstream" })).toBe("the cost the upstream reported");
+  expect(priceLine({ price: { model: "m", source: "config", input: 2, output: 8 } })).toBe(
+    "$2.00 in · $8.00 out per million tokens, from config",
+  );
+  expect(priceLine({})).toBeUndefined();
 });

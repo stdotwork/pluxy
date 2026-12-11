@@ -236,6 +236,7 @@ func TestImportRefusesAnInvalidRecordAndWritesNothing(t *testing.T) {
 		"negative tokens":            {Timestamp: transferDay(-1, 8), Model: "m1", Tokens: Tokens{Output: i64(-3)}},
 		"negative one-hour writes":   {Timestamp: transferDay(-1, 8), Model: "m1", Tokens: Tokens{CacheWrite: i64(10), CacheWrite1h: i64(-3)}},
 		"negative cost":              {Timestamp: transferDay(-1, 8), Model: "m1", CostUSD: f64(-0.5)},
+		"unknown cost source":        {Timestamp: transferDay(-1, 8), Model: "m1", CostUSD: f64(0.5), CostSource: "guess"},
 		"neither model nor endpoint": {Timestamp: transferDay(-1, 8), Model: " ", Endpoint: ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -256,6 +257,19 @@ func TestImportRefusesAnInvalidRecordAndWritesNothing(t *testing.T) {
 				t.Errorf("export after refused import: %s", got)
 			}
 		})
+	}
+}
+
+func TestImportKeepsTheSourceOfAReportedCost(t *testing.T) {
+	dst := openTransferStore(t, t.TempDir(), nil)
+	e := transferEvent(transferDay(-1, 9), "m1", "api", i64(5), 10, 10)
+	e.CostUSD, e.CostSource, e.Price = f64(0.25), SourceUpstream, nil
+	if res, err := dst.Import([]Event{e}); err != nil || res.Imported != 1 {
+		t.Fatalf("import %+v, %v", res, err)
+	}
+	got := decodeLines(t, exportLines(t, dst, Filter{}))
+	if len(got) != 1 || got[0].CostSource != SourceUpstream || got[0].CostUSD == nil || *got[0].CostUSD != 0.25 {
+		t.Errorf("exported %+v", got)
 	}
 }
 

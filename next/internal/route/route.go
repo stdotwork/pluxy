@@ -1359,6 +1359,8 @@ func heldMessage(held []target, model, pin string) string {
 		verb = "needs a new sign-in"
 	case HealthWaitingForHome:
 		verb = "is waiting for your home to send a new sign-in"
+	case HealthBanned:
+		verb = "was closed or put on hold by its provider"
 	}
 	switch {
 	case pin != "" && model == "":

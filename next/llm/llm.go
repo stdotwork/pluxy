@@ -620,6 +620,7 @@ type Finish struct {
 // CacheWriteInputTokens (written to one) are the parts of it the provider reports separately.
 // CacheWrite1hInputTokens is the part of CacheWriteInputTokens written to a one-hour cache, which
 // Anthropic prices above a five-minute write.
+// CostUSD is what the upstream itself says the request cost, in US dollars.
 type Usage struct {
 	InputTokens             *int64          `json:"input_tokens,omitempty"`
 	OutputTokens            *int64          `json:"output_tokens,omitempty"`
@@ -627,6 +628,7 @@ type Usage struct {
 	CacheWriteInputTokens   *int64          `json:"cache_write_input_tokens,omitempty"`
 	CacheWrite1hInputTokens *int64          `json:"cache_write_1h_input_tokens,omitempty"`
 	ReasoningTokens         *int64          `json:"reasoning_tokens,omitempty"`
+	CostUSD                 *float64        `json:"cost_usd,omitempty"`
 	Raw                     json.RawMessage `json:"raw,omitempty"`
 }
 

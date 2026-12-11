@@ -463,6 +463,8 @@ match.
   and requests keep using its access token until it expires, when core holds the account (`LastsUntil`,
   checked at least once a minute); when a 401 started that renewal, core holds the account at once and
   remembers, until it restarts, that the provider refused that token (`spent` in `manager.go`); a
+  renewal refused with `account_closed` (the provider put the account on hold) marks the record
+  `on_hold`, stops renewals, and holds the account at once as `banned`; a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
   core that stops before a save works leaves the old credential on disk. Before each renewal core
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
