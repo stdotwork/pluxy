@@ -421,6 +421,9 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 	}
 	res.Model, res.LatencyMS = model, time.Since(start).Milliseconds()
 	res.OK = res.Error == nil
+	if res.OK {
+		c.state.Answered(id)
+	}
 	return res, nil
 }
 
