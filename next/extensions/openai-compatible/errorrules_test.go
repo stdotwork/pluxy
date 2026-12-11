@@ -9,7 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func TestUpstreamErrorRules(t *testing.T) {
+func TestReplyErrorRules(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		status    int
@@ -28,7 +28,7 @@ func TestUpstreamErrorRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := &http.Response{StatusCode: tc.status, Status: http.StatusText(tc.status), Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}
-			e := upstreamError(resp, "m")
+			e := replyError(resp, "m", "")
 			if e.Code != tc.code || e.Scope != tc.scope || e.Retryable != tc.retryable {
 				t.Errorf("code %q scope %q retryable %v, want %q on %q retryable %v", e.Code, e.Scope, e.Retryable, tc.code, tc.scope, tc.retryable)
 			}

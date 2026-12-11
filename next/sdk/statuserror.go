@@ -102,7 +102,8 @@ func RefusesModel(message string) bool {
 //   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
 //     "insufficient_quota" or when limitkind.Of says the error's text names a used-up quota;
 //     RetryAfterMS from RateLimitRetryAfter: Retry-After, and for rate_limit the documented
-//     reset headers when it is absent;
+//     reset headers when it is absent; without either, the retryDelay of a google.rpc.RetryInfo
+//     in the error's "details";
 //   - 503 and 529: unavailable, endpoint, RetryAfterMS from Retry-After, retryable only with
 //     Options.RefusedOnOverload;
 //   - other 5xx: upstream, endpoint;
@@ -159,6 +160,9 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 			e.Code = k
 		}
 		e.RetryAfterMS = RateLimitRetryAfter(e.Code, header, now)
+		if e.RetryAfterMS == 0 {
+			e.RetryAfterMS = retryInfoDelay(raw)
+		}
 	case status == http.StatusServiceUnavailable || status == 529:
 		e.Code, e.Scope, e.Retryable = llm.CodeUnavailable, llm.ScopeEndpoint, opts.RefusedOnOverload
 		e.RetryAfterMS = RetryAfter(header.Get("Retry-After"), now)
@@ -234,14 +238,56 @@ func jsonText(raw json.RawMessage) string {
 	return jsonString(raw)
 }
 
-func parseStatusBody(raw []byte) StatusBody {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) > 0 && raw[0] == '[' {
-		var list []json.RawMessage
-		if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
-			return StatusBody{}
+// ReadStatusBody reads the error in an upstream's error reply the way StatusError does: an object,
+// the first element of an array of them, or a string, in "error", in "response.error" or at the
+// top of the body. Raw is the body; Header is left empty.
+func ReadStatusBody(raw []byte) StatusBody {
+	b := parseStatusBody(raw)
+	b.Raw = raw
+	return b
+}
+
+const retryInfoType = "type.googleapis.com/google.rpc.RetryInfo"
+
+func retryInfoDelay(raw []byte) int64 {
+	var body struct {
+		Error struct {
+			Details []struct {
+				Type       string `json:"@type"`
+				RetryDelay string `json:"retryDelay"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(firstElement(raw), &body) != nil {
+		return 0
+	}
+	for _, d := range body.Error.Details {
+		if d.Type != retryInfoType {
+			continue
 		}
-		raw = list[0]
+		if dur, err := time.ParseDuration(strings.TrimSpace(d.RetryDelay)); err == nil && dur > 0 {
+			return min(dur, MaxRetryAfter).Milliseconds()
+		}
+	}
+	return 0
+}
+
+func firstElement(raw []byte) []byte {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] != '[' {
+		return raw
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
+		return nil
+	}
+	return list[0]
+}
+
+func parseStatusBody(raw []byte) StatusBody {
+	raw = firstElement(raw)
+	if raw == nil {
+		return StatusBody{}
 	}
 	var top struct {
 		statusFields

@@ -90,6 +90,18 @@ func TestStatusError(t *testing.T) {
 			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "RESOURCE_EXHAUSTED", message: "Quota exceeded for project 738291456021.", status: 429, retryable: true, retryAfterMS: 7000, raw: true},
 		},
 		{
+			name: "gemini array body without Retry-After waits for its RetryInfo", status: 429,
+			body: `[{"error":{"code":429,"message":"Resource exhausted.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34.0009s"}]}}]`,
+			opts: StatusOptions{Model: "gemini-2.5-pro"},
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "RESOURCE_EXHAUSTED", message: "Resource exhausted.", status: 429, retryable: true, retryAfterMS: 34000, raw: true},
+		},
+		{
+			name: "a retryDelay outside a RetryInfo is not a wait", status: 429,
+			body: `{"error":{"code":429,"message":"Resource exhausted.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","retryDelay":"34s"}]}}`,
+			opts: StatusOptions{Model: "gemini-2.5-pro"},
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "RESOURCE_EXHAUSTED", message: "Resource exhausted.", status: 429, retryable: true, raw: true},
+		},
+		{
 			name: "gemini numeric code under a status", status: 403,
 			body: `{"error":{"code":403,"message":"The consumer 'projects/123' is suspended.","status":"PERMISSION_DENIED"}}`,
 			want: want{code: llm.CodePermission, scope: llm.ScopeCredential, provider: "PERMISSION_DENIED", message: "The consumer 'projects/123' is suspended.", status: 403, retryable: true, raw: true},

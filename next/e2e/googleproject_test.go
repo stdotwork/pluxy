@@ -368,12 +368,8 @@ func TestGoogleProjectNotInOpenAICompatibleErrors(t *testing.T) {
 				if status < 400 {
 					t.Errorf("status %d, want an error", status)
 				}
-				if name == "object" {
-					if !strings.Contains(reply, "has not been used") || !strings.Contains(reply, "[redacted]") {
-						t.Errorf("object reply did not carry the masked upstream message:\n%s", reply)
-					}
-				} else if !strings.Contains(reply, "upstream returned 403 Forbidden") {
-					t.Errorf("array reply = %s, want the generic status message", reply)
+				if !strings.Contains(reply, "has not been used") || !strings.Contains(reply, "[redacted]") {
+					t.Errorf("%s reply did not carry the masked upstream message:\n%s", name, reply)
 				}
 			})
 		}
