@@ -224,6 +224,9 @@ func TestGenerateWithAFileThisAccountDoesNotHave(t *testing.T) {
 		{http.StatusBadRequest, `{"error":{"message":"file-abc12 is not a valid purpose for this request","type":"invalid_request_error","param":"messages","code":null}}`, "file-abc", false},
 		{http.StatusNotFound, `{"error":{"message":"The model gpt-test does not exist or you do not have access to it.","type":"invalid_request_error","param":null,"code":"model_not_found"}}`, "e", false},
 		{http.StatusNotFound, `{"error":{"message":"The model gpt-test cannot read file-abc","type":"invalid_request_error","param":null,"code":"model_not_found"}}`, "file-abc", false},
+		{http.StatusNotFound, `{"object":"error","message":"File file-abc not found","type":"NotFoundError","param":null,"code":404}`, "file-abc", true},
+		{http.StatusBadRequest, `{"object":"error","message":"max_tokens is too large","type":"BadRequestError","param":null,"code":400}`, "message", false},
+		{http.StatusBadRequest, `[{"error":{"code":400,"message":"max_tokens is too large","status":"INVALID_ARGUMENT"}}]`, "INVALID_ARGUMENT", false},
 	} {
 		base, _ := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

@@ -72,8 +72,7 @@ func sendREST(ctx context.Context, call sdk.Call, in llm.OpenAIREST, out bodySen
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := upstreamError(resp, call.Request.Model)
-		e.Headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
+		e := replyError(resp, call.Request.Model, wire.format)
 		if createsResponse {
 			storedNotHere(e, nil, previousResponseID(in.Body))
 		}
@@ -252,13 +251,8 @@ func previousResponseID(body []byte) string {
 }
 
 func errorText(e *llm.Error) []byte {
-	var body struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(e.Raw, &body) == nil && body.Error.Message != "" {
-		return []byte(body.Error.Message)
+	if m := sdk.ReadStatusBody(e.Raw).Message; m != "" {
+		return []byte(m)
 	}
 	return e.Raw
 }

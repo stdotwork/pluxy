@@ -106,7 +106,7 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := upstreamError(resp, "")
+		e := replyError(resp, "", "")
 		if key == "" && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden) {
 			e.Message = "this service needs an API key: it refused the request without one"
 		}
