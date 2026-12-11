@@ -336,3 +336,17 @@ test("the Codex WebSocket switch reads on for OpenAI's own hosts unless turned o
     expect(codexWebSocketsOn(settings)).toBe(on);
   }
 });
+
+test("spend_extra_usage is a switch that is written only when it changes", () => {
+  const a = account(`{}`);
+  expect(draftOf(a).spendExtraUsage).toBe(false);
+  expect(accountChange(a, { ...draftOf(a), spendExtraUsage: true })).toEqual({
+    change: { spend_extra_usage: true },
+  });
+  const on = { ...a, spend_extra_usage: true };
+  expect(draftOf(on).spendExtraUsage).toBe(true);
+  expect(accountChange(on, draftOf(on))).toEqual({ change: {} });
+  expect(accountChange(on, { ...draftOf(on), spendExtraUsage: false })).toEqual({
+    change: { spend_extra_usage: false },
+  });
+});

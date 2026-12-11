@@ -172,6 +172,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .account-limit-note {
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
+  }
+
+  .account-balance .account-limit-note {
+    flex-basis: 100%;
+  }
+
   .account-limit-pace[data-pace="fast"] {
     color: var(--px-color-warn);
   }

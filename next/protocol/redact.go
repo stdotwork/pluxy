@@ -1441,7 +1441,7 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 		q.Limits = slices.Clone(q.Limits)
 		for i := range q.Limits {
 			l := &q.Limits[i]
-			l.ID, l.Label, l.Unit = r.String(l.ID), r.String(l.Label), r.String(l.Unit)
+			l.ID, l.Label, l.Unit, l.Note = r.String(l.ID), r.String(l.Label), r.String(l.Unit), r.String(l.Note)
 			l.Models = slices.Clone(l.Models)
 			for j := range l.Models {
 				l.Models[j] = r.String(l.Models[j])

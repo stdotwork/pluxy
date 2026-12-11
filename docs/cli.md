@@ -575,7 +575,7 @@ Renew an account's credential now.
 
 ### `pluxy account set <id> <name=value>...`
 
-Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
+Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_extra_usage (true: spend paid Extra Usage when the plan's limits are used up), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
 
 For an account set in core's config file, core writes the change into that account's entry in the
 file and keeps the rest of the file as it was; such an account takes no label, and its ID and key

@@ -14,6 +14,8 @@ export interface QuotaLimit {
   window_seconds?: number;
   models?: string[];
   feature?: boolean;
+  extra_usage?: boolean;
+  note?: string;
 }
 
 export interface QuotaReset {

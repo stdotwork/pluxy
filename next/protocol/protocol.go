@@ -27,7 +27,13 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 60
+const Minor = 61
+
+// ExtraUsageMinor is the minor version that adds a quota limit's extra_usage and note.
+const ExtraUsageMinor = 61
+
+// MaxLimitNote is the longest note a quota limit may carry, in bytes; core drops a longer one.
+const MaxLimitNote = 200
 
 // EndpointFormatsMinor is the minor version that adds the endpoint formats a provider serves
 // (Info.EndpointFormats).
