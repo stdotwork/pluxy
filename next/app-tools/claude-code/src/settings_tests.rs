@@ -225,3 +225,21 @@ fn printing_the_settings_never_shows_the_key() {
     assert!(!shown.contains("the-key"), "{shown}");
     assert!(shown.contains("[redacted]"), "{shown}");
 }
+
+#[test]
+fn apply_writes_the_file_with_the_indent_it_had() {
+    let tabs = "{\n\t\"theme\": \"dark\"\n}\n";
+    let four = "{\n    \"theme\": \"dark\"\n}\n";
+    for (before, unit) in [(tabs, "\t"), (four, "    ")] {
+        let out = String::from_utf8(apply(Some(before.as_bytes()), &settings(&input())).unwrap())
+            .unwrap();
+        assert!(
+            out.contains(&format!("\n{unit}\"theme\": \"dark\"")),
+            "{out}"
+        );
+        assert!(out.contains(&format!("\n{unit}\"env\": {{")), "{out}");
+        assert!(!out.contains("\n  \""), "{out}");
+    }
+    let fresh = String::from_utf8(apply(None, &settings(&input())).unwrap()).unwrap();
+    assert!(fresh.contains("\n  \"env\": {"), "{fresh}");
+}
