@@ -6,7 +6,7 @@
     const info = await (await fetch(`${base}/frame`)).json();
     const generation = info.generation ?? 0;
     const answers = new Map();
-    const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+    const waiting = new Map();
     const report = (v) => parent.postMessage({ ingress: v }, "*");
     const call = (id, method = "theme.get", params = null) => ({ v: 0, id, method, params });
     async function raw(type, data, gen = generation) {
@@ -16,12 +16,9 @@
       });
       return { status: r.status, body: await r.text() };
     }
-    async function answer(id) {
-      for (let i = 0; i < 500; i++) {
-        if (answers.has(id)) return answers.get(id);
-        await delay(1);
-      }
-      throw new Error(`missing answer: ${id}`);
+    function answer(id) {
+      if (answers.has(id)) return Promise.resolve(answers.get(id));
+      return new Promise((resolve) => waiting.set(id, resolve));
     }
     if (location.search) {
       report({ navigated: await raw("call", call("after-navigation")) });
@@ -29,7 +26,10 @@
     }
     window.addEventListener("message", async (e) => {
       if (e.data?.type === "welcome" && e.ports[0])
-        e.ports[0].onmessage = (m) => answers.set(m.data.id, m.data);
+        e.ports[0].onmessage = (m) => {
+          answers.set(m.data.id, m.data);
+          waiting.get(m.data.id)?.(m.data);
+        };
       if (!e.data?.ingressCommand) return;
       try {
         if (e.data.ingressCommand === "denials") {

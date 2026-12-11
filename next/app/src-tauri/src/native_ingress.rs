@@ -121,7 +121,7 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
     require(
         d["denials"]["control"]["status"] == 204
             && d["denials"]["control"]["answer"]["result"].is_object(),
-        "denial control failed",
+        &format!("denial control failed: {}", d["denials"]["control"]),
     )?;
     std::thread::sleep(Duration::from_millis(1100));
     main.eval("{ const until=performance.now()+1500; while(performance.now()<until) {} }")
@@ -162,7 +162,7 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let c = command(&w, "control", "control")?;
     require(
         c["control"]["status"] == 204 && c["answer"]["result"].is_object(),
-        "final control failed",
+        &format!("final control failed: {c}"),
     )?;
     let caller = app.state::<App>().conn.grab().caller();
     require(
@@ -199,7 +199,7 @@ pub fn run(app: &AppHandle, main: &Webview) -> Result<(), String> {
     let control = command(&w, "control", "control")?;
     require(
         control["answer"]["result"].is_object(),
-        "page stopped working after delivery error",
+        &format!("page stopped working after delivery error: {control}"),
     )?;
     log(
         "ingress_recovery",
