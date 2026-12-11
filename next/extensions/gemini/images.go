@@ -57,7 +57,9 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	}
 	tr := &llm.Translation{From: call.Request.Native.Format, To: llm.FormatGeminiGenerate, Losses: losses}
 	if call.Request.DropPolicy == llm.DropReject && tr.Dropped() {
-		return refuseUnapplied(losses)
+		e := unappliedError(losses)
+		e.Dropped = tr.DroppedPaths()
+		return e
 	}
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
@@ -205,8 +207,8 @@ func editInputs(body map[string]json.RawMessage) ([]imagesPart, error) {
 		}
 		parts = append(parts, imagesPart{InlineData: &inlineData{MIMEType: mediaType, Data: data}})
 	}
-	if err := refuseUnapplied(unappliedImageFields(body)); err != nil {
-		return nil, err
+	if e := unappliedError(unappliedImageFields(body)); e != nil {
+		return nil, e
 	}
 	return parts, nil
 }
@@ -243,18 +245,15 @@ func unappliedImageFields(body map[string]json.RawMessage) []llm.Loss {
 	return losses
 }
 
-func refuseUnapplied(losses []llm.Loss) error {
+func unappliedError(losses []llm.Loss) *llm.Error {
 	if len(losses) == 0 {
 		return nil
 	}
-	var said []string
-	e := unsupportedImage("")
+	said := make([]string, 0, len(losses))
 	for _, l := range losses {
 		said = append(said, l.Path+": "+l.Detail)
-		e.Dropped = append(e.Dropped, l.Path)
 	}
-	e.Message = strings.Join(said, "; ")
-	return e
+	return unsupportedImage(strings.Join(said, "; "))
 }
 
 func sniffed(url string) string {
