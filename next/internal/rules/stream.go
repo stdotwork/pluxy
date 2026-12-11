@@ -52,7 +52,7 @@ func (e *editor) edit(ev llm.Event, emit func(llm.Event)) {
 	}
 	c := e.chain(ev.Type, ev.Index)
 	before := slices.Clone(c.held)
-	t := time.Now()
+	t := e.set.now()
 	out, ok := e.push(c, ev.Delta, false, e.deadline(t))
 	if e.overran(e.took(t, ok), emit) {
 		if !e.ended {
@@ -84,7 +84,7 @@ func (e *editor) flush(emit func(llm.Event)) {
 	for i, c := range e.chains {
 		before[i] = slices.Clone(c.held)
 	}
-	t := time.Now()
+	t := e.set.now()
 	outs := make([]string, len(e.chains))
 	ok := true
 	for i, c := range e.chains {
@@ -114,7 +114,7 @@ func (e *editor) deadline(t time.Time) time.Time {
 }
 
 func (e *editor) took(t time.Time, finished bool) time.Duration {
-	d := time.Since(t)
+	d := e.set.now().Sub(t)
 	if !finished {
 		d = max(d, e.set.budget-e.spent+1)
 	}
@@ -162,7 +162,7 @@ func (e *editor) release(emit func(llm.Event)) {
 func (e *editor) push(c *chain, text string, final bool, deadline time.Time) (string, bool) {
 	for k, r := range e.set.reply {
 		var ok bool
-		if text, ok = c.step(k, r, text, final, deadline); !ok {
+		if text, ok = c.step(k, r, text, final, deadline, e.set.now); !ok {
 			return "", false
 		}
 		if text == "" && !final {
@@ -172,7 +172,7 @@ func (e *editor) push(c *chain, text string, final bool, deadline time.Time) (st
 	return text, true
 }
 
-func (c *chain) step(k int, r *Rule, chunk string, final bool, deadline time.Time) (string, bool) {
+func (c *chain) step(k int, r *Rule, chunk string, final bool, deadline time.Time, now func() time.Time) (string, bool) {
 	t := c.held[k] + chunk
 	cut := len(t)
 	if !final {
@@ -182,7 +182,7 @@ func (c *chain) step(k int, r *Rule, chunk string, final bool, deadline time.Tim
 	var b strings.Builder
 	last, off := 0, 0
 	for n := 1; off < cut; n++ {
-		if n%checkEvery == 0 && !time.Now().Before(deadline) {
+		if n%checkEvery == 0 && !now().Before(deadline) {
 			return "", false
 		}
 		i := strings.Index(t[off:min(len(t), cut+len(lit)-1)], lit)
