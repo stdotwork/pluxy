@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Bounds on upstream rate-limit headers carried over the extension protocol (minor versions 34 and 50).
+// Bounds on upstream rate-limit headers carried over the extension protocol (minor versions 34, 50 and 60).
 const (
 	MaxRateLimitHeaders     = 32
 	MaxRateLimitHeaderValue = 256
@@ -20,7 +20,7 @@ const (
 var (
 	// Anthropic Messages: https://platform.claude.com/docs/en/api/rate-limits
 	// and https://platform.claude.com/docs/en/build-with-claude/fast-mode.
-	anthropicRateLimitHeaders = []string{
+	anthropicPerMinuteRateLimitHeaders = []string{
 		"anthropic-ratelimit-requests-limit",
 		"anthropic-ratelimit-requests-remaining",
 		"anthropic-ratelimit-requests-reset",
@@ -46,6 +46,7 @@ var (
 		"anthropic-fast-output-tokens-remaining",
 		"anthropic-fast-output-tokens-reset",
 	}
+	anthropicRateLimitHeaders = slices.Concat(anthropicPerMinuteRateLimitHeaders, anthropicUnifiedRateLimitHeaders)
 
 	// OpenAI Chat Completions and Responses: https://developers.openai.com/api/docs/guides/rate-limits
 	// plus OpenRouter 429 rate-limit headers: https://openrouter.ai/docs/api_reference/limits.
@@ -80,10 +81,60 @@ var (
 	}
 
 	anthropicRateLimitSet = headerSet(anthropicRateLimitHeaders)
+	anthropicUnifiedSet   = headerSet(anthropicUnifiedRateLimitHeaders)
 	openaiRateLimitSet    = headerSet(openaiRateLimitHeaders)
 	codexRateLimitSet     = headerSet(codexRateLimitHeaders)
 	allRateLimitSet       = headerSet(slices.Concat(anthropicRateLimitHeaders, openaiRateLimitHeaders, codexRateLimitHeaders))
 )
+
+const (
+	anthropicUnifiedPrefix = "anthropic-ratelimit-unified-"
+	unifiedReset           = "-reset"
+	unifiedUtilization     = "-utilization"
+	unifiedThreshold       = "-surpassed-threshold"
+)
+
+var (
+	anthropicUnifiedRateLimitHeaders = unifiedRateLimitHeaders()
+	unifiedFraction                  = regexp.MustCompile(`^[0-9]{1,4}(?:\.[0-9]{1,10})?$`)
+	unifiedWord                      = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+)
+
+// https://code.claude.com/docs/en/llm-gateway-protocol.md#response-headers
+func unifiedRateLimitHeaders() []string {
+	names := []string{"status", "reset", "representative-claim", "fallback"}
+	for _, window := range []string{"5h", "7d", "7d_oi"} {
+		for _, field := range []string{"status", "reset", "utilization", "surpassed-threshold"} {
+			names = append(names, window+"-"+field)
+		}
+	}
+	for _, field := range []string{"status", "reset", "utilization", "surpassed-threshold", "disabled-reason", "in-use"} {
+		names = append(names, "overage-"+field)
+	}
+	for i, n := range names {
+		names[i] = anthropicUnifiedPrefix + n
+	}
+	return names
+}
+
+// AnthropicUnifiedRateLimitHeaderName reports whether name (ASCII case-insensitive, surrounding
+// spaces ignored) is one of the Anthropic plan-limit headers that protocol minor version 60 adds
+// to an anthropic.messages reply.
+func AnthropicUnifiedRateLimitHeaderName(name string) bool {
+	n, ok := asciiLower(strings.TrimSpace(name))
+	return ok && anthropicUnifiedSet[n]
+}
+
+func validUnifiedRateLimitValue(name, v string) bool {
+	switch {
+	case strings.HasSuffix(name, unifiedReset):
+		return ValidRateLimitHeaderValue(v)
+	case strings.HasSuffix(name, unifiedUtilization), strings.HasSuffix(name, unifiedThreshold):
+		return unifiedFraction.MatchString(v)
+	default:
+		return unifiedWord.MatchString(v)
+	}
+}
 
 const (
 	maxCodexHeaderName  = 96
@@ -167,8 +218,11 @@ func validCodexRateLimitValue(name, v string) bool {
 }
 
 func validRateLimitHeader(name, v string) bool {
-	if codexRateLimitHeader(name) {
+	switch {
+	case codexRateLimitHeader(name):
 		return validCodexRateLimitValue(name, v)
+	case anthropicUnifiedSet[name]:
+		return validUnifiedRateLimitValue(name, v)
 	}
 	return ValidRateLimitHeaderValue(v)
 }
@@ -367,7 +421,7 @@ func FilterRateLimitHeaders(format string, headers map[string]string) map[string
 	return out
 }
 
-// ValidRateLimitHeaders checks that headers satisfies the protocol 0.34 and 0.50 invariants: at
+// ValidRateLimitHeaders checks that headers satisfies the protocol 0.34, 0.50 and 0.60 invariants: at
 // most MaxRateLimitHeaders entries, every key is lower-case and in the explicit documented
 // allowlist or a Codex limit family's window header, and every value has the shape documented for
 // its name: ValidRateLimitHeaderValue for the OpenAI and Anthropic names, and the Codex CLI's

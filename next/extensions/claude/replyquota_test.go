@@ -120,8 +120,11 @@ func TestReplyHeadersReportTheQuotaOperationsLimits(t *testing.T) {
 			if !slices.Equal(types, []string{c.carrier}) {
 				t.Fatalf("account_quota on %v, want only %s", types, c.carrier)
 			}
-			if !reflect.DeepEqual(q, &llm.Quota{Limits: reported.Limits}) {
-				t.Errorf("account_quota = %+v, want the quota operation's limits %+v", q, reported.Limits)
+			if len(q.Limits) != len(reported.Limits)+1 || !reflect.DeepEqual(q.Limits[:len(reported.Limits)], reported.Limits) {
+				t.Fatalf("account_quota = %+v, want the quota operation's limits %+v and the 7d_oi window", q, reported.Limits)
+			}
+			if extra := q.Limits[len(q.Limits)-1]; extra.ID != "seven_day_overage_included" || !extra.Feature || !near(extra.UsedPercent, 100) || extra.ResetsAt != 1794646800 {
+				t.Errorf("7d_oi window = %+v", extra)
 			}
 		})
 	}
@@ -213,5 +216,28 @@ func TestHeaderQuotaPercent(t *testing.T) {
 		if q == nil || len(q.Limits) != 1 || q.Limits[0].ID != "seven_day" || !near(q.Limits[0].UsedPercent, c.want) {
 			t.Errorf("utilization %q, status %q: %+v; want seven_day at %v", c.utilization, c.status, q, c.want)
 		}
+	}
+}
+
+func TestHeaderQuotaReadsTheOverageWindows(t *testing.T) {
+	q := headerQuota(http.Header{
+		h7dOIStatus: {"allowed"}, h7dOIUtilization: {"0.12"}, h7dOIReset: {"1794646800"},
+		hOverageStatus: {"allowed"}, hOverageUtilization: {"0.5"}, hOverageReset: {"1796083200"},
+	})
+	if q == nil || len(q.Limits) != 2 {
+		t.Fatalf("limits = %+v", q)
+	}
+	for i, want := range []struct {
+		id      string
+		percent float64
+		resets  int64
+	}{{"seven_day_overage_included", 12, 1794646800}, {"overage", 50, 1796083200}} {
+		l := q.Limits[i]
+		if l.ID != want.id || !l.Feature || !near(l.UsedPercent, want.percent) || l.ResetsAt != want.resets {
+			t.Errorf("limit %d = %+v, want %+v", i, l, want)
+		}
+	}
+	if q := headerQuota(http.Header{hOverageStatus: {"rejected"}, hOverageReset: {"1796083200"}}); q != nil {
+		t.Errorf("an overage refusal with no utilization is not a used-up window: %+v", q)
 	}
 }

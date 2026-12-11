@@ -76,3 +76,29 @@ func TestCodexRateLimitHeadersNeedMinor50(t *testing.T) {
 		}
 	}
 }
+
+func TestAnthropicUnifiedRateLimitHeadersNeedMinor60(t *testing.T) {
+	headers := func() map[string]string {
+		return map[string]string{
+			"anthropic-ratelimit-requests-limit":            "60",
+			"anthropic-ratelimit-unified-status":            "allowed",
+			"anthropic-ratelimit-unified-7d_oi-utilization": "0.12",
+		}
+	}
+	for _, tc := range []struct {
+		minor int
+		want  []string
+	}{
+		{UnifiedRateLimitHeadersMinor - 1, []string{"anthropic-ratelimit-requests-limit"}},
+		{UnifiedRateLimitHeadersMinor, []string{"anthropic-ratelimit-requests-limit", "anthropic-ratelimit-unified-7d_oi-utilization", "anthropic-ratelimit-unified-status"}},
+	} {
+		ext := &Extension{info: protocol.Info{ProtocolMinor: tc.minor}}
+		start := ext.normalizeEvent(llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Format: llm.FormatAnthropicMessages, Headers: headers()}})
+		errEv := ext.normalizeEvent(llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Message: "limited", Headers: headers()}})
+		for what, got := range map[string]map[string]string{"response.start": start.Response.Headers, "error": errEv.Error.Headers} {
+			if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, tc.want) {
+				t.Errorf("minor %d %s headers %v, want %v", tc.minor, what, keys, tc.want)
+			}
+		}
+	}
+}
