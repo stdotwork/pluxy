@@ -61,7 +61,7 @@ const SETTINGS: CoreSettings = {
     },
     usage: { "usage-statistics-enabled": true, keep_days: 90 },
   },
-  models: { catalogue_refresh: true },
+  models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
   token_count_estimate: true,
   "proxy-url": "socks5://redacted@proxy.example:1080",

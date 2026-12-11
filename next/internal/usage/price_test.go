@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -212,35 +213,35 @@ func TestPriceWithTriesTheUpstreamModelThenTheServedOne(t *testing.T) {
 	tokens := Tokens{Input: i64(1), Output: i64(1)}
 
 	e := Event{Account: "a", Model: "asked", UpstreamModel: "up", ServedModel: "served", Tokens: tokens}
-	e.PriceWith(find)
+	e.PriceWith(find, nil)
 	if e.Price == nil || e.Price.Model != "up" || strings.Join(asked, ",") != "up" {
 		t.Fatalf("event %+v, asked %v", e, asked)
 	}
 
 	asked = nil
 	e = Event{Account: "a", Model: "asked", Tokens: tokens}
-	e.PriceWith(find)
+	e.PriceWith(find, nil)
 	if e.Price == nil || e.Price.Model != "asked" || strings.Join(asked, ",") != "asked" {
 		t.Fatalf("no upstream model: event %+v, asked %v", e, asked)
 	}
 
 	asked = nil
 	e = Event{Account: "a", Model: "asked", UpstreamModel: "unknown", ServedModel: "served", Tokens: tokens}
-	e.PriceWith(find)
+	e.PriceWith(find, nil)
 	if e.Price == nil || e.Price.Model != "served" || strings.Join(asked, ",") != "unknown,served" {
 		t.Fatalf("served fallback: event %+v, asked %v", e, asked)
 	}
 
 	asked = nil
 	e = Event{Account: "a", Model: "unknown", ServedModel: "unknown", Tokens: tokens}
-	e.PriceWith(find)
+	e.PriceWith(find, nil)
 	if e.CostMissing != MissingPrice || strings.Join(asked, ",") != "unknown" {
 		t.Fatalf("same served model: event %+v, asked %v", e, asked)
 	}
 
 	asked = nil
 	e = Event{Account: "a", Model: "unknown", ServedModel: "also-unknown", Tokens: tokens}
-	e.PriceWith(find)
+	e.PriceWith(find, nil)
 	if e.CostMissing != MissingPrice || e.CostUSD != nil {
 		t.Fatalf("nothing found: event %+v", e)
 	}
@@ -248,12 +249,12 @@ func TestPriceWithTriesTheUpstreamModelThenTheServedOne(t *testing.T) {
 
 func TestPriceWithoutAFinderOrAccountClearsTheCost(t *testing.T) {
 	e := Event{Account: "a", Model: "m", Tokens: Tokens{Input: i64(1), Output: i64(1)}}
-	e.PriceWith(nil)
+	e.PriceWith(nil, nil)
 	if e.CostMissing != MissingPrice || e.CostUSD != nil {
 		t.Fatalf("event %+v", e)
 	}
 	e = Event{Model: "m", Tokens: Tokens{Input: i64(1), Output: i64(1)}}
-	e.PriceWith(func(string) (Price, bool) { return Price{Rates: Rates{Input: 1}}, true })
+	e.PriceWith(func(string) (Price, bool) { return Price{Rates: Rates{Input: 1}}, true }, nil)
 	if e.CostMissing != "" || e.CostUSD != nil {
 		t.Fatalf("no account: event %+v", e)
 	}
@@ -313,5 +314,98 @@ func TestCostPricesAOneHourCacheWriteAtATierRate(t *testing.T) {
 	negative := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(-50), Output: i64(0)}
 	if cost, _, _ := (Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}).Cost(negative); !near(cost, (900+100*1.25)/1e6) {
 		t.Errorf("a negative one-hour count priced as %v", cost)
+	}
+}
+
+func TestEnteredPriceFindsAModelInAnyLetterCase(t *testing.T) {
+	t.Parallel()
+	prices := map[string]Rates{"My-Model": {Input: 2, Output: 8}}
+	for _, model := range []string{"my-model", " MY-MODEL ", "models/my-model"} {
+		p, ok := EnteredPrice(prices, model)
+		if !ok || p.Model != "my-model" || p.Source != SourceConfig || p.Input != 2 || p.Output != 8 {
+			t.Errorf("%q: price %+v, found %v", model, p, ok)
+		}
+	}
+	for _, model := range []string{"", "my-model-2", "other"} {
+		if p, ok := EnteredPrice(prices, model); ok {
+			t.Errorf("%q: priced %+v", model, p)
+		}
+	}
+}
+
+func TestCheckPricesRefusesWhatCannotBeAPrice(t *testing.T) {
+	t.Parallel()
+	neg, huge := -1.0, MaxRate+1
+	cases := map[string]map[string]Rates{
+		"a negative input":   {"m": {Input: neg, Output: 1}},
+		"an output too high": {"m": {Input: 1, Output: huge}},
+		"a negative cache":   {"m": {Input: 1, Output: 1, CacheRead: &neg}},
+		"no name":            {" ": {Input: 1, Output: 1}},
+		"a name twice":       {"m": {Input: 1, Output: 1}, "M": {Input: 1, Output: 1}},
+	}
+	for name, prices := range cases {
+		if err := CheckPrices(prices); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	tooMany := map[string]Rates{}
+	for i := 0; i <= MaxPrices; i++ {
+		tooMany[fmt.Sprint("m", i)] = Rates{Input: 1, Output: 1}
+	}
+	if err := CheckPrices(tooMany); err == nil {
+		t.Error("more than MaxPrices accepted")
+	}
+	free := 0.0
+	if err := CheckPrices(map[string]Rates{"m": {Input: 0, Output: MaxRate, CacheRead: &free}}); err != nil {
+		t.Errorf("the limits themselves: %v", err)
+	}
+}
+
+func TestPriceWithUsesAPriceEnteredForAnyNameTheRequestCarried(t *testing.T) {
+	t.Parallel()
+	catalogue := func(string) (Price, bool) {
+		return Price{Model: "catalogue", Source: SourceModelsDev, Rates: Rates{Input: 9, Output: 9}}, true
+	}
+	for _, name := range []string{"fast", "glm-5", "glm-5-2026"} {
+		e := Event{Account: "a", Model: "fast", UpstreamModel: "glm-5", ServedModel: "glm-5-2026", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
+		e.PriceWith(catalogue, map[string]Rates{name: {Input: 2, Output: 8}})
+		if e.Price == nil || e.Price.Source != SourceConfig || e.Price.Input != 2 || e.CostUSD == nil || !near(*e.CostUSD, 0.01) {
+			t.Errorf("a price entered for %q: cost %v, price %+v", name, e.CostUSD, e.Price)
+		}
+	}
+	e := Event{Account: "a", Model: "fast", UpstreamModel: "glm-5", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
+	e.PriceWith(catalogue, map[string]Rates{"other": {Input: 2, Output: 8}})
+	if e.Price == nil || e.Price.Source != SourceModelsDev {
+		t.Errorf("a price entered for another model changed the price: %+v", e.Price)
+	}
+	e = Event{Account: "a", Model: "fast", UpstreamModel: "glm-5", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
+	e.PriceWith(catalogue, map[string]Rates{"fast": {Input: 1, Output: 1}, "glm-5": {Input: 2, Output: 8}})
+	if e.Price == nil || e.Price.Model != "glm-5" {
+		t.Errorf("with prices for both names, the more specific upstream name should win: %+v", e.Price)
+	}
+	e = Event{Account: "a", Model: "fast", Tokens: Tokens{Input: i64(1000), Output: i64(1000)}}
+	e.PriceWith(nil, map[string]Rates{"fast": {Input: 2, Output: 8}})
+	if e.CostUSD == nil {
+		t.Error("an entered price needs no catalogue lookup")
+	}
+}
+
+func TestCheckPriceEntriesNeedsInputAndOutput(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{`{"m":{}}`, `{"m":null}`, `{"m":{"input":1}}`, `{"m":{"output":1,"input":null}}`} {
+		if err := CheckPriceEntries(json.RawMessage(raw)); err == nil {
+			t.Errorf("%s accepted", raw)
+		}
+	}
+	for _, raw := range []string{`{"m":{"input":0,"output":0}}`, `{}`, `null`, ``} {
+		if err := CheckPriceEntries(json.RawMessage(raw)); err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	if err := CheckPriceFields([]byte(`{"models":{"prices":{"m":{"output":1}}}}`)); err == nil {
+		t.Error("a config entry without input accepted")
+	}
+	if err := CheckPriceFields([]byte(`{"listen":"x"}`)); err != nil {
+		t.Errorf("a config with no prices: %v", err)
 	}
 }

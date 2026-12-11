@@ -227,7 +227,8 @@ type TLSPatch struct {
 }
 
 type ModelsPatch struct {
-	CatalogueRefresh *bool `json:"catalogue_refresh"`
+	CatalogueRefresh *bool           `json:"catalogue_refresh"`
+	Prices           json.RawMessage `json:"prices"`
 }
 
 type PackagesPatch struct {
@@ -346,13 +347,53 @@ func (d *Doc) ApplySettings(p SettingsPatch) error {
 }
 
 func (d *Doc) applyModels(m *ModelsPatch) error {
-	if m == nil || m.CatalogueRefresh == nil {
+	if m == nil {
 		return nil
 	}
-	if d.YAML {
-		return fmt.Errorf("%w: a config.yaml has no key for models.catalogue_refresh; only pluxy's JSON config can hold it", ErrYAMLConflict)
+	if m.CatalogueRefresh != nil {
+		if d.YAML {
+			return fmt.Errorf("%w: a config.yaml has no key for models.catalogue_refresh; only pluxy's JSON config can hold it", ErrYAMLConflict)
+		}
+		if err := d.Set(Bool(*m.CatalogueRefresh), "models", "catalogue_refresh"); err != nil {
+			return err
+		}
 	}
-	return d.Set(Bool(*m.CatalogueRefresh), "models", "catalogue_refresh")
+	if m.Prices != nil {
+		return d.applyPrices(m.Prices)
+	}
+	return nil
+}
+
+func (d *Doc) applyPrices(raw json.RawMessage) error {
+	if d.YAML {
+		return fmt.Errorf("%w: a config.yaml has no key for models.prices; only pluxy's JSON config can hold it", ErrYAMLConflict)
+	}
+	if err := usage.CheckPriceEntries(raw); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	var prices map[string]usage.Rates
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&prices); err != nil {
+		return fmt.Errorf("%w: models.prices: %v", ErrInvalid, err)
+	}
+	if err := usage.CheckPrices(prices); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if len(prices) == 0 {
+		d.Delete("models", "prices")
+		return nil
+	}
+	b, err := json.Marshal(prices)
+	if err != nil {
+		return fmt.Errorf("%w: models.prices: %v", ErrInvalid, err)
+	}
+	var n yaml.Node
+	if err := yaml.Unmarshal(b, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 {
+		return fmt.Errorf("%w: models.prices: %v", ErrInvalid, err)
+	}
+	blockStyle(n.Content[0])
+	return d.Set(n.Content[0], "models", "prices")
 }
 
 func (d *Doc) applyPackages(p *PackagesPatch) error {

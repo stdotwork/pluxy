@@ -933,6 +933,48 @@
     }
   }
 
+  .usage-prices {
+    display: grid;
+    gap: var(--s);
+  }
+
+  .usage-prices h2 {
+    margin: 0;
+    font-size: var(--px-font-size-base);
+  }
+
+  .usage-price-list {
+    display: grid;
+    gap: var(--s);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .usage-price-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s);
+  }
+
+  .usage-price-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--s);
+  }
+
+  .usage-price-field {
+    display: grid;
+    gap: 0.25rem;
+    font-size: var(--px-font-size-small);
+  }
+
+  .usage-price-optional {
+    color: var(--px-color-text-muted);
+  }
+
   .usage-facts {
     display: grid;
     gap: var(--s);
