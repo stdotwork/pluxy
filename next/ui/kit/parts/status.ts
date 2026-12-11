@@ -22,6 +22,7 @@ const t = strings("parts.status", {
   keyRefused: "Key refused",
   waitingForHome: "Waiting for home",
   closed: "Closed",
+  onHold: "On hold",
   refused: "Refused",
   unreadable: "Can't be read",
   serviceStopped: "Service stopped",
@@ -49,6 +50,7 @@ const t = strings("parts.status", {
   keyEnded: "{provider} no longer accepts its key.",
   configKey: "{provider} refused its key. Change it in pluxy's settings file.",
   closedBy: "{provider} closed or suspended it.",
+  heldBy: "{provider} put it on hold. Appeal it with {provider}, then sign in again.",
   refusedBy: "{provider} refused the account.",
   refusedTimes: "It was refused {count} times in a row.",
   checksAgainAt: "pluxy checks again {clock}.",
@@ -292,6 +294,13 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
           });
     }
     case "banned": {
+      if (a.state === "on_hold")
+        return make("closed", t("onHold"), t("heldBy", { provider }), {
+          kind: "link",
+          label: t("signInAgain"),
+          href: accountHref(a.id, "sign-in"),
+          primary: false,
+        });
       const next = ms(a.health?.next_check);
       const closedByProvider = (a.health?.failures?.code ?? "account_closed") === "account_closed";
       return make(

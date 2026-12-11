@@ -261,6 +261,9 @@ test("the reasons say what happened and when it is back", () => {
   expect(r(account({ health: { state: "banned" } }))).toBe(
     "Claude closed this account. Check it with Claude, then turn it back on.",
   );
+  expect(r(account({ state: "on_hold", health: { state: "banned" } }))).toBe(
+    "Claude put this account on hold. Appeal it with Claude, then sign in again.",
+  );
   expect(r(account({ health: { state: "broken" } }))).toBe("pluxy cannot read this account's saved sign-in.");
   const two = iso(now + 2 * HOUR);
   const when = backWhen(Date.parse(two), now);

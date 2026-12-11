@@ -282,3 +282,56 @@ func TestATokenRefusedBeforeARestartServesAgainAfterIt(t *testing.T) {
 		t.Error("Rejected reported a renewed credential")
 	}
 }
+
+func onHold() *llm.Error {
+	return &llm.Error{Code: llm.CodeAccountClosed, Scope: llm.ScopeCredential, Message: "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"}
+}
+
+func TestRenewalRefusedForAHeldAccountStopsAndHoldsIt(t *testing.T) {
+	p := &fakeProvider{fail: onHold()}
+	m, store := newManager(t, p, 2*time.Minute)
+	var offset atomic.Int64
+	m.now = func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
+	if _, _, e := m.Credential(context.Background(), provID, "acct"); e != nil {
+		t.Fatalf("Credential before the renewal = %v", e)
+	}
+	settled(t, m)
+	rec, _ := store.Get("acct")
+	if rec.State != StateHeld || rec.Reason != onHold().Message {
+		t.Fatalf("state %q reason %q after the refusal, want %q and the provider's words", rec.State, rec.Reason, StateHeld)
+	}
+	if _, lasts := m.LastsUntil(rec); lasts {
+		t.Error("an account on hold still serves with its access token")
+	}
+	if len(m.Accounts()) != 0 {
+		t.Errorf("routable accounts %v, want none", m.Accounts())
+	}
+	for _, later := range []time.Duration{time.Minute, 10 * time.Minute, 3 * time.Hour} {
+		offset.Store(int64(later))
+		if _, _, e := m.Credential(context.Background(), provID, "acct"); e == nil {
+			t.Errorf("Credential %s later served an account on hold", later)
+		}
+	}
+	if c := p.refreshCalls(); c != 1 {
+		t.Errorf("refresh calls = %d, want 1: no renewal after the hold", c)
+	}
+}
+
+func TestRefreshByHandClearsAHoldThatLifted(t *testing.T) {
+	p := &fakeProvider{fail: onHold()}
+	m, store := newManager(t, p, 2*time.Minute)
+	if _, _, e := m.Credential(context.Background(), provID, "acct"); e != nil {
+		t.Fatalf("Credential before the renewal = %v", e)
+	}
+	settled(t, m)
+	if rec, _ := store.Get("acct"); rec.State != StateHeld {
+		t.Fatalf("state %q, want %q", rec.State, StateHeld)
+	}
+	p.mu.Lock()
+	p.fail = nil
+	p.mu.Unlock()
+	rec, err := m.Refresh(context.Background(), "acct")
+	if err != nil || rec.State != StateActive || rec.Reason != "" {
+		t.Fatalf("Refresh after the hold lifted = state %q reason %q, %v; want active", rec.State, rec.Reason, err)
+	}
+}
