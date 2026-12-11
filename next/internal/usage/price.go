@@ -177,7 +177,7 @@ func (e *Event) PriceWith(find func(model string) (Price, bool), entered map[str
 		return
 	}
 	model := cmp.Or(e.UpstreamModel, e.Model)
-	for _, name := range []string{e.Model, model, e.ServedModel} {
+	for _, name := range []string{model, e.ServedModel, e.Model} {
 		if p, ok := EnteredPrice(entered, name); ok {
 			e.Priced(p, true)
 			return
