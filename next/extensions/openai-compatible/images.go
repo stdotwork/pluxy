@@ -245,6 +245,9 @@ func writeImageFormValue(writer *multipart.Writer, name string, raw json.RawMess
 }
 
 func writeImageFile(writer *multipart.Writer, field, filename, mediaType string, data []byte) error {
+	if err := checkPartMediaType(mediaType); err != nil {
+		return err
+	}
 	h := make(textproto.MIMEHeader)
 	h.Set("Content-Disposition", multipart.FileContentDisposition(field, filename))
 	if mediaType == "" {
@@ -257,6 +260,13 @@ func writeImageFile(writer *multipart.Writer, field, filename, mediaType string,
 	}
 	_, err = part.Write(data)
 	return err
+}
+
+func checkPartMediaType(mediaType string) error {
+	if strings.ContainsAny(mediaType, "\r\n") {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: "a file's media type has a line break"}
+	}
+	return nil
 }
 
 func parseDataURL(s string) (mediaType string, data []byte, ok bool) {

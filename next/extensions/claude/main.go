@@ -121,6 +121,11 @@ func accountSettings(account protocol.Account) (settings, error) {
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	if handled, err := sdk.CompactionTurn(ctx, call, out, func(ctx context.Context, call sdk.Call, reply *sdk.CompactionReply) error {
+		return compact(ctx, call, reply)
+	}); handled {
+		return err
+	}
 	s, err := accountSettings(call.Account)
 	if err != nil {
 		return err
@@ -162,7 +167,9 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return nil
 }
 
-func post(ctx context.Context, call sdk.Call, s settings, path string, body []byte, passthrough, stream bool, out *sdk.Stream) (*http.Response, error) {
+type quotaSender interface{ Quota(*protocol.Quota) }
+
+func post(ctx context.Context, call sdk.Call, s settings, path string, body []byte, passthrough, stream bool, out quotaSender) (*http.Response, error) {
 	body, betas := bodyBetas(body, path == "/v1/messages/count_tokens")
 	// ?beta=true is how Anthropic's SDKs, Claude Code among them, call the API with betas.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.BaseURL+path+"?beta=true", bytes.NewReader(body))
