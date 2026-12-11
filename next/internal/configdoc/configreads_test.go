@@ -259,13 +259,6 @@ func TestRedactAndRestoreTimeGrowsWithSize(t *testing.T) {
 		{"yaml on one line", true, yamlList(true, "sk-many")},
 		{"yaml on one line, not ASCII", true, yamlList(true, "sk-mäny")},
 	}
-	timed := func(f func()) time.Duration {
-		runtime.GC()
-		defer debug.SetGCPercent(debug.SetGCPercent(-1))
-		start := time.Now()
-		f()
-		return time.Since(start)
-	}
 	r := NewRedactor()
 	for _, l := range layouts {
 		steps := map[string]func(src []byte) func(){
@@ -301,8 +294,8 @@ func TestRedactAndRestoreTimeGrowsWithSize(t *testing.T) {
 			few, many := step(l.doc(small)), step(l.doc(large))
 			best := [2]time.Duration{time.Hour, time.Hour}
 			for range 3 {
-				best[0] = min(best[0], timed(few))
-				best[1] = min(best[1], timed(many))
+				best[0] = min(best[0], timePerRun(few))
+				best[1] = min(best[1], timePerRun(many))
 			}
 			if ratio := float64(best[1]) / float64(best[0]); ratio > most {
 				t.Errorf("%s: %s of %d secrets took %v, of %d took %v: %.1f times as long, want at most %.0f", l.name, name, small, best[0], large, best[1], ratio, most)
@@ -423,18 +416,11 @@ func TestRestoreRefusalTimeGrowsWithSize(t *testing.T) {
 			}
 		}
 	}
-	timed := func(f func()) time.Duration {
-		runtime.GC()
-		defer debug.SetGCPercent(debug.SetGCPercent(-1))
-		start := time.Now()
-		f()
-		return time.Since(start)
-	}
 	few, many := run(small), run(large)
 	best := [2]time.Duration{time.Hour, time.Hour}
 	for range 3 {
-		best[0] = min(best[0], timed(few))
-		best[1] = min(best[1], timed(many))
+		best[0] = min(best[0], timePerRun(few))
+		best[1] = min(best[1], timePerRun(many))
 	}
 	if ratio := float64(best[1]) / float64(best[0]); ratio > most {
 		t.Errorf("Restore refusing %d entries took %v, %d took %v: %.1f times as long, want at most %.0f", small, best[0], large, best[1], ratio, most)
@@ -562,4 +548,16 @@ func TestSecretNames(t *testing.T) {
 	if slices.Contains(got, "kept-title") {
 		t.Errorf("SettingsSecrets holds a header that is not about authentication: %q", got)
 	}
+}
+
+func timePerRun(f func()) time.Duration {
+	runtime.GC()
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	runs := 0
+	start := time.Now()
+	for runs == 0 || time.Since(start) < 20*time.Millisecond {
+		f()
+		runs++
+	}
+	return time.Since(start) / time.Duration(runs)
 }
