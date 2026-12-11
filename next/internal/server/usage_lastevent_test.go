@@ -28,15 +28,10 @@ func (w clientGoneAfter) FlushError() error {
 
 func (w clientGoneAfter) Flush() { _ = w.FlushError() }
 
-func TestStreamTheClientLeavesAfterItsLastEventIsRecordedWithItsTokens(t *testing.T) {
+func streamTheClientLeaves(t *testing.T, evs []llm.Event, last string) (usage.Event, string) {
+	t.Helper()
 	attempt := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
-		return &events{evs: []llm.Event{
-			{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m"}},
-			{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
-			{Type: llm.EventTextDelta, Index: 0, Delta: "hi"},
-			{Type: llm.EventItemEnd, Index: 0},
-			{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Usage: &llm.Usage{InputTokens: i64(7), OutputTokens: i64(5)}},
-		}}
+		return &events{evs: evs}
 	}
 	router, err := route.New(route.Config{}, []route.Account{{ID: "a", Extension: "ext"}}, attempt, nil)
 	if err != nil {
@@ -50,15 +45,42 @@ func TestStreamTheClientLeavesAfterItsLastEventIsRecordedWithItsTokens(t *testin
 	g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: attempt, Usage: store}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
 	r.Header.Set("Authorization", "Bearer k")
-	w := clientGoneAfter{ResponseRecorder: httptest.NewRecorder(), last: "[DONE]"}
+	w := clientGoneAfter{ResponseRecorder: httptest.NewRecorder(), last: last}
 
 	NewHandler(fixedSource{g}, nil).ServeHTTP(w, r)
 
-	if !strings.Contains(w.Body.String(), "[DONE]") {
-		t.Fatalf("the reply never reached its last event: %s", w.Body)
+	return onlyEvent(t, store), w.Body.String()
+}
+
+func TestStreamTheClientLeavesAfterItsLastEventIsRecordedWithItsTokens(t *testing.T) {
+	e, body := streamTheClientLeaves(t, []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m"}},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "hi"},
+		{Type: llm.EventItemEnd, Index: 0},
+		{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}, Usage: &llm.Usage{InputTokens: i64(7), OutputTokens: i64(5)}},
+	}, "[DONE]")
+
+	if !strings.Contains(body, "[DONE]") {
+		t.Fatalf("the reply never reached its last event: %s", body)
 	}
-	e := onlyEvent(t, store)
 	if e.Failed || e.Status != http.StatusOK || e.Tokens.Input == nil || *e.Tokens.Input != 7 || e.Tokens.Output == nil || *e.Tokens.Output != 5 {
 		t.Errorf("usage recorded failed=%v status=%d error=%q tokens=%+v, want a finished reply with 7 in and 5 out", e.Failed, e.Status, e.ErrorCode, e.Tokens)
+	}
+}
+
+func TestStreamTheClientLeavesAfterAnUpstreamErrorIsRecordedWithThatError(t *testing.T) {
+	e, body := streamTheClientLeaves(t, []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m"}},
+		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
+		{Type: llm.EventTextDelta, Index: 0, Delta: "hi"},
+		{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Message: "upstream broke off"}},
+	}, "upstream broke off")
+
+	if !strings.Contains(body, "upstream broke off") {
+		t.Fatalf("the reply never reached its last event: %s", body)
+	}
+	if !e.Failed || e.ErrorCode != llm.CodeUpstream {
+		t.Errorf("usage recorded failed=%v error=%q, want a failure with the upstream's error code %q, not a cancellation", e.Failed, e.ErrorCode, llm.CodeUpstream)
 	}
 }
