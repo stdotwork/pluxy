@@ -36,8 +36,8 @@ const (
 )
 
 type Hold struct {
-	Disabled, NeedsLogin, WaitingForHome bool
-	Why                                  string
+	Disabled, NeedsLogin, OnHold, WaitingForHome bool
+	Why                                          string
 }
 
 var (
@@ -109,6 +109,9 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	}
 	if h.WaitingForHome {
 		return Health{State: HealthWaitingForHome, Why: waitingForHomeWhy, Action: ActionCheckHome}
+	}
+	if h.OnHold {
+		return Health{State: HealthBanned, Why: cmp.Or(h.Why, "the provider put the account on hold"), Source: SourceProvider, Action: ActionCheckProvider}
 	}
 	if h.NeedsLogin {
 		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in"), Action: signInAction(a)}

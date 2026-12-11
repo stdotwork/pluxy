@@ -235,6 +235,14 @@ func TestHealthNeedsLogin(t *testing.T) {
 	}
 }
 
+func TestHealthOnHold(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	got := h.r.state.Health(Account{ID: "a", Managed: true, Kind: protocol.CredentialOAuth}, h.now, Hold{OnHold: true, Why: "Your account is on hold"})
+	if got.State != HealthBanned || got.Action != ActionCheckProvider || got.Why != "Your account is on hold" || got.NextCheck != nil {
+		t.Fatalf("health = %+v, want banned with the provider's words and no automatic check", got)
+	}
+}
+
 func TestNewestWordReplaces(t *testing.T) {
 	st := NewState()
 	st.rand = func() float64 { return 0 }

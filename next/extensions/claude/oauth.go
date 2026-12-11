@@ -264,9 +264,37 @@ func (tr *tokenResponse) credential(now time.Time) *protocol.Credential {
 type tokenFailure struct {
 	status       int
 	code         string
+	description  string
+	uri          string
 	retryAfterMS int64
 	err          error
 	sent         bool
+}
+
+const holdDescription = "account_on_hold"
+
+const holdAppealURL = "https://claude.ai/restricted"
+
+func (f *tokenFailure) onHold() bool {
+	switch f.status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+		return (f.code == "invalid_grant" || f.code == "access_denied") && f.description == holdDescription
+	}
+	return false
+}
+
+func holdAppeal(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || len(uri) > 2048 || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" {
+		return holdAppealURL
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, domain := range []string{"claude.ai", "anthropic.com"} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return u.String()
+		}
+	}
+	return holdAppealURL
 }
 
 func tokenPost(ctx context.Context, endpoint string, fields map[string]string, out any) *tokenFailure {
@@ -285,7 +313,9 @@ func tokenPost(ctx context.Context, endpoint string, fields map[string]string, o
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		var e struct {
-			Error any `json:"error"`
+			Error       any    `json:"error"`
+			Description string `json:"error_description"`
+			URI         string `json:"error_uri"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
 		f := &tokenFailure{status: resp.StatusCode, retryAfterMS: sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now()), sent: true}
@@ -296,6 +326,7 @@ func tokenPost(ctx context.Context, endpoint string, fields map[string]string, o
 			f.code, _ = v["type"].(string)
 		}
 		f.code = sdk.LoginCode(f.code)
+		f.description, f.uri = sdk.LoginCode(e.Description), e.URI
 		return f
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out); err != nil {
@@ -327,6 +358,9 @@ func tokenError(f *tokenFailure) error {
 		return &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("could not reach the token endpoint: %v", f.err), Retryable: !f.sent, Scope: llm.ScopeEndpoint}
 	case f.err != nil:
 		return &llm.Error{Code: llm.CodeUpstream, Message: f.err.Error(), Status: f.status, Scope: llm.ScopeEndpoint}
+	case f.onHold():
+		return &llm.Error{Code: llm.CodeAccountClosed, Message: "Your account is on hold and can't use Claude Code. View details or appeal: " + holdAppeal(f.uri),
+			Status: f.status, ProviderCode: holdDescription, Scope: llm.ScopeCredential}
 	case terminalCodes[f.code] || f.status == http.StatusUnauthorized:
 		return &llm.Error{Code: llm.CodeAuth, Message: "Claude refused the grant; log in again", Status: f.status, ProviderCode: f.code, Scope: llm.ScopeCredential}
 	case f.status == http.StatusTooManyRequests:

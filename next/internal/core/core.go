@@ -1130,6 +1130,8 @@ func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 		case c.creds.Serves(r):
 		case r.State == cred.StateReauth:
 			held = route.HealthNeedsLogin
+		case r.State == cred.StateHeld:
+			held = route.HealthBanned
 		default:
 			continue
 		}
