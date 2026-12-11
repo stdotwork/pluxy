@@ -65,6 +65,7 @@ type Home struct {
 	requests  map[string]*request
 	conns     map[string]*homeConn
 	lent      []json.RawMessage
+	lentRev   uint64
 	keep      []string
 }
 
@@ -120,15 +121,16 @@ func (h *Home) Lend(accounts []json.RawMessage, keep []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.lent, h.keep = append([]json.RawMessage{}, accounts...), slices.Clone(keep)
+	h.lentRev++
 	for _, c := range h.conns {
 		c.poke()
 	}
 }
 
-func (h *Home) lending() ([]json.RawMessage, []string) {
+func (h *Home) lending() ([]json.RawMessage, []string, uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.lent, h.keep
+	return h.lent, h.keep, h.lentRev
 }
 
 func (h *Home) Active() bool {
