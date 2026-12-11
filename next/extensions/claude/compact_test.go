@@ -270,6 +270,19 @@ func TestCompactionReplyUsage(t *testing.T) {
 		}
 	})
 
+	t.Run("iterations split their cache writes by duration", func(t *testing.T) {
+		raw := base + `,"usage":{"input_tokens":0,"output_tokens":0,"iterations":[` +
+			`{"type":"compaction","input_tokens":100,"output_tokens":50,"cache_creation_input_tokens":10,"cache_creation":{"ephemeral_5m_input_tokens":6,"ephemeral_1h_input_tokens":4}},` +
+			`{"type":"compaction","input_tokens":44,"output_tokens":226,"cache_creation_input_tokens":2,"cache_creation":{"ephemeral_1h_input_tokens":9}}]}}`
+		_, u, err := compactionReply([]byte(raw), "claude-opus-4-6", 1700000000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u == nil || u.CacheWriteInputTokens == nil || *u.CacheWriteInputTokens != 12 || u.CacheWrite1hInputTokens == nil || *u.CacheWrite1hInputTokens != 6 {
+			t.Fatalf("usage = %+v; want 12 cache writes, 6 of them one-hour (the second iteration's 9 held to its 2)", u)
+		}
+	})
+
 	t.Run("iterations without cache fields leave cache counts nil", func(t *testing.T) {
 		raw := base + `,"usage":{"input_tokens":0,"output_tokens":0,"iterations":[{"type":"compaction","input_tokens":144,"output_tokens":276}]}}`
 		_, u, err := compactionReply([]byte(raw), "claude-opus-4-6", 1700000000)

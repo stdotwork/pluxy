@@ -277,3 +277,41 @@ func TestFirstOutputIsTheEventsThatCarryTheModelsOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestCostPricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
+	t.Parallel()
+	tokens := Tokens{Input: i64(1_000_100), Cached: i64(0), CacheWrite: i64(1_000_000), CacheWrite1h: i64(600_000), Output: i64(10)}
+	p := Price{Model: "m", Rates: Rates{Input: 5, Output: 25, CacheWrite: f64(6.25), CacheWrite1h: f64(10)}}
+	cost, applied, ok := p.Cost(tokens)
+	if !ok || !near(cost, 8.50075) || applied.CacheWrite1h == nil || *applied.CacheWrite1h != 10 {
+		t.Fatalf("cost = %v (%v), applied %+v; want 8.50075 with the one-hour rate", cost, ok, applied)
+	}
+	p.CacheWrite1h = nil
+	if cost, _, _ := p.Cost(tokens); !near(cost, 6.25075) {
+		t.Errorf("without a one-hour rate every write is priced at cache_write: cost = %v, want 6.25075", cost)
+	}
+	p.CacheWrite = nil
+	if cost, _, _ := p.Cost(tokens); !near(cost, 5.00075) {
+		t.Errorf("without any write rate, writes are priced at input: cost = %v, want 5.00075", cost)
+	}
+	over := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(500), Output: i64(0)}
+	p = Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}
+	if cost, _, _ := p.Cost(over); !near(cost, (900*1+100*2)/1e6) {
+		t.Errorf("a one-hour count above the writes is held to them: cost = %v", cost)
+	}
+}
+
+func TestCostPricesAOneHourCacheWriteAtATierRate(t *testing.T) {
+	t.Parallel()
+	p := Price{Model: "m", Rates: Rates{Input: 0.1, Output: 0.5, CacheWrite: f64(0.125), CacheWrite1h: f64(0.2)},
+		Tiers: []Tier{{Above: 100_000, Rates: Rates{Input: 0.5, Output: 2.5, CacheWrite: f64(0.625), CacheWrite1h: f64(1)}}}}
+	tokens := Tokens{Input: i64(200_000), CacheWrite: i64(100_000), CacheWrite1h: i64(100_000), Output: i64(0)}
+	cost, applied, _ := p.Cost(tokens)
+	if applied.Above != 100_000 || applied.CacheWrite1h == nil || *applied.CacheWrite1h != 1 || !near(cost, (100_000*0.5+100_000*1)/1e6) {
+		t.Errorf("cost = %v, applied %+v; want the tier's one-hour rate of 1", cost, applied)
+	}
+	negative := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(-50), Output: i64(0)}
+	if cost, _, _ := (Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}).Cost(negative); !near(cost, (900+100*1.25)/1e6) {
+		t.Errorf("a negative one-hour count priced as %v", cost)
+	}
+}

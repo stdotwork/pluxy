@@ -314,23 +314,25 @@ type UsageRecord struct {
 }
 
 type UsagePrice struct {
-	Model      string   `json:"model"`
-	Source     string   `json:"source"`
-	Input      float64  `json:"input"`
-	Output     float64  `json:"output"`
-	CacheRead  *float64 `json:"cache_read,omitempty"`
-	CacheWrite *float64 `json:"cache_write,omitempty"`
-	Reasoning  *float64 `json:"reasoning,omitempty"`
-	Above      int64    `json:"above_tokens,omitempty"`
+	Model        string   `json:"model"`
+	Source       string   `json:"source"`
+	Input        float64  `json:"input"`
+	Output       float64  `json:"output"`
+	CacheRead    *float64 `json:"cache_read,omitempty"`
+	CacheWrite   *float64 `json:"cache_write,omitempty"`
+	CacheWrite1h *float64 `json:"cache_write_1h,omitempty"`
+	Reasoning    *float64 `json:"reasoning,omitempty"`
+	Above        int64    `json:"above_tokens,omitempty"`
 }
 
 type UsageTokens struct {
-	Input      *int64 `json:"input_tokens,omitempty"`
-	Output     *int64 `json:"output_tokens,omitempty"`
-	Reasoning  *int64 `json:"reasoning_tokens,omitempty"`
-	Cached     *int64 `json:"cached_tokens,omitempty"`
-	CacheWrite *int64 `json:"cache_creation_tokens,omitempty"`
-	Total      *int64 `json:"total_tokens,omitempty"`
+	Input        *int64 `json:"input_tokens,omitempty"`
+	Output       *int64 `json:"output_tokens,omitempty"`
+	Reasoning    *int64 `json:"reasoning_tokens,omitempty"`
+	Cached       *int64 `json:"cached_tokens,omitempty"`
+	CacheWrite   *int64 `json:"cache_creation_tokens,omitempty"`
+	CacheWrite1h *int64 `json:"cache_creation_1h_tokens,omitempty"`
+	Total        *int64 `json:"total_tokens,omitempty"`
 }
 
 type UsagePage struct {

@@ -223,7 +223,7 @@ func checkImported(e Event, now time.Time) error {
 	case e.CostUSD != nil && (*e.CostUSD < 0 || math.IsNaN(*e.CostUSD) || math.IsInf(*e.CostUSD, 0)):
 		return errors.New("has a negative or unreadable cost")
 	}
-	for _, n := range []*int64{e.Tokens.Input, e.Tokens.Output, e.Tokens.Reasoning, e.Tokens.Cached, e.Tokens.CacheWrite, e.Tokens.Total} {
+	for _, n := range []*int64{e.Tokens.Input, e.Tokens.Output, e.Tokens.Reasoning, e.Tokens.Cached, e.Tokens.CacheWrite, e.Tokens.CacheWrite1h, e.Tokens.Total} {
 		if n != nil && *n < 0 {
 			return errors.New("has a negative token count")
 		}

@@ -434,6 +434,9 @@ func parseCatalogueJSON(raw []byte, keep []string) (models map[string]map[string
 			keptMap[id] = rm
 			pm := toProtocolModel(id, rm)
 			price, priced := toPrice(id, rm.Cost)
+			if priced && p == anthropicProvider {
+				price = withHourWrite(price)
+			}
 			for _, key := range indexKeys(id) {
 				if _, exists := providerModels[key]; !exists {
 					providerModels[key] = pm
@@ -457,6 +460,25 @@ func parseCatalogueJSON(raw []byte, keep []string) (models map[string]map[string
 		}
 	}
 	return models, prices, meta, trimmed, nil
+}
+
+const (
+	anthropicProvider   = "anthropic"
+	hourWriteTimesInput = 2
+)
+
+func withHourWrite(p usage.Price) usage.Price {
+	if p.CacheWrite != nil {
+		hour := p.Input * hourWriteTimesInput
+		p.CacheWrite1h = &hour
+	}
+	for i := range p.Tiers {
+		if p.Tiers[i].CacheWrite != nil {
+			hour := p.Tiers[i].Input * hourWriteTimesInput
+			p.Tiers[i].CacheWrite1h = &hour
+		}
+	}
+	return p
 }
 
 func toPrice(id string, c *rawCost) (usage.Price, bool) {

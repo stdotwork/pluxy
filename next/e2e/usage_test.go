@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 )
 
 type usageTokens struct {
@@ -718,5 +720,50 @@ func TestUsageMultiDayRangeAndCLI(t *testing.T) {
 	re := runCLI(t, env, "usage", "events", "--before", "--limit", "1")
 	if re.code != 0 || !strings.Contains(re.stdout, "upstream-1") || !strings.Contains(re.stdout, "gpt-4o") {
 		t.Fatalf("pluxy usage events --before: %s", re)
+	}
+}
+
+func TestUsagePricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
+	srv := claudetest.New(t)
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"msg_1h","type":"message","role":"assistant","model":"claude-opus-4-6","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,`+
+			`"usage":{"input_tokens":100,"output_tokens":10,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":400000,"ephemeral_1h_input_tokens":600000}}}`)
+	}
+	base := startClaudeCore(t)
+	subscriptionLogin(t, base, srv, "cl")
+	if code, body := postClaudeCode(t, base); code != http.StatusOK {
+		t.Fatalf("request: status %d: %s", code, body)
+	}
+	c := &mcore{base: base}
+	var page struct {
+		Events []struct {
+			Tokens struct {
+				CacheWrite   *int64 `json:"cache_creation_tokens"`
+				CacheWrite1h *int64 `json:"cache_creation_1h_tokens"`
+			} `json:"tokens"`
+			CostUSD *float64 `json:"cost_usd"`
+			Price   *struct {
+				Model        string   `json:"model"`
+				CacheWrite   *float64 `json:"cache_write"`
+				CacheWrite1h *float64 `json:"cache_write_1h"`
+			} `json:"price"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage/events", nil), &page); err != nil || len(page.Events) != 1 {
+		t.Fatalf("usage events: %+v, %v", page.Events, err)
+	}
+	e := page.Events[0]
+	if !i64Is(e.Tokens.CacheWrite, 1000000) || !i64Is(e.Tokens.CacheWrite1h, 600000) {
+		t.Errorf("tokens: cache writes %v, one-hour %v; want 1000000 and 600000", e.Tokens.CacheWrite, e.Tokens.CacheWrite1h)
+	}
+	if e.Price == nil || e.Price.CacheWrite == nil || *e.Price.CacheWrite != 6.25 || e.Price.CacheWrite1h == nil || *e.Price.CacheWrite1h != 10 {
+		t.Errorf("price %+v; want claude-opus-4-6 with 6.25 for a five-minute write and 10 for a one-hour write", e.Price)
+	}
+	if e.CostUSD == nil {
+		t.Fatal("the request has no cost")
+	}
+	if *e.CostUSD != 8.50075 {
+		t.Errorf("cost %v; want 8.50075 (100 input at 5, 400000 five-minute writes at 6.25, 600000 one-hour writes at 10, 10 output at 25)", *e.CostUSD)
 	}
 }
