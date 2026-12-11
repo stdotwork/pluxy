@@ -141,14 +141,18 @@ func (s *State) accountFailure(a *Account, class string, seq uint64, e *llm.Erro
 	log.Printf("error: routing: account %s taken out after %d failures in a row: %s", LogName(a.ID, a.Name), count, why)
 }
 
-func (s *State) Renewed(id string) bool {
+func (s *State) Renewed(id string) bool { return s.liftSignInBan(id, "its credential was renewed") }
+
+func (s *State) Answered(id string) bool { return s.liftSignInBan(id, "a test request was answered") }
+
+func (s *State) liftSignInBan(id, how string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ban, ok := s.bans[id]
 	if !ok || ban.class != outSignIn {
 		return false
 	}
-	s.autoUnban(id, ban, "its credential was renewed", time.Now())
+	s.autoUnban(id, ban, how, time.Now())
 	return true
 }
 
