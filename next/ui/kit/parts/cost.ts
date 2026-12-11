@@ -11,6 +11,7 @@ const t = strings("parts.cost", {
   rateReasoning: "{rate} thinking",
   above: "the rate for prompts over {tokens} tokens",
   from: "from {source}",
+  reported: "the cost the upstream reported",
 });
 
 const usd = (digits: Intl.NumberFormatOptions) =>
@@ -49,6 +50,11 @@ export function requestCost(e: Pick<UsageEvent, "cost_usd" | "cost_missing" | "a
       ? { kind: "subscription", usd: e.cost_usd }
       : { kind: "charged", usd: e.cost_usd };
   return e.cost_missing === "no_price" ? { kind: "unpriced" } : { kind: "none" };
+}
+
+export function priceLine(e: Pick<UsageEvent, "price" | "cost_source">): string | undefined {
+  if (e.price) return priceText(e.price);
+  return e.cost_source === "upstream" ? t("reported") : undefined;
 }
 
 export function priceText(p: AppliedPrice): string {
