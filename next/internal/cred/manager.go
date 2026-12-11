@@ -459,7 +459,7 @@ func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool 
 func (m *Manager) Refresh(ctx context.Context, id string) (Record, error) {
 	rec, ok := m.store.Get(id)
 	if !ok {
-		return Record{}, ErrNotFound
+		return Record{}, noAccount(id)
 	}
 	if !m.Refreshable(rec) {
 		return rec, fmt.Errorf("%w: account %q's credential cannot be refreshed", ErrConflict, id)
@@ -888,7 +888,7 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return Record{}, ErrNotFound
+			return Record{}, noAccount(id)
 		}
 		if cur.Home != "" {
 			return cur, leasedError(id)
@@ -929,7 +929,7 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return Record{}, ErrNotFound
+			return Record{}, noAccount(id)
 		}
 		if cur.Home != "" && (change != nil || label != nil || disabled == nil) {
 			return cur, leasedError(id)
@@ -964,25 +964,13 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 }
 
 func (m *Manager) Create(r Record) (Record, error) {
-	if m.reserved(r.ID) {
-		return Record{}, fmt.Errorf("%w: account %q is set in core's config", ErrInConfig, r.ID)
-	}
-	a := r.Account
-	a.ID, a.Credential = r.ID, nil
-	if err := a.Check(); err != nil {
-		return Record{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+	if err := m.admit(r); err != nil {
+		return Record{}, err
 	}
 	m.mu.Lock()
-	for _, l := range m.logins {
-		if l.state == LoginPending && strings.EqualFold(l.account, r.ID) {
-			m.mu.Unlock()
-			return Record{}, &LoginRunningError{Account: l.account, Login: l.id}
-		}
-	}
-	dup := slices.ContainsFunc(m.store.List(), func(s Record) bool { return strings.EqualFold(s.ID, r.ID) })
-	if !dup && m.idTaken(r.ID) {
+	if err := m.clashLocked(r.ID, nil); err != nil {
 		m.mu.Unlock()
-		return Record{}, idTakenError(r.ID)
+		return Record{}, err
 	}
 	rec, err := m.store.Create(r)
 	m.mu.Unlock()
@@ -1166,6 +1154,58 @@ func (m *Manager) SetLeaseHome(home string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+type Plan struct {
+	m   *Manager
+	ids []string
+}
+
+func (m *Manager) Plan() *Plan { return &Plan{m: m} }
+
+func (p *Plan) Create(r Record) (Record, error) {
+	if err := p.m.admit(r); err != nil {
+		return Record{}, err
+	}
+	p.m.mu.Lock()
+	err := p.m.clashLocked(r.ID, p.ids)
+	p.m.mu.Unlock()
+	if err == nil {
+		err = checkID(r.ID)
+	}
+	if err != nil {
+		return Record{}, err
+	}
+	p.ids = append(p.ids, r.ID)
+	return r, nil
+}
+
+func (m *Manager) admit(r Record) error {
+	if m.reserved(r.ID) {
+		return fmt.Errorf("%w: account %q is set in core's config", ErrInConfig, r.ID)
+	}
+	a := r.Account
+	a.ID, a.Credential = r.ID, nil
+	if err := a.Check(); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	return nil
+}
+
+func (m *Manager) clashLocked(id string, planned []string) error {
+	for _, l := range m.logins {
+		if l.state == LoginPending && strings.EqualFold(l.account, id) {
+			return &LoginRunningError{Account: l.account, Login: l.id}
+		}
+	}
+	same := func(k string) bool { return strings.EqualFold(k, id) }
+	if slices.ContainsFunc(m.store.List(), func(s Record) bool { return same(s.ID) }) || slices.ContainsFunc(planned, same) {
+		return ErrExists
+	}
+	if m.idTaken(id, planned...) {
+		return idTakenError(id)
+	}
+	return nil
 }
 
 func (m *Manager) Remove(id string) error {

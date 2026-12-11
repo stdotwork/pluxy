@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
 var programNames = map[string]bool{
@@ -97,7 +99,7 @@ func readProcess(procRoot string, pid int, dir string) (process, bool) {
 }
 
 func readArgv(dir string) []string {
-	b, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+	b, err := private.ReadFile(filepath.Join(dir, "cmdline"))
 	if err != nil || len(b) == 0 {
 		return nil
 	}
@@ -132,7 +134,7 @@ func configFlag(args []string) (string, bool) {
 }
 
 func cgroupUnit(dir string) (unit string, system bool) {
-	b, err := os.ReadFile(filepath.Join(dir, "cgroup"))
+	b, err := private.ReadFile(filepath.Join(dir, "cgroup"))
 	if err != nil {
 		return "", false
 	}
@@ -152,7 +154,7 @@ func cgroupUnit(dir string) (unit string, system bool) {
 }
 
 func statFields(dir string) []string {
-	b, err := os.ReadFile(filepath.Join(dir, "stat"))
+	b, err := private.ReadFile(filepath.Join(dir, "stat"))
 	if err != nil {
 		return nil
 	}
@@ -183,7 +185,7 @@ func Same(env Env, r *Runner) bool {
 }
 
 func Environ(env Env, r *Runner) []string {
-	b, err := os.ReadFile(filepath.Join(env.Proc, strconv.Itoa(r.PID), "environ"))
+	b, err := private.ReadFile(filepath.Join(env.Proc, strconv.Itoa(r.PID), "environ"))
 	if err != nil || len(b) == 0 {
 		return nil
 	}

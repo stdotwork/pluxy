@@ -93,7 +93,7 @@ func fileHash(b []byte) string {
 type configView = management.Config
 
 func (c *Core) configView() (configView, error) {
-	b, err := os.ReadFile(c.opts.ConfigPath)
+	b, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return configView{}, err
 	}
@@ -110,7 +110,7 @@ func (c *Core) configView() (configView, error) {
 
 func (c *Core) scrub(msg string, docs ...[]byte) string {
 	var secrets []string
-	if b, err := os.ReadFile(c.opts.ConfigPath); err == nil {
+	if b, err := private.ReadFile(c.opts.ConfigPath); err == nil {
 		docs = append(docs, b)
 	}
 	for _, b := range docs {
@@ -345,7 +345,7 @@ func (c *Core) settingsFor(r *http.Request) settingsView {
 		t := tlsView(snap.fileTLS)
 		v.TLSAfterRestart = &t
 	}
-	if b, err := os.ReadFile(c.opts.ConfigPath); err == nil {
+	if b, err := private.ReadFile(c.opts.ConfigPath); err == nil {
 		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != snap.Config.Listen && file.Listen != v.Listen {
 			v.ListenAfterRestart = file.Listen
 		}
@@ -418,7 +418,7 @@ func (c *Core) checkOnDisk(check versionCheck) error {
 	if check == nil {
 		return nil
 	}
-	cur, err := os.ReadFile(c.opts.ConfigPath)
+	cur, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return &editError{http.StatusInternalServerError, "internal", "reading the config file: " + err.Error()}
 	}
@@ -493,7 +493,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "send the document as content")
 			return
 		}
-		cur, _ := os.ReadFile(c.opts.ConfigPath)
+		cur, _ := private.ReadFile(c.opts.ConfigPath)
 		b, err := c.redactor.Restore([]byte(*req.Content), cur, c.isYAML())
 		if errors.Is(err, configdoc.ErrStale) {
 			respond.Error(w, http.StatusConflict, "conflict", err.Error())
@@ -502,6 +502,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		var cfg *server.Config
 		if err == nil {
 			if cfg, err = server.ParseConfig(b, c.opts.ConfigPath); err == nil {
+				cfg.NoteClientKeysMatchingHashedManagementKey()
 				err = c.fixed(cfg, c.cur.Load())
 			}
 		}
@@ -610,7 +611,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		keys := c.Config().ClientKeys
 		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
 		if i < 0 {
-			respond.Error(w, http.StatusNotFound, "not_found", "no client key has this ID")
+			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id))
 			return
 		}
 		log.Printf("management: client key %s shown to %s", id, server.ClientIP(r))
@@ -645,7 +646,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 			i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
 			if i < 0 {
-				return &editError{http.StatusNotFound, "not_found", "no client key in the config file has this ID"}
+				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id)}
 			}
 			masked = maskKey(keys[i])
 			return d.SetClientKeyLabel(id, label)
@@ -670,7 +671,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			case err != nil:
 				return err
 			case !found:
-				return &editError{http.StatusNotFound, "not_found", "no client key in the config file has this ID"}
+				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id)}
 			case left == 0:
 				return &editError{http.StatusConflict, "conflict", "this is the last client key, and without one anyone who reaches core can use it; add another key first"}
 			}

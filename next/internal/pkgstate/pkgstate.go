@@ -430,7 +430,7 @@ func (s *Store) setAside(pkg string) error {
 	if err != nil {
 		return err
 	}
-	if err := publisher.Rename(name, aside); err != nil {
+	if err := private.Rename(publisher, name, aside); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}

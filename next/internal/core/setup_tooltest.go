@@ -229,7 +229,7 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 	if keyID != "" {
 		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == keyID })
 		if i < 0 {
-			return management.ClientTestResult{}, &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key with id %q", keyID)}
+			return management.ClientTestResult{}, &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID)}
 		}
 		key = keys[i]
 	} else if toolSettingsPath(id) != "" {

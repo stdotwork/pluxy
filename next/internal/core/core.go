@@ -36,6 +36,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/quotastore"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -122,9 +123,10 @@ type Core struct {
 	cpaEnv    func() cpa.Env
 	cpaCtl    cpaControl
 
-	redactor *configdoc.Redactor
-	keyIDs   *configdoc.Redactor
-	requests *server.Requests
+	redactor  *configdoc.Redactor
+	keyIDs    *configdoc.Redactor
+	requests  *server.Requests
+	logWriter *server.LogWriter
 
 	checks  *checks
 	checked *checkedStore
@@ -195,7 +197,7 @@ type Core struct {
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), checks: newChecks(StateDir(opts.ConfigPath)),
+	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey()}
@@ -430,7 +432,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		return errors.New("core is stopping")
 	}
 
-	b, err := os.ReadFile(c.opts.ConfigPath)
+	b, err := private.ReadFile(c.opts.ConfigPath)
 	var orig []byte
 	if edit != nil {
 		if err != nil {
@@ -487,7 +489,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		}
 	}
 	if err == nil && edit != nil {
-		if now, rerr := os.ReadFile(c.opts.ConfigPath); rerr != nil || !bytes.Equal(now, orig) {
+		if now, rerr := private.ReadFile(c.opts.ConfigPath); rerr != nil || !bytes.Equal(now, orig) {
 			err = &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
 		} else if err = writeFileAtomic(c.opts.ConfigPath, b); err != nil {
 			err = fmt.Errorf("%w: %w", errWriteConfig, err)
@@ -582,6 +584,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if err != nil {
 		return nil, err
 	}
+	cfg.NoteClientKeysMatchingHashedManagementKey()
 	fileTLS := cfg.TLS
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
@@ -714,7 +717,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		next.Usage = c.usage
 	}
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim}
+		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim, Writer: c.logWriter}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
@@ -1324,6 +1327,7 @@ func (c *Core) Stop() {
 		log.Printf("removing the files of packages on trial: %v", err)
 	}
 	c.bgWG.Wait()
+	_ = c.logWriter.Wait(context.Background())
 	if s := c.cur.Load(); s != nil && s.pprof != nil {
 		s.pprof.close()
 	}
@@ -1359,6 +1363,9 @@ func (c *Core) Status() Status {
 	cur := c.cur.Load()
 	c.mu.Unlock()
 	if cur != nil {
+		if len(cur.Config.Notices) > 0 {
+			s.Notices = slices.Clone(cur.Config.Notices)
+		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {
 			s.Extensions = append(s.Extensions, ExtensionStatus{Status: cur.exts[id].Status(), Current: true})
 		}

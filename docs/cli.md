@@ -105,7 +105,7 @@ With `--json` the `code` of an error is one of:
 | `invalid_request` | The command line is invalid (exit 2), or a 400 from core |
 | `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, an extension command (exit 5; 2 for an extension command) |
 | `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
-| `conflict`, `in_config`, `refused`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
+| `conflict`, `in_config`, `refused`, `unserved`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
 | `logging_off` | File logging is off (`pluxy logs`, `pluxy logs clear`) |
 | `unreachable` | No core answered (exit 3) |
 | `waiting` | A sign-in waits for a person (exit 7) |
@@ -268,7 +268,7 @@ changes nothing.
 
 ### `pluxy status`
 
-Core's state: config versions, extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply

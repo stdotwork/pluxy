@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"maps"
@@ -51,7 +52,11 @@ func (c *Core) handleChains(m *server.Management) {
 		err := s.Router.CheckSteps(r.Context(), req.Steps)
 		release()
 		if err != nil {
-			respond.Error(w, http.StatusUnprocessableEntity, "refused", fmt.Sprintf("chain %s: %v", name, err))
+			code := "refused"
+			if errors.Is(err, route.ErrUnserved) {
+				code = "unserved"
+			}
+			respond.Error(w, http.StatusUnprocessableEntity, code, fmt.Sprintf("chain %s: %v", name, err))
 			return
 		}
 		steps, err := json.Marshal(req.Steps)
