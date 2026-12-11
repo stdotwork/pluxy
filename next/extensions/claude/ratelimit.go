@@ -12,25 +12,23 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// Anthropic's rate-limit headers. A Claude subscription has a shared 5-hour window and a shared
-// 7-day window that every model draws on, a 7-day window of its own for some models (7d_oi), and
-// overage (paid use past the windows). The aggregate unified status is the one that refused the
-// request, the representative claim names which.
 const (
-	hUnifiedStatus  = "Anthropic-Ratelimit-Unified-Status"
-	hUnifiedReset   = "Anthropic-Ratelimit-Unified-Reset"
-	h5hStatus       = "Anthropic-Ratelimit-Unified-5h-Status"
-	h5hReset        = "Anthropic-Ratelimit-Unified-5h-Reset"
-	h5hUtilization  = "Anthropic-Ratelimit-Unified-5h-Utilization"
-	h7dStatus       = "Anthropic-Ratelimit-Unified-7d-Status"
-	h7dReset        = "Anthropic-Ratelimit-Unified-7d-Reset"
-	h7dUtilization  = "Anthropic-Ratelimit-Unified-7d-Utilization"
-	h7dOIStatus     = "Anthropic-Ratelimit-Unified-7d_oi-Status"
-	h7dOIReset      = "Anthropic-Ratelimit-Unified-7d_oi-Reset"
-	hOverageStatus  = "Anthropic-Ratelimit-Unified-Overage-Status"
-	hOverageReset   = "Anthropic-Ratelimit-Unified-Overage-Reset"
-	hOverageReason  = "Anthropic-Ratelimit-Unified-Overage-Disabled-Reason"
-	hRepresentative = "Anthropic-Ratelimit-Unified-Representative-Claim"
+	hUnifiedStatus      = "Anthropic-Ratelimit-Unified-Status"
+	hUnifiedReset       = "Anthropic-Ratelimit-Unified-Reset"
+	h5hStatus           = "Anthropic-Ratelimit-Unified-5h-Status"
+	h5hReset            = "Anthropic-Ratelimit-Unified-5h-Reset"
+	h5hUtilization      = "Anthropic-Ratelimit-Unified-5h-Utilization"
+	h7dStatus           = "Anthropic-Ratelimit-Unified-7d-Status"
+	h7dReset            = "Anthropic-Ratelimit-Unified-7d-Reset"
+	h7dUtilization      = "Anthropic-Ratelimit-Unified-7d-Utilization"
+	h7dOIStatus         = "Anthropic-Ratelimit-Unified-7d_oi-Status"
+	h7dOIReset          = "Anthropic-Ratelimit-Unified-7d_oi-Reset"
+	h7dOIUtilization    = "Anthropic-Ratelimit-Unified-7d_oi-Utilization"
+	hOverageStatus      = "Anthropic-Ratelimit-Unified-Overage-Status"
+	hOverageReset       = "Anthropic-Ratelimit-Unified-Overage-Reset"
+	hOverageUtilization = "Anthropic-Ratelimit-Unified-Overage-Utilization"
+	hOverageReason      = "Anthropic-Ratelimit-Unified-Overage-Disabled-Reason"
+	hRepresentative     = "Anthropic-Ratelimit-Unified-Representative-Claim"
 )
 
 // maxLimitWait is the longest window Anthropic has (7 days) plus an hour for clock skew. A later

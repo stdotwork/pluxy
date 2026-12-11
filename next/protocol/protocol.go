@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 59
+const Minor = 60
 
 // EndpointFormatsMinor is the minor version that adds the endpoint formats a provider serves
 // (Info.EndpointFormats).

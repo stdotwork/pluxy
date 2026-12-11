@@ -112,6 +112,8 @@ var usageWindows = []struct {
 	{"seven_day_opus", "seven_day_opus", "Weekly Opus limit", "opus", false},
 	{"seven_day_sonnet", "seven_day_sonnet", "Weekly Sonnet limit", "sonnet", false},
 	{"seven_day_cowork", "seven_day_cowork", "Weekly Cowork limit", "", true},
+	{"seven_day_overage_included", "seven_day_overage_included", "Weekly limit (overage included)", "", true},
+	{"overage", "overage", "Overage", "", true},
 	{"iguana_necktie", "seven_day_fable", "Weekly Fable limit", "fable", false},
 }
 

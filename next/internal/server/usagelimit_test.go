@@ -128,8 +128,8 @@ func TestUsageLimitTellsAMessagesClientWhenQuotaReturns(t *testing.T) {
 				}
 				got := unifiedHeaders(resp.Header)
 				if !tc.told {
-					if len(got) != 0 {
-						t.Errorf("unified headers on the retryable 429: %v", got)
+					if want := map[string]string{"7d-utilization": "1"}; !maps.Equal(got, want) {
+						t.Errorf("unified headers on the retryable 429: %v, want only the account's own %v", got, want)
 					}
 					return
 				}

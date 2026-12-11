@@ -19,6 +19,9 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		w.Header().Set("anthropic-ratelimit-output-tokens-limit", "8000")
 		w.Header().Set("anthropic-priority-input-tokens-limit", "100000")
 		w.Header().Set("anthropic-fast-output-tokens-remaining", "50000")
+		w.Header().Set("anthropic-ratelimit-unified-status", "allowed_warning")
+		w.Header().Set("anthropic-ratelimit-unified-7d_oi-utilization", "0.12")
+		w.Header().Set("anthropic-ratelimit-unified-upgrade-paths", "max")
 		w.Header().Set("Set-Cookie", "session=secret-cookie")
 		w.Header().Set("Anthropic-Organization-Id", "org_secret_123")
 		w.Header().Set("Anthropic-Workspace-Id", "wrk_secret_456")
@@ -203,10 +206,16 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 				"anthropic-ratelimit-input-tokens-limit": "40000",
 				"anthropic-priority-input-tokens-limit":  "100000",
 				"anthropic-fast-output-tokens-remaining": "50000",
+
+				"anthropic-ratelimit-unified-status":            "allowed_warning",
+				"anthropic-ratelimit-unified-7d_oi-utilization": "0.12",
 			} {
 				if got := resp.Header.Get(k); got != want {
 					t.Errorf("stream=%v header %s = %q, want %q", stream, k, got, want)
 				}
+			}
+			if got := resp.Header.Get("anthropic-ratelimit-unified-upgrade-paths"); got != "" {
+				t.Errorf("stream=%v leaked anthropic-ratelimit-unified-upgrade-paths = %q", stream, got)
 			}
 			assertNoSensitive(t, resp.Header)
 		}
@@ -314,6 +323,9 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		if got := resp.Header.Get("anthropic-ratelimit-requests-limit"); got != "50" {
 			t.Errorf("claude 429 anthropic-ratelimit-requests-limit = %q, want 50", got)
 		}
+		if got := resp.Header.Get("anthropic-ratelimit-unified-status"); got != "allowed_warning" {
+			t.Errorf("claude 429 anthropic-ratelimit-unified-status = %q, want allowed_warning", got)
+		}
 		assertNoSensitive(t, resp.Header)
 
 		resp = doPost(t, claudeBase, "/v1/chat/completions", `{"model":"claude-429-cross","messages":[{"role":"user","content":"trigger-429"}]}`)
@@ -322,6 +334,9 @@ func TestRateLimitHeadersForwarding(t *testing.T) {
 		}
 		if got := resp.Header.Get("anthropic-ratelimit-requests-limit"); got != "" {
 			t.Errorf("claude->chat 429 leaked anthropic-ratelimit-requests-limit = %q", got)
+		}
+		if got := resp.Header.Get("anthropic-ratelimit-unified-status"); got != "" {
+			t.Errorf("claude->chat 429 leaked anthropic-ratelimit-unified-status = %q", got)
 		}
 		assertNoSensitive(t, resp.Header)
 	})
