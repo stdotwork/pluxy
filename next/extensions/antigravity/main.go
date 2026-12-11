@@ -37,6 +37,7 @@ func main() {
 		Lease:           lease,
 		Models:          listModels,
 		Quota:           quota,
+		UseReset:        useReset,
 		Credential:      &protocol.CredentialShape{Public: []string{"project_id"}},
 	})
 	if err != nil {
