@@ -859,6 +859,23 @@ func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
 	return out
 }
 
+func (r *Router) NativeEntries(ctx context.Context, extension, format string) map[string]json.RawMessage {
+	accounts, creds := r.knownSnapshot()
+	accounts = slices.DeleteFunc(r.routed(accounts), func(a *Account) bool { return a.Extension != extension })
+	out := map[string]json.RawMessage{}
+	for _, read := range r.accountLists(ctx, accounts, storedCredentials{creds}, r.catalogFunc(), useModels) {
+		if read.list == nil {
+			continue
+		}
+		for _, m := range read.list.Models {
+			if _, ok := out[m.ID]; !ok && m.Native != nil && m.Native.Format == format {
+				out[m.ID] = m.Native.Entry
+			}
+		}
+	}
+	return out
+}
+
 type storedCredentials struct{ Credentials }
 
 func (s storedCredentials) Credential(_ context.Context, extension, id string) (*protocol.Credential, uint64, *llm.Error) {

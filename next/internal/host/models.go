@@ -59,7 +59,7 @@ func (e *Extension) Models(ctx context.Context, account protocol.Account) (*prot
 			if e.info.ProtocolMinor < CapabilitiesMinor {
 				m.Capabilities = nil
 			}
-			if e.info.ProtocolMinor < protocol.NativeModelsMinor || !m.Native.Valid() {
+			if !e.keepsNative(m.Native) {
 				m.Native = nil
 			}
 			list.Models = append(list.Models, redactModel(redact, m))
@@ -69,6 +69,13 @@ func (e *Extension) Models(ctx context.Context, account protocol.Account) (*prot
 		return nil, e.normalizeEvent(e.accountPieces(account).event(redact.Event(r.Event))).Error
 	}
 	return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s replied %q to a models call", e.manifest.ID, redact.String(r.Type))}
+}
+
+func (e *Extension) keepsNative(n *protocol.NativeModel) bool {
+	if !n.Valid() || e.info.ProtocolMinor < protocol.NativeModelsMinor {
+		return false
+	}
+	return n.Format != protocol.NativeModelsCodex || e.info.ProtocolMinor >= protocol.NativeModelsCodexMinor
 }
 
 func redactModel(r *liveRedactor, m protocol.Model) protocol.Model {

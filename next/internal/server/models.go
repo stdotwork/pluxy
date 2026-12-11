@@ -178,8 +178,12 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 		return
 	}
 	models := make([]map[string]any, 0)
+	entries := g.Router.NativeEntries(r.Context(), extension, protocol.NativeModelsCodex)
 	for _, n := range g.Router.ModelNames(r.Context(), extension) {
 		model := map[string]any{"name": n.Public, "upstream": n.Upstream}
+		if entry, ok := entries[n.Upstream]; ok {
+			model["entry"] = entry
+		}
 		if n.DisplayName != "" {
 			model["display_name"] = n.DisplayName
 		}

@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.65
+# pluxy extension protocol, version 0.66
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -759,7 +759,7 @@ event as for `generate`.
 | model `input_token_limit`, `output_token_limit` | Gemini's names for the same limits, where the provider gives them apart. Default: the two above. |
 | model `generation_methods`, `input_modalities`, `output_modalities` | Gemini's `supportedGenerationMethods`, `supportedInputModalities` and `supportedOutputModalities`. |
 | model `capabilities` | Optional, since 0.24: what the model supports and when it was deprecated — `tools`, `structured_output`, `vision`, `pdf`, `reasoning` (booleans), `reasoning_levels` (optional list from `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` when `reasoning` is true), and `deprecated_at` (optional Unix seconds). For an extension below 0.24, core ignores `capabilities` and fills them from its catalog only. |
-| model `native` | Optional, since 0.53: the model's entry as the upstream's own list gives it, `{"format": "anthropic.models", "entry": {...}}`, where `entry` is one item of the `data` of Anthropic's `GET /v1/models`, as it came. Core answers an Anthropic client's model list with the entry's `capabilities` (marking `batch` unsupported, since core serves no Message Batches API; `null` when the entry has none), `created_at`, `lifecycle`, `deprecated_at`, `retires_at` and `line`, and takes the other fields from the model as above. A model with neither an entry nor a list `native_format`, from an account whose list core has read, gets capabilities core builds from its `capabilities` above, with what they cannot say marked unsupported, or `null` without them; while core has no list for the account, it cannot tell whether the model's requests are translated, and answers `null`. An account whose config names its models gets the entries of the models its list also has. `anthropic.models` is the only format. Core drops an entry in another format, one that is not a JSON object, one over 16 KiB, and every entry from an extension below 0.53. |
+| model `native` | Optional, since 0.53: the model's entry as the upstream's own list gives it, `{"format": "anthropic.models", "entry": {...}}`, where `entry` is one item of the `data` of Anthropic's `GET /v1/models`, as it came. Core answers an Anthropic client's model list with the entry's `capabilities` (marking `batch` unsupported, since core serves no Message Batches API; `null` when the entry has none), `created_at`, `lifecycle`, `deprecated_at`, `retires_at` and `line`, and takes the other fields from the model as above. A model with neither an `anthropic.models` entry nor a list `native_format`, from an account whose list core has read, gets capabilities core builds from its `capabilities` above, with what they cannot say marked unsupported, or `null` without them; while core has no list for the account, it cannot tell whether the model's requests are translated, and answers `null`. An account whose config names its models gets the entries of the models its list also has. Since 0.66 the format may also be `codex.models`: `entry` is one item of the `models` of the Codex backend's `GET /models?client_version=...`, as it came (a ChatGPT subscription's own list), and core answers the Codex CLI's catalog from it (see [`codex.models`](#codexmodels)). A Codex entry may be up to 256 KiB, as it carries the model's system prompt. Core drops an entry in another format, one that is not a JSON object, one over its format's limit (16 KiB; 256 KiB for `codex.models`), every entry from an extension below 0.53, and a `codex.models` entry from an extension below 0.66. |
 
 Every field but `id` is optional and shown only where a client's list has a place for it. Core
 renames, leaves out and prefixes the listed models by the account's naming rules (its `models`,
@@ -1014,19 +1014,28 @@ require a new protocol minor version (as with `codex.alpha_search`, `gemini.inte
 - The presence of the `client_version` query key selects this endpoint, even with an empty value.
   The GET body is ignored.
 - Core builds the body
-  `{"client_version":"<version>","models":[{"name":"team/coding","upstream":"gpt-6.1-sol","display_name":"Coding","non_codex":true}]}`.
+  `{"client_version":"<version>","models":[{"name":"team/coding","upstream":"gpt-6.1-sol","display_name":"Coding","non_codex":true,"entry":{"slug":"gpt-6.1-sol",...}}]}`.
   It lists the accounts of the extension that serves the list (below) under their normal aliases,
   exclusions and prefixes, keeps the first mapping of a repeated public name, and sorts by public
   name. `display_name` is omitted when empty. `non_codex` is true when any other extension's account
-  can also serve that public name, including an account with an unknown model list.
+  can also serve that public name, including an account with an unknown model list. Since 0.66,
+  `entry` is the model's [`native` entry](#models) in the `codex.models` format, taken from the
+  list of the first account of that extension whose list has one for `upstream`; it is omitted
+  when no account has one (an API-key account's list has none).
 - One direct call goes to the first enabled, usable account in account order whose extension lists
   `codex.models` in describe's `model_lists` (0.47), and it is that extension's accounts the body lists,
   carrying only its `account.id` (no settings or credential), with `request.model` empty. No
   routing reservation, cooldown, concurrency limit, credential renewal, result, rotation or usage
   event is involved. Catalog errors are returned without updating routing state, and are never
   retried. Without such an account core returns 200 `{"models":[]}` itself.
-- The extension returns one JSON object in the Codex catalog shape, omitting unknown templates and
-  replacing each slug with `name`. It makes no upstream request or remote refresh.
+- The extension returns one JSON object in the Codex catalog shape, `{"models":[...]}`: each
+  model's `entry` (for a model without one, the extension's built-in template for `upstream`, and
+  none when it has no template either) with its `slug` replaced by `name` and its `display_name`
+  by the body's, when given, and its `upgrade.model` replaced by the public name of that upstream
+  in the body (`upgrade` becomes null when the body names no such model), sorted by `priority`. It makes no upstream request or remote refresh.
+  Reasoning levels the client's version does not know (`max` and `ultra` below 0.144) are removed
+  from `supported_reasoning_levels`, and `default_reasoning_level` moves to a level that is left
+  when the default was removed.
 - For a model with `non_codex`, the extension clears `prefer_websockets`, `use_responses_lite`,
   `supports_reasoning_effort_updates`, `supports_search_tool` and an existing
   `supports_image_detail_original` to false, sets `service_tiers` to an empty array and
@@ -3098,7 +3107,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.65. An extension reports the minor version it
+raise the minor version: this document is version 0.66. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3173,4 +3182,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.63 | A quota limit's `paid` and `note` ([quota](#quota)). |
 | 0.64 | `cost_usd` in a reply's usage ([Events](#events)). |
 | 0.65 | `reasoning_field` on a reasoning `item.start` ([Events](#events)). |
+| 0.66 | A model's `native` entry in the `codex.models` format ([models](#models)), and with it the `entry` of each model in a [`codex.models`](#codexmodels) call. |
 

@@ -486,3 +486,38 @@ func TestModelNamesMatchInAnyCase(t *testing.T) {
 		t.Errorf("listed %v; names that differ only in case are one model", ids)
 	}
 }
+
+func TestNativeEntries(t *testing.T) {
+	h := newHarness(t, Config{},
+		Account{ID: "other", Extension: "other"},
+		Account{ID: "first", Extension: "codex"},
+		Account{ID: "second", Extension: "codex"},
+	)
+	entry := func(format, slug, note string) *protocol.NativeModel {
+		return &protocol.NativeModel{Format: format, Entry: json.RawMessage(`{"slug":"` + slug + `","note":"` + note + `"}`)}
+	}
+	h.r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
+		switch a.ID {
+		case "first":
+			return &protocol.ModelList{Models: []protocol.Model{
+				{ID: "up", Native: entry(protocol.NativeModelsCodex, "up", "first")},
+				{ID: "anthropic", Native: entry(protocol.NativeModelsAnthropic, "anthropic", "first")},
+				{ID: "plain"},
+			}}, nil
+		case "second":
+			return &protocol.ModelList{Models: []protocol.Model{
+				{ID: "up", Native: entry(protocol.NativeModelsCodex, "up", "second")},
+				{ID: "only-second", Native: entry(protocol.NativeModelsCodex, "only-second", "second")},
+			}}, nil
+		}
+		return &protocol.ModelList{Models: []protocol.Model{{ID: "foreign", Native: entry(protocol.NativeModelsCodex, "foreign", "other")}}}, nil
+	})
+	got := map[string]string{}
+	for id, e := range h.r.NativeEntries(t.Context(), "codex", protocol.NativeModelsCodex) {
+		got[id] = string(e)
+	}
+	want := map[string]string{"up": `{"slug":"up","note":"first"}`, "only-second": `{"slug":"only-second","note":"second"}`}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("entries = %v, want %v: the extension's accounts only, the format asked for, the first account's entry for a shared model", got, want)
+	}
+}

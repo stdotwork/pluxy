@@ -61,6 +61,7 @@ type Server struct {
 	DeviceThrottles int
 	RefreshDelay    time.Duration
 	RefreshNoID     bool
+	Catalog         []map[string]any
 
 	mu          sync.Mutex
 	throttled   int
@@ -635,7 +636,29 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "Incorrect API key provided", "type": "invalid_request_error", "code": "invalid_api_key"}})
 		return
 	}
+	if r.URL.Path == "/backend-api/codex/models" && s.Catalog != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"models": s.Catalog})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": []any{map[string]any{"id": "gpt-codextest", "object": "model", "owned_by": "codextest"}}})
+}
+
+func CatalogEntry(slug string, priority int) map[string]any {
+	levels := []any{}
+	for _, effort := range []string{"low", "medium", "high", "xhigh"} {
+		levels = append(levels, map[string]any{"effort": effort, "description": effort + " reasoning"})
+	}
+	return map[string]any{
+		"slug": slug, "display_name": slug, "description": "A fake " + slug,
+		"default_reasoning_level": "medium", "supported_reasoning_levels": levels,
+		"shell_type": "shell_command", "visibility": "list", "supported_in_api": true, "priority": priority,
+		"availability_nux": nil, "upgrade": nil, "support_verbosity": true, "default_verbosity": "low",
+		"apply_patch_tool_type": "freeform", "web_search_tool_type": "text",
+		"truncation_policy": map[string]any{"mode": "tokens", "limit": 10000},
+		"context_window":    272000, "input_modalities": []any{"text", "image"}, "experimental_supported_tools": []any{},
+		"base_instructions": "You are the fake " + slug + ", a coding agent.", "available_in_plans": []any{PlanType},
+		"minimal_client_version": "0.100.0",
+	}
 }
 
 func (s *Server) usage(w http.ResponseWriter, r *http.Request) {

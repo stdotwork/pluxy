@@ -15,15 +15,29 @@ import (
 )
 
 func TestCodexClientModels(t *testing.T) {
-	t.Parallel()
+	srv := codextest.New(t)
+	entry := func(slug string, priority int) map[string]any {
+		e := codextest.CatalogEntry(slug, priority)
+		e["supported_reasoning_levels"] = []any{
+			map[string]any{"effort": "low", "description": "low"}, map[string]any{"effort": "medium", "description": "medium"},
+			map[string]any{"effort": "high", "description": "high"}, map[string]any{"effort": "xhigh", "description": "xhigh"},
+			map[string]any{"effort": "max", "description": "max"}, map[string]any{"effort": "ultra", "description": "ultra"},
+		}
+		e["default_reasoning_level"], e["context_window"] = "low", 500000
+		e["minimal_client_version"] = "0.153.0"
+		e["base_instructions"] = "Instructions of " + slug
+		return e
+	}
+	srv.Catalog = []map[string]any{entry("gpt-6-luna", 30), entry("gpt-6.1-sol", 10), entry("gpt-6.1-terra", 20), entry("gpt-6-astra", 15)}
 	base := runCore(t, map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
 		"routing": map[string]any{"force_model_prefix": true},
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
-				"id": "codex", "credential": map[string]any{"kind": "api_key", "api_key": "catalog-test"},
-				"settings":        map[string]any{"base_url": "http://127.0.0.1:1/v1"},
+				"id": "codex", "settings": map[string]any{"base_url": srv.URL + "/backend-api/codex", "auth_base_url": srv.URL},
+				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text"),
+					"data": map[string]any{"id_token": codextest.IDToken(), "account_id": codextest.AccountID}},
 				"models":          []any{map[string]any{"name": "gpt-6.1-sol", "alias": "coding"}, "gpt-6-luna", "gpt-6-astra", "gpt-6.1-terra", "unknown-model"},
 				"excluded_models": []string{"gpt-6-astra"}, "prefix": "team",
 			}},
@@ -47,15 +61,15 @@ func TestCodexClientModels(t *testing.T) {
 			t.Fatal(err)
 		}
 		if resp.StatusCode != 200 || len(got.Models) != 3 {
-			t.Fatalf("%s: status %d, Codex models = %+v; want three models in priority order", query, resp.StatusCode, got.Models)
+			t.Fatalf("%s: status %d, Codex models = %+v; want three models in priority order, none for the one the account's list lacks", query, resp.StatusCode, got.Models)
 		}
 		if got.Models[0]["slug"] != "team/coding" || got.Models[1]["slug"] != "team/gpt-6.1-terra" || got.Models[2]["slug"] != "team/gpt-6-luna" {
 			t.Fatalf("wrong priority order: %v, %v, %v", got.Models[0]["slug"], got.Models[1]["slug"], got.Models[2]["slug"])
 		}
 		m := got.Models[0]
 		levels, _ := m["supported_reasoning_levels"].([]any)
-		if m["slug"] != "team/coding" || m["context_window"] != float64(500000) || len(levels) == 0 {
-			t.Fatalf("%s: Codex model slug=%v context=%v reasoning=%v", query, m["slug"], m["context_window"], levels)
+		if m["slug"] != "team/coding" || m["context_window"] != float64(500000) || m["base_instructions"] != "Instructions of gpt-6.1-sol" || len(levels) == 0 {
+			t.Fatalf("%s: Codex model slug=%v context=%v instructions=%v reasoning=%v", query, m["slug"], m["context_window"], m["base_instructions"], levels)
 		}
 		wantLevels := 6
 		if query == "?client_version=0.143.0" {

@@ -48,10 +48,11 @@ func buildClientModels(body []byte) ([]byte, error) {
 	var wire struct {
 		Version string `json:"client_version"`
 		Models  []struct {
-			Name        string `json:"name"`
-			Upstream    string `json:"upstream"`
-			DisplayName string `json:"display_name"`
-			NonCodex    bool   `json:"non_codex"`
+			Name        string          `json:"name"`
+			Upstream    string          `json:"upstream"`
+			DisplayName string          `json:"display_name"`
+			NonCodex    bool            `json:"non_codex"`
+			Entry       json.RawMessage `json:"entry"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
@@ -59,20 +60,30 @@ func buildClientModels(body []byte) ([]byte, error) {
 	}
 	entries := make([]map[string]json.RawMessage, 0, len(wire.Models))
 	templates := clientTemplates()
+	publicNames := make(map[string]string, len(wire.Models))
 	for _, n := range wire.Models {
-		template, ok := templates[n.Upstream]
-		if !ok {
-			continue
+		if _, ok := publicNames[n.Upstream]; !ok {
+			publicNames[n.Upstream] = n.Name
 		}
-		m := make(map[string]json.RawMessage, len(template))
-		for k, v := range template {
-			m[k] = v
+	}
+	for _, n := range wire.Models {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(n.Entry, &m) != nil || m == nil {
+			template, ok := templates[n.Upstream]
+			if !ok {
+				continue
+			}
+			m = make(map[string]json.RawMessage, len(template))
+			for k, v := range template {
+				m[k] = v
+			}
+			delete(m, "cpa_capabilities")
 		}
 		m["slug"], _ = json.Marshal(n.Name)
+		renameUpgrade(m, publicNames)
 		if n.DisplayName != "" {
 			m["display_name"], _ = json.Marshal(n.DisplayName)
 		}
-		delete(m, "cpa_capabilities")
 		filterClientReasoning(m, wire.Version)
 		if n.NonCodex {
 			for k, v := range map[string]json.RawMessage{
@@ -107,6 +118,22 @@ func buildClientModels(body []byte) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimSpace(buf.Bytes()), nil
+}
+
+func renameUpgrade(m map[string]json.RawMessage, publicNames map[string]string) {
+	var upgrade map[string]json.RawMessage
+	if json.Unmarshal(m["upgrade"], &upgrade) != nil || upgrade == nil {
+		return
+	}
+	var target string
+	_ = json.Unmarshal(upgrade["model"], &target)
+	public, ok := publicNames[target]
+	if !ok {
+		m["upgrade"] = raw(nil)
+		return
+	}
+	upgrade["model"], _ = json.Marshal(public)
+	m["upgrade"], _ = json.Marshal(upgrade)
 }
 
 func filterClientReasoning(m map[string]json.RawMessage, version string) {
