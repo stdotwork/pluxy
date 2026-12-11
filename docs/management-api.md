@@ -1627,7 +1627,11 @@ same lists in its own log line for the error.
   `anthropic-ratelimit-unified-*` headers: `status` and `overage-status` `rejected`, `reset` (Unix
   seconds) and, when the upstream named the window, `representative-claim` (`five_hour` for a window
   under a day, else `seven_day`) with that window's `5h-` or `7d-` `status` and `reset`. They describe
-  every account for the request together and come only with this reply. Claude Code reads them when it
+  every account for the request together. A success carries the serving account's own
+  `anthropic-ratelimit-unified-*` headers (protocol 0.60), as Anthropic's gateway guide asks, and so
+  does a refusal when one account was the only one that could take the request; a refusal after
+  several accounts were in play carries none, because one account's refusal does not describe the
+  others. Claude Code reads them when it
   takes pluxy for a Claude gateway (its `ANTHROPIC_AUTH_TOKEN` is a JWT whose `aud` is
   `claude-gateway`), and then says the limit was hit and when it resets; with an ordinary client key
   it shows the error's message instead. A reset 5 minutes away or closer keeps the plain 429 with

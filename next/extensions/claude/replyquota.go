@@ -16,6 +16,7 @@ func headerQuota(h http.Header) *llm.Quota {
 	for _, w := range []struct{ key, status, utilization, reset string }{
 		{"five_hour", h5hStatus, h5hUtilization, h5hReset},
 		{"seven_day", h7dStatus, h7dUtilization, h7dReset},
+		{"seven_day_overage_included", h7dOIStatus, h7dOIUtilization, h7dOIReset},
 	} {
 		percent := 100.0
 		fraction, err := strconv.ParseFloat(strings.TrimSpace(h.Get(w.utilization)), 64)

@@ -120,8 +120,11 @@ func TestReplyHeadersReportTheQuotaOperationsLimits(t *testing.T) {
 			if !slices.Equal(types, []string{c.carrier}) {
 				t.Fatalf("account_quota on %v, want only %s", types, c.carrier)
 			}
-			if !reflect.DeepEqual(q, &llm.Quota{Limits: reported.Limits}) {
-				t.Errorf("account_quota = %+v, want the quota operation's limits %+v", q, reported.Limits)
+			if len(q.Limits) != len(reported.Limits)+1 || !reflect.DeepEqual(q.Limits[:len(reported.Limits)], reported.Limits) {
+				t.Fatalf("account_quota = %+v, want the quota operation's limits %+v and the 7d_oi window", q, reported.Limits)
+			}
+			if extra := q.Limits[len(q.Limits)-1]; extra.ID != "seven_day_overage_included" || !extra.Feature || !near(extra.UsedPercent, 100) || extra.ResetsAt != 1794646800 {
+				t.Errorf("7d_oi window = %+v", extra)
 			}
 		})
 	}
@@ -213,5 +216,18 @@ func TestHeaderQuotaPercent(t *testing.T) {
 		if q == nil || len(q.Limits) != 1 || q.Limits[0].ID != "seven_day" || !near(q.Limits[0].UsedPercent, c.want) {
 			t.Errorf("utilization %q, status %q: %+v; want seven_day at %v", c.utilization, c.status, q, c.want)
 		}
+	}
+}
+
+func TestHeaderQuotaReadsTheOverageIncludedWindow(t *testing.T) {
+	q := headerQuota(http.Header{
+		h7dOIStatus: {"allowed"}, h7dOIUtilization: {"0.12"}, h7dOIReset: {"1794646800"},
+		hOverageStatus: {"allowed"}, "Anthropic-Ratelimit-Unified-Overage-Utilization": {"0.5"}, hOverageReset: {"1796083200"},
+	})
+	if q == nil || len(q.Limits) != 1 {
+		t.Fatalf("limits = %+v, want only the 7d_oi window: extra usage is read from the usage endpoint, with its amounts", q)
+	}
+	if l := q.Limits[0]; l.ID != "seven_day_overage_included" || !l.Feature || !near(l.UsedPercent, 12) || l.ResetsAt != 1794646800 {
+		t.Errorf("limit = %+v", l)
 	}
 }

@@ -59,6 +59,20 @@ func TestConformanceRateLimitHeaders(t *testing.T) {
 		t.Fatalf("valid Codex headers failed: %v", err)
 	}
 
+	unified := map[string]string{
+		"anthropic-ratelimit-unified-status":                  "allowed_warning",
+		"anthropic-ratelimit-unified-reset":                   "1794270000",
+		"anthropic-ratelimit-unified-7d_oi-utilization":       "0.12",
+		"anthropic-ratelimit-unified-overage-disabled-reason": "org_level_disabled",
+	}
+	validUnified := []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m", Format: llm.FormatAnthropicMessages, Headers: unified}},
+		{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Message: "limited", Headers: unified}},
+	}
+	if err := checkReplyRateLimitHeaders(validUnified); err != nil {
+		t.Fatalf("valid Anthropic plan-limit headers failed: %v", err)
+	}
+
 	invalidCases := []struct {
 		name string
 		evs  []llm.Event
@@ -89,6 +103,20 @@ func TestConformanceRateLimitHeaders(t *testing.T) {
 			evs: []llm.Event{{
 				Type:  llm.EventFinish,
 				Error: &llm.Error{Headers: map[string]string{"x-ratelimit-limit": "200"}},
+			}},
+		},
+		{
+			name: "Anthropic upgrade paths, which are not carried",
+			evs: []llm.Event{{
+				Type:     llm.EventResponseStart,
+				Response: &llm.ResponseInfo{ID: "r1", Headers: map[string]string{"anthropic-ratelimit-unified-upgrade-paths": "max"}},
+			}},
+		},
+		{
+			name: "Anthropic plan-limit status holding a key",
+			evs: []llm.Event{{
+				Type:  llm.EventError,
+				Error: &llm.Error{Code: llm.CodeRateLimit, Headers: map[string]string{"anthropic-ratelimit-unified-status": "sk-ant-leaked-Key"}},
 			}},
 		},
 		{
