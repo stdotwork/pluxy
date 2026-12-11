@@ -1877,3 +1877,58 @@ func TestAFullModelTableKeepsTheMarkOfANewerSuccess(t *testing.T) {
 		t.Errorf("m blocked until %v by a failure older than its success", until)
 	}
 }
+
+func TestPreferTakesItsAccountUntilItRefuses(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b", "c")...)
+	prefer := func(id string) Request { r := h.req("m"); r.Prefer = id; return r }
+	if evs := h.run(prefer("c")); evs[len(evs)-1].Type != llm.EventFinish {
+		t.Fatalf("preferred request failed: %+v", evs[len(evs)-1])
+	}
+	h.wantAttempts("c")
+
+	h.attempts = nil
+	h.on("c", rateLimited(time.Minute))
+	if evs := h.run(prefer("c")); evs[len(evs)-1].Type != llm.EventFinish {
+		t.Fatalf("request whose preferred account refused failed: %+v", evs[len(evs)-1])
+	}
+	h.wantAttempts("c", "a")
+}
+
+func TestPreferWaitsForABusyAccountInsteadOfMoving(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", MaxConcurrency: 1}, Account{ID: "b"})
+	held := h.r.Generate(context.Background(), h.req("m"))
+	held.Next()
+	defer held.Close()
+	r := h.req("m")
+	r.Prefer = "a"
+	if e := h.run(r)[0].Error; e == nil || e.ProviderCode != "accounts_busy" {
+		t.Errorf("got %+v, want accounts_busy while the preferred account is busy", e)
+	}
+	h.wantAttempts("a")
+}
+
+func TestPreferMovesFromABusyAccountThatIsAlsoBlocked(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", MaxConcurrency: 1}, Account{ID: "b"})
+	held := h.r.Generate(context.Background(), h.req("m"))
+	held.Next()
+	defer held.Close()
+	h.r.state.failure(h.account("a"), "m", 0, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeCredential, RetryAfterMS: time.Hour.Milliseconds()}, h.now, 0)
+	r := h.req("m")
+	r.Prefer = "a"
+	if evs := h.run(r); evs[len(evs)-1].Type != llm.EventFinish {
+		t.Fatalf("got %+v, want the request served by b while a is busy and blocked", evs[len(evs)-1])
+	}
+	h.wantAttempts("a", "b")
+}
+
+func TestPreferReportsTheSessionAsWhy(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	r := h.req("m")
+	r.Prefer = "b"
+	var why string
+	r.Attempting = func(a Attempt) { why = a.Why }
+	h.run(r)
+	if why != WhySession {
+		t.Errorf("why %q, want %q", why, WhySession)
+	}
+}
