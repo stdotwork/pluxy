@@ -125,8 +125,8 @@ func TestRefusalFinishReason(t *testing.T) {
 		if got := reqs[0].Header.Get("X-Api-Key"); got != key {
 			t.Errorf("upstream X-Api-Key = %q, want %q", got, key)
 		}
-		if got := reqs[0].Header.Get("Authorization"); got != "" {
-			t.Errorf("upstream Authorization = %q, want empty", got)
+		if got := reqs[0].Header.Get("Authorization"); got != "Bearer "+key {
+			t.Errorf("upstream Authorization = %q, want the key as a bearer token", got)
 		}
 		var sent map[string]json.RawMessage
 		if err := json.Unmarshal(reqs[0].Body, &sent); err != nil {
@@ -345,8 +345,8 @@ func TestRefusalFinishReason(t *testing.T) {
 		if got := reqs[0].Header.Get("X-Api-Key"); got != key {
 			t.Errorf("upstream X-Api-Key = %q, want %q", got, key)
 		}
-		if got := reqs[0].Header.Get("Authorization"); got != "" {
-			t.Errorf("upstream Authorization = %q, want empty", got)
+		if got := reqs[0].Header.Get("Authorization"); got != "Bearer "+key {
+			t.Errorf("upstream Authorization = %q, want the key as a bearer token", got)
 		}
 		var sent map[string]json.RawMessage
 		if err := json.Unmarshal(reqs[0].Body, &sent); err != nil {

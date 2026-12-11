@@ -785,7 +785,7 @@ func TestCrossFormatChatToClaudeResponseFormatJSONSchema(t *testing.T) {
 			"X-Api-Key":         upstreamKey,
 			"Anthropic-Version": "2023-06-01",
 			"Accept":            "application/json",
-			"Authorization":     "",
+			"Authorization":     "Bearer " + upstreamKey,
 		},
 		wantUpstreamBody: `{
 			"max_tokens": 32000,
@@ -873,7 +873,7 @@ func TestCrossFormatChatToClaudeToolResultImage(t *testing.T) {
 			"X-Api-Key":         upstreamKey,
 			"Anthropic-Version": "2023-06-01",
 			"Accept":            "text/event-stream",
-			"Authorization":     "",
+			"Authorization":     "Bearer " + upstreamKey,
 		},
 		wantUpstreamBody: `{
 			"max_tokens": 32000,
@@ -1221,7 +1221,7 @@ func TestCrossFormatResponsesToClaudeResponseFormatJSONSchema(t *testing.T) {
 			"X-Api-Key":         upstreamKey,
 			"Anthropic-Version": "2023-06-01",
 			"Accept":            "application/json",
-			"Authorization":     "",
+			"Authorization":     "Bearer " + upstreamKey,
 		},
 		wantUpstreamBody: `{
 			"max_tokens": 32000,
