@@ -1286,7 +1286,8 @@ days are read from hourly `usage/summary/YYYY-MM-DD.json` files, which stay when
 are pruned, and the current UTC day from memory and `usage/YYYY-MM-DD.jsonl`. A closed day is counted
 in whole UTC hours, so a `since` or `until` inside an hour on a closed day counts that whole hour.
 
-An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
+An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model` (with its
+[thinking suffix](config.md#thinking-suffixes) when the client sent one: `gpt-5(high)`), the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
 `tokens`. `error_code` is the failure's error code (`rate_limit`, `unavailable`, ...), or
@@ -1312,7 +1313,8 @@ account (`account_kind` `oauth`) the cost is what the same request would have co
 API prices; the subscription did not charge it. Prices come from core's models.dev catalogue
 (`models.catalogue_refresh` in [config.md](config.md#models)): the copy built into core, and the
 refreshed copy while that setting is on. Core looks a model up by the name its account was asked
-for, then the name the reply gave, also without a date suffix (`-20251001`) or Claude's `[1m]`; it
+for, then the name the reply gave, also without a date suffix (`-20251001`), Claude's `[1m]`, or a trailing effort or `-thinking`
+(`gemini-3.8-flash-high`, `claude-opus-4-6-thinking`, as Antigravity names them); it
 never guesses a price from a similar name. A request to an OpenAI-compatible account has no price,
 since its upstream's own prices are not known. With no cost, `cost_missing` says why: `no_price`
 (core has no price for the model) or `no_tokens` (the upstream reported no token counts). A request

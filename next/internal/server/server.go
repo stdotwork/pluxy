@@ -699,9 +699,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			}
 			return
 		}
-		if err := flush(); err != nil {
-			return
-		}
+		flushed := flush()
 		if ev.Terminal() {
 			if ev.Type == llm.EventError {
 				logFailure(r, ev.Error)
@@ -709,6 +707,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			} else {
 				m.finish(ev)
 			}
+			return
+		}
+		if flushed != nil {
 			return
 		}
 		ev = stream.Next()

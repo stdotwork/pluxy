@@ -39,6 +39,7 @@ func main() {
 		Quota:           quota,
 		UseReset:        useReset,
 		Credential:      &protocol.CredentialShape{Public: []string{"project_id"}},
+		Catalogue:       &protocol.Catalogue{Providers: []string{"anthropic", "google"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "antigravity:", err)

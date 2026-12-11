@@ -28,6 +28,7 @@ type preset struct {
 	developerRole  string
 	stringContent  *bool
 	passback       *bool
+	passbackModel  string
 	maxTokensField string
 }
 
@@ -55,14 +56,28 @@ func ptr(b bool) *bool { return &b }
 //     https://docs.bigmodel.cn/api-reference/模型-api/对话补全); a developer message sent to Zhipu's GLM
 //     Coding Plan was reported to fail with code 1214 (https://github.com/router-for-me/CLIProxyAPI/issues/7582).
 //
-// OpenRouter and Groq have none: their documentation names no role, content or field they need
-// shaped. Groq says messages[].name is refused, which no setting here covers.
+//   - Moonshot: a thinking model's earlier assistant messages go back as returned, with their
+//     reasoning_content (https://platform.kimi.ai/docs/guide/use-kimi-k2-thinking-model), and a
+//     tool-call message without it is refused with a 400 ("thinking is enabled but
+//     reasoning_content is missing in assistant tool call message",
+//     https://github.com/MoonshotAI/kimi-cli/issues/1616).
+//
+//   - OpenRouter: only for the DeepSeek models it hosts (model ids under deepseek/), which keep
+//     DeepSeek's rule; it takes reasoning_content as a name for reasoning
+//     (https://openrouter.ai/docs/use-cases/reasoning-tokens) and answers 400 to an empty one
+//     (https://github.com/open-webui/open-webui/issues/34177).
+//
+// Groq has none: its documentation names no role, content or field it needs shaped. It says
+// messages[].name is refused, which no setting here covers.
 var presets = map[string]preset{
 	"api.deepseek.com": {developerRole: roleSystem, stringContent: ptr(true), passback: ptr(true)},
 	"api.mistral.ai":   {developerRole: roleSystem, passback: ptr(false)},
+	"api.moonshot.ai":  {passback: ptr(true)},
+	"api.moonshot.cn":  {passback: ptr(true)},
 	"api.openai.com":   {maxTokensField: fieldMaxCompletionTokens},
 	"api.z.ai":         {developerRole: roleSystem},
 	"open.bigmodel.cn": {developerRole: roleSystem},
+	"openrouter.ai":    {passback: ptr(true), passbackModel: "deepseek/"},
 }
 
 type tierFields struct {
@@ -120,8 +135,11 @@ func tierFieldsOf(s settings, format string) tierFields {
 	return tierHosts[s.profile().name()][format]
 }
 
-func shapingOf(s settings) shaping {
+func shapingOf(s settings, body []byte) shaping {
 	p := presets[s.profile().name()]
+	if p.passbackModel != "" && !strings.HasPrefix(strings.ToLower(requestModel(body)), p.passbackModel) {
+		p.passback = nil
+	}
 	sh := shaping{developerRole: roleDeveloper, passback: p.passback, maxTokensField: p.maxTokensField}
 	if p.developerRole != "" {
 		sh.developerRole = p.developerRole
@@ -177,7 +195,7 @@ func renameMaxTokens(top map[string]json.RawMessage, field string) bool {
 }
 
 func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
-	sh := shapingOf(s)
+	sh := shapingOf(s, body)
 	stripAnnotations := !tierFieldsOf(s, llm.FormatOpenAIChat).assistantAnnotations && bytes.Contains(body, []byte(`"annotations"`))
 	if sh.developerRole == roleDeveloper && !sh.stringContent && sh.passback == nil && sh.maxTokensField == "" && !stripAnnotations {
 		return body, nil, nil
@@ -253,6 +271,14 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 	}
 	out, err := json.Marshal(top)
 	return out, losses, err
+}
+
+func requestModel(body []byte) string {
+	var r struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(body, &r)
+	return r.Model
 }
 
 func hasTools(top map[string]json.RawMessage) bool {

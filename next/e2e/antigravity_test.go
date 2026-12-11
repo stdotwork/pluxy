@@ -160,3 +160,66 @@ func TestAntigravityAccount(t *testing.T) {
 		t.Errorf("quota = %+v, want plan Pro and the three windows of the summary, the Gemini five-hour window first", quota.Quota)
 	}
 }
+
+func TestAntigravityRequestsAreCosted(t *testing.T) {
+	srv := agtest.New(t)
+	srv.Models = map[string]map[string]any{
+		"gemini-3.8-flash-high": {"displayName": "Gemini 3.8 Flash (High)", "maxTokens": 1048576, "maxOutputTokens": 65536},
+		"gpt-oss-120b-medium":   {"displayName": "GPT-OSS 120B (Medium)", "maxTokens": 131072, "maxOutputTokens": 32768},
+	}
+	base := runCore(t, map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "antigravity", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	})
+	antigravityLogin(t, base, srv, "ag")
+
+	for _, model := range []string{"gemini-3.8-flash-high", "gpt-oss-120b-medium"} {
+		resp := postPath(t, context.Background(), base, "/v1/chat/completions", clientKey,
+			`{"model":"`+model+`","messages":[{"role":"user","content":"Hi"}]}`)
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", model, resp.StatusCode)
+		}
+	}
+
+	var events struct {
+		Events []struct {
+			Model       string   `json:"model"`
+			CostUSD     *float64 `json:"cost_usd"`
+			CostMissing string   `json:"cost_missing"`
+			Price       *struct {
+				Model  string  `json:"model"`
+				Source string  `json:"source"`
+				Input  float64 `json:"input"`
+				Output float64 `json:"output"`
+			} `json:"price"`
+		} `json:"events"`
+	}
+	if code := manage(t, base, "GET", "/usage/events", nil, &events); code != http.StatusOK {
+		t.Fatalf("usage events: status %d", code)
+	}
+	byModel := map[string]int{}
+	for i, e := range events.Events {
+		byModel[e.Model] = i
+	}
+	if len(events.Events) != 2 {
+		t.Fatalf("usage events = %+v, want the two requests", events.Events)
+	}
+	priced := events.Events[byModel["gemini-3.8-flash-high"]]
+	if priced.CostUSD == nil || *priced.CostUSD != 0.0000345 || priced.Price == nil ||
+		priced.Price.Model != "gemini-3.8-flash" || priced.Price.Source != "models.dev" || priced.Price.Input != 0.75 || priced.Price.Output != 3.75 {
+		t.Errorf("gemini-3.8-flash-high: cost %v, price %+v, missing %q; want 11 input and 7 output tokens at gemini-3.8-flash's 0.75 and 3.75 per million",
+			priced.CostUSD, priced.Price, priced.CostMissing)
+	}
+	unpriced := events.Events[byModel["gpt-oss-120b-medium"]]
+	if unpriced.CostUSD != nil || unpriced.CostMissing != "no_price" {
+		t.Errorf("gpt-oss-120b-medium: cost %v, missing %q; want no price", unpriced.CostUSD, unpriced.CostMissing)
+	}
+}

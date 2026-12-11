@@ -86,6 +86,31 @@ func TestThinkingSuffixesInModelNames(t *testing.T) {
 			t.Errorf("usage records %q as the upstream model of fast, want request-echo", e.UpstreamModel)
 		}
 	}
+	asked := func(events []usageEvent) []string {
+		var models []string
+		for _, e := range events {
+			models = append(models, e.Model)
+		}
+		slices.Sort(models)
+		return models
+	}
+	wantAsked := []string{"fast", "fast(high)", "pro", "pro(high)", "pro(high)", "pro(low)"}
+	if got := asked(events); !slices.Equal(got, wantAsked) {
+		t.Errorf("usage records the asked models %v, want %v", got, wantAsked)
+	}
+	for _, e := range events {
+		if e.Model == "pro(high)" && e.UpstreamModel != "request-echo" {
+			t.Errorf("usage records %q as the model that ran for pro(high), want request-echo", e.UpstreamModel)
+		}
+	}
+	listed := runCLI(t, []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}, "usage", "events", "--json")
+	var page usagePage
+	if err := json.Unmarshal([]byte(listed.stdout), &page); listed.code != 0 || err != nil {
+		t.Fatalf("usage events --json: %v: %s", err, listed)
+	}
+	if got := asked(page.Events); !slices.Equal(got, wantAsked) {
+		t.Errorf("pluxy usage events --json shows the asked models %v, want %v", got, wantAsked)
+	}
 
 	var test struct {
 		Result struct {

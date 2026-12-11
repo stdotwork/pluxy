@@ -451,8 +451,10 @@ The `settings` of an account of `pluxy/openai-compatible`, which serves any Open
 
 Some hosts get these by default, chosen by the host of `base_url`, and a setting you give always wins:
 `api.deepseek.com` (`developer_role: system`, `string_content: true`, `reasoning_passback: true`),
-`api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.openai.com`
-(`max_tokens_field: max_completion_tokens`), and `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
+`api.mistral.ai` (`developer_role: system`, `reasoning_passback: false`), `api.moonshot.ai` and
+`api.moonshot.cn` (`reasoning_passback: true`), `api.openai.com` (`max_tokens_field: max_completion_tokens`),
+`openrouter.ai` (`reasoning_passback: true` for DeepSeek models, whose ids start with `deepseek/`), and
+`api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
 
 A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added by leaving the API
 key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At

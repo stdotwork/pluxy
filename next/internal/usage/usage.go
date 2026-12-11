@@ -131,6 +131,7 @@ type Store struct {
 	openSeq         uint64
 	queuedSeq       atomic.Uint64
 	writtenSeq      atomic.Uint64
+	wrote           atomic.Uint64
 	closedQueuedSeq atomic.Uint64
 	incompleteDay   map[string]bool
 
