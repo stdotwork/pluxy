@@ -138,7 +138,7 @@ func TestRichToolResultToGemini(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := geminigenerate.EncodeRequest(req)
+	body, losses, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

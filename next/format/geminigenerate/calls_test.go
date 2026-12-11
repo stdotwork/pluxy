@@ -66,7 +66,7 @@ func TestEncodeOrdersFunctionResponsesByCall(t *testing.T) {
 		}, "call_a call_b"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			body, _, err := EncodeRequest(llm.Request{Model: "gemini-x", Items: c.items})
+			body, _, err := EncodeRequestWith(llm.Request{Model: "gemini-x", Items: c.items}, EncodeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -122,7 +122,7 @@ func TestEncodeAnswersEveryFunctionCall(t *testing.T) {
 		{"responses, the calls are the last turn", responses(""), nil, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			body, losses, err := EncodeRequest(c.req)
+			body, losses, err := EncodeRequestWith(c.req, EncodeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +157,7 @@ func TestEncodeAnswersMessagesToolUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _, err := EncodeRequest(req)
+	body, _, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

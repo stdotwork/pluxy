@@ -42,7 +42,7 @@ func TestUpstreamErrors(t *testing.T) {
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) { geminitest.RateLimited(w, 7) }
 	key := srv.IssueKey()
 	resp := post(t, srv.URL+"/v1beta/models/m:generateContent", key)
-	if e := upstreamError(resp, "m"); e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || !e.Retryable || e.RetryAfterMS != 7000 || e.ProviderCode != "RESOURCE_EXHAUSTED" {
+	if e := replyError(context.Background(), resp, "m", ""); e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel || !e.Retryable || e.RetryAfterMS != 7000 || e.ProviderCode != "RESOURCE_EXHAUSTED" {
 		t.Errorf("429 with RetryInfo 7s = %+v, want a retryable rate limit on the model", e)
 	}
 	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
@@ -53,15 +53,15 @@ func TestUpstreamErrors(t *testing.T) {
 			`{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"3600s"}]}}`)
 	}
 	resp = post(t, srv.URL+"/v1beta/models/m:generateContent", key)
-	if e := upstreamError(resp, "m"); e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel || !e.Retryable || e.RetryAfterMS != 3_600_000 {
+	if e := replyError(context.Background(), resp, "m", ""); e.Code != llm.CodeQuota || e.Scope != llm.ScopeModel || !e.Retryable || e.RetryAfterMS != 3_600_000 {
 		t.Errorf("429 QUOTA_EXHAUSTED = %+v, want a retryable quota error on the model with the retry delay", e)
 	}
 	resp = post(t, srv.URL+"/v1beta/models/m:generateContent", key)
-	if e := upstreamError(resp, ""); e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential {
+	if e := replyError(context.Background(), resp, "", ""); e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential {
 		t.Errorf("429 for no model = %+v, want it on the credential", e)
 	}
 	resp = post(t, srv.URL+"/v1beta/models/m:generateContent", "not-a-key")
-	if e := upstreamError(resp, "m"); e.Code != llm.CodeAuth || !e.Retryable || e.Scope != llm.ScopeCredential || e.Status != http.StatusBadRequest {
+	if e := replyError(context.Background(), resp, "m", ""); e.Code != llm.CodeAuth || !e.Retryable || e.Scope != llm.ScopeCredential || e.Status != http.StatusBadRequest {
 		t.Errorf("400 API_KEY_INVALID = %+v, want a retryable auth error with Google's status", e)
 	}
 }
@@ -323,7 +323,7 @@ func TestAccountClosedMapping(t *testing.T) {
 		{"403 generic permission guard", 403, `{"error":{"code":403,"message":"The caller does not have permission","status":"PERMISSION_DENIED"}}`, llm.CodePermission, llm.ScopeCredential, true},
 	} {
 		resp := &http.Response{StatusCode: c.status, Status: http.StatusText(c.status), Header: http.Header{}, Body: io.NopCloser(strings.NewReader(c.body))}
-		e := upstreamError(resp, "gemini-2.5-pro")
+		e := replyError(context.Background(), resp, "gemini-2.5-pro", "")
 		if e.Code != c.code || e.Scope != c.scope || e.Retryable != c.retryable {
 			t.Errorf("%s: got code=%s scope=%s retryable=%v, want code=%s scope=%s retryable=%v",
 				c.name, e.Code, e.Scope, e.Retryable, c.code, c.scope, c.retryable)

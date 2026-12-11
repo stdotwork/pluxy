@@ -147,8 +147,8 @@ func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
 	select {
 	case err := <-exited:
 		exited <- err
-		if err != nil {
-			t.Fatalf("pluxy ext dev after Ctrl-C: %v", err)
+		if code := dev.ProcessState.ExitCode(); code != 130 {
+			t.Fatalf("pluxy ext dev after Ctrl-C: %v, want exit 130", err)
 		}
 	case <-time.After(time.Minute):
 		t.Fatal("pluxy ext dev did not exit after Ctrl-C")

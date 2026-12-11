@@ -673,7 +673,7 @@ func TestNextTurnReplayAcrossAllEncoders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("geminigenerate.ParseRequest: %v", err)
 	}
-	if b, _, err := geminigenerate.EncodeRequest(gReq); err != nil || !strings.Contains(string(b), samplePNG) {
+	if b, _, err := geminigenerate.EncodeRequestWith(gReq, geminigenerate.EncodeOptions{}); err != nil || !strings.Contains(string(b), samplePNG) {
 		t.Errorf("gemini->gemini replay: err=%v hasPNG=%v", err, strings.Contains(string(b), samplePNG))
 	}
 	if b, losses, err := openairesponses.EncodeRequest(gReq); err != nil {
@@ -705,7 +705,9 @@ func TestNextTurnReplayAcrossAllEncoders(t *testing.T) {
 		t.Errorf("responses->responses replay: err=%v body=%s", err, b)
 	}
 	for name, enc := range map[string]func(llm.Request) ([]byte, []llm.Loss, error){
-		"gemini":   func(r llm.Request) ([]byte, []llm.Loss, error) { return geminigenerate.EncodeRequest(r) },
+		"gemini": func(r llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(r, geminigenerate.EncodeOptions{})
+		},
 		"chat":     func(r llm.Request) ([]byte, []llm.Loss, error) { return openaichat.EncodeRequest(r) },
 		"messages": func(r llm.Request) ([]byte, []llm.Loss, error) { return anthropicmessages.EncodeRequest(r) },
 	} {
@@ -729,7 +731,9 @@ func TestNextTurnReplayAcrossAllEncoders(t *testing.T) {
 		t.Errorf("chat->chat replay: err=%v body=%s", err, b)
 	}
 	for name, enc := range map[string]func(llm.Request) ([]byte, []llm.Loss, error){
-		"gemini":    func(r llm.Request) ([]byte, []llm.Loss, error) { return geminigenerate.EncodeRequest(r) },
+		"gemini": func(r llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(r, geminigenerate.EncodeOptions{})
+		},
 		"responses": func(r llm.Request) ([]byte, []llm.Loss, error) { return openairesponses.EncodeRequest(r) },
 		"messages":  func(r llm.Request) ([]byte, []llm.Loss, error) { return anthropicmessages.EncodeRequest(r) },
 	} {

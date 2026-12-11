@@ -12,7 +12,6 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -45,15 +44,6 @@ func compactTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	send := &reporting{out: out, tr: tr}
-	if t.token != "" {
-		send.redact = protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: t.token})
-		defer func() {
-			var e *llm.Error
-			if errors.As(err, &e) {
-				err = send.redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
-	}
 	if s.Vertex != nil && !vertexCallIDs(tr.From) {
 		body = stripCallIDs(body)
 	}
@@ -72,7 +62,7 @@ func compactTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		var e *llm.Error
 		if errors.As(err, &e) && len(e.Raw) > 0 &&
 			(e.Status == http.StatusTooManyRequests || e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota) {
-			observeRateLimit(ctx, nil, e.Raw, nil, false, call.Request.Model, send.redact, time.Now())
+			observeRateLimit(ctx, nil, e.Raw, nil, false, call.Request.Model, t.token, time.Now())
 		}
 		return err
 	}

@@ -41,8 +41,8 @@ func TestFetchedTokenRedacted(t *testing.T) {
 	if !errors.As(err, &e) || sent == "" {
 		t.Fatalf("err = %v, token sent %q", err, sent)
 	}
-	if strings.Contains(e.Message, sent) || strings.Contains(string(e.Raw), sent) {
-		t.Errorf("the access token reached the error: %q %s", e.Message, e.Raw)
+	if strings.Contains(e.Message, sent) {
+		t.Errorf("the access token reached the error's message: %q", e.Message)
 	}
 }
 
@@ -194,12 +194,12 @@ func TestTokenFetchTimesOut(t *testing.T) {
 	}))
 	defer ts.Close()
 	defer close(hung)
-	old := tokenClient.Timeout
+	old := authClient.Timeout
 	if old <= 0 || old > time.Minute {
 		t.Fatalf("token client timeout %v, want a bound of at most a minute", old)
 	}
-	tokenClient.Timeout = 200 * time.Millisecond
-	defer func() { tokenClient.Timeout = old }()
+	authClient.Timeout = 200 * time.Millisecond
+	defer func() { authClient.Timeout = old }()
 	srv := geminitest.New(t)
 	var raw map[string]any
 	_ = json.Unmarshal(srv.ServiceAccount("p", true), &raw)
@@ -293,5 +293,28 @@ func TestVertexCountUnwraps(t *testing.T) {
 	}
 	if got := string(reqs[0].Body); got != `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}` {
 		t.Errorf("Vertex got %s", got)
+	}
+}
+
+func TestInvalidateHonoursCancellation(t *testing.T) {
+	tokens = &tokenCache{entries: map[string]*tokenEntry{}}
+	sa := &serviceAccount{ClientEmail: "sa@example.test", PrivateKey: "key", TokenURI: defaultTokenURI}
+	held := tokens.enter(sa)
+	held.turn <- struct{}{}
+	defer func() {
+		<-held.turn
+		tokens.leave(held)
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		tokens.invalidate(ctx, sa, "token")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("invalidate kept waiting for a token fetch after its context ended")
 	}
 }

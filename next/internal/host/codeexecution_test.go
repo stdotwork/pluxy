@@ -159,7 +159,7 @@ func TestCodeExecutionDowngradeGemini(t *testing.T) {
 	if len(got.Tools) != 1 || got.Tools[0].Type != llm.ToolNative {
 		t.Fatalf("minor 29: tools = %+v, want single ToolNative", got.Tools)
 	}
-	body, losses, err := geminigenerate.EncodeRequest(got)
+	body, losses, err := geminigenerate.EncodeRequestWith(got, geminigenerate.EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

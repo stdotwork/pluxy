@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -31,7 +32,7 @@ func TestUpstreamErrorRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := &http.Response{StatusCode: tc.status, Status: http.StatusText(tc.status), Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}
-			e := upstreamError(resp, "gemini-2.5-pro")
+			e := replyError(context.Background(), resp, "gemini-2.5-pro", "")
 			if e.Code != tc.code || e.Scope != tc.scope || e.Retryable != tc.retryable {
 				t.Errorf("code %q scope %q retryable %v, want %q on %q retryable %v", e.Code, e.Scope, e.Retryable, tc.code, tc.scope, tc.retryable)
 			}
