@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 		fakeExtension(mode)
 		syscall.Exit(0) // not os.Exit: under -race that sleeps a second first
 	}
-	os.Exit(m.Run())
+	os.Exit(testenv.Run(m))
 }
 
 func exitWhenStdinCloses() {
@@ -413,7 +413,7 @@ func TestStartLimitCountsFromTheProgramRunning(t *testing.T) {
 
 func fakePackage(t *testing.T, mode string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	b, _ := json.Marshal(map[string]any{
 		"manifest_version": 0,

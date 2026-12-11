@@ -517,7 +517,7 @@ func hooksFake(mode string) {
 
 func hooksPackage(t *testing.T, mode string, decls ...map[string]any) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	if len(decls) == 0 {
 		decls = []map[string]any{{"id": "gate", "phase": "request", "mode": "gate", "on_error": "pass"}}

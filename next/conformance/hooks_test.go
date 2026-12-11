@@ -89,7 +89,7 @@ func serveFakeHooks() {
 
 func fakeHooksManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=hooks", "PLUXY_CONFORMANCE_HOOK_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/hooks","version":"0.1.0","title":"Fake hooks","summary":"Hooks for the conformance kit's tests.",
 		"protocol":[0],"programs":{%q:%q},"contributes":{"hooks":%s}}`, runtime.GOOS+"/"+runtime.GOARCH, program, fakeHooks)

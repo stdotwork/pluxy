@@ -49,7 +49,7 @@ func serveFakePieces() {
 
 func startFakePieces(t *testing.T, flaw string) (*kit, *host.Extension) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=pieces", "PLUXY_CONFORMANCE_PIECES_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/pieces","version":"0.1.0","title":"Fake pieces","summary":"Pieces for the conformance kit's tests.",
 		"protocol":[0],"programs":{%q:%q},"contributes":{"pieces":[
