@@ -125,6 +125,7 @@ type Store struct {
 	done            chan struct{}
 	closed          bool
 	closeTimeout    time.Duration
+	flushTimeout    time.Duration
 	writeLine       func(day string, line []byte) error
 	onReadRaw       func(day string)
 	openSeq         uint64
