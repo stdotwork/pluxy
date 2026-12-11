@@ -217,6 +217,7 @@ func TestInitWritesFirstConfigOnce(t *testing.T) {
 func TestFirstStartUnspecifiedListenSaysPlainAddress(t *testing.T) {
 	t.Parallel()
 	t.Run("unspecified 0.0.0.0", func(t *testing.T) {
+		skipListenBeyondLoopbackOnADesktop(t)
 		path := filepath.Join(t.TempDir(), "config.json")
 		writeConfig(t, path, map[string]any{
 			"listen":         "0.0.0.0:0",
