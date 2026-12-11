@@ -732,6 +732,13 @@ func (d *StreamDecoder) part(partIdx int, raw json.RawMessage, out []llm.Event) 
 		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("candidates[0].content.parts[%d].audioTranscription", partIdx),
 			Detail: "the transcript of a part that holds its own content has no place in the reply"})
 	}
+	if serverPart(pm) {
+		out = d.closeItem(&d.think, out)
+		out = d.closeItem(&d.text, out)
+		var idx int
+		idx, out = d.open(llm.ItemReasoning, out, llm.ItemStart{})
+		return append(out, llm.Event{Type: llm.EventItemEnd, Index: idx, Opaque: &llm.Opaque{Format: format, Data: packServerPart(raw)}})
+	}
 	var sig string
 	_ = json.Unmarshal(pm["thoughtSignature"], &sig)
 	if sig != "" && !isThought(pm) {

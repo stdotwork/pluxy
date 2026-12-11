@@ -1,17 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/geminiembed"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
@@ -79,7 +78,7 @@ func geminiEmbeddingsTo(ctx context.Context, call sdk.Call, out bodySender, form
 
 	for start := 0; start < len(items); {
 		end := start + 1
-		for end < len(items) && end-start < maxEmbeddingsInputs && sameOptInt(items[start].dimensions, items[end].dimensions) {
+		for end < len(items) && end-start < maxEmbeddingsInputs && geminiembed.SameOptInt(items[start].dimensions, items[end].dimensions) {
 			end++
 		}
 		chunk := items[start:end]
@@ -140,7 +139,7 @@ func geminiEmbeddingsTo(ctx context.Context, call sdk.Call, out bodySender, form
 		return err
 	}
 	bw := newChunkedBodyWriter(out, embeddingBodyChunkSize)
-	if err := streamGeminiEmbedJSON(bw, isBatch, all, promptTokens, hasUsage); err != nil {
+	if err := geminiembed.WriteReply(bw, isBatch, all, promptTokens, hasUsage); err != nil {
 		return err
 	}
 	if err := bw.Close(); err != nil {
@@ -182,7 +181,7 @@ func geminiEmbeddingsPassthrough(ctx context.Context, call sdk.Call, s settings,
 	if err != nil {
 		return err
 	}
-	if err := checkGeminiEmbedReply(raw, "upstream", isBatch, geminiBatchLen(rawMap)); err != nil {
+	if err := geminiembed.CheckReply(raw, "upstream", "upstream embedding reply is not JSON", isBatch, geminiembed.BatchLen(rawMap)); err != nil {
 		return err
 	}
 	var usage *llm.Usage
@@ -343,16 +342,6 @@ func parseGeminiItemForOpenAI(item map[string]json.RawMessage, prefix string) (g
 	return out, nil
 }
 
-func sameOptInt(a, b *int) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
 func readEmbeddingReply(ctx context.Context, resp *http.Response) ([]byte, error) {
 	defer resp.Body.Close()
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
@@ -402,54 +391,6 @@ func decodeOpenAIEmbeddingsReply(raw []byte, want int) ([][]float64, int64, bool
 		}
 	}
 	return ordered, promptTokens, hasUsage, nil
-}
-
-func streamGeminiEmbedJSON(w io.Writer, isBatch bool, vectors [][]float64, promptTokens int64, hasUsage bool) error {
-	type contentEmbedding struct {
-		Values []float64 `json:"values"`
-	}
-	if !isBatch {
-		if _, err := io.WriteString(w, `{"embedding":`); err != nil {
-			return err
-		}
-		entry, err := json.Marshal(contentEmbedding{Values: vectors[0]})
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write(entry); err != nil {
-			return err
-		}
-	} else {
-		if _, err := io.WriteString(w, `{"embeddings":[`); err != nil {
-			return err
-		}
-		for i, vec := range vectors {
-			if i > 0 {
-				if _, err := io.WriteString(w, ","); err != nil {
-					return err
-				}
-			}
-			entry, err := json.Marshal(contentEmbedding{Values: vec})
-			if err != nil {
-				return err
-			}
-			if _, err := w.Write(entry); err != nil {
-				return err
-			}
-		}
-		if _, err := io.WriteString(w, `]`); err != nil {
-			return err
-		}
-	}
-	if hasUsage {
-		var buf bytes.Buffer
-		fmt.Fprintf(&buf, `,"usageMetadata":{"promptTokenCount":%d}`, promptTokens)
-		if _, err := w.Write(buf.Bytes()); err != nil {
-			return err
-		}
-	}
-	_, err := io.WriteString(w, "}")
-	return err
 }
 
 type chunkedBodyWriter struct {
@@ -542,7 +483,7 @@ func geminiPassthroughBody(raw []byte, rawMap map[string]json.RawMessage, model 
 	if !ok || string(reqsRaw) == "null" {
 		return raw, nil
 	}
-	if err := checkGeminiBatchItems(reqsRaw); err != nil {
+	if err := geminiembed.CheckBatchItems(reqsRaw); err != nil {
 		return nil, err
 	}
 	var reqs []map[string]json.RawMessage
@@ -573,62 +514,6 @@ func geminiPassthroughBody(raw []byte, rawMap map[string]json.RawMessage, model 
 	}
 	updated["requests"], _ = json.Marshal(reqs)
 	return json.Marshal(updated)
-}
-
-func checkGeminiBatchItems(reqsRaw json.RawMessage) error {
-	var items []json.RawMessage
-	if err := json.Unmarshal(reqsRaw, &items); err != nil {
-		return badEmbeddingRequest("requests must be an array of request objects")
-	}
-	for i, it := range items {
-		if t := bytes.TrimSpace(it); len(t) == 0 || (t[0] != '{' && string(t) != "null") {
-			return badEmbeddingRequest(fmt.Sprintf("requests[%d] must be a JSON object", i))
-		}
-	}
-	return nil
-}
-
-func geminiBatchLen(rawMap map[string]json.RawMessage) int {
-	var items []json.RawMessage
-	_ = json.Unmarshal(rawMap["requests"], &items)
-	return len(items)
-}
-
-func checkGeminiEmbedReply(raw []byte, vendor string, isBatch bool, want int) error {
-	var resp struct {
-		Error     json.RawMessage `json:"error"`
-		Embedding *struct {
-			Values json.RawMessage `json:"values"`
-		} `json:"embedding"`
-		Embeddings []struct {
-			Values json.RawMessage `json:"values"`
-		} `json:"embeddings"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return upstreamEmbeddingError(vendor + " embedding reply is not JSON")
-	}
-	if e := bytes.TrimSpace(resp.Error); len(e) > 0 && string(e) != "null" {
-		return upstreamEmbeddingError(vendor + " answered 200 with an error")
-	}
-	hasValues := func(v json.RawMessage) bool {
-		v = bytes.TrimSpace(v)
-		return len(v) > 0 && v[0] == '['
-	}
-	if !isBatch {
-		if resp.Embedding == nil || !hasValues(resp.Embedding.Values) {
-			return upstreamEmbeddingError(vendor + " returned no embedding values")
-		}
-		return nil
-	}
-	if len(resp.Embeddings) != want {
-		return upstreamEmbeddingError(fmt.Sprintf("%s returned %d embeddings for %d inputs", vendor, len(resp.Embeddings), want))
-	}
-	for _, e := range resp.Embeddings {
-		if !hasValues(e.Values) {
-			return upstreamEmbeddingError(vendor + " returned an embedding without values")
-		}
-	}
-	return nil
 }
 
 func badEmbeddingRequest(message string) *llm.Error {

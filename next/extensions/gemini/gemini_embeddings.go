@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/geminiembed"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
@@ -87,7 +86,7 @@ func geminiEmbedTo(ctx context.Context, call sdk.Call, out sender, format string
 		if err != nil {
 			return err
 		}
-		if err := checkGeminiEmbedReply(raw, "Gemini", isBatch, geminiBatchLen(rawMap)); err != nil {
+		if err := geminiembed.CheckReply(raw, "Gemini", "Gemini's embedding reply is not JSON", isBatch, geminiembed.BatchLen(rawMap)); err != nil {
 			return err
 		}
 		usage := decodeGeminiEmbedUsage(raw)
@@ -114,7 +113,7 @@ func geminiEmbedTo(ctx context.Context, call sdk.Call, out sender, format string
 			if err != nil {
 				return err
 			}
-			if err := checkGeminiEmbedReply(raw, "Vertex AI", false, 0); err != nil {
+			if err := geminiembed.CheckReply(raw, "Vertex AI", "Vertex AI's embedding reply is not JSON", false, 0); err != nil {
 				return err
 			}
 			usage := decodeGeminiEmbedUsage(raw)
@@ -216,7 +215,7 @@ func geminiAPIPassthroughBody(raw []byte, rawMap map[string]json.RawMessage, mod
 	if !ok || string(reqsRaw) == "null" {
 		return raw, nil
 	}
-	if err := checkGeminiBatchItems(reqsRaw); err != nil {
+	if err := geminiembed.CheckBatchItems(reqsRaw); err != nil {
 		return nil, err
 	}
 	var reqs []map[string]json.RawMessage
@@ -247,62 +246,6 @@ func geminiAPIPassthroughBody(raw []byte, rawMap map[string]json.RawMessage, mod
 	}
 	updated["requests"], _ = json.Marshal(reqs)
 	return json.Marshal(updated)
-}
-
-func checkGeminiBatchItems(reqsRaw json.RawMessage) error {
-	var items []json.RawMessage
-	if err := json.Unmarshal(reqsRaw, &items); err != nil {
-		return badEmbeddingRequest("requests must be an array of request objects")
-	}
-	for i, it := range items {
-		if t := bytes.TrimSpace(it); len(t) == 0 || (t[0] != '{' && string(t) != "null") {
-			return badEmbeddingRequest(fmt.Sprintf("requests[%d] must be a JSON object", i))
-		}
-	}
-	return nil
-}
-
-func geminiBatchLen(rawMap map[string]json.RawMessage) int {
-	var items []json.RawMessage
-	_ = json.Unmarshal(rawMap["requests"], &items)
-	return len(items)
-}
-
-func checkGeminiEmbedReply(raw []byte, vendor string, isBatch bool, want int) error {
-	var resp struct {
-		Error     json.RawMessage `json:"error"`
-		Embedding *struct {
-			Values json.RawMessage `json:"values"`
-		} `json:"embedding"`
-		Embeddings []struct {
-			Values json.RawMessage `json:"values"`
-		} `json:"embeddings"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return upstreamEmbeddingError(vendor + "'s embedding reply is not JSON")
-	}
-	if e := bytes.TrimSpace(resp.Error); len(e) > 0 && string(e) != "null" {
-		return upstreamEmbeddingError(vendor + " answered 200 with an error")
-	}
-	hasValues := func(v json.RawMessage) bool {
-		v = bytes.TrimSpace(v)
-		return len(v) > 0 && v[0] == '['
-	}
-	if !isBatch {
-		if resp.Embedding == nil || !hasValues(resp.Embedding.Values) {
-			return upstreamEmbeddingError(vendor + " returned no embedding values")
-		}
-		return nil
-	}
-	if len(resp.Embeddings) != want {
-		return upstreamEmbeddingError(fmt.Sprintf("%s returned %d embeddings for %d inputs", vendor, len(resp.Embeddings), want))
-	}
-	for _, e := range resp.Embeddings {
-		if !hasValues(e.Values) {
-			return upstreamEmbeddingError(vendor + " returned an embedding without values")
-		}
-	}
-	return nil
 }
 
 func buildVertexEmbedContentBody(item map[string]json.RawMessage) ([]byte, error) {
@@ -479,16 +422,6 @@ func parseGeminiEmbedItem(item map[string]json.RawMessage, prefix string) (gemin
 	return out, nil
 }
 
-func sameOptInt(a, b *int) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
 func runVertexPredictGeminiItems(ctx context.Context, t target, model string, items []geminiEmbedItem) ([][]float64, int64, bool, error) {
 	all := make([][]float64, 0, len(items))
 	var totalValues int
@@ -498,7 +431,7 @@ func runVertexPredictGeminiItems(ctx context.Context, t target, model string, it
 
 	for start := 0; start < len(items); {
 		end := start + 1
-		for end < len(items) && end-start < batchSize && sameOptInt(items[start].outputDimensionality, items[end].outputDimensionality) {
+		for end < len(items) && end-start < batchSize && geminiembed.SameOptInt(items[start].outputDimensionality, items[end].outputDimensionality) {
 			end++
 		}
 		chunk := items[start:end]
@@ -591,59 +524,11 @@ func writeGeminiEmbedReply(send *reporting, format string, isBatch bool, vectors
 		return err
 	}
 	bw := newChunkedBodyWriter(send, embeddingBodyChunkSize)
-	if err := streamGeminiEmbedJSON(bw, isBatch, vectors, promptTokens, hasUsage); err != nil {
+	if err := geminiembed.WriteReply(bw, isBatch, vectors, promptTokens, hasUsage); err != nil {
 		return err
 	}
 	if err := bw.Close(); err != nil {
 		return err
 	}
 	return send.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
-}
-
-func streamGeminiEmbedJSON(w io.Writer, isBatch bool, vectors [][]float64, promptTokens int64, hasUsage bool) error {
-	type contentEmbedding struct {
-		Values []float64 `json:"values"`
-	}
-	if !isBatch {
-		if _, err := io.WriteString(w, `{"embedding":`); err != nil {
-			return err
-		}
-		entry, err := json.Marshal(contentEmbedding{Values: vectors[0]})
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write(entry); err != nil {
-			return err
-		}
-	} else {
-		if _, err := io.WriteString(w, `{"embeddings":[`); err != nil {
-			return err
-		}
-		for i, vec := range vectors {
-			if i > 0 {
-				if _, err := io.WriteString(w, ","); err != nil {
-					return err
-				}
-			}
-			entry, err := json.Marshal(contentEmbedding{Values: vec})
-			if err != nil {
-				return err
-			}
-			if _, err := w.Write(entry); err != nil {
-				return err
-			}
-		}
-		if _, err := io.WriteString(w, `]`); err != nil {
-			return err
-		}
-	}
-	if hasUsage {
-		var buf bytes.Buffer
-		fmt.Fprintf(&buf, `,"usageMetadata":{"promptTokenCount":%d}`, promptTokens)
-		if _, err := w.Write(buf.Bytes()); err != nil {
-			return err
-		}
-	}
-	_, err := io.WriteString(w, "}")
-	return err
 }
