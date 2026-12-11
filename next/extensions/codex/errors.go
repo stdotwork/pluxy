@@ -84,6 +84,9 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			if e.ProviderCode == "" {
 				e.ProviderCode = ce.Type
 			}
+			if status == http.StatusPaymentRequired && ce.Message == "" && e.ProviderCode != "" {
+				e.Message = sdk.UpstreamText(e.ProviderCode)
+			}
 			switch {
 			case cloudflareChallenge(status, header, raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
