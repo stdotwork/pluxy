@@ -337,6 +337,9 @@ func TestUIDataPastItsTimeLimitIsUnavailable(t *testing.T) {
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("the call took %s", took)
 	}
+	g.mu.Lock()
+	g.ext.opts.uiDataLimit = 0
+	g.mu.Unlock()
 	if _, e := uiData(g, "stat", protocol.PieceParams{}); e != nil {
 		t.Errorf("after a call passed its limit: %+v", e)
 	}
