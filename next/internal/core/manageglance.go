@@ -48,7 +48,7 @@ func accountNeedsYou(a management.Account, installed map[string]bool) bool {
 	case management.HealthNeedsLogin, management.HealthBanned, management.HealthBroken:
 		return true
 	}
-	if a.State == cred.StateReauth {
+	if a.State == cred.StateReauth || a.State == cred.StateHeld {
 		return true
 	}
 	return a.Extension != "" && !installed[a.Extension]

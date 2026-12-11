@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -164,7 +165,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
+	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr), costUSD: s.profile().reportsUSD}
 	resp, err := postBody(ctx, call, s, wire, key, endpoint(s.WireAPI, call.Request), body)
 	if err != nil {
 		return storedFileNotHere(err, call.Request)
@@ -172,7 +173,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return relayStream(ctx, resp.Body, send, wire.format, call.Request.BodyReachesClient(wire.format, true))
+		return send.costOnError(relayStream(ctx, resp.Body, send, wire.format, call.Request.BodyReachesClient(wire.format, true)))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
@@ -601,6 +602,7 @@ type reporting struct {
 	headers map[string]string
 	names   map[string]string
 	calls   *openairesponses.CustomCallCheck
+	costUSD bool
 }
 
 func (r *reporting) Send(ev llm.Event) error {
@@ -611,10 +613,49 @@ func (r *reporting) Send(ev llm.Event) error {
 		ev.Response = &info
 	}
 	r.restore(&ev)
+	if r.costUSD {
+		ev = withReportedCost(ev)
+	}
 	if err := r.calls.Check(ev); err != nil {
 		return err
 	}
 	return r.Stream.Send(ev)
+}
+
+func withReportedCost(ev llm.Event) llm.Event {
+	ev.Usage = usageWithCost(ev.Usage)
+	if ev.Error != nil && ev.Error.Usage != nil {
+		e := *ev.Error
+		e.Usage = usageWithCost(e.Usage)
+		ev.Error = &e
+	}
+	return ev
+}
+
+func usageWithCost(u *llm.Usage) *llm.Usage {
+	if u == nil || len(u.Raw) == 0 {
+		return u
+	}
+	var wire struct {
+		Cost json.RawMessage `json:"cost"`
+	}
+	var cost float64
+	if json.Unmarshal(u.Raw, &wire) != nil || len(wire.Cost) == 0 || wire.Cost[0] == '"' || string(wire.Cost) == "null" || json.Unmarshal(wire.Cost, &cost) != nil || math.IsNaN(cost) || math.IsInf(cost, 0) {
+		return u
+	}
+	out := *u
+	out.CostUSD = &cost
+	return &out
+}
+
+func (r *reporting) costOnError(err error) error {
+	var e *llm.Error
+	if !r.costUSD || !errors.As(err, &e) || e.Usage == nil {
+		return err
+	}
+	c := *e
+	c.Usage = usageWithCost(c.Usage)
+	return &c
 }
 
 func (r *reporting) restore(ev *llm.Event) {
