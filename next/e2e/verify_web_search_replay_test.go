@@ -289,3 +289,100 @@ func TestVerifyWebSearchReplayForeignSearchResultsDoNotFailCredentialFailover(t 
 		t.Fatalf("upstream credentials = %q, %q, %q; want A, B, A", gotA, gotB, gotA2)
 	}
 }
+
+func TestVerifyWebSearchReplayNativeMessagesHistoryDoesNotFailCredentialFailover(t *testing.T) {
+	srv := claudetest.New(t)
+	keyA, keyB := srv.IssueKey(), srv.IssueKey()
+	owners := map[string]string{keyA: "credential-a", keyB: "credential-b"}
+	encrypted := func(kind, key string) string { return kind + "-minted-for-" + owners[key] }
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		key := claudeRequestKey(r)
+		body := string(req.Body)
+		for _, other := range []string{keyA, keyB} {
+			if other == key {
+				continue
+			}
+			switch {
+			case strings.Contains(body, encrypted("content", other)):
+				writeClaudeCredentialError(w, "messages.1.content.1: Invalid `encrypted_content` in `search_result` block")
+				return
+			case strings.Contains(body, encrypted("index", other)):
+				writeClaudeCredentialError(w, "messages.1.content.2.citations.0: Invalid `encrypted_index` in `text` block")
+				return
+			}
+		}
+		if !strings.Contains(body, "Continue from the search.") {
+			w.Header().Set("Content-Type", "application/json")
+			b, _ := json.Marshal(map[string]any{
+				"id": "msg_native", "type": "message", "role": "assistant", "model": "claude-opus-4-6",
+				"content": []any{
+					map[string]any{"type": "server_tool_use", "id": "srvtoolu_native", "name": "web_search", "input": map[string]any{"query": "pluxy"}},
+					map[string]any{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_native", "content": []any{
+						map[string]any{"type": "web_search_result", "url": "https://example.com/result", "title": "Result", "encrypted_content": encrypted("content", key), "page_age": "1 day"},
+					}},
+					map[string]any{"type": "text", "text": "The search found it.", "citations": []any{
+						map[string]any{"type": "web_search_result_location", "url": "https://example.com/result", "title": "Result", "encrypted_index": encrypted("index", key), "cited_text": "found"},
+					}},
+				},
+				"stop_reason": "end_turn", "stop_sequence": nil, "usage": map[string]any{"input_tokens": 12, "output_tokens": 8},
+			})
+			w.Write(b)
+			return
+		}
+		writeClaudeTextReply(w, "The conversation continued.")
+	}
+	base := startClaudeWebSearchFailoverCore(t, srv, keyA, keyB)
+	messagesHeaders := map[string]string{"Anthropic-Version": "2023-06-01"}
+
+	firstBody := `{"model":"claude-opus-4-6","max_tokens":64,"messages":[{"role":"user","content":"Search for pluxy."}]}`
+	code, reply := clientPost(t, base, "/v1/messages", firstBody, messagesHeaders)
+	if code != http.StatusOK {
+		t.Fatalf("first turn: status %d, body %s", code, reply)
+	}
+	var first struct {
+		Content []json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(reply), &first); err != nil || len(first.Content) != 3 {
+		t.Fatalf("first reply: %v: %s", err, reply)
+	}
+	history, _ := json.Marshal(map[string]any{
+		"model": "claude-opus-4-6", "max_tokens": 64,
+		"messages": []any{
+			map[string]any{"role": "user", "content": "Search for pluxy."},
+			map[string]any{"role": "assistant", "content": first.Content},
+			map[string]any{"role": "user", "content": "Continue from the search."},
+		},
+	})
+
+	code, reply = clientPost(t, base, "/v1/messages", string(history), messagesHeaders)
+	if code != http.StatusOK || !strings.Contains(reply, "The conversation continued.") {
+		t.Fatalf("history on the other credential: status %d, body %s", code, reply)
+	}
+	code, reply = clientPost(t, base, "/v1/messages", string(history), messagesHeaders)
+	if code != http.StatusOK || !strings.Contains(reply, "The conversation continued.") {
+		t.Fatalf("history on the minting credential: status %d, body %s", code, reply)
+	}
+
+	requests := srv.Requests()
+	if len(requests) != 3 {
+		t.Fatalf("upstream got %d Messages requests, want 3", len(requests))
+	}
+	if gotA, gotB, gotA2 := requests[0].Header.Get("X-Api-Key"), requests[1].Header.Get("X-Api-Key"), requests[2].Header.Get("X-Api-Key"); gotA != keyA || gotB != keyB || gotA2 != keyA {
+		t.Fatalf("upstream credentials = %q, %q, %q; want A, B, A", gotA, gotB, gotA2)
+	}
+	onB := string(requests[1].Body)
+	for _, left := range []string{encrypted("content", keyA), encrypted("index", keyA), "web_search_tool_result", "server_tool_use"} {
+		if strings.Contains(onB, left) {
+			t.Errorf("the request to credential B still holds %q: %s", left, onB)
+		}
+	}
+	if !strings.Contains(onB, "The search found it.") {
+		t.Errorf("the request to credential B lost the answer text: %s", onB)
+	}
+	onA := string(requests[2].Body)
+	for _, kept := range []string{encrypted("content", keyA), encrypted("index", keyA)} {
+		if !strings.Contains(onA, kept) {
+			t.Errorf("the request back to credential A lost %q: %s", kept, onA)
+		}
+	}
+}
