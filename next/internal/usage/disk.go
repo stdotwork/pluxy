@@ -198,9 +198,14 @@ func (s *Store) refill() error {
 	now := s.now()
 	nowUTC := now.UTC()
 	cutoff := now.Add(-s.maxAge)
-	days := []string{
-		nowUTC.AddDate(0, 0, -1).Format(dayLayout),
-		nowUTC.Format(dayLayout),
+	today := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day(), 0, 0, 0, 0, time.UTC)
+	first := today.AddDate(0, 0, -1)
+	if c := cutoff.UTC(); c.Before(first) {
+		first = time.Date(c.Year(), c.Month(), c.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	var days []string
+	for day := first; !day.After(today); day = day.AddDate(0, 0, 1) {
+		days = append(days, day.Format(dayLayout))
 	}
 
 	s.mu.Lock()
