@@ -25,7 +25,6 @@ next/internal/core/manageconfig.go
 next/internal/core/manageaccounts.go
 next/internal/core/manageroute.go
 next/internal/core/setupimport.go
-next/internal/core/setup_owner_*.go
 next/internal/route/**
 next/extensions/*/login.go
 next/extensions/*/loginfile.go
