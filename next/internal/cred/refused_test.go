@@ -191,6 +191,7 @@ func TestARefusalWithAnEarlierExpiryIsHeldAtThatExpiry(t *testing.T) {
 		changes := noticed(m)
 		refuseWhileValid(t, m, store)
 		wait(t, changes)
+		synctest.Wait()
 		signInAgain(t, store, "access-new", 2*time.Second)
 		expires := time.Now().Add(2 * time.Second).Unix()
 		if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-new" {
