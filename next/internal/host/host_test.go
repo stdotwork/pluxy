@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -901,6 +902,8 @@ func modelsFrom(minor int) {
 						{ID: "m3", Native: &protocol.NativeModel{Format: "openai.models", Entry: json.RawMessage(`{"id":"m3"}`)}},
 						{ID: "m4", Native: &protocol.NativeModel{Format: protocol.NativeModelsAnthropic,
 							Entry: json.RawMessage(`{"id":"m4","pad":"` + strings.Repeat("x", protocol.MaxNativeModel) + `"}`)}},
+						{ID: "m5", Native: &protocol.NativeModel{Format: protocol.NativeModelsCodex,
+							Entry: json.RawMessage(`{"slug":"m5","pad":"` + strings.Repeat("x", protocol.MaxNativeModel) + `"}`)}},
 					}}})
 			}
 		}()
@@ -932,7 +935,7 @@ func TestModelsFromMinorVersionGating(t *testing.T) {
 
 func TestModelsNativeEntries(t *testing.T) {
 	const key = "sk-ant-api03-native-entry-key-0123456789abcdef"
-	for _, minor := range []int{protocol.NativeModelsMinor - 1, protocol.NativeModelsMinor} {
+	for _, minor := range []int{protocol.NativeModelsMinor - 1, protocol.NativeModelsMinor, protocol.NativeModelsCodexMinor - 1, protocol.NativeModelsCodexMinor} {
 		ext, err := Start(filepath.Join(fakePackage(t, fmt.Sprintf("models-native-%d", minor)), ManifestFile), Options{Log: io.Discard})
 		if err != nil {
 			t.Fatal(err)
@@ -961,8 +964,17 @@ func TestModelsNativeEntries(t *testing.T) {
 			}
 			continue
 		}
-		if len(kept) != 1 || !strings.Contains(kept["m1"], `"line":"opus"`) {
-			t.Errorf("minor %d: kept %v, want only m1's entry (an object in a known format, within the size limit)", minor, kept)
+		wantKept := 1
+		if minor >= protocol.NativeModelsCodexMinor {
+			wantKept = 2
+		}
+		if len(kept) != wantKept || !strings.Contains(kept["m1"], `"line":"opus"`) || (wantKept == 2) != strings.Contains(kept["m5"], `"slug":"m5"`) {
+			keptIDs := make([]string, 0, len(kept))
+			for id := range kept {
+				keptIDs = append(keptIDs, id)
+			}
+			slices.Sort(keptIDs)
+			t.Errorf("minor %d: kept entries of %v, want m1's entry (an object in a known format, within the size limit), and m5's Codex entry only from minor %d", minor, keptIDs, protocol.NativeModelsCodexMinor)
 		}
 		if strings.Contains(kept["m1"], key) {
 			t.Errorf("minor %d: m1's entry still holds the account's key: %s", minor, kept["m1"])

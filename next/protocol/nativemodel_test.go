@@ -14,6 +14,10 @@ func TestNativeModelValid(t *testing.T) {
 	}{
 		{"none", nil, false},
 		{"an Anthropic entry", &NativeModel{Format: NativeModelsAnthropic, Entry: json.RawMessage(`{"id":"claude-x"}`)}, true},
+		{"a Codex entry", &NativeModel{Format: NativeModelsCodex, Entry: json.RawMessage(`{"slug":"gpt-x"}`)}, true},
+		{"a Codex entry past the Anthropic limit", &NativeModel{Format: NativeModelsCodex, Entry: entryOfSize(MaxNativeModel + 1)}, true},
+		{"a Codex entry at the size limit", &NativeModel{Format: NativeModelsCodex, Entry: entryOfSize(MaxNativeModelCodex)}, true},
+		{"a Codex entry over the size limit", &NativeModel{Format: NativeModelsCodex, Entry: entryOfSize(MaxNativeModelCodex + 1)}, false},
 		{"an unknown format", &NativeModel{Format: "openai.models", Entry: json.RawMessage(`{"id":"gpt-x"}`)}, false},
 		{"no format", &NativeModel{Entry: json.RawMessage(`{"id":"claude-x"}`)}, false},
 		{"an array", &NativeModel{Format: NativeModelsAnthropic, Entry: json.RawMessage(`["claude-x"]`)}, false},

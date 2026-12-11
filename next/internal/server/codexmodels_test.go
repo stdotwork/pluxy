@@ -63,7 +63,10 @@ func catalogGeneration(t *testing.T, accounts []route.Account) (*Generation, *ro
 	creds := &catalogCredentials{}
 	router.UseCredentials(creds)
 	router.UseCatalog(func(context.Context, route.Account, *protocol.Credential) (*protocol.ModelList, *llm.Error) {
-		return &protocol.ModelList{Models: []protocol.Model{{ID: "gpt-6.1-sol"}}}, nil
+		return &protocol.ModelList{Models: []protocol.Model{
+			{ID: "gpt-6.1-sol", Native: &protocol.NativeModel{Format: protocol.NativeModelsCodex, Entry: json.RawMessage(`{"slug":"gpt-6.1-sol"}`)}},
+			{ID: "gpt-no-entry"},
+		}}, nil
 	})
 	store, err := usage.Open(usage.Options{Dir: t.TempDir()})
 	if err != nil {
@@ -244,8 +247,11 @@ func TestCatalogSharedNamesAndOptionalDisplay(t *testing.T) {
 		if err := json.Unmarshal(req.Native.Body, &body); err != nil {
 			t.Fatal(err)
 		}
-		if len(body.Models) != 1 || body.Models[0]["name"] != "gpt-6.1-sol" {
+		if len(body.Models) != 2 || body.Models[0]["name"] != "gpt-6.1-sol" || body.Models[1]["name"] != "gpt-no-entry" {
 			t.Fatalf("catalog names = %v", body.Models)
+		}
+		if entry, _ := json.Marshal(body.Models[0]["entry"]); string(entry) != `{"slug":"gpt-6.1-sol"}` || body.Models[1]["entry"] != nil {
+			t.Fatalf("catalog entries = %s and %v, want the account's entry for the first name only", entry, body.Models[1]["entry"])
 		}
 		for _, m := range body.Models {
 			if _, ok := m["display_name"]; ok {
@@ -261,5 +267,33 @@ func TestCatalogSharedNamesAndOptionalDisplay(t *testing.T) {
 	}
 	if w := catalogGET(t, g); w.Code != http.StatusOK {
 		t.Fatal(w.Body.String())
+	}
+}
+
+func TestCatalogSendsEveryNameAndTheEntriesThereAre(t *testing.T) {
+	g, _, _, _ := catalogGeneration(t, []route.Account{{ID: "c", Extension: "pluxy/codex", Models: []route.ModelEntry{{Name: "gpt-6.1-sol"}, {Name: "gpt-no-entry"}}}})
+	got := map[string]bool{}
+	g.Endpoint = func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
+		var body struct {
+			Models []struct {
+				Name  string
+				Entry json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(req.Native.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range body.Models {
+			got[m.Name] = len(m.Entry) > 0
+		}
+		evs := bodyReply("application/json", `{"models":[]}`)
+		evs[0].Response.Format = "codex.models"
+		return &events{evs: evs}
+	}
+	if w := catalogGET(t, g); w.Code != http.StatusOK {
+		t.Fatal(w.Body.String())
+	}
+	if !reflect.DeepEqual(got, map[string]bool{"gpt-6.1-sol": true, "gpt-no-entry": false}) {
+		t.Errorf("names sent with an entry = %v, want gpt-6.1-sol with its entry and gpt-no-entry without", got)
 	}
 }
