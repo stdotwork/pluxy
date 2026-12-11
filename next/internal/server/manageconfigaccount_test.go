@@ -64,8 +64,8 @@ func TestPatchConfigAccountFields(t *testing.T) {
 	}
 
 	wrote = nil
-	if rec := patch(`{"spend_extra_usage": true}`); rec.Code != http.StatusOK || len(wrote) != 1 || string(wrote[0]["spend_extra_usage"]) != "true" {
-		t.Errorf("PATCH spend_extra_usage: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	if rec := patch(`{"spend_paid_usage": true}`); rec.Code != http.StatusOK || len(wrote) != 1 || string(wrote[0]["spend_paid_usage"]) != "true" {
+		t.Errorf("PATCH spend_paid_usage: %d %s, writes %v", rec.Code, rec.Body, wrote)
 	}
 
 	wrote = nil

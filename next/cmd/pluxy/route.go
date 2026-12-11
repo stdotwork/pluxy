@@ -40,7 +40,7 @@ var leftOutWords = map[string]string{
 	route.HealthDisabled:       "turned off",
 	route.HealthWaitingForHome: "waiting for home",
 	route.LeftQuotaOnly:        "quota only",
-	route.LeftExtraUsage:       "extra usage",
+	route.LeftPaidUsage:        "paid usage",
 	route.MissExcluded:         "excluded",
 	route.MissAlias:            "renamed",
 	route.MissPrefix:           "needs prefix",

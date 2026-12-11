@@ -255,7 +255,7 @@ type Account struct {
 	Priority        int                `json:"priority,omitempty"`
 	Weight          *int               `json:"weight,omitempty"`
 	QuotaOnly       bool               `json:"quota_only,omitempty"`
-	SpendExtraUsage bool               `json:"spend_extra_usage,omitempty"`
+	SpendPaidUsage  bool               `json:"spend_paid_usage,omitempty"`
 	DisableCooling  *bool              `json:"disable_cooling,omitempty"`
 	MaxConcurrency  int                `json:"max_concurrency,omitempty"`
 	RequestRetry    *int               `json:"request_retry,omitempty"`

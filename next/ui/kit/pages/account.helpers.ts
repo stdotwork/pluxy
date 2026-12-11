@@ -11,10 +11,10 @@ const t = strings("account.helpers", {
   paceRunsOutWithinMinute: "At this pace it runs out within a minute of the reset.",
   balanceLeft: "{amount} left",
   balanceTitle: "Credit balance",
-  extraUsageHeld:
-    "Not spent: the plan's limits are used up, so pluxy leaves this account out until they reset. Turn on “Spend extra usage” in its settings to let it in.",
-  extraUsageSpending:
-    "Being spent: the plan's limits are used up and “Spend extra usage” is on, so the provider bills for this account's requests.",
+  paidUsageHeld:
+    "Not spent: the plan's limits are used up, so pluxy leaves this account out until they reset. Turn on “Use paid extra usage when the plan runs out” in its settings to let it in.",
+  paidUsageSpending:
+    "Being spent: the plan's limits are used up and “Use paid extra usage when the plan runs out” is on, so the provider bills for this account's requests.",
 });
 
 const MINUTE_MS = 60_000;
@@ -122,7 +122,7 @@ function hasRoom(l: QuotaLimit): boolean {
 function usedUp(l: QuotaLimit, now: number): boolean {
   return (
     !l.feature &&
-    !l.extra_usage &&
+    !l.paid &&
     !l.unlimited &&
     (l.resets_at ?? 0) * 1000 > now &&
     ((l.used_percent !== undefined && l.used_percent >= 100) ||
@@ -130,8 +130,7 @@ function usedUp(l: QuotaLimit, now: number): boolean {
   );
 }
 
-export function extraUsageReason(limits: QuotaLimit[], spend: boolean, now = Date.now()): string | undefined {
-  if (!limits.some((l) => l.extra_usage && hasRoom(l)) || !limits.some((l) => usedUp(l, now)))
-    return undefined;
-  return spend ? t("extraUsageSpending") : t("extraUsageHeld");
+export function paidUsageReason(limits: QuotaLimit[], spend: boolean, now = Date.now()): string | undefined {
+  if (!limits.some((l) => l.paid && hasRoom(l)) || !limits.some((l) => usedUp(l, now))) return undefined;
+  return spend ? t("paidUsageSpending") : t("paidUsageHeld");
 }

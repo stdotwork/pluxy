@@ -31,7 +31,7 @@ export interface Account {
   weight?: number;
   quota_only?: boolean;
   disable_cooling?: boolean;
-  spend_extra_usage?: boolean;
+  spend_paid_usage?: boolean;
   max_concurrency?: number;
   request_retry?: number;
   prefix?: string;
@@ -124,7 +124,7 @@ export interface AccountChange {
   weight?: number | null;
   quota_only?: boolean | null;
   disable_cooling?: boolean | null;
-  spend_extra_usage?: boolean | null;
+  spend_paid_usage?: boolean | null;
   max_concurrency?: number | null;
   request_retry?: number | null;
   models?: AccountModelEntry[] | null;

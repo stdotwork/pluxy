@@ -585,7 +585,7 @@ func (s *State) availability(a *Account, model string, now time.Time) (until tim
 	case h.block != nil:
 		reason = h.block.reason
 	case h.extra:
-		reason = extraUsageError()
+		reason = paidUsageError()
 	}
 	return until, reason, s.full(a)
 }
@@ -615,7 +615,7 @@ func (s *State) hold(a *Account, model string, now time.Time) holdBack {
 	if paused, p := s.pausedUntil(a, now); paused.After(h.until) {
 		h.until, h.pause = paused, p
 	}
-	if until, ok := s.extraUsageHold(a, model, now); ok && until.After(h.until) {
+	if until, ok := s.paidUsageHold(a, model, now); ok && until.After(h.until) {
 		h = holdBack{until: until, extra: true}
 	}
 	return h
@@ -641,11 +641,11 @@ func (s *State) full(a *Account) bool {
 }
 
 type HeldBack struct {
-	Until      time.Time
-	Why        string
-	Exhausted  bool
-	Paused     bool
-	ExtraUsage bool
+	Until     time.Time
+	Why       string
+	Exhausted bool
+	Paused    bool
+	PaidUsage bool
 }
 
 func (s *State) heldBack(a *Account, model string, now time.Time) HeldBack {
@@ -659,7 +659,7 @@ func (s *State) heldBack(a *Account, model string, now time.Time) HeldBack {
 	case h.block != nil:
 		out.Why, out.Exhausted = blockWhy(h.block, h.key, h.kind), h.block.exhausted
 	case h.extra:
-		out.Why, out.ExtraUsage = extraUsageWhy, true
+		out.Why, out.PaidUsage = paidUsageWhy, true
 	}
 	return out
 }

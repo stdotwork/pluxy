@@ -220,7 +220,7 @@ func TestQuotaOtherWindows(t *testing.T) {
 	if len(l) != 6 {
 		t.Fatalf("limits = %+v, want 6", q.Limits)
 	}
-	if x := l["extra_usage"]; !x.ExtraUsage || x.Note != "Off." || x.UsedPercent != nil || x.Limit != nil || x.Remaining != nil || x.Unlimited {
+	if x := l["extra_usage"]; !x.Paid || x.Note != "Off." || x.UsedPercent != nil || x.Limit != nil || x.Remaining != nil || x.Unlimited {
 		t.Errorf("extra_usage switched off = %+v, want a row with a note and no amounts", x)
 	}
 	if x := l["five_hour"]; !near(x.UsedPercent, 20) || x.ResetsAt != 0 {
@@ -380,7 +380,7 @@ func TestExtraUsageRowSaysWhyItIsOffOrSpent(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l, ok := extraUsage(json.RawMessage(c.body))
-			if !ok || !l.ExtraUsage || l.ID != "extra_usage" || l.Note != c.note {
+			if !ok || !l.Paid || l.ID != "extra_usage" || l.Note != c.note {
 				t.Fatalf("limit = %+v, ok %v, want note %q", l, ok, c.note)
 			}
 			if c.percent < 0 && l.UsedPercent != nil || c.percent >= 0 && !near(l.UsedPercent, c.percent) {

@@ -282,7 +282,7 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 	if json.Unmarshal(raw, &x) != nil {
 		return protocol.QuotaLimit{}, false
 	}
-	l := protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Unit: "usd", ExtraUsage: true}
+	l := protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Unit: "usd", Paid: true}
 	if x.IsEnabled != nil && !*x.IsEnabled || x.UserDisabled.v {
 		l.Unit, l.Note = "", extraUsageOffNote(x.DisabledReason, x.UserDisabled.v)
 		return l, true

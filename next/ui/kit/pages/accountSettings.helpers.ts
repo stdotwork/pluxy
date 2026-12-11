@@ -28,7 +28,7 @@ export interface SettingsDraft {
   priority: string;
   weight: string;
   disableCooling: boolean;
-  spendExtraUsage: boolean;
+  spendPaidUsage: boolean;
   maxConcurrency: string;
   retry: "inherit" | "custom";
   retryCount: string;
@@ -100,7 +100,7 @@ export function draftOf(a: Account): SettingsDraft {
     priority: a.priority ? String(a.priority) : "",
     weight: a.weight === undefined ? "" : String(a.weight),
     disableCooling: a.disable_cooling ?? false,
-    spendExtraUsage: a.spend_extra_usage ?? false,
+    spendPaidUsage: a.spend_paid_usage ?? false,
     maxConcurrency: a.max_concurrency ? String(a.max_concurrency) : "",
     retry: a.request_retry === undefined ? "inherit" : "custom",
     retryCount: a.request_retry === undefined ? "" : String(a.request_retry),
@@ -265,7 +265,7 @@ export function accountChange(
   if (differs(weight, a.weight)) change.weight = weight;
 
   if (d.disableCooling !== (a.disable_cooling ?? false)) change.disable_cooling = d.disableCooling;
-  if (d.spendExtraUsage !== (a.spend_extra_usage ?? false)) change.spend_extra_usage = d.spendExtraUsage;
+  if (d.spendPaidUsage !== (a.spend_paid_usage ?? false)) change.spend_paid_usage = d.spendPaidUsage;
 
   const concurrency = integer(d.maxConcurrency, 0);
   if (concurrency === undefined) return { invalid: "maxConcurrency" };

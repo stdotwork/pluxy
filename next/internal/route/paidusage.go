@@ -8,18 +8,18 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const LeftExtraUsage = "extra_usage"
+const LeftPaidUsage = "paid_usage"
 
-const providerExtraUsage = "extra_usage"
+const providerPaidUsage = "paid_usage"
 
-const extraUsageWhy = "its plan limits are used up and Extra Usage is on: pluxy spends it only when the account's spend_extra_usage is on"
+const paidUsageWhy = "its plan limits are used up and paid extra usage is available: pluxy spends it only when the account's spend_paid_usage is on"
 
-func extraUsageError() *llm.Error {
-	return &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: providerExtraUsage, Scope: llm.ScopeCredential, Message: extraUsageWhy}
+func paidUsageError() *llm.Error {
+	return &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: providerPaidUsage, Scope: llm.ScopeCredential, Message: paidUsageWhy}
 }
 
-func (s *State) extraUsageHold(a *Account, model string, now time.Time) (time.Time, bool) {
-	if a.SpendExtraUsage {
+func (s *State) paidUsageHold(a *Account, model string, now time.Time) (time.Time, bool) {
+	if a.SpendPaidUsage {
 		return time.Time{}, false
 	}
 	r, ok := s.routable(a.ID)
@@ -29,8 +29,8 @@ func (s *State) extraUsageHold(a *Account, model string, now time.Time) (time.Ti
 	var reset time.Time
 	open := false
 	for _, l := range r.Quota.Limits {
-		if l.ExtraUsage {
-			open = open || extraUsageOpen(l)
+		if l.Paid {
+			open = open || paidUsageOpen(l)
 			continue
 		}
 		if l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
@@ -55,7 +55,7 @@ func full(l protocol.QuotaLimit) bool {
 	return l.UsedPercent != nil && *l.UsedPercent >= 100 || l.Remaining != nil && *l.Remaining <= 0
 }
 
-func extraUsageOpen(l protocol.QuotaLimit) bool {
+func paidUsageOpen(l protocol.QuotaLimit) bool {
 	switch {
 	case l.Unlimited:
 		return true
