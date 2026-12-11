@@ -514,11 +514,13 @@ func TestBudgetOfAReplyIsTheTimeInRulesAcrossTheWholeReply(t *testing.T) {
 }
 
 type stepClock struct {
-	at   time.Time
-	step time.Duration
+	at    time.Time
+	step  time.Duration
+	reads int
 }
 
 func (c *stepClock) now() time.Time {
+	c.reads++
 	c.at = c.at.Add(c.step)
 	return c.at
 }
