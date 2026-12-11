@@ -138,6 +138,24 @@
   ],
   "exceptions": [
     {
+      "path": "client.headers.Anthropic-Ratelimit-Unified-5h-Status",
+      "kind": "intended",
+      "reason": "The new core forwards the plan-limit headers (anthropic-ratelimit-unified-*) the Claude upstream sends, on a reply and on a refusal; today's core drops them, so Claude Code cannot read its plan state from a reply.",
+      "want": "rejected"
+    },
+    {
+      "path": "client.headers.Anthropic-Ratelimit-Unified-7d-Status",
+      "kind": "intended",
+      "reason": "The new core forwards the plan-limit headers (anthropic-ratelimit-unified-*) the Claude upstream sends, on a reply and on a refusal; today's core drops them, so Claude Code cannot read its plan state from a reply.",
+      "want": "allowed"
+    },
+    {
+      "path": "client.headers.Anthropic-Ratelimit-Unified-Status",
+      "kind": "intended",
+      "reason": "The new core forwards the plan-limit headers (anthropic-ratelimit-unified-*) the Claude upstream sends, on a reply and on a refusal; today's core drops them, so Claude Code cannot read its plan state from a reply.",
+      "want": "rejected"
+    },
+    {
       "path": "upstream[0].body.stream",
       "kind": "intended",
       "reason": "A Messages request goes to Claude in the client's own shape: today's Claude API-key provider removes the thinking setting and thinking blocks for models missing from its catalog and sets stream false on a non-streamed request. The new core keeps the client's thinking setting, the thinking blocks Anthropic signed and the stream field as sent. Like today's core, it adds cache_control breakpoints only to a body that has none (a Claude Code client places its own), keeps at most 4 and sends a 1h cache TTL that follows a 5m one as 5m.",

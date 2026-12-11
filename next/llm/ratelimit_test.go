@@ -332,3 +332,131 @@ func TestCodexRateLimitHeaderName(t *testing.T) {
 		}
 	}
 }
+
+func TestAnthropicUnifiedRateLimitHeaders(t *testing.T) {
+	h := http.Header{}
+	h.Set("Anthropic-Ratelimit-Unified-Status", "allowed_warning")
+	h.Set("Anthropic-Ratelimit-Unified-Reset", "1796977445")
+	h.Set("Anthropic-Ratelimit-Unified-Representative-Claim", "five_hour")
+	h.Set("Anthropic-Ratelimit-Unified-Fallback", "available")
+	h.Set("Anthropic-Ratelimit-Unified-5h-Utilization", " 0.37 ")
+	h.Set("Anthropic-Ratelimit-Unified-7d_oi-Status", "rejected")
+	h.Set("Anthropic-Ratelimit-Unified-7d_oi-Reset", "1796977445")
+	h.Set("Anthropic-Ratelimit-Unified-Overage-Disabled-Reason", "org_level_disabled")
+	h.Set("Anthropic-Ratelimit-Unified-Overage-In-Use", "false")
+	h.Set("Anthropic-Ratelimit-Unified-Overage-Surpassed-Threshold", "0.75")
+	h.Set("Anthropic-Ratelimit-Requests-Remaining", "9")
+	want := map[string]string{
+		"anthropic-ratelimit-unified-status":                      "allowed_warning",
+		"anthropic-ratelimit-unified-reset":                       "1796977445",
+		"anthropic-ratelimit-unified-representative-claim":        "five_hour",
+		"anthropic-ratelimit-unified-fallback":                    "available",
+		"anthropic-ratelimit-unified-5h-utilization":              "0.37",
+		"anthropic-ratelimit-unified-7d_oi-status":                "rejected",
+		"anthropic-ratelimit-unified-7d_oi-reset":                 "1796977445",
+		"anthropic-ratelimit-unified-overage-disabled-reason":     "org_level_disabled",
+		"anthropic-ratelimit-unified-overage-in-use":              "false",
+		"anthropic-ratelimit-unified-overage-surpassed-threshold": "0.75",
+		"anthropic-ratelimit-requests-remaining":                  "9",
+	}
+	got := ExtractRateLimitHeaders(FormatAnthropicMessages, h)
+	if !maps.Equal(got, want) {
+		t.Errorf("extracted = %v, want %v", got, want)
+	}
+	if err := ValidRateLimitHeaders(got); err != nil {
+		t.Errorf("extracted headers fail ValidRateLimitHeaders: %v", err)
+	}
+	if got := FilterRateLimitHeaders(FormatAnthropicMessages, want); !maps.Equal(got, want) {
+		t.Errorf("anthropic filter kept %v, want %v", got, want)
+	}
+	for _, f := range []string{FormatOpenAIChat, FormatOpenAIResponses, FormatGeminiGenerate} {
+		if got := FilterRateLimitHeaders(f, want); len(got) != 0 {
+			t.Errorf("%s filter kept %v", f, got)
+		}
+	}
+	for _, n := range []string{"Anthropic-Ratelimit-Unified-5h-Status", " anthropic-ratelimit-unified-overage-reset "} {
+		if !AnthropicUnifiedRateLimitHeaderName(n) || !AllowedRateLimitHeader(FormatAnthropicMessages, n) {
+			t.Errorf("%q is not allowed", n)
+		}
+	}
+	for _, n := range []string{"anthropic-ratelimit-requests-limit", "anthropic-ratelimit-unified-upgrade-paths", "anthropic-ratelimit-unified-1h-status", "x-codex-primary-used-percent"} {
+		if AnthropicUnifiedRateLimitHeaderName(n) {
+			t.Errorf("%q counted as a unified header", n)
+		}
+	}
+}
+
+func TestAnthropicUnifiedRateLimitValuesAreShaped(t *testing.T) {
+	for name, v := range map[string]string{
+		"anthropic-ratelimit-unified-status":               "sk-ant-oat01-abc",
+		"anthropic-ratelimit-unified-5h-status":            "Allowed",
+		"anthropic-ratelimit-unified-5h-reset":             "soon",
+		"anthropic-ratelimit-unified-7d-utilization":       "12%",
+		"anthropic-ratelimit-unified-overage-in-use":       "true\r\nSet-Cookie: a=b",
+		"anthropic-ratelimit-unified-representative-claim": "",
+	} {
+		if err := ValidRateLimitHeaders(map[string]string{name: v}); err == nil {
+			t.Errorf("%s: %q was accepted", name, v)
+		}
+		if got := FilterRateLimitHeaders(FormatAnthropicMessages, map[string]string{name: v}); got != nil {
+			t.Errorf("%s: %q was kept", name, v)
+		}
+	}
+}
+
+func TestAnthropicUnifiedRateLimitHeadersComeFirstUnderTheCap(t *testing.T) {
+	h := http.Header{}
+	for _, n := range anthropicPerMinuteRateLimitHeaders {
+		h.Set(n, "1")
+	}
+	for _, n := range anthropicUnifiedRateLimitHeaders {
+		switch {
+		case strings.HasSuffix(n, "-reset"), strings.HasSuffix(n, "-utilization"), strings.HasSuffix(n, "-surpassed-threshold"):
+			h.Set(n, "1")
+		default:
+			h.Set(n, "allowed")
+		}
+	}
+	extracted := ExtractRateLimitHeaders(FormatAnthropicMessages, h)
+	filtered := FilterRateLimitHeaders(FormatAnthropicMessages, flatten(h))
+	for what, got := range map[string]map[string]string{"extract": extracted, "filter": filtered} {
+		if len(got) != MaxRateLimitHeaders {
+			t.Errorf("%s kept %d headers, want %d", what, len(got), MaxRateLimitHeaders)
+		}
+		for _, n := range anthropicUnifiedRateLimitHeaders {
+			if got[n] == "" {
+				t.Errorf("%s dropped %s under the cap", what, n)
+			}
+		}
+	}
+}
+
+func TestAnthropicUnifiedResetValues(t *testing.T) {
+	name := "anthropic-ratelimit-unified-reset"
+	for v, ok := range map[string]bool{"1796977445": true, "2026-12-11T07:24:05Z": true, "-1": false, "6m0s": false, "soon": false, "": false} {
+		if got := ValidRateLimitHeaders(map[string]string{name: v}) == nil; got != ok {
+			t.Errorf("%q accepted = %v, want %v", v, got, ok)
+		}
+	}
+}
+
+func TestWithoutRateLimitHeaders(t *testing.T) {
+	h := map[string]string{"a": "1", "b": "2"}
+	if got := WithoutRateLimitHeaders(h, func(n string) bool { return n == "a" }); !maps.Equal(got, map[string]string{"b": "2"}) || len(h) != 2 {
+		t.Errorf("got %v, input %v", got, h)
+	}
+	if got := WithoutRateLimitHeaders(h, func(string) bool { return false }); !maps.Equal(got, h) {
+		t.Errorf("nothing to drop: %v", got)
+	}
+	if got := WithoutRateLimitHeaders(h, func(string) bool { return true }); got != nil {
+		t.Errorf("everything dropped: %v", got)
+	}
+}
+
+func flatten(h http.Header) map[string]string {
+	out := make(map[string]string, len(h))
+	for k := range h {
+		out[k] = h.Get(k)
+	}
+	return out
+}
