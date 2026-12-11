@@ -25,6 +25,7 @@ const (
 	summaryVersion      = 1
 	seqMarkVersion      = 1
 	defaultCloseTimeout = 5 * time.Second
+	defaultFlushTimeout = 200 * time.Millisecond
 	dayLayout           = "2006-01-02"
 	daySuffix           = ".jsonl"
 	summarySubdir       = "summary"
@@ -120,6 +121,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		now:          now,
 		dir:          opts.Dir,
 		closeTimeout: defaultCloseTimeout,
+		flushTimeout: defaultFlushTimeout,
 		writeLine:    writeLine,
 	}
 	s.keepDays.Store(int64(keepDays))
@@ -608,7 +610,7 @@ func (s *Store) flushWriter() {
 	if closed {
 		select {
 		case <-s.done:
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(s.flushTimeout):
 		}
 		return
 	}
@@ -617,13 +619,13 @@ func (s *Store) flushWriter() {
 	case s.flushCh <- ack:
 	case <-s.done:
 		return
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(s.flushTimeout):
 		return
 	}
 	select {
 	case <-ack:
 	case <-s.done:
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(s.flushTimeout):
 	}
 }
 
