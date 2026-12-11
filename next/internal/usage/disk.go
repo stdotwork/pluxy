@@ -180,18 +180,24 @@ func (s *Store) Close() error {
 	}
 	s.mu.Unlock()
 
-	timeout := s.closeTimeout
-	if timeout <= 0 {
-		timeout = defaultCloseTimeout
+	stall := s.closeTimeout
+	if stall <= 0 {
+		stall = defaultCloseTimeout
 	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-s.done:
-		return nil
-	case <-timer.C:
+	drained := false
+	s.awaitWriter(stall, func(stalled <-chan time.Time) bool {
+		select {
+		case <-s.done:
+			drained = true
+			return true
+		case <-stalled:
+			return false
+		}
+	})
+	if !drained {
 		return ErrCloseTimeout
 	}
+	return nil
 }
 
 func (s *Store) refill() error {
@@ -614,7 +620,7 @@ func (s *Store) flushWriter() {
 	closed := s.closed
 	s.mu.Unlock()
 	if closed {
-		s.awaitWriter(func(stalled <-chan time.Time) bool {
+		s.awaitWriter(s.flushTimeout, func(stalled <-chan time.Time) bool {
 			select {
 			case <-s.done:
 				return true
@@ -626,7 +632,7 @@ func (s *Store) flushWriter() {
 	}
 	ack := make(chan struct{})
 	queued := false
-	s.awaitWriter(func(stalled <-chan time.Time) bool {
+	s.awaitWriter(s.flushTimeout, func(stalled <-chan time.Time) bool {
 		select {
 		case s.flushCh <- ack:
 			queued = true
@@ -640,7 +646,7 @@ func (s *Store) flushWriter() {
 	if !queued {
 		return
 	}
-	s.awaitWriter(func(stalled <-chan time.Time) bool {
+	s.awaitWriter(s.flushTimeout, func(stalled <-chan time.Time) bool {
 		select {
 		case <-ack:
 			return true
@@ -652,10 +658,10 @@ func (s *Store) flushWriter() {
 	})
 }
 
-func (s *Store) awaitWriter(wait func(stalled <-chan time.Time) (finished bool)) {
+func (s *Store) awaitWriter(stall time.Duration, wait func(stalled <-chan time.Time) (finished bool)) {
 	seen := s.wrote.Load()
 	for {
-		timer := time.NewTimer(s.flushTimeout)
+		timer := time.NewTimer(stall)
 		finished := wait(timer.C)
 		timer.Stop()
 		if finished {
