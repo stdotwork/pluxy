@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import type { QuotaLimit } from "../kit/api/quota";
 import { paidUsageReason } from "../kit/pages/account.helpers";
+import { leftOutText } from "../kit/pages/activity";
+import { isOutReason } from "../kit/pages/routingPreview.helpers";
 
 const now = Date.UTC(2026, 11, 11, 8, 0, 0);
 const soon = (now + 3 * 3600_000) / 1000;
@@ -36,4 +38,18 @@ test("the extra-usage row has no reason unless the plan is used up and paid extr
   expect(
     paidUsageReason([window(100), extra({ used_percent: undefined, unlimited: true })], false, now),
   ).toContain("Not spent");
+});
+
+test("a used-up window that covers only some models gives no reason: other models still run", () => {
+  expect(
+    paidUsageReason([window(100, { models: ["opus"] }), window(40), extra()], false, now),
+  ).toBeUndefined();
+});
+
+test("a left-out account held for paid usage is an out reason with a back time", () => {
+  expect(isOutReason("paid_usage")).toBe(true);
+  const until = new Date(now + 3 * 3600_000).toISOString();
+  expect(leftOutText({ account: "a", state: "paid_usage", until } as never, now)).toContain(
+    "paid extra usage not enabled, back",
+  );
 });

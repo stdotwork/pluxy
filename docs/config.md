@@ -301,7 +301,7 @@ kind, so a subscription running out never starts spending from an API key; the e
 request lists the accounts of the other kind in `left_out` as `other_pool`. pluxy itself never turns
 on paid credits or extra usage, and by default it does not spend extra usage an account has switched
 on at the provider (such as Claude's): an account whose plan limits for the model are used up while
-its paid extra usage has room is left out until they reset, unless its `spend_paid_usage` is on. To use API keys once subscriptions are out, add a chain whose last
+its paid extra usage has room is left out until they reset, unless its `spend_paid_usage` is on. This rests on the provider's quota reading: an account with no reading yet, or one whose reading is older than a change at the provider (Extra Usage switched on after the last read), is not held back, and the provider bills the request. To use API keys once subscriptions are out, add a chain whose last
 step names the `api_key` kind (so any API key added later is picked up automatically) or specific
 accounts:
 
