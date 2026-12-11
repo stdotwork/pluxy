@@ -417,7 +417,17 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				add("model", marshalWith(map[string]any{"text": it.Text, "thought": true}, it.Origin.Raw))
 				break
 			}
-			if sig := replayedSignature(it); sig != "" {
+			sig := replayedSignature(it)
+			if part, ok := unpackServerPart(sig); ok {
+				if !combineTools || !builtInSent {
+					e.lose(llm.LossDropped, p, "GenerateContent takes server-side tool parts only in a request that sends a built-in tool beside function tools")
+					break
+				}
+				flush()
+				add("model", part)
+				break
+			}
+			if sig != "" {
 				// Gemini's own signature, carried by the client in its format's opaque field:
 				// it goes back on the part that follows. The thought text is not replayed;
 				// Gemini needs only the signature.

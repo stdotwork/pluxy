@@ -1785,6 +1785,12 @@ mod tests {
     #[test]
     fn a_core_client_sends_nothing_to_a_listener_beside_the_core_once_it_ends() {
         use std::io::Read;
+        if std::env::var_os("CI").is_none() {
+            eprintln!(
+                "skipped: a listener on every address raises a Windows Firewall prompt outside CI"
+            );
+            return;
+        }
         let program = real_core();
         let dir = temp("beside");
         let mut core =

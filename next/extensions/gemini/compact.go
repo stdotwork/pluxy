@@ -38,6 +38,7 @@ func compactTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	body = cleanToolSchemas(body)
+	body = fixSystemInstruction(fixSignatures(body, signatureHostOf(s)))
 	body = fixTurns(body, s.Vertex != nil, !tr.Passthrough)
 	t, err := resolve(ctx, s, call.Account.Credential, call.Request.Model, false)
 	if err != nil {
