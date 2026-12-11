@@ -196,11 +196,16 @@ type PackagesConfig struct {
 }
 
 type ModelsConfig struct {
-	CatalogueRefresh *bool `json:"catalogue_refresh,omitempty"`
+	CatalogueRefresh *bool                  `json:"catalogue_refresh,omitempty"`
+	Prices           map[string]usage.Rates `json:"prices,omitempty"`
 }
 
 func (m ModelsConfig) CatalogueRefreshOn() bool {
 	return m.CatalogueRefresh == nil || *m.CatalogueRefresh
+}
+
+func (m ModelsConfig) PriceFor(model string) (usage.Price, bool) {
+	return usage.EnteredPrice(m.Prices, model)
 }
 
 func (p PackagesConfig) Keys() ([]packages.PublicKey, error) {
@@ -587,6 +592,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 	}
 	if err := c.Usage.validate(); err != nil {
 		return nil, err
+	}
+	if err := usage.CheckPrices(c.Models.Prices); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	if err := c.Pprof.prepare(); err != nil {
 		return nil, err

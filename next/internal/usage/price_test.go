@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -313,5 +314,49 @@ func TestCostPricesAOneHourCacheWriteAtATierRate(t *testing.T) {
 	negative := Tokens{Input: i64(1000), CacheWrite: i64(100), CacheWrite1h: i64(-50), Output: i64(0)}
 	if cost, _, _ := (Price{Rates: Rates{Input: 1, Output: 1, CacheWrite: f64(1.25), CacheWrite1h: f64(2)}}).Cost(negative); !near(cost, (900+100*1.25)/1e6) {
 		t.Errorf("a negative one-hour count priced as %v", cost)
+	}
+}
+
+func TestEnteredPriceFindsAModelInAnyLetterCase(t *testing.T) {
+	t.Parallel()
+	prices := map[string]Rates{"My-Model": {Input: 2, Output: 8}}
+	for _, model := range []string{"my-model", " MY-MODEL ", "models/my-model"} {
+		p, ok := EnteredPrice(prices, model)
+		if !ok || p.Model != "my-model" || p.Source != SourceConfig || p.Input != 2 || p.Output != 8 {
+			t.Errorf("%q: price %+v, found %v", model, p, ok)
+		}
+	}
+	for _, model := range []string{"", "my-model-2", "other"} {
+		if p, ok := EnteredPrice(prices, model); ok {
+			t.Errorf("%q: priced %+v", model, p)
+		}
+	}
+}
+
+func TestCheckPricesRefusesWhatCannotBeAPrice(t *testing.T) {
+	t.Parallel()
+	neg, huge := -1.0, MaxRate+1
+	cases := map[string]map[string]Rates{
+		"a negative input":   {"m": {Input: neg, Output: 1}},
+		"an output too high": {"m": {Input: 1, Output: huge}},
+		"a negative cache":   {"m": {Input: 1, Output: 1, CacheRead: &neg}},
+		"no name":            {" ": {Input: 1, Output: 1}},
+		"a name twice":       {"m": {Input: 1, Output: 1}, "M": {Input: 1, Output: 1}},
+	}
+	for name, prices := range cases {
+		if err := CheckPrices(prices); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	tooMany := map[string]Rates{}
+	for i := 0; i <= MaxPrices; i++ {
+		tooMany[fmt.Sprint("m", i)] = Rates{Input: 1, Output: 1}
+	}
+	if err := CheckPrices(tooMany); err == nil {
+		t.Error("more than MaxPrices accepted")
+	}
+	free := 0.0
+	if err := CheckPrices(map[string]Rates{"m": {Input: 0, Output: MaxRate, CacheRead: &free}}); err != nil {
+		t.Errorf("the limits themselves: %v", err)
 	}
 }

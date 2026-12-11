@@ -362,6 +362,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `observability.usage.usage-statistics-enabled` | `usage.enabled` | `true` or `false` |
 | `observability.usage.keep_days` | `usage.keep_days` | UTC days of usage day files kept; `0` keeps everything, up to `1000000` (default `90`) |
 | `models.catalogue_refresh` | `models.catalogue_refresh` | `true` (default) or `false`: whether core refreshes the models.dev catalogue in the background |
+| `models.prices` | `models.prices` | Prices a person enters for models, in US dollars per million tokens: an object keyed by model name, each `{"input", "output"}` with optional `cache_read`, `cache_write` and `reasoning` ([config.md](config.md#models)). A `PATCH` replaces the whole object; `{}` or `null` removes it. A rate below 0 or above 1000000, a name given twice (case and a leading `models/` do not matter), or more than 1000 models is 400 `invalid_request`. `GET` always shows the object |
 | `packages.update_check` | `packages.update_check` | `true` or `false`: whether core checks registries once a day for package updates and revocations |
 | `packages.auto_update` | `packages.auto_update` | `true` or `false`: whether core installs verified package updates after the daily check |
 | `token_count_estimate` | `token_count_estimate` | `true` or `false` |
@@ -383,7 +384,7 @@ In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the
 `packages.auto_update` under `packages`.
 `routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
 `invalid_request`, and `null` changes nothing there. `routing.nonstream_keepalive_ms`,
-`routing.pause_provider_after`, `routing.max_provider_attempts`, `models.catalogue_refresh`, `observability.usage.keep_days` and `model_names` cannot be written to a
+`routing.pause_provider_after`, `routing.max_provider_attempts`, `models.catalogue_refresh`, `models.prices`, `observability.usage.keep_days` and `model_names` cannot be written to a
 `config.yaml` (`model_names` uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
 refused with 409 `conflict`.
 
@@ -1304,7 +1305,7 @@ generation (embeddings, images, audio, compaction).
 
 `cost_usd` is what the request cost in US dollars at the provider's list price, worked out when the
 request is recorded and kept with it: a later change of price leaves it as it is. `price` holds the
-price used: `model` and `source` (`models.dev`), the rates per million tokens `input`, `output` and,
+price used: `model` and `source` (`models.dev`, or `config` for a price a person entered under `models.prices`), the rates per million tokens `input`, `output` and,
 when the source lists them, `cache_read`, `cache_write`, `cache_write_1h` and `reasoning`, and `above_tokens` when a
 long-context price applied (the request had more input tokens than that). Input tokens read from a
 cache are priced at `cache_read`, written to one at `cache_write` (a write to a one-hour cache, which `tokens.cache_creation_1h_tokens` counts, at `cache_write_1h`; Anthropic's is twice its input price, which models.dev does not list, so core adds it), the rest at `input`; reasoning
@@ -1315,7 +1316,7 @@ API prices; the subscription did not charge it. Prices come from core's models.d
 refreshed copy while that setting is on. Core looks a model up by the name its account was asked
 for, then the name the reply gave, also without a date suffix (`-20251001`), Claude's `[1m]`, or a trailing effort or `-thinking`
 (`gemini-3.8-flash-high`, `claude-opus-4-6-thinking`, as Antigravity names them); it
-never guesses a price from a similar name. A request to an OpenAI-compatible account has no price,
+never guesses a price from a similar name. A price a person entered under `models.prices` comes first and prices a request to any account; without one, a request to an OpenAI-compatible account has no price,
 since its upstream's own prices are not known. With no cost, `cost_missing` says why: `no_price`
 (core has no price for the model) or `no_tokens` (the upstream reported no token counts). A request
 that never reached an account has neither. A request a package sent with the `generate` host call ([protocol.md](protocol.md#host-calls))

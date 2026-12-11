@@ -712,6 +712,9 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	next.Generation = server.Generation{Config: cfg, Attempt: attempt, Count: count, Endpoint: endpoint, OpenSession: openSession, Info: info, KeyID: c.keyID, Requests: c.requests,
 		Finished: c.requestFinished, Listening: c.events.Listening, Price: func(extension string, settings json.RawMessage, model string) (usage.Price, bool) {
+			if p, ok := cfg.Models.PriceFor(model); ok {
+				return p, true
+			}
 			return c.catalogue.PriceFor(catalogueOf(next.exts, extension), settings, model)
 		}}
 	if cfg.Usage.On() {

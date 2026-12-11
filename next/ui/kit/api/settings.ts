@@ -43,6 +43,14 @@ export interface PayloadRules {
   filter?: PayloadFilterRule[];
 }
 
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cache_read?: number;
+  cache_write?: number;
+  reasoning?: number;
+}
+
 export interface CoreSettings {
   routing: {
     strategy: string;
@@ -77,7 +85,7 @@ export interface CoreSettings {
     };
     usage: { "usage-statistics-enabled": boolean; keep_days: number };
   };
-  models: { catalogue_refresh: boolean };
+  models: { catalogue_refresh: boolean; prices: Record<string, ModelPrice> };
   packages: { update_check: boolean; auto_update: boolean };
   token_count_estimate: boolean;
   "proxy-url": string;
