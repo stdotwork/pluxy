@@ -314,7 +314,7 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 
 	offered := c.registryOffers(ctx)
 	for _, need := range imp.Needs {
-		unused := "no registry of this core offers it, so " + need.Why + " and stay unused"
+		unused := "no registry of this core offers it; " + need.Why
 		if !offered(need.Pick) {
 			p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, skip: true, detail: unused})
 			continue
