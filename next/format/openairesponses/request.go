@@ -194,7 +194,7 @@ func ReplayOwnItems(body []byte) []byte {
 
 func mayHoldOwnItems(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ownSearchPrefix)) || bytes.Contains(raw, []byte(ownImagePrefix)) ||
-		bytes.Contains(raw, []byte(`\u`))
+		mayHoldOwnCompaction(raw) || bytes.Contains(raw, []byte(`\u`))
 }
 
 const replayedImageBytes = 8 << 20
@@ -249,6 +249,9 @@ func partOfToolCall(raw json.RawMessage) bool {
 }
 
 func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
+	if msg, ok := replayCompaction(raw); ok {
+		return msg, true
+	}
 	var item struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
