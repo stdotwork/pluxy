@@ -418,34 +418,37 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 
 	key, keyID, made := "", "", false
 	if rec != nil && rec.KeyID != "" {
-		if i := slices.IndexFunc(c.Config().ClientKeys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
-			key, keyID = c.Config().ClientKeys[i], rec.KeyID
+		keys := c.Config().ClientKeys
+		if i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
+			key, keyID = keys[i], rec.KeyID
 		}
 	}
 	if key == "" {
 		key = "sk-" + newKey()
-		label := cmp.Or(label, client.Name)
-		err := c.WriteConfig("management API: client key for "+client.Name, c.edit(func(d *configdoc.Doc) error {
-			if err := d.AddClientKey(key); err != nil {
-				return err
-			}
-			return d.SetClientKeyLabel(c.keyID(key), label)
-		}))
-		if err != nil {
-			return management.ClientConnection{}, err
-		}
 		keyID, made = c.keyID(key), true
 	}
 	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID}
+	if err := c.setup.saveRecord(id, next); err != nil {
+		return management.ClientConnection{}, err
+	}
 	undo := func() {
 		if made {
 			_ = c.setup.saveRecord(id, rec)
 			c.removeClientKey(keyID, true)
 		}
 	}
-	if err := c.setup.saveRecord(id, next); err != nil {
-		undo()
-		return management.ClientConnection{}, err
+	if made {
+		label := cmp.Or(label, client.Name)
+		err := c.WriteConfig("management API: client key for "+client.Name, c.edit(func(d *configdoc.Doc) error {
+			if err := d.AddClientKey(key); err != nil {
+				return err
+			}
+			return d.SetClientKeyLabel(keyID, label)
+		}))
+		if err != nil {
+			_ = c.setup.saveRecord(id, rec)
+			return management.ClientConnection{}, err
+		}
 	}
 	input["targets"] = p.Targets
 	input["base_url"] = baseURL
