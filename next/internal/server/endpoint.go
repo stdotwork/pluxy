@@ -295,7 +295,7 @@ type endpointCall struct {
 
 func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, c endpointCall) {
 	f := clientFormat{errorBody: ep.errorBody}
-	req := llm.Request{Model: c.model, Stream: c.stream, Native: &llm.Native{Format: ep.format, Body: c.body}}
+	req := llm.Request{Model: c.model, Stream: c.stream, Native: &llm.Native{Format: ep.format, Body: c.body}, DropPolicy: g.Config.DropPolicy}
 	TakeThinkingSuffix(&req)
 	clientFormat{headers: ep.headers}.nativeHeaders(r, &req)
 	if g.Contributions != nil {
@@ -497,6 +497,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", ep.format, ev.Response.Format)})
 		return
 	}
+	logTranslation(r, ev.Response.Translation, nil)
 	sse := wirecase.IsEventStream(reply.ContentType)
 	comments := sse && !noBody && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
 	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
