@@ -9,7 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func TestUpstreamErrorRules(t *testing.T) {
+func TestReplyErrorRules(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		status    int

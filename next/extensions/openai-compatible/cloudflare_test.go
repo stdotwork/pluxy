@@ -9,7 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func TestUpstreamErrorCloudflareChallenge(t *testing.T) {
+func TestReplyErrorCloudflareChallenge(t *testing.T) {
 	const page = `<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue. Cloudflare</body></html>`
 	for _, tc := range []struct {
 		name       string

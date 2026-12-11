@@ -407,7 +407,7 @@ func TestCompactWithoutSummaryKeepsUsage(t *testing.T) {
 }
 
 func TestCompactUpstreamErrorsAndUnsupported(t *testing.T) {
-	t.Run("rate limit on chat wire maps through upstreamError", func(t *testing.T) {
+	t.Run("rate limit on chat wire maps through replyError", func(t *testing.T) {
 		srv, _ := newCompactUpstream(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "7")
@@ -423,7 +423,7 @@ func TestCompactUpstreamErrorsAndUnsupported(t *testing.T) {
 		}
 	})
 
-	t.Run("auth error on responses wire maps through upstreamError", func(t *testing.T) {
+	t.Run("auth error on responses wire maps through replyError", func(t *testing.T) {
 		srv, _ := newCompactUpstream(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
