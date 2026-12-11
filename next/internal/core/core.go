@@ -303,6 +303,7 @@ func Start(opts Options) (*Core, error) {
 	c.wakeForLeases(snap.routedAt)
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
+	c.setup.inspectAddon = c.inspectAddon
 	c.cpaCtl = systemCPA{}
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()

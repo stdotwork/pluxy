@@ -17,7 +17,9 @@ import (
 )
 
 func TestClientConfigAtAFIFOIsRefusedNotRead(t *testing.T) {
-	home := setTestHome(t)
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h)
 	t.Setenv("PATH", t.TempDir())
 	path := filepath.Join(home, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -29,7 +31,8 @@ func TestClientConfigAtAFIFOIsRefusedNotRead(t *testing.T) {
 
 	states := make(chan string, 1)
 	go func() {
-		_, state := inspectClaudeCode(home, "http://127.0.0.1:8317")
+		spec, _ := clientSpecByID("claude-code")
+		_, state := c.inspectAddon(context.Background(), spec, home, "http://127.0.0.1:8317")
 		states <- state
 	}()
 	select {
@@ -43,7 +46,7 @@ func TestClientConfigAtAFIFOIsRefusedNotRead(t *testing.T) {
 
 	scanned := make(chan struct{})
 	go func() {
-		scanMachine(context.Background(), t.TempDir(), "127.0.0.1:8317", false, time.Second)
+		scanMachine(context.Background(), t.TempDir(), "127.0.0.1:8317", false, time.Second, inspectNoAddons)
 		close(scanned)
 	}()
 	select {
