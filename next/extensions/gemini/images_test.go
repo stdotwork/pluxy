@@ -279,6 +279,7 @@ func TestGeminiImagesEditRefusals(t *testing.T) {
 		{"high input fidelity", `"images":[` + image + `],"input_fidelity":"high"`, "input_fidelity", llm.CodeUnsupported},
 		{"quality", `"images":[` + image + `],"quality":"high"`, "quality", llm.CodeUnsupported},
 		{"transparent background", `"images":[` + image + `],"background":"transparent"`, "background", llm.CodeUnsupported},
+		{"low moderation", `"images":[` + image + `],"moderation":"low"`, "moderation", llm.CodeUnsupported},
 		{"webp", `"images":[` + image + `],"output_format":"webp"`, "output_format", llm.CodeUnsupported},
 		{"url reply", `"images":[` + image + `],"response_format":"url"`, "response_format", llm.CodeUnsupported},
 	} {
@@ -336,5 +337,51 @@ func TestGeminiImagesReplySizeLimit(t *testing.T) {
 	}
 	if e := events[0].Error; e.Code != llm.CodeUpstream || e.Scope != llm.ScopeRequest || !strings.Contains(e.Message, "larger than 128 MiB") {
 		t.Fatalf("error = %+v, want CodeUpstream on ScopeRequest naming larger than 128 MiB", e)
+	}
+}
+
+func TestGeminiImagesGenerationReportsUnappliedFields(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"aW1hZ2U="}}]},"finishReason":"STOP"}],`+
+			`"usageMetadata":`+geminitest.Usage+`}`)
+	}
+	const fields = `"quality":"high","background":"transparent","output_format":"webp","response_format":"url","moderation":"low"`
+	events := imageEvents(t, ext, acct, llm.FormatOpenAIImagesGenerations,
+		`{"model":"gemini-3.1-flash-image","prompt":"draw a cat",`+fields+`}`)
+	imagesReply(t, llm.FormatOpenAIImagesGenerations, events)
+	tr := events[0].Response.Translation
+	want := []string{"quality", "background", "output_format", "response_format", "moderation"}
+	if tr == nil || !reflect.DeepEqual(tr.DroppedPaths(), want) {
+		t.Fatalf("translation = %+v, want dropped %v", tr, want)
+	}
+	if requests := srv.Requests(); len(requests) != 1 || strings.Contains(string(requests[0].Body), "quality") {
+		t.Errorf("upstream requests = %+v, want one call without the fields", requests)
+	}
+
+	events = imageEvents(t, ext, acct, llm.FormatOpenAIImagesGenerations,
+		`{"model":"gemini-3.1-flash-image","prompt":"draw a cat","quality":"auto","background":"opaque","output_format":"png","response_format":"b64_json","moderation":"auto"}`)
+	if tr := events[0].Response.Translation; tr == nil || len(tr.Losses) != 0 {
+		t.Errorf("translation = %+v, want no losses for fields Gemini serves", tr)
+	}
+}
+
+func TestGeminiImagesGenerationRejectsUnappliedFields(t *testing.T) {
+	ext, srv, acct := imageTestExtension(t)
+	srv.Generate = func(w http.ResponseWriter, r *http.Request, req geminitest.Request) {
+		t.Errorf("refused call reached the upstream: %+v", req)
+		http.Error(w, "unexpected", http.StatusInternalServerError)
+	}
+	req := llm.Request{Model: "gemini-3.1-flash-image", DropPolicy: llm.DropReject, Native: &llm.Native{
+		Format: llm.FormatOpenAIImagesGenerations,
+		Body:   json.RawMessage(`{"model":"gemini-3.1-flash-image","prompt":"draw a cat","quality":"high","moderation":"low"}`)}}
+	s := ext.Endpoint(context.Background(), acct, req)
+	defer s.Close()
+	ev := s.Next()
+	e := ev.Error
+	if ev.Type != llm.EventError || e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable ||
+		!reflect.DeepEqual(e.Dropped, []string{"quality", "moderation"}) || !strings.Contains(e.Message, "quality") {
+		t.Fatalf("event = %+v, want a retryable unsupported error naming quality and moderation", ev)
 	}
 }

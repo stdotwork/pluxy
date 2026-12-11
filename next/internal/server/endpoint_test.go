@@ -25,6 +25,11 @@ func endpointHandler(t *testing.T, reply func(account string, req llm.Request) [
 
 func endpointHandlerOver(t *testing.T, accounts []route.Account, reply func(account string, req llm.Request) []llm.Event) (http.Handler, *[]string, *[]llm.Request) {
 	t.Helper()
+	return endpointHandlerWith(t, &Config{ClientKeys: []string{"k"}}, accounts, reply)
+}
+
+func endpointHandlerWith(t *testing.T, cfg *Config, accounts []route.Account, reply func(account string, req llm.Request) []llm.Event) (http.Handler, *[]string, *[]llm.Request) {
+	t.Helper()
 	var tried []string
 	var seen []llm.Request
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
@@ -40,7 +45,6 @@ func endpointHandlerOver(t *testing.T, accounts []route.Account, reply func(acco
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{ClientKeys: []string{"k"}}
 	return NewHandler(fixedSource{&Generation{Config: cfg, Router: router, Attempt: gen, Endpoint: ep}}, nil), &tried, &seen
 }
 
@@ -513,5 +517,36 @@ func TestEndpointFinishUsageIsRecordedAndPriced(t *testing.T) {
 				t.Errorf("cost %v missing %q, want 7 priced", e.CostUSD, e.CostMissing)
 			}
 		})
+	}
+}
+
+func TestEndpointReplyLossesAreLogged(t *testing.T) {
+	out := captureLog(t)
+	h, _, _ := endpointHandler(t, func(string, llm.Request) []llm.Event {
+		evs := bodyReply("application/json", `{"data":[]}`)
+		evs[0].Response.Format = llm.FormatOpenAIImagesGenerations
+		evs[0].Response.Translation = &llm.Translation{To: llm.FormatGeminiGenerate,
+			Losses: []llm.Loss{{Kind: llm.LossDropped, Path: "quality", Detail: "Gemini cannot apply \"high\""}}}
+		return evs
+	})
+	w := postEndpoint(h, "/v1/images/generations", `{"model":"m","prompt":"a cat","quality":"high"}`, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	if line := out.String(); !strings.Contains(line, "translation: request dropped quality (Gemini cannot apply") {
+		t.Errorf("log = %q, want the dropped quality named in a translation line", line)
+	}
+}
+
+func TestEndpointRequestCarriesDropPolicy(t *testing.T) {
+	for _, policy := range []string{"", llm.DropReport, llm.DropReject} {
+		cfg := &Config{ClientKeys: []string{"k"}, DropPolicy: policy}
+		h, _, seen := endpointHandlerWith(t, cfg, []route.Account{{ID: "a"}}, func(string, llm.Request) []llm.Event {
+			return bodyReply("application/json", `{}`)
+		})
+		postEndpoint(h, "/v1/responses/compact", `{"model":"m","input":"hi"}`, nil)
+		if len(*seen) != 1 || (*seen)[0].DropPolicy != policy {
+			t.Errorf("drop_policy %q: the endpoint request carried %+v", policy, *seen)
+		}
 	}
 }

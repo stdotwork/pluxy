@@ -51,9 +51,13 @@ type imagesGenerationReply struct {
 }
 
 func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
-	req, err := readImagesRequest(call.Request)
+	req, losses, err := readImagesRequest(call.Request)
 	if err != nil {
 		return err
+	}
+	tr := &llm.Translation{From: call.Request.Native.Format, To: llm.FormatGeminiGenerate, Losses: losses}
+	if call.Request.DropPolicy == llm.DropReject && tr.Dropped() {
+		return refuseUnapplied(losses)
 	}
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
@@ -63,7 +67,7 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	if err != nil {
 		return err
 	}
-	send := &reporting{out: out}
+	send := &reporting{out: out, tr: tr}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return err
@@ -122,48 +126,48 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	return send.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
 }
 
-func readImagesRequest(r llm.Request) (imagesRequestBody, error) {
+func readImagesRequest(r llm.Request) (imagesRequestBody, []llm.Loss, error) {
 	var out imagesRequestBody
 	if r.Native == nil {
-		return out, badImageRequest("the request body is missing")
+		return out, nil, badImageRequest("the request body is missing")
 	}
 	var body map[string]json.RawMessage
 	if json.Unmarshal(r.Native.Body, &body) != nil || body == nil {
-		return out, badImageRequest("the request body is not a JSON object")
+		return out, nil, badImageRequest("the request body is not a JSON object")
 	}
 	var prompt string
 	if err := json.Unmarshal(body["prompt"], &prompt); err != nil || strings.TrimSpace(prompt) == "" {
-		return out, badImageRequest("prompt is required")
+		return out, nil, badImageRequest("prompt is required")
 	}
 	n := 1
 	if raw, ok := body["n"]; ok && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &n); err != nil {
-			return out, badImageRequest("n must be an integer")
+			return out, nil, badImageRequest("n must be an integer")
 		}
 	}
 	if n < 1 {
-		return out, badImageRequest("n must be at least 1")
+		return out, nil, badImageRequest("n must be at least 1")
 	}
 	if n > 1 {
-		return out, badImageRequest("Gemini image generation supports n=1; send separate requests for more images")
+		return out, nil, badImageRequest("Gemini image generation supports n=1; send separate requests for more images")
 	}
 	if string(body["stream"]) == "true" || r.Stream {
-		return out, badImageRequest("Gemini image generation does not support streaming")
+		return out, nil, badImageRequest("Gemini image generation does not support streaming")
 	}
 	var size string
 	if raw, ok := body["size"]; ok && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &size); err != nil {
-			return out, badImageRequest("size must be a string")
+			return out, nil, badImageRequest("size must be a string")
 		}
 	}
 	ratio, err := geminiImageAspectRatio(size)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	var parts []imagesPart
 	if r.Native.Format == llm.FormatOpenAIImagesEdits {
 		if parts, err = editInputs(body); err != nil {
-			return out, err
+			return out, nil, err
 		}
 	}
 	out.Contents = append(out.Contents, imagesContent{Parts: append(parts, imagesPart{Text: prompt})})
@@ -171,7 +175,7 @@ func readImagesRequest(r llm.Request) (imagesRequestBody, error) {
 	if ratio != "" {
 		out.GenerationConfig.ImageConfig = &imagesImageConfig{AspectRatio: ratio}
 	}
-	return out, nil
+	return out, unappliedImageFields(body), nil
 }
 
 func editInputs(body map[string]json.RawMessage) ([]imagesPart, error) {
@@ -201,23 +205,27 @@ func editInputs(body map[string]json.RawMessage) ([]imagesPart, error) {
 		}
 		parts = append(parts, imagesPart{InlineData: &inlineData{MIMEType: mediaType, Data: data}})
 	}
-	if err := unappliedEditField(body); err != nil {
+	if err := refuseUnapplied(unappliedImageFields(body)); err != nil {
 		return nil, err
 	}
 	return parts, nil
 }
 
-func unappliedEditField(body map[string]json.RawMessage) error {
-	for _, f := range []struct {
-		name   string
-		served []string
-	}{
-		{"input_fidelity", []string{"low"}},
-		{"quality", []string{"auto"}},
-		{"background", []string{"auto", "opaque"}},
-		{"output_format", []string{"png"}},
-		{"response_format", []string{"b64_json"}},
-	} {
+var unservedImageFields = []struct {
+	name   string
+	served []string
+}{
+	{"input_fidelity", []string{"low"}},
+	{"quality", []string{"auto"}},
+	{"background", []string{"auto", "opaque"}},
+	{"output_format", []string{"png"}},
+	{"response_format", []string{"b64_json"}},
+	{"moderation", []string{"auto"}},
+}
+
+func unappliedImageFields(body map[string]json.RawMessage) []llm.Loss {
+	var losses []llm.Loss
+	for _, f := range unservedImageFields {
 		raw, ok := body[f.name]
 		if !ok || string(raw) == "null" {
 			continue
@@ -229,9 +237,24 @@ func unappliedEditField(body map[string]json.RawMessage) error {
 				continue
 			}
 		}
-		return unsupportedImage(fmt.Sprintf("%s: Gemini image edits cannot apply %s; they serve %s", f.name, raw, strings.Join(f.served, " or ")))
+		losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: f.name,
+			Detail: fmt.Sprintf("Gemini cannot apply %s; it serves %s", raw, strings.Join(f.served, " or "))})
 	}
-	return nil
+	return losses
+}
+
+func refuseUnapplied(losses []llm.Loss) error {
+	if len(losses) == 0 {
+		return nil
+	}
+	var said []string
+	e := unsupportedImage("")
+	for _, l := range losses {
+		said = append(said, l.Path+": "+l.Detail)
+		e.Dropped = append(e.Dropped, l.Path)
+	}
+	e.Message = strings.Join(said, "; ")
+	return e
 }
 
 func sniffed(url string) string {
