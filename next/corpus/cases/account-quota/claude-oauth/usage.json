@@ -156,6 +156,7 @@
               "id": "extra_usage",
               "label": "Extra usage",
               "limit": 50,
+              "paid": true,
               "remaining": 48.8,
               "unit": "usd",
               "used": 1.2,

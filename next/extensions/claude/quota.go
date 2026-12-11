@@ -270,19 +270,27 @@ func fableLimit(raw json.RawMessage) *scopedLimit {
 
 func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 	var x struct {
-		IsEnabled    *bool  `json:"is_enabled"`
-		MonthlyLimit number `json:"monthly_limit"`
-		UsedCredits  number `json:"used_credits"`
-		Utilization  number `json:"utilization"`
-		Currency     string `json:"currency"`
+		IsEnabled         *bool           `json:"is_enabled"`
+		MonthlyLimit      number          `json:"monthly_limit"`
+		UsedCredits       number          `json:"used_credits"`
+		Utilization       number          `json:"utilization"`
+		Currency          string          `json:"currency"`
+		DisabledReason    json.RawMessage `json:"disabled_reason"`
+		UserDisabled      flag            `json:"user_disabled"`
+		SpendLimitReached flag            `json:"spend_limit_reached"`
 	}
-	if json.Unmarshal(raw, &x) != nil || (x.IsEnabled != nil && !*x.IsEnabled) {
+	if json.Unmarshal(raw, &x) != nil {
 		return protocol.QuotaLimit{}, false
 	}
-	if !x.MonthlyLimit.ok && !x.UsedCredits.ok && !x.Utilization.ok {
+	l := protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Unit: "usd", Paid: true}
+	if x.IsEnabled != nil && !*x.IsEnabled || x.UserDisabled.v {
+		l.Unit, l.Note = "", extraUsageOffNote(x.DisabledReason, x.UserDisabled.v)
+		return l, true
+	}
+	enabled := x.IsEnabled != nil && *x.IsEnabled
+	if !x.MonthlyLimit.ok && !x.UsedCredits.ok && !x.Utilization.ok && !enabled {
 		return protocol.QuotaLimit{}, false
 	}
-	l := protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Unit: "usd"}
 	if c := strings.ToLower(strings.TrimSpace(x.Currency)); c != "" {
 		l.Unit = c
 	}
@@ -302,7 +310,27 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 		r := *l.Limit - *l.Used
 		l.Remaining = &r
 	}
+	if x.SpendLimitReached.v {
+		full := 100.0
+		l.UsedPercent, l.Note = &full, "The monthly spend limit is reached."
+	} else if enabled && !x.MonthlyLimit.ok {
+		l.Unlimited = true
+	}
 	return l, true
+}
+
+func extraUsageOffNote(reason json.RawMessage, user bool) string {
+	var text string
+	if json.Unmarshal(reason, &text) != nil {
+		text = ""
+	}
+	switch text = sdk.UpstreamText(text); {
+	case text != "":
+		return "Off: " + text + "."
+	case user:
+		return "Switched off by the user."
+	}
+	return "Off."
 }
 
 // Monthly list prices in US dollars: https://claude.com/pricing

@@ -30,6 +30,8 @@ const t = strings("activity", {
   coolingNoTime: "cooling down",
   exhaustedBack: "limit used up, back {when}",
   exhaustedNoTime: "limit used up",
+  paidUsageBack: "plan limit used up and paid extra usage not enabled, back {when}",
+  paidUsageNoTime: "plan limit used up and paid extra usage not enabled",
   pausedBack: "its AI service is paused, back {when}",
   pausedNoTime: "its AI service is paused",
   needsSignIn: "needs sign-in",
@@ -179,6 +181,8 @@ export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
       return back ? t("coolingBack", { when: back }) : t("coolingNoTime");
     case "exhausted":
       return back ? t("exhaustedBack", { when: back }) : t("exhaustedNoTime");
+    case "paid_usage":
+      return back ? t("paidUsageBack", { when: back }) : t("paidUsageNoTime");
     case "paused":
       return back ? t("pausedBack", { when: back }) : t("pausedNoTime");
     case "needs_login":

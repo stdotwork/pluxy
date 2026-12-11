@@ -1405,22 +1405,23 @@ func accountShown(id, name string) string {
 }
 
 var accountSetJSON = map[string]bool{
-	"disabled":        true,
-	"label":           false,
-	"priority":        true,
-	"weight":          true,
-	"quota_only":      true,
-	"disable_cooling": true,
-	"max_concurrency": true,
-	"request_retry":   true,
-	"prefix":          false,
-	"models":          true,
-	"excluded_models": true,
-	"model_alias":     true,
-	"proxy_url":       false,
-	"headers":         true,
-	"timeouts":        true,
-	"settings":        true,
+	"disabled":         true,
+	"label":            false,
+	"priority":         true,
+	"weight":           true,
+	"quota_only":       true,
+	"spend_paid_usage": true,
+	"disable_cooling":  true,
+	"max_concurrency":  true,
+	"request_retry":    true,
+	"prefix":           false,
+	"models":           true,
+	"excluded_models":  true,
+	"model_alias":      true,
+	"proxy_url":        false,
+	"headers":          true,
+	"timeouts":         true,
+	"settings":         true,
 }
 
 func runAccountSet(x *invocation) error {
@@ -1640,6 +1641,11 @@ func printQuota(x *invocation, r management.QuotaReply) {
 	}
 	x.printf("\n")
 	x.table(rows)
+	for _, l := range limits {
+		if l.Note != "" {
+			x.printf("%s: %s\n", x.cell(quotaLabel(l)), x.cell(l.Note))
+		}
+	}
 }
 
 func resetName(r protocol.QuotaReset) string { return cmpOr(r.Label, r.ID) }

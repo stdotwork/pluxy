@@ -51,7 +51,14 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { clockText, fullTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
-import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "./account.helpers";
+import {
+  balanceLabel,
+  isBalanceLimit,
+  limitTitle,
+  paceOf,
+  paidUsageReason,
+  resetLabel,
+} from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
@@ -840,7 +847,12 @@ function SectionFailed(props: {
   );
 }
 
-function AccountLimit(props: { limit: QuotaLimit; account: string; now: number }) {
+function LimitNote(props: { limit: QuotaLimit; reason?: string }) {
+  const text = [props.limit.note, props.reason].filter(Boolean).join(" ");
+  return text ? <p class="account-limit-note">{text}</p> : null;
+}
+
+function AccountLimit(props: { limit: QuotaLimit; account: string; now: number; reason?: string }) {
   const l = props.limit;
   const thresholds = useThresholds();
   if (isBalanceLimit(l)) {
@@ -849,6 +861,7 @@ function AccountLimit(props: { limit: QuotaLimit; account: string; now: number }
       <div class="account-balance">
         <span class="account-limit-name">{b.title}</span>
         <span class="account-balance-value">{b.value}</span>
+        <LimitNote limit={l} reason={props.reason} />
       </div>
     );
   }
@@ -904,6 +917,7 @@ function AccountLimit(props: { limit: QuotaLimit; account: string; now: number }
           {pace.text}
         </p>
       )}
+      <LimitNote limit={l} reason={props.reason} />
     </div>
   );
 }
@@ -942,7 +956,13 @@ function LimitList(props: {
         </p>
       )}
       {w.limits.map((l) => (
-        <AccountLimit key={l.id} limit={l} account={props.name} now={props.now} />
+        <AccountLimit
+          key={l.id}
+          limit={l}
+          account={props.name}
+          now={props.now}
+          reason={l.paid ? paidUsageReason(w.limits, a.spend_paid_usage === true, props.now) : undefined}
+        />
       ))}
       {w.resets && <BankedResets account={a} name={props.name} resets={w.resets} done={props.resetDone} />}
       {hasFoot && (

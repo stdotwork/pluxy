@@ -39,6 +39,9 @@ const t = strings("accountSettings", {
   disableCooling: "Disable exponential cooldown (disable_cooling)",
   disableCoolingHint:
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",
+  spendPaidUsage: "Use paid extra usage when the plan runs out (spend_paid_usage)",
+  spendPaidUsageHint:
+    "Off by default: when this account's plan limits are used up, pluxy leaves it out until they reset instead of using the paid extra usage the provider offers (Claude's Extra Usage). On: pluxy keeps using the account, and the provider bills for it.",
   websockets: "WebSockets (websockets)",
   websocketsHint:
     "Send turns over the Responses API WebSocket. On by default for OpenAI's own hosts, off for any other base URL; turns go over HTTP when the upstream refuses the upgrade.",
@@ -187,6 +190,13 @@ export function AccountSettings(props: { account: Account }) {
           [t("priority"), a.priority ?? 0],
           [t("weight"), a.weight],
           [t("disableCooling"), flag(a.disable_cooling)],
+          [
+            t("spendPaidUsage"),
+            flag(
+              a.spend_paid_usage ??
+                (a.kind === "oauth" && a.extension === "pluxy/claude" ? false : undefined),
+            ),
+          ],
           [t("retry"), a.request_retry ?? t("inherit")],
           [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
@@ -405,6 +415,14 @@ function EditForm(props: {
             checked={draft.disableCooling}
             onChange={(v) => set("disableCooling", v)}
           />
+          {a.kind === "oauth" && a.extension === "pluxy/claude" && (
+            <Switch
+              label={t("spendPaidUsage")}
+              hint={t("spendPaidUsageHint")}
+              checked={draft.spendPaidUsage}
+              onChange={(v) => set("spendPaidUsage", v)}
+            />
+          )}
           {a.extension === "pluxy/codex" && (
             <Switch
               label={t("websockets")}

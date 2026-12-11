@@ -217,8 +217,11 @@ func TestQuotaOtherWindows(t *testing.T) {
 		t.Fatalf("quota failed: %+v", e)
 	}
 	l := limitsByID(t, q)
-	if len(l) != 5 {
-		t.Fatalf("limits = %+v, want 5", q.Limits)
+	if len(l) != 6 {
+		t.Fatalf("limits = %+v, want 6", q.Limits)
+	}
+	if x := l["extra_usage"]; !x.Paid || x.Note != "Off." || x.UsedPercent != nil || x.Limit != nil || x.Remaining != nil || x.Unlimited {
+		t.Errorf("extra_usage switched off = %+v, want a row with a note and no amounts", x)
 	}
 	if x := l["five_hour"]; !near(x.UsedPercent, 20) || x.ResetsAt != 0 {
 		t.Errorf("five_hour = %+v, want 20%% and no reset time", x)
@@ -360,5 +363,36 @@ func TestQuotaWindowsSayWhatTheyCount(t *testing.T) {
 		if slices.Contains(x.Models, "claude-haiku-4-5-20251001") {
 			t.Errorf("%s models = %v, want no Haiku", id, x.Models)
 		}
+	}
+}
+
+func TestExtraUsageRowSaysWhyItIsOffOrSpent(t *testing.T) {
+	for _, c := range []struct {
+		name, body, note string
+		percent          float64
+		open             bool
+	}{
+		{"off with a reason", `{"is_enabled": false, "disabled_reason": "org_level_disabled"}`, "Off: org_level_disabled.", -1, false},
+		{"off by the user", `{"is_enabled": true, "user_disabled": true}`, "Switched off by the user.", -1, false},
+		{"off, no reason", `{"is_enabled": false}`, "Off.", -1, false},
+		{"monthly limit reached", `{"is_enabled": true, "monthly_limit": 5000, "used_credits": 5000, "utilization": 100, "spend_limit_reached": true}`, "The monthly spend limit is reached.", 100, false},
+		{"on without a cap", `{"is_enabled": true, "monthly_limit": null, "used_credits": 12.5, "utilization": null}`, "", -1, true},
+		{"on", `{"is_enabled": true, "monthly_limit": 5000, "used_credits": 120, "utilization": 2.4, "currency": "USD"}`, "", 2.4, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, ok := extraUsage(json.RawMessage(c.body))
+			if !ok || !l.Paid || l.ID != "extra_usage" || l.Note != c.note {
+				t.Fatalf("limit = %+v, ok %v, want note %q", l, ok, c.note)
+			}
+			if c.open != (l.Unlimited || l.UsedPercent != nil && *l.UsedPercent < 100) {
+				t.Errorf("limit %+v: open = %v, want %v", l, !c.open, c.open)
+			}
+			if c.percent < 0 && l.UsedPercent != nil || c.percent >= 0 && !near(l.UsedPercent, c.percent) {
+				t.Errorf("used percent = %v, want %v", l.UsedPercent, c.percent)
+			}
+		})
+	}
+	if _, ok := extraUsage(json.RawMessage(`{}`)); ok {
+		t.Errorf("an empty extra usage object made a row")
 	}
 }

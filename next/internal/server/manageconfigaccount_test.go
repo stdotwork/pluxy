@@ -64,6 +64,11 @@ func TestPatchConfigAccountFields(t *testing.T) {
 	}
 
 	wrote = nil
+	if rec := patch(`{"spend_paid_usage": true}`); rec.Code != http.StatusOK || len(wrote) != 1 || string(wrote[0]["spend_paid_usage"]) != "true" {
+		t.Errorf("PATCH spend_paid_usage: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	}
+
+	wrote = nil
 	shownSettings := strings.Replace(string(view.Settings), "gw.example", "gw2.example", 1)
 	rec = patch(`{"proxy_url": ` + mustJSON(view.ProxyURL) + `, "headers": {"X-Gateway-Key": ` + mustJSON(view.Headers["X-Gateway-Key"]) + `, "X-Team": "b"}, "settings": ` + shownSettings + `}`)
 	if rec.Code != http.StatusOK || len(wrote) != 1 {

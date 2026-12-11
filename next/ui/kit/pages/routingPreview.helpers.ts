@@ -3,6 +3,7 @@ import type { ChainStep, RouteLeftOut, RoutePlan, RouteStep } from "../api";
 export const OUT_REASONS = [
   "cooling",
   "exhausted",
+  "paid_usage",
   "paused",
   "busy",
   "needs_login",

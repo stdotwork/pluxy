@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.62
+# pluxy extension protocol, version 0.63
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -850,6 +850,8 @@ event as for `generate`.
 | limit `window_seconds` | The length of its usage window. |
 | limit `models` | The models it applies to, when not all of the account's. |
 | `resets` | Optional, since 0.57: the [banked resets](#banked-resets) the account holds. At most 100. |
+| limit `paid` | Optional, since 0.63: `true` when the limit counts paid use past the plan's own limits, such as Claude's Extra Usage. It has room when it shows `used_percent` below 100, `remaining` above 0 or `unlimited`; a limit with none of these, such as one switched off, has none. Core leaves an account out of a model's routing while that model's plan limits are used up and a `paid` limit has room, until the plan limits reset, unless the account's `spend_paid_usage` is on. A limit that is not a plan limit of the model (`feature`, `unlimited`, one with another model's `models`, or with no future `resets_at`) does not count as used up. |
+| limit `note` | Optional, since 0.63: a short sentence for people about the limit, such as why a paid limit is off; at most 200 bytes, and core drops a longer one. |
 | limit `feature` | Optional, since 0.19: `true` when the limit counts a feature of the plan (code review, another app's allowance, a credit pool for one product) rather than the account's requests to its models. A feature's limit lists no `models`. |
 | `raw` | The provider's replies the quota was read from, as one JSON object, for what `limits` has no place for. |
 
@@ -3095,7 +3097,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.62. An extension reports the minor version it
+raise the minor version: this document is version 0.63. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3167,4 +3169,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.59 | `endpoint_formats` in [what a provider declares](#what-a-provider-declares). |
 | 0.60 | Anthropic's plan-limit headers (`anthropic-ratelimit-unified-` status, reset, window and overage headers) in `response.start`'s and `error`'s `headers` on an `anthropic.messages` reply ([Events](#events)). |
 | 0.62 | `cache_write_1h_input_tokens` in `finish.usage` ([Events](#events)). |
+| 0.63 | A quota limit's `paid` and `note` ([quota](#quota)). |
 

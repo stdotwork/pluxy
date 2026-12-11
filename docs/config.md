@@ -299,8 +299,9 @@ kind comes before `api_key`, and an account with no credential comes last. When 
 request fails with the time quota comes back (`quota_response_mode`); it does not move to the other
 kind, so a subscription running out never starts spending from an API key; the error of a failed
 request lists the accounts of the other kind in `left_out` as `other_pool`. pluxy itself never turns
-on paid credits or extra usage; billing an account has switched on at the provider (such as Claude's
-extra usage) is the provider's. To use API keys once subscriptions are out, add a chain whose last
+on paid credits or extra usage, and by default it does not spend extra usage an account has switched
+on at the provider (such as Claude's): an account whose plan limits for the model are used up while
+its paid extra usage has room is left out until they reset, unless its `spend_paid_usage` is on. This rests on the provider's quota reading: an account with no reading yet, or one whose reading is older than a change at the provider (Extra Usage switched on after the last read), is not held back, and the provider bills the request. To use API keys once subscriptions are out, add a chain whose last
 step names the `api_key` kind (so any API key added later is picked up automatically) or specific
 accounts:
 
@@ -406,6 +407,7 @@ spellings as one name. Two fallback chains whose names differ only in case are r
 | `priority` | whole number | `0` | Only eligible accounts with the highest priority are used; lower ones of the same kind take over while every higher one is blocked. The highest-priority account also decides whether a model is served by sign-ins or by API keys (see `routing`). |
 | `weight` | whole number | `1` | Share under the `weighted` strategy. `0` leaves the account out of weighted routing. |
 | `quota_only` | bool | `false` | Only show the account's quota: pluxy reads its quota and checks it, but never sends it a request. Its models are listed only when another account serves them too, and it plays no part in which accounts serve a model. An account of a [quota reader](protocol.md#kinds) is always quota-only. |
+| `spend_paid_usage` | bool | `false` | Let routing use the account after its plan limits for a model are used up, when the provider offers paid extra usage (Claude's Extra Usage) that has room: the provider then bills for it. Off: such an account is left out of routing until its plan limits reset (`pluxy route` lists it as `paid usage`), and a window that is used up while Extra Usage is off or spent is left to the provider's own refusal. |
 | `disable_cooling` | bool | the `routing` value | Overrides `routing.disable_cooling`. |
 | `max_concurrency` | whole number | `0` | Most requests on the account at once. `0`: no limit. Not negative. |
 | `request_retry` | whole number | the `routing` value | Replaces `routing.request_retry` for this account. Not negative. |
