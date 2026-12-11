@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"path"
@@ -15,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/sdk"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 func openAIREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
@@ -138,7 +141,7 @@ func restBody(in llm.OpenAIREST, model string) (io.Reader, string, error) {
 		if err != nil || strings.TrimSpace(in.Raw.ContentType) == "" {
 			return nil, "", restRefused("the openai.rest call's raw body needs its content type and base64 data")
 		}
-		return bytes.NewReader(data), in.Raw.ContentType, nil
+		return bytes.NewReader(withFormModel(data, in.Raw.ContentType, model)), in.Raw.ContentType, nil
 	}
 	if len(in.Body) == 0 || string(in.Body) == "null" {
 		return nil, "", nil
@@ -153,6 +156,53 @@ func restBody(in llm.OpenAIREST, model string) (io.Reader, string, error) {
 		body = renamed
 	}
 	return bytes.NewReader(body), "application/json", nil
+}
+
+func withFormModel(data []byte, contentType, model string) []byte {
+	_, params, err := mime.ParseMediaType(contentType)
+	if model == "" || err != nil || !wirecase.IsMediaType(contentType, "multipart/form-data") || params["boundary"] == "" {
+		return data
+	}
+	var out bytes.Buffer
+	writer := multipart.NewWriter(&out)
+	if writer.SetBoundary(params["boundary"]) != nil {
+		return data
+	}
+	reader := multipart.NewReader(bytes.NewReader(data), params["boundary"])
+	changed := false
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return data
+		}
+		dst, err := writer.CreatePart(part.Header)
+		if err != nil {
+			return data
+		}
+		if part.FormName() != "model" || part.FileName() != "" {
+			if _, err := io.Copy(dst, part); err != nil {
+				return data
+			}
+			continue
+		}
+		current, err := io.ReadAll(part)
+		if err != nil {
+			return data
+		}
+		if string(current) != model {
+			changed = true
+		}
+		if _, err := io.WriteString(dst, model); err != nil {
+			return data
+		}
+	}
+	if !changed || writer.Close() != nil {
+		return data
+	}
+	return out.Bytes()
 }
 
 func restNotHere(e *llm.Error, p string) *llm.Error {

@@ -121,9 +121,11 @@ type toolCall struct {
 }
 
 type chatUsage struct {
-	PromptTokens        *int64 `json:"prompt_tokens"`
-	CompletionTokens    *int64 `json:"completion_tokens"`
-	PromptTokensDetails *struct {
+	PromptTokens         *int64 `json:"prompt_tokens"`
+	CompletionTokens     *int64 `json:"completion_tokens"`
+	PromptCacheHitTokens *int64 `json:"prompt_cache_hit_tokens"`
+	ReasoningTokens      *int64 `json:"reasoning_tokens"`
+	PromptTokensDetails  *struct {
 		CachedTokens     *int64 `json:"cached_tokens"`
 		CacheWriteTokens *int64 `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
@@ -145,8 +147,14 @@ func decodeUsage(raw json.RawMessage) *llm.Usage {
 		out.CachedInputTokens = u.PromptTokensDetails.CachedTokens
 		out.CacheWriteInputTokens = u.PromptTokensDetails.CacheWriteTokens
 	}
+	if out.CachedInputTokens == nil {
+		out.CachedInputTokens = u.PromptCacheHitTokens
+	}
 	if u.CompletionTokensDetails != nil {
 		out.ReasoningTokens = u.CompletionTokensDetails.ReasoningTokens
+	}
+	if out.ReasoningTokens == nil {
+		out.ReasoningTokens = u.ReasoningTokens
 	}
 	return out
 }

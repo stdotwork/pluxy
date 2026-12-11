@@ -33,7 +33,14 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		Message: fmt.Sprintf("the Claude extension does not serve %q", format)}
 }
 
-func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+type compactionOut interface {
+	quotaSender
+	StartBody(format, contentType string) error
+	Body(chunk string) error
+	Finish(f llm.Finish, usage *llm.Usage) error
+}
+
+func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	s, err := accountSettings(call.Account)
 	if err != nil {
 		return err
