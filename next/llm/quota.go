@@ -42,14 +42,14 @@ type QuotaLimit struct {
 	// feature's limit lists no Models.
 	Feature bool `json:"feature,omitempty"`
 	// Paid is true when the limit counts paid use past the plan's own limits, such as
-	// Claude's Extra Usage (minor version 61). When the plan's limits that apply to a model are
+	// Claude's Extra Usage (minor version 63). When the plan's limits that apply to a model are
 	// used up and this one has room, the provider keeps serving at a price, so core holds the
 	// account back unless its spend_paid_usage is on. It has room when it shows a share used
 	// below 100 or an amount remaining; a limit with neither, such as one that is switched off,
 	// has none.
 	Paid bool `json:"paid,omitempty"`
 	// Note is a short sentence for people about the limit, such as why a paid limit is off
-	// (minor version 61).
+	// (minor version 63).
 	Note string `json:"note,omitempty"`
 }
 

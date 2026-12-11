@@ -7,7 +7,7 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-func TestPaidAndNoteNeedMinor61AndANoteHasALength(t *testing.T) {
+func TestPaidAndNoteNeedMinor63AndANoteHasALength(t *testing.T) {
 	q := &protocol.Quota{Limits: []protocol.QuotaLimit{
 		{ID: "a", Paid: true, Note: "Off."},
 		{ID: "b", Paid: true, Note: strings.Repeat("x", protocol.MaxLimitNote+1)},
@@ -22,7 +22,7 @@ func TestPaidAndNoteNeedMinor61AndANoteHasALength(t *testing.T) {
 	}
 	for _, l := range got.Limits {
 		if l.Paid || l.Note != "" {
-			t.Errorf("below 0.61 limit %s kept paid=%v note=%q", l.ID, l.Paid, l.Note)
+			t.Errorf("below 0.63 limit %s kept paid=%v note=%q", l.ID, l.Paid, l.Note)
 		}
 	}
 

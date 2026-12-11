@@ -27,10 +27,10 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 61
+const Minor = 63
 
 // PaidMinor is the minor version that adds a quota limit's paid and note.
-const PaidMinor = 61
+const PaidMinor = 63
 
 // MaxLimitNote is the longest note a quota limit may carry, in bytes; core drops a longer one.
 const MaxLimitNote = 200

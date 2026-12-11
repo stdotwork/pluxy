@@ -234,6 +234,7 @@ func TestImportRefusesAnInvalidRecordAndWritesNothing(t *testing.T) {
 		"negative latency":           {Timestamp: transferDay(-1, 8), Model: "m1", LatencyMS: -1},
 		"negative time to first":     {Timestamp: transferDay(-1, 8), Model: "m1", TTFTMS: i64(-1)},
 		"negative tokens":            {Timestamp: transferDay(-1, 8), Model: "m1", Tokens: Tokens{Output: i64(-3)}},
+		"negative one-hour writes":   {Timestamp: transferDay(-1, 8), Model: "m1", Tokens: Tokens{CacheWrite: i64(10), CacheWrite1h: i64(-3)}},
 		"negative cost":              {Timestamp: transferDay(-1, 8), Model: "m1", CostUSD: f64(-0.5)},
 		"neither model nor endpoint": {Timestamp: transferDay(-1, 8), Model: " ", Endpoint: ""},
 	} {
