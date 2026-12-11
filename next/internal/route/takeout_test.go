@@ -335,6 +335,32 @@ func TestChangedSettingsEndAnAccountsBan(t *testing.T) {
 	h.wantAttempts("a", "b")
 }
 
+func TestAReloadWithChangedSettingsEndsASignInRefusalButNotAClosure(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "c", "b")...)
+	h.on("a", keyRefused())
+	h.on("c", closed())
+	h.takeOut("m")
+	if got := h.healthOf("a"); got.State != HealthNeedsLogin {
+		t.Fatalf("a = %+v, want needs_login", got)
+	}
+	if got := h.healthOf("c"); got.State != HealthBanned {
+		t.Fatalf("c = %+v, want banned", got)
+	}
+	same := func(old, cur *Account) bool { return string(old.Settings) == string(cur.Settings) }
+	changed := []Account{withSettings(Account{ID: "a"}, `{"base_url":"https://gateway.example"}`), withSettings(Account{ID: "c"}, `{"base_url":"https://gateway.example"}`), {ID: "b"}}
+	r2, err := New(Config{Strategy: StrategyFillFirst}, changed, h.r.attempt, h.r.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.r.state.Retain(h.r, r2, same)
+	if h.r.state.IsBanned("a") {
+		t.Errorf("a after a reload that changed its settings: still banned, want its refusal ended")
+	}
+	if !h.r.state.IsBanned("c") {
+		t.Errorf("c after a reload that changed its settings: not banned, want the closure to stay")
+	}
+}
+
 func TestAnAnsweredTestEndsASignInRefusalAndLeavesAProviderRefusal(t *testing.T) {
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
 	h.on("a", keyRefused())

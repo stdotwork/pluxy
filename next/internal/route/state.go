@@ -424,11 +424,15 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 	}
 
 	changed := map[string]bool{}
+	var lifted []string
 	s.mu.Lock()
 	for _, a := range prev {
 		if !kept[a.ID] {
 			changed[a.ID] = true
 			s.since[scopeKey{kind: scopeCredential, id: a.ID}] = gen
+			if _, stays := weights[a.ID]; stays && s.dropSignInBan(a.ID) {
+				lifted = append(lifted, a.ID)
+			}
 		}
 		if !endpoints[a.endpoint()] {
 			s.since[scopeKey{kind: scopeEndpoint, id: a.endpoint()}] = gen
@@ -459,7 +463,11 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 			delete(s.read, id)
 		}
 	}
+	if len(lifted) > 0 {
+		s.notify()
+	}
 	s.mu.Unlock()
+	logSettingsLift(lifted)
 
 	s.affinity.retain(kept, changed, gen)
 	if reweighted {
@@ -486,6 +494,23 @@ func (s *State) revision(id string) uint64 {
 	return s.revs[id]
 }
 
+func (s *State) dropSignInBan(id string) bool {
+	ban, ok := s.bans[id]
+	if !ok || ban.class != outSignIn {
+		return false
+	}
+	delete(s.bans, id)
+	delete(s.banLevels, id)
+	s.unbannedSeq[id] = max(s.unbannedSeq[id], s.seq, ban.mark)
+	return true
+}
+
+func logSettingsLift(ids []string) {
+	for _, id := range ids {
+		log.Printf("routing: account %q is back: its settings changed", id)
+	}
+}
+
 func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 	if len(old) == 0 {
 		return
@@ -510,10 +535,7 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 		s.distrust(id)
 		delete(s.read, id)
 		delete(s.streaks, id)
-		if ban, ok := s.bans[id]; ok && ban.class == outSignIn {
-			delete(s.bans, id)
-			delete(s.banLevels, id)
-			s.unbannedSeq[id] = max(s.unbannedSeq[id], s.seq, ban.mark)
+		if s.dropSignInBan(id) {
 			lifted = append(lifted, id)
 		}
 	}
@@ -521,9 +543,7 @@ func (s *State) restart(old, fresh []*Account, kept map[string]bool) {
 		s.notify()
 	}
 	s.mu.Unlock()
-	for _, id := range lifted {
-		log.Printf("routing: account %q is back: its settings changed", id)
-	}
+	logSettingsLift(lifted)
 	for _, a := range fresh {
 		a.rev = revs[a.ID]
 	}
