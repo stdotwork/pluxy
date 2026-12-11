@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -75,28 +76,30 @@ func TestRefusedRenewalServesTheTokenUntilItExpires(t *testing.T) {
 }
 
 func TestRefusedRenewalHoldsTheAccountWhenTheTokenExpires(t *testing.T) {
-	p := &fakeProvider{fail: invalidGrant()}
-	store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	expires := time.Now().Add(2 * time.Second).Unix()
-	if _, err := store.Create(Record{ID: "acct", Extension: provID, State: StateActive, Credential: protocol.Credential{
-		Kind: protocol.CredentialOAuth, AccessToken: "access-0", RefreshToken: "refresh-0", ExpiresAt: expires}}); err != nil {
-		t.Fatal(err)
-	}
-	m := NewManager(store, single{p}, Options{})
-	t.Cleanup(m.Close)
-	changes := make(chan struct{}, 10)
-	m.OnChange(func() { changes <- struct{}{} })
-	refuseWhileValid(t, m, store)
-	wait(t, changes)
-	servesToken(t, m, "access-0")
-	wait(t, changes)
-	if now := time.Now().Unix(); now < expires {
-		t.Errorf("change notice at %d, before the expiry at %d", now, expires)
-	}
-	heldForSignIn(t, m)
+	synctest.Test(t, func(t *testing.T) {
+		p := &fakeProvider{fail: invalidGrant()}
+		store, err := Open(FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expires := time.Now().Add(2 * time.Second).Unix()
+		if _, err := store.Create(Record{ID: "acct", Extension: provID, State: StateActive, Credential: protocol.Credential{
+			Kind: protocol.CredentialOAuth, AccessToken: "access-0", RefreshToken: "refresh-0", ExpiresAt: expires}}); err != nil {
+			t.Fatal(err)
+		}
+		m := NewManager(store, single{p}, Options{})
+		t.Cleanup(m.Close)
+		changes := make(chan struct{}, 10)
+		m.OnChange(func() { changes <- struct{}{} })
+		refuseWhileValid(t, m, store)
+		wait(t, changes)
+		servesToken(t, m, "access-0")
+		wait(t, changes)
+		if now := time.Now().Unix(); now < expires {
+			t.Errorf("change notice at %d, before the expiry at %d", now, expires)
+		}
+		heldForSignIn(t, m)
+	})
 }
 
 func TestRefusedRenewalSurvivesARestart(t *testing.T) {
@@ -182,24 +185,27 @@ func TestRefusedRenewalIsHeldSoonAfterExpiryWhateverTheTimerSaw(t *testing.T) {
 }
 
 func TestARefusalWithAnEarlierExpiryIsHeldAtThatExpiry(t *testing.T) {
-	p := &fakeProvider{fail: invalidGrant()}
-	m, store := newManager(t, p, 2*time.Minute)
-	changes := noticed(m)
-	refuseWhileValid(t, m, store)
-	wait(t, changes)
-	signInAgain(t, store, "access-new", 2*time.Second)
-	expires := time.Now().Add(2 * time.Second).Unix()
-	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-new" {
-		t.Fatalf("Credential after the new sign-in = %v, %v; want access-new", c, e)
-	}
-	settled(t, m)
-	wait(t, changes)
-	servesToken(t, m, "access-new")
-	wait(t, changes)
-	if now := time.Now().Unix(); now < expires {
-		t.Errorf("change notice at %d, before the new token's expiry at %d", now, expires)
-	}
-	heldForSignIn(t, m)
+	synctest.Test(t, func(t *testing.T) {
+		p := &fakeProvider{fail: invalidGrant()}
+		m, store := newManager(t, p, 2*time.Minute)
+		changes := noticed(m)
+		refuseWhileValid(t, m, store)
+		wait(t, changes)
+		synctest.Wait()
+		signInAgain(t, store, "access-new", 2*time.Second)
+		expires := time.Now().Add(2 * time.Second).Unix()
+		if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-new" {
+			t.Fatalf("Credential after the new sign-in = %v, %v; want access-new", c, e)
+		}
+		settled(t, m)
+		wait(t, changes)
+		servesToken(t, m, "access-new")
+		wait(t, changes)
+		if now := time.Now().Unix(); now < expires {
+			t.Errorf("change notice at %d, before the new token's expiry at %d", now, expires)
+		}
+		heldForSignIn(t, m)
+	})
 }
 
 func TestRemovingARefusedAccountEndsItsWaitForExpiry(t *testing.T) {

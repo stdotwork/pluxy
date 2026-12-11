@@ -81,6 +81,7 @@ type snapshot struct {
 	pieces   []packagePieces
 	routers  []packageRouters
 	commands []packageCommands
+	routedAt time.Time
 }
 
 type packageHooks struct {
@@ -298,8 +299,8 @@ func Start(opts Options) (*Core, error) {
 	c.startUpkeep()
 	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
-	c.wakeForLeases()
 	snap := c.cur.Load()
+	c.wakeForLeases(snap.routedAt)
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
 	c.cpaCtl = systemCPA{}
@@ -975,7 +976,8 @@ func (c *Core) discard(next, prev *snapshot) {
 func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
-	accounts := c.routed(next)
+	next.routedAt = time.Now()
+	accounts := c.routed(next, next.routedAt)
 	if err := next.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
@@ -1117,10 +1119,9 @@ func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 	return c.extensionConfig(s, a.Extension).LoginDefaults(a, a.Credential.Kind)
 }
 
-func (c *Core) routed(s *snapshot) []route.Account {
+func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 	accounts := c.configured(s)
 	all := s.Config.Accounts()
-	now := time.Now()
 	for _, r := range c.creds.Records() {
 		held := ""
 		switch {
@@ -1192,11 +1193,12 @@ func (c *Core) accountsChanged() {
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()
-	accounts := c.routed(s)
+	now := time.Now()
+	accounts := c.routed(s, now)
 	if err := s.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
 	}
-	c.wakeForLeases()
+	c.wakeForLeases(now)
 	c.checkAccounts(s, inService(accounts))
 }
 
