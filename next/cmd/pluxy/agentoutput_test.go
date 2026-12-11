@@ -94,7 +94,7 @@ func TestInitJSONErrorsAreJSONOnStandardError(t *testing.T) {
 		want string
 		kind string
 	}{
-		{"existing file", []string{"--json", "-config", existing}, exitFailed, existing + " already exists", "failed"},
+		{"existing file", []string{"--json", "-config", existing}, exitChange, existing + " already exists", "conflict"},
 		{"unknown flag", []string{"--json", "-bogus"}, exitUsage, "flag provided but not defined: -bogus", "invalid_request"},
 		{"port out of range", []string{"--json", "-port", "70000"}, exitUsage, "-port must be between 0 and 65535", "invalid_request"},
 		{"extra argument", []string{"--json", "extra"}, exitUsage, "usage: pluxy init", "invalid_request"},
@@ -112,7 +112,7 @@ func TestInitJSONErrorsAreJSONOnStandardError(t *testing.T) {
 		}
 	}
 	var out, errOut bytes.Buffer
-	if code := initConfig([]string{"-config", existing}, &out, &errOut, noEnv); code != exitFailed || !strings.HasPrefix(errOut.String(), "pluxy: ") {
+	if code := initConfig([]string{"-config", existing}, &out, &errOut, noEnv); code != exitChange || !strings.HasPrefix(errOut.String(), "pluxy: ") {
 		t.Errorf("init without --json: %d %q, want the plain text error", code, errOut.String())
 	}
 }

@@ -270,7 +270,7 @@ func TestRunningRequests(t *testing.T) {
 		}
 		c.waitListed(t, 0)
 		r = runCLI(t, nil, append([]string{"request", "cancel", s.trace}, target...)...)
-		if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, "not_found") {
+		if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, "no request with this trace ID is being served") {
 			t.Errorf("pluxy request cancel of an ended request: exit %d, stdout %q, stderr %q; want exit 5", r.code, r.stdout, r.stderr)
 		}
 	})

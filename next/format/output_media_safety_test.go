@@ -16,8 +16,21 @@ import (
 func TestImageSniffShortHeadAfterPadding(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte(strings.Repeat(" ", 14) + "abcd"))
 	body := fmt.Sprintf(`{"id":"r","object":"response","status":"completed","model":"m","output":[{"id":"ig_1","type":"image_generation_call","status":"completed","result":%q}]}`, data)
-	if _, _, err := openairesponses.DecodeResponseLosses([]byte(body)); err != nil {
+	evs, losses, err := openairesponses.DecodeResponseLosses([]byte(body))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(losses) != 0 {
+		t.Fatalf("losses = %+v, want none", losses)
+	}
+	var got *llm.OutputMedia
+	for _, ev := range evs {
+		if ev.Type == llm.EventMedia {
+			got = ev.Media
+		}
+	}
+	if got == nil || got.Kind != llm.MediaImage || got.MediaType != "image/png" || got.Data != data {
+		t.Fatalf("media = %+v, want fallback image/png with original base64", got)
 	}
 }
 

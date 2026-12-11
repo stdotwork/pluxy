@@ -182,8 +182,8 @@ func TestEventsFollowAThemePackageInstalledDisabledAndRemoved(t *testing.T) {
 	go func() { waited <- cmd.Wait() }()
 	select {
 	case err := <-waited:
-		if err != nil {
-			t.Errorf("pluxy events after Ctrl-C: %v, want exit 0", err)
+		if code := cmd.ProcessState.ExitCode(); code != 130 {
+			t.Errorf("pluxy events after Ctrl-C: %v, want exit 130", err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("pluxy events did not stop on Ctrl-C")
