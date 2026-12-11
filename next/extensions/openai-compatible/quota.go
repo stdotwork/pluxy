@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -34,11 +33,11 @@ func quotaVendor(s settings) (string, error) {
 	case quotaOpenRouter, quotaDeepSeek, quotaMoonshot, quotaSiliconFlow, quotaNone:
 		return q, nil
 	case "":
-		u, err := url.Parse(strings.TrimSpace(s.BaseURL))
-		if err != nil || u.Host == "" {
+		p := s.profile()
+		if !p.valid {
 			return "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url", Scope: llm.ScopeCredential}
 		}
-		switch strings.ToLower(u.Hostname()) {
+		switch p.name() {
 		case "openrouter.ai":
 			return quotaOpenRouter, nil
 		case "api.deepseek.com":
@@ -151,11 +150,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 }
 
 func balanceUnit(vendor, baseURL string) string {
-	u, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil {
-		return "credits"
-	}
-	host := strings.ToLower(u.Hostname())
+	host := profileOf(baseURL).name()
 	switch {
 	case vendor == quotaMoonshot && host == "api.moonshot.cn", vendor == quotaSiliconFlow && host == "api.siliconflow.cn":
 		return "cny"
