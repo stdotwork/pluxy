@@ -1109,6 +1109,8 @@ const CitationsMinor = 31
 
 const SearchQueriesMinor = 48
 
+const CacheWrite1hMinor = 62
+
 const CodeExecutionsMinor = 32
 
 const OutputMediaMinor = 33
@@ -1148,6 +1150,19 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 	}
 	if e.info.ProtocolMinor < SearchQueriesMinor {
 		ev.SearchQueries = nil
+	}
+	if e.info.ProtocolMinor < CacheWrite1hMinor {
+		if ev.Usage != nil && ev.Usage.CacheWrite1hInputTokens != nil {
+			usageCopy := *ev.Usage
+			usageCopy.CacheWrite1hInputTokens = nil
+			ev.Usage = &usageCopy
+		}
+		if ev.Error != nil && ev.Error.Usage != nil && ev.Error.Usage.CacheWrite1hInputTokens != nil {
+			errCopy, usageCopy := *ev.Error, *ev.Error.Usage
+			usageCopy.CacheWrite1hInputTokens = nil
+			errCopy.Usage = &usageCopy
+			ev.Error = &errCopy
+		}
 	}
 	if e.info.ProtocolMinor < CodeExecutionsMinor {
 		ev.CodeExecutions = nil

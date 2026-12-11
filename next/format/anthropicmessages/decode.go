@@ -31,7 +31,10 @@ type usage struct {
 	OutputTokens             *int64 `json:"output_tokens"`
 	CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
-	OutputTokensDetails      *struct {
+	CacheCreation            *struct {
+		Ephemeral1hInputTokens *int64 `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
+	OutputTokensDetails *struct {
 		ThinkingTokens *int64 `json:"thinking_tokens"`
 	} `json:"output_tokens_details"`
 }
@@ -57,6 +60,10 @@ func decodeUsage(raw json.RawMessage) *llm.Usage {
 			}
 		}
 		out.InputTokens = &total
+	}
+	if c := u.CacheCreation; c != nil && c.Ephemeral1hInputTokens != nil && u.CacheCreationInputTokens != nil {
+		hour := min(max(0, *c.Ephemeral1hInputTokens), *u.CacheCreationInputTokens)
+		out.CacheWrite1hInputTokens = &hour
 	}
 	// Claude's output_tokens already includes the thinking tokens, so they are the reasoning part
 	// of it, never more than it (as LiteLLM reads this field).

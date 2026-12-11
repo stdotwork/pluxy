@@ -232,6 +232,9 @@ func compactionUsage(raw json.RawMessage) *llm.Usage {
 		OutputTokens             *int64 `json:"output_tokens"`
 		CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
 		CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
+		CacheCreation            *struct {
+			Ephemeral1hInputTokens *int64 `json:"ephemeral_1h_input_tokens"`
+		} `json:"cache_creation"`
 	}
 	var u struct {
 		counts
@@ -245,8 +248,8 @@ func compactionUsage(raw json.RawMessage) *llm.Usage {
 		list = []counts{u.counts}
 	}
 	var (
-		in, cached, cacheWrite, out             int64
-		hasIn, hasCached, hasCacheWrite, hasOut bool
+		in, cached, cacheWrite, hour, out                int64
+		hasIn, hasCached, hasCacheWrite, hasHour, hasOut bool
 	)
 	for _, c := range list {
 		if c.InputTokens != nil || c.CacheReadInputTokens != nil || c.CacheCreationInputTokens != nil {
@@ -264,6 +267,10 @@ func compactionUsage(raw json.RawMessage) *llm.Usage {
 		if c.CacheCreationInputTokens != nil {
 			hasCacheWrite = true
 			cacheWrite += *c.CacheCreationInputTokens
+			if h := c.CacheCreation; h != nil && h.Ephemeral1hInputTokens != nil {
+				hasHour = true
+				hour += min(max(0, *h.Ephemeral1hInputTokens), *c.CacheCreationInputTokens)
+			}
 		}
 		if c.OutputTokens != nil {
 			hasOut = true
@@ -282,6 +289,9 @@ func compactionUsage(raw json.RawMessage) *llm.Usage {
 	}
 	if hasCacheWrite {
 		res.CacheWriteInputTokens = &cacheWrite
+	}
+	if hasHour {
+		res.CacheWrite1hInputTokens = &hour
 	}
 	return res
 }
