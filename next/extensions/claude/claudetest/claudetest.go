@@ -294,7 +294,7 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 	s.requests = append(s.requests, req)
 	ok := s.apiKeys[r.Header.Get("X-Api-Key")]
 	if bearer, found := wirecase.Bearer(r.Header.Get("Authorization")); found {
-		ok = s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
+		ok = ok || s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
 	}
 	s.mu.Unlock()
 	if !ok {
