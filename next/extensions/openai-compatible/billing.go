@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"strings"
 	"unicode"
 
@@ -19,8 +18,7 @@ func isBillingLine(text string) bool {
 }
 
 func keepsBillingLine(s settings) bool {
-	u, err := url.Parse(s.BaseURL)
-	return err == nil && strings.EqualFold(u.Hostname(), "api.anthropic.com")
+	return s.profile().name() == "api.anthropic.com"
 }
 
 func withoutBillingLine(items []llm.Item) []llm.Item {

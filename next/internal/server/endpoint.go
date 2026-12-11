@@ -82,7 +82,7 @@ var compactEndpoint = endpoint{
 
 // embeddingsEndpoint is OpenAI's Embeddings API. Its body and reply are the upstream's own; the
 // extension that serves it makes the call.
-var embeddingsEndpoint = endpoint{format: llm.FormatOpenAIEmbeddings}
+var embeddingsEndpoint = endpoint{format: llm.FormatOpenAIEmbeddings, headers: openaichat.Headers}
 
 // geminiEmbedContentEndpoint is Gemini's single-content embedding route,
 // POST /v1beta/models/{model}:embedContent.

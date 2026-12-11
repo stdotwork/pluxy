@@ -110,6 +110,11 @@ func resolveMethod(ctx context.Context, s settings, cred *protocol.Credential, m
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	if handled, err := sdk.CompactionTurn(ctx, call, out, func(ctx context.Context, call sdk.Call, reply *sdk.CompactionReply) error {
+		return compactTo(ctx, call, reply)
+	}); handled {
+		return err
+	}
 	return generateTo(ctx, call, out)
 }
 
