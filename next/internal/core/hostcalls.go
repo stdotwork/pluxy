@@ -473,7 +473,7 @@ func usageRecord(e usage.Event) protocol.UsageRecord {
 		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
 		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, ClientIP: e.ClientIP,
 		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
-		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, Price: usagePrice(e.Price)}
+		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, CostSource: e.CostSource, Price: usagePrice(e.Price)}
 }
 
 func usagePrice(p *usage.AppliedPrice) *protocol.UsagePrice {
@@ -771,10 +771,10 @@ func (g *generation) record(start time.Time, out protocol.Generated, e *llm.Erro
 		rec.ServedModel = ""
 	}
 	if e != nil {
-		rec.Failed, rec.ErrorCode, rec.Status, rec.Tokens = true, route.UsageCode(e), e.Status, usage.TokensOf(e.Usage)
+		rec.Failed, rec.ErrorCode, rec.Status, rec.Tokens, rec.Reported = true, route.UsageCode(e), e.Status, usage.TokensOf(e.Usage), usage.ReportedCost(e.Usage)
 		return rec
 	}
-	rec.Status, rec.Tokens = 200, usage.TokensOf(out.Usage)
+	rec.Status, rec.Tokens, rec.Reported = 200, usage.TokensOf(out.Usage), usage.ReportedCost(out.Usage)
 	return rec
 }
 

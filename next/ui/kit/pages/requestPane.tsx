@@ -3,7 +3,7 @@ import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { Slot } from "../extensions/slot";
 import { accountHref, ProviderMark, providerName, requestSource, timeTaken } from "../parts";
-import { exactMoney, money, priceText, requestCost } from "../parts/cost";
+import { exactMoney, money, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -274,7 +274,7 @@ export function RequestPane(props: {
           ],
           [t("path"), path && <span class="mono">{path}</span>],
           [t("tokenDetail"), reported ? tokenDetail(tokens) : undefined],
-          [t("price"), e.price ? priceText(e.price) : undefined],
+          [t("price"), priceLine(e)],
           [
             t("trace"),
             e.id && (

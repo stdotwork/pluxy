@@ -16,8 +16,10 @@ import (
 const (
 	SourceModelsDev = "models.dev"
 	SourceConfig    = "config"
+	SourceUpstream  = "upstream"
 
-	MaxRate = 1e6
+	MaxRate        = 1e6
+	MaxReportedUSD = 1e6
 
 	KindSubscription = "oauth"
 
@@ -171,9 +173,21 @@ func roundUSD(v float64) float64 {
 	return math.Round(v*1e9) / 1e9
 }
 
+func ReportedCost(u *llm.Usage) *float64 {
+	if u == nil || u.CostUSD == nil || math.IsNaN(*u.CostUSD) || *u.CostUSD < 0 || *u.CostUSD > MaxReportedUSD {
+		return nil
+	}
+	usd := roundUSD(*u.CostUSD)
+	return &usd
+}
+
 func (e *Event) PriceWith(find func(model string) (Price, bool), entered map[string]Rates) {
 	if e.Account == "" {
 		e.Priced(Price{}, false)
+		return
+	}
+	if e.Reported != nil {
+		e.CostUSD, e.Price, e.CostMissing, e.CostSource = e.Reported, nil, "", SourceUpstream
 		return
 	}
 	model := cmp.Or(e.UpstreamModel, e.Model)
@@ -195,7 +209,7 @@ func (e *Event) PriceWith(find func(model string) (Price, bool), entered map[str
 }
 
 func (e *Event) Priced(p Price, found bool) {
-	e.CostUSD, e.Price, e.CostMissing = nil, nil, ""
+	e.CostUSD, e.Price, e.CostMissing, e.CostSource = nil, nil, "", ""
 	if e.Account == "" {
 		return
 	}

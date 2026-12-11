@@ -1311,13 +1311,16 @@ long-context price applied (the request had more input tokens than that). Input 
 cache are priced at `cache_read`, written to one at `cache_write` (a write to a one-hour cache, which `tokens.cache_creation_1h_tokens` counts, at `cache_write_1h`; Anthropic's is twice its input price, which models.dev does not list, so core adds it), the rest at `input`; reasoning
 tokens at `reasoning` when there is one, else with the rest of the output at `output`. For a sign-in
 account (`account_kind` `oauth`) the cost is what the same request would have cost at the provider's
-API prices; the subscription did not charge it. Prices come from core's models.dev catalogue
+API prices; the subscription did not charge it. When the upstream itself reports what a request cost
+in US dollars (OpenRouter's `usage.cost`), that is the `cost_usd`, `cost_source` is `upstream` and
+there is no `price`; it comes before every price, a person's included. `cost_source` is absent when
+core worked the cost out from a price. Prices come from core's models.dev catalogue
 (`models.catalogue_refresh` in [config.md](config.md#models)): the copy built into core, and the
 refreshed copy while that setting is on. Core looks a model up by the name its account was asked
 for, then the name the reply gave, also without a date suffix (`-20251001`), Claude's `[1m]`, or a trailing effort or `-thinking`
 (`gemini-3.8-flash-high`, `claude-opus-4-6-thinking`, as Antigravity names them); it
-never guesses a price from a similar name. A price a person entered under `models.prices` comes first and prices a request to any account; without one, a request to an OpenAI-compatible account has no price,
-since its upstream's own prices are not known. With no cost, `cost_missing` says why: `no_price`
+never guesses a price from a similar name. A price a person entered under `models.prices` comes first and prices a request to any account; without one, a request to an OpenAI-compatible account has no price
+unless its upstream reports the cost (see above), since its upstream's own prices are not known. With no cost, `cost_missing` says why: `no_price`
 (core has no price for the model) or `no_tokens` (the upstream reported no token counts). A request
 that never reached an account has neither. A request a package sent with the `generate` host call ([protocol.md](protocol.md#host-calls))
 has `endpoint` `package` and names the package in `package`. It may also hold `chain_step`, `attempts` (how many accounts the request went to), `tried`
