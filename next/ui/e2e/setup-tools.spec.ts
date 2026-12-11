@@ -29,7 +29,11 @@ test("a tool connected on another page shows as connected when Setup is opened a
       },
     }),
   );
-  const addOn = await core.mgmt("POST", "/packages", { id: "pluxy/claude-code", registry: "bundled", enable: true });
+  const addOn = await core.mgmt("POST", "/packages", {
+    id: "pluxy/claude-code",
+    registry: "bundled",
+    enable: true,
+  });
   expect(addOn.status).toBe(200);
 
   await page.evaluate(() => {
