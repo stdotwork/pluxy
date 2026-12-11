@@ -8,7 +8,10 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"time"
 )
+
+const inspectTimeout = 30 * time.Second
 
 type toolSettings struct {
 	State        string `json:"state"`
@@ -39,11 +42,13 @@ func (c *Core) readTool(ctx context.Context, id, name, home string) (string, too
 }
 
 func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
+	defer cancel()
 	cfg, s, err := c.readTool(ctx, spec.id, spec.name, home)
 	switch {
 	case errors.Is(err, errAddonNotInstalled):
 		return spec.display, stateNotConfigured
-	case knownRefusal(err):
+	case refusesTheFile(err):
 		return spec.display, stateRefused
 	case err != nil:
 		log.Printf("setup: reading %s through its add-on: %v", spec.name, err)
@@ -73,7 +78,7 @@ func (s toolSettings) fileModel(tool string) string {
 		return strings.TrimSpace(s.Model)
 	}
 	roles := map[string]string{"best": s.Opus, "opus": s.Opus, "sonnet": s.Sonnet, "haiku": s.Haiku, "fable": s.Fable, "opusplan": s.Sonnet}
-	m := strings.TrimSpace(s.StartupModel)
+	m := bareModel(s.StartupModel)
 	if mapped, ok := roles[strings.ToLower(m)]; ok {
 		return strings.TrimSpace(mapped)
 	}

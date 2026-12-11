@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -725,5 +726,26 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 	spec, _ := clientSpecByID("claude-code")
 	if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
 		t.Errorf("Claude Code's paste text reads %q, want %q", got, stateConfigured)
+	}
+}
+
+func TestInspectionSeparatesARefusedFileFromAnAddOnThatCannotRun(t *testing.T) {
+	for _, c := range []struct {
+		code    string
+		unknown bool
+		refuses bool
+	}{
+		{"refused", false, true},
+		{"invalid_request", false, true},
+		{"permission", false, true},
+		{"extension_unavailable", false, false},
+		{"extension_crashed", false, false},
+		{"incompatible", false, false},
+		{"refused", true, false},
+	} {
+		err := fmt.Errorf("add-on: %w", &host.AppToolError{Code: c.code, Unknown: c.unknown})
+		if got := refusesTheFile(err); got != c.refuses {
+			t.Errorf("refusesTheFile(%s, unknown %v) = %v, want %v", c.code, c.unknown, got, c.refuses)
+		}
 	}
 }
