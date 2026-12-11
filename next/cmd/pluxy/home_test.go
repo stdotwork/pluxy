@@ -604,6 +604,9 @@ func TestKeyRotateNotOnThisComputer(t *testing.T) {
 }
 
 func TestKeyRotateAtAnAddressOfThisComputer(t *testing.T) {
+	if runtime.GOOS == "windows" && os.Getenv("CI") == "" {
+		t.Skip("listening beyond loopback raises a Windows Firewall prompt on a desktop; this runs in CI")
+	}
 	const oldKey = "fake-old-management-key"
 	var host string
 	addrs, _ := net.InterfaceAddrs()

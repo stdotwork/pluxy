@@ -1224,6 +1224,7 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 				t.Error("management_allow_remote is not on after turning it on")
 			}
 
+			skipListenBeyondLoopbackOnADesktop(t)
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+strconv.Itoa(freePort(t))+`"}`)
 			after := c.settings(t)
 			if after.Listen != s.Listen || !strings.HasPrefix(after.ListenAfterRestart, "0.0.0.0:") {
