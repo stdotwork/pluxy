@@ -481,7 +481,7 @@ func usagePrice(p *usage.AppliedPrice) *protocol.UsagePrice {
 		return nil
 	}
 	return &protocol.UsagePrice{Model: p.Model, Source: p.Source, Input: p.Input, Output: p.Output, CacheRead: p.CacheRead,
-		CacheWrite: p.CacheWrite, Reasoning: p.Reasoning, Above: p.Above}
+		CacheWrite: p.CacheWrite, CacheWrite1h: p.CacheWrite1h, Reasoning: p.Reasoning, Above: p.Above}
 }
 
 func oneLine(s string) bool {

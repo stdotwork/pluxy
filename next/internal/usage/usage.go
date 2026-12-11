@@ -22,12 +22,13 @@ const (
 )
 
 type Tokens struct {
-	Input      *int64 `json:"input_tokens,omitempty"`
-	Output     *int64 `json:"output_tokens,omitempty"`
-	Reasoning  *int64 `json:"reasoning_tokens,omitempty"`
-	Cached     *int64 `json:"cached_tokens,omitempty"`
-	CacheWrite *int64 `json:"cache_creation_tokens,omitempty"`
-	Total      *int64 `json:"total_tokens,omitempty"`
+	Input        *int64 `json:"input_tokens,omitempty"`
+	Output       *int64 `json:"output_tokens,omitempty"`
+	Reasoning    *int64 `json:"reasoning_tokens,omitempty"`
+	Cached       *int64 `json:"cached_tokens,omitempty"`
+	CacheWrite   *int64 `json:"cache_creation_tokens,omitempty"`
+	CacheWrite1h *int64 `json:"cache_creation_1h_tokens,omitempty"`
+	Total        *int64 `json:"total_tokens,omitempty"`
 }
 
 func TokensOf(u *llm.Usage) Tokens {
@@ -35,7 +36,7 @@ func TokensOf(u *llm.Usage) Tokens {
 		return Tokens{}
 	}
 	t := Tokens{Input: u.InputTokens, Output: u.OutputTokens, Reasoning: u.ReasoningTokens,
-		Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteInputTokens}
+		Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteInputTokens, CacheWrite1h: u.CacheWrite1hInputTokens}
 	if t.Input != nil || t.Output != nil {
 		total := deref(t.Input) + deref(t.Output)
 		t.Total = &total
