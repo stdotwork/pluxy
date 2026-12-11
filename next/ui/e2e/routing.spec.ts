@@ -698,7 +698,7 @@ test.describe("in a pool with accounts out", () => {
     expect(
       await routeRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-account"))),
     ).toEqual(["work-max", "home-max"]);
-    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Max 20x");
+    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Ultra");
     await expect(routeRows(page).first().locator('[data-part="account-window"]')).toContainText(
       "5-hour limit",
     );

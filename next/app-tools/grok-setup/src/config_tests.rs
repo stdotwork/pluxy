@@ -20,6 +20,7 @@ fn model(id: &str, name: &str, window: u64) -> Model {
         model: id.into(),
         name: name.into(),
         context_window: window,
+        reasoning_efforts: Vec::new(),
     }
 }
 
@@ -29,7 +30,10 @@ fn settings() -> Settings {
         key: "the-key".into(),
         default: "gpt-6.1-sol".into(),
         models: vec![
-            model("gpt-6.1-sol", "GPT-6.1 Sol", 400000),
+            Model {
+                reasoning_efforts: vec!["low".into(), "high".into()],
+                ..model("gpt-6.1-sol", "GPT-6.1 Sol", 400000)
+            },
             model("claude-opus-5-5", "claude-opus-5-5", 200000),
         ],
     }
@@ -49,15 +53,16 @@ model = "gpt-6.1-sol"
 base_url = "http://127.0.0.1:41999/v1"
 name = "GPT-6.1 Sol"
 api_key = "the-key"
-api_backend = "chat_completions"
+api_backend = "responses"
 context_window = 400000
+reasoning_efforts = ["low", "high"]
 
 [model."pluxy/claude-opus-5-5"]
 model = "claude-opus-5-5"
 base_url = "http://127.0.0.1:41999/v1"
 name = "claude-opus-5-5"
 api_key = "the-key"
-api_backend = "chat_completions"
+api_backend = "responses"
 context_window = 200000
 
 [ui]
@@ -77,7 +82,7 @@ fn apply_into_no_file_makes_one() {
     let out = apply(None, &s).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "[models]\ndefault = \"pluxy/gpt-6.1-sol\"\n\n[model.\"pluxy/gpt-6.1-sol\"]\nmodel = \"gpt-6.1-sol\"\nbase_url = \"http://127.0.0.1:41999/v1\"\nname = \"GPT-6.1 Sol\"\napi_key = \"the-key\"\napi_backend = \"chat_completions\"\ncontext_window = 400000\n"
+        "[models]\ndefault = \"pluxy/gpt-6.1-sol\"\n\n[model.\"pluxy/gpt-6.1-sol\"]\nmodel = \"gpt-6.1-sol\"\nbase_url = \"http://127.0.0.1:41999/v1\"\nname = \"GPT-6.1 Sol\"\napi_key = \"the-key\"\napi_backend = \"responses\"\ncontext_window = 400000\nreasoning_efforts = [\"low\", \"high\"]\n"
     );
 }
 
@@ -126,8 +131,8 @@ fn read_back_shows_the_state_and_never_the_key() {
         json!({"state": "configured", "base_url": "http://127.0.0.1:41999/v1", "key_set": true,
             "default": "pluxy/gpt-6.1-sol", "model": "gpt-6.1-sol",
             "models": [
-                {"model": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "context_window": 400000},
-                {"model": "claude-opus-5-5", "name": "claude-opus-5-5", "context_window": 200000}
+                {"model": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "context_window": 400000, "reasoning_efforts": ["low", "high"]},
+                {"model": "claude-opus-5-5", "name": "claude-opus-5-5", "context_window": 200000, "reasoning_efforts": []}
             ],
             "legacy": 0})
     );
@@ -149,8 +154,8 @@ fn entries_missing_a_model_or_on_another_api_need_repair_and_show_their_name() {
     assert_eq!(r["state"], "needs-update");
     assert_eq!(r["models"][1]["model"], "claude-opus-5-5");
     let other = APPLIED.replacen(
-        "api_backend = \"chat_completions\"\ncontext_window = 200000",
         "api_backend = \"responses\"\ncontext_window = 200000",
+        "api_backend = \"chat_completions\"\ncontext_window = 200000",
         1,
     );
     assert_ne!(other, APPLIED);
@@ -307,4 +312,31 @@ fn printing_the_settings_never_shows_the_key() {
     let shown = format!("{:?}", settings());
     assert!(!shown.contains("the-key"), "{shown}");
     assert!(shown.contains("[redacted]"), "{shown}");
+}
+
+#[test]
+fn apply_removes_efforts_when_none_are_given() {
+    let once = apply(Some(ORIGINAL.as_bytes()), &settings()).unwrap();
+    let mut s = settings();
+    s.models[0].reasoning_efforts.clear();
+    let out = String::from_utf8(apply(Some(&once), &s).unwrap()).unwrap();
+    assert!(!out.contains("reasoning_efforts"), "{out}");
+}
+
+#[test]
+fn read_back_returns_efforts_and_an_old_backend_needs_update() {
+    let r = read_back(Some(APPLIED.as_bytes()), None).unwrap();
+    assert_eq!(r["state"], "configured");
+    assert_eq!(r["models"][0]["reasoning_efforts"], json!(["low", "high"]));
+    assert_eq!(r["models"][1]["reasoning_efforts"], json!([]));
+    let old = APPLIED.replacen(
+        "api_backend = \"responses\"\ncontext_window = 400000",
+        "api_backend = \"chat_completions\"\ncontext_window = 400000",
+        1,
+    );
+    assert_ne!(old, APPLIED);
+    assert_eq!(
+        read_back(Some(old.as_bytes()), None).unwrap()["state"],
+        "needs-update"
+    );
 }

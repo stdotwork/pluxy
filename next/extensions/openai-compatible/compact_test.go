@@ -36,14 +36,20 @@ const chatCompactionReply = `{"id":"chatcmpl_compact_1","object":"chat.completio
 type compactRecorder struct {
 	format      string
 	contentType string
+	reply       llm.EndpointReply
 	body        strings.Builder
 	finish      *llm.Finish
 	usage       *llm.Usage
 }
 
 func (r *compactRecorder) StartBody(format, contentType string) error {
+	return r.StartReply(format, llm.EndpointReply{ContentType: contentType})
+}
+
+func (r *compactRecorder) StartReply(format string, reply llm.EndpointReply) error {
 	r.format = format
-	r.contentType = contentType
+	r.contentType = reply.ContentType
+	r.reply = reply
 	return nil
 }
 

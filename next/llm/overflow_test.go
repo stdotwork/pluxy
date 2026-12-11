@@ -13,6 +13,7 @@ func TestMarkContextOverflow(t *testing.T) {
 		"the request exceeds the available context size",
 		"Current length is 9000 while limit is 8192",
 		"Input too long: 9000 input tokens, limit is 8192",
+		"This model's maximum prompt length is 131072 but the request contains 200000 tokens.",
 	} {
 		e := &Error{Code: CodeUpstream, Scope: ScopeEndpoint, Message: msg, Retryable: true}
 		_ = MarkContextOverflow(e)

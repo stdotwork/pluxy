@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -16,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
@@ -255,7 +256,7 @@ func readAuthFile(name, id string, b []byte, opts ImportOptions, now time.Time) 
 		}
 		location := text(m, "location")
 		if location == "" {
-			location = "us-central1"
+			location = "global"
 		}
 		v := map[string]any{"location": location}
 		if project != "" {
@@ -503,13 +504,13 @@ var TooLarge = fmt.Sprintf("larger than %d KiB", MaxAuthFile>>10)
 var errTooLarge = errors.New("file too large")
 
 func readLimited(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, MaxAuthFile+1))
-	if err == nil && len(b) > MaxAuthFile {
+	b, err := bounded.ReadAll(f, MaxAuthFile)
+	if errors.Is(err, bounded.ErrTooLarge) {
 		err = errTooLarge
 	}
 	return b, err

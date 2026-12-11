@@ -68,6 +68,9 @@ func (e *Extension) cleanQuota(q *protocol.Quota, str func(string) string) (*pro
 	if len(q.Limits) > protocol.MaxQuotaLimits {
 		return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported %d quota limits, more than %d", e.manifest.ID, len(q.Limits), protocol.MaxQuotaLimits)}
 	}
+	if e.info.ProtocolMinor >= protocol.ResetMinor && len(q.Resets) > protocol.MaxQuotaResets {
+		return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported %d banked resets, more than %d", e.manifest.ID, len(q.Resets), protocol.MaxQuotaResets)}
+	}
 	out := &protocol.Quota{Plan: str(q.Plan), PlanEndsAt: q.PlanEndsAt, Limits: make([]protocol.QuotaLimit, 0, len(q.Limits))}
 	if e.info.ProtocolMinor >= planTierMinor && slices.Contains(protocol.PlanTiers, q.PlanTier) {
 		out.PlanTier = q.PlanTier
@@ -90,6 +93,20 @@ func (e *Extension) cleanQuota(q *protocol.Quota, str func(string) string) (*pro
 			l.Models[j] = str(l.Models[j])
 		}
 		out.Limits = append(out.Limits, l)
+	}
+	if e.info.ProtocolMinor >= protocol.ResetMinor && len(q.Resets) > 0 {
+		out.Resets = make([]protocol.QuotaReset, 0, len(q.Resets))
+		for i, r := range q.Resets {
+			if r.ID == "" || len(r.ID) > protocol.MaxResetIDBytes {
+				return nil, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("extension %s reported banked reset %d with an empty id or one over %d bytes", e.manifest.ID, i, protocol.MaxResetIDBytes)}
+			}
+			r.ID, r.Label, r.Reason = str(r.ID), str(r.Label), str(r.Reason)
+			r.Clears = slices.Clone(r.Clears)
+			for j := range r.Clears {
+				r.Clears[j] = str(r.Clears[j])
+			}
+			out.Resets = append(out.Resets, r)
+		}
 	}
 	return out, nil
 }

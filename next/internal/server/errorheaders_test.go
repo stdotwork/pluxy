@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -41,7 +42,8 @@ func TestRetryAfterOnUnavailable(t *testing.T) {
 }
 
 func TestClientKeyRefusalSaysDoNotRetry(t *testing.T) {
-	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}}})
+	h := NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}}}}, nil)
+	sent := 0
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/chat/completions"},
 		{http.MethodPost, "/v1/responses"},
@@ -56,6 +58,8 @@ func TestClientKeyRefusalSaysDoNotRetry(t *testing.T) {
 		for _, key := range []string{"", "wrong"} {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest(c.method, c.path, strings.NewReader("{}"))
+			r.RemoteAddr = "[2001:db8:" + strconv.Itoa(sent) + "::1]:1234"
+			sent++
 			if key != "" {
 				r.Header.Set("Authorization", "Bearer "+key)
 			}
@@ -122,7 +126,7 @@ func (s *swapSource) Acquire() (*Generation, func()) { return s.g.Load(), func()
 func TestClientKeyRefusalOnOpenWebSocket(t *testing.T) {
 	src := &swapSource{}
 	src.g.Store(&Generation{Config: &Config{ClientKeys: []string{"k"}}})
-	srv := httptest.NewServer(NewHandler(src))
+	srv := httptest.NewServer(NewHandler(src, nil))
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

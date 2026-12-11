@@ -166,6 +166,11 @@ func FromThisMachine(r *http.Request) bool {
 	return c.thisMachine() && !c.forwarded
 }
 
+func throughUnknownLocalProxy(r *http.Request) bool {
+	c := clientFor(r)
+	return c.thisMachine() && c.forwarded
+}
+
 var socketOwner = connOwner
 
 func rootProxied(r *http.Request) (netip.Addr, bool) {

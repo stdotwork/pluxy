@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -408,7 +410,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, chatError(resp)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := bounded.ReadAll(resp.Body, 1<<20)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the provider's quota reply is larger than 1 MiB", Scope: llm.ScopeEndpoint}
+	}
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "the provider's reply broke off", Retryable: true, Scope: llm.ScopeEndpoint}
 	}

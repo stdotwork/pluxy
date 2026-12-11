@@ -36,6 +36,9 @@ func TestCheckTakesEachSource(t *testing.T) {
 		decl(func(d *Decl) {
 			d.ID, d.Slot, d.Shape, d.Source = "pool", SlotUsageChart, protocol.ShapeMeters, SourceQuotaPool
 		}),
+		decl(func(d *Decl) {
+			d.ID, d.Slot, d.Shape, d.Source = "history", SlotAccountDetail, protocol.ShapeChart, SourceQuotaHistory
+		}),
 		decl(func(d *Decl) { d.ID, d.RefreshSeconds = "slow", intp(MaxRefreshSeconds) }),
 		decl(func(d *Decl) { d.ID, d.Slot = "tray-stat", SlotTray }),
 	}
@@ -65,6 +68,8 @@ func TestCheckRefusals(t *testing.T) {
 		"hook counter, no hooks":  {decl(func(d *Decl) { d.Source, d.Counter = SourceCounter, CounterHookRefusals }), Package{Runs: true}, "counts the package's hooks, and it has none"},
 		"quota.pool as a stat":    {decl(func(d *Decl) { d.Source = SourceQuotaPool }), everything, "source \"quota.pool\" gives meters"},
 		"quota.account as a stat": {decl(func(d *Decl) { d.Slot, d.Source = SlotAccountDetail, SourceQuotaAccount }), everything, "gives meters in the account.detail slot"},
+		"quota.history as meters": {decl(func(d *Decl) { d.Slot, d.Shape, d.Source = SlotAccountDetail, protocol.ShapeMeters, SourceQuotaHistory }), everything, "source \"quota.history\" gives a chart in the account.detail slot"},
+		"quota.history elsewhere": {decl(func(d *Decl) { d.Slot, d.Shape, d.Source = SlotHomeCard, protocol.ShapeChart, SourceQuotaHistory }), everything, "source \"quota.history\" gives a chart in the account.detail slot"},
 		"tray as meters":          {decl(func(d *Decl) { d.Slot, d.Shape = SlotTray, protocol.ShapeMeters }), everything, "slot \"tray\" only takes \"stat\" pieces"},
 		"unknown source":          {decl(func(d *Decl) { d.Source = "usage" }), everything, "source \"usage\" is not a piece source"},
 	} {

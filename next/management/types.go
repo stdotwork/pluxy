@@ -49,6 +49,7 @@ type Status struct {
 	FirstRun      bool                    `json:"first_run"`
 	Desired       Revision                `json:"desired"`
 	Active        Revision                `json:"active"`
+	Notices       []string                `json:"notices,omitempty"`
 	Extensions    []ExtensionStatus       `json:"extensions"`
 	Rules         []rules.SetStatus       `json:"rules,omitempty"`
 	Hooks         []hooks.PackageStatus   `json:"hooks,omitempty"`
@@ -215,16 +216,18 @@ const (
 	ActionCheckProvider = route.ActionCheckProvider
 	ActionWait          = route.ActionWait
 	ActionTurnOn        = route.ActionTurnOn
+	ActionCheckHome     = route.ActionCheckHome
 )
 
 const (
-	HealthOK         = route.HealthOK
-	HealthCooling    = route.HealthCooling
-	HealthExhausted  = route.HealthExhausted
-	HealthNeedsLogin = route.HealthNeedsLogin
-	HealthBanned     = route.HealthBanned
-	HealthDisabled   = route.HealthDisabled
-	HealthBroken     = route.HealthBroken
+	HealthOK             = route.HealthOK
+	HealthCooling        = route.HealthCooling
+	HealthExhausted      = route.HealthExhausted
+	HealthNeedsLogin     = route.HealthNeedsLogin
+	HealthWaitingForHome = route.HealthWaitingForHome
+	HealthBanned         = route.HealthBanned
+	HealthDisabled       = route.HealthDisabled
+	HealthBroken         = route.HealthBroken
 
 	SourceProvider   = route.SourceProvider
 	SourceBackoff    = route.SourceBackoff
@@ -244,6 +247,7 @@ type Account struct {
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
+	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
 	Refreshable     bool               `json:"refreshable"`
 	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
 	CreatedAt       *time.Time         `json:"created_at,omitempty"`
@@ -415,6 +419,18 @@ type QuotaReply struct {
 	FetchedAt time.Time       `json:"fetched_at"`
 	Source    string          `json:"source,omitempty"`
 	Quota     *protocol.Quota `json:"quota"`
+}
+
+type UseResetRequest struct {
+	Reset     string `json:"reset"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+type UseResetReply struct {
+	Outcome   string      `json:"outcome"`
+	Message   string      `json:"message,omitempty"`
+	RequestID string      `json:"request_id"`
+	Quota     *QuotaReply `json:"quota"`
 }
 
 type QuotaHistoryReply struct {
@@ -658,6 +674,14 @@ type SetupSignIn struct {
 	Provider string `json:"provider"`
 	From     string `json:"from"`
 	Label    string `json:"label"`
+	Movable  bool   `json:"movable,omitempty"`
+}
+
+type SignInMoved struct {
+	Account   string            `json:"account"`
+	Removed   string            `json:"removed,omitempty"`
+	Connected *ClientConnection `json:"connected,omitempty"`
+	Problem   string            `json:"problem,omitempty"`
 }
 
 type SetupImport struct {

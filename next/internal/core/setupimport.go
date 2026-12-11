@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/stdotwork/pluxy/next/internal/manage"
-	"io"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"io/fs"
 	"log"
 	"maps"
@@ -18,8 +18,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
-	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -44,11 +44,11 @@ type extBlock struct {
 	wrote bool
 }
 
-func (c *Core) ImportCPA(req management.SetupImportRequest) (management.ImportReport, error) {
-	return c.importCPA(req, "", nil)
+func (c *Core) ImportCPA(req management.SetupImportRequest, check versionCheck) (management.ImportReport, error) {
+	return c.importCPA(req, "", nil, check)
 }
 
-func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount) (management.ImportReport, error) {
+func (c *Core) importCPA(req management.SetupImportRequest, taking string, turnedOff []switchAccount, check versionCheck) (management.ImportReport, error) {
 	path, err := importPath(req.Config, "config")
 	if err != nil {
 		return management.ImportReport{}, err
@@ -115,7 +115,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 			"pluxy runs on a config.yaml, which it already reads with CLIProxyAPI's key names; an import writes pluxy's JSON config (pluxy init writes one)"}
 	}
 
-	cur, err := os.ReadFile(c.opts.ConfigPath)
+	cur, err := private.ReadFile(c.opts.ConfigPath)
 	if err != nil {
 		return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 	}
@@ -150,7 +150,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 				return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 			}
 		}
-		if err := c.WriteConfig("management API: CLIProxyAPI import", merge); err != nil {
+		if err := c.writeConfigIf(check, "management API: CLIProxyAPI import", merge); err != nil {
 			var ee *editError
 			if errors.As(err, &ee) {
 				return management.ImportReport{}, ee
@@ -163,22 +163,22 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 	led.Merge(res.Ledger)
 	var imported []legacy.AuthFile
 	if p.folder != nil {
-		reserved := map[string]bool{}
-		for _, a := range c.Config().Accounts() {
-			reserved[strings.ToLower(a.ID)] = true
-		}
+		var planned []string
 		var store legacy.Creator = c.creds
 		if req.DryRun {
 			for id, item := range res.Accounts {
 				if !p.skipped[id] && item != "" {
-					reserved[strings.ToLower(id)] = true
+					planned = append(planned, id)
 				}
 			}
-			store = &dryStore{have: c.creds.Records()}
+			store = c.creds.Plan()
 		}
 		files, taken := c.withoutTurnedOff(p.folder.Files, turnedOff)
 		var more []legacy.Skipped
-		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool { return reserved[strings.ToLower(id)] })
+		imported, more, err = legacy.Import(store, c.creds.Records(), files, func(id string) bool {
+			pub := c.state.PublicID(id)
+			return c.creds.ConfigTaken(id) || slices.ContainsFunc(planned, func(p string) bool { return c.holds(p, id) || c.holds(p, pub) })
+		})
 		taken = append(taken, more...)
 		if err != nil {
 			done := map[string]bool{}
@@ -548,21 +548,6 @@ func (c *Core) withoutTurnedOff(files []legacy.AuthFile, turnedOff []switchAccou
 	return keep, skipped
 }
 
-type dryStore struct{ have []cred.Record }
-
-func (s *dryStore) Create(r cred.Record) (cred.Record, error) {
-	if !cred.ValidID(r.ID) {
-		return cred.Record{}, fmt.Errorf("account ID %q is not valid: use letters, digits, '.', '_' and '-'", r.ID)
-	}
-	for _, h := range s.have {
-		if strings.EqualFold(h.ID, r.ID) {
-			return cred.Record{}, cred.ErrExists
-		}
-	}
-	s.have = append(s.have, r)
-	return r, nil
-}
-
 func importPath(p, name string) (string, error) {
 	if strings.TrimSpace(p) == "" {
 		return "", &editError{http.StatusBadRequest, "invalid_request", name + " must name a file on core's machine"}
@@ -593,8 +578,8 @@ func readImportConfig(path string) ([]byte, error) {
 	} else if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a file", path)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxImportConfig+1))
-	if err == nil && len(b) > maxImportConfig {
+	b, err := bounded.ReadAll(f, maxImportConfig)
+	if errors.Is(err, bounded.ErrTooLarge) {
 		err = fmt.Errorf("%s is larger than %d MiB", path, maxImportConfig>>20)
 	}
 	return b, err
@@ -603,14 +588,14 @@ func readImportConfig(path string) ([]byte, error) {
 func (c *Core) handleSetupImport(m *server.Management) {
 	m.Handle("POST /setup/import", func(w http.ResponseWriter, r *http.Request) {
 		var req management.SetupImportRequest
-		if !manage.ReadStrictJSON(w, r, &req) {
+		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
-		rep, err := c.ImportCPA(req)
+		rep, err := c.ImportCPA(req, c.ifMatchCheck(r))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
-		manage.WriteJSON(w, http.StatusOK, rep)
+		respond.JSON(w, http.StatusOK, rep)
 	})
 }

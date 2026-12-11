@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"gopkg.in/yaml.v3"
 )
@@ -24,58 +25,53 @@ type config struct {
 	ByName map[string]Value `json:"by_name" yaml:"by_name"`
 }
 
-func filled() *config {
-	return &config{Key: New(key), hidden: New(key), Keys: []Value{New(key)}, ByName: map[string]Value{"a": New(key)}}
+func filled(secrets []string) *config {
+	s := func(i int) Value { return New(secrets[i%len(secrets)]) }
+	return &config{Key: s(0), hidden: s(1), Keys: []Value{s(2)}, ByName: map[string]Value{"a": s(3)}}
 }
 
-func TestPrintingNeverShowsTheSecret(t *testing.T) {
-	c := filled()
-	for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10v", "%T"} {
-		for _, arg := range []any{c.Key, &c.Key, *c, c, c.Keys, c.ByName} {
-			if out := fmt.Sprintf(format, arg); strings.Contains(out, key) || strings.Contains(out, "sk-fake") {
-				t.Errorf("Sprintf(%q, %T) = %q shows the secret", format, arg, out)
+func TestPrintingLoggingAndEncodingNeverShowTheSecret(t *testing.T) {
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 16, Rounds: 50, Secrets: 4, Piece: 6}, func(lc secretshapes.LeakCase) []string {
+		c := filled(lc.Secrets)
+		var out []string
+		for _, format := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10v", "%T"} {
+			for _, arg := range []any{c.Key, &c.Key, *c, c, c.Keys, c.ByName} {
+				out = append(out, fmt.Sprintf(format, arg))
 			}
 		}
-	}
-	if got := fmt.Sprint(c.Key); got != Mask || Mask != protocol.Redacted {
+		var printed bytes.Buffer
+		log.New(&printed, "", 0).Printf("config %+v", c)
+		var logged bytes.Buffer
+		for _, h := range []slog.Handler{slog.NewTextHandler(&logged, nil), slog.NewJSONHandler(&logged, nil)} {
+			slog.New(h).Info("loaded", "key", c.Key, "keys", c.Keys, "group", slog.GroupValue(slog.Any("k", c.Key)))
+		}
+		if !strings.Contains(logged.String(), Mask) {
+			t.Fatalf("slog output lacks the mask: %s", logged.String())
+		}
+		out = append(out, printed.String(), logged.String())
+		for name, enc := range map[string]func(any) ([]byte, error){"json": json.Marshal, "yaml": yaml.Marshal} {
+			for _, arg := range []any{c.Key, c, c.Keys, c.ByName} {
+				b, err := enc(arg)
+				if !errors.Is(err, ErrEncode) && (err == nil || !strings.Contains(err.Error(), ErrEncode.Error())) {
+					t.Fatalf("%s of %T = %q, %v; want ErrEncode", name, arg, b, err)
+				}
+				if bytes.Contains(b, []byte(Mask)) {
+					t.Fatalf("%s of %T wrote the mask: %q", name, arg, b)
+				}
+				out = append(out, string(b), err.Error())
+			}
+		}
+		return out
+	})
+}
+
+func TestPrintingShowsTheMask(t *testing.T) {
+	v := New(key)
+	if got := fmt.Sprint(v); got != Mask || Mask != protocol.Redacted {
 		t.Errorf("Sprint = %q, want %q (protocol.Redacted is %q)", got, Mask, protocol.Redacted)
 	}
-	if got := fmt.Sprintf("%q", c.Key); got != `"[redacted]"` {
+	if got := fmt.Sprintf("%q", v); got != `"[redacted]"` {
 		t.Errorf("%%q = %s", got)
-	}
-	var buf bytes.Buffer
-	log.New(&buf, "", 0).Printf("config %+v", c)
-	if strings.Contains(buf.String(), key) {
-		t.Errorf("log shows the secret: %s", buf.String())
-	}
-}
-
-func TestLoggingNeverShowsTheSecret(t *testing.T) {
-	c := filled()
-	var buf bytes.Buffer
-	for _, h := range []slog.Handler{slog.NewTextHandler(&buf, nil), slog.NewJSONHandler(&buf, nil)} {
-		slog.New(h).Info("loaded", "key", c.Key, "keys", c.Keys, "group", slog.GroupValue(slog.Any("k", c.Key)))
-	}
-	if strings.Contains(buf.String(), key) {
-		t.Errorf("slog shows the secret: %s", buf.String())
-	}
-	if !strings.Contains(buf.String(), Mask) {
-		t.Errorf("slog output lacks the mask: %s", buf.String())
-	}
-}
-
-func TestEncodingFailsInsteadOfWritingTheSecretOrTheMask(t *testing.T) {
-	c := filled()
-	for name, enc := range map[string]func(any) ([]byte, error){"json": json.Marshal, "yaml": yaml.Marshal} {
-		for _, arg := range []any{c.Key, c, c.Keys, c.ByName} {
-			out, err := enc(arg)
-			if !errors.Is(err, ErrEncode) && (err == nil || !strings.Contains(err.Error(), ErrEncode.Error())) {
-				t.Errorf("%s of %T = %q, %v; want ErrEncode", name, arg, out, err)
-			}
-			if bytes.Contains(out, []byte(key)) || bytes.Contains(out, []byte(Mask)) {
-				t.Errorf("%s of %T wrote %q", name, arg, out)
-			}
-		}
 	}
 }
 

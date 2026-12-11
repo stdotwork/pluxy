@@ -21,6 +21,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -781,21 +782,10 @@ func TestSetupRecordsTheUpdateCheckAnswer(t *testing.T) {
 	}
 }
 
-func crasherFolder(t *testing.T, dir, version string, crashes bool) string {
+func crasherFolder(t *testing.T, dir, program, version string, crashes bool) string {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	prog, err := os.ReadFile(self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "ext"), prog, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	m, _ := json.Marshal(map[string]any{"manifest_version": 0, "id": crasherID, "version": version, "protocol": []int{protocol.Version},
-		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: "ext"}})
+		"programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program}})
 	writeTestFile(t, filepath.Join(dir, "pluxy-extension.json"), string(m))
 	os.Remove(filepath.Join(dir, "crash-on-call"))
 	if crashes {
@@ -821,9 +811,6 @@ func callCrasher(t *testing.T, c *Core) {
 }
 
 func TestAVersionQuarantinedSoonAfterItsInstallIsRolledBack(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake extension is this test binary, run without an .exe name")
-	}
 	for _, c := range []struct {
 		name   string
 		window time.Duration
@@ -836,11 +823,12 @@ func TestAVersionQuarantinedSoonAfterItsInstallIsRolledBack(t *testing.T) {
 			h := startUpkeepCore(t, map[string]any{}, map[string]any{"extensions": map[string]any{crasherID: map[string]any{
 				"accounts": []any{}, "restart": map[string]any{"quarantine_after": 1, "backoff_ms": 10}}}})
 			src := t.TempDir()
+			program := testenv.Program(t, src, "ext")
 			for _, v := range []struct {
 				version string
 				crashes bool
 			}{{"1.0.0", false}, {"2.0.0", true}} {
-				h.expect(t, http.MethodPost, "/packages", map[string]any{"source": map[string]any{"kind": "folder", "path": crasherFolder(t, src, v.version, v.crashes)}, "enable": true, "allow_unverified": true}, http.StatusOK)
+				h.expect(t, http.MethodPost, "/packages", map[string]any{"source": map[string]any{"kind": "folder", "path": crasherFolder(t, src, program, v.version, v.crashes)}, "enable": true, "allow_unverified": true}, http.StatusOK)
 			}
 			crasher := func() management.Package {
 				for _, p := range h.packages(t) {

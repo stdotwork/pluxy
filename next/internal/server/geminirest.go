@@ -145,6 +145,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	}
 	rr := routeRequest(r, req, raw)
 	rr.Endpoint = true
+	rr.Once = notIdempotent(call.Method)
 	g.keepToGemini(&rr, "")
 	if model == "" {
 		rr.AnyModel, rr.EveryKind = true, true
@@ -418,6 +419,9 @@ func readEndpointBody(stream Stream, format string) ([]byte, llm.Event, *llm.Err
 	var start llm.EndpointReply
 	if ev.Type != llm.EventResponseStart || ev.Response == nil || json.Unmarshal(ev.Response.Raw, &start) != nil || start.ContentType == "" {
 		return nil, ev, &llm.Error{Code: llm.CodeExtensionProtocol, Message: "the extension's endpoint reply does not start with its content type"}
+	}
+	if e := refuseReplyStatus(start.Status); e != nil {
+		return nil, ev, e
 	}
 	if ev.Response.Format != format {
 		return nil, ev, &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", format, ev.Response.Format)}

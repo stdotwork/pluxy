@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -200,7 +201,7 @@ func (s *Store) History(account string, since, until time.Time, max int) ([]Read
 		}
 	}
 	if !forgotten {
-		if err := readHistory(s.path(historyName), add); err != nil {
+		if err := readHistory(s.path(historyName), account, add); err != nil {
 			return nil, fmt.Errorf("quota history: %w", err)
 		}
 	}
@@ -403,7 +404,7 @@ func (s *Store) save(final bool) {
 func (s *Store) path(name string) string { return filepath.Join(s.dir, name) }
 
 func (s *Store) loadLatest() error {
-	b, err := os.ReadFile(s.path(latestName))
+	b, err := private.ReadFile(s.path(latestName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -491,7 +492,7 @@ func (s *Store) appendHistory(data []byte) (err error) {
 }
 
 func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added []byte) (map[string]bool, error) {
-	b, err := os.ReadFile(s.path(historyName))
+	b, err := private.ReadFile(s.path(historyName))
 	if errors.Is(err, fs.ErrNotExist) && len(added) == 0 {
 		return map[string]bool{}, nil
 	}
@@ -553,8 +554,8 @@ func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added
 	return accounts, nil
 }
 
-func readHistory(path string, add func(Reading)) error {
-	f, err := os.Open(path)
+func readHistory(path, account string, add func(Reading)) error {
+	f, err := private.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -562,11 +563,14 @@ func readHistory(path string, add func(Reading)) error {
 		return err
 	}
 	defer f.Close()
+	mention := accountMention(account)
 	in := bufio.NewReader(f)
 	for {
 		raw, err := in.ReadBytes('\n')
-		if r, ok := parse(raw); ok {
-			add(r)
+		if mention == nil || bytes.Contains(raw, mention) {
+			if r, ok := parse(raw); ok {
+				add(r)
+			}
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -577,19 +581,27 @@ func readHistory(path string, add func(Reading)) error {
 	}
 }
 
+func accountMention(account string) []byte {
+	quoted, err := json.Marshal(account)
+	if err != nil || len(account) == 0 || string(quoted) != `"`+account+`"` || strings.ContainsFunc(account, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return nil
+	}
+	return quoted
+}
+
 func parse(raw []byte) (Reading, bool) {
 	var r Reading
 	if err := json.Unmarshal(raw, &r); err != nil || r.Account == "" || r.Quota == nil {
 		return Reading{}, false
 	}
-	r.Quota.Raw = nil
+	r.Quota.Raw, r.Quota.Resets = nil, nil
 	return r, true
 }
 
 func clone(r Reading) Reading {
 	r.At, r.Checked = r.At.Round(0), r.Checked.Round(0)
 	q := *r.Quota
-	q.Raw = nil
+	q.Raw, q.Resets = nil, nil
 	q.Limits = slices.Clone(q.Limits)
 	for i := range q.Limits {
 		l := &q.Limits[i]

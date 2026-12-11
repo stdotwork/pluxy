@@ -1,12 +1,16 @@
 package sdk
 
 import (
+	"encoding/json"
+	"math/rand/v2"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -303,19 +307,30 @@ func TestStatusError(t *testing.T) {
 	}
 }
 
-func TestStatusErrorRedactsAndBoundsTheMessage(t *testing.T) {
+func TestStatusErrorBoundsTheMessageAndKeepsRaw(t *testing.T) {
 	const secret = "sk-test-0123456789"
 	body := `{"error":{"message":"bad key ` + secret + ` ` + strings.Repeat("x ", 2000) + `"}}`
 	e := StatusError(401, nil, []byte(body), StatusOptions{Secrets: []string{secret}})
-	if strings.Contains(e.Message, secret) || strings.Contains(e.Message, "sk-test") {
-		t.Errorf("message keeps the secret: %q", e.Message)
-	}
 	if n := len([]rune(e.Message)); n > MaxUpstreamText+1 || !strings.HasSuffix(e.Message, "…") {
 		t.Errorf("message has %d characters and ends %q; want at most %d and an ellipsis", n, e.Message[len(e.Message)-4:], MaxUpstreamText)
 	}
 	if !strings.Contains(string(e.Raw), secret) {
 		t.Errorf("Raw = %q, want the body unchanged", e.Raw)
 	}
+}
+
+func TestStatusErrorNeverLeaksASecretAtTheBound(t *testing.T) {
+	short := func(r *rand.Rand) string { return secretshapes.RandomRun(r, 8+r.IntN(24)) }
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 13, Secrets: 3, Secret: short, Piece: 4, Edges: true}, func(c secretshapes.LeakCase) []string {
+		at := c.Spans[c.Rand.IntN(len(c.Spans))]
+		cut := max(0, utf8.RuneCountInString(c.Text[:at[0]])-6+c.Rand.IntN(at[1]-at[0]+10))
+		message := strings.Repeat("x ", max(0, MaxUpstreamText-cut)/2) + c.Text
+		body, err := json.Marshal(map[string]any{"error": map[string]string{"message": message}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []string{StatusError(401, nil, body, StatusOptions{Secrets: c.Secrets}).Message}
+	})
 }
 
 func TestStatusErrorMarksOverflowOnTheFullMessage(t *testing.T) {

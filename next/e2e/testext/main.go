@@ -26,7 +26,6 @@ type settings struct {
 	Gate             string   `json:"gate"`
 	FiveHourResetsAt int64    `json:"five_hour_resets_at"`
 	WeeklyResetsAt   int64    `json:"weekly_resets_at"`
-	ManualResets     *int64   `json:"manual_resets"`
 	ExhaustedUntil   int64    `json:"exhausted_until"`
 	ExhaustedFile    string   `json:"exhausted_file"`
 	GenerateLog      string   `json:"generate_log"`
@@ -91,6 +90,9 @@ const (
 const loginMarker = `{"login":1}`
 
 func main() {
+	if _, err := os.Stat("slow-start"); err == nil {
+		time.Sleep(2 * time.Second)
+	}
 	if _, err := os.Stat("crash-on-start"); err == nil {
 		fmt.Fprintln(os.Stderr, "testext: crash-on-start is set")
 		os.Exit(3)
@@ -413,7 +415,9 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 			case "ok":
 				return grant(call.Account.ID, oauthCredential("fake-refresh-token")), nil
 			case "revoked":
-				return grant(call.Account.ID, oauthCredential(revokedRefreshToken)), nil
+				c := oauthCredential(revokedRefreshToken)
+				c.ExpiresAt = time.Now().Add(-time.Minute).Unix()
+				return grant(call.Account.ID, c), nil
 			case "bad":
 				return nil, &llm.Error{Code: llm.CodeAuth, Message: refusedReason}
 			}
@@ -594,10 +598,6 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if w := s.ModelWindow; w != nil {
 		limits = append(limits, protocol.QuotaLimit{ID: "model_weekly", Label: "Model weekly limit", UsedPercent: pct(w.Percent), ResetsAt: w.ResetsAt,
 			WindowSeconds: weeklyWindowSec, Models: w.Models})
-	}
-	if s.ManualResets != nil {
-		n := float64(*s.ManualResets)
-		limits = append(limits, protocol.QuotaLimit{ID: "reset_credits", Label: "Manual resets", Remaining: &n, Unit: "resets"})
 	}
 	return &protocol.Quota{Plan: plan, PlanEndsAt: 1924992000, Limits: limits}, nil
 }

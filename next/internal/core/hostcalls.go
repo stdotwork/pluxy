@@ -757,6 +757,7 @@ func (g *generation) record(start time.Time, out protocol.Generated, e *llm.Erro
 	result := "ok"
 	if e != nil {
 		result = route.ResultCode(e)
+		rec.Provider = cmp.Or(rec.Provider, e.Paused)
 	}
 	if g.open {
 		g.cur.Result = result

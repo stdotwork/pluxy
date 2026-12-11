@@ -88,15 +88,15 @@ func TestLoginFileMakesTheAccountFromTheKey(t *testing.T) {
 		reply   map[string]string
 	}{
 		{"default location", keyFile("my-proj", "sa@my-proj.example"), nil, "vertex-my-proj", "my-proj (sa@my-proj.example)",
-			map[string]string{"project_id": "my-proj", "email": "sa@my-proj.example", "location": "us-central1"}},
+			map[string]string{"project_id": "my-proj", "email": "sa@my-proj.example", "location": "global"}},
 		{"a location", keyFile("my-proj", "sa@my-proj.example"), map[string]string{"location": " europe-west4 "}, "vertex-my-proj", "my-proj (sa@my-proj.example)",
 			map[string]string{"project_id": "my-proj", "email": "sa@my-proj.example", "location": "europe-west4"}},
 		{"a blank location", keyFile("my-proj", ""), map[string]string{"location": "  "}, "vertex-my-proj", "my-proj",
-			map[string]string{"project_id": "my-proj", "email": "", "location": "us-central1"}},
+			map[string]string{"project_id": "my-proj", "email": "", "location": "global"}},
 		{"no email", keyFile("my-proj", ""), nil, "vertex-my-proj", "my-proj",
-			map[string]string{"project_id": "my-proj", "email": "", "location": "us-central1"}},
+			map[string]string{"project_id": "my-proj", "email": "", "location": "global"}},
 		{"an ID with separators and spaces", keyFile(`a/b\c:d e`, "x@y"), nil, "vertex-a_b_c_d-e", `a/b\c:d e (x@y)`,
-			map[string]string{"project_id": `a/b\c:d e`, "email": "x@y", "location": "us-central1"}},
+			map[string]string{"project_id": `a/b\c:d e`, "email": "x@y", "location": "global"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := loginFile(context.Background(), fileCall(tc.key, tc.options, nil))

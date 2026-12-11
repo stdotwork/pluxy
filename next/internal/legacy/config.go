@@ -215,7 +215,7 @@ var rules = map[string]rule{
 	"requests.streaming":                     {dropped, "off by default and no need found"},
 
 	"client.codex.enable-apply-patch":      {later, "built when someone uses a non-Codex model through the Codex client and needs apply_patch on it"},
-	"client.codex.optimize-multi-agent-v2": {later, "built when Codex multi-agent v2 sub-agents need to reach non-Codex providers"},
+	"client.codex.optimize-multi-agent-v2": {dropped, "pluxy always lets a non-OpenAI model picked in the Codex client start and message sub-agents"},
 	"client.codex.web-search-result-cache": {dropped, "off by default and no need found"},
 	"client.claude.show-codex-commentary":  {dropped, "off by default and no need found"},
 
@@ -1495,7 +1495,7 @@ func (x *translator) account(f family, g, k tree, id, path string) (map[string]a
 	if key == "" && f.v8 == "openai-compatibility" {
 		cred = map[string]any{"kind": "none"}
 	}
-	if f.extension == Claude && strings.Contains(key, "sk-ant-oat") {
+	if f.extension == Claude && strings.HasPrefix(key, "sk-ant-oat") {
 		cred = map[string]any{"kind": "oauth", "access_token": key}
 	}
 	a := map[string]any{"id": id, "credential": cred}

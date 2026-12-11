@@ -291,6 +291,10 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		p := pathOf(it.Origin, fmt.Sprintf("items[%d]", i))
 		switch it.Type {
 		case llm.ItemTypeMessage:
+			if it.Origin != nil && it.Origin.Format == format && rawType(it.Origin.Raw) == "agent_message" {
+				out.Input = append(out.Input, it.Origin.Raw)
+				break
+			}
 			if len(it.Content) == 0 && !it.TextContent && it.Origin != nil && it.Origin.Format != format && len(it.Origin.Raw) > 0 {
 				e.kept(it.Origin)
 				break
@@ -457,6 +461,11 @@ func (e *encoder) content(it llm.Item, msgPath string) (content []json.RawMessag
 		}
 	}
 	return content, sendable, dropped, nil
+}
+
+func rawType(raw json.RawMessage) string {
+	t, _ := rawjson.Text(rawjson.Object(raw)["type"])
+	return t
 }
 
 func partFormat(p llm.Part) string {

@@ -208,17 +208,26 @@ type Source interface {
 
 // NewHandler returns core's client API handler. Each request takes the current generation from
 // src when it starts and keeps it until it ends.
-func NewHandler(src Source) http.Handler {
-	return newHandler(src, resources.New(resources.DefaultMax, resourceLifetimes), newOpenUploads())
+func NewHandler(src Source, bindings *resources.Store) http.Handler {
+	if bindings == nil {
+		bindings = NewBindings()
+	}
+	return newHandler(src, bindings, newOpenUploads())
+}
+
+func NewBindings() *resources.Store {
+	return resources.New(resources.DefaultMax, resourceLifetimes)
 }
 
 func newHandler(src Source, bindings *resources.Store, uploads *openUploads) http.Handler {
 	mux := http.NewServeMux()
+	keys := newThrottle("client API")
+	once := newCreateOnce()
 	client := func(f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) http.HandlerFunc {
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
+			if e := keys.refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
 				f.writeError(w, e)
 				return
 			}
@@ -279,11 +288,19 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	}
 	for path, ep := range endpointRoutes {
 		ep.bindings = bindings
-		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) })
+		h := func(w http.ResponseWriter, r *http.Request, g *Generation) { serveEndpoint(w, r, g, ep) }
+		if ep.creates {
+			h = once.wrap(h)
+		}
+		handle(path, clientFormat{googleKeys: ep.googleKeys, errorBody: ep.errorBody}, h)
 	}
 	for _, rt := range openAIRESTRoutes {
 		ep := rt.endpoint(bindings)
-		serveClient(rt.pattern(), clientFormat{}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) })
+		h := func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) }
+		if rt.createsVideo {
+			h = once.wrap(h)
+		}
+		serveClient(rt.pattern(), clientFormat{}, h)
 	}
 	retrieve := videoRetrieveEndpoint
 	retrieve.bindings = bindings
@@ -295,9 +312,9 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	}
 	// The WebSocket, on /v1/responses and on its aliases (see above).
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
-		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src) }))
+		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src, keys) }))
 	}
-	serveModels(mux, src)
+	serveModels(mux, src, keys)
 	// Claude Code probes its configured Anthropic endpoint before sending Messages. Answer the
 	// routes locally: the hello probe needs no account, and telemetry is accepted and dropped.
 	mux.HandleFunc("GET /api/hello", serveClaudeCodeProbe)
@@ -339,7 +356,32 @@ func serveHealthz(w http.ResponseWriter, _ *http.Request) {
 // Today's core does the same (its example API-key safe mode), and the config's notices say so
 // at every load. Only a request with a configured key learns of the state.
 func refused(cfg *Config, r *http.Request, googleKeys bool) *llm.Error {
-	if !authorized(cfg, r, googleKeys) {
+	return checkClientKey(cfg, r, googleKeys, nil)
+}
+
+func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.Error {
+	if FromThisMachine(r) {
+		return refused(cfg, r, googleKeys)
+	}
+	g := t.gateFor(r)
+	if !g.proxy.IsValid() && throughUnknownLocalProxy(r) {
+		return refused(cfg, r, googleKeys)
+	}
+	return checkClientKey(cfg, r, googleKeys, &g)
+}
+
+func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate) *llm.Error {
+	token := clientToken(r, googleKeys)
+	if token == "" {
+		return errClientKey
+	}
+	right := cfg.isClientKey(token)
+	if counted != nil {
+		if left := counted.record(right, "client keys"); left > 0 {
+			return keysBlocked(left)
+		}
+	}
+	if !right {
 		return errClientKey
 	}
 	if ex := cfg.ExampleClientKeys(); len(ex) > 0 {
@@ -348,6 +390,12 @@ func refused(cfg *Config, r *http.Request, googleKeys bool) *llm.Error {
 				"; replace it with your own key, then retry"}
 	}
 	return nil
+}
+
+func keysBlocked(left time.Duration) *llm.Error {
+	wait := llm.WholeSeconds(left)
+	return &llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Scope: llm.ScopeRequest, ProviderCode: "blocked",
+		Message: fmt.Sprintf("too many failed client keys from this address; try again in %s", wait), RetryAfterMS: wait.Milliseconds()}
 }
 
 // errClientKey is the refusal of a missing or wrong client key. writeError and the WebSocket's
@@ -359,19 +407,10 @@ var errClientKey = &llm.Error{Code: llm.CodeAuth, Message: "missing or invalid A
 // one of the example config's.
 const ExampleKeyCode = "unsafe_example_api_key"
 
-// authorized reports whether the request carries a client key: as a bearer token, or in
-// x-api-key as Anthropic clients send it; with googleKeys also in x-goog-api-key or the key
-// query parameter, as Google's clients send it. With no client keys nothing is authorized.
-func authorized(cfg *Config, r *http.Request, googleKeys bool) bool {
-	token := clientToken(r, googleKeys)
-	if token == "" {
-		return false
-	}
-	// The token is hashed once and compared with each key's digest, none ending the loop early,
-	// so the time the check takes shows neither which key matched nor how long a key is.
-	sent := cfg.digest([]byte(token))
+func (c *Config) isClientKey(token string) bool {
+	sent := c.digest([]byte(token))
 	match := 0
-	for _, d := range cfg.clientKeyDigests() {
+	for _, d := range c.clientKeyDigests() {
 		match |= subtle.ConstantTimeCompare(sent[:], d[:])
 	}
 	return match == 1
@@ -674,6 +713,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 }
 
+var errBodyStalled = &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestTimeout, Scope: llm.ScopeRequest,
+	Message: "the request body stopped arriving before it ended"}
+
 // readRequestBody reads a client request body within MaxRequestBody after undoing gzip content
 // encoding. A gzip body that expands past the limit is refused before it can reach the parser.
 // It returns false when the read ended before the body did: the client went away, or the
@@ -691,7 +733,7 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	set := make(chan struct{})
 	stop := context.AfterFunc(r.Context(), func() {
 		defer close(set)
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+		abortBodyRead(w, r)
 	})
 	defer func() {
 		if stop() {
@@ -711,6 +753,9 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	var reader io.Reader = r.Body
 	if strings.EqualFold(encoding, "gzip") {
 		zr, err := gzip.NewReader(r.Body)
+		if stalled(r, err) {
+			return nil, errBodyStalled, true
+		}
 		if err != nil && r.Context().Err() != nil {
 			return nil, nil, false // the read was cut short before the gzip header arrived
 		}
@@ -723,6 +768,9 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, io.NopCloser(reader), MaxRequestBody))
 	if err != nil {
+		if stalled(r, err) {
+			return nil, errBodyStalled, true
+		}
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is too large", Status: http.StatusRequestEntityTooLarge}, true

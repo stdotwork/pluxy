@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const SUPPORTED: bool = cfg!(target_os = "linux");
+pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
 
 pub const LOGS: &str = "journalctl --user -u pluxy.service";
 
 pub const UNSUPPORTED: &str =
-    "Keeping pluxy running with the app closed works on Linux only for now.";
+    "Keeping pluxy running with the app closed works on Linux and Windows for now.";
 
 pub const NOTHING_INSTALLED: &str = "Install a version of pluxy first.";
 
@@ -85,6 +85,8 @@ pub struct Status {
     pub pid: Option<u32>,
     #[serde(default)]
     pub answering: bool,
+    #[serde(default)]
+    pub logs: Option<String>,
 }
 
 impl Status {
@@ -136,10 +138,10 @@ fn no_answer(verb: Verb) -> String {
     let word = verb.word();
     match verb {
         Verb::Status => format!(
-            "pluxy service status did not answer within {seconds} seconds, so the app stopped waiting. systemd may be busy: run pluxy service status in a terminal to see what it is waiting on, then try again."
+            "pluxy service status did not answer within {seconds} seconds, so the app stopped waiting. The service manager may be busy: run pluxy service status in a terminal to see what it is waiting on, then try again."
         ),
         _ => format!(
-            "pluxy service {word} did not finish within {seconds} seconds, so the app stopped waiting. It may still be working: run pluxy service status in a terminal to see where it is, and {LOGS} for its log."
+            "pluxy service {word} did not finish within {seconds} seconds, so the app stopped waiting. It may still be working: run pluxy service status in a terminal to see where it is and where its log is."
         ),
     }
 }
@@ -191,12 +193,17 @@ pub enum View {
     Hidden,
     Unavailable { reason: String },
     Off,
-    On { logs: &'static str },
+    On { logs: String },
 }
 
 pub fn view_of(status: Result<Status, String>, config: &Path) -> View {
     match status {
-        Ok(s) if s.runs(config) => View::On { logs: LOGS },
+        Ok(s) if s.runs(config) => View::On {
+            logs: s
+                .logs
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| LOGS.into()),
+        },
         Ok(Status {
             installed: true,
             config: other,
@@ -225,12 +232,12 @@ pub fn runner() -> Runner {
     })
 }
 
-#[cfg(all(not(test), unix))]
+#[cfg(all(not(test), any(unix, windows)))]
 pub fn runner() -> Runner {
     Arc::new(crate::managed::run_core)
 }
 
-#[cfg(all(not(test), not(unix)))]
+#[cfg(all(not(test), not(any(unix, windows))))]
 pub fn runner() -> Runner {
     Arc::new(|_, _, _, _| Err(UNSUPPORTED.into()))
 }
@@ -247,7 +254,7 @@ mod tests {
         }
     }
 
-    const RUNNING: &str = r#"{"installed":true,"unit":"/home/a/.config/systemd/user/pluxy.service","program":"/home/a/.local/share/pluxy/cores/versions/0.4.0/pluxy","config":"/home/a/.config/pluxy/core/config.json","state":"active","detail":"running","pid":4321,"since":"2026-11-30T10:00:00.123456789+01:00","restarts":2,"enabled":true,"starts_at_boot":true,"url":"http://127.0.0.1:8400","answering":true,"logs":"/home/a/.config/pluxy/core/logs"}
+    const RUNNING: &str = r#"{"installed":true,"unit":"/home/a/.config/systemd/user/pluxy.service","program":"/home/a/.local/share/pluxy/cores/versions/0.4.0/pluxy","config":"/home/a/.config/pluxy/core/config.json","state":"active","detail":"running","pid":4321,"since":"2026-11-30T10:00:00.123456789+01:00","restarts":2,"enabled":true,"starts_at_boot":true,"url":"http://127.0.0.1:8400","answering":true,"logs":"journalctl --user -u pluxy.service"}
 "#;
 
     #[test]
@@ -262,6 +269,7 @@ mod tests {
                 state: "active".into(),
                 pid: Some(4321),
                 answering: true,
+                logs: Some(LOGS.into()),
             }
         );
         assert!(s.runs(Path::new("/home/a/.config/pluxy/core/config.json")));
@@ -368,12 +376,12 @@ mod tests {
             call(Verb::Status),
             Failure {
                 code: None,
-                message: "pluxy service status did not answer within 15 seconds, so the app stopped waiting. systemd may be busy: run pluxy service status in a terminal to see what it is waiting on, then try again.".into()
+                message: "pluxy service status did not answer within 15 seconds, so the app stopped waiting. The service manager may be busy: run pluxy service status in a terminal to see what it is waiting on, then try again.".into()
             }
         );
         assert_eq!(
             call(Verb::Restart).message,
-            "pluxy service restart did not finish within 90 seconds, so the app stopped waiting. It may still be working: run pluxy service status in a terminal to see where it is, and journalctl --user -u pluxy.service for its log."
+            "pluxy service restart did not finish within 90 seconds, so the app stopped waiting. It may still be working: run pluxy service status in a terminal to see where it is and where its log is."
         );
         for verb in [Verb::Install, Verb::Stop, Verb::Remove] {
             let message = call(verb).message;
@@ -420,10 +428,13 @@ mod tests {
     }
 
     #[test]
-    fn the_row_follows_what_systemd_says_about_the_apps_config() {
+    fn the_row_follows_what_the_service_says_about_the_apps_config() {
         let ours = Path::new("/home/a/.config/pluxy/core/config.json");
         let running = service_reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
-        assert_eq!(view_of(Ok(running.clone()), ours), View::On { logs: LOGS });
+        assert_eq!(
+            view_of(Ok(running.clone()), ours),
+            View::On { logs: LOGS.into() }
+        );
         let elsewhere = view_of(Ok(running), Path::new("/home/a/.pluxy/config.json"));
         assert_eq!(
             elsewhere,
@@ -433,18 +444,64 @@ mod tests {
         );
         assert_eq!(view_of(Ok(Status::default()), ours), View::Off);
         assert_eq!(
-            view_of(Err("no systemd".into()), ours),
+            view_of(Err("no service manager".into()), ours),
             View::Unavailable {
-                reason: "no systemd".into()
+                reason: "no service manager".into()
             }
         );
         assert_eq!(
-            serde_json::to_value(View::On { logs: LOGS }).unwrap(),
+            serde_json::to_value(View::On { logs: LOGS.into() }).unwrap(),
             serde_json::json!({"state": "on", "logs": "journalctl --user -u pluxy.service"})
         );
         assert_eq!(
             serde_json::to_value(View::Hidden).unwrap(),
             serde_json::json!({"state": "hidden"})
         );
+    }
+
+    #[test]
+    fn the_row_takes_the_log_location_from_status_or_falls_back_when_absent() {
+        let windows_json = r#"{"installed":true,"unit":"pluxy-S-1-5-21","program":"C:\\Users\\a\\AppData\\Local\\pluxy\\cores\\versions\\0.4.0\\pluxy.exe","config":"C:\\Users\\a\\AppData\\Local\\pluxy\\core\\config.json","state":"active","detail":"running","pid":4321,"restarts":0,"enabled":true,"starts_at_boot":false,"url":"http://127.0.0.1:8400","answering":true,"logs":"C:\\Users\\a\\AppData\\Local\\pluxy\\logs\\service.log"}"#;
+        let win_status = service_reply(Verb::Status, ran(0, windows_json, "")).unwrap();
+        let win_cfg = Path::new(r"C:\Users\a\AppData\Local\pluxy\core\config.json");
+        let win_view = view_of(Ok(win_status), win_cfg);
+        assert_eq!(
+            win_view,
+            View::On {
+                logs: r"C:\Users\a\AppData\Local\pluxy\logs\service.log".into()
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(win_view).unwrap(),
+            serde_json::json!({"state": "on", "logs": r"C:\Users\a\AppData\Local\pluxy\logs\service.log"})
+        );
+
+        let without_logs = r#"{"installed":true,"config":"/home/a/.config/pluxy/core/config.json","state":"active","answering":true}"#;
+        let older = service_reply(Verb::Status, ran(0, without_logs, "")).unwrap();
+        assert_eq!(older.logs, None);
+        assert_eq!(
+            view_of(
+                Ok(older),
+                Path::new("/home/a/.config/pluxy/core/config.json")
+            ),
+            View::On { logs: LOGS.into() }
+        );
+
+        let empty_logs = r#"{"installed":true,"config":"/home/a/.config/pluxy/core/config.json","state":"active","answering":true,"logs":""}"#;
+        let empty = service_reply(Verb::Status, ran(0, empty_logs, "")).unwrap();
+        assert_eq!(
+            view_of(
+                Ok(empty),
+                Path::new("/home/a/.config/pluxy/core/config.json")
+            ),
+            View::On { logs: LOGS.into() }
+        );
+    }
+
+    #[test]
+    fn windows_and_linux_are_supported() {
+        assert_eq!(SUPPORTED, cfg!(any(target_os = "linux", windows)));
+        assert!(UNSUPPORTED.contains("Linux"));
+        assert!(UNSUPPORTED.contains("Windows"));
     }
 }

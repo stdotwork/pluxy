@@ -15,6 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -174,7 +175,7 @@ func uploadPackage(x *invocation, spec installSpec) error {
 
 func sendUpload(x *invocation, file string, req management.InstallRequest) ([]byte, management.PackageReply, error) {
 	var r management.PackageReply
-	f, err := os.Open(file)
+	f, err := private.Open(file)
 	if err != nil {
 		return nil, r, err
 	}
@@ -391,7 +392,7 @@ func runExtKeysAdd(x *invocation) error {
 		if st.Size() > 4096 {
 			return usageError{fmt.Sprintf("%s is too large to be a public key file", key)}
 		}
-		b, err := os.ReadFile(key)
+		b, err := private.ReadFile(key)
 		if err != nil {
 			return err
 		}

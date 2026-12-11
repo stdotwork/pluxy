@@ -2,7 +2,6 @@ package geminigenerate_test
 
 import (
 	"io"
-	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/format/formattest"
@@ -10,13 +9,9 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func isGenerateRoute(route string) bool {
-	return strings.HasPrefix(route, "/v1beta/models/") && (strings.HasSuffix(route, ":generateContent") || strings.HasSuffix(route, ":streamGenerateContent"))
-}
-
 func FuzzParseRequest(f *testing.F) {
 	parse := func(body []byte) (llm.Request, error) { return geminigenerate.ParseRequest("gemini-x", true, body) }
-	formattest.FuzzParse(f, "../..", isGenerateRoute, parse, geminigenerate.EncodeRequest)
+	formattest.FuzzParse(f, "../..", llm.FormatGeminiGenerate, parse, geminigenerate.EncodeRequest)
 }
 
 func FuzzStreamDecoder(f *testing.F) {
