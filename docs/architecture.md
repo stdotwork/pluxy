@@ -254,7 +254,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
   extension's own screen or classifier returns, and is retryable only when the probe was never
-  sent. The API key sign-ins of Gemini and xAI use it.
+  sent. The API key sign-ins of Gemini and xAI use it. Gemini checks a Gemini API key against the
+  model list, and a Vertex AI express mode key with a `countTokens` request, the cheapest call express
+  mode serves.
 - `sdk.BindKeyAddress` records on an API key the address its sign-in checked it against, when that
   is not the provider's own, and `sdk.BoundKey` reads it back. `sdk.KeyAt` refuses a URL outside it,
   and `sdk.WithKeyAddress` with `sdk.KeyRedirect` keeps redirects inside it. The Claude and Codex
