@@ -25,19 +25,20 @@ const defaultBaseURL = "https://daily-cloudcode-pa.googleapis.com"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:           id,
-		Version:      version,
-		Generate:     generate,
-		Endpoint:     endpoint,
-		CountTokens:  countTokens,
-		LoginMethods: loginMethods,
-		Login:        login,
-		Refresh:      refresh,
-		Lease:        lease,
-		Models:       listModels,
-		Quota:        quota,
-		UseReset:     useReset,
-		Credential:   &protocol.CredentialShape{Public: []string{"project_id"}},
+		ID:              id,
+		Version:         version,
+		Generate:        generate,
+		Endpoint:        endpoint,
+		EndpointFormats: []string{llm.FormatOpenAIImagesGenerations},
+		CountTokens:     countTokens,
+		LoginMethods:    loginMethods,
+		Login:           login,
+		Refresh:         refresh,
+		Lease:           lease,
+		Models:          listModels,
+		Quota:           quota,
+		UseReset:        useReset,
+		Credential:      &protocol.CredentialShape{Public: []string{"project_id"}},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "antigravity:", err)

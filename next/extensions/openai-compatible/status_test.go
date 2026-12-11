@@ -12,7 +12,7 @@ import (
 func TestServiceUnavailableIsNotRetrySafe(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable",
 		Header: http.Header{"Retry-After": {"7"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"overloaded"}}`))}
-	e := upstreamError(resp, "m")
+	e := replyError(resp, "m", "")
 	if e.Retryable {
 		t.Errorf("503 marked retryable: %+v", e)
 	}
@@ -31,7 +31,7 @@ func TestTooManyRequestsBlocksTheModel(t *testing.T) {
 	} {
 		resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests",
 			Header: http.Header{}, Body: io.NopCloser(strings.NewReader(c.body))}
-		e := upstreamError(resp, "m")
+		e := replyError(resp, "m", "")
 		if e.Code != c.code || e.Scope != llm.ScopeModel || !e.Retryable {
 			t.Errorf("%s: code %q scope %q retryable %v, want %q on the model, retryable", c.body, e.Code, e.Scope, e.Retryable, c.code)
 		}
@@ -41,7 +41,7 @@ func TestTooManyRequestsBlocksTheModel(t *testing.T) {
 func TestTooManyRequestsWithoutModelIsTheAccounts(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests",
 		Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"Rate limit reached"}}`))}
-	if e := upstreamError(resp, ""); e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeCredential {
+	if e := replyError(resp, "", ""); e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeCredential {
 		t.Errorf("code %q scope %q, want a rate limit on the credential", e.Code, e.Scope)
 	}
 }
@@ -63,7 +63,7 @@ func TestTooManyRequestsWaitsForTheDocumentedReset(t *testing.T) {
 				Header:     http.Header{"X-Ratelimit-Remaining-Tokens": {"0"}, "X-Ratelimit-Reset-Tokens": {"20s"}},
 				Body:       io.NopCloser(strings.NewReader(tc.body)),
 			}
-			e := upstreamError(resp, "gpt-4o")
+			e := replyError(resp, "gpt-4o", "")
 			if e.Code != tc.code || e.RetryAfterMS != tc.want {
 				t.Errorf("code=%q retry_after_ms=%d, want %q %d", e.Code, e.RetryAfterMS, tc.code, tc.want)
 			}

@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -107,10 +106,8 @@ func (v *vertexSettings) resolve(ctx context.Context, base string, cred *protoco
 		if base == "" {
 			base = vertexHost(location)
 		}
-		if sa != nil {
-			if token, err = tokens.get(ctx, sa); err != nil {
-				return target{}, err
-			}
+		if token, err = accessToken(ctx, sa, token); err != nil {
+			return target{}, err
 		}
 		u := fmt.Sprintf("%s/v1/projects/%s/locations/%s/publishers/google/models/%s%s", base, url.PathEscape(project), location, m, method)
 		return target{url: u, authorize: func(h http.Header) { h.Set("Authorization", "Bearer "+token) }, token: token, sa: sa}, nil
@@ -221,10 +218,14 @@ func (c *tokenCache) grant(ctx context.Context, sa *serviceAccount, lead time.Du
 	return token, expires, nil
 }
 
-func (c *tokenCache) invalidate(sa *serviceAccount, token string) {
+func (c *tokenCache) invalidate(ctx context.Context, sa *serviceAccount, token string) {
 	e := c.enter(sa)
 	defer c.leave(e)
-	e.turn <- struct{}{}
+	select {
+	case e.turn <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
 	if e.token == token {
 		e.token = ""
 	}
@@ -256,15 +257,7 @@ func (c *tokenCache) leave(e *tokenEntry) {
 	}
 }
 
-var tokenClient = &http.Client{
-	Timeout: 30 * time.Second,
-	Transport: sdk.Upstream(&http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 30 * time.Second,
-		ForceAttemptHTTP2:   true,
-	}),
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+var authClient = sdk.NewClient(sdk.NoRedirects(), sdk.WithTimeout(30*time.Second))
 
 func fetchToken(ctx context.Context, sa *serviceAccount) (string, time.Time, error) {
 	assertion, err := signAssertion(sa, time.Now())
@@ -277,7 +270,7 @@ func fetchToken(ctx context.Context, sa *serviceAccount) (string, time.Time, err
 		return "", time.Time{}, &llm.Error{Code: llm.CodeAuth, Message: "bad token_uri: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := tokenClient.Do(req)
+	resp, err := authClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", time.Time{}, ctx.Err()
@@ -367,6 +360,18 @@ func leasedToken(cred *protocol.Credential) (string, bool) {
 	}
 	_ = json.Unmarshal(cred.Data, &key)
 	return cred.AccessToken, key.PrivateKey == ""
+}
+
+func accessToken(ctx context.Context, sa *serviceAccount, leased string) (string, error) {
+	token := leased
+	if sa != nil {
+		var err error
+		if token, err = tokens.get(ctx, sa); err != nil {
+			return "", err
+		}
+	}
+	sdk.Redact(ctx, token)
+	return token, nil
 }
 
 func serviceAccountAccess(cred *protocol.Credential) (sa *serviceAccount, token, project string, err error) {

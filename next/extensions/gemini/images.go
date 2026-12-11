@@ -14,7 +14,6 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -65,14 +64,6 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return err
 	}
 	send := &reporting{out: out}
-	if t.token != "" {
-		send.redact = protocolRedactor(t.token)
-		defer func() {
-			if e, ok := err.(*llm.Error); ok {
-				err = send.redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-			}
-		}()
-	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return err
@@ -129,10 +120,6 @@ func images(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 		return err
 	}
 	return send.Finish(llm.Finish{Reason: llm.FinishStop}, usage)
-}
-
-func protocolRedactor(token string) *protocol.Redactor {
-	return protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token})
 }
 
 func readImagesRequest(r llm.Request) (imagesRequestBody, error) {

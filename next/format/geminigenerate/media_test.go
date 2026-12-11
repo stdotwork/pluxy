@@ -44,7 +44,7 @@ func TestEncodeMediaURL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, losses, err := EncodeRequest(req)
+		body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +63,7 @@ func TestEncodeMediaURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(resp)
+	body, losses, err := EncodeRequestWith(resp, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestEncodeMediaURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err = EncodeRequest(msgs)
+	body, losses, err = EncodeRequestWith(msgs, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestEncodeCloudStorageURIDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(chat)
+	body, losses, err := EncodeRequestWith(chat, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestEncodeCloudStorageURIDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err = EncodeRequest(msgs)
+	body, losses, err = EncodeRequestWith(msgs, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestEncodeUnsupportedMediaURLDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestEncodeUnsupportedMediaURLDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err = EncodeRequest(msgs)
+	body, losses, err = EncodeRequestWith(msgs, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestEncodeGeminiFileURLKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestEncodeInlineImageValidation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, losses, err := EncodeRequest(req)
+		body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +217,7 @@ func TestEncodeTextDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func transImageRequest(url string) llm.Request {
 func TestEncodeSameFormatImageNotValidated(t *testing.T) {
 	same := transImageRequest("data:image/tiff;base64,aGVsbG8=")
 	same.Items[0].Content[1].Origin = &llm.Origin{Format: llm.FormatGeminiGenerate, Path: "messages[0].content[1]"}
-	body, losses, err := EncodeRequest(same)
+	body, losses, err := EncodeRequestWith(same, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestEncodeSameFormatImageNotValidated(t *testing.T) {
 	}
 
 	translated := transImageRequest("data:image/tiff;base64,aGVsbG8=")
-	body, losses, err = EncodeRequest(translated)
+	body, losses, err = EncodeRequestWith(translated, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestEncodeForeignNativeTextDocumentDropped(t *testing.T) {
 				Origin: &llm.Origin{Format: llm.FormatOpenAIChat, Path: "messages[0].content[1]"}},
 		},
 	}}}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

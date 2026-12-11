@@ -35,6 +35,7 @@ func main() {
 		Quota:           quota,
 		UseReset:        useReset,
 		Endpoint:        endpoint,
+		EndpointFormats: []string{"codex.models", llm.FormatCodexAlphaSearch, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens},
 		ModelLists:      []string{"codex.models"},
 		KeepsLiteOutput: true,
 		Catalogue:       &protocol.Catalogue{Providers: []string{"openai"}},

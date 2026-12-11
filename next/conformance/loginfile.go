@@ -37,12 +37,14 @@ func declarationsError(info protocol.Info) error {
 			}
 		}
 	}
-	seen := map[string]bool{}
-	for _, l := range info.ModelLists {
-		if l == "" || seen[l] {
-			return fmt.Errorf("describe's model_lists %q must hold non-empty, unique names", info.ModelLists)
+	for name, list := range map[string][]string{"model_lists": info.ModelLists, "endpoint_formats": info.EndpointFormats} {
+		seen := map[string]bool{}
+		for _, l := range list {
+			if l == "" || seen[l] {
+				return fmt.Errorf("describe's %s %q must hold non-empty, unique names", name, list)
+			}
+			seen[l] = true
 		}
-		seen[l] = true
 	}
 	return nil
 }

@@ -113,16 +113,26 @@ func TestGeminiLaterCandidateCutOffIsReported(t *testing.T) {
 	if !candHasLoss(losses, "candidates[1].finishReason") {
 		t.Errorf("losses = %+v, want one at candidates[1].finishReason", losses)
 	}
+	seenCand1Finish := false
 	for _, line := range parseSSEData(t, chatStream(t, evs)) {
-		var c chatChoicesStream
-		if json.Unmarshal([]byte(line), &c) != nil {
+		if line == "[DONE]" {
 			continue
 		}
+		var c chatChoicesStream
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			t.Fatalf("unmarshal SSE chunk %q: %v", line, err)
+		}
 		for _, ch := range c.Choices {
-			if ch.Index == 1 && ch.FinishReason != nil && *ch.FinishReason != "length" {
-				t.Errorf("candidate 1 finish_reason = %q, want length", *ch.FinishReason)
+			if ch.Index == 1 && ch.FinishReason != nil {
+				seenCand1Finish = true
+				if *ch.FinishReason != "length" {
+					t.Errorf("candidate 1 finish_reason = %q, want length", *ch.FinishReason)
+				}
 			}
 		}
+	}
+	if !seenCand1Finish {
+		t.Errorf("stream emitted no finish_reason for candidate 1")
 	}
 	got, raw := chatReply(t, evs)
 	if len(got.Choices) != 2 || got.Choices[0].FinishReason != "stop" || got.Choices[1].FinishReason != "length" {
@@ -243,7 +253,7 @@ func TestGeminiCandidateCountSameFormatAsWritten(t *testing.T) {
 		if req.Options.CandidateCount != 0 {
 			t.Errorf("candidateCount %s read as %d", written, req.Options.CandidateCount)
 		}
-		out, _, err := geminigenerate.EncodeRequest(roundTripReq(t, req))
+		out, _, err := geminigenerate.EncodeRequestWith(roundTripReq(t, req), geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Errorf("candidateCount %s: encode: %v", written, err)
 			continue
@@ -355,8 +365,8 @@ func TestChatRepeatedFinishOnLaterChoiceForwardedOnce(t *testing.T) {
 				FinishReason string `json:"finishReason"`
 			} `json:"candidates"`
 		}
-		if json.Unmarshal([]byte(line), &c) != nil {
-			continue
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			t.Fatalf("unmarshal Gemini SSE chunk %q: %v", line, err)
 		}
 		for _, cand := range c.Candidates {
 			if cand.Index == 1 && cand.FinishReason != "" {
@@ -401,7 +411,9 @@ func TestReplayChosenLaterCandidateNextTurn(t *testing.T) {
 	}
 	req = roundTripReq(t, req)
 	for name, encode := range map[string]func(llm.Request) ([]byte, []llm.Loss, error){
-		"gemini":    geminigenerate.EncodeRequest,
+		"gemini": func(in llm.Request) ([]byte, []llm.Loss, error) {
+			return geminigenerate.EncodeRequestWith(in, geminigenerate.EncodeOptions{})
+		},
 		"chat":      openaichat.EncodeRequest,
 		"responses": openairesponses.EncodeRequest,
 		"messages":  anthropicmessages.EncodeRequest,

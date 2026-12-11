@@ -244,15 +244,49 @@ func TestGeminiToChatCandidatesNonStreaming(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(msgOut), "lookup") {
-		t.Errorf("anthropicmessages leaked candidate 1 tool call into candidate 0: %s", msgOut)
+	var gotMsg struct {
+		ID         string `json:"id"`
+		Model      string `json:"model"`
+		StopReason string `json:"stop_reason"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+			Name string `json:"name"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(msgOut, &gotMsg); err != nil {
+		t.Fatal(err)
+	}
+	if gotMsg.ID != "gem-1" || gotMsg.Model != "gemini-2.5-pro" || gotMsg.StopReason != "end_turn" ||
+		len(gotMsg.Content) != 1 || gotMsg.Content[0].Type != "text" || gotMsg.Content[0].Text != "First answer" {
+		t.Errorf("anthropicmessages reply = %+v (body=%s), want only candidate 0 text", gotMsg, msgOut)
+	}
+	if !slices.ContainsFunc(msgAgg.Losses(), func(l llm.Loss) bool { return l.Path == "candidates" }) {
+		t.Errorf("anthropicmessages losses = %+v, want candidates loss", msgAgg.Losses())
 	}
 	respOut, err := respAgg.Response()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(respOut), "lookup") {
-		t.Errorf("openairesponses leaked candidate 1 tool call into candidate 0: %s", respOut)
+	var gotResp struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+		Output []struct {
+			Type    string `json:"type"`
+			Role    string `json:"role"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"output"`
+	}
+	if err := json.Unmarshal(respOut, &gotResp); err != nil {
+		t.Fatal(err)
+	}
+	if gotResp.ID != "gem-1" || gotResp.Status != "completed" ||
+		len(gotResp.Output) != 1 || gotResp.Output[0].Type != "message" || gotResp.Output[0].Role != "assistant" ||
+		len(gotResp.Output[0].Content) != 1 || gotResp.Output[0].Content[0].Type != "output_text" || gotResp.Output[0].Content[0].Text != "First answer" {
+		t.Errorf("openairesponses reply = %+v (body=%s), want only candidate 0 text", gotResp, respOut)
 	}
 	if !slices.ContainsFunc(respAgg.Losses(), func(l llm.Loss) bool { return l.Path == "candidates" }) {
 		t.Errorf("openairesponses losses = %+v, want candidates loss", respAgg.Losses())
@@ -509,7 +543,33 @@ func TestMalformedLaterCandidateDroppedWithLoss(t *testing.T) {
 	if !slices.ContainsFunc(closses, func(l llm.Loss) bool { return l.Kind == llm.LossDropped && l.Path == "choices[1]" }) {
 		t.Errorf("Chat losses = %+v, want dropped loss at choices[1]", closses)
 	}
-	_ = roundTripCandidateEvents(t, cevs)
+	cevs = roundTripCandidateEvents(t, cevs)
+	gAgg := geminigenerate.NewAggregator()
+	for _, ev := range cevs {
+		gAgg.Add(ev)
+	}
+	gOut, err := gAgg.Response()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gGot struct {
+		Candidates []struct {
+			Index        int    `json:"index"`
+			FinishReason string `json:"finishReason"`
+			Content      struct {
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+	}
+	if err := json.Unmarshal(gOut, &gGot); err != nil {
+		t.Fatal(err)
+	}
+	if len(gGot.Candidates) != 1 || gGot.Candidates[0].Index != 0 || gGot.Candidates[0].FinishReason != "STOP" ||
+		len(gGot.Candidates[0].Content.Parts) != 1 || gGot.Candidates[0].Content.Parts[0].Text != "ok" {
+		t.Errorf("Gemini output after malformed Chat choice 1 = %+v (body=%s), want only candidate 0 \"ok\"", gGot, gOut)
+	}
 }
 
 func TestSameFormatCandidatesByteIdentical(t *testing.T) {
@@ -694,7 +754,7 @@ func TestCandidateCountDroppedAcrossAllEncoders(t *testing.T) {
 		}
 	})
 	t.Run("chat to gemini.generate_content default", func(t *testing.T) {
-		body, losses, err := geminigenerate.EncodeRequest(chatReq)
+		body, losses, err := geminigenerate.EncodeRequestWith(chatReq, geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -742,7 +802,7 @@ func TestSameFormatCandidateCountByteIdenticalToBase(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, losses, err := geminigenerate.EncodeRequest(roundTripReq(t, req))
+		got, losses, err := geminigenerate.EncodeRequestWith(roundTripReq(t, req), geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -757,7 +817,7 @@ func TestSameFormatCandidateCountByteIdenticalToBase(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, losses, err := geminigenerate.EncodeRequest(roundTripReq(t, req))
+		got, losses, err := geminigenerate.EncodeRequestWith(roundTripReq(t, req), geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

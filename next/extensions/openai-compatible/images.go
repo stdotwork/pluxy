@@ -61,7 +61,7 @@ func imagesTo(ctx context.Context, call sdk.Call, out bodyOut) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return noEndpoint(upstreamError(resp, call.Request.Model), "images", path)
+		return noEndpoint(replyError(resp, call.Request.Model, ""), "images", path)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {

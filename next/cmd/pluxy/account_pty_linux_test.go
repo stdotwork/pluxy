@@ -60,9 +60,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p := startPTY(t, ptySigint)
 		p.waitEcho(false)
 		p.signal(t, syscall.SIGINT)
-		p.waitExit(t, 1)
+		p.waitExit(t, exitInterrupted)
 		p.waitEcho(true)
-		p.wantChild(t, "code=1", "cancelled=1")
+		p.wantChild(t, "code=130", "cancelled=1")
 		if !strings.Contains(p.childOutput(), "sign-in cancelled") {
 			t.Errorf("Ctrl-C said nothing about the sign-in: %q", p.childOutput())
 		}
@@ -71,9 +71,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p := startPTY(t, ptySigterm)
 		p.waitEcho(false)
 		p.signal(t, syscall.SIGTERM)
-		p.waitExit(t, 1)
+		p.waitExit(t, exitInterrupted)
 		p.waitEcho(true)
-		p.wantChild(t, "code=1", "cancelled=1")
+		p.wantChild(t, "code=130", "cancelled=1")
 		if !strings.Contains(p.childOutput(), "sign-in cancelled") {
 			t.Errorf("SIGTERM said nothing about the sign-in: %q", p.childOutput())
 		}
@@ -82,9 +82,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p := startPTY(t, ptyHangup)
 		p.waitEcho(false)
 		p.signal(t, syscall.SIGHUP)
-		p.waitExit(t, 1)
+		p.waitExit(t, exitInterrupted)
 		p.waitEcho(true)
-		p.wantChild(t, "code=1", "cancelled=1")
+		p.wantChild(t, "code=130", "cancelled=1")
 	})
 	t.Run("slowcancel", func(t *testing.T) {
 		p := startPTY(t, ptySlowCancel)
@@ -95,8 +95,8 @@ func TestCLIAccountTerminal(t *testing.T) {
 		if took := time.Since(signalAt); took > time.Second {
 			t.Fatalf("the echo came back after %s: core was asked to cancel before the terminal was put back", took)
 		}
-		p.waitExit(t, 1)
-		p.wantChild(t, "code=1", "cancelled=0")
+		p.waitExit(t, exitInterrupted)
+		p.wantChild(t, "code=130", "cancelled=0")
 		if !strings.Contains(p.childOutput(), "not cancelled") {
 			t.Errorf("the cancel core never answered was not said: %q", p.childOutput())
 		}
@@ -151,9 +151,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p := startPTY(t, ptyStartTerm)
 		p.waitEcho(false)
 		p.signal(t, syscall.SIGTERM)
-		p.waitExit(t, 1)
+		p.waitExit(t, exitInterrupted)
 		p.waitEcho(true)
-		p.wantChild(t, "code=1", "cancelled=0")
+		p.wantChild(t, "code=130", "cancelled=0")
 	})
 	t.Run("start Ctrl-D then secret", func(t *testing.T) {
 		p := startPTY(t, ptyStartOptEOF)
@@ -256,9 +256,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 		p.write(t, "\x04")
 		p.waitOutput("open: https://login.example.test/authorize\n" + browserWaitNotice)
 		p.signal(t, syscall.SIGINT)
-		p.waitExit(t, 1)
+		p.waitExit(t, exitInterrupted)
 		p.waitEcho(true)
-		p.wantChild(t, "code=1", "cancelled=1", "inputs=0", "starts=1", "noecho=0", "echo=on")
+		p.wantChild(t, "code=130", "cancelled=1", "inputs=0", "starts=1", "noecho=0", "echo=on")
 		out := p.childOutput()
 		if strings.Contains(out, "Address the browser ended on: ") {
 			t.Errorf("the browser paste label was printed after standard input ended: %q", out)
@@ -290,9 +290,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 			p.write(t, "\x04")
 			p.waitOutput("Address the browser ended on: \n" + browserWaitNotice)
 			p.signal(t, syscall.SIGINT)
-			p.waitExit(t, 1)
+			p.waitExit(t, exitInterrupted)
 			p.waitEcho(true)
-			p.wantChild(t, "code=1", "cancelled=1", "inputs=1")
+			p.wantChild(t, "code=130", "cancelled=1", "inputs=1")
 			if n := strings.Count(p.childOutput(), browserWaitNotice); n != 1 {
 				t.Errorf("the notice was written %d times, want once: %q", n, p.childOutput())
 			}
@@ -348,9 +348,9 @@ func TestCLIAccountTerminal(t *testing.T) {
 		t.Run("Ctrl-C", func(t *testing.T) {
 			p := pasteWrong(t)
 			p.signal(t, syscall.SIGINT)
-			p.waitExit(t, 1)
+			p.waitExit(t, exitInterrupted)
 			p.waitEcho(true)
-			p.wantChild(t, "code=1", "cancelled=1", "inputs=1")
+			p.wantChild(t, "code=130", "cancelled=1", "inputs=1")
 		})
 	})
 	t.Run("json", func(t *testing.T) {

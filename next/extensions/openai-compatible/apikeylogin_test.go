@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -82,6 +83,19 @@ func TestAPIKeyLoginError(t *testing.T) {
 	}
 	if len(e.Raw) != 0 {
 		t.Fatal("login error keeps raw upstream body")
+	}
+}
+
+func TestAPIKeyLoginOfAClosedAccountIsFinal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":{"message":"This organization has been disabled.","type":"invalid_request_error","code":"account_deactivated"}}`)
+	}))
+	defer srv.Close()
+	_, err := login(context.Background(), apiKeyCall(srv.URL, "made-up-login-key"), nil)
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeAccountClosed || e.Retryable {
+		t.Fatalf("error = %+v, want a closed account that is not retried", err)
 	}
 }
 

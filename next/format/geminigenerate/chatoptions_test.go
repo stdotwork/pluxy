@@ -156,7 +156,7 @@ func TestChatReasoningEffortAndSuffixWinOverGoogleThinkingConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			req.Options.ThinkingSuffix = c.suffix
-			body, _, err := geminigenerate.EncodeRequest(req)
+			body, _, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -233,7 +233,7 @@ func TestStrictToolsFromMessagesAndResponsesAreValidated(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, req := range []llm.Request{messages, responses} {
-		body, losses, err := geminigenerate.EncodeRequest(req)
+		body, losses, err := geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
