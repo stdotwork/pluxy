@@ -243,14 +243,7 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 	}
 
 	var payload struct {
-		Models []struct {
-			Slug             string   `json:"slug"`
-			DisplayName      string   `json:"display_name"`
-			Description      string   `json:"description"`
-			ContextWindow    int      `json:"context_window"`
-			InputModalities  []string `json:"input_modalities"`
-			AvailableInPlans []string `json:"available_in_plans"`
-		} `json:"models"`
+		Models []json.RawMessage `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return modelReadFailure(ctx, call, "the reply was not valid JSON")
@@ -261,7 +254,18 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 		models []protocol.Model
 		seen   = make(map[string]bool)
 	)
-	for _, item := range payload.Models {
+	for _, entry := range payload.Models {
+		var item struct {
+			Slug             string   `json:"slug"`
+			DisplayName      string   `json:"display_name"`
+			Description      string   `json:"description"`
+			ContextWindow    int      `json:"context_window"`
+			InputModalities  []string `json:"input_modalities"`
+			AvailableInPlans []string `json:"available_in_plans"`
+		}
+		if json.Unmarshal(entry, &item) != nil {
+			continue
+		}
 		slug := strings.TrimSpace(item.Slug)
 		if slug == "" || seen[slug] {
 			continue
@@ -281,14 +285,18 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 				modalities = append(modalities, m)
 			}
 		}
-		models = append(models, fillFromBuiltin(protocol.Model{
+		m := protocol.Model{
 			ID:              slug,
 			DisplayName:     strings.TrimSpace(item.DisplayName),
 			Description:     strings.TrimSpace(item.Description),
 			OwnedBy:         modelsOwner,
 			ContextLength:   max(item.ContextWindow, 0),
 			InputModalities: modalities,
-		}, builtin))
+		}
+		if native := (protocol.NativeModel{Format: protocol.NativeModelsCodex, Entry: entry}); native.Valid() {
+			m.Native = &native
+		}
+		models = append(models, fillFromBuiltin(m, builtin))
 	}
 	if len(models) == 0 {
 		return modelReadFailure(ctx, call, "the list holds no model for the account")

@@ -318,10 +318,15 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   `reasoning_efforts` from its reasoning levels (`next/internal/server/models.go`). The desktop
   app's Grok Build setup (`next/app-tools/grok-setup`) writes the same keys into the CLI's
   `config.toml`.
-- The Codex client catalog (`next/extensions/codex/client_models.json`) is refreshed by hand from
-  `codex_client_models.json` in the router-for-me/models repository; `TestClientModelTemplates`
-  counts its templates, and the desktop app's Codex setup tool embeds the same file
-  (`next/app-tools/codex/src/catalog.rs`).
+- The Codex client catalog (`GET /v1/models?client_version=`) is built from the model entries a
+  ChatGPT-subscription account's own list gives (`codex.models` entries, kept in the saved model
+  list and found by `Router.NativeEntries`); the Codex extension renames them, orders them, trims
+  reasoning levels and points `upgrade` at a served name (`next/extensions/codex/client_models.go`).
+  A model with no entry (an API-key account's, or while a list is unread) falls back to the
+  hand-refreshed copy (`next/extensions/codex/client_models.json`, from `codex_client_models.json`
+  in the router-for-me/models repository). That copy also serves the extension's per-model service
+  tiers, verbosity and reasoning clamp, and the desktop app's Codex setup tool embeds it
+  (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its templates.
 - A Codex account's routing list is read from its upstream: a ChatGPT subscription's from the
   backend's `/models`, an API key's from `GET /models` under its `base_url` (`https://api.openai.com/v1`
   by default). An API key's list keeps the ids whose name does not mark a model the Responses API

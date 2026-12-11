@@ -253,6 +253,20 @@ func TestListModelsSubscriptionLive(t *testing.T) {
 			t.Errorf("missing image model %s", im.ID)
 		}
 	}
+	if m.Native == nil || m.Native.Format != protocol.NativeModelsCodex || !m.Native.Valid() {
+		t.Fatalf("codex-live-preview native = %+v, want its entry in %s", m.Native, protocol.NativeModelsCodex)
+	}
+	var entry struct {
+		Slug          string `json:"slug"`
+		Description   string `json:"description"`
+		ContextWindow int    `json:"context_window"`
+	}
+	if err := json.Unmarshal(m.Native.Entry, &entry); err != nil || entry.Slug != "codex-live-preview" || entry.Description != "Brand new preview model" || entry.ContextWindow != 272000 {
+		t.Errorf("native entry = %s (%v), want the account's entry as it came", m.Native.Entry, err)
+	}
+	if im := byID[imageModels[0].ID]; im.Native != nil {
+		t.Errorf("image model %s has a native entry %+v; the account's list holds none", im.ID, im.Native)
+	}
 }
 
 func TestListModelsFallbackOnFailure(t *testing.T) {
