@@ -310,7 +310,7 @@ func (c *Core) poolAccounts(s *snapshot) []route.Account {
 	if c.creds == nil {
 		return nil
 	}
-	return slices.DeleteFunc(c.routed(s), func(a route.Account) bool { return a.Held == route.HealthDisabled || a.QuotaOnly })
+	return slices.DeleteFunc(c.routed(s, time.Now()), func(a route.Account) bool { return a.Held == route.HealthDisabled || a.QuotaOnly })
 }
 
 func (c *Core) providerTitle(s *snapshot, ext string) string {
