@@ -511,7 +511,8 @@ type TLSSettings struct {
 }
 
 type ModelsSettings struct {
-	CatalogueRefresh bool `json:"catalogue_refresh"`
+	CatalogueRefresh bool                   `json:"catalogue_refresh"`
+	Prices           map[string]usage.Rates `json:"prices"`
 }
 
 type PackagesSettings struct {

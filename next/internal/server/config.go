@@ -196,7 +196,8 @@ type PackagesConfig struct {
 }
 
 type ModelsConfig struct {
-	CatalogueRefresh *bool `json:"catalogue_refresh,omitempty"`
+	CatalogueRefresh *bool                  `json:"catalogue_refresh,omitempty"`
+	Prices           map[string]usage.Rates `json:"prices,omitempty"`
 }
 
 func (m ModelsConfig) CatalogueRefreshOn() bool {
@@ -486,6 +487,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 			c.Notices = append(c.Notices, unknownKeysNotice(path, keys))
 		}
 	}
+	if err := usage.CheckPriceFields(b); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
 	if c.Listen == "" {
 		return nil, errors.New("config: listen is required")
 	}
@@ -587,6 +591,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 	}
 	if err := c.Usage.validate(); err != nil {
 		return nil, err
+	}
+	if err := usage.CheckPrices(c.Models.Prices); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	if err := c.Pprof.prepare(); err != nil {
 		return nil, err

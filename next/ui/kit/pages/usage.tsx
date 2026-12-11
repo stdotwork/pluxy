@@ -28,6 +28,7 @@ import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
 import { type Metric, UsageChart } from "./usageChart";
 import { UsageHistory } from "./usageHistory";
+import { UsagePrices } from "./usagePrices";
 
 const t = strings("usage", {
   fromExtensions: "From extensions",
@@ -538,6 +539,12 @@ export function UsagePage() {
           </>
         )}
       </Phases>
+      {historyShown.current && (
+        <UsagePrices
+          unpriced={(u?.models ?? []).filter((g) => (g.unpriced_requests ?? 0) > 0).map((g) => g.name)}
+          onSaved={refresh}
+        />
+      )}
       {historyShown.current && <UsageHistory onImported={refresh} />}
     </div>
   );

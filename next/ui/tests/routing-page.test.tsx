@@ -49,7 +49,7 @@ const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => 
     },
     usage: { "usage-statistics-enabled": true, keep_days: 90 },
   },
-  models: { catalogue_refresh: true },
+  models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
   token_count_estimate: false,
   "proxy-url": "",

@@ -767,3 +767,79 @@ func TestUsagePricesAOneHourCacheWriteAtItsOwnRate(t *testing.T) {
 		t.Errorf("cost %v; want 8.50075 (100 input at 5, 400000 five-minute writes at 6.25, 600000 one-hour writes at 10, 10 output at 25)", *e.CostUSD)
 	}
 }
+
+func TestUsageCostsAModelAPersonPriced(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"chatcmpl-pr","object":"chat.completion","created":1700000000,"model":"gpt-4o","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2000,"completion_tokens":1000,"total_tokens":3000}}`)
+	}
+	base := runCore(t, map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
+			"accounts": []any{map[string]any{
+				"id":         "upstream-pr",
+				"settings":   map[string]any{"base_url": u.URL + "/v1"},
+				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
+			}},
+		},
+	})
+	c := &mcore{base: base}
+
+	if code, _, body := chatReply(t, base, clientKey, false); code != http.StatusOK {
+		t.Fatalf("first request: status %d: %s", code, body)
+	}
+	if code, b := c.call(t, http.MethodPatch, "/settings", `{"models":{"prices":{"GPT-4o":{"input":-1,"output":8}}}}`); code != http.StatusBadRequest {
+		t.Errorf("a negative price: status %d: %s; want 400", code, b)
+	}
+	if code, b := c.call(t, http.MethodPatch, "/settings", `{"models":{"prices":{"GPT-4o":{"output":8}}}}`); code != http.StatusBadRequest {
+		t.Errorf("a price without an input rate: status %d: %s; want 400", code, b)
+	}
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"models":{"prices":{"GPT-4o":{"input":2,"output":8,"cache_read":0.5}}}}`)
+	var settings struct {
+		Models struct {
+			Prices map[string]struct {
+				Input, Output float64
+			} `json:"prices"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &settings); err != nil || settings.Models.Prices["GPT-4o"].Output != 8 {
+		t.Errorf("settings after the price was entered: %+v, %v", settings.Models.Prices, err)
+	}
+	if code, _, body := chatReply(t, base, clientKey, false); code != http.StatusOK {
+		t.Fatalf("second request: status %d: %s", code, body)
+	}
+
+	var page struct {
+		Events []struct {
+			CostUSD     *float64 `json:"cost_usd"`
+			CostMissing string   `json:"cost_missing"`
+			Price       *struct {
+				Model  string  `json:"model"`
+				Source string  `json:"source"`
+				Input  float64 `json:"input"`
+				Output float64 `json:"output"`
+			} `json:"price"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage/events", nil), &page); err != nil || len(page.Events) != 2 {
+		t.Fatalf("usage events: %+v, %v", page.Events, err)
+	}
+	before, after := page.Events[0], page.Events[1]
+	if before.CostUSD != nil || before.CostMissing != "no_price" {
+		t.Errorf("before the price: cost %v, missing %q; want no_price", before.CostUSD, before.CostMissing)
+	}
+	if after.CostUSD == nil || *after.CostUSD != 0.012 || after.Price == nil || after.Price.Source != "config" || after.Price.Model != "gpt-4o" || after.Price.Input != 2 || after.Price.Output != 8 {
+		t.Errorf("after the price: cost %v, price %+v; want 2000 input and 1000 output tokens at 2 and 8 per million = 0.012 from config", after.CostUSD, after.Price)
+	}
+	var sum struct {
+		CostUSD          float64 `json:"cost_usd"`
+		UnpricedRequests int64   `json:"unpriced_requests"`
+	}
+	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/usage", nil), &sum); err != nil || sum.CostUSD != 0.012 || sum.UnpricedRequests != 1 {
+		t.Errorf("usage totals: %+v, %v; want 0.012 spent and 1 request still unpriced", sum, err)
+	}
+}

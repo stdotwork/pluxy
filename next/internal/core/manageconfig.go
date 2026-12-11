@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -288,6 +290,10 @@ func settings(cfg *server.Config) settingsView {
 	if trusted == nil {
 		trusted = []string{}
 	}
+	prices := maps.Clone(cfg.Models.Prices)
+	if prices == nil {
+		prices = map[string]usage.Rates{}
+	}
 	modelNames := map[string]management.ModelNameRules{}
 	for id, x := range cfg.Extensions {
 		if len(x.ModelAlias) == 0 && len(x.ExcludedModels) == 0 {
@@ -300,7 +306,7 @@ func settings(cfg *server.Config) settingsView {
 	}
 	return settingsView{
 		Settings: management.Settings{
-			Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn()},
+			Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn(), Prices: prices},
 			Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
 			TokenCountEstimate:    cfg.TokenCountEstimateOn(),
 			ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
