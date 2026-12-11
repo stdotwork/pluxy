@@ -174,20 +174,22 @@ func (c *homeConn) poke() {
 }
 
 func (h *Home) sendLeases(ctx context.Context, c *homeConn) {
+	var sent uint64
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-c.leases:
 		}
-		accounts, keep := h.lending()
-		if accounts == nil {
+		accounts, keep, rev := h.lending()
+		if accounts == nil || rev == sent {
 			continue
 		}
 		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
 			c.end("")
 			return
 		}
+		sent = rev
 	}
 }
 
