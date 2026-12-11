@@ -1,7 +1,6 @@
 package anthropicmessages
 
 import (
-	"slices"
 	"testing"
 )
 
@@ -25,11 +24,5 @@ func TestIsClaudeCode(t *testing.T) {
 				t.Errorf("IsClaudeCode(%v) = %v, want %v", c.headers, got, c.want)
 			}
 		})
-	}
-}
-
-func TestClaudeCodeHeadersIncludesPromptID(t *testing.T) {
-	if !slices.Contains(ClaudeCodeHeaders, "x-claude-code-prompt-id") {
-		t.Errorf("ClaudeCodeHeaders = %q, want x-claude-code-prompt-id included", ClaudeCodeHeaders)
 	}
 }

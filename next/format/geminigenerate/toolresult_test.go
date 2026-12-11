@@ -40,7 +40,7 @@ func TestFunctionResponseTextPartOutsideOutput(t *testing.T) {
 			Content: []llm.Part{{Type: llm.PartText, Text: "orphan text"}},
 			Origin:  &llm.Origin{Format: format, Path: "contents[1].parts[0]"}},
 	}}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestFunctionResponseTextPartInOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, losses, err := EncodeRequest(req)
+	body, losses, err := EncodeRequestWith(req, EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

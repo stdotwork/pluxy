@@ -61,7 +61,9 @@ func TestWebSearchToolChoiceGemini(t *testing.T) {
 	var gotNamed struct {
 		ToolConfig json.RawMessage `json:"toolConfig"`
 	}
-	_ = json.Unmarshal(bodyNamed, &gotNamed)
+	if err := json.Unmarshal(bodyNamed, &gotNamed); err != nil {
+		t.Fatal(err)
+	}
 	if len(gotNamed.ToolConfig) != 0 {
 		t.Errorf("named choice: unexpected toolConfig = %s", gotNamed.ToolConfig)
 	}
@@ -85,7 +87,9 @@ func TestWebSearchToolChoiceGemini(t *testing.T) {
 	var gotAuto struct {
 		ToolConfig json.RawMessage `json:"toolConfig"`
 	}
-	_ = json.Unmarshal(bodyAuto, &gotAuto)
+	if err := json.Unmarshal(bodyAuto, &gotAuto); err != nil {
+		t.Fatal(err)
+	}
 	if len(gotAuto.ToolConfig) != 0 {
 		t.Errorf("auto choice: unexpected toolConfig = %s", gotAuto.ToolConfig)
 	}
@@ -112,7 +116,9 @@ func TestWebSearchToolChoiceGemini(t *testing.T) {
 			} `json:"functionCallingConfig"`
 		} `json:"toolConfig"`
 	}
-	_ = json.Unmarshal(bodyOwn, &gotOwn)
+	if err := json.Unmarshal(bodyOwn, &gotOwn); err != nil {
+		t.Fatal(err)
+	}
 	if gotOwn.ToolConfig.FunctionCallingConfig.Mode != "ANY" {
 		t.Errorf("own Gemini tool: functionCallingConfig.mode = %q, want ANY (body: %s)", gotOwn.ToolConfig.FunctionCallingConfig.Mode, bodyOwn)
 	}

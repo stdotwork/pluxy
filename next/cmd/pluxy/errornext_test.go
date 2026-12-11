@@ -44,17 +44,17 @@ func TestAnErrorThatOnlyStatesTheProblemNamesTheCommandToRunNext(t *testing.T) {
 		want    int
 		next    string
 	}{
-		{[]string{"account", "login", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "remove", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "refresh", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "set", "nope", "priority=1"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "enable", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "disable", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "clear", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "test", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "quota", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"account", "models", "nope"}, 404, "not_found", `no such account "nope"`, exitNotFound, accounts},
-		{[]string{"key", "show", "nope"}, 404, "not_found", "no client key has this ID", exitNotFound, "pluxy key list shows the client keys"},
+		{[]string{"account", "login", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "remove", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "refresh", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "set", "nope", "priority=1"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "enable", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "disable", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "clear", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "test", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "quota", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"account", "models", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
+		{[]string{"key", "show", "nope"}, 404, "not_found", `no client key "nope"`, exitNotFound, "pluxy key list shows the client keys"},
 		{[]string{"request", "cancel", "nope"}, 404, "not_found", "no request with this trace ID is being served", exitNotFound, "pluxy requests shows the requests being served"},
 		{[]string{"logs", "request", "nope"}, 404, "not_found", "no request log has this trace ID", exitNotFound, "pluxy requests shows the trace IDs"},
 		{[]string{"logs", "errors", "nope"}, 400, "invalid_request", `"nope" is not an error log's name (error-<...>.log)`, exitUsage, "pluxy logs errors shows the error logs"},
@@ -72,6 +72,7 @@ func TestAnErrorThatOnlyStatesTheProblemNamesTheCommandToRunNext(t *testing.T) {
 		{[]string{"theme", "show", "a/b"}, 404, "not_found", "no stored theme has this ID", exitNotFound, themes},
 		{[]string{"theme", "remove", "a/b"}, 404, "not_found", "no stored theme has this ID", exitNotFound, themes},
 		{[]string{"chain", "remove", "nope"}, 404, "not_found", `there is no chain named "nope"`, exitNotFound, "pluxy chain list shows the chains"},
+		{[]string{"route", "m", "--account", "nope"}, 404, "not_found", `no account "nope"`, exitNotFound, accounts},
 	} {
 		name := strings.Join(tc.args, " ")
 		t.Run(name, func(t *testing.T) {
@@ -80,7 +81,7 @@ func TestAnErrorThatOnlyStatesTheProblemNamesTheCommandToRunNext(t *testing.T) {
 			if code != tc.want || out != "" {
 				t.Errorf("exit %d (want %d), stdout %q", code, tc.want, out)
 			}
-			if want := "pluxy: " + tc.message + " (" + tc.code + "); " + tc.next; !strings.Contains(errOut, want) {
+			if want := "pluxy: " + tc.message + "; " + tc.next; !strings.Contains(errOut, want) {
 				t.Errorf("stderr = %q, want it to contain %q", errOut, want)
 			}
 			_, jsonErr, jsonCode := runAgainstReply(t, tc.status, body, append(append([]string{}, tc.args...), "--json")...)
@@ -111,7 +112,7 @@ func TestExtRunOfAnUnknownCommandNamesTheCommandThatListsThem(t *testing.T) {
 	c := newCommandCore(t)
 	c.run = refuseWith(404, "not_found", `no package that is turned on declares the command "nosuch" in acme/a`)
 	_, errOut, code := runExt(c, false, "ext", "run", "acme/a", "nosuch")
-	if code != exitUsage || !strings.Contains(errOut, `declares the command "nosuch" in acme/a; pluxy ext commands shows the commands`) {
+	if code != exitNotFound || !strings.Contains(errOut, `declares the command "nosuch" in acme/a; pluxy ext commands shows the commands`) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

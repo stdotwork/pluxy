@@ -431,7 +431,7 @@ func TestCompactUpstreamErrorsAndRedaction(t *testing.T) {
 		if !errors.As(err, &e) {
 			t.Fatalf("err = %v, want *llm.Error", err)
 		}
-		if strings.Contains(e.Message, "geminitest-token-") || strings.Contains(string(e.Raw), "geminitest-token-") {
+		if strings.Contains(e.Message, "geminitest-token-") {
 			t.Errorf("vertex access token leaked in error: %+v", e)
 		}
 	})

@@ -56,18 +56,25 @@ func TestParserVersion(t *testing.T) {
 	}
 	recorded := readGolden(t)
 	var changed []string
-	newRequests := 0
+	var missing []string
 	for _, key := range slices.Sorted(maps.Keys(got)) {
 		was, ok := recorded[key]
 		switch {
 		case !ok:
-			newRequests++
+			missing = append(missing, names[key])
 		case was != got[key]:
 			changed = append(changed, names[key])
 		}
 	}
-	if newRequests > 0 {
-		t.Logf("%d of %d requests are not in %s; %s=1 records them", newRequests, len(got), goldenFile, goldenUpdateVar)
+	if len(missing) > 0 {
+		const show = 10
+		listed := missing
+		more := ""
+		if len(listed) > show {
+			listed, more = listed[:show], "; and "+strconv.Itoa(len(missing)-show)+" more"
+		}
+		t.Errorf("%d of %d requests are not in %s:\n  %s%s.\nRecord them with %s=1 go test ./format/ in next/.",
+			len(missing), len(got), goldenFile, strings.Join(listed, "\n  "), more, goldenUpdateVar)
 	}
 	if len(changed) > 0 {
 		const show = 10
@@ -121,10 +128,9 @@ func writeGolden(t *testing.T, got map[string]string) {
 	b.WriteString("# core or the extension refuses it). Recorded at format.ParserVersion " +
 		strconv.Itoa(format.ParserVersion) + " by TestParserVersion.\n")
 	b.WriteString("#\n")
-	b.WriteString("# A request that is not here is not checked, and one that is here but is no longer gathered\n")
-	b.WriteString("# is ignored: only a recorded request that parses differently fails the test. Record it\n")
-	b.WriteString("# with " + goldenUpdateVar + "=1 go test ./format/ in next/ after a parser change, with\n")
-	b.WriteString("# format.ParserVersion raised.\n")
+	b.WriteString("# Every gathered request must be recorded here; a request that is here but is no longer\n")
+	b.WriteString("# gathered is ignored. Record it with " + goldenUpdateVar + "=1 go test ./format/ in next/\n")
+	b.WriteString("# after a parser change (with format.ParserVersion raised) or when adding test requests.\n")
 	for _, key := range slices.Sorted(maps.Keys(got)) {
 		b.WriteString(key + " " + got[key] + "\n")
 	}
