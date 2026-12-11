@@ -22,6 +22,7 @@ const RecordFormat = 0
 const (
 	StateActive = "active"
 	StateReauth = "reauth_required"
+	StateHeld   = "on_hold"
 )
 
 type Record struct {
