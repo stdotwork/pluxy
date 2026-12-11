@@ -293,7 +293,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	if lasts {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
-	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, WaitingForHome: waiting, Why: why}, m.Redactor)
+	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}, m.Redactor)
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
 		v.ServesUntil = &until
 	}
