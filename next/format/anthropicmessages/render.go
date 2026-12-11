@@ -294,12 +294,8 @@ func (b *builder) filterCitations(citations []llm.Citation) []llm.Citation {
 	return out
 }
 
-func (b *builder) searchQuery(queries []string, sources []llm.Source) string {
+func (b *builder) searchQuery(queries []string) string {
 	if len(queries) == 0 {
-		return ""
-	}
-	if len(sources) == 0 {
-		b.lose("search_queries", "a Message with no web search results has no search block to hold the queries")
 		return ""
 	}
 	if len(queries) > 1 {
@@ -729,8 +725,9 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 		b.upstreamData(ev)
 		b.finished(ev)
 		sources := b.filterSources(ev.Sources)
-		query := b.searchQuery(ev.SearchQueries, sources)
-		if len(sources) > 0 {
+		query := b.searchQuery(ev.SearchQueries)
+		searched := len(sources) > 0 || query != ""
+		if searched {
 			callBlk, resBlk := webSearchBlocks(sources, query)
 			callIdx := s.next
 			s.next++
@@ -759,7 +756,7 @@ func (s *StreamWriter) Write(ev llm.Event) error {
 			}
 		}
 		usage := encodeUsage(ev.Usage)
-		if len(sources) > 0 {
+		if searched {
 			usage["server_tool_use"] = obj{"web_search_requests": 1}
 		}
 		if err := s.emit("message_delta", obj{"delta": obj{"stop_reason": b.stopReason(), "stop_sequence": nil}, "usage": usage}); err != nil {
@@ -863,7 +860,7 @@ func (a *Aggregator) Add(ev llm.Event) {
 		b.finished(ev)
 		if b.upFormat != format {
 			a.sources = b.filterSources(ev.Sources)
-			a.query = b.searchQuery(ev.SearchQueries, a.sources)
+			a.query = b.searchQuery(ev.SearchQueries)
 			a.meterSearch(a.sources, a.query)
 		}
 		if b.upFormat != format && len(ev.CodeExecutions) > 0 {
@@ -913,7 +910,7 @@ func (a *Aggregator) meterCitations(text string, citations []llm.Citation) {
 }
 
 func (a *Aggregator) meterSearch(sources []llm.Source, query string) {
-	if len(sources) == 0 {
+	if len(sources) == 0 && query == "" {
 		return
 	}
 	a.meter.Built(searchBlockOverhead + replysize.Text(query))
@@ -936,7 +933,7 @@ func (a *Aggregator) Response() ([]byte, error) {
 	b := &a.b
 	content := []any{}
 	var searchCall, searchRes obj
-	hasSearch := len(a.sources) > 0
+	hasSearch := len(a.sources) > 0 || a.query != ""
 	if hasSearch {
 		searchCall, searchRes = webSearchBlocks(a.sources, a.query)
 	}
