@@ -426,7 +426,7 @@ func (r *Rule) nearMiss() []byte {
 
 func (r *Rule) timeNearMiss(limit time.Duration) (time.Duration, bool) {
 	t := time.Now()
-	_, _, done, _ := r.scan(r.nearMiss(), false, t.Add(limit), false)
+	_, _, done, _ := r.scan(r.nearMiss(), false, t.Add(limit), time.Now, false)
 	return time.Since(t), done
 }
 
@@ -534,7 +534,7 @@ func (s *Set) runRequest(body []byte, deadline time.Time) ([]byte, *llm.Error, b
 	}
 	for i, r := range s.request {
 		t := time.Now()
-		out, n, done, refused := r.scan(body, isJSON, deadline, r.refuse != "")
+		out, n, done, refused := r.scan(body, isJSON, deadline, s.now, r.refuse != "")
 		r.stats.timeNS.Add(int64(time.Since(t)))
 		r.noteMatches(int64(n))
 		if refused {

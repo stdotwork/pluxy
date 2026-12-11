@@ -3,7 +3,6 @@ package rules
 import (
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,23 +31,22 @@ func slow(id, onError string) Decl {
 	return d
 }
 
-func pieceWork(t *testing.T, decls ...Decl) time.Duration {
-	t.Helper()
-	s := budgetSet(t, 2000, decls...)
-	body := slowBody(1)[:piece]
-	best := time.Duration(1 << 62)
-	for range 3 {
-		if _, _, took := timed(s, body); took < best {
-			best = took
-		}
-	}
-	return best
+const (
+	readsAtStart      = 1
+	readsToDeadline   = 2
+	readsAfterOverrun = 1
+)
+
+func clockToDeadline(s *Set) *stepClock {
+	c := &stepClock{at: time.Unix(0, 0), step: s.budget / readsToDeadline}
+	s.now = c.now
+	return c
 }
 
-func withinBudget(t *testing.T, took time.Duration, ms int, work time.Duration) {
+func stoppedAtTheDeadline(t *testing.T, c *stepClock) {
 	t.Helper()
-	if limit := time.Duration(ms)*time.Millisecond + 2*work + 50*time.Millisecond; took > limit {
-		t.Fatalf("took %v, want at most the %d ms budget plus about one piece's work (%v): %v", took, ms, work, limit)
+	if want := readsAtStart + readsToDeadline + readsAfterOverrun; c.reads != want {
+		t.Fatalf("the clock was read %d times, want %d: %d to start and reach the deadline, then %d for the breaker", c.reads, want, readsAtStart+readsToDeadline, readsAfterOverrun)
 	}
 }
 
@@ -60,18 +58,18 @@ func timed(s *Set, body string) (string, *llm.Error, time.Duration) {
 
 func TestASlowRuleThatPassesLetsTheRequestGoOnUnchanged(t *testing.T) {
 	body := slowBody(4)
-	work := pieceWork(t, slow("slow", OnErrorPass))
 	for _, ms := range []int{1, 5, 20} {
 		t.Run(fmt.Sprintf("%d ms", ms), func(t *testing.T) {
 			s := budgetSet(t, ms, slow("slow", OnErrorPass))
-			got, e, took := timed(s, body)
+			c := clockToDeadline(s)
+			got, e := applyBody(s, body)
 			if e != nil {
 				t.Fatalf("refused: %+v", e)
 			}
 			if got != body {
 				t.Fatal("the body changed")
 			}
-			withinBudget(t, took, ms, work)
+			stoppedAtTheDeadline(t, c)
 			if st := s.Status().Rules[0]; st.Overruns != 1 || st.Refused != 0 {
 				t.Fatalf("status = %+v", st)
 			}
@@ -81,18 +79,18 @@ func TestASlowRuleThatPassesLetsTheRequestGoOnUnchanged(t *testing.T) {
 
 func TestASlowRuleThatRefusesRefusesTheRequest(t *testing.T) {
 	body := slowBody(4)
-	work := pieceWork(t, slow("slow", OnErrorPass))
 	for _, ms := range []int{1, 5, 20} {
 		t.Run(fmt.Sprintf("%d ms", ms), func(t *testing.T) {
 			s := budgetSet(t, ms, slow("slow", OnErrorRefuse))
-			_, e, took := timed(s, body)
+			c := clockToDeadline(s)
+			_, e := applyBody(s, body)
 			if e == nil {
 				t.Fatal("not refused")
 			}
 			if e.Status != 400 || e.Code != llm.CodeInvalidRequest || e.RefusedBy != testPackage || !strings.Contains(e.Message, testTitle) {
 				t.Fatalf("error = %+v", e)
 			}
-			withinBudget(t, took, ms, work)
+			stoppedAtTheDeadline(t, c)
 			if st := s.Status().Rules[0]; st.Overruns != 1 || st.Refused != 1 {
 				t.Fatalf("status = %+v", st)
 			}
@@ -119,16 +117,22 @@ func TestAnyUnfinishedRuleThatRefusesRefusesTheRequest(t *testing.T) {
 
 func TestARequestThatRunsOutOfBudgetKeepsTheEditsMadeSoFar(t *testing.T) {
 	body := "key-1234 " + slowBody(4)
-	work := pieceWork(t, slow("slow", OnErrorPass))
-	s := budgetSet(t, 20, request("fast", `key-[0-9]{4}`, "[K]"), slow("slow", OnErrorPass))
-	got, e, took := timed(s, body)
+	fast := request("fast", `key-[0-9]{4}`, "[K]")
+	probe := budgetSet(t, 1000, fast)
+	probeClock := &stepClock{at: time.Unix(0, 0), step: time.Millisecond}
+	probe.now = probeClock.now
+	probe.budget = time.Hour
+	mustApply(t, probe, body)
+	s := budgetSet(t, 1000, fast, slow("slow", OnErrorPass))
+	s.now = (&stepClock{at: time.Unix(0, 0), step: time.Millisecond}).now
+	s.budget = time.Duration(probeClock.reads)*time.Millisecond - time.Millisecond/2
+	got, e := applyBody(s, body)
 	if e != nil {
 		t.Fatalf("refused: %+v", e)
 	}
 	if !strings.HasPrefix(got, "[K] sk-") || len(got) != len(body)-len("key-1234")+len("[K]") {
 		t.Fatalf("got %d bytes starting %q, want the fast rule's edit and the rest unchanged", len(got), got[:20])
 	}
-	withinBudget(t, took, 20, work)
 	st := s.Status().Rules
 	if st[0].Matches != 1 || st[1].Overruns != 1 {
 		t.Fatalf("status = %+v", st)
@@ -137,25 +141,24 @@ func TestARequestThatRunsOutOfBudgetKeepsTheEditsMadeSoFar(t *testing.T) {
 
 func TestSeveralSlowRulesStopAtOneBudget(t *testing.T) {
 	body := slowBody(4)
-	decls := []Decl{slow("one", OnErrorPass), slow("two", OnErrorPass), slow("three", OnErrorPass)}
-	work := pieceWork(t, decls...)
-	s := budgetSet(t, 10, decls...)
-	_, e, took := timed(s, body)
-	if e != nil {
+	s := budgetSet(t, 10, slow("one", OnErrorPass), slow("two", OnErrorPass), slow("three", OnErrorPass))
+	c := clockToDeadline(s)
+	if _, e := applyBody(s, body); e != nil {
 		t.Fatal(e)
 	}
-	withinBudget(t, took, 10, work)
+	stoppedAtTheDeadline(t, c)
 }
 
-type clock struct{ offset atomic.Int64 }
+type clock struct {
+	stepClock
+	set *Set
+}
 
-func (c *clock) now() time.Time { return time.Now().Add(time.Duration(c.offset.Load())) }
+func (c *clock) advance(d time.Duration) { c.at = c.at.Add(d) }
 
-func (c *clock) advance(d time.Duration) { c.offset.Add(int64(d)) }
+func (c *clock) overrun() { c.set.budget = time.Nanosecond }
 
-func (c *clock) overrun() { c.offset.Store(int64(-10 * time.Minute)) }
-
-func (c *clock) fine() { c.offset.Store(0) }
+func (c *clock) fine() { c.set.budget = time.Second }
 
 func breakerSet(t *testing.T, onError string) (*Set, *clock) {
 	t.Helper()
@@ -165,7 +168,7 @@ func breakerSet(t *testing.T, onError string) (*Set, *clock) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &clock{}
+	c := &clock{stepClock: stepClock{at: time.Unix(0, 0), step: time.Millisecond}, set: s}
 	s.now = c.now
 	return s, c
 }
@@ -297,6 +300,7 @@ func TestATrialThatFinishesClosesTheBreaker(t *testing.T) {
 	for range 5 {
 		applyBody(s, withKey)
 	}
+	c.advance(31 * time.Second)
 	c.fine()
 	if got := mustApply(t, s, withKey); got != `{"a":"x [R]"}` {
 		t.Fatalf("the trial request: %s", got)
