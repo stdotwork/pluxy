@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,9 +31,17 @@ type fallbackCore struct {
 	sess   *testSession
 	opened atomic.Int64
 	conn   *websocket.Conn
+	mu     sync.Mutex
+	bodies []string
 }
 
-func newFallbackCore(t *testing.T, reply func(turn int64) Stream) *fallbackCore {
+func (f *fallbackCore) sentOverHTTP() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.bodies...)
+}
+
+func newFallbackCore(t *testing.T, reply func(turn int64) Stream, configure ...func(*Generation)) *fallbackCore {
 	f := &fallbackCore{}
 	f.sess = &testSession{}
 	f.sess.reply = func(context.Context) Stream { return reply(f.sess.turns.Load()) }
@@ -40,8 +49,18 @@ func newFallbackCore(t *testing.T, reply func(turn int64) Stream) *fallbackCore 
 		f.opened.Add(1)
 		return f.sess, nil
 	})
-	overHTTP := func(context.Context, llm.Request) route.Stream { return answered() }
+	overHTTP := func(_ context.Context, req llm.Request) route.Stream {
+		if req.Native != nil {
+			f.mu.Lock()
+			f.bodies = append(f.bodies, string(req.Native.Body))
+			f.mu.Unlock()
+		}
+		return answered()
+	}
 	f.reply.Store(&overHTTP)
+	for _, c := range configure {
+		c(f.g)
+	}
 	conn, _, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(f.URL, "http")+"/v1/responses",
 		&websocket.DialOptions{HTTPHeader: map[string][]string{"Authorization": {"Bearer k"}}})
 	if err != nil {
@@ -54,7 +73,12 @@ func newFallbackCore(t *testing.T, reply func(turn int64) Stream) *fallbackCore 
 
 func (f *fallbackCore) turn(t *testing.T) (string, error) {
 	t.Helper()
-	if err := f.conn.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create","model":"m1","input":[]}`)); err != nil {
+	return f.send(t, `{"type":"response.create","model":"m1","input":[]}`)
+}
+
+func (f *fallbackCore) send(t *testing.T, msg string) (string, error) {
+	t.Helper()
+	if err := f.conn.Write(context.Background(), websocket.MessageText, []byte(msg)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -125,5 +149,123 @@ func TestOtherCredentialRefusalOfASessionTurnIsNotSentOverHTTP(t *testing.T) {
 	text, _ := f.turn(t)
 	if strings.Contains(text, `"response.completed"`) || f.attempts.Load() != 0 {
 		t.Errorf("got %s with %d HTTP attempts; want the turn to fail without going over HTTP", text, f.attempts.Load())
+	}
+}
+
+func TestContinuationRefusedBySessionGoesOverHTTPWithTheWholeConversation(t *testing.T) {
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	f.wantAnswered(t, 1)
+	text, err := f.send(t, `{"type":"response.create","model":"m1","previous_response_id":"r1","input":[{"type":"message","role":"user","content":"two"}]}`)
+	if err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("continuation got %s (%v), want it answered over HTTP", text, err)
+	}
+	if f.attempts.Load() != 1 || f.sess.turns.Load() != 2 {
+		t.Errorf("%d HTTP attempts, %d session turns; want the refused continuation sent once over HTTP", f.attempts.Load(), f.sess.turns.Load())
+	}
+}
+
+func TestTranscriptPastItsBoundKeepsTheContinuationOnItsSession(t *testing.T) {
+	defer func(n int) { wsTranscriptLimit = n }(wsTranscriptLimit)
+	wsTranscriptLimit = 16
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	f.wantAnswered(t, 1)
+	text, _ := f.send(t, `{"type":"response.create","model":"m1","previous_response_id":"r1","input":[{"type":"message","role":"user","content":"two"}]}`)
+	if strings.Contains(text, `"response.completed"`) || f.attempts.Load() != 0 {
+		t.Errorf("continuation got %s with %d HTTP attempts; want no HTTP fallback once the conversation is past the bound", text, f.attempts.Load())
+	}
+}
+
+func inputTexts(t *testing.T, body string) []string {
+	t.Helper()
+	var b struct {
+		Input []struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"input"`
+	}
+	if err := json.Unmarshal([]byte(body), &b); err != nil {
+		t.Fatalf("body %s: %v", body, err)
+	}
+	var out []string
+	for _, it := range b.Input {
+		var s string
+		if json.Unmarshal(it.Content, &s) == nil {
+			out = append(out, s)
+			continue
+		}
+		var parts []struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(it.Content, &parts)
+		for _, p := range parts {
+			out = append(out, p.Text)
+		}
+	}
+	return out
+}
+
+func TestFreshCreateAfterSessionTurnsCarriesOnlyItsOwnConversation(t *testing.T) {
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	if text, err := f.send(t, `{"type":"response.create","model":"m1","input":[{"type":"message","role":"user","content":"one"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("first turn got %s (%v)", text, err)
+	}
+	if text, err := f.send(t, `{"type":"response.create","model":"m1","input":[{"type":"message","role":"user","content":"two"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("fresh create got %s (%v), want it answered over HTTP", text, err)
+	}
+	bodies := f.sentOverHTTP()
+	if len(bodies) != 1 {
+		t.Fatalf("%d HTTP requests, want 1", len(bodies))
+	}
+	if got := inputTexts(t, bodies[0]); len(got) != 1 || got[0] != "two" {
+		t.Errorf("fresh create went over HTTP carrying %q; want only its own input, as the session got it", got)
+	}
+}
+
+const (
+	itemDone        = `{"type":"response.output_item.done","sequence_number":1,"output_index":0,"item":{"id":"msg_1","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"answer one","annotations":[]}]}}`
+	emptyCompletion = `{"type":"response.completed","sequence_number":2,"response":{"id":"r1","object":"response","status":"completed","output":[]}}`
+)
+
+func TestSessionTurnWithAnEmptyFinalOutputKeepsItsItemsForTheReplay(t *testing.T) {
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return &events{evs: []llm.Event{
+				{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "gpt-test", Format: llm.FormatOpenAIResponses}, Raw: json.RawMessage(codexTurnCreated)},
+				{Type: llm.EventNative, Raw: json.RawMessage(itemDone)},
+				{Type: llm.EventNative, Raw: json.RawMessage(emptyCompletion)},
+				{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishStop}},
+			}}
+		}
+		return refusedUpgrade()
+	}, func(g *Generation) {
+		g.Info = func(string) protocol.Info { return protocol.Info{KeepsLiteOutput: true} }
+	})
+	const lite = `"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}`
+	if text, err := f.send(t, `{"type":"response.create","model":"m1",`+lite+`,"input":[{"type":"message","role":"user","content":"one"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("first turn got %s (%v)", text, err)
+	}
+	if text, err := f.send(t, `{"type":"response.create","model":"m1",`+lite+`,"previous_response_id":"r1","input":[{"type":"message","role":"user","content":"two"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("continuation got %s (%v), want it answered over HTTP", text, err)
+	}
+	bodies := f.sentOverHTTP()
+	if len(bodies) != 1 {
+		t.Fatalf("%d HTTP requests, want 1", len(bodies))
+	}
+	if got := inputTexts(t, bodies[0]); strings.Join(got, "|") != "one|answer one|two" {
+		t.Errorf("continuation went over HTTP carrying %q; want the first turn's answer between the two inputs", got)
 	}
 }
