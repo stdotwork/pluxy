@@ -81,7 +81,10 @@ type Event struct {
 	Tokens        Tokens        `json:"tokens"`
 	CostUSD       *float64      `json:"cost_usd,omitempty"`
 	CostMissing   string        `json:"cost_missing,omitempty"`
+	CostSource    string        `json:"cost_source,omitempty"`
 	Price         *AppliedPrice `json:"price,omitempty"`
+
+	Reported *float64 `json:"-"`
 
 	recorded time.Time
 }
