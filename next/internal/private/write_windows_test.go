@@ -91,3 +91,48 @@ func TestWriteOverAReadOnlyFileFailsAtOnce(t *testing.T) {
 		t.Errorf("folder holds %q, want only config.json", got)
 	}
 }
+
+func TestAnOpenFileDoesNotHoldUpItsReplace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := WritePath(path, []byte("old"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	start := time.Now()
+	if err := WritePath(path, []byte("new"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took >= heldOpenWait/2 {
+		t.Errorf("the replace waited %v for a file opened with Open", took)
+	}
+	if seen, err := io.ReadAll(reader); err != nil || string(seen) != "old" {
+		t.Errorf("the open reader read %q, %v; want old", seen, err)
+	}
+}
+
+func TestRenameWaitsOutAFileOpenInTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	if err := WritePath(filepath.Join(dir, "pkg", "manifest.json"), []byte("{}"), WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := Open(filepath.Join(dir, "pkg", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(100*time.Millisecond, func() { reader.Close() })
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := Rename(root, "pkg", "pkg-aside"); err != nil {
+		t.Fatalf("renaming a folder while a file in it was open for a moment: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pkg-aside", "manifest.json")); err != nil {
+		t.Error(err)
+	}
+}

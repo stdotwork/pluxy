@@ -14,7 +14,7 @@ import (
 
 const (
 	serviceAccountMethod  = "service_account"
-	defaultImportLocation = "us-central1"
+	defaultImportLocation = "global"
 	importAuthCode        = "invalid_service_account"
 )
 

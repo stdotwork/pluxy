@@ -54,10 +54,11 @@ type wsSession struct {
 }
 
 type wsConn struct {
-	c     *websocket.Conn
-	msgs  chan []byte
-	ended chan struct{}
-	err   error
+	c         *websocket.Conn
+	msgs      chan []byte
+	ended     chan struct{}
+	err       error
+	turnState string
 
 	mu   sync.Mutex
 	turn chan struct{}
@@ -142,7 +143,8 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 	prev := sent.Previous
 
 	c := s.current()
-	if c == nil {
+	dialed := c == nil
+	if dialed {
 		if prev != "" {
 			return openairesponses.PreviousResponseNotFound()
 		}
@@ -168,6 +170,9 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		return openairesponses.UpstreamWebsocketLost()
 	}
 	rep := ur.repairs()
+	if dialed && codexClient(call.Request) {
+		rep.turnState = c.turnState
+	}
 	rep.followQuota(out, a)
 	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}, rep)
 	var e *llm.Error
@@ -178,7 +183,7 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 }
 
 func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
-	b := holdBootstrap(out)
+	b := holdBootstrap(&turnStateSender{eventSender: out, rep: rep})
 	return b.end(s.relayFrames(ctx, c, b, rep))
 }
 
@@ -213,6 +218,7 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 			idle.Reset(idleLimit)
 		}
 		rep.frameQuota(data)
+		rep.frameTurnState(data)
 		repaired, err := rep.apply(data)
 		if err != nil {
 			return err
@@ -355,6 +361,9 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	}
 	conn.SetReadLimit(llm.MaxNonStreamedReplyBytes)
 	c := &wsConn{c: conn, msgs: make(chan []byte), ended: make(chan struct{})}
+	if resp != nil {
+		c.turnState = resp.Header.Get(turnStateKey)
+	}
 	go c.read(s.ctx)
 	s.mu.Lock()
 	s.conn = c

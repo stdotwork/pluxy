@@ -255,7 +255,7 @@ func (s *Store) refill() error {
 }
 
 func readSeqMark(path string) (uint64, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := private.ReadFile(path)
 	if err != nil {
 		return 0, err
 	}
@@ -342,7 +342,7 @@ func readDayFile(path string, fn func(Event)) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("usage: %s is not a regular file", path)
 	}
-	f, err := os.Open(path)
+	f, err := private.Open(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -709,7 +709,7 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 		delete(s.summaries, day)
 	}
 	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
-	if raw, err := os.ReadFile(sumPath); err == nil {
+	if raw, err := private.ReadFile(sumPath); err == nil {
 		var ds daySummaryFile
 		if uerr := json.Unmarshal(raw, &ds); uerr == nil && ds.V == summaryVersion && ds.Day == day && ds.Rows != nil &&
 			summaryFitsDayFile(&ds, rawPath) {

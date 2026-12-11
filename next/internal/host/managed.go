@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/hooks"
 	"github.com/stdotwork/pluxy/next/internal/nostart"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -101,7 +101,7 @@ func ReadContents(manifestPath string) (*Contents, error) {
 	}
 	h := sha256.New()
 	for _, p := range paths {
-		b, err := os.ReadFile(p)
+		b, err := private.ReadFile(p)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +110,7 @@ func ReadContents(manifestPath string) (*Contents, error) {
 	}
 	files := map[string]string{}
 	for _, name := range ui {
-		b, err := os.ReadFile(filepath.Join(m.UIDir(), filepath.FromSlash(name)))
+		b, err := private.ReadFile(filepath.Join(m.UIDir(), filepath.FromSlash(name)))
 		if err != nil {
 			return nil, err
 		}

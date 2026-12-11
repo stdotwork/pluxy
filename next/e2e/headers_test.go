@@ -629,6 +629,7 @@ api-keys:
 		t.Errorf("no reply came from the upstream: %v", replies)
 	}
 	where["core's log"] = logs.waitFor(t, "")
+	manage(t, base, "GET", "/request-error-logs", nil, nil)
 	files := 0
 	_ = filepath.WalkDir(filepath.Join(work, "logs"), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {

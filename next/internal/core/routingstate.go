@@ -88,7 +88,7 @@ func (c *Core) runQuotaRefresh(ctx context.Context, r *routing) {
 }
 
 func (c *Core) loadRouting(r *routing) {
-	b, err := os.ReadFile(r.path)
+	b, err := private.ReadFile(r.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
