@@ -21,6 +21,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | `wirecase/` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names. |
 | `bounded/` | `bounded.ReadAll`, which reads a body up to a limit and reports a larger one. |
 | `errclass/` | `errclass.Class`, an error's class carried as data rather than in its message. |
+| `geminiembed/` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share. |
 | `span/` | `span.FromMillis`, which checks a millisecond setting against `span.Max` (30 days) so a huge or negative value is refused, not wrapped. |
 | `secret/` | `secret.Value`, a key or token that never prints, logs or encodes as itself. |
 | `internal/` | Core's packages: `core`, `route`, `host`, `server`, `legacy`, `catalogue`, `cred`, `private`, `packages`, `panel`, `pages`, `logfile`, `usage`, `extconfig`. |

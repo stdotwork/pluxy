@@ -23,6 +23,7 @@ folder is named.
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
 | `next/errclass` | `errclass.Class`: an error's class as data that code sets and checks, never matched in message text |
+| `next/geminiembed` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share |
 | `next/span` | `span.FromMillis`: checks millisecond settings against `span.Max` (30 days) so huge or negative values do not wrap |
 | `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
 | `next/conformance` | The extension conformance kit |
