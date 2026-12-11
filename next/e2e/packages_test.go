@@ -147,7 +147,7 @@ func codexArchive(t *testing.T, version string) []byte {
 
 func appCanary(t *testing.T, marker string) (string, map[string][]byte) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	control := filepath.Join(dir, "app-canary")
 	if runtime.GOOS == "windows" {
 		control = filepath.Join(dir, testenv.Program(t, dir, "app-canary", appCanaryEnv+"="+marker))

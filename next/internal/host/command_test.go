@@ -149,7 +149,7 @@ func commandsFake(mode string) {
 
 func commandsPackage(t *testing.T, mode string, decls ...map[string]any) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	if len(decls) == 0 {
 		decls = []map[string]any{

@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 	} else if err := ownHome(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	} else {
-		code = m.Run()
+		code = testenv.Run(m)
 	}
 	os.RemoveAll(dir)
 	os.Exit(code)

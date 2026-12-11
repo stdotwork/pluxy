@@ -57,7 +57,7 @@ func serveFakeEvents() {
 
 func fakeEventsManifest(t *testing.T, flaw string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE=events", "PLUXY_CONFORMANCE_EVENTS_FLAW="+flaw)
 	manifest := fmt.Sprintf(`{"manifest_version":2,"id":"test/listener","version":"0.1.0","title":"Fake listener","summary":"A listener for the conformance kit's tests.",
 		"protocol":[0],"programs":{%q:%q},"permissions":["quota.read","accounts.read"],"contributes":{"events":["quota.updated"]}}`, runtime.GOOS+"/"+runtime.GOARCH, program)

@@ -65,7 +65,7 @@ func TestMain(m *testing.M) {
 		serveFakeLoginFile(os.Getenv("PLUXY_CONFORMANCE_LOGIN_FILE_FLAW"))
 		return
 	}
-	os.Exit(m.Run())
+	os.Exit(testenv.Run(m))
 }
 
 func serveFakeModels(minor int) {
@@ -134,7 +134,7 @@ func serveFakeModels(minor int) {
 
 func fakeCapabilitiesManifest(t *testing.T, mode string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext", "PLUXY_CONFORMANCE_TEST_MODE="+mode)
 	platform := runtime.GOOS + "/" + runtime.GOARCH
 	manifest := fmt.Sprintf(`{"manifest_version":0,"id":"test/cap","version":"0.1.0","protocol":[0],"programs":{%q:%q}}`, platform, program)

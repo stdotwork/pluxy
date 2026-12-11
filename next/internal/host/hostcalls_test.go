@@ -154,7 +154,7 @@ type listener struct {
 
 func listenerDir(t *testing.T, l listener) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	m := map[string]any{"manifest_version": 2, "id": "hosttest/" + l.mode, "version": "0.0.0", "title": "Listener", "summary": "Listens.",
 		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: program}}

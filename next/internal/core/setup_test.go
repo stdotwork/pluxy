@@ -588,7 +588,7 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 		t.Errorf("probeVersion = %q, want 2.5.0", ver)
 	}
 
-	badDir := t.TempDir()
+	badDir := testenv.Dir(t)
 	badPath := filepath.Join(badDir, testenv.Program(t, badDir, "bad", "CORETEST_TOOL_SAYS=1.2.3", "CORETEST_TOOL_EXIT=1"))
 	if ver := probeVersion(context.Background(), badPath, scratch, 2*time.Second); ver != "" {
 		t.Errorf("non-zero exit probeVersion = %q, want empty", ver)
@@ -598,7 +598,7 @@ func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 func TestScanWritesNothingOutsideItsOwnFolder(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("TMPDIR", filepath.Join(home, "tmp"))
-	bin := t.TempDir()
+	bin := testenv.Dir(t)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
 	for _, name := range []string{"claude", "codex"} {
 		testenv.Program(t, bin, name, "CORETEST_TOOL_SAYS=2.4.1", "CORETEST_TOOL_WRITES=1")
