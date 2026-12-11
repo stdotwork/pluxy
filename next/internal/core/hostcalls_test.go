@@ -73,7 +73,7 @@ func programPackage(t *testing.T) string {
 
 func programPackageWith(t *testing.T, fields map[string]any) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	manifest := map[string]any{"manifest_version": 2, "version": "1.0.0", "summary": "Keeps state.",
 		"protocol": []int{protocol.Version}, "programs": map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Program(t, dir, "ext")}}
 	maps.Copy(manifest, fields)

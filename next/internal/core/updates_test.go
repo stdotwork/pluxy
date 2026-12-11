@@ -822,7 +822,7 @@ func TestAVersionQuarantinedSoonAfterItsInstallIsRolledBack(t *testing.T) {
 			t.Cleanup(func() { autoRollbackWithin = window })
 			h := startUpkeepCore(t, map[string]any{}, map[string]any{"extensions": map[string]any{crasherID: map[string]any{
 				"accounts": []any{}, "restart": map[string]any{"quarantine_after": 1, "backoff_ms": 10}}}})
-			src := t.TempDir()
+			src := testenv.Dir(t)
 			program := testenv.Program(t, src, "ext")
 			for _, v := range []struct {
 				version string

@@ -213,7 +213,7 @@ func TestMain(m *testing.M) {
 		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(testenv.Run(m))
 }
 
 func fakeGitWithAChild() {
@@ -229,7 +229,7 @@ func fakeGitWithAChild() {
 func TestGitCloneRunsNoFilterFromTheUsersConfig(t *testing.T) {
 	bare := gitRepoWith(t, map[string]string{".gitattributes": "* filter=probe\n"})
 	marker := filepath.Join(t.TempDir(), "filter-ran")
-	probeDir := t.TempDir()
+	probeDir := testenv.Dir(t)
 	probe := filepath.Join(probeDir, testenv.Program(t, probeDir, "probe", "PACKAGESTEST_PROGRAM=filter", "PACKAGESTEST_MARKER="+marker))
 	global := filepath.Join(t.TempDir(), "gitconfig")
 	if err := os.WriteFile(global, []byte("[filter \"probe\"]\n\tsmudge = "+filepath.ToSlash(probe)+"\n"), 0o644); err != nil {
@@ -322,9 +322,9 @@ func TestCloneCapCountsLinksAndFolders(t *testing.T) {
 }
 
 func TestCancelledGitStopsItsChildren(t *testing.T) {
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	pidFile := filepath.Join(dir, "child.pid")
-	sleeperDir := t.TempDir()
+	sleeperDir := testenv.Dir(t)
 	sleeper := filepath.Join(sleeperDir, testenv.Program(t, sleeperDir, "sleeper", "PACKAGESTEST_PROGRAM=sleep"))
 	fake := filepath.Join(dir, testenv.Program(t, dir, "git", "PACKAGESTEST_PROGRAM=git", "PACKAGESTEST_SLEEPER="+sleeper, "PACKAGESTEST_PIDFILE="+pidFile))
 	setFor(t, &gitProgram, fake)

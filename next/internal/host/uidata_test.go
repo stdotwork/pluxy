@@ -144,7 +144,7 @@ func startPieces(t *testing.T, s piecesSetup) (*Managed, string) {
 
 func preparePieces(t *testing.T, s piecesSetup) (*Managed, string, error) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	program := testenv.Program(t, dir, "ext")
 	var pieces []any
 	for _, id := range []string{"leak", "fail", "garbled", "null", "noshape", "nodata", "extra", "unanswered", "longfail", "twice", "slow", "silent"} {

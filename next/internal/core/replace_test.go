@@ -19,7 +19,7 @@ import (
 
 func runningPackage(t *testing.T, id string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testenv.Dir(t)
 	prog := testenv.Program(t, dir, "ext")
 	m, _ := json.Marshal(map[string]any{"manifest_version": 2, "id": id, "version": "1.0.0", "title": "Replaced while it runs", "summary": "Runs while a copy replaces it.",
 		"protocol": []int{protocol.Version}, "programs": map[string]string{packages.Platform: prog}})
