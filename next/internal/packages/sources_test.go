@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/testenv"
@@ -50,66 +52,81 @@ func consented(r Request) Request {
 }
 
 func TestDownloadDeadlines(t *testing.T) {
-	setFor(t, &StallTimeout, 300*time.Millisecond)
-	setFor(t, &DownloadTimeout, 1500*time.Millisecond)
 	arc := archive(t, good())
-	release := make(chan struct{})
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/index.json")
-		if strings.HasSuffix(r.URL.Path, "/index.json") {
-			_ = json.NewEncoder(w).Encode(indexFor(arc, name+".tar.gz"))
-			return
-		}
-		switch r.URL.Path {
-		case "/headers/headers.tar.gz":
-			<-release
-		case "/stall/stall.tar.gz":
-			w.Header().Set("Content-Length", strconv.Itoa(len(arc)))
-			_, _ = w.Write(arc[:10])
-			w.(http.Flusher).Flush()
-			<-release
-		case "/slow/slow.tar.gz":
-			w.Header().Set("Content-Length", strconv.Itoa(len(arc)))
-			for i := range arc {
-				if _, err := w.Write(arc[i : i+1]); err != nil {
-					return
-				}
-				w.(http.Flusher).Flush()
-				select {
-				case <-release:
-					return
-				case <-time.After(100 * time.Millisecond):
-				}
-			}
-		}
-	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(release) })
-
-	for _, c := range []struct{ name, want string }{
-		{"headers", "no data came for 300ms"},
-		{"stall", "no data came for 300ms"},
-		{"slow", "did not finish within 1.5s"},
+	for _, c := range []struct {
+		name string
+		body func(ctx context.Context) io.ReadCloser
+		want string
+	}{
+		{"headers", nil, "no data came for 300ms"},
+		{"stall", func(ctx context.Context) io.ReadCloser { return &pacedBody{ctx: ctx, data: arc[:10]} }, "no data came for 300ms"},
+		{"slow", func(ctx context.Context) io.ReadCloser {
+			return &pacedBody{ctx: ctx, data: arc, every: 100 * time.Millisecond}
+		}, "did not finish within 1.5s"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			in, root := installer(t, srv.URL+"/"+c.name+"/index.json")
-			in.Client = srv.Client()
-			start := time.Now()
-			s, err := in.Fetch(context.Background(), consented(byName("test/ext")))
-			if err == nil {
-				s.Discard()
-				t.Fatal("installed")
-			}
-			if !errors.Is(err, ErrFetch) || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "test/ext 1.0.0 from registry test") {
-				t.Errorf("error %q; want a fetch error naming test/ext 1.0.0 and %q", err, c.want)
-			}
-			if d := time.Since(start); d > 10*time.Second {
-				t.Errorf("Fetch took %v", d)
-			}
-			nothingInstalled(t, root)
+			synctest.Test(t, func(t *testing.T) {
+				setFor(t, &StallTimeout, 300*time.Millisecond)
+				setFor(t, &DownloadTimeout, 1500*time.Millisecond)
+				in, root := installer(t, "https://registry.test/index.json")
+				in.Client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/index.json" {
+						b, _ := json.Marshal(indexFor(arc, "ext.tar.gz"))
+						return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(b)), Body: io.NopCloser(bytes.NewReader(b)), Request: r}, nil
+					}
+					if c.body == nil {
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					}
+					return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(arc)), Body: c.body(r.Context()), Request: r}, nil
+				})}
+				s, err := in.Fetch(context.Background(), consented(byName("test/ext")))
+				if err == nil {
+					s.Discard()
+					t.Fatal("installed")
+				}
+				if !errors.Is(err, ErrFetch) || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "test/ext 1.0.0 from registry test") {
+					t.Errorf("error %q; want a fetch error naming test/ext 1.0.0 and %q", err, c.want)
+				}
+				nothingInstalled(t, root)
+			})
 		})
 	}
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type pacedBody struct {
+	ctx   context.Context
+	data  []byte
+	every time.Duration
+	sent  int
+}
+
+func (b *pacedBody) Read(p []byte) (int, error) {
+	if b.sent > 0 && (b.every == 0 || b.sent == len(b.data)) {
+		<-b.ctx.Done()
+		return 0, b.ctx.Err()
+	}
+	if b.sent > 0 {
+		select {
+		case <-b.ctx.Done():
+			return 0, b.ctx.Err()
+		case <-time.After(b.every):
+		}
+	}
+	n := len(b.data) - b.sent
+	if b.every > 0 {
+		n = 1
+	}
+	n = copy(p, b.data[b.sent:b.sent+n])
+	b.sent += n
+	return n, nil
+}
+
+func (b *pacedBody) Close() error { return nil }
 
 func TestDownloadRefusesMoreThanListed(t *testing.T) {
 	arc := archive(t, good())
