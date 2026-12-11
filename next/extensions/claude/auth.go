@@ -22,7 +22,7 @@ func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, err
 	if err := sdk.KeyAt(req.URL, bound); err != nil {
 		return req, err
 	}
-	gateway := !isAnthropicBase(req.URL.Scheme + "://" + req.URL.Host)
+	gateway := !isAnthropicBase(req.URL.String())
 	return req.WithContext(sdk.WithKeyAddress(req.Context(), bound)), setAuth(req.Header, cred, gateway)
 }
 

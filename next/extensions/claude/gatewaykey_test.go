@@ -43,6 +43,7 @@ func TestAuthorizeSendsAKeyInBothHeadersOnlyOffAnthropic(t *testing.T) {
 		{"https://api.anthropic.com/v1/messages", false},
 		{"https://gateway.example/v1/messages", true},
 		{"http://127.0.0.1:9/v1/messages", true},
+		{"https://user:pass@api.anthropic.com/v1/messages", true},
 	} {
 		req, _ := http.NewRequest(http.MethodPost, c.url, nil)
 		req, err := authorize(req, cred)
