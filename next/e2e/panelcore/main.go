@@ -573,7 +573,7 @@ func coreEnv(dir string, firstRun bool) ([]string, error) {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
 		k = strings.ToUpper(k) // Windows names are not case-sensitive
-		return k == "HOME" || k == "USERPROFILE" || k == "APPDATA" || k == "LOCALAPPDATA" || strings.HasPrefix(k, "XDG_") || ((firstRun || standIns != nil) && k == "PATH")
+		return k == "HOME" || k == "CODEX_HOME" || k == "CLAUDE_CONFIG_DIR" || k == "USERPROFILE" || k == "APPDATA" || k == "LOCALAPPDATA" || strings.HasPrefix(k, "XDG_") || ((firstRun || standIns != nil) && k == "PATH")
 	})
 	env = append(env, "HOME="+home, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
 	tools := standIns

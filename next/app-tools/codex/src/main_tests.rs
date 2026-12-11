@@ -2,7 +2,7 @@ use crate::{
     apply, catalog, default_selections, is_unmade, preview, settings_of, Checked, Default,
 };
 use pluxy_program::Error;
-use pluxy_setup::pinned_read;
+use pluxy_setup::{pinned_read, Base};
 use pluxy_transactions::{sha256_of, Merge, Selection, Vault};
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
@@ -165,14 +165,14 @@ fn a_home_where_codex_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     assert!(is_unmade(&json!({"targets": v["targets"]})));
     assert!(!folder.exists(), "a folder was made");
     std::fs::create_dir(&folder).unwrap();
-    match default_selections(Some(home.clone().into())).unwrap() {
+    match default_selections(&Base::from(Some(home.clone().into()))).unwrap() {
         Default::Files(s) => assert_eq!(s, [Selection::File(config), Selection::File(cat)]),
         Default::Unmade { .. } => panic!("the folder is there"),
     }
     let v = preview(&Mem::default(), data, &json!({}), Some(home.clone().into())).unwrap();
     assert!(v.get("create_folder").is_none(), "{v}");
     assert!(!is_unmade(&json!({"targets": v["targets"]})));
-    assert!(default_selections(None).is_err());
+    assert!(default_selections(&Base::from(None)).is_err());
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -503,5 +503,58 @@ fn backup_leaves_follow_the_target_not_the_first_byte() {
     assert_eq!(
         crate::leaves(0, b"model = \"x\"").unwrap(),
         vec![(vec!["model".to_string()], json!("x"))]
+    );
+}
+
+fn relocated(home: &Path, folder: &Path) -> Base {
+    Base {
+        home: Some(home.into()),
+        folder: Some(folder.into()),
+    }
+}
+
+#[test]
+fn codex_home_moves_both_files_and_connect_makes_the_folder_it_names() {
+    let (home, data, moved) = (tmp(), tmp_named("-data"), tmp_named("-moved"));
+    let folder = moved.join("codex");
+    let v = preview(
+        &Mem::default(),
+        data.clone(),
+        &json!({}),
+        relocated(&home, &folder),
+    )
+    .unwrap();
+    assert_eq!(v["create_folder"], json!(folder));
+    assert_eq!(
+        v["targets"][0]["target"],
+        json!(std::fs::canonicalize(&moved)
+            .unwrap()
+            .join("codex")
+            .join("config.toml"))
+    );
+    assert!(!folder.exists(), "a folder was made");
+    std::fs::create_dir(&folder).unwrap();
+    let v = preview(&Mem::default(), data, &json!({}), relocated(&home, &folder)).unwrap();
+    assert_eq!(
+        v["targets"][0]["selected"],
+        json!(folder.join("config.toml"))
+    );
+    assert_eq!(
+        v["targets"][1]["selected"],
+        json!(folder.join(catalog::FILE))
+    );
+    assert!(v.get("create_folder").is_none(), "{v}");
+    assert!(!home.join(".codex").exists());
+    let e = preview(
+        &Mem::default(),
+        tmp_named("-data2"),
+        &json!({}),
+        relocated(&home, Path::new("relative/dir")),
+    )
+    .unwrap_err();
+    assert!(
+        e.message.contains("CODEX_HOME must be an absolute path"),
+        "{}",
+        e.message
     );
 }
