@@ -50,7 +50,7 @@ func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
 		return 0, AppliedPrice{}, false
 	}
 	in, cached, written := deref(t.Input), deref(t.Cached), deref(t.CacheWrite)
-	hour := min(deref(t.CacheWrite1h), written)
+	hour := min(max(deref(t.CacheWrite1h), 0), written)
 	out := deref(t.Output)
 	reasoning := min(deref(t.Reasoning), out)
 	applied := AppliedPrice{Model: p.Model, Source: p.Source, Rates: p.Rates}
