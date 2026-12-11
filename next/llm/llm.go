@@ -618,13 +618,16 @@ type Finish struct {
 // Usage counts tokens. A nil field was not reported, which is different from zero.
 // InputTokens is every input token, cached or not; CachedInputTokens (read from a cache) and
 // CacheWriteInputTokens (written to one) are the parts of it the provider reports separately.
+// CacheWrite1hInputTokens is the part of CacheWriteInputTokens written to a one-hour cache, which
+// Anthropic prices above a five-minute write.
 type Usage struct {
-	InputTokens           *int64          `json:"input_tokens,omitempty"`
-	OutputTokens          *int64          `json:"output_tokens,omitempty"`
-	CachedInputTokens     *int64          `json:"cached_input_tokens,omitempty"`
-	CacheWriteInputTokens *int64          `json:"cache_write_input_tokens,omitempty"`
-	ReasoningTokens       *int64          `json:"reasoning_tokens,omitempty"`
-	Raw                   json.RawMessage `json:"raw,omitempty"`
+	InputTokens             *int64          `json:"input_tokens,omitempty"`
+	OutputTokens            *int64          `json:"output_tokens,omitempty"`
+	CachedInputTokens       *int64          `json:"cached_input_tokens,omitempty"`
+	CacheWriteInputTokens   *int64          `json:"cache_write_input_tokens,omitempty"`
+	CacheWrite1hInputTokens *int64          `json:"cache_write_1h_input_tokens,omitempty"`
+	ReasoningTokens         *int64          `json:"reasoning_tokens,omitempty"`
+	Raw                     json.RawMessage `json:"raw,omitempty"`
 }
 
 const (
