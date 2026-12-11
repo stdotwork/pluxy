@@ -22,17 +22,25 @@ func authorize(req *http.Request, cred *protocol.Credential) (*http.Request, err
 	if err := sdk.KeyAt(req.URL, bound); err != nil {
 		return req, err
 	}
-	return req.WithContext(sdk.WithKeyAddress(req.Context(), bound)), setAuth(req.Header, cred)
+	gateway := !isAnthropicBase(req.URL.Scheme + "://" + req.URL.Host)
+	return req.WithContext(sdk.WithKeyAddress(req.Context(), bound)), setAuth(req.Header, cred, gateway)
 }
 
-func setAuth(h http.Header, cred *protocol.Credential) error {
+func setKey(h http.Header, key string, gateway bool) {
+	h.Set("X-Api-Key", key)
+	if gateway {
+		h.Set("Authorization", "Bearer "+key)
+	}
+}
+
+func setAuth(h http.Header, cred *protocol.Credential, gateway bool) error {
 	switch {
 	case cred == nil:
 	case cred.Kind == protocol.CredentialAPIKey && isOAuthToken(cred.APIKey):
 		bearer(h, cred.APIKey)
 		return nil
 	case cred.Kind == protocol.CredentialAPIKey && cred.APIKey != "":
-		h.Set("X-Api-Key", cred.APIKey)
+		setKey(h, cred.APIKey, gateway)
 		return nil
 	case cred.Kind == protocol.CredentialOAuth && cred.AccessToken != "":
 		bearer(h, cred.AccessToken)
