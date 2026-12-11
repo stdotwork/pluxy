@@ -11,6 +11,10 @@ const t = strings("account.helpers", {
   paceRunsOutWithinMinute: "At this pace it runs out within a minute of the reset.",
   balanceLeft: "{amount} left",
   balanceTitle: "Credit balance",
+  extraUsageHeld:
+    "Not spent: the plan's limits are used up, so pluxy leaves this account out until they reset. Turn on “Spend extra usage” in its settings to let it in.",
+  extraUsageSpending:
+    "Being spent: the plan's limits are used up and “Spend extra usage” is on, so the provider bills for this account's requests.",
 });
 
 const MINUTE_MS = 60_000;
@@ -107,4 +111,27 @@ export function balanceLabel(l: QuotaLimit): { title: string; value: string } {
     title: l.label?.trim() || t("balanceTitle"),
     value: t("balanceLeft", { amount: USD.format(l.remaining ?? 0) }),
   };
+}
+
+function hasRoom(l: QuotaLimit): boolean {
+  if (l.unlimited) return true;
+  if (l.used_percent !== undefined) return l.used_percent < 100;
+  return l.remaining !== undefined && l.remaining > 0;
+}
+
+function usedUp(l: QuotaLimit, now: number): boolean {
+  return (
+    !l.feature &&
+    !l.extra_usage &&
+    !l.unlimited &&
+    (l.resets_at ?? 0) * 1000 > now &&
+    ((l.used_percent !== undefined && l.used_percent >= 100) ||
+      (l.remaining !== undefined && l.remaining <= 0))
+  );
+}
+
+export function extraUsageReason(limits: QuotaLimit[], spend: boolean, now = Date.now()): string | undefined {
+  if (!limits.some((l) => l.extra_usage && hasRoom(l)) || !limits.some((l) => usedUp(l, now)))
+    return undefined;
+  return spend ? t("extraUsageSpending") : t("extraUsageHeld");
 }

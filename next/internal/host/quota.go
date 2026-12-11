@@ -88,6 +88,12 @@ func (e *Extension) cleanQuota(q *protocol.Quota, str func(string) string) (*pro
 		if e.info.ProtocolMinor < featureMinor {
 			l.Feature = false
 		}
+		if e.info.ProtocolMinor < protocol.ExtraUsageMinor {
+			l.ExtraUsage, l.Note = false, ""
+		}
+		if l.Note = str(l.Note); len(l.Note) > protocol.MaxLimitNote {
+			l.Note = ""
+		}
 		l.Models = slices.Clone(l.Models)
 		for j := range l.Models {
 			l.Models[j] = str(l.Models[j])

@@ -1272,11 +1272,15 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 	if wait <= 0 {
 		wait = time.Second
 	}
+	what := "is cooling down"
+	if reason != nil && reason.ProviderCode == providerExtraUsage {
+		what = "has its plan limits used up and spend_extra_usage off"
+	}
 	e := &llm.Error{
 		Code:         llm.CodeRateLimit,
 		Status:       429,
 		ProviderCode: "model_cooldown",
-		Message:      fmt.Sprintf("every account for model %q is cooling down; try again in %s", model, llm.WholeSeconds(wait)),
+		Message:      fmt.Sprintf("every account for model %q %s; try again in %s", model, what, llm.WholeSeconds(wait)),
 		RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
 	}
 	if reason != nil && reason.Code == llm.CodeQuota {

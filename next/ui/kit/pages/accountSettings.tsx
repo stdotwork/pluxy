@@ -39,6 +39,9 @@ const t = strings("accountSettings", {
   disableCooling: "Disable exponential cooldown (disable_cooling)",
   disableCoolingHint:
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",
+  spendExtraUsage: "Spend extra usage (spend_extra_usage)",
+  spendExtraUsageHint:
+    "Off by default: when this account's plan limits are used up, pluxy leaves it out until they reset instead of spending the paid Extra Usage the provider offers (Claude's). On: pluxy keeps using the account, and the provider bills for it.",
   websockets: "WebSockets (websockets)",
   websocketsHint:
     "Send turns over the Responses API WebSocket. On by default for OpenAI's own hosts, off for any other base URL; turns go over HTTP when the upstream refuses the upgrade.",
@@ -187,6 +190,7 @@ export function AccountSettings(props: { account: Account }) {
           [t("priority"), a.priority ?? 0],
           [t("weight"), a.weight],
           [t("disableCooling"), flag(a.disable_cooling)],
+          [t("spendExtraUsage"), flag(a.spend_extra_usage ?? (a.kind === "oauth" ? false : undefined))],
           [t("retry"), a.request_retry ?? t("inherit")],
           [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
@@ -405,6 +409,14 @@ function EditForm(props: {
             checked={draft.disableCooling}
             onChange={(v) => set("disableCooling", v)}
           />
+          {a.kind === "oauth" && (
+            <Switch
+              label={t("spendExtraUsage")}
+              hint={t("spendExtraUsageHint")}
+              checked={draft.spendExtraUsage}
+              onChange={(v) => set("spendExtraUsage", v)}
+            />
+          )}
           {a.extension === "pluxy/codex" && (
             <Switch
               label={t("websockets")}
