@@ -63,7 +63,7 @@ func TestMaskGoogleLeavesOtherErrorsAlone(t *testing.T) {
 	}
 }
 
-func TestUpstreamErrorKeepsTheProject(t *testing.T) {
+func TestReplyErrorKeepsTheProject(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests", Header: http.Header{},
 		Body: io.NopCloser(strings.NewReader(googleQuotaError))}
 	e := replyError(resp, "", "")
@@ -196,7 +196,7 @@ func TestMaskGoogleHostErrors(t *testing.T) {
 	})
 }
 
-func TestUpstreamErrorReadsGoogleArrayBodies(t *testing.T) {
+func TestReplyErrorReadsGoogleArrayBodies(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests", Header: http.Header{},
 		Body: io.NopCloser(strings.NewReader("[" + googleQuotaError + "]"))}
 	e := replyError(resp, "gemini-test", llm.FormatOpenAIChat)

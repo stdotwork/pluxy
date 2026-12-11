@@ -91,9 +91,9 @@ func TestStatusError(t *testing.T) {
 		},
 		{
 			name: "gemini array body without Retry-After waits for its RetryInfo", status: 429,
-			body: `[{"error":{"code":429,"message":"Resource exhausted.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34.0001s"}]}}]`,
+			body: `[{"error":{"code":429,"message":"Resource exhausted.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34.0009s"}]}}]`,
 			opts: StatusOptions{Model: "gemini-2.5-pro"},
-			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "RESOURCE_EXHAUSTED", message: "Resource exhausted.", status: 429, retryable: true, retryAfterMS: 34001, raw: true},
+			want: want{code: llm.CodeRateLimit, scope: llm.ScopeModel, provider: "RESOURCE_EXHAUSTED", message: "Resource exhausted.", status: 429, retryable: true, retryAfterMS: 34000, raw: true},
 		},
 		{
 			name: "a retryDelay outside a RetryInfo is not a wait", status: 429,

@@ -266,8 +266,7 @@ func retryInfoDelay(raw []byte) int64 {
 			continue
 		}
 		if dur, err := time.ParseDuration(strings.TrimSpace(d.RetryDelay)); err == nil && dur > 0 {
-			dur = min(dur, MaxRetryAfter)
-			return int64((dur + time.Millisecond - 1) / time.Millisecond)
+			return min(dur, MaxRetryAfter).Milliseconds()
 		}
 	}
 	return 0

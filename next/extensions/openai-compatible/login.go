@@ -110,7 +110,7 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 		if key == "" && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden) {
 			e.Message = "this service needs an API key: it refused the request without one"
 		}
-		if e.Status >= 500 || e.Code == llm.CodeAuth || e.Code == llm.CodePermission {
+		if e.Status >= 500 || e.Code == llm.CodeAuth || e.Code == llm.CodePermission || e.Code == llm.CodeAccountClosed {
 			e.Retryable = false
 		}
 		return nil, clean(e)
