@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -764,6 +765,27 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 	for _, p := range []string{filepath.Join(claudeDir, "settings.json"), filepath.Join(codexDir, "config.toml")} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s after disconnect: %v", p, err)
+		}
+	}
+}
+
+func TestInspectionSeparatesARefusedFileFromAnAddOnThatCannotRun(t *testing.T) {
+	for _, c := range []struct {
+		code    string
+		unknown bool
+		refuses bool
+	}{
+		{"refused", false, true},
+		{"invalid_request", false, true},
+		{"permission", false, true},
+		{"extension_unavailable", false, false},
+		{"extension_crashed", false, false},
+		{"incompatible", false, false},
+		{"refused", true, false},
+	} {
+		err := fmt.Errorf("add-on: %w", &host.AppToolError{Code: c.code, Unknown: c.unknown})
+		if got := refusesTheFile(err); got != c.refuses {
+			t.Errorf("refusesTheFile(%s, unknown %v) = %v, want %v", c.code, c.unknown, got, c.refuses)
 		}
 	}
 }

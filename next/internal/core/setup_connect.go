@@ -180,12 +180,19 @@ func fileError(err error) error {
 			return err
 		case te.Code == "incompatible":
 			return &editError{http.StatusConflict, "conflict", te.Message}
-		case slices.Contains([]string{"invalid_request", "refused", "conflict", "not_found", "permission"}, te.Code):
+		case slices.Contains(fileRefusalCodes, te.Code):
 			return &editError{http.StatusUnprocessableEntity, "refused", te.Message}
 		}
 		return &editError{http.StatusServiceUnavailable, "unavailable", te.Message}
 	}
 	return err
+}
+
+var fileRefusalCodes = []string{"invalid_request", "refused", "conflict", "not_found", "permission"}
+
+func refusesTheFile(err error) bool {
+	var te *host.AppToolError
+	return errors.As(err, &te) && !te.Unknown && slices.Contains(fileRefusalCodes, te.Code)
 }
 
 func knownRefusal(err error) bool {
