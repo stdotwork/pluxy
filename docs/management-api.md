@@ -1286,7 +1286,8 @@ days are read from hourly `usage/summary/YYYY-MM-DD.json` files, which stay when
 are pruned, and the current UTC day from memory and `usage/YYYY-MM-DD.jsonl`. A closed day is counted
 in whole UTC hours, so a `since` or `until` inside an hour on a closed day counts that whole hour.
 
-An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model`, the
+An event holds `seq`, the trace `id`, `timestamp`, `endpoint`, `stream`, the requested `model` (with its
+[thinking suffix](config.md#thinking-suffixes) when the client sent one: `gpt-5(high)`), the
 account's `upstream_model` when it differs, the `served_model` the upstream reply names, `provider`,
 `account` and `account_name` (the account's `name` when the request ran; an older record without it gets the account's `name` now, when the account still exists), `account_kind` (the account's credential `kind`: `oauth` for a sign-in, `api_key`, ...), `key_id` and `label`, `client_ip`, `failed`, `status`, `error_code`, `latency_ms`, `ttft_ms` and
 `tokens`. `error_code` is the failure's error code (`rate_limit`, `unavailable`, ...), or
