@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -67,6 +68,7 @@ type rateLimitObservation struct {
 	RetryDelayMS int64             `json:"retry_delay_ms,omitempty"`
 	ResetsAt     int64             `json:"resets_at,omitempty"`
 	Violations   []quotaViolation  `json:"violations,omitempty"`
+	Daily        bool              `json:"daily,omitempty"`
 }
 
 type rateLimitStore struct {
@@ -119,7 +121,7 @@ type googleErrorDetail struct {
 // googleError is the error body Google's APIs answer with (object or single-element array).
 type googleError struct {
 	Error struct {
-		Code    int                 `json:"code"`
+		Code    json.RawMessage     `json:"code"`
 		Message string              `json:"message"`
 		Status  string              `json:"status"`
 		Details []googleErrorDetail `json:"details"`
@@ -128,7 +130,7 @@ type googleError struct {
 
 func parseGoogleError(raw []byte) (googleError, bool) {
 	var single googleError
-	if json.Unmarshal(raw, &single) == nil && (single.Error.Code != 0 || single.Error.Status != "" || single.Error.Message != "" || len(single.Error.Details) > 0) {
+	if json.Unmarshal(raw, &single) == nil && (len(single.Error.Code) > 0 || single.Error.Status != "" || single.Error.Message != "" || len(single.Error.Details) > 0) {
 		return single, true
 	}
 	var list []googleError
@@ -178,6 +180,36 @@ func (g *googleError) retryDelay() int64 {
 	return 0
 }
 
+func (g *googleError) daily() bool {
+	if string(g.Error.Code) == `"quota_exceeded"` {
+		return true
+	}
+	for _, d := range g.Error.Details {
+		for _, v := range d.Violations {
+			if inferWindowSeconds(v.QuotaID, v.QuotaMetric) == secondsPerDay {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const secondsPerDay = 24 * 60 * 60
+
+var pacific, _ = time.LoadLocation("America/Los_Angeles")
+
+func dailyReset(now time.Time) time.Time {
+	t := now.In(pacific)
+	return time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, pacific)
+}
+
+func (g *googleError) untilReset(wait int64, now time.Time) int64 {
+	if !g.daily() {
+		return wait
+	}
+	return max(wait, dailyReset(now).Sub(now).Milliseconds())
+}
+
 func parseGoogleDuration(raw string) (time.Duration, error) {
 	return time.ParseDuration(strings.ToLower(strings.TrimSpace(raw)))
 }
@@ -223,6 +255,13 @@ func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parse
 		ObservedAt: now.UTC(),
 		Model:      redact.String(model),
 		Status:     redact.String(g.Error.Status),
+		Daily:      g.daily(),
+	}
+	if obs.Status == "" {
+		var code string
+		if json.Unmarshal(g.Error.Code, &code) == nil {
+			obs.Status = redact.String(code)
+		}
 	}
 	for _, d := range g.Error.Details {
 		switch {
@@ -265,6 +304,7 @@ func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parse
 	if delayMS == 0 && header != nil {
 		delayMS = sdk.RetryAfter(header.Get("Retry-After"), now)
 	}
+	delayMS = g.untilReset(delayMS, now)
 	obs.RetryDelayMS = delayMS
 	if delayMS > 0 {
 		obs.ResetsAt = obs.ObservedAt.Unix() + (delayMS+999)/1000
@@ -354,6 +394,7 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 				ResetsAt:      obs.ResetsAt,
 				WindowSeconds: inferWindowSeconds(v.QuotaID, v.QuotaMetric, v.Description),
 			}
+			usedUpForDay(&lim, obs.ObservedAt)
 			if v.QuotaValue != nil {
 				val := *v.QuotaValue
 				lim.Limit = &val
@@ -377,6 +418,10 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			ResetsAt:      obs.ResetsAt,
 			WindowSeconds: inferWindowSeconds(obs.Metadata["quota_limit"], obs.Metadata["quota_metric"]),
 		}
+		if obs.Daily {
+			lim.WindowSeconds = secondsPerDay
+		}
+		usedUpForDay(&lim, obs.ObservedAt)
 		if metaLimit != nil {
 			val := *metaLimit
 			lim.Limit = &val
@@ -426,6 +471,14 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		Limits:   limits,
 		Raw:      raw,
 	}, nil
+}
+
+func usedUpForDay(lim *protocol.QuotaLimit, observed time.Time) {
+	if lim.WindowSeconds != secondsPerDay {
+		return
+	}
+	none := 0.0
+	lim.ResetsAt, lim.Remaining = dailyReset(observed).Unix(), &none
 }
 
 func firstNonEmpty(vals ...string) string {

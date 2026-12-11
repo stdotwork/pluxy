@@ -42,9 +42,13 @@ func statusError(ctx context.Context, status int, header http.Header, raw []byte
 				case parsed.reason() != "":
 					e.Code = llm.CodeRateLimit
 				}
+				if parsed.daily() {
+					e.Code, e.QuotaWindowMinutes = llm.CodeQuota, secondsPerDay/60
+				}
 				if e.RetryAfterMS == 0 {
 					e.RetryAfterMS = parsed.retryDelay()
 				}
+				e.RetryAfterMS = parsed.untilReset(e.RetryAfterMS, now)
 			}
 		},
 	})
