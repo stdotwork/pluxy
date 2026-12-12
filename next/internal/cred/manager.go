@@ -1092,7 +1092,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 				return Record{}, err
 			}
 			continue
-		case found && cur.Home == home && sameLease(cur, r, a):
+		case found && cur.Home == home && sameLease(cur, m.store.Viewed(r), a):
 			return cur, nil
 		case found:
 			next, err := m.store.Update(cur.ID, cur.Registration, cur.Version, func(u *Record) {

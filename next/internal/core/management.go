@@ -23,6 +23,7 @@ func (c *Core) newManagement() *server.Management {
 	m.ConfigFileOnly = c.configAccountsFileOnly
 	m.EditConfigAccount = c.editConfigAccount
 	m.ReadsOnlyQuota = c.readsOnlyQuota
+	m.Shape = c.shapeOf
 	m.Redactor = accountRedactor{c.redactor}
 	m.Keys, m.LocalKey = c.keys, c.localKey
 	return m
