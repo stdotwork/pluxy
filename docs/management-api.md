@@ -624,7 +624,7 @@ keeps the files as they were, to put them back.
   instead of `~/.claude` or `~/.codex`, as the tool does: `files` and `config` give that folder's paths,
   and the state shown by `GET /setup` and `test` read it. The value must be an absolute path (422 `refused` otherwise);
   a folder that does not exist yet is made, as `~/.codex` is. Core passes only these two variables to
-  an add-on, and the desktop app does not pass them yet.
+  an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
   revoked, when its files changed since it was installed, or when it cannot run with this core.
