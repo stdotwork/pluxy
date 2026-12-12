@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/pkgstate"
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
@@ -406,6 +407,14 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	defer c.pkgOps.Unlock()
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok {
+		if !onlyTrial {
+			if removed, err := c.removeSettings(id); err != nil {
+				return fmt.Errorf("package %s is not installed, and the settings it left are not removed: %w", id, err)
+			} else if removed {
+				log.Printf("package %s is not installed: removed the settings it left", id)
+				return nil
+			}
+		}
 		return fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
 	}
 	if onlyTrial && !p.Trial {
@@ -422,27 +431,51 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 		c.retire(p.Previous.Restore(id))
 	}
 	c.counts.Remove(id)
-	forgetErr := c.calls.forget(id)
-	if forgetErr != nil {
+	var left []error
+	if forgetErr := c.calls.forget(id); forgetErr != nil {
 		log.Printf("removing the state of package %s: %v", id, forgetErr)
+		if !errors.Is(forgetErr, pkgstate.ErrSetAside) {
+			left = append(left, fmt.Errorf("its state is not removed: %w", forgetErr))
+		}
 	}
-	var settingsErr error
-	if !c.keepsSettingsOnRemove(id) {
-		c.settingsMu.Lock()
-		settingsErr = c.settings.Remove(id)
-		c.settingsMu.Unlock()
-	}
-	if settingsErr != nil {
-		log.Printf("removing the settings of package %s: %v", id, settingsErr)
+	if _, err := c.removeSettings(id); err != nil {
+		log.Printf("removing the settings of package %s: %v", id, err)
+		left = append(left, fmt.Errorf("its settings are not removed (remove the package again to retry): %w", err))
 	}
 	log.Printf("package %s %s removed", id, p.Version)
-	if settingsErr != nil {
-		return fmt.Errorf("package %s is removed, but its settings are not: %w", id, settingsErr)
-	}
-	if forgetErr != nil && !errors.Is(forgetErr, pkgstate.ErrSetAside) {
-		return fmt.Errorf("package %s is removed, but its state is not: %w", id, forgetErr)
+	if len(left) > 0 {
+		return fmt.Errorf("package %s is removed, but %w", id, errors.Join(left...))
 	}
 	return nil
+}
+
+func (c *Core) removeSettings(id string) (bool, error) {
+	if c.keepsSettingsOnRemove(id) {
+		return false, nil
+	}
+	c.settingsMu.Lock()
+	defer c.settingsMu.Unlock()
+	return c.settings.Remove(id)
+}
+
+func (c *Core) keepsSettingsOnRemove(id string) bool {
+	return c.yamlMovedSettingsTarget(id) || c.configRunsManifestOf(id)
+}
+
+func (c *Core) configRunsManifestOf(id string) bool {
+	b, err := private.ReadFile(c.opts.ConfigPath)
+	if err != nil {
+		return true
+	}
+	cfg, err := server.ParseConfig(b, c.opts.ConfigPath)
+	if err != nil {
+		return true
+	}
+	if cfg.Extension.Manifest == "" {
+		return false
+	}
+	m, err := host.LoadManifest(cfg.Extension.Manifest)
+	return err != nil || m.ID == id
 }
 
 func (c *Core) retire(p packages.Installed) {
