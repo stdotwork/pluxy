@@ -26,7 +26,7 @@ func TestDeviceCodeNumbersAreBounded(t *testing.T) {
 		name, interval, expiresIn string
 		wantWait                  time.Duration
 	}{
-		{"negative", "-5", "-5", defaultPollInterval},
+		{"negative", "-5", "-5", sdk.DefaultPollInterval},
 		{"max int64", maxInt64, maxInt64, sdk.MaxPollInterval},
 		{"wraps int64", wraps, wraps, sdk.MaxPollInterval},
 		{"285 years", longLife, longLife, sdk.MaxPollInterval},
@@ -141,5 +141,40 @@ func TestDeviceLoginPollsAgainAfterAThrottleAndAnOutage(t *testing.T) {
 	}
 	if polls != 3 {
 		t.Errorf("polls = %d, want 3", polls)
+	}
+}
+
+func TestDeviceLoginPollsUntilTheCodeExpires(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/oauth/device_authorization":
+			io.WriteString(w, `{"device_code":"dc","user_code":"UC","verification_uri":"https://example.invalid/verify","expires_in":1800,"interval":1}`)
+		case "/api/oauth/token":
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":"authorization_pending"}`)
+		}
+	}))
+	defer ts.Close()
+	t.Setenv(protocol.EnvTestLoginHosts, "1")
+	set, err := readSettings([]byte(`{"auth_base_url":"` + ts.URL + `"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left time.Duration
+	old := waitPoll
+	waitPoll = func(ctx context.Context, _ time.Duration) bool {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Error("the poll has no deadline")
+			return false
+		}
+		left = time.Until(deadline)
+		return false
+	}
+	defer func() { waitPoll = old }()
+	deviceLogin(context.Background(), set, promptFunc(func(protocol.Prompt) {}))
+	if left < 29*time.Minute || left > 30*time.Minute {
+		t.Errorf("the poll runs for %v more, want the 30 minutes Kimi said the code lives", left)
 	}
 }

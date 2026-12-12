@@ -264,7 +264,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
   extension's own screen or classifier returns, and is retryable only when the probe was never
-  sent. The API key sign-ins of Gemini and xAI use it. Gemini checks a Gemini API key against the
+  sent. The API key sign-ins of Gemini, Kimi and xAI use it. Gemini checks a Gemini API key against the
   model list, and a Vertex AI express mode key with a `countTokens` request, the cheapest call express
   mode serves.
 - `sdk.DecodeSettings` reads an account's settings JSON for an extension's `readSettings` (invalid
@@ -282,7 +282,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   over, and sends each poll with the call's context. It removes the device code from every error,
   and the approving reply's `access_token`, `refresh_token` and `id_token` from the error the
   extension's grant step returns. An error that held a secret, in its text or in an error it wraps,
-  is replaced by one that wraps nothing. Codex's and xAI's device sign-ins poll with it; Codex
+  is replaced by one that wraps nothing. Codex's, Kimi's and xAI's device sign-ins poll with it; Codex
   takes 403 and 404 as "not approved yet", as the official Codex client does.
 - `sdk.LoginRefused` is the `auth` error on the credential that a sign-in ends with when the
   provider refuses it, and `sdk.RandomString` makes a sign-in's PKCE verifier, state and nonce.
@@ -293,9 +293,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   redirect with a 400, asks again after a paste that is not this sign-in's result, and closes the
   listener when it returns. `sdk.CallbackPorts` reads a method's `callback_port` input. The Codex,
   Claude and Antigravity browser sign-ins use it.
-  `next/examples/oauth` uses all three; the provider extensions other than xAI still carry their
-  own copies of the API key helper, and all but Codex and xAI their own copies of the device-code
-  helper.
+  `next/examples/oauth` uses all three; the provider extensions other than Gemini, Kimi and xAI still
+  carry their own copies of the API key helper, and all but Codex, Kimi and xAI their own copies of
+  the device-code helper.
 - A `check` handler never generates, and a quota read never spends from the plan.
 - A login's identity must tell upstream accounts apart: core refuses a later sign-in to the same
   account as someone else.
