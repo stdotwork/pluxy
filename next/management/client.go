@@ -25,6 +25,8 @@ type Client struct {
 	URL  string
 	Key  string
 	HTTP *http.Client
+	// IfMatch, when set, is sent as the If-Match header of every call.
+	IfMatch string
 	// IdleTimeout is how long Stream waits for the next bytes of a reply; zero means defaultStreamIdle.
 	IdleTimeout time.Duration
 }
@@ -73,7 +75,33 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	if c.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Key)
 	}
+	if c.IfMatch != "" {
+		req.Header.Set("If-Match", c.IfMatch)
+	}
 	return req, nil
+}
+
+func (c *Client) ConfigVersion(ctx context.Context) (string, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, "/settings", nil, "", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", &UnreachableError{URL: c.URL, Err: err}
+	}
+	defer resp.Body.Close()
+	b, err := c.readReply(resp.Body, http.MethodGet, "/settings")
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", apiError(resp, b)
+	}
+	return resp.Header.Get("ETag"), nil
 }
 
 func (c *Client) Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error) {

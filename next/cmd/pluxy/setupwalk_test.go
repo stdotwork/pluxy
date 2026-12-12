@@ -17,6 +17,7 @@ import (
 
 type fakeWalk struct {
 	mu          sync.Mutex
+	switchTags  []string
 	srv         *httptest.Server
 	firstRun    bool
 	scanPolls   int
@@ -162,7 +163,11 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 	case call == "POST /setup/done":
 		f.firstRun = false
 		write(map[string]any{"first_run": false})
+	case call == "GET /settings":
+		w.Header().Set("ETag", `"sha256:seen"`)
+		write(map[string]any{})
 	case call == "POST /setup/switch":
+		f.switchTags = append(f.switchTags, r.Header.Get("If-Match"))
 		if body["dry_run"] == true {
 			write(map[string]any{"dry_run": true, "done": false, "address": "127.0.0.1:8317", "steps": []any{map[string]any{"what": "import", "status": "would"}}, "advice": []any{}})
 			return
@@ -531,6 +536,9 @@ func TestSetupWalkSwitchStep(t *testing.T) {
 		got := f.sent("POST /setup/switch")
 		if len(got) != 2 || got[0]["dry_run"] != true || got[1]["dry_run"] == true || got[1]["config"] != "~/cliproxyapi/config.yaml" {
 			t.Errorf("switch requests: %v", got)
+		}
+		if want := []string{"", `"sha256:seen"`}; !slices.Equal(f.switchTags, want) {
+			t.Errorf("If-Match of the plan and the switch = %q, want %q", f.switchTags, want)
 		}
 	})
 	t.Run("s records the skip", func(t *testing.T) {
