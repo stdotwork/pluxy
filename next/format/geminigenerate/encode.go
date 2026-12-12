@@ -107,6 +107,16 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if o.CandidateCount >= 1 {
 		e.candidateCount(req, opts, o.CandidateCount, llm.CandidateCountPath(req), gen)
 	}
+	if o.TopK != nil {
+		gen["topK"] = *o.TopK
+	}
+	if len(o.ResponseModalities) > 0 {
+		modalities := make([]string, len(o.ResponseModalities))
+		for i, m := range o.ResponseModalities {
+			modalities[i] = strings.ToUpper(m)
+		}
+		gen["responseModalities"] = modalities
+	}
 	if rf := o.ResponseFormat; rf != nil {
 		switch rf.Type {
 		case llm.ResponseFormatJSONObject:

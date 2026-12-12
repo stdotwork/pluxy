@@ -693,6 +693,13 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		return s
 	}
 	lost = append(lost, candLost...)
+	req, topKLost := downgradeTopKModalities(e.info.ProtocolMinor, e.manifest.ID, req)
+	if perr := refuseTopKModalities(e.manifest.ID, e.info.ProtocolMinor, req, topKLost); perr != nil {
+		s := &Stream{}
+		s.fail(perr)
+		return s
+	}
+	lost = append(lost, topKLost...)
 	req = downgradeWebSearch(e.info.ProtocolMinor, req)
 	req = downgradeCodeExecution(e.info.ProtocolMinor, req)
 	redact := e.accountRedactor(account, proxy)

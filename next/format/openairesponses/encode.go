@@ -129,6 +129,12 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if o.CandidateCount > 1 {
 		e.lose(llm.LossDropped, llm.CandidateCountPath(req), "Responses has no candidate count setting")
 	}
+	if o.TopK != nil {
+		e.lose(llm.LossDropped, llm.TopKPath(req), "Responses has no top_k setting")
+	}
+	if len(o.ResponseModalities) > 0 {
+		e.lose(llm.LossDropped, llm.ResponseModalitiesPath(req), "Responses has no response modalities setting")
+	}
 	if len(o.Stop) > 0 {
 		e.lose(llm.LossDropped, "stop", "Responses has no stop sequences")
 	}

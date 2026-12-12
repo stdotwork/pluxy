@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.68
+# pluxy extension protocol, version 0.69
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -1545,7 +1545,7 @@ the extension parses from `native.body`.
 | `stream` | Whether the client asked for a streamed reply. Core always receives events; this only tells the extension how the client is being served, in case the upstream call should match. |
 | `items` | The conversation, in order. Absent in a [native-only call](#native-only-calls), as are `tools` and `origin`. |
 | `tools` | Tools the model may call: function tools (`parameters` is a JSON Schema), canonical `web_search` tools (since 0.29), or `native` tools (see below). |
-| `options` | Generation options; any field may be absent: `max_output_tokens`, `temperature`, `top_p`, `stop`, `tool_choice` (`mode`: `auto`, `none`, `required`, `tool` with `name`, or, since 0.30, `code_execution`; since 0.26 `allowed`: the tool names the model may choose from, with `mode` `auto` or `required`), `parallel_tool_calls`, `response_format` (`type`: `text`, `json_object` or `json_schema` with `name`, `description`, `schema`, `strict`), `reasoning_effort` (as the client named it), `service_tier` and `verbosity` (since 0.28; see below), `thinking_suffix` (since 0.2; see below). An extension below 0.26 cannot read `tool_choice.allowed`: core sends the choice without the list and keeps only the function tools the list names in `tools`, so the model can still call only those, and refuses the request as invalid when the list names none of them. |
+| `options` | Generation options; any field may be absent: `max_output_tokens`, `temperature`, `top_p`, `stop`, `tool_choice` (`mode`: `auto`, `none`, `required`, `tool` with `name`, or, since 0.30, `code_execution`; since 0.26 `allowed`: the tool names the model may choose from, with `mode` `auto` or `required`), `parallel_tool_calls`, `response_format` (`type`: `text`, `json_object` or `json_schema` with `name`, `description`, `schema`, `strict`), `reasoning_effort` (as the client named it), `service_tier` and `verbosity` (since 0.28; see below), `top_k` and `response_modalities` (since 0.69; see below), `thinking_suffix` (since 0.2; see below). An extension below 0.26 cannot read `tool_choice.allowed`: core sends the choice without the list and keeps only the function tools the list names in `tools`, so the model can still call only those, and refuses the request as invalid when the list names none of them. |
 | `native` | The client's original request body and its format, when core received one; `headers` holds the client's request headers that belong to that format, by lower-case name (for `anthropic.messages`: `anthropic-version` and `anthropic-beta`, and the headers the client names itself with: `user-agent`, `x-app`, `anthropic-dangerous-direct-browser-access`, `x-claude-code-session-id`, `x-client-request-id`, the `x-stainless-*` headers of Anthropic's SDKs, `x-client-app` and `x-anthropic-additional-protection`; and Claude Code's subagent, request and remote-session headers (`x-claude-code-agent-id`, `x-claude-code-parent-agent-id`, `x-claude-code-agent-type`, `x-claude-code-request-class`, `x-claude-code-prev-tool-durations`, `x-claude-code-compaction`, `x-claude-code-context-compacted`, `x-claude-remote-container-id`, `x-claude-remote-session-id`), which an extension should send upstream only for a request that names itself as Claude Code (`anthropicmessages.IsClaudeCode`: `x-app: cli`, a `claude-cli/` User-Agent and the `claude-code-20250219` beta); for `openai.responses`: the headers the Codex CLI sends: `session-id`, `thread-id`, `x-codex-window-id`, `x-codex-turn-metadata`, `x-codex-turn-state`, `x-codex-beta-features`, `x-client-request-id`, `version`, `originator`, `user-agent`, `x-openai-internal-codex-responses-lite`, `x-openai-subagent` and `x-codex-parent-thread-id` (both sent in sub-agent sessions), and `x-codex-exclude` and `x-codex-exclude-stream-fields` (fields the client asks the upstream to leave out of its reply); for `openai.chat`, `user-agent`)). |
 | `origin` | The request's top-level fields that have no place in the model (see Origin below). |
 | `drop_policy` | What to do when building a request would drop part of this one, whether core is building it for an extension below a minor version it needs (0.25's tool result parts, 0.28's service tier and verbosity) or the extension is building the upstream request: `report` (default: send what can be sent and report the losses) or `reject` (refuse with `unsupported`; since 0.16 the error's `dropped` names what could not be carried, which the message may name too). |
@@ -1636,6 +1636,24 @@ core puts the count back where the client wrote it in `origin.raw` (`n` or
 `generationConfig.candidateCount`), so a same-format body still carries it and an encoder for
 another format reports it as dropped itself. Only when core cannot put it back does it list the
 count as a dropped loss in the reply's translation report, and refuse the request when its
+`drop_policy` is `reject`.
+
+**Top-k and response modalities.** Since 0.69, `options.top_k` is the number of most likely
+tokens the client asked to sample from, and `options.response_modalities` the kinds of output it
+asked for, from Gemini's `generationConfig.topK` and `generationConfig.responseModalities`; absent
+means the client named none. `top_k` is set only for a whole number of 1 or more, and
+`response_modalities` only for a list of strings, lower-cased (`text`, `image`, `audio`, or another
+value as the client wrote it, lower-cased): anything else stays in `origin.raw` as the client wrote
+it. Both leave `origin.raw` when core reads them, so an extension that builds its upstream request
+from `origin.raw` alone no longer sends them. It builds the request from the options where it
+knows its upstream takes the same setting (`top_k` and `modalities` on a Chat Completions upstream
+whose own API reference documents them, `topK` and `responseModalities` on Gemini), and otherwise
+reports them as dropped losses at the client's field (`generationConfig.topK` and
+`generationConfig.responseModalities`). A body sent as the client wrote it (`native.body`) already
+holds them. An extension below 0.69 does not get the options: core puts them back where the client
+wrote them in a Gemini `origin.raw`, so a same-format body still carries them and an encoder for
+another format reports them as dropped itself. Only when core cannot put them back does it list
+each as a dropped loss in the reply's translation report, and refuse the request when its
 `drop_policy` is `reject`.
 
 **Web search tool.** Since 0.29, a tool with `type: "web_search"` is a canonical provider-hosted
@@ -3122,7 +3140,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.68. An extension reports the minor version it
+raise the minor version: this document is version 0.69. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3200,4 +3218,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.66 | A model's `native` entry in the `codex.models` format ([models](#models)), and with it the `entry` of each model in a [`codex.models`](#codexmodels) call. |
 | 0.67 | A login method's `access` ([Login and refresh](#login-and-refresh)). |
 | 0.68 | `token_prefixes` in `credential` ([`describe`](#describe)). |
+| 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
 
