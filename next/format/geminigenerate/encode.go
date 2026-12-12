@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/opaque"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
+	"github.com/stdotwork/pluxy/next/format/internal/videoinput"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -590,6 +591,15 @@ func (e *encoder) parts(it llm.Item, msgPath string, textDocs bool) (parts []jso
 				parts = append(parts, p.Data)
 				sendable = true
 				continue
+			}
+			if url, ok := videoinput.URL(p); ok && !mediainput.IsDataURL(url) {
+				var problem string
+				if part, problem = e.media(llm.Part{Type: llm.PartFile, URL: url, Origin: p.Origin}); problem != "" {
+					e.lose(llm.LossDropped, pp, "GenerateContent cannot take this video: "+problem)
+					dropped = true
+					continue
+				}
+				break
 			}
 			if p.Format == llm.FormatAnthropicMessages && textDocs {
 				if text, title, ok := textdoc.FromAnthropic(p.Data); ok {
