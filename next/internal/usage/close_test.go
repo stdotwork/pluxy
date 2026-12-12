@@ -37,7 +37,6 @@ func TestCloseWaitsForAWriterThatKeepsWriting(t *testing.T) {
 func TestCloseGivesUpOnAWriterThatStopsWriting(t *testing.T) {
 	c := &clock{t: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
 	release := make(chan struct{})
-	defer close(release)
 	writing := make(chan struct{}, 1)
 	s, err := openStore(Options{Dir: t.TempDir()}, c.now, func(_ string, _ []byte) error {
 		select {
@@ -51,6 +50,10 @@ func TestCloseGivesUpOnAWriterThatStopsWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.closeTimeout = 200 * time.Millisecond
+	defer func() {
+		close(release)
+		<-s.done
+	}()
 
 	s.Add(Event{Timestamp: c.now(), Model: "stuck"})
 	<-writing
