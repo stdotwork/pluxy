@@ -52,7 +52,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 		host := onOpenAIHost(s, a)
 		var narrowed []llm.Loss
 		if host {
-			r, narrowed = narrowToModel(r)
+			r, narrowed = narrowToModel(accountID, r)
 		}
 		enc, losses, err := openairesponses.EncodeRequestWith(r, openairesponses.EncodeOptions{
 			ServiceTier:   host,
@@ -254,19 +254,15 @@ func clampEffortTo(effort string, levels []string) (string, bool) {
 	return effort, false
 }
 
-func modelEffortLevels(model string) []string {
-	templates := clientTemplates()
-	t, ok := templates[model]
-	if !ok {
-		t, ok = templates[strings.ToLower(model)]
-	}
+func modelEffortLevels(accountID, model string) []string {
+	v, ok := shapeField(accountID, model, "supported_reasoning_levels")
 	if !ok {
 		return nil
 	}
 	var levels []struct {
 		Effort string `json:"effort"`
 	}
-	if json.Unmarshal(t["supported_reasoning_levels"], &levels) != nil {
+	if json.Unmarshal(v, &levels) != nil {
 		return nil
 	}
 	out := make([]string, 0, len(levels))
@@ -285,7 +281,7 @@ func (h *shaper) clampEffort() {
 	if json.Unmarshal(r["effort"], &effort) != nil || effort == "" {
 		return
 	}
-	levels := modelEffortLevels(h.model)
+	levels := modelEffortLevels(h.accountID, h.model)
 	if len(levels) == 0 {
 		return
 	}

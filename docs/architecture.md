@@ -323,9 +323,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   reasoning levels and points `upgrade` at a served name (`next/extensions/codex/client_models.go`).
   A model with no entry (an API-key account's, or while a list is unread) falls back to the
   hand-refreshed copy (`next/extensions/codex/client_models.json`, from `codex_client_models.json`
-  in the router-for-me/models repository). That copy also serves the extension's per-model service
-  tiers, verbosity and reasoning clamp, and the desktop app's Codex setup tool embeds it
-  (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its templates.
+  in the router-for-me/models repository). The extension's per-model service tiers, verbosity and
+  reasoning clamp read the account's own entry (`supported_reasoning_levels`, `service_tiers`,
+  `support_verbosity`, kept per account each time its list is read) and fall back to that copy for
+  a field the entry lacks, a model with no entry, or an account whose list is unread. The desktop
+  app's Codex setup tool embeds the copy for the model list file it writes for a Codex CLI older
+  than 0.166.0 (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its
+  templates.
 - A Codex account's routing list is read from its upstream: a ChatGPT subscription's from the
   backend's `/models`, an API key's from `GET /models` under its `base_url` (`https://api.openai.com/v1`
   by default). An API key's list keeps the ids whose name does not mark a model the Responses API

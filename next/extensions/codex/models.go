@@ -251,8 +251,9 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 
 	plan := strings.ToLower(strings.TrimSpace(a.planType))
 	var (
-		models []protocol.Model
-		seen   = make(map[string]bool)
+		models  []protocol.Model
+		seen    = make(map[string]bool)
+		entries = make(map[string]json.RawMessage)
 	)
 	for _, entry := range payload.Models {
 		var item struct {
@@ -279,6 +280,7 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 			}
 		}
 		seen[slug] = true
+		entries[slug] = entry
 		var modalities []string
 		for _, m := range item.InputModalities {
 			if m = strings.TrimSpace(m); m != "" {
@@ -301,6 +303,7 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 	if len(models) == 0 {
 		return modelReadFailure(ctx, call, "the list holds no model for the account")
 	}
+	rememberShapes(call.Account.ID, entries)
 	modelReadOK(call.Account.ID)
 	return withImageModels(models, seen), true
 }
