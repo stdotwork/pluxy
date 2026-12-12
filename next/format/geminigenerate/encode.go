@@ -107,6 +107,12 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if o.CandidateCount >= 1 {
 		e.candidateCount(req, opts, o.CandidateCount, llm.CandidateCountPath(req), gen)
 	}
+	if o.TopK != nil {
+		gen["topK"] = *o.TopK
+	}
+	if len(o.ResponseModalities) > 0 {
+		gen["responseModalities"] = o.ResponseModalities
+	}
 	if rf := o.ResponseFormat; rf != nil {
 		switch rf.Type {
 		case llm.ResponseFormatJSONObject:
