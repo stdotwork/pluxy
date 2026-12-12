@@ -92,7 +92,16 @@ const loginMarker = `{"login":1}`
 
 func main() {
 	if _, err := os.Stat("slow-start"); err == nil {
-		time.Sleep(2 * time.Second)
+		if err := os.WriteFile("slow-started", nil, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "testext:", err)
+			os.Exit(5)
+		}
+		for {
+			if _, err := os.Stat("release-start"); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 	if _, err := os.Stat("crash-on-start"); err == nil {
 		fmt.Fprintln(os.Stderr, "testext: crash-on-start is set")
