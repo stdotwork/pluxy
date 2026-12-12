@@ -635,6 +635,45 @@ describe("the page", () => {
     expect(attr(parts(again.root, "home-quota")[0] as FakeNode, "data-view")).toBe("account");
   });
 
+  test("a quota-only account's credit balance shows on its card, beside any windows it reports", async () => {
+    forgetWindows();
+    const ollama = "pluxy/ollama-quota";
+    const quota = (limits: Windows["limits"]) => ({
+      quota: { limits },
+      fetched_at: new Date().toISOString(),
+    });
+    const balance = { id: "purchased_credit", label: "Purchased credit", unit: "usd", remaining: 7.25 };
+    const included = { id: "included_credit", label: "Included credit", unit: "usd", remaining: 3.2 };
+    const weekly = { id: "weekly", window_seconds: 604_800, used_percent: 45 };
+    const accounts = list(
+      account("balance-only", {
+        extension: ollama,
+        kind: "api_key",
+        quota_only: true,
+        quota: quota([balance]),
+      }),
+      account("both", {
+        extension: ollama,
+        kind: "api_key",
+        quota_only: true,
+        quota: quota([included, balance, weekly]),
+      }),
+    );
+    const page = await mount([
+      {
+        ...good,
+        accounts,
+        status: ok({ ...statusBody, extensions: [...statusBody.extensions, { id: ollama }] }),
+      },
+    ]);
+    const balances = parts(page.root, "home-balance").map((b) => b.textContent);
+    expect(balances).toEqual([
+      "Purchased credit$7.25 left",
+      "Included credit$3.20 left",
+      "Purchased credit$7.25 left",
+    ]);
+  });
+
   test("by time, quota is called full only when every reading says so", async () => {
     const byTime = async (usedPercent?: number) => {
       forgetWindows();
