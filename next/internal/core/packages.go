@@ -426,7 +426,16 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	if forgetErr != nil {
 		log.Printf("removing the state of package %s: %v", id, forgetErr)
 	}
+	c.settingsMu.Lock()
+	settingsErr := c.settings.Remove(id)
+	c.settingsMu.Unlock()
+	if settingsErr != nil {
+		log.Printf("removing the settings of package %s: %v", id, settingsErr)
+	}
 	log.Printf("package %s %s removed", id, p.Version)
+	if settingsErr != nil {
+		return fmt.Errorf("package %s is removed, but its settings are not: %w", id, settingsErr)
+	}
 	if forgetErr != nil && !errors.Is(forgetErr, pkgstate.ErrSetAside) {
 		return fmt.Errorf("package %s is removed, but its state is not: %w", id, forgetErr)
 	}

@@ -956,7 +956,7 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files, those of its previous version too; its accounts stay.
+Remove a package's files, those of its previous version too, and the settings it kept (`pluxy ext settings`); its accounts stay.
 
 ### `pluxy ext update [id...]`
 

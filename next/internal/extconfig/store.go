@@ -90,6 +90,27 @@ func (st *Store) load(id string) (Stored, error) {
 	return v, nil
 }
 
+func (st *Store) Remove(id string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	pub, file, err := st.names(id)
+	if err != nil {
+		return err
+	}
+	root, err := st.publisher(pub, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func (st *Store) Change(id string, s *Schema, change Values) (Stored, error) {
 	fail := func(err error) (Stored, error) { return Stored{}, err }
 	st.mu.Lock()
