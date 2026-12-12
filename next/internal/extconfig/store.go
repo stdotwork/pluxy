@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const maxFile = 4 << 20
@@ -25,7 +26,7 @@ func NewStore(dir string) *Store { return &Store{dir: dir} }
 
 func (st *Store) names(id string) (pub, file string, err error) {
 	pub, name, ok := strings.Cut(id, "/")
-	if !ok || pub == "" || name == "" || strings.ContainsAny(name, `/\`) || !filepath.IsLocal(pub) || !filepath.IsLocal(name) {
+	if !ok || !protocol.ValidPackageID(id) || !filepath.IsLocal(pub) || !filepath.IsLocal(name) {
 		return "", "", fmt.Errorf("extension ID %q is not publisher/name", id)
 	}
 	return pub, name + ".json", nil
@@ -133,7 +134,7 @@ type limited struct {
 
 func (l *limited) Read(p []byte) (int, error) {
 	if l.n <= 0 {
-		return 0, errors.New("file is larger than 1 MiB")
+		return 0, fmt.Errorf("file is larger than %d MiB", maxFile>>20)
 	}
 	if int64(len(p)) > l.n {
 		p = p[:l.n]
