@@ -109,7 +109,7 @@ func TestAPIKeyLoginLimits(t *testing.T) {
 	}
 }
 
-func TestAPIKeyLoginRetriesOnlyALimit(t *testing.T) {
+func TestAPIKeyLoginAnswerIsNotRetryable(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		status    int
@@ -117,8 +117,8 @@ func TestAPIKeyLoginRetriesOnlyALimit(t *testing.T) {
 		code      string
 		retryable bool
 	}{
-		{"rate limit", 429, `{"error":{"message":"Rate limit reached","type":"rate_limit_reached_error"}}`, llm.CodeRateLimit, true},
-		{"quota", 429, `{"error":{"message":"You exceeded your current quota","type":"exceeded_current_quota_error"}}`, llm.CodeQuota, true},
+		{"rate limit", 429, `{"error":{"message":"Rate limit reached","type":"rate_limit_reached_error"}}`, llm.CodeRateLimit, false},
+		{"quota", 429, `{"error":{"message":"You exceeded your current quota","type":"exceeded_current_quota_error"}}`, llm.CodeQuota, false},
 		{"suspended account", 403, `{"error":{"message":"Your account has been suspended","type":"permission_error"}}`, llm.CodeAccountClosed, false},
 		{"disabled account", 400, `{"error":{"message":"This account has been disabled"}}`, llm.CodeAccountClosed, false},
 		{"model not found", 404, `{"error":{"message":"gone","code":"model_not_found"}}`, llm.CodeNotFound, false},

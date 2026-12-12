@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,8 +19,6 @@ import (
 const clientID = "17e5f671-d194-4dfb-9706-5516cb48c098"
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
-
-const defaultPollInterval = 5 * time.Second
 
 const refreshLead = 5 * time.Minute
 
@@ -44,7 +41,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 		return nil, err
 	}
 	if call.Method == "api_key" {
-		return apiKeyLogin(ctx, set, call.Input["api_key"])
+		return apiKeyLogin(ctx, set, call)
 	}
 	if call.Method != "device" {
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
@@ -52,16 +49,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	return deviceLogin(ctx, set, s)
 }
 
-var waitPoll = func(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
+var waitPoll func(ctx context.Context, d time.Duration) bool
 
 func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant, error) {
 	deviceID := newDeviceID()
@@ -87,50 +75,30 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 	}); err != nil {
 		return nil, err
 	}
-	interval := defaultPollInterval
-	if d := sdk.BoundSeconds(dc.Interval, sdk.MaxPollInterval); d > 0 {
-		interval = d
-	}
-	if lifetime > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, time.Now().Add(lifetime))
-		defer cancel()
-	}
-	expired := func(parent error) error {
-		if errors.Is(parent, context.DeadlineExceeded) && lifetime > 0 {
-			return sdk.LoginRefused("the code expired before it was approved; start the login again")
-		}
-		return parent
-	}
-	for {
-		if !waitPoll(ctx, interval) {
-			return nil, expired(ctx.Err())
-		}
-		var tr tokenResponse
-		f := oauthPost(ctx, set.AuthBaseURL+"/api/oauth/token", deviceID, url.Values{
-			"client_id": {clientID}, "device_code": {dc.DeviceCode}, "grant_type": {deviceGrant},
-		}, &tr)
-		if f == nil {
+	return sdk.PollDevice(ctx, sdk.DevicePoll{
+		Request: func(ctx context.Context) (*http.Request, error) {
+			return oauthRequest(ctx, set.AuthBaseURL+"/api/oauth/token", deviceID, url.Values{
+				"client_id": {clientID}, "device_code": {dc.DeviceCode}, "grant_type": {deviceGrant},
+			})
+		},
+		Grant: func(_ context.Context, body []byte) (*protocol.Grant, error) {
+			var tr tokenResponse
+			if err := json.Unmarshal(body, &tr); err != nil {
+				return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the reply is not valid JSON: " + err.Error(), Scope: llm.ScopeEndpoint}
+			}
 			if err := tr.requireToken(); err != nil {
 				return nil, err
 			}
 			return &protocol.Grant{Credential: tr.credential(deviceID, "")}, nil
-		}
-		if ctx.Err() != nil {
-			return nil, expired(ctx.Err())
-		}
-		switch f.code {
-		case "authorization_pending":
-		case "slow_down":
-			interval += 5 * time.Second
-		case "access_denied":
-			return nil, sdk.LoginRefused("the sign-in was denied")
-		case "expired_token":
-			return nil, sdk.LoginRefused("the code expired before it was approved; start the login again")
-		default:
-			return nil, tokenError(f)
-		}
-	}
+		},
+		Client:    authClient,
+		Interval:  sdk.BoundSeconds(dc.Interval, sdk.MaxPollInterval),
+		ExpiresIn: lifetime,
+		MaxWait:   sdk.MaxLoginWait,
+		Secrets:   []string{dc.DeviceCode},
+		Service:   "Kimi's login",
+		Wait:      waitPoll,
+	})
 }
 
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
@@ -207,14 +175,22 @@ type oauthFailure struct {
 	sent         bool
 }
 
-func oauthPost(ctx context.Context, endpoint, deviceID string, form url.Values, out any) *oauthFailure {
+func oauthRequest(ctx context.Context, endpoint, deviceID string, form url.Values) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return &oauthFailure{err: err}
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	deviceHeaders(req.Header, deviceID)
+	return req, nil
+}
+
+func oauthPost(ctx context.Context, endpoint, deviceID string, form url.Values, out any) *oauthFailure {
+	req, err := oauthRequest(ctx, endpoint, deviceID, form)
+	if err != nil {
+		return &oauthFailure{err: err}
+	}
 	req, sent := sdk.TrackSend(req)
 	resp, err := authClient.Do(req)
 	if err != nil {
@@ -257,43 +233,17 @@ func tokenError(f *oauthFailure) error {
 	return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("Kimi's login answered %d (%s)", f.status, f.code), Status: f.status, ProviderCode: f.code, Scope: llm.ScopeEndpoint}
 }
 
-func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "enter an API key", Scope: llm.ScopeRequest}
-	}
-	credential := &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}
-	redact := protocol.NewRedactor(credential)
-	clean := func(e *llm.Error) error {
-		e = redact.Event(llm.Event{Type: llm.EventError, Error: e}).Error
-		e.Message = sdk.LoginText(e.Message)
-		e.ProviderCode = sdk.LoginCode(e.ProviderCode)
-		e.Raw = nil
-		return e
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/v1/models", nil)
-	if err != nil {
-		return nil, clean(&llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url", Scope: llm.ScopeCredential})
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	req.Header.Set("Accept", "application/json")
-	req, sent := sdk.TrackSend(req)
-	resp, err := client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+func apiKeyLogin(ctx context.Context, set settings, call sdk.LoginCall) (*protocol.Grant, error) {
+	probe := func(ctx context.Context, key string) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/v1/models", nil)
+		if err != nil {
+			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url", Scope: llm.ScopeCredential}
 		}
-		return nil, clean(&llm.Error{Code: llm.CodeUnavailable, Message: "could not reach the model list: " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint})
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Accept", "application/json")
+		return req, nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
-		return &protocol.Grant{Credential: credential}, nil
-	}
-	e := replyError(resp, "")
-	e.Retryable = e.Retryable && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota)
-	return nil, clean(e)
+	return sdk.APIKeyLogin(ctx, call, probe, nil, sdk.KeyClient(client), sdk.KeyService("Kimi's model list"))
 }
 
 type leaseData struct {
