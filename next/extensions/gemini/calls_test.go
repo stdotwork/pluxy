@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -45,7 +45,7 @@ func TestFixTurnsOrdersNativeFunctionResponses(t *testing.T) {
 			if err := json.Unmarshal(out, &got); err != nil || len(got.Contents) != 3 {
 				t.Fatalf("fixTurns gave %s (%v)", out, err)
 			}
-			if !jsonEqual(got.Contents[2].Parts, c.want) {
+			if !jsonEqual(t, got.Contents[2].Parts, c.want) {
 				t.Errorf("responses %s, want %s", got.Contents[2].Parts, c.want)
 			}
 		})
@@ -70,9 +70,12 @@ func TestNativeUnansweredCallIsSentAsWritten(t *testing.T) {
 	}
 }
 
-func jsonEqual(a json.RawMessage, b string) bool {
+func jsonEqual[A, B ~string | ~[]byte](t testing.TB, a A, b B) bool {
+	t.Helper()
 	var x, y any
-	return json.Unmarshal(a, &x) == nil && json.Unmarshal([]byte(b), &y) == nil && fmt.Sprint(x) == fmt.Sprint(y)
+	mustUnmarshal(t, []byte(a), &x)
+	mustUnmarshal(t, []byte(b), &y)
+	return reflect.DeepEqual(x, y)
 }
 
 type recorder struct{ events []llm.Event }
@@ -236,7 +239,7 @@ func TestVertexNativeOrderKeepsSignatures(t *testing.T) {
 		`{"functionCall":{"id":"fc-b","name":"get_time","args":{}}}]},` +
 		`{"role":"user","parts":[{"functionResponse":{"id":"fc-a","name":"get_weather","response":{"c":4}}},` +
 		`{"functionResponse":{"id":"fc-b","name":"get_time","response":{"t":"12:00"}}}]}]}`
-	if !jsonEqual(reqs[0].Body, want) {
+	if !jsonEqual(t, reqs[0].Body, want) {
 		t.Errorf("Vertex got %s, want %s", reqs[0].Body, want)
 	}
 }

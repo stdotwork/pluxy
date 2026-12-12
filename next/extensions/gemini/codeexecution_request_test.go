@@ -136,7 +136,7 @@ func TestCodeExecutionToGemini(t *testing.T) {
 				var got struct {
 					Tools []map[string]json.RawMessage `json:"tools"`
 				}
-				_ = json.Unmarshal(body, &got)
+				mustUnmarshal(t, body, &got)
 				if len(got.Tools) != 0 {
 					t.Errorf("third-party: expected no tools, got %v", got.Tools)
 				}
@@ -180,7 +180,7 @@ func TestCodeExecutionToGeminiModelGating(t *testing.T) {
 		var got struct {
 			Tools []map[string]json.RawMessage `json:"tools"`
 		}
-		_ = json.Unmarshal(body, &got)
+		mustUnmarshal(t, body, &got)
 		if len(got.Tools) != 1 || got.Tools[0]["codeExecution"] == nil {
 			t.Errorf("model %s: tools = %v, want codeExecution", model, got.Tools)
 		}
@@ -216,7 +216,7 @@ func TestCodeExecutionToGeminiModelGating(t *testing.T) {
 		var got struct {
 			Tools []map[string]json.RawMessage `json:"tools"`
 		}
-		_ = json.Unmarshal(body, &got)
+		mustUnmarshal(t, body, &got)
 		if len(got.Tools) != 0 {
 			t.Errorf("model %s: expected no tools, got %v", model, got.Tools)
 		}
@@ -246,7 +246,7 @@ func TestCodeExecutionToGeminiCombinations(t *testing.T) {
 	var gotWS struct {
 		Tools []map[string]json.RawMessage `json:"tools"`
 	}
-	_ = json.Unmarshal(bodyWS, &gotWS)
+	mustUnmarshal(t, bodyWS, &gotWS)
 	var hasSearch, hasCode bool
 	for _, tool := range gotWS.Tools {
 		if tool["googleSearch"] != nil {
@@ -282,7 +282,7 @@ func TestCodeExecutionToGeminiCombinations(t *testing.T) {
 	var gotFn struct {
 		Tools []map[string]json.RawMessage `json:"tools"`
 	}
-	_ = json.Unmarshal(bodyFn, &gotFn)
+	mustUnmarshal(t, bodyFn, &gotFn)
 	if len(gotFn.Tools) != 1 || gotFn.Tools[0]["functionDeclarations"] == nil || gotFn.Tools[0]["codeExecution"] != nil {
 		t.Errorf("with fn: tools = %v, want only functionDeclarations (body: %s)", gotFn.Tools, bodyFn)
 	}
@@ -310,7 +310,7 @@ func TestCodeExecutionToGeminiToolChoice(t *testing.T) {
 		Tools      []map[string]json.RawMessage `json:"tools"`
 		ToolConfig json.RawMessage              `json:"toolConfig"`
 	}
-	_ = json.Unmarshal(body, &got)
+	mustUnmarshal(t, body, &got)
 	if len(got.Tools) != 1 || got.Tools[0]["codeExecution"] == nil {
 		t.Fatalf("tools = %v, want codeExecution", got.Tools)
 	}
@@ -328,7 +328,7 @@ func TestCodeExecutionToGeminiToolChoice(t *testing.T) {
 	var gotDrop struct {
 		ToolConfig json.RawMessage `json:"toolConfig"`
 	}
-	_ = json.Unmarshal(bodyDrop, &gotDrop)
+	mustUnmarshal(t, bodyDrop, &gotDrop)
 	if len(gotDrop.ToolConfig) != 0 {
 		t.Errorf("dropped host: unexpected toolConfig = %s", gotDrop.ToolConfig)
 	}
@@ -353,7 +353,7 @@ func TestCodeExecutionToGeminiToolChoice(t *testing.T) {
 	var gotReq struct {
 		ToolConfig json.RawMessage `json:"toolConfig"`
 	}
-	_ = json.Unmarshal(bodyReq, &gotReq)
+	mustUnmarshal(t, bodyReq, &gotReq)
 	if len(gotReq.ToolConfig) != 0 {
 		t.Errorf("required: unexpected toolConfig = %s", gotReq.ToolConfig)
 	}
