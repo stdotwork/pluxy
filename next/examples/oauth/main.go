@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -281,10 +280,10 @@ func deviceLogin(ctx context.Context, base string, s prompter) (*protocol.Grant,
 }
 
 func browserLogin(ctx context.Context, base string, s sdk.LoginPrompter) (*protocol.Grant, error) {
-	verifier := randomString(32)
+	verifier := sdk.RandomString(32)
 	sum := sha256.Sum256([]byte(verifier))
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-	state := randomString(16)
+	state := sdk.RandomString(16)
 	cb, _ := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: "/callback", State: state})
 	defer cb.Close()
 	authURL := base + "/oauth/authorize?" + url.Values{
@@ -300,7 +299,7 @@ func browserLogin(ctx context.Context, base string, s sdk.LoginPrompter) (*proto
 		return nil, err
 	}
 	if res.Error != "" {
-		return nil, refused("the provider refused the sign-in: " + sdk.LoginText(res.Error))
+		return nil, sdk.LoginRefused("the provider refused the sign-in: " + sdk.LoginText(res.Error))
 	}
 	var tr tokenResponse
 	if f := oauthPost(ctx, base+"/oauth/token", url.Values{
@@ -497,14 +496,4 @@ func tokenError(f *oauthFailure) error {
 	default:
 		return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the token endpoint answered %d (%s)", f.status, f.code), Status: f.status, ProviderCode: f.code, Scope: llm.ScopeEndpoint}
 	}
-}
-
-func refused(msg string) error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
-}
-
-func randomString(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }

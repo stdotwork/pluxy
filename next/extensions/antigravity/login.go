@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -77,9 +76,9 @@ func browserLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input 
 	if err != nil {
 		return nil, err
 	}
-	verifier := randomString(64)
+	verifier := sdk.RandomString(64)
 	sum := sha256.Sum256([]byte(verifier))
-	state := randomString(32)
+	state := sdk.RandomString(32)
 	cb, _ := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: callbackPath, State: state, Ports: ports,
 		NoListen: set.CallbackListen != nil && !*set.CallbackListen})
 	defer cb.Close()
@@ -117,7 +116,7 @@ func browserLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input 
 }
 
 func callbackRefusal(e string) error {
-	return refused("sign-in was refused: " + sdk.LoginText(e))
+	return sdk.LoginRefused("sign-in was refused: " + sdk.LoginText(e))
 }
 
 func finishLogin(ctx context.Context, set settings, tr *tokenResponse) (*protocol.Grant, error) {
@@ -426,14 +425,4 @@ func hideSecrets(err error, secrets ...string) error {
 		}
 	}
 	return &c
-}
-
-func refused(msg string) *llm.Error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
-}
-
-func randomString(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }

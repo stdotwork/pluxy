@@ -98,7 +98,7 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 	}
 	expired := func(parent error) error {
 		if errors.Is(parent, context.DeadlineExceeded) && lifetime > 0 {
-			return refused("the code expired before it was approved; start the login again")
+			return sdk.LoginRefused("the code expired before it was approved; start the login again")
 		}
 		return parent
 	}
@@ -124,9 +124,9 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 		case "slow_down":
 			interval += 5 * time.Second
 		case "access_denied":
-			return nil, refused("the sign-in was denied")
+			return nil, sdk.LoginRefused("the sign-in was denied")
 		case "expired_token":
-			return nil, refused("the code expired before it was approved; start the login again")
+			return nil, sdk.LoginRefused("the code expired before it was approved; start the login again")
 		default:
 			return nil, tokenError(f)
 		}
@@ -255,10 +255,6 @@ func tokenError(f *oauthFailure) error {
 		return &llm.Error{Code: llm.CodeAuth, Message: "Kimi refused the grant; log in again", Status: f.status, ProviderCode: f.code, Scope: llm.ScopeCredential}
 	}
 	return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("Kimi's login answered %d (%s)", f.status, f.code), Status: f.status, ProviderCode: f.code, Scope: llm.ScopeEndpoint}
-}
-
-func refused(msg string) error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
 }
 
 func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant, error) {

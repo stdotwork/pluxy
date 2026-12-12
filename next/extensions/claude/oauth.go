@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -67,9 +66,9 @@ func subscriptionLogin(ctx context.Context, set settings, s sdk.LoginPrompter, i
 	if err != nil {
 		return nil, err
 	}
-	verifier := randomString(32)
+	verifier := sdk.RandomString(32)
 	sum := sha256.Sum256([]byte(verifier))
-	state := randomString(32)
+	state := sdk.RandomString(32)
 	cb, _ := sdk.ListenCallback(sdk.Callback{Host: "localhost", Path: callbackPath, State: state, Ports: ports,
 		NoListen: set.CallbackListen != nil && !*set.CallbackListen})
 	defer cb.Close()
@@ -113,7 +112,7 @@ func setupTokenLogin(token string) (*protocol.Grant, error) {
 	case token == "":
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "enter the token claude setup-token printed", Scope: llm.ScopeRequest}
 	case !isOAuthToken(token):
-		return nil, refused("this is not a setup token (a setup token starts with sk-ant-oat); add an API key with the api_key method")
+		return nil, sdk.LoginRefused("this is not a setup token (a setup token starts with sk-ant-oat); add an API key with the api_key method")
 	}
 	return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}}, nil
 }
@@ -187,11 +186,11 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	case resp.StatusCode == http.StatusOK:
 		return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}, nil
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, refused(service + " refused the key")
+		return nil, sdk.LoginRefused(service + " refused the key")
 	default:
 		e := replyError(resp, "", false)
 		if e.Code == llm.CodeAccountClosed {
-			return nil, refused(service + " refused the key")
+			return nil, sdk.LoginRefused(service + " refused the key")
 		}
 		if e.Status >= 500 {
 			e.Retryable = false
@@ -373,17 +372,7 @@ func tokenError(f *tokenFailure) error {
 }
 
 func callbackRefusal(failure string) error {
-	return refused("Claude refused the sign-in: " + sdk.LoginText(failure))
-}
-
-func refused(msg string) error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
-}
-
-func randomString(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
+	return sdk.LoginRefused("Claude refused the sign-in: " + sdk.LoginText(failure))
 }
 
 func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {
