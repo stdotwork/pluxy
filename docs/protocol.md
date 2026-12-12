@@ -2121,14 +2121,19 @@ host name was not found, the TLS handshake failed, or anything else went wrong b
 byte of the request was written. A request that was written may have run, so these are not
 retryable: a 5xx answer, a connection that was reset or timed out after
 the request was sent, and a reply that could not be read or understood. Keep the code and scope you
-would use otherwise (for example `unavailable` with scope `endpoint`) and set `retryable` false. A
-429 stays retryable, with `retry_after_ms` when the provider said how long: the provider refused to
-run the request.
+would use otherwise (for example `unavailable` with scope `endpoint`) and set `retryable` false.
+For a `refresh`, a 429 stays retryable, with `retry_after_ms` when the provider said how long: the
+provider refused to run the request. For a `login`, a 429 is an answer like any other: set
+`retryable` false and keep `retry_after_ms`, and the person starts the sign-in again
+(`sdk.APIKeyLogin` does this).
 
-A login that polls for the user (the device grant) follows the same rule. After a poll fails, poll
-again only when the request was not sent. Stop the login with the error when the poll got a 5xx or
-failed after it was sent. `authorization_pending` and `slow_down` are answers, not failures, and
-work as RFC 8628 says.
+A login that polls for the user (the device grant) polls again after a poll that failed before the
+request was sent, after a 429 or a 5xx answer (waiting the interval, or `Retry-After` when that is
+longer), and after `authorization_pending` and `slow_down`, which work as RFC 8628 says. It goes on
+until the user approves, the code's lifetime is over, or the call is cancelled. It stops with the
+error when the provider refuses the grant for good (`invalid_grant` and the like), when it answers
+anything else that is not a success, or when a poll failed after it was sent and no answer came
+back: that one is `unavailable` and not retryable (`sdk.PollDevice` does this).
 
 In Go, `sdk.TrackSend` wraps a request and tells you, after it failed, whether any of it was
 written.
