@@ -12,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 type encoder struct {
@@ -434,7 +435,11 @@ func (e *encoder) content(it llm.Item, msgPath string) (content []json.RawMessag
 				}
 			}
 			m := map[string]string{"type": "input_file"}
-			for k, v := range map[string]string{"file_id": p.FileID, "file_data": p.FileData, "file_url": p.URL, "filename": p.Filename} {
+			fileData, fileURL := p.FileData, p.URL
+			if fileURL == "" && (p.Origin == nil || p.Origin.Format != format) && wirecase.HasScheme(fileData, "http", "https") {
+				fileData, fileURL = "", fileData
+			}
+			for k, v := range map[string]string{"file_id": p.FileID, "file_data": fileData, "file_url": fileURL, "filename": p.Filename} {
 				if v != "" {
 					m[k] = v
 				}
