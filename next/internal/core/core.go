@@ -165,6 +165,7 @@ type Core struct {
 	reloading sync.Mutex
 	stopped   bool
 	cur       atomic.Pointer[snapshot]
+	shaping   atomic.Pointer[snapshot]
 	initial   packages.State
 
 	pkgOps sync.Mutex
@@ -979,6 +980,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	next.routedAt = time.Now()
+	c.shaping.Store(next)
 	accounts := c.routed(next, next.routedAt)
 	if err := next.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
@@ -1115,7 +1117,7 @@ func (c *Core) configured(s *snapshot) []route.Account {
 }
 
 func (c *Core) shapeOf(extension string) *protocol.CredentialShape {
-	return credentialShapeOf(c.cur.Load(), extension)
+	return credentialShapeOf(c.shaping.Load(), extension)
 }
 
 func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {

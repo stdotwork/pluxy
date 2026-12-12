@@ -266,6 +266,14 @@ func TestClaudeSetupTokenStoredAsAKeyIsASubscription(t *testing.T) {
 			if code, body := postClaudeCode(t, base); code != http.StatusOK {
 				t.Fatalf("Claude Code request: status %d: %s", code, body)
 			}
+			var events struct {
+				Events []struct {
+					AccountKind string `json:"account_kind"`
+				} `json:"events"`
+			}
+			if code := manage(t, base, "GET", "/usage/events", nil, &events); code != http.StatusOK || len(events.Events) != 1 || events.Events[0].AccountKind != "oauth" {
+				t.Errorf("usage events = status %d, %+v; want the one request routed as oauth", code, events.Events)
+			}
 			got := srv.Requests()[0]
 			if got.Header.Get("Authorization") != "Bearer "+token || got.Header.Get("X-Api-Key") != "" {
 				t.Errorf("upstream Authorization = %q, X-Api-Key = %q; want the setup token as a bearer token only", got.Header.Get("Authorization"), got.Header.Get("X-Api-Key"))
