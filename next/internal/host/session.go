@@ -206,6 +206,11 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 		return refuse(perr)
 	}
 	t.lost = append(t.lost, candLost...)
+	req, topKLost := downgradeTopKModalities(s.ext.info.ProtocolMinor, s.ext.manifest.ID, req)
+	if perr := refuseTopKModalities(s.ext.manifest.ID, s.ext.info.ProtocolMinor, req, topKLost); perr != nil {
+		return refuse(perr)
+	}
+	t.lost = append(t.lost, topKLost...)
 	req = downgradeWebSearch(s.ext.info.ProtocolMinor, req)
 	req = downgradeCodeExecution(s.ext.info.ProtocolMinor, req)
 	s.mu.Lock()

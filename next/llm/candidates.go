@@ -73,3 +73,27 @@ func CandidateCountPath(r Request) string {
 }
 
 const CandidateCountUnsent = "nothing says this upstream takes a candidate count, so it is not sent"
+
+// TopKPath returns the field of r's source body that Options.TopK came from, for a loss:
+// generationConfig.topK in a Gemini GenerateContent request, and top_k otherwise.
+func TopKPath(r Request) string {
+	if r.SourceFormat() == FormatGeminiGenerate {
+		return "generationConfig.topK"
+	}
+	return "top_k"
+}
+
+// ResponseModalitiesPath returns the field of r's source body that Options.ResponseModalities
+// came from, for a loss: generationConfig.responseModalities in a Gemini GenerateContent request,
+// and response_modalities otherwise.
+func ResponseModalitiesPath(r Request) string {
+	if r.SourceFormat() == FormatGeminiGenerate {
+		return "generationConfig.responseModalities"
+	}
+	return "response_modalities"
+}
+
+const (
+	TopKUnsent               = "nothing says this upstream takes top_k, so it is not sent"
+	ResponseModalitiesUnsent = "nothing says this upstream takes modalities, so they are not sent"
+)

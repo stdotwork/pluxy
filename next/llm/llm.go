@@ -448,6 +448,15 @@ type Options struct {
 	// 35): Chat Completions n or Gemini generationConfig.candidateCount. Zero or 1 means a single
 	// candidate and sends no field on translation.
 	CandidateCount int `json:"candidate_count,omitempty"`
+	// TopK is the number of most likely tokens the client asked to sample from (protocol minor
+	// version 69): Gemini generationConfig.topK, as a whole number of 1 or more. Nil means the
+	// client named none. An upstream whose own API documents top_k takes it as that field.
+	TopK *int `json:"top_k,omitempty"`
+	// ResponseModalities are the kinds of output the client asked for (protocol minor version
+	// 69): Gemini generationConfig.responseModalities, as the client wrote them (TEXT, IMAGE or
+	// AUDIO in Google's spelling). Empty means the client named none. An upstream whose own API
+	// documents modalities takes the ones it lists, in its own spelling.
+	ResponseModalities []string `json:"response_modalities,omitempty"`
 }
 
 const (
