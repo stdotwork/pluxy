@@ -23,7 +23,7 @@ func buildBody(req llm.Request) ([]byte, *llm.Translation, error) {
 		}
 	}
 	if body == nil {
-		b, losses, err := openairesponses.EncodeRequest(req)
+		b, losses, err := openairesponses.EncodeRequestWith(req, openairesponses.EncodeOptions{RemoteMedia: true})
 		if err != nil {
 			return nil, nil, err
 		}
