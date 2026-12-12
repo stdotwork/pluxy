@@ -92,10 +92,15 @@ func TestEveryLinkErrorIsTheEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Stop)
+	h := c.LinkHandler(c.Management())
+	idle := httptest.NewRecorder()
+	h.ServeHTTP(idle, httptest.NewRequest(http.MethodPut, "/v0/link/requests", nil))
+	if idle.Code != http.StatusNotFound || errorCodeOf(t, idle) != "not_found" || idle.Header().Get("Allow") != "" {
+		t.Errorf("PUT /v0/link/requests on a pluxy that is no home = %d %s, want 404 not_found", idle.Code, idle.Body)
+	}
 	if rec := manageCall(t, c.Management(), http.MethodPost, "/devices/linking", `{"seconds":60}`); rec.Code != http.StatusOK {
 		t.Fatalf("POST /devices/linking = %d %s", rec.Code, rec.Body)
 	}
-	h := c.LinkHandler(c.Management())
 	for _, tc := range []struct {
 		method, path string
 		status       int
