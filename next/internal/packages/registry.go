@@ -41,6 +41,7 @@ var (
 	ErrRefused  = errors.New("refused")
 	ErrFetch    = errors.New("fetch failed")
 	ErrConflict = errors.New("conflict")
+	ErrChanged  = errors.New("changed")
 )
 
 type Registry struct {

@@ -374,8 +374,8 @@ func TestFolderInstallWithOtherFilesThanTheGateShowedIsRefused(t *testing.T) {
 	writeTestFile(t, filepath.Join(folder, "themes", "dusk.json"), `{"name": "Dusk", "changed": true}`)
 
 	rec = h.call(t, http.MethodPost, "/packages", map[string]any{"source": source, "allow_unverified": true, "expect_sha256": gate.Gate.SHA256})
-	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
-		t.Fatalf("a changed file with the gate's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "changed" {
+		t.Fatalf("a changed file with the gate's digest: %d %s, want 409 changed", rec.Code, rec.Body)
 	}
 	if body := rec.Body.String(); strings.Contains(body, gate.Gate.SHA256) || !strings.Contains(body, "Nothing was installed") {
 		t.Errorf("conflict body = %s, want plain words and no digest", body)
@@ -465,8 +465,8 @@ func TestUploadWithAnotherFilesDigestIsRefusedBeforeAnythingIsUnpacked(t *testin
 	}
 
 	rec = h.call(t, http.MethodPost, "/packages/upload?allow_unverified=true&expect_sha256="+gate.Gate.SHA256, b)
-	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
-		t.Fatalf("B with A's digest: %d %s, want 409 conflict", rec.Code, rec.Body)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "changed" {
+		t.Fatalf("B with A's digest: %d %s, want 409 changed", rec.Code, rec.Body)
 	}
 	if body := rec.Body.String(); strings.Contains(body, gate.Gate.SHA256) || !strings.Contains(body, "uploaded package file") || !strings.Contains(body, "Nothing was installed") {
 		t.Errorf("conflict body = %s, want plain words about the uploaded file and no digest", body)
