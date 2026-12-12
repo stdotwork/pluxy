@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 66
+const Minor = 67
+
+// LoginAccessMinor is the minor version that adds what kind of access a login method gives
+// (LoginMethod.Access).
+const LoginAccessMinor = 67
 
 // PaidMinor is the minor version that adds a quota limit's paid and note.
 const PaidMinor = 63
@@ -425,12 +429,28 @@ const (
 	LoginDevice = "device"
 )
 
+// The kinds of access a login method gives (LoginMethod.Access): AccessSubscription is a
+// plan the person pays for by the month, AccessKey a key whose use is paid per request.
+const (
+	AccessSubscription = "subscription"
+	AccessKey          = "key"
+)
+
+// ValidAccess reports whether access is one of the kinds of access a login method may declare.
+func ValidAccess(access string) bool {
+	return access == AccessSubscription || access == AccessKey
+}
+
 type LoginMethod struct {
 	// Method names it in a login call. Kind says how it works.
 	Method string       `json:"method"`
 	Kind   string       `json:"kind"`
 	Label  string       `json:"label,omitempty"`
 	Inputs []LoginInput `json:"inputs,omitempty"`
+	// Access says whether the account the method adds is a subscription or a pay-per-use key
+	// (minor version 67), whichever way the person enters it: a token pasted like a key can
+	// still be a subscription's. Empty: the method does not say.
+	Access string `json:"access,omitempty"`
 	// File, when set, says the method also takes a credential file (minor version 47).
 	File *LoginFile `json:"file,omitempty"`
 }

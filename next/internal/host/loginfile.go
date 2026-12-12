@@ -26,6 +26,7 @@ func declared(info protocol.Info) protocol.Info {
 	if info.ProtocolMinor < protocol.EndpointFormatsMinor {
 		info.EndpointFormats = nil
 	}
+	info.LoginMethods = declaredAccess(info)
 	if info.ProtocolMinor >= protocol.DeclaresMinor {
 		return info
 	}
@@ -38,6 +39,22 @@ func declared(info protocol.Info) protocol.Info {
 		info.LoginMethods = methods
 	}
 	return info
+}
+
+func declaredAccess(info protocol.Info) []protocol.LoginMethod {
+	keeps := func(m protocol.LoginMethod) bool {
+		return m.Access == "" || info.ProtocolMinor >= protocol.LoginAccessMinor && protocol.ValidAccess(m.Access)
+	}
+	if slices.IndexFunc(info.LoginMethods, func(m protocol.LoginMethod) bool { return !keeps(m) }) < 0 {
+		return info.LoginMethods
+	}
+	methods := slices.Clone(info.LoginMethods)
+	for i := range methods {
+		if !keeps(methods[i]) {
+			methods[i].Access = ""
+		}
+	}
+	return methods
 }
 
 func (e *Extension) LoginFile(ctx context.Context, existing *protocol.Account, login protocol.Login) (*protocol.FileAccount, *llm.Error) {

@@ -56,6 +56,22 @@ func TestSetupTokenLoginKeepsTokenUnchecked(t *testing.T) {
 	}
 }
 
+func TestLoginMethodsDeclareWhetherTheyAddASubscriptionOrAKey(t *testing.T) {
+	got := map[string]string{}
+	for _, m := range loginMethods {
+		got[m.Method] = m.Access
+	}
+	want := map[string]string{"subscription": protocol.AccessSubscription, "setup_token": protocol.AccessSubscription, "api_key": protocol.AccessKey}
+	if len(got) != len(want) {
+		t.Fatalf("login methods %v, want %v", got, want)
+	}
+	for method, access := range want {
+		if got[method] != access {
+			t.Errorf("method %s declares access %q, want %q", method, got[method], access)
+		}
+	}
+}
+
 func TestSetupTokenLoginRefusesOtherValues(t *testing.T) {
 	for in, code := range map[string]string{"": llm.CodeInvalidRequest, "  ": llm.CodeInvalidRequest, "sk-ant-api03-not-a-setup-token": llm.CodeAuth} {
 		_, err := setupTokenLogin(in)

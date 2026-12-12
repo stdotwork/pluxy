@@ -934,6 +934,9 @@ func (k *kit) login(t *testing.T) {
 			t.Errorf("login method %q has unknown kind %q", m.Method, m.Kind)
 			continue
 		}
+		if m.Access != "" && !protocol.ValidAccess(m.Access) {
+			t.Errorf("login method %q has unknown access %q, want %q or %q", m.Method, m.Access, protocol.AccessSubscription, protocol.AccessKey)
+		}
 		t.Run(m.Method+"/approved", func(t *testing.T) { k.loginOutcome(t, m, LoginApproved) })
 		t.Run(m.Method+"/denied", func(t *testing.T) { k.loginOutcome(t, m, LoginDenied) })
 		if m.File != nil {
