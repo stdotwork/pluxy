@@ -772,6 +772,26 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 	}
 }
 
+func TestDisconnectKeepsTheIndentOfAFile(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	writeTestFile(t, settings, "{\n    \"theme\": \"dark\",\n    \"permissions\": {\n        \"allow\": [\"Bash(ls)\"]\n    }\n}\n")
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	b, _ := os.ReadFile(settings)
+	writeTestFile(t, settings, strings.Replace(string(b), `"theme": "dark"`, `"theme": "light"`, 1))
+	if code, off, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || off.Files[0].Change != management.ClientFileMerged {
+		t.Fatalf("disconnect after an edit = %d %s, want merged", code, body)
+	}
+	want := "{\n    \"theme\": \"light\",\n    \"permissions\": {\n        \"allow\": [\n            \"Bash(ls)\"\n        ]\n    }\n}\n"
+	if got, _ := os.ReadFile(settings); string(got) != want {
+		t.Errorf("settings after disconnect:\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestInspectionSeparatesARefusedFileFromAnAddOnThatCannotRun(t *testing.T) {
 	for _, c := range []struct {
 		code    string

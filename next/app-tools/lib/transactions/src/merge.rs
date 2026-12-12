@@ -1,4 +1,5 @@
 use pluxy_program::Error;
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 pub trait Merge {
@@ -49,6 +50,20 @@ pub fn merge_value(
 
 pub struct Json;
 
+fn indent_of(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .split(|b| *b == b'\n')
+        .skip(1)
+        .find_map(|line| {
+            let n = line
+                .iter()
+                .take_while(|b| matches!(**b, b' ' | b'\t'))
+                .count();
+            (n > 0 && n < line.len() && line[n] != b'\r').then(|| line[..n].to_vec())
+        })
+        .unwrap_or_else(|| b"  ".to_vec())
+}
+
 impl Json {
     pub fn parse(bytes: &[u8]) -> Result<Value, Error> {
         serde_json::from_slice(bytes)
@@ -56,10 +71,17 @@ impl Json {
     }
 
     pub fn render(v: &Value) -> Result<Vec<u8>, Error> {
-        let mut s = serde_json::to_string_pretty(v)
+        Json::render_like(v, None)
+    }
+
+    pub fn render_like(v: &Value, like: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+        let indent = like.map_or_else(|| b"  ".to_vec(), indent_of);
+        let mut out = Vec::new();
+        let fmt = serde_json::ser::PrettyFormatter::with_indent(&indent);
+        v.serialize(&mut serde_json::Serializer::with_formatter(&mut out, fmt))
             .map_err(|e| Error::internal(format!("cannot write JSON: {e}")))?;
-        s.push('\n');
-        Ok(s.into_bytes())
+        out.push(b'\n');
+        Ok(out)
     }
 }
 
@@ -80,7 +102,7 @@ impl Merge for Json {
         let parse = |b: Option<&[u8]>| b.map(Json::parse).transpose();
         let (o, a, c) = (parse(original)?, parse(applied)?, Json::parse(current)?);
         merge_value(o.as_ref(), a.as_ref(), Some(&c))
-            .map(|v| Json::render(&v))
+            .map(|v| Json::render_like(&v, Some(current)))
             .transpose()
     }
 }
