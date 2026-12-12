@@ -344,8 +344,7 @@ type appFrameRead struct {
 }
 
 type appSession struct {
-	cmd          *exec.Cmd
-	tree         processTree
+	proc         *childProcess
 	stdin        *os.File
 	stdout       *os.File
 	outbound     chan []byte
@@ -382,8 +381,16 @@ func (t *AppTool) startSession(dataDir string, logHeld *held) (*appSession, erro
 	cmd.Stderr = &lineLogger{out: &out, prefix: "[" + t.ID + "] "}
 	cmd.WaitDelay = waitDelay
 
+	proc, err := startProcess(cmd)
+	inR.Close()
+	outW.Close()
+	if err != nil {
+		inW.Close()
+		outR.Close()
+		return nil, &AppToolError{Code: "extension_unavailable", Message: fmt.Sprintf("starting %s: %v", t.ID, err)}
+	}
 	s := &appSession{
-		cmd:          cmd,
+		proc:         proc,
 		stdin:        inW,
 		stdout:       outR,
 		outbound:     make(chan []byte, appToolMaxQueued),
@@ -393,22 +400,8 @@ func (t *AppTool) startSession(dataDir string, logHeld *held) (*appSession, erro
 		readerDone:   make(chan struct{}),
 		readerExited: make(chan struct{}),
 	}
-	s.tree.prepare(cmd)
-	if err := cmd.Start(); err != nil {
-		inR.Close()
-		inW.Close()
-		outR.Close()
-		outW.Close()
-		return nil, &AppToolError{Code: "extension_unavailable", Message: fmt.Sprintf("starting %s: %v", t.ID, err)}
-	}
-	inR.Close()
-	outW.Close()
-	if err := s.tree.attach(cmd); err != nil {
-		out.core(fmt.Sprintf("its child processes are not stopped with it: %v", err))
-	}
 	go func() {
-		_ = cmd.Wait()
-		s.tree.release()
+		_ = proc.wait()
 		close(s.exited)
 	}()
 	go func() {
@@ -475,10 +468,7 @@ func (s *appSession) kill() {
 	s.stopped = true
 	s.endInput()
 	_ = s.stdin.Close()
-	s.tree.kill()
-	if s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-	}
+	s.proc.kill()
 	<-s.exited
 	<-s.writerDone
 	close(s.readerDone)
@@ -497,10 +487,7 @@ func (s *appSession) stopGraceful(limit time.Duration) {
 	select {
 	case <-s.exited:
 	case <-timer.C:
-		s.tree.kill()
-		if s.cmd.Process != nil {
-			_ = s.cmd.Process.Kill()
-		}
+		s.proc.kill()
 		<-s.exited
 	}
 	<-s.writerDone
