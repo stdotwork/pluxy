@@ -27,6 +27,23 @@ var remoteTypes = map[string]string{
 	".rtf":  "text/rtf",
 	".json": "application/json",
 	".js":   "text/javascript",
+	".mp4":  "video/mp4",
+	".mpeg": "video/mpeg",
+	".mpg":  "video/mpg",
+	".mov":  "video/quicktime",
+	".avi":  "video/avi",
+	".flv":  "video/x-flv",
+	".webm": "video/webm",
+	".wmv":  "video/wmv",
+	".3gp":  "video/3gpp",
+}
+
+func youTube(host string) bool {
+	switch strings.ToLower(host) {
+	case "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be":
+		return true
+	}
+	return false
 }
 
 func remoteFile(p llm.Part, raw string) (map[string]any, string) {
@@ -35,6 +52,9 @@ func remoteFile(p llm.Part, raw string) (map[string]any, string) {
 		return nil, "it is not an https URL Google can fetch"
 	}
 	mediaType := remoteTypes[strings.ToLower(path.Ext(u.Path))]
+	if mediaType == "" && youTube(u.Hostname()) {
+		mediaType = "video/mp4"
+	}
 	if mediaType == "" {
 		mediaType = remoteTypes[strings.ToLower(path.Ext(p.Filename))]
 	}
