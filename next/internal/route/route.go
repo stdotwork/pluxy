@@ -363,6 +363,11 @@ func (r *Router) routed(accounts []*Account) []*Account {
 	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return a.QuotaOnly || weighted && a.weight() == 0 })
 }
 
+func (r *Router) onlyQuotaOnly() bool {
+	known, _ := r.knownSnapshot()
+	return len(known) > 0 && !slices.ContainsFunc(known, func(a *Account) bool { return !a.QuotaOnly })
+}
+
 func quotaOnly(accounts []*Account) []*Account {
 	return slices.DeleteFunc(slices.Clone(accounts), func(a *Account) bool { return !a.QuotaOnly })
 }
@@ -1332,6 +1337,8 @@ func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeft
 	switch {
 	case len(names) == 0 && len(leftOut) > 0:
 		return msg + "."
+	case len(names) == 0 && r.onlyQuotaOnly():
+		return msg + ". pluxy serves no models yet: every account only shows its quota and takes no requests, so add one that does."
 	case len(names) == 0:
 		return msg + ". pluxy serves no models yet: add an account first."
 	}
