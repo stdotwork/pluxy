@@ -264,6 +264,10 @@ func TestNotServedModelSaysWhatIsServed(t *testing.T) {
 			`no account serves model "claude-opus-5-5". pluxy serves: m1, m10, m2, m3, m4, m5, m6, m7 and 2 more (pluxy model list shows them all). Set the tool's model to one of them, or add a model alias to an account so that "claude-opus-5-5" goes to one of them.`},
 		{"no account serves anything", nil,
 			`no account serves model "claude-opus-5-5". pluxy serves no models yet: add an account first.`},
+		{"every account only shows its quota", []Account{{ID: "a", QuotaOnly: true, Models: []ModelEntry{{Name: "m"}}}, {ID: "b", QuotaOnly: true}},
+			`no account serves model "claude-opus-5-5". pluxy serves no models yet: every account only shows its quota and takes no requests, so add one that does.`},
+		{"a quota-only account beside a held one", []Account{{ID: "a", QuotaOnly: true}, {ID: "b", Held: HealthDisabled, Models: []ModelEntry{{Name: "m"}}}},
+			`no account serves model "claude-opus-5-5". pluxy serves no models yet: add an account first.`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, c.accounts...)
