@@ -456,6 +456,12 @@ Some hosts get these by default, chosen by the host of `base_url`, and a setting
 `openrouter.ai` (`reasoning_passback: true` for DeepSeek models, whose ids start with `deepseek/`), and
 `api.z.ai` and `open.bigmodel.cn` (`developer_role: system`).
 
+A client's video URL (Chat's `video_url`, Responses' `input_video`) goes to an account as the wire's
+own video part, whatever the client's format, only where the host is known to fetch it itself:
+`openrouter.ai` on the `chat` and `responses` wires. On another host a video from the other format
+is a dropped loss (`drop_policy`), and a client's own video part in the wire's own format goes
+through as it came. Core never fetches a client's URL.
+
 A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added by leaving the API
 key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At
 equal `priority`, a keyless account's kind is picked before `api_key` for a model both serve, so
