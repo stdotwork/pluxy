@@ -282,7 +282,7 @@ func TestFrameReaderDropsBigBufferOfFailedFrame(t *testing.T) {
 	boom := errors.New("boom")
 	head := binary.BigEndian.AppendUint32(nil, 64<<20)
 	for name, tail := range map[string]error{"eof": io.EOF, "deadline": boom} {
-		fr := NewFrameReader(&failAfter{data: append(head, 'x'), err: tail})
+		fr := NewFrameReader(&failAfter{data: append(head, make([]byte, 3*frameBufSize)...), err: tail})
 		if err := fr.Read(new(Reply)); err == nil {
 			t.Fatalf("%s: read of a frame cut short succeeded", name)
 		}

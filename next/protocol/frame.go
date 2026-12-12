@@ -27,6 +27,19 @@ type FrameReader struct {
 
 func NewFrameReader(r io.Reader) *FrameReader { return &FrameReader{r: r} }
 
+func chunkFor(have, n int) int {
+	if n <= 2*readChunk {
+		return n
+	}
+	return min(n, max(2*have, readChunk))
+}
+
+func growTo(buf []byte, n int) []byte {
+	bigger := make([]byte, chunkFor(len(buf), n))
+	copy(bigger, buf)
+	return bigger
+}
+
 func (f *FrameReader) fill(n int) error {
 	if f.end-f.start >= n {
 		return nil
@@ -34,16 +47,14 @@ func (f *FrameReader) fill(n int) error {
 	if f.buf == nil {
 		f.buf = make([]byte, frameBufSize)
 	}
-	if n > len(f.buf) {
-		big := make([]byte, n)
-		f.end = copy(big, f.buf[f.start:f.end])
-		f.start = 0
-		f.buf = big
-	} else if f.start+n > len(f.buf) {
+	if f.start > 0 && f.start+n > len(f.buf) {
 		f.end = copy(f.buf, f.buf[f.start:f.end])
 		f.start = 0
 	}
 	for f.end-f.start < n {
+		if f.end == len(f.buf) {
+			f.buf = growTo(f.buf, n)
+		}
 		m, err := f.r.Read(f.buf[f.end:])
 		f.end += m
 		if f.end-f.start >= n {
