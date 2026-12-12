@@ -508,6 +508,8 @@ type tailRest struct {
 	ServiceTier       string          `json:"service_tier,omitempty"`
 	Verbosity         string          `json:"verbosity,omitempty"`
 	N                 *int            `json:"n,omitempty"`
+	TopK              *int            `json:"top_k,omitempty"`
+	Modalities        []string        `json:"modalities,omitempty"`
 	WebSearchOptions  json.RawMessage `json:"web_search_options,omitempty"`
 }
 
@@ -571,6 +573,8 @@ type EncodeOptions struct {
 	WebSearch              bool
 	CandidateCount         bool
 	AssistantAnnotations   bool
+	TopK                   bool
+	Modalities             bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -624,6 +628,21 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		default:
 			v := n
 			out.N = &v
+		}
+	}
+	if k := req.Options.TopK; !own && k != nil {
+		if opts.TopK {
+			v := *k
+			out.TopK = &v
+		} else {
+			e.lose(llm.LossDropped, llm.TopKPath(req), llm.TopKUnsent)
+		}
+	}
+	if m := req.Options.ResponseModalities; !own && len(m) > 0 {
+		if opts.Modalities {
+			out.Modalities = slices.Clone(m)
+		} else {
+			e.lose(llm.LossDropped, llm.ResponseModalitiesPath(req), llm.ResponseModalitiesUnsent)
 		}
 	}
 	if req.Stream {

@@ -163,6 +163,8 @@ func parseGenerationConfig(raw json.RawMessage, o *llm.Options) (json.RawMessage
 		TopP             *number         `json:"topP"`
 		MaxOutputTokens  *int32Number    `json:"maxOutputTokens"`
 		CandidateCount   json.RawMessage `json:"candidateCount"`
+		TopK             json.RawMessage `json:"topK"`
+		Modalities       json.RawMessage `json:"responseModalities"`
 		StopSequences    []string        `json:"stopSequences"`
 		ResponseMimeType string          `json:"responseMimeType"`
 		ResponseSchema   json.RawMessage `json:"responseSchema"`
@@ -182,6 +184,14 @@ func parseGenerationConfig(raw json.RawMessage, o *llm.Options) (json.RawMessage
 	if json.Unmarshal(g.CandidateCount, &n) == nil && n >= 1 {
 		modelled = append(modelled, "candidateCount")
 		o.CandidateCount = int(n)
+	}
+	if k, whole := wholeJSONNumber(g.TopK); whole && k >= 1 {
+		modelled = append(modelled, "topK")
+		o.TopK = &k
+	}
+	if m := responseModalities(g.Modalities); len(m) > 0 {
+		modelled = append(modelled, "responseModalities")
+		o.ResponseModalities = m
 	}
 	switch strings.ToLower(strings.TrimSpace(g.ResponseMimeType)) {
 	case "application/json":
@@ -210,6 +220,22 @@ func parseGenerationConfig(raw json.RawMessage, o *llm.Options) (json.RawMessage
 	}
 	rest := rawjson.Origin(format, "", m, modelled, nested)
 	return rest.Raw, nil
+}
+
+func responseModalities(raw json.RawMessage) []string {
+	var asked []string
+	if json.Unmarshal(raw, &asked) != nil || len(asked) == 0 {
+		return nil
+	}
+	out := make([]string, len(asked))
+	for i, m := range asked {
+		m = strings.ToLower(strings.TrimSpace(m))
+		if m == "" {
+			return nil
+		}
+		out[i] = m
+	}
+	return out
 }
 
 var effortBudgets = []struct {

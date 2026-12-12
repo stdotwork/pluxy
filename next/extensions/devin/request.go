@@ -135,6 +135,12 @@ func buildRequest(req *llm.Request) (*chatRequest, error) {
 	if o.TopP != nil {
 		lose(llm.LossDropped, "top_p", "Devin takes no top_p")
 	}
+	if o.TopK != nil {
+		lose(llm.LossDropped, llm.TopKPath(*req), "Devin takes no top_k")
+	}
+	if len(o.ResponseModalities) > 0 {
+		lose(llm.LossDropped, llm.ResponseModalitiesPath(*req), "Devin takes no response modalities")
+	}
 	if len(o.Stop) > 0 {
 		lose(llm.LossDropped, "stop", "Devin takes no stop sequences")
 	}
