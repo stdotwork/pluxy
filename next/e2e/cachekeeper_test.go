@@ -74,7 +74,7 @@ func cacheKeeperCore(t *testing.T, extension map[string]any) (string, []string) 
 	return base, env
 }
 
-func keepChat(t *testing.T, base, account string) protocol.ListItem {
+func keepChat(t *testing.T, base, account, name string) protocol.ListItem {
 	t.Helper()
 	var list protocol.List
 	for deadline := time.Now().Add(45 * time.Second); ; {
@@ -94,7 +94,7 @@ func keepChat(t *testing.T, base, account string) protocol.ListItem {
 		t.Fatalf("the card lists %+v; want only the chat that asked for the 1-hour cache", list.Items)
 	}
 	it := list.Items[0]
-	if it.Badge != "Kept" || it.Href != "#/accounts/"+account || !strings.HasPrefix(it.Detail, "Account "+account+" · last message ") || !strings.Contains(it.Detail, " · next warm-up ") {
+	if it.Badge != "Kept" || it.Href != "#/accounts/"+account || !strings.HasPrefix(it.Detail, "Account "+name+" · last message ") || !strings.Contains(it.Detail, " · next warm-up ") {
 		t.Errorf("the card lists %+v; want the chat kept on %s with its next warm-up", it, account)
 	}
 	shown, _ := json.Marshal(list)
@@ -112,7 +112,28 @@ func TestCacheKeeperListsAnHourCachedClaudeChatOnItsHomeCard(t *testing.T) {
 		"manifest": filepath.Join(pkg, "pluxy-extension.json"),
 		"accounts": []any{map[string]any{"id": "claude-1", "models": []string{"claude-test"}}},
 	})
-	keepChat(t, base, "claude-1")
+	keepChat(t, base, "claude-1", "claude-1")
+}
+
+func TestCacheKeeperNamesAKeptChatsAccountByItsLabel(t *testing.T) {
+	pkg := testPackageID(t, "test/claude", "1.0.0")
+	base, env := cacheKeeperCore(t, map[string]any{"manifest": filepath.Join(pkg, "pluxy-extension.json"), "accounts": []any{},
+		"model_alias": []any{map[string]any{"name": "fake-model", "alias": "claude-test"}}})
+	const id = "e2e-signed-in"
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		r := runCLIStdin(t, env, "", "account", "add", "test/claude", "--id", id, "--method", "browser",
+			"--input", "redirect_url=https://localhost:1455/auth/callback?code=ok")
+		if r.code == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("account add: %s", r)
+		}
+	}
+	if r := runCLI(t, env, "account", "set", id, "label=Work Max"); r.code != 0 {
+		t.Fatalf("account set label: %s", r)
+	}
+	keepChat(t, base, id, "Work Max")
 }
 
 func TestCacheKeeperWarmsAKeptChatUpWithOneOutputToken(t *testing.T) {
@@ -123,7 +144,7 @@ func TestCacheKeeperWarmsAKeptChatUpWithOneOutputToken(t *testing.T) {
 	if code := manage(t, base, http.MethodPatch, "/extensions/pluxy/cache-keeper/config", map[string]any{"values": map[string]any{"interval_minutes": 1}}, &reply); code != http.StatusOK {
 		t.Fatalf("PATCH the cache keeper's settings: %d %v", code, reply)
 	}
-	keepChat(t, base, "messages-1")
+	keepChat(t, base, "messages-1", "messages-1")
 	_, sent := u.received()
 	chat := sent[len(sent)-1]
 	if !strings.Contains(chat, `"max_tokens":1024`) || !strings.Contains(chat, keptPrompt) {

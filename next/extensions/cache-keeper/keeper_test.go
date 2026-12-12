@@ -152,6 +152,38 @@ func TestAnHourCachedChatIsKeptOnceItsRequestFinishes(t *testing.T) {
 	}
 }
 
+func TestTheCardNamesTheAccountByItsLabel(t *testing.T) {
+	h := newHarness(t, `{}`)
+	h.send(sessionTurn("s-1", "Plan the release"))
+	detail := func(accounts []protocol.HostAccount) string {
+		t.Helper()
+		items := h.k.card(accounts).Items
+		if len(items) != 1 {
+			t.Fatalf("the card lists %+v, want one chat", items)
+		}
+		return items[0].Detail
+	}
+	cases := []struct {
+		name     string
+		accounts []protocol.HostAccount
+		want     string
+	}{
+		{"a label", []protocol.HostAccount{{ID: account, Label: "Work Max"}}, "Account Work Max · last message 09:00 · next warm-up 09:50"},
+		{"a label found by the public ID", []protocol.HostAccount{{ID: "other", Label: "Other"}, {ID: "x", PublicID: account, Label: "Work Max"}}, "Account Work Max · last message 09:00 · next warm-up 09:50"},
+		{"no label", []protocol.HostAccount{{ID: account}}, "Account claude-1 · last message 09:00 · next warm-up 09:50"},
+		{"the account is not listed", []protocol.HostAccount{{ID: "other", Label: "Other"}}, "Account claude-1 · last message 09:00 · next warm-up 09:50"},
+		{"no list", nil, "Account claude-1 · last message 09:00 · next warm-up 09:50"},
+	}
+	for _, c := range cases {
+		if got := detail(c.accounts); got != c.want {
+			t.Errorf("%s: the card says %q, want %q", c.name, got, c.want)
+		}
+	}
+	if href := h.k.card([]protocol.HostAccount{{ID: account, Label: "Work Max"}}).Items[0].Href; href != "#/accounts/claude-1" {
+		t.Errorf("the card links to %q, want the account's ID", href)
+	}
+}
+
 func TestTheFinishedEventMayArriveBeforeTheAttempt(t *testing.T) {
 	h := newHarness(t, `{}`)
 	h.finish(protocol.UsageRecord{ID: "trace-1", Model: model, Account: account})

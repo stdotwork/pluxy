@@ -87,8 +87,12 @@ func (k *keeper) attached(ctx context.Context, h *sdk.Host) {
 	}
 }
 
-func (k *keeper) piece(context.Context, *sdk.PieceCall) (protocol.PieceData, error) {
-	return k.card(), nil
+func (k *keeper) piece(ctx context.Context, _ *sdk.PieceCall) (protocol.PieceData, error) {
+	var accounts []protocol.HostAccount
+	if k.on() {
+		accounts, _ = sdk.HostFrom(ctx).Accounts(ctx, "")
+	}
+	return k.card(accounts), nil
 }
 
 func (k *keeper) windowPiece(_ context.Context, call *sdk.PieceCall) (protocol.PieceData, error) {

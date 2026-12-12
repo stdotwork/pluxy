@@ -269,7 +269,7 @@ func count(n *int64) int64 {
 	return *n
 }
 
-func (k *keeper) card() protocol.List {
+func (k *keeper) card(accounts []protocol.HostAccount) protocol.List {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if !k.set.keepWarm {
@@ -286,7 +286,7 @@ func (k *keeper) card() protocol.List {
 	items := make([]protocol.ListItem, 0, len(chats))
 	for _, c := range chats {
 		it := protocol.ListItem{Title: clip(c.model, protocol.MaxPieceLabel), Badge: "Kept", Tone: protocol.ToneGood,
-			Detail: clip(k.detail(c, now), protocol.MaxPieceDetail), Href: "#/accounts/" + url.PathEscape(c.account)}
+			Detail: clip(k.detail(c, accountName(accounts, c.account), now), protocol.MaxPieceDetail), Href: "#/accounts/" + url.PathEscape(c.account)}
 		if c.paused {
 			it.Badge, it.Tone = "Paused", protocol.ToneWarn
 		}
@@ -298,8 +298,17 @@ func (k *keeper) card() protocol.List {
 	return protocol.List{Items: items}
 }
 
-func (k *keeper) detail(c *chat, now time.Time) string {
-	head := fmt.Sprintf("Account %s · last message %s", c.account, clock(c.lastMessage, now))
+func accountName(accounts []protocol.HostAccount, id string) string {
+	for _, a := range accounts {
+		if (a.ID == id || a.PublicID == id) && a.Label != "" {
+			return a.Label
+		}
+	}
+	return id
+}
+
+func (k *keeper) detail(c *chat, name string, now time.Time) string {
+	head := fmt.Sprintf("Account %s · last message %s", name, clock(c.lastMessage, now))
 	switch {
 	case c.paused && c.failures >= pauseAfter:
 		return head + " · paused: the last two warm-ups failed; your next message starts it again"
