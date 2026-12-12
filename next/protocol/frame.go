@@ -27,6 +27,12 @@ type FrameReader struct {
 
 func NewFrameReader(r io.Reader) *FrameReader { return &FrameReader{r: r} }
 
+func growTo(buf []byte, n int) []byte {
+	bigger := make([]byte, min(n, 2*len(buf)))
+	copy(bigger, buf)
+	return bigger
+}
+
 func (f *FrameReader) fill(n int) error {
 	if f.end-f.start >= n {
 		return nil
@@ -34,16 +40,14 @@ func (f *FrameReader) fill(n int) error {
 	if f.buf == nil {
 		f.buf = make([]byte, frameBufSize)
 	}
-	if n > len(f.buf) {
-		big := make([]byte, n)
-		f.end = copy(big, f.buf[f.start:f.end])
-		f.start = 0
-		f.buf = big
-	} else if f.start+n > len(f.buf) {
+	if f.start > 0 && f.start+n > len(f.buf) {
 		f.end = copy(f.buf, f.buf[f.start:f.end])
 		f.start = 0
 	}
 	for f.end-f.start < n {
+		if f.end == len(f.buf) {
+			f.buf = growTo(f.buf, n)
+		}
 		m, err := f.r.Read(f.buf[f.end:])
 		f.end += m
 		if f.end-f.start >= n {
