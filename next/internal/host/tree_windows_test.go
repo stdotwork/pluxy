@@ -74,7 +74,6 @@ func windowsHoldStart() {
 }
 
 func windowsHoldStartOnly() {
-	writePIDAtomic("child.pid", os.Getpid())
 	select {}
 }
 
@@ -110,6 +109,29 @@ func windowsCheckJob() {
 func windowsMustNotRun() {
 	writePIDAtomic("ran.pid", os.Getpid())
 	select {}
+}
+
+func childPIDsOf(parentPID int) []int {
+	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer syscall.CloseHandle(snap)
+	var pe syscall.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	if err := syscall.Process32First(snap, &pe); err != nil {
+		return nil
+	}
+	var out []int
+	for {
+		if int(pe.ParentProcessID) == parentPID {
+			out = append(out, int(pe.ProcessID))
+		}
+		if err := syscall.Process32Next(snap, &pe); err != nil {
+			break
+		}
+	}
+	return out
 }
 
 func waitForPIDFile(t *testing.T, path string, limit time.Duration) int {
@@ -189,60 +211,82 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 		}
 	})
 
-	t.Run("rapid_kill_during_start", func(t *testing.T) {
+	t.Run("kill_at_child_birth", func(t *testing.T) {
+		const trials = 25
 		exe, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i := range 15 {
-			dir := fakePackage(t, "windows-hold-start-only")
-			childPIDPath := filepath.Join(dir, "child.pid")
-			t.Cleanup(func() { killFromFile(childPIDPath) })
+		dir := fakePackage(t, "windows-hold-start-only")
+		manifest := filepath.Join(dir, ManifestFile)
 
+		observed := 0
+		survivors := 0
+		for i := range trials {
 			parent := exec.Command(exe)
 			parent.Env = append(os.Environ(),
 				protocol.EnvExtensionID+"=hosttest/windows-orphan-parent",
-				"PLUXY_TEST_MANIFEST="+filepath.Join(dir, ManifestFile),
+				"PLUXY_TEST_MANIFEST="+manifest,
 			)
 			if err := parent.Start(); err != nil {
 				t.Fatal(err)
 			}
-			timer := time.NewTimer(time.Duration(i*3) * time.Millisecond)
-			<-timer.C
+			parentPID := parent.Process.Pid
+
+			var children []int
+			deadline := time.Now().Add(15 * time.Second)
+			for time.Now().Before(deadline) {
+				if children = childPIDsOf(parentPID); len(children) > 0 {
+					break
+				}
+			}
 			_ = parent.Process.Kill()
 			_ = parent.Wait()
 
-			if b, err := os.ReadFile(childPIDPath); err == nil {
-				if pid, err := strconv.Atoi(string(b)); err == nil && pid > 0 {
-					if !waitForExit(pid, 5*time.Second) {
-						t.Fatalf("iteration %d: extension pid %d survived TerminateProcess of core", i, pid)
-					}
+			if len(children) == 0 {
+				t.Fatalf("trial %d: never saw child process of parent %d before timeout", i, parentPID)
+			}
+			observed++
+			for _, pid := range children {
+				if !waitForExit(pid, 2*time.Second) {
+					survivors++
+					_ = testenv.KillProcess(pid)
 				}
 			}
+		}
+		t.Logf("kill_at_child_birth: observed=%d/%d survivors=%d", observed, trials, survivors)
+		if observed != trials {
+			t.Fatalf("observed %d/%d child births", observed, trials)
+		}
+		if survivors > 0 {
+			t.Fatalf("%d/%d extensions survived TerminateProcess at child birth", survivors, trials)
 		}
 	})
 }
 
 func TestChildIsInKillOnCloseJobAtBirth(t *testing.T) {
-	dir := fakePackage(t, "windows-check-job")
-	_, _ = Start(filepath.Join(dir, ManifestFile), Options{StartTimeout: 10 * time.Second, Log: io.Discard})
+	const trials = 10
+	for i := range trials {
+		dir := fakePackage(t, "windows-check-job")
+		_, _ = Start(filepath.Join(dir, ManifestFile), Options{StartTimeout: 10 * time.Second, Log: io.Discard})
 
-	b, err := os.ReadFile(filepath.Join(dir, "job.json"))
-	if err != nil {
-		t.Fatalf("child did not write job.json: %v", err)
-	}
-	var snap jobSnapshot
-	if err := json.Unmarshal(b, &snap); err != nil {
-		t.Fatal(err)
-	}
-	if snap.LimitFlags&jobObjectLimitKillOnJobClose == 0 {
-		t.Errorf("child job LimitFlags = 0x%x, want JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (0x%x)", snap.LimitFlags, jobObjectLimitKillOnJobClose)
-	}
-	if !slices.Contains(snap.PIDs, uint64(snap.PID)) {
-		t.Errorf("child job PIDs = %v, want child pid %d", snap.PIDs, snap.PID)
-	}
-	if slices.Contains(snap.PIDs, uint64(os.Getpid())) {
-		t.Errorf("child job PIDs = %v contains parent pid %d; child is not in its own job", snap.PIDs, os.Getpid())
+		b, err := os.ReadFile(filepath.Join(dir, "job.json"))
+		if err != nil {
+			t.Fatalf("trial %d: child did not write job.json: %v", i, err)
+		}
+		var snap jobSnapshot
+		if err := json.Unmarshal(b, &snap); err != nil {
+			t.Fatal(err)
+		}
+		if snap.LimitFlags&jobObjectLimitKillOnJobClose == 0 {
+			t.Fatalf("trial %d: child job LimitFlags = 0x%x, want JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (0x%x)", i, snap.LimitFlags, jobObjectLimitKillOnJobClose)
+		}
+		if !slices.Contains(snap.PIDs, uint64(snap.PID)) {
+			t.Fatalf("trial %d: child job PIDs = %v, want child pid %d", i, snap.PIDs, snap.PID)
+		}
+		if slices.Contains(snap.PIDs, uint64(os.Getpid())) {
+			t.Fatalf("trial %d: child job PIDs = %v contains parent pid %d; child is not in its own job", i, snap.PIDs, os.Getpid())
+		}
 	}
 }
 

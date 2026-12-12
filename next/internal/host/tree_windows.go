@@ -67,7 +67,7 @@ type jobObjectExtendedLimitInformation struct {
 
 type startupInfoEx struct {
 	syscall.StartupInfo
-	AttributeList uintptr
+	AttributeList unsafe.Pointer
 }
 
 type processTree struct {
@@ -305,26 +305,34 @@ func startProcessWithJob(cmd *exec.Cmd, job syscall.Handle) (*childProcess, erro
 	}
 	wordSize := unsafe.Sizeof(uintptr(0))
 	attrBuf := make([]uintptr, (attrSize+wordSize-1)/wordSize)
-	attrPtr := uintptr(unsafe.Pointer(&attrBuf[0]))
-	if r, _, err := procInitializeProcThreadAttributeList.Call(attrPtr, 2, 0, uintptr(unsafe.Pointer(&attrSize))); r == 0 {
+	handles := []syscall.Handle{dup[0], dup[1], dup[2]}
+	jobs := []syscall.Handle{job}
+
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	pin.Pin(&attrBuf[0])
+	pin.Pin(&handles[0])
+	pin.Pin(&jobs[0])
+
+	if r, _, err := procInitializeProcThreadAttributeList.Call(
+		uintptr(unsafe.Pointer(&attrBuf[0])), 2, 0, uintptr(unsafe.Pointer(&attrSize)),
+	); r == 0 {
 		cleanupPipes()
 		closeJob()
 		return nil, fmt.Errorf("InitializeProcThreadAttributeList: %w", err)
 	}
-	defer procDeleteProcThreadAttributeList.Call(attrPtr)
+	defer procDeleteProcThreadAttributeList.Call(uintptr(unsafe.Pointer(&attrBuf[0])))
 
-	handles := []syscall.Handle{dup[0], dup[1], dup[2]}
 	if r, _, err := procUpdateProcThreadAttribute.Call(
-		attrPtr, 0, procThreadAttributeHandleList,
+		uintptr(unsafe.Pointer(&attrBuf[0])), 0, procThreadAttributeHandleList,
 		uintptr(unsafe.Pointer(&handles[0])), uintptr(len(handles))*unsafe.Sizeof(handles[0]), 0, 0,
 	); r == 0 {
 		cleanupPipes()
 		closeJob()
 		return nil, fmt.Errorf("UpdateProcThreadAttribute(HANDLE_LIST): %w", err)
 	}
-	jobs := []syscall.Handle{job}
 	if r, _, err := procUpdateProcThreadAttribute.Call(
-		attrPtr, 0, procThreadAttributeJobList,
+		uintptr(unsafe.Pointer(&attrBuf[0])), 0, procThreadAttributeJobList,
 		uintptr(unsafe.Pointer(&jobs[0])), unsafe.Sizeof(jobs[0]), 0, 0,
 	); r == 0 {
 		cleanupPipes()
@@ -338,7 +346,7 @@ func startProcessWithJob(cmd *exec.Cmd, job syscall.Handle) (*childProcess, erro
 	si.StdInput = dup[0]
 	si.StdOutput = dup[1]
 	si.StdErr = dup[2]
-	si.AttributeList = attrPtr
+	si.AttributeList = unsafe.Pointer(&attrBuf[0])
 
 	var pi syscall.ProcessInformation
 	flags := uint32(syscall.CREATE_NEW_PROCESS_GROUP | createUnicodeEnvironment | extendedStartupInfoPresent)
