@@ -20,7 +20,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
-	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 )
 
 const (
@@ -649,45 +648,4 @@ func connectMessage(raw []byte, secrets []string) (string, []byte) {
 		return "", nil
 	}
 	return sdk.UpstreamText(string(raw), secrets...), nil
-}
-
-func statusError(status int, msg string, raw []byte, retryAfterHeader string) *llm.Error {
-	if msg == "" {
-		msg = fmt.Sprintf("Devin answered %d %s", status, http.StatusText(status))
-	}
-	e := &llm.Error{Status: status, Message: msg}
-	if json.Valid(raw) {
-		e.Raw = raw
-	}
-	switch {
-	case status == http.StatusUnauthorized:
-		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden && sdk.RefusesModel(e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
-	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case status == http.StatusNotFound:
-		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-	case status == statusCancelled:
-		e.Code, e.Scope = llm.CodeCancelled, llm.ScopeRequest
-	case status == http.StatusTooManyRequests:
-		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
-		e.RetryAfterMS = sdk.RetryAfter(retryAfterHeader, time.Now())
-		if m := strings.ToLower(msg); strings.Contains(m, "quota") && strings.Contains(m, "exhausted") && containsAny(m, "daily", "weekly") {
-			e.Code, e.Scope = llm.CodeQuota, llm.ScopeCredential
-		} else if k := limitkind.Of(msg, string(raw)); k != "" {
-			e.Code = k
-		}
-	case status == http.StatusServiceUnavailable:
-		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
-		e.RetryAfterMS = sdk.RetryAfter(retryAfterHeader, time.Now())
-	case status >= 500:
-		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
-	case status >= 300 && status < 400:
-		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
-		e.Message = fmt.Sprintf("Devin redirected (%d) to another host; not followed", status)
-	default:
-		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
-	}
-	return e
 }
