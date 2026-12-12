@@ -68,7 +68,7 @@ func TestUpstreamErrors(t *testing.T) {
 		{"string error", 429, `{"code":"Too many requests","error":"Rate limit reached for requests"}`, llm.CodeRateLimit, llm.ScopeModel, 0},
 		{"model not found", 404, `{"error":{"message":"model muse-x not found","type":"not_found_error"}}`, llm.CodeNotFound, llm.ScopeModel, notFoundCooldownMS},
 	} {
-		e := upstreamError(c.status, []byte(c.body), http.Header{}, "muse-x", now)
+		e := replyError(c.status, []byte(c.body), http.Header{}, "muse-x", now)
 		if e.Code != c.code || e.Scope != c.scope || e.RetryAfterMS != c.waitMS || e.Message == "" || strings.HasPrefix(e.Message, "upstream returned") {
 			t.Errorf("%s: %s on %s after %dms (%q), want %s on %s after %dms with Meta's message", c.name, e.Code, e.Scope, e.RetryAfterMS, e.Message, c.code, c.scope, c.waitMS)
 		}
@@ -106,7 +106,7 @@ func TestMuseTools(t *testing.T) {
 func TestStreamErrorEvent(t *testing.T) {
 	body := "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"output\":[]}}\n\n" +
 		"event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}\n\n"
-	err := relayStream(context.Background(), strings.NewReader(body), recorder(func(llm.Event) {}), "muse-spark-1.3")
+	err := relay(context.Background(), strings.NewReader(body), recorder(func(llm.Event) {}), "muse-spark-1.3")
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Code != llm.CodeQuota || e.Status != 429 || e.Scope != llm.ScopeCredential {
 		t.Fatalf("err = %+v, want a 429 quota error on the credential", err)
@@ -131,7 +131,7 @@ func TestStreamFailures(t *testing.T) {
 		{"response.failed after created", created + "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"failed\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}}\n\n", llm.CodeQuota, false},
 		{"after output", created + text + "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}\n\n", llm.CodeQuota, false},
 	} {
-		err := relayStream(context.Background(), strings.NewReader(c.body), recorder(func(llm.Event) {}), "muse-spark-1.3")
+		err := relay(context.Background(), strings.NewReader(c.body), recorder(func(llm.Event) {}), "muse-spark-1.3")
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Code != c.code || e.Retryable != c.retryable {
 			t.Errorf("%s: err %+v, want code %s, retryable %v", c.name, err, c.code, c.retryable)

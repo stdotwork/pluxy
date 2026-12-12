@@ -5,20 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
-	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
-	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
@@ -138,10 +134,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-		return upstreamError(resp.StatusCode, raw, resp.Header, call.Request.Model, time.Now())
+		return replyError(resp.StatusCode, raw, resp.Header, call.Request.Model, time.Now())
 	}
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return relayStream(ctx, resp.Body, send, call.Request.Model)
+		return relay(ctx, resp.Body, send, call.Request.Model)
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
@@ -171,185 +167,4 @@ func (r *reporting) Send(ev llm.Event) error {
 		ev.Response = &info
 	}
 	return r.Stream.Send(ev)
-}
-
-func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Event) error }, model string) error {
-	r := sse.NewReader(body)
-	dec := openairesponses.NewStreamDecoder()
-	sent := false
-	for {
-		e, err := r.Next()
-		eof := err == io.EOF
-		var events []llm.Event
-		switch {
-		case eof:
-			events, err = dec.Close()
-			if err != nil {
-				return err
-			}
-		case err != nil:
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
-		default:
-			var head struct {
-				Type     string `json:"type"`
-				Response struct {
-					Error json.RawMessage `json:"error"`
-				} `json:"response"`
-			}
-			_ = json.Unmarshal([]byte(e.Data), &head)
-			failure := []byte(nil)
-			switch {
-			case head.Type == "error":
-				failure = []byte(e.Data)
-			case head.Type == "response.failed" && len(head.Response.Error) > 0 && string(head.Response.Error) != "null":
-				failure, _ = json.Marshal(map[string]json.RawMessage{"error": head.Response.Error})
-			}
-			if failure != nil {
-				fe := streamError(failure, model, dec.Usage())
-				fe.Retryable = fe.Retryable && !sent
-				return fe
-			}
-			events, err = dec.Decode([]byte(e.Data))
-			if err != nil {
-				return err
-			}
-		}
-		for _, ev := range events {
-			if err := out.Send(ev); err != nil {
-				return err
-			}
-			sent = true
-			if ev.Terminal() {
-				return nil
-			}
-		}
-		if eof {
-			return nil
-		}
-	}
-}
-
-func streamError(data []byte, model string, usage *llm.Usage) *llm.Error {
-	var ev struct {
-		Error struct {
-			Code any `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(data, &ev)
-	status := http.StatusBadGateway
-	switch c := ev.Error.Code.(type) {
-	case float64:
-		if c >= 400 && c <= 599 {
-			status = int(c)
-		}
-	case string:
-		// Meta also names the status as a string ("401").
-		if n, err := strconv.Atoi(strings.TrimSpace(c)); err == nil && n >= 400 && n <= 599 {
-			status = n
-		}
-	}
-	e := upstreamError(status, data, nil, model, time.Now())
-	e.Usage = usage
-	return e
-}
-
-// metaError is the error body Meta's API answers with: an OpenAI-style error object, or a string
-// error with a top-level code.
-type metaError struct {
-	Error struct {
-		Message  string `json:"message"`
-		Type     string `json:"type"`
-		Code     any    `json:"code"`
-		ResetsAt int64  `json:"resets_at"`
-	}
-}
-
-func parseError(raw []byte) metaError {
-	var top struct {
-		Code  any             `json:"code"`
-		Error json.RawMessage `json:"error"`
-	}
-	var p metaError
-	_ = json.Unmarshal(raw, &top)
-	if json.Unmarshal(top.Error, &p.Error) != nil {
-		_ = json.Unmarshal(top.Error, &p.Error.Message)
-	}
-	if p.Error.Code == nil {
-		p.Error.Code = top.Code
-	}
-	return p
-}
-
-func upstreamError(status int, raw []byte, h http.Header, model string, now time.Time) *llm.Error {
-	parsed := parseError(raw)
-	code := ""
-	if parsed.Error.Code != nil {
-		code = fmt.Sprint(parsed.Error.Code)
-	}
-	e := &llm.Error{Status: status, Message: parsed.Error.Message, ProviderCode: parsed.Error.Type}
-	if e.ProviderCode == "" {
-		e.ProviderCode = code
-	}
-	if e.Message == "" {
-		e.Message = fmt.Sprintf("upstream returned %d %s", status, http.StatusText(status))
-	}
-	if json.Valid(raw) {
-		e.Raw = raw
-	}
-	resetMS := int64(0)
-	if parsed.Error.ResetsAt > 0 {
-		if d := time.Unix(parsed.Error.ResetsAt, 0).Sub(now); d > 0 {
-			resetMS = d.Milliseconds()
-		}
-	}
-	switch {
-	case status >= 300 && status < 400:
-		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
-		e.Message = fmt.Sprintf("upstream redirected (%d) to another host; not followed", status)
-	case status == http.StatusUnauthorized:
-		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden && sdk.RefusesModel(e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
-	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case status == http.StatusNotFound:
-		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		e.Retryable = model != "" && strings.Contains(e.Message, model)
-		e.RetryAfterMS = resetMS
-		if e.RetryAfterMS == 0 {
-			e.RetryAfterMS = notFoundCooldownMS
-		}
-	case status == http.StatusTooManyRequests:
-		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
-		if subscriptionQuota(parsed, code) {
-			e.Code, e.Scope = llm.CodeQuota, llm.ScopeCredential
-		} else if k := limitkind.Of(code, parsed.Error.Type, parsed.Error.Message, string(raw)); k != "" {
-			e.Code = k
-		}
-		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, h, now)
-		if resetMS > 0 {
-			e.RetryAfterMS = resetMS
-		}
-	case status == http.StatusServiceUnavailable || status == 529:
-		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
-		if h != nil {
-			e.RetryAfterMS = sdk.RetryAfter(h.Get("Retry-After"), now)
-		}
-	case status >= 500:
-		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
-	default:
-		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
-	}
-	return e
-}
-
-func subscriptionQuota(p metaError, code string) bool {
-	msg, code := strings.ToLower(p.Error.Message), strings.ToLower(code)
-	if strings.Contains(msg, "subscription quota") || strings.Contains(msg, "quota exhausted") {
-		return true
-	}
-	return (code == "rate_limit_exceeded" || strings.Contains(code, "quota")) && p.Error.ResetsAt > 0
 }
