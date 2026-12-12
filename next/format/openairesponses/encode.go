@@ -11,11 +11,14 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
+	"github.com/stdotwork/pluxy/next/format/internal/videoinput"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 type encoder struct {
-	losses []llm.Loss
+	losses      []llm.Loss
+	remoteMedia bool
 }
 
 func (e *encoder) lose(kind, path, detail string) {
@@ -101,10 +104,13 @@ type EncodeOptions struct {
 	// When set, a carried signature with this tag is sent as its blob and any other is not sent;
 	// when empty, only OpenAI's encrypted reasoning is sent.
 	ReasoningTag string
+	// RemoteMedia is set for an upstream that takes an input_video part with a URL and fetches
+	// the URL itself.
+	RemoteMedia bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
-	e := &encoder{}
+	e := &encoder{remoteMedia: opts.RemoteMedia}
 	o := req.Options
 	out := outRequest{
 		Model:             req.Model,
@@ -458,6 +464,11 @@ func (e *encoder) content(it llm.Item, msgPath string) (content []json.RawMessag
 					sendable = true
 					break
 				}
+			}
+			if url, ok := videoinput.URL(p); ok && e.remoteMedia && wirecase.HasScheme(url, "http", "https") {
+				content = append(content, marshal(videoinput.ResponsesPart(url), nil))
+				sendable = true
+				break
 			}
 			e.lose(llm.LossDropped, pp, "a "+partFormat(p)+" content part Responses cannot carry here")
 			dropped = true

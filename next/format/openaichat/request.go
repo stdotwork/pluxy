@@ -13,7 +13,9 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/models"
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
+	"github.com/stdotwork/pluxy/next/format/internal/videoinput"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -514,8 +516,9 @@ type tailRest struct {
 }
 
 type encoder struct {
-	losses  []llm.Loss
-	foreign bool
+	losses      []llm.Loss
+	foreign     bool
+	remoteMedia bool
 }
 
 func (e *encoder) lose(kind, path, detail string) {
@@ -575,12 +578,15 @@ type EncodeOptions struct {
 	WebSearch              bool
 	CandidateCount         bool
 	AssistantAnnotations   bool
-	TopK                   bool
-	Modalities             bool
+	// RemoteMedia is set for an upstream that takes a video_url part with a URL and fetches the
+	// URL itself.
+	RemoteMedia bool
+	TopK        bool
+	Modalities  bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
-	e := &encoder{}
+	e := &encoder{remoteMedia: opts.RemoteMedia}
 	req, lowered := clienttools.Lower(req)
 	e.losses = append(e.losses, lowered...)
 	out := outRequest{
@@ -1237,6 +1243,11 @@ func (e *encoder) content(it llm.Item, msgPath string) (content any, sendable, d
 					sendable = true
 					continue
 				}
+			}
+			if url, ok := videoinput.URL(p); ok && e.remoteMedia && wirecase.HasScheme(url, "http", "https") {
+				out = append(out, marshal(videoinput.ChatPart(url), nil))
+				sendable = true
+				continue
 			}
 			e.lose(llm.LossDropped, pp, "a "+p.Format+" content part Chat Completions cannot carry")
 			dropped = true
