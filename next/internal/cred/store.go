@@ -214,6 +214,12 @@ func (s *Store) view(r Record) Record {
 	return r
 }
 
+func (s *Store) Viewed(r Record) Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.view(r)
+}
+
 func (s *Store) Get(id string) (Record, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -267,7 +273,7 @@ func (s *Store) Create(r Record) (Record, error) {
 	}
 	s.recs[r.ID] = r
 	s.broken = slices.DeleteFunc(s.broken, func(b Broken) bool { return strings.EqualFold(b.ID, r.ID) })
-	return r, nil
+	return s.view(r), nil
 }
 
 func (s *Store) Update(id, registration string, version uint64, change func(*Record)) (Record, error) {
