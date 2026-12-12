@@ -70,6 +70,13 @@ func runSwitchCPA(x *invocation) error {
 		if !x.opts.dryRun && !x.tty {
 			return usageError{"pass --yes, or --dry-run to see the plan, when standard input is not a terminal"}
 		}
+		var seen string
+		if !x.opts.dryRun {
+			var err error
+			if seen, err = x.client.ConfigVersion(x.ctx); err != nil {
+				return err
+			}
+		}
 		var plan management.SwitchReport
 		if err := x.call(http.MethodPost, "/setup/switch", nil, req, &plan, func() { printSwitch(x, plan, true, "The switch") }); err != nil || x.opts.dryRun {
 			return err
@@ -79,6 +86,9 @@ func runSwitchCPA(x *invocation) error {
 			return nil
 		}
 		x.printf("\n")
+		guarded := *x.client
+		guarded.IfMatch = seen
+		x.client = &guarded
 	}
 	req.DryRun = false
 	var rep management.SwitchReport

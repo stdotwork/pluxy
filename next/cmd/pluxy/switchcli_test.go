@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ type fakeSwitchCore struct {
 	reply    string
 	calls    []string
 	requests []map[string]any
+	ifMatch  []string
 	srv      *httptest.Server
 }
 
@@ -39,10 +41,14 @@ func newFakeSwitchCore(t *testing.T, imports string) *fakeSwitchCore {
 		switch r.Method + " " + path {
 		case "GET /setup":
 			fmt.Fprintf(w, `{"first_run":%v,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[],"sign_ins":[],"imports":[%s],"core":{"listen":"127.0.0.1:8330","reachable_from_network":false}},"picks":[]}`, f.firstRun, f.imports)
+		case "GET /settings":
+			w.Header().Set("ETag", `"sha256:seen"`)
+			w.Write([]byte(`{}`))
 		case "POST /setup/switch", "POST /setup/switch/back":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.requests = append(f.requests, body)
+			f.ifMatch = append(f.ifMatch, r.Header.Get("If-Match"))
 			reply := f.reply
 			if body["dry_run"] == true && !strings.Contains(reply, `"dry_run":true`) {
 				reply = planReply
@@ -189,6 +195,9 @@ func TestCLISwitchCPAAsksOnlyOnATerminal(t *testing.T) {
 	}
 	if got := f.posted(); len(got) != 2 || got[0]["dry_run"] != true || got[1]["dry_run"] == true {
 		t.Errorf("answer y: requests %v, want the plan, then the switch", got)
+	}
+	if want := []string{"", `"sha256:seen"`}; !slices.Equal(f.ifMatch, want) {
+		t.Errorf("answer y: If-Match of the plan and the switch = %q, want %q: the version read before the plan", f.ifMatch, want)
 	}
 }
 

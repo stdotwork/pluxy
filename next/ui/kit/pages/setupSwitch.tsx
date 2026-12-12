@@ -230,6 +230,7 @@ type Screen =
       plan: Plan;
       left?: SetupSwitched;
       was: Was;
+      version?: string;
     }
   | { kind: "result"; mode: Mode; plan: Plan; left?: SetupSwitched; was: Was }
   | { kind: "refused"; mode: Mode; key: string; refusal: Refusal }
@@ -270,10 +271,15 @@ async function call(
   mode: Mode,
   target: Target,
   dry: boolean,
+  version?: string,
 ): Promise<Settled> {
-  if (mode === "copy") return settle(await api.importSetup(target.config, target.authDir, dry), fromImport);
+  if (mode === "copy") {
+    return settle(await api.importSetup(target.config, target.authDir, dry, version), fromImport);
+  }
   const reply =
-    mode === "switch" ? await api.switchSetup(target.config, target.authDir, dry) : await api.switchBack(dry);
+    mode === "switch"
+      ? await api.switchSetup(target.config, target.authDir, dry, version)
+      : await api.switchBack(dry);
   return settle(reply, fromSwitch);
 }
 
@@ -676,7 +682,7 @@ function retryWord(copying: boolean, refusal: Refusal): "tryAgain" | "checkAgain
   if (copying) {
     if (refusal.status === 400) return "tryAgain";
     if (refusal.status === 0) return "tryAgain";
-    return undefined;
+    return refusal.status === 412 ? "checkAgain" : undefined;
   }
   if (refusal.status === 404) return undefined;
   return refusal.status === 0 ? "tryAgain" : "checkAgain";
@@ -727,6 +733,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
     busy.current = true;
     setNotRun(false);
     setScreen({ kind: "asking", mode, key });
+    const version = mode === "back" ? undefined : await api.configVersion();
     const out = await call(api, mode, sent, true);
     busy.current = false;
     if (out.status === 401) return unauthorized();
@@ -743,7 +750,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
       return setScreen(undefined);
     }
     if (!now || flowKey(mode, latest.current, now) !== key) return setScreen({ kind: "dropped", mode });
-    setScreen({ kind: "preview", mode, key, target: sent, plan: out.plan, left, was });
+    setScreen({ kind: "preview", mode, key, target: sent, plan: out.plan, left, was, version });
   };
 
   const commit = async () => {
@@ -751,7 +758,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
     const plan = shown;
     busy.current = true;
     setScreen({ ...plan, kind: "running" });
-    const out = await call(api, plan.mode, plan.target, false);
+    const out = await call(api, plan.mode, plan.target, false, plan.version);
     busy.current = false;
     if (out.status === 401) return unauthorized();
     if (out.status === 0) {

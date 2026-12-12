@@ -18,7 +18,10 @@ export interface Call {
   method: Method;
   path: string;
   body?: unknown;
+  ifMatch?: string;
 }
+
+export const SEEN_VERSION = '"sha256:seen"';
 
 export const SCANNED = "2026-11-20T10:00:00Z";
 
@@ -112,6 +115,7 @@ export function world(init: WorldInit = {}) {
     const given = await init.reply?.(call);
     if (given) return given;
     const { method, path } = call;
+    if (method === "GET" && path === "/settings") return { status: 200, body: {}, etag: SEEN_VERSION };
     if (method === "GET" && path === "/setup") return ok(structuredClone(state.setup));
     if (method === "POST" && path === "/setup/scan") {
       state.setup.scanned_at = SCANNED;
@@ -177,8 +181,13 @@ export function world(init: WorldInit = {}) {
     return { status: 404, error: { code: "not_found", message: "no such call" } };
   };
   const host: Host = {
-    call: async <T,>(method: Method, path: string, body?: unknown) =>
-      (await answer({ method, path, body })) as Reply<T>,
+    call: async <T,>(method: Method, path: string, body?: unknown, opts?: { ifMatch?: string }) =>
+      (await answer({
+        method,
+        path,
+        body,
+        ...(opts?.ifMatch === undefined ? {} : { ifMatch: opts.ifMatch }),
+      })) as Reply<T>,
     signedIn: () => true,
     signIn: async () => undefined,
     signOut: () => {},
