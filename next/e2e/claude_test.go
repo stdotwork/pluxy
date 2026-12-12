@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -217,6 +218,64 @@ func TestClaudeSetupToken(t *testing.T) {
 		if v := got.Header.Get(h); v != want {
 			t.Errorf("upstream %s = %q, want %q", h, v, want)
 		}
+	}
+}
+
+func TestClaudeSetupTokenStoredAsAKeyIsASubscription(t *testing.T) {
+	for _, where := range []string{"credentials", "config"} {
+		t.Run(where, func(t *testing.T) {
+			srv := claudetest.New(t)
+			token := srv.SetupToken()
+			creds := filepath.Join(t.TempDir(), "credentials")
+			if err := os.MkdirAll(creds, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var accounts []any
+			var record []byte
+			if where == "credentials" {
+				record, _ = json.Marshal(map[string]any{
+					"format": 0, "id": "stored", "extension": "pluxy/claude", "registration": "reg-1", "version": 1, "state": "active",
+					"account":    map[string]any{"settings": json.RawMessage(srv.Settings(""))},
+					"credential": map[string]any{"kind": "api_key", "api_key": token},
+				})
+				if err := os.WriteFile(filepath.Join(creds, "stored.json"), record, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				accounts = append(accounts, map[string]any{
+					"id": "stored", "settings": srv.Settings(""), "models": []string{"claude-opus-4-6"},
+					"credential": map[string]any{"kind": "api_key", "api_key": token},
+				})
+			}
+			base := runCore(t, map[string]any{
+				"listen":          "127.0.0.1:0",
+				"client_keys":     []string{clientKey},
+				"management_key":  managementKeyHash,
+				"credentials_dir": creds,
+				"extension":       map[string]any{"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"), "accounts": accounts},
+			})
+			var list struct {
+				Accounts []struct{ ID, Kind string } `json:"accounts"`
+			}
+			if code := manage(t, base, "GET", "/accounts", nil, &list); code != http.StatusOK || len(list.Accounts) != 1 {
+				t.Fatalf("listing accounts: status %d, %+v", code, list.Accounts)
+			}
+			if a := list.Accounts[0]; a.ID != "stored" || a.Kind != "oauth" {
+				t.Errorf("account = %+v, want the setup token listed as oauth", a)
+			}
+			if code, body := postClaudeCode(t, base); code != http.StatusOK {
+				t.Fatalf("Claude Code request: status %d: %s", code, body)
+			}
+			got := srv.Requests()[0]
+			if got.Header.Get("Authorization") != "Bearer "+token || got.Header.Get("X-Api-Key") != "" {
+				t.Errorf("upstream Authorization = %q, X-Api-Key = %q; want the setup token as a bearer token only", got.Header.Get("Authorization"), got.Header.Get("X-Api-Key"))
+			}
+			if record != nil {
+				if after, err := os.ReadFile(filepath.Join(creds, "stored.json")); err != nil || !bytes.Equal(after, record) {
+					t.Errorf("the stored record changed (read error %v)", err)
+				}
+			}
+		})
 	}
 }
 

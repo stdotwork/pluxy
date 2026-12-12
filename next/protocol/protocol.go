@@ -27,11 +27,14 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 67
+const Minor = 68
 
 // LoginAccessMinor is the minor version that adds what kind of access a login method gives
 // (LoginMethod.Access).
 const LoginAccessMinor = 67
+
+// TokenPrefixesMinor is the minor version that adds CredentialShape.TokenPrefixes.
+const TokenPrefixesMinor = 68
 
 // PaidMinor is the minor version that adds a quota limit's paid and note.
 const PaidMinor = 63
@@ -398,6 +401,14 @@ type CredentialShape struct {
 	// that is empty, longer than 32 bytes or holds a byte other than an ASCII letter, a digit,
 	// "-", "_" or "." declares nothing.
 	KeyPrefixes []string `json:"key_prefixes,omitempty"`
+	// TokenPrefixes are the public prefixes of the tokens of a sign-in that a person may have stored
+	// as an api_key credential (minor version 68), such as "sk-ant-oat" for Claude's setup tokens: core
+	// reads a stored api_key credential whose key starts with one as the oauth credential a login
+	// would have stored for that token (the token as access_token, nothing to renew). The stored
+	// credential is not changed, and one with data (a key bound to an address) stays a key. A
+	// prefix that is empty, longer than 32 bytes or holds a byte other than an ASCII letter, a
+	// digit, "-", "_" or "." declares nothing.
+	TokenPrefixes []string `json:"token_prefixes,omitempty"`
 }
 
 // Catalogue names models.dev providers (minor version 47) by their keys in

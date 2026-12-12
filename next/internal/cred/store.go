@@ -131,6 +131,7 @@ type Store struct {
 	unsaved map[string]bool
 	broken  []Broken
 	now     func() time.Time
+	shape   func(extension string) *protocol.CredentialShape
 }
 
 type UnsavedError struct{ Err error }
@@ -200,11 +201,24 @@ func (s *Store) Close() error {
 	return err
 }
 
+func (s *Store) UseShapes(shape func(extension string) *protocol.CredentialShape) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shape = shape
+}
+
+func (s *Store) view(r Record) Record {
+	if s.shape != nil {
+		r.Credential = s.shape(r.Extension).SignInToken(r.Credential)
+	}
+	return r
+}
+
 func (s *Store) Get(id string) (Record, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.recs[id]
-	return r, ok
+	return s.view(r), ok
 }
 
 func (s *Store) List() []Record {
@@ -212,7 +226,7 @@ func (s *Store) List() []Record {
 	defer s.mu.Unlock()
 	out := make([]Record, 0, len(s.recs))
 	for _, r := range s.recs {
-		out = append(out, r)
+		out = append(out, s.view(r))
 	}
 	slices.SortFunc(out, func(a, b Record) int { return strings.Compare(a.ID, b.ID) })
 	return out
@@ -272,7 +286,7 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 		return Record{}, noAccount(id)
 	}
 	if cur.Registration != registration || cur.Version != version {
-		return cur, ErrStale
+		return s.view(cur), ErrStale
 	}
 	next := cur
 	change(&next)
@@ -288,15 +302,15 @@ func (s *Store) update(id, registration string, version uint64, change func(*Rec
 	}
 	if err := s.b.Save(next); err != nil {
 		if !keep {
-			return cur, err
+			return s.view(cur), err
 		}
 		s.recs[id] = next
 		s.unsaved[id] = true
-		return next, &UnsavedError{err}
+		return s.view(next), &UnsavedError{err}
 	}
 	s.recs[id] = next
 	delete(s.unsaved, id)
-	return next, nil
+	return s.view(next), nil
 }
 
 func (s *Store) SetRenewing(id, registration string, version uint64, renewing *Renewing) (Record, error) {
@@ -307,17 +321,17 @@ func (s *Store) SetRenewing(id, registration string, version uint64, renewing *R
 		return Record{}, noAccount(id)
 	}
 	if cur.Registration != registration || cur.Version != version {
-		return cur, ErrStale
+		return s.view(cur), ErrStale
 	}
 	next := cur
 	next.Renewing = renewing
 	s.recs[id] = next
 	if err := s.b.Save(next); err != nil {
 		s.unsaved[id] = true
-		return next, &UnsavedError{err}
+		return s.view(next), &UnsavedError{err}
 	}
 	delete(s.unsaved, id)
-	return next, nil
+	return s.view(next), nil
 }
 
 func (s *Store) Unsaved() []string {

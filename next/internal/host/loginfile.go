@@ -23,6 +23,11 @@ func declared(info protocol.Info) protocol.Info {
 	if info.ProtocolMinor < protocol.CredentialShapeMinor {
 		info.Credential = nil
 	}
+	if info.Credential != nil && info.ProtocolMinor < protocol.TokenPrefixesMinor && len(info.Credential.TokenPrefixes) > 0 {
+		shape := *info.Credential
+		shape.TokenPrefixes = nil
+		info.Credential = &shape
+	}
 	if info.ProtocolMinor < protocol.EndpointFormatsMinor {
 		info.EndpointFormats = nil
 	}

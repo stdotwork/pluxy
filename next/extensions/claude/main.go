@@ -43,7 +43,7 @@ func main() {
 		Quota:           quota,
 		UseReset:        useReset,
 		Catalogue:       &protocol.Catalogue{Providers: []string{"anthropic"}},
-		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}},
+		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}, TokenPrefixes: []string{oauthTokenPrefix}},
 		Endpoint:        endpoint,
 		EndpointFormats: []string{llm.FormatOpenAIResponsesCompact},
 	})
