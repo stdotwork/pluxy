@@ -54,7 +54,7 @@ const t = strings("claudeCode", {
   modelsNote: "Choose which model each Claude Code tier uses.",
   modelMappings: "Model mappings",
   preselected:
-    "Claude Code's own model names are not served by your accounts, so these start with {model}, one your accounts serve.",
+    "Claude Code's own model names that your accounts do not serve start as the nearest model they do serve.",
   roleNote: "The model Claude Code uses for {role}.",
   fableNote: "Empty: the same as Sonnet.",
   fableOneM: "Follows Sonnet's 1M context switch.",
@@ -212,7 +212,7 @@ export function ClaudeCodePage() {
           <div class="tool-subgroup">{t("modelMappings")}</div>
           <div class="tool-say">
             {preselected !== undefined && form.models.opus === preselected && (
-              <p class="muted">{t("preselected", { model: preselected })}</p>
+              <p class="muted">{t("preselected")}</p>
             )}
             <p class="muted">{oneMNote}</p>
           </div>

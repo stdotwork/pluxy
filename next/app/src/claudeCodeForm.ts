@@ -111,12 +111,27 @@ export function bestServed(served: readonly string[]): string | undefined {
   return chat[0];
 }
 
+const TIERS: readonly Role[] = ["fable", "opus", "sonnet", "haiku"];
+const DEFAULT_MODELS = fresh().models;
+
 export function withServedModels(f: Form, served: readonly string[]): Form {
   const best = bestServed(served);
   if (!best) return f;
-  const roles = ["opus", "sonnet", "haiku"] as const;
-  if (roles.some((r) => served.includes(bare(f.models[r])))) return f;
-  return { ...f, models: { ...f.models, opus: best, sonnet: best, haiku: best } };
+  const named = TIERS.filter((r) => f.models[r].trim() !== "");
+  const live = named.filter((r) => served.includes(bare(f.models[r])));
+  const gap = (a: Role, b: Role) => Math.abs(TIERS.indexOf(a) - TIERS.indexOf(b));
+  const models = { ...f.models };
+  let changed = false;
+  for (const role of named) {
+    if (live.includes(role) || f.models[role].trim() !== DEFAULT_MODELS[role]) continue;
+    const near = live.reduce<Role | undefined>(
+      (n, r) => (!n || gap(r, role) < gap(n, role) ? r : n),
+      undefined,
+    );
+    models[role] = near ? bare(f.models[near]) : best;
+    changed = true;
+  }
+  return changed ? { ...f, models } : f;
 }
 
 export const connectInput = (f: Form, createFolder?: unknown) => ({
