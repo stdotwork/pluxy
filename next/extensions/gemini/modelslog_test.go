@@ -24,12 +24,9 @@ const logTestSecret = "SECRET-0123456789abcdefghij"
 func captureModelLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	prev := modelLogOut
-	modelLogOut = &buf
-	modelLogMu.Lock()
-	clear(modelLogLast)
-	modelLogMu.Unlock()
-	t.Cleanup(func() { modelLogOut = prev })
+	prev := modelLog
+	modelLog = sdk.NewModelListLog(logTestExt, &buf)
+	t.Cleanup(func() { modelLog = prev })
 	return &buf
 }
 
@@ -87,7 +84,7 @@ func TestFailedModelReadIsLogged(t *testing.T) {
 
 func TestModelReadLogRedactsCredential(t *testing.T) {
 	buf := captureModelLog(t)
-	modelReadFailed("acct", &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: logTestSecret}, "request failed: bad "+logTestSecret)
+	modelLog.Failed("acct", &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: logTestSecret}, "request failed: bad "+logTestSecret, sdk.BuiltinModelList)
 	if got := buf.String(); got == "" || strings.Contains(got, logTestSecret) {
 		t.Errorf("log = %q, want one line without the credential", got)
 	}

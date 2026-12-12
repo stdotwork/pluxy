@@ -414,8 +414,6 @@ func pickInstant(a, b *billing, f func(*billing) int64) int64 {
 	return 0
 }
 
-func clampPercent(p float64) float64 { return math.Max(0, math.Min(100, p)) }
-
 func usd(cents float64) *float64 {
 	v := cents / 100
 	return &v
@@ -435,7 +433,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 	if weekly {
 		l := protocol.QuotaLimit{ID: limitWeekly, Label: "Weekly limit", ResetsAt: source.periodEnd}
 		if source.usagePercent != nil {
-			p := clampPercent(*source.usagePercent)
+			p := sdk.ClampPercent(*source.usagePercent)
 			l.UsedPercent = &p
 		}
 		if source.periodStart > 0 && source.periodEnd > source.periodStart {
@@ -462,7 +460,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 			}
 			l.Used = usd(included)
 			if monthlyLimit != nil && *monthlyLimit > 0 {
-				p := clampPercent(included / *monthlyLimit * 100)
+				p := sdk.ClampPercent(included / *monthlyLimit * 100)
 				l.UsedPercent = &p
 				l.Remaining = usd(*monthlyLimit - included)
 			}
@@ -478,7 +476,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 		if od := pick(primary, fallback, func(b *billing) *float64 { return b.onDemandUsed }); od != nil {
 			l.Used = usd(*od)
 			l.Remaining = usd(math.Max(0, *cap-*od))
-			p := clampPercent(*od / *cap * 100)
+			p := sdk.ClampPercent(*od / *cap * 100)
 			l.UsedPercent = &p
 		}
 		q.Limits = append(q.Limits, l)
@@ -524,7 +522,7 @@ func productLimits(products []productShare, weekly protocol.QuotaLimit) []protoc
 			continue
 		}
 		seen[id] = true
-		v := clampPercent(*p.percent)
+		v := sdk.ClampPercent(*p.percent)
 		out = append(out, protocol.QuotaLimit{ID: id, Label: p.name + " (share of the weekly limit)", UsedPercent: &v, ResetsAt: weekly.ResetsAt, WindowSeconds: weekly.WindowSeconds, Feature: true})
 	}
 	return out

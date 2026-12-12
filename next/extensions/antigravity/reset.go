@@ -67,11 +67,11 @@ func (qs *quotaSummary) resets(buckets map[string][]string, now time.Time) []pro
 }
 
 func (b bankedReset) reset(buckets map[string][]string, now time.Time) (protocol.QuotaReset, bool) {
-	id := firstNonEmpty(b.ResetID, b.ResetID2)
+	id := sdk.FirstNonBlank(b.ResetID, b.ResetID2)
 	if id == "" || len(id) > protocol.MaxResetIDBytes {
 		return protocol.QuotaReset{}, false
 	}
-	r := protocol.QuotaReset{ID: id, Label: sdk.UpstreamText(firstNonEmpty(b.DisplayLabel, b.DisplayLabel2))}
+	r := protocol.QuotaReset{ID: id, Label: sdk.UpstreamText(sdk.FirstNonBlank(b.DisplayLabel, b.DisplayLabel2))}
 	if r.Label == "" {
 		r.Label = defaultResetLabel
 	}
@@ -86,7 +86,7 @@ func (b bankedReset) reset(buckets map[string][]string, now time.Time) (protocol
 		}
 		r.Left = int(min(n, 1<<30))
 	}
-	if t, err := time.Parse(time.RFC3339Nano, firstNonEmpty(b.ExpireTime, b.ExpireTime2)); err == nil {
+	if t, err := time.Parse(time.RFC3339Nano, sdk.FirstNonBlank(b.ExpireTime, b.ExpireTime2)); err == nil {
 		if !t.After(now) {
 			return protocol.QuotaReset{}, false
 		}
@@ -96,7 +96,7 @@ func (b bankedReset) reset(buckets map[string][]string, now time.Time) (protocol
 	}
 	r.Usable = b.Claimable != nil && *b.Claimable
 	if !r.Usable {
-		r.Reason = ineligibleReason(firstNonEmpty(b.IneligibleReason, b.IneligibleReason2))
+		r.Reason = ineligibleReason(sdk.FirstNonBlank(b.IneligibleReason, b.IneligibleReason2))
 	}
 	ids := b.BucketIDs
 	if len(ids) == 0 {

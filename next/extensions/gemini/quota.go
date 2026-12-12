@@ -383,8 +383,8 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			if len(limits) >= protocol.MaxQuotaLimits {
 				break
 			}
-			name := firstNonEmpty(v.QuotaID, v.QuotaMetric, v.Description, obs.Metadata["quota_limit"], obs.Reason, "Rate limit")
-			idBase := firstNonEmpty(v.QuotaID, v.QuotaMetric, "rate_limit")
+			name := sdk.FirstNonBlank(v.QuotaID, v.QuotaMetric, v.Description, obs.Metadata["quota_limit"], obs.Reason, "Rate limit")
+			idBase := sdk.FirstNonBlank(v.QuotaID, v.QuotaMetric, "rate_limit")
 			if loc := v.QuotaDimensions["location"]; loc != "" && seenIDs[idBase] {
 				idBase = idBase + ":" + loc
 			}
@@ -404,14 +404,14 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 				lim.Limit = &val
 				lim.Unit = inferQuotaUnit(v.QuotaMetric, v.QuotaID, obs.Metadata["quota_limit"], obs.Metadata["quota_metric"])
 			}
-			if m := firstNonEmpty(v.QuotaDimensions["model"], obs.Metadata["model"], obs.Model); m != "" {
+			if m := sdk.FirstNonBlank(v.QuotaDimensions["model"], obs.Metadata["model"], obs.Model); m != "" {
 				lim.Models = []string{m}
 			}
 			limits = append(limits, lim)
 		}
 	} else {
-		name := firstNonEmpty(obs.Metadata["quota_limit"], obs.Metadata["quota_metric"], obs.Reason, obs.Status, "Rate limit")
-		idBase := firstNonEmpty(obs.Metadata["quota_limit"], obs.Metadata["quota_metric"], strings.ToLower(obs.Reason), "rate_limit")
+		name := sdk.FirstNonBlank(obs.Metadata["quota_limit"], obs.Metadata["quota_metric"], obs.Reason, obs.Status, "Rate limit")
+		idBase := sdk.FirstNonBlank(obs.Metadata["quota_limit"], obs.Metadata["quota_metric"], strings.ToLower(obs.Reason), "rate_limit")
 		lim := protocol.QuotaLimit{
 			ID:            uniqueID(idBase),
 			Label:         fmt.Sprintf("%s (last seen from 429 at %s; not a live reading)", name, observedStr),
@@ -427,7 +427,7 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 			lim.Limit = &val
 			lim.Unit = inferQuotaUnit(obs.Metadata["quota_limit"], obs.Metadata["quota_metric"])
 		}
-		if m := firstNonEmpty(obs.Metadata["model"], obs.Model); m != "" {
+		if m := sdk.FirstNonBlank(obs.Metadata["model"], obs.Model); m != "" {
 			lim.Models = []string{m}
 		}
 		limits = append(limits, lim)
@@ -479,15 +479,6 @@ func usedUpForDay(lim *protocol.QuotaLimit, observed time.Time) {
 	}
 	none := 0.0
 	lim.ResetsAt, lim.Remaining = dailyReset(observed).Unix(), &none
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 func inferQuotaUnit(texts ...string) string {

@@ -260,7 +260,7 @@ func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 	buckets := map[string][]string{}
 	seen := map[string]int{}
 	for gi, g := range qs.Groups {
-		group := firstNonEmpty(g.DisplayName, g.DisplayName2)
+		group := sdk.FirstNonBlank(g.DisplayName, g.DisplayName2)
 		if group == "" {
 			group = "Quota Group " + strconv.Itoa(gi+1)
 		}
@@ -296,8 +296,8 @@ func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 				continue
 			}
 			window := strings.TrimSpace(b.Window)
-			bucketID := firstNonEmpty(b.BucketID, b.BucketID2)
-			label := firstNonEmpty(b.DisplayName, b.DisplayName2, b.Description, window, bucketID)
+			bucketID := sdk.FirstNonBlank(b.BucketID, b.BucketID2)
+			label := sdk.FirstNonBlank(b.DisplayName, b.DisplayName2, b.Description, window, bucketID)
 			name := normalizeText(label)
 			kind, known := bucketByName[name]
 			if !known {
@@ -322,7 +322,7 @@ func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 			if known {
 				l.WindowSeconds = windowSecs[kind]
 			}
-			if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(firstNonEmpty(b.ResetTime, b.ResetTime2))); err == nil {
+			if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(sdk.FirstNonBlank(b.ResetTime, b.ResetTime2))); err == nil {
 				l.ResetsAt = t.Unix()
 			}
 			order := 2
@@ -353,13 +353,4 @@ func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 		}
 	}
 	return out, buckets
-}
-
-func firstNonEmpty(ss ...string) string {
-	for _, s := range ss {
-		if s = strings.TrimSpace(s); s != "" {
-			return s
-		}
-	}
-	return ""
 }
