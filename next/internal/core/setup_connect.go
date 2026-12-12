@@ -336,7 +336,7 @@ func homePath(home, p string) string {
 			return "~/" + filepath.ToSlash(rel)
 		}
 	}
-	return filepath.ToSlash(p)
+	return filepath.Clean(p)
 }
 
 func evalOr(p string) string {
