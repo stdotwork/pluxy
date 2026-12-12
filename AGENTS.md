@@ -71,7 +71,7 @@ direction in `docs/design/product.md`, and what the corpus compares pluxy with i
 Run each command from the folder named in its heading.
 
 The short way: `make` in `next/` lists targets that run these same commands (`make check`,
-`make test`, `make ui`, `make app`, `make app-rust`, `make tools`; `make all` runs `check`, `ui`
+`make lint`, `make test`, `make ui`, `make app`, `make app-rust`, `make tools`; `make all` runs `check`, `ui`
 and `app`). `make app-local` builds the desktop app to open and use, with core, the provider
 extensions and the coding-tool add-ons inside, into `next/app/local-build` (`next/app/README.md`, "The local build").
 `make dev` watches `next/ui`, rebuilds the panel on each edit, and serves it from a
@@ -90,6 +90,7 @@ go vet ./...
 CGO_ENABLED=0 GOOS=windows go vet ./...                    # the Windows build and its tests type-check
 CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...   # -race needs cgo; includes e2e/ and the conformance kit
 gofmt -l .                                   # must print nothing
+make lint                                    # the source lints in internal/lint, with allowlists that may only shrink; CI runs them
 go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...         # must print nothing; not a module dependency
 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...         # needs network (vuln.go.dev)
 ```
