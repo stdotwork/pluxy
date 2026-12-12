@@ -1,5 +1,6 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_transactions::sha256_of;
 use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
@@ -134,9 +135,10 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
         .and_then(Item::as_table)
         .and_then(|t| t.get(PROVIDER))
         .and_then(Item::as_table);
-    let key_set = provider
+    let key = provider
         .and_then(|p| s(p, "experimental_bearer_token"))
-        .is_some_and(|k| !k.is_empty());
+        .filter(|k| !k.is_empty());
+    let key_set = key.is_some();
     let current = s(root, "model_provider");
     let pointed = provider.and_then(|p| s(p, "base_url"));
     let want = base_url.map(base_url_of);
@@ -165,6 +167,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
         "state": state,
         "base_url": pointed,
         "key_set": key_set,
+        "key_sha256": sha256_of(key.as_deref().map(str::as_bytes)),
         "provider": current,
         "model": s(root, "model"),
         "profile": s(root, "profile"),
