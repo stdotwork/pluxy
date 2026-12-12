@@ -20,8 +20,6 @@ const clientID = "17e5f671-d194-4dfb-9706-5516cb48c098"
 
 const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
 
-const defaultPollInterval = 5 * time.Second
-
 const refreshLead = 5 * time.Minute
 
 var loginMethods = []protocol.LoginMethod{
@@ -96,6 +94,7 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 		Client:    authClient,
 		Interval:  sdk.BoundSeconds(dc.Interval, sdk.MaxPollInterval),
 		ExpiresIn: lifetime,
+		MaxWait:   sdk.MaxLoginWait,
 		Secrets:   []string{dc.DeviceCode},
 		Service:   "Kimi's login",
 		Wait:      waitPoll,
