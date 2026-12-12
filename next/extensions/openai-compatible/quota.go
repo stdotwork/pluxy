@@ -228,10 +228,6 @@ func (n *quotaNum) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func clampPercent(p float64) float64 {
-	return math.Min(100, math.Max(0, p))
-}
-
 func resetIntervalSeconds(interval string) int64 {
 	switch strings.ToLower(strings.TrimSpace(interval)) {
 	case "daily":
@@ -343,10 +339,10 @@ func parseOpenRouterQuota(body []byte) (*protocol.Quota, error) {
 		}
 		switch {
 		case b.LimitUSD.ok && b.LimitUSD.v > 0 && b.RemainingUSD.ok:
-			p := clampPercent((b.LimitUSD.v - b.RemainingUSD.v) / b.LimitUSD.v * 100)
+			p := sdk.ClampPercent((b.LimitUSD.v - b.RemainingUSD.v) / b.LimitUSD.v * 100)
 			lim.UsedPercent = &p
 		case b.LimitUSD.ok && b.LimitUSD.v > 0 && lim.Used != nil:
-			p := clampPercent(*lim.Used / b.LimitUSD.v * 100)
+			p := sdk.ClampPercent(*lim.Used / b.LimitUSD.v * 100)
 			lim.UsedPercent = &p
 		case (b.RemainingUSD.ok && b.RemainingUSD.v <= 0) || (b.LimitUSD.ok && b.LimitUSD.v <= 0 && lim.Used != nil && *lim.Used > 0):
 			p := 100.0
@@ -377,10 +373,10 @@ func parseOpenRouterQuota(body []byte) (*protocol.Quota, error) {
 			}
 			switch {
 			case d.Limit.v > 0 && d.LimitRemaining.ok:
-				p := clampPercent((d.Limit.v - d.LimitRemaining.v) / d.Limit.v * 100)
+				p := sdk.ClampPercent((d.Limit.v - d.LimitRemaining.v) / d.Limit.v * 100)
 				lim.UsedPercent = &p
 			case d.Limit.v > 0 && !windowed && d.Usage.ok:
-				p := clampPercent(d.Usage.v / d.Limit.v * 100)
+				p := sdk.ClampPercent(d.Usage.v / d.Limit.v * 100)
 				lim.UsedPercent = &p
 			case (d.LimitRemaining.ok && d.LimitRemaining.v <= 0) || (!windowed && d.Usage.ok && d.Usage.v > 0):
 				p := 100.0
@@ -449,7 +445,7 @@ func parseOpenRouterQuota(body []byte) (*protocol.Quota, error) {
 		}
 		switch {
 		case f.Limit.ok && f.Limit.v > 0 && lim.Used != nil:
-			p := clampPercent(*lim.Used / f.Limit.v * 100)
+			p := sdk.ClampPercent(*lim.Used / f.Limit.v * 100)
 			lim.UsedPercent = &p
 		case lim.Used != nil && *lim.Used > 0:
 			p := 100.0

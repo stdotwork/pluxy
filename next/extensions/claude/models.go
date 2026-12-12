@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,6 +21,8 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
+
+var modelLog = sdk.NewModelListLog("claude", os.Stderr)
 
 const (
 	modelsTimeout  = 10 * time.Second
@@ -123,14 +126,14 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, li
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil, listFailed
 		}
-		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "serving the built-in list")
+		modelLog.Failed(call.Account.ID, call.Account.Credential, reason, "serving the built-in list")
 		return nil, listFailed
 	}
 	absent := func(reason string) ([]protocol.Model, listResult) {
 		if !gateway {
 			return fail(reason)
 		}
-		modelReadFailed(call.Account.ID, call.Account.Credential, reason, "the gateway has no model list, so the account takes any model name")
+		modelLog.Failed(call.Account.ID, call.Account.Credential, reason, "the gateway has no model list, so the account takes any model name")
 		return nil, listAbsent
 	}
 	if setAuth(make(http.Header), call.Account.Credential, gateway) != nil {
@@ -173,7 +176,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, li
 
 		resp, err := client.Do(req)
 		if err != nil {
-			return fail(requestFailure(err))
+			return fail(sdk.RequestFailure(err))
 		}
 		raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 		resp.Body.Close()
@@ -244,7 +247,7 @@ func fetchModels(ctx context.Context, call sdk.ModelsCall) ([]protocol.Model, li
 	if len(models) == 0 {
 		return absent("the list holds no models")
 	}
-	modelReadOK(call.Account.ID)
+	modelLog.OK(call.Account.ID)
 	pulledOutputLimits.Store(call.Account.ID, outputLimits(models))
 	return models, listRead
 }

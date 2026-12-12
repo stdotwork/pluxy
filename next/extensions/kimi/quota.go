@@ -165,7 +165,7 @@ func (u *kimiUsage) limits(now time.Time) []protocol.QuotaLimit {
 			duration, unit = d.Duration, d.TimeUnit
 		}
 		window := windowSeconds(duration, unit)
-		label := firstNonEmpty(l.Name, l.Title, l.Scope, d.Name, d.Title, d.Scope)
+		label := sdk.FirstNonBlank(l.Name, l.Title, l.Scope, d.Name, d.Title, d.Scope)
 		if label == "" && window > 0 {
 			label = windowLabel(window)
 		}
@@ -178,7 +178,7 @@ func (u *kimiUsage) limits(now time.Time) []protocol.QuotaLimit {
 		}
 	}
 	if u.Usage != nil {
-		if lim, ok := u.Usage.limit("usage", firstNonEmpty(u.Usage.Name, u.Usage.Title, "Weekly limit"), now); ok {
+		if lim, ok := u.Usage.limit("usage", sdk.FirstNonBlank(u.Usage.Name, u.Usage.Title, "Weekly limit"), now); ok {
 			out = append(out, lim)
 		}
 	}
@@ -190,7 +190,7 @@ func (u *kimiUsage) limits(now time.Time) []protocol.QuotaLimit {
 		if !ok || !r.UsedRatio.ok {
 			continue
 		}
-		used := clampPercent(r.UsedRatio.v * 100)
+		used := sdk.ClampPercent(r.UsedRatio.v * 100)
 		out = append(out, protocol.QuotaLimit{ID: m.id, Label: m.label, UsedPercent: &used, ResetsAt: unixOf(r.ResetTime)})
 	}
 	return out
@@ -216,13 +216,13 @@ func (d *kimiDetail) limit(id, label string, now time.Time) (protocol.QuotaLimit
 	}
 	switch {
 	case limit.ok && limit.v > 0:
-		p := clampPercent(used.v / limit.v * 100)
+		p := sdk.ClampPercent(used.v / limit.v * 100)
 		l.UsedPercent = &p
 	case used.v > 0:
 		p := 100.0
 		l.UsedPercent = &p
 	}
-	l.ResetsAt = unixOf(firstNonEmpty(d.ResetAt, d.ResetAt2, d.ResetTime, d.ResetTim2))
+	l.ResetsAt = unixOf(sdk.FirstNonBlank(d.ResetAt, d.ResetAt2, d.ResetTime, d.ResetTim2))
 	if l.ResetsAt == 0 {
 		for _, in := range []flexNum{d.ResetIn, d.ResetIn2, d.TTL} {
 			if in.ok && in.v > 0 {
@@ -233,17 +233,6 @@ func (d *kimiDetail) limit(id, label string, now time.Time) (protocol.QuotaLimit
 	}
 	return l, true
 }
-
-func firstNonEmpty(ss ...string) string {
-	for _, s := range ss {
-		if s = strings.TrimSpace(s); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
-func clampPercent(p float64) float64 { return math.Min(100, math.Max(0, p)) }
 
 func unixOf(s string) int64 {
 	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))

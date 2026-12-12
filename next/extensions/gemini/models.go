@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
+
+var modelLog = sdk.NewModelListLog("gemini", os.Stderr)
 
 const (
 	modelsTimeout  = 10 * time.Second
@@ -309,10 +312,10 @@ func publisherModelsURL(base string) string {
 func modelsRead(ctx context.Context, accountID string, cred *protocol.Credential, failure string) bool {
 	switch {
 	case failure == "":
-		modelReadOK(accountID)
+		modelLog.OK(accountID)
 		return true
 	case !errors.Is(ctx.Err(), context.Canceled):
-		modelReadFailed(accountID, cred, failure)
+		modelLog.Failed(accountID, cred, failure, sdk.BuiltinModelList)
 	}
 	return false
 }
@@ -337,7 +340,7 @@ func readModelPages(ctx context.Context, base *url.URL, authorize func(http.Head
 
 		resp, err := client.Do(req)
 		if err != nil {
-			return 0, requestFailure(err)
+			return 0, sdk.RequestFailure(err)
 		}
 		raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 		resp.Body.Close()

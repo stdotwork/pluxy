@@ -217,9 +217,9 @@ func TestFailedPullServesTheBuiltInList(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logged bytes.Buffer
-			restore := modelLogOut
-			defer func() { modelLogOut = restore }()
-			modelLogOut = &logged
+			restore := modelLog
+			defer func() { modelLog = restore }()
+			modelLog = sdk.NewModelListLog("xai", &logged)
 			srv := xaitest.New(t)
 			srv.ListModels, srv.ModelsStatus = true, tc.status
 			cred := apiKey(srv)
@@ -239,9 +239,9 @@ func TestFailedPullServesTheBuiltInList(t *testing.T) {
 
 func TestPullFallsBackWithoutAServerOrACredential(t *testing.T) {
 	var logged bytes.Buffer
-	restore := modelLogOut
-	defer func() { modelLogOut = restore }()
-	modelLogOut = &logged
+	restore := modelLog
+	defer func() { modelLog = restore }()
+	modelLog = sdk.NewModelListLog("xai", &logged)
 	srv := xaitest.New(t)
 	key := apiKey(srv)
 	srv.Close()

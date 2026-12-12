@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
+
+var modelLog = sdk.NewModelListLog("xai", os.Stderr)
 
 const (
 	modelsTimeout = 10 * time.Second
@@ -51,7 +54,7 @@ func pullModels(ctx context.Context, call sdk.ModelsCall, embedded []protocol.Mo
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil, nil, false
 		}
-		modelReadFailed(call.Account.ID, call.Account.Credential, reason)
+		modelLog.Failed(call.Account.ID, call.Account.Credential, reason, sdk.BuiltinModelList)
 		return nil, nil, false
 	}
 	s, err := readSettings(call.Account.Settings)
@@ -86,7 +89,7 @@ func pullModels(ctx context.Context, call sdk.ModelsCall, embedded []protocol.Mo
 		return fail("the list holds no models")
 	}
 	pulled = withMediaModels(pulled, embedded)
-	modelReadOK(call.Account.ID)
+	modelLog.OK(call.Account.ID)
 	return pulled, aliases, true
 }
 
@@ -104,7 +107,7 @@ func getJSON(ctx context.Context, tg target, s settings, path string, out any) s
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return requestFailure(err)
+		return sdk.RequestFailure(err)
 	}
 	defer resp.Body.Close()
 	raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
