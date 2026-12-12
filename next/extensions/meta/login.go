@@ -118,7 +118,7 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 		ExpiresIn: lifetime,
 		MaxWait:   maxPollDuration,
 		Secrets:   []string{dc.DeviceCode},
-		Service:   "Meta's login",
+		Service:   "Meta",
 		Failure: func(status int, h http.Header, body []byte) *llm.Error {
 			return loginFailure(status, body, h)
 		},
