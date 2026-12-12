@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 )
+
+const codexExtension = "pluxy/codex"
 
 type connectModel struct {
 	ID          string `json:"id"`
@@ -32,6 +35,59 @@ type codexReadBack struct {
 	RemoteCompaction bool              `json:"remote_compaction"`
 	Agents           *codexAgents      `json:"agents"`
 	Models           []json.RawMessage `json:"models"`
+	CatalogBy        string            `json:"catalog_by"`
+}
+
+func codexByURL(settings json.RawMessage) bool {
+	var rb codexReadBack
+	return json.Unmarshal(settings, &rb) == nil && rb.State != "refused" && rb.CatalogBy == "url"
+}
+
+func codexURLConnectInput(settings json.RawMessage, createFolder any, served []connectModel, model string, suggest func([]string) string) (map[string]any, error) {
+	var rb codexReadBack
+	if err := json.Unmarshal(settings, &rb); err != nil {
+		return nil, fmt.Errorf("reading what Codex's add-on read back: %w", err)
+	}
+	if rb.State == "refused" {
+		return nil, &errNotOurs{why: rb.Reason}
+	}
+	if len(served) == 0 {
+		return nil, errors.New("pluxy serves no model: add an account first")
+	}
+	var all, ofCodex []string
+	for _, m := range served {
+		all = append(all, m.ID)
+		if m.Extension == codexExtension {
+			ofCodex = append(ofCodex, m.ID)
+		}
+	}
+	switch {
+	case model != "":
+	case rb.Model != nil && slices.Contains(all, strings.TrimSpace(*rb.Model)):
+		model = strings.TrimSpace(*rb.Model)
+	default:
+		model = cmp.Or(suggest(ofCodex), suggest(all))
+	}
+	if model == "" {
+		return nil, errors.New("pluxy serves no model Codex can start with: add an account first")
+	}
+	if !slices.Contains(all, model) {
+		return nil, fmt.Errorf("pluxy does not serve %s", model)
+	}
+	agents := codexAgents{Enabled: true, Interrupt: true}
+	if rb.Agents != nil {
+		agents = *rb.Agents
+	}
+	input := map[string]any{
+		"catalog":           "url",
+		"model":             model,
+		"remote_compaction": rb.RemoteCompaction,
+		"agents":            agents,
+	}
+	if createFolder != nil {
+		input["create_folder"] = createFolder
+	}
+	return input, nil
 }
 
 func codexImportInput(served []connectModel) map[string]any {
@@ -45,7 +101,7 @@ func codexImportInput(served []connectModel) map[string]any {
 			"slug":         m.ID,
 			"upstream":     upstream,
 			"display_name": m.DisplayName,
-			"non_codex":    m.Extension != "pluxy/codex",
+			"non_codex":    m.Extension != codexExtension,
 		})
 	}
 	return map[string]any{"models": models}

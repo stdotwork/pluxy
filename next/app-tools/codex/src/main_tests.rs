@@ -214,6 +214,77 @@ fn connect_makes_codexs_folder_as_codex_would_and_writes_both_files() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+fn connect_by_url(preview: &Value) -> (Value, Map<String, Value>) {
+    let (mut input, secrets) = connect(preview);
+    let o = input.as_object_mut().unwrap();
+    o.remove("models");
+    o.insert("catalog".into(), json!("url"));
+    (input, secrets)
+}
+
+#[test]
+fn connect_by_url_writes_the_cores_catalog_url_and_leaves_the_catalog_file_as_it_is() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = home.join(".codex");
+    std::fs::create_dir_all(&folder).unwrap();
+    let cat = folder.join(catalog::FILE);
+    let earlier = br#"{"models": [{"slug": "gpt-6.1-sol"}]}"#;
+    std::fs::write(&cat, earlier).unwrap();
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let ask = json!({"base_url": "http://127.0.0.1:41999", "codex_version": "0.170.0"});
+    let v = preview(&vault, data.clone(), &ask, h()).unwrap();
+    assert_eq!(v["settings"]["catalog_by"], "url", "{v}");
+    let (input, secrets) = connect_by_url(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    let config = std::fs::read_to_string(folder.join("config.toml")).unwrap();
+    assert!(
+        config.contains("model_catalog_url = \"http://127.0.0.1:41999/v1/models\""),
+        "{config}"
+    );
+    assert!(!config.contains("model_catalog_json"), "{config}");
+    assert_eq!(std::fs::read(&cat).unwrap(), earlier);
+    let v = preview(&vault, data, &ask, h()).unwrap();
+    assert_eq!(v["settings"]["state"], "configured", "{v}");
+    assert_eq!(v["applied"], true);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn connect_by_url_makes_codexs_folder_and_no_catalog_file() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, secrets) = connect_by_url(&v);
+    apply(&vault, data, &input, &secrets, h()).unwrap();
+    let folder = home.join(".codex");
+    assert!(folder.join("config.toml").is_file());
+    assert!(!folder.join(catalog::FILE).exists());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn connect_by_url_refuses_what_only_the_catalog_file_can_hold() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (mut input, secrets) = connect_by_url(&v);
+    input["approval_model"] = json!("gpt-6.1-sol");
+    let e = apply(&vault, data.clone(), &input, &secrets, h()).unwrap_err();
+    assert!(e.message.contains("approval_model"), "{e}");
+    input["approval_model"] = json!("");
+    input["catalog"] = json!("both");
+    let e = apply(&vault, data.clone(), &input, &secrets, h()).unwrap_err();
+    assert!(e.message.contains("file or url"), "{e}");
+    input["catalog"] = json!("url");
+    input["model"] = json!("");
+    assert!(apply(&vault, data, &input, &secrets, h()).is_err());
+    assert!(!home.join(".codex").exists());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 #[test]
 fn connect_makes_only_codexs_own_folder_for_the_preview_it_names() {
     let (home, data) = (tmp(), tmp_named("-data"));
@@ -449,11 +520,11 @@ fn files_codex_would_not_take_are_reported_not_failed() {
             "no models list",
         ),
     ] {
-        let v = settings_of(Some(config), Some(catalog), None);
+        let v = settings_of(Some(config), Some(catalog), None, None);
         assert_eq!(v["state"], "refused", "{v}");
         assert!(v["reason"].as_str().unwrap().contains(says), "{v}");
     }
-    let v = settings_of(None, Some(catalog), None);
+    let v = settings_of(None, Some(catalog), None, None);
     assert_eq!(
         (v["state"].clone(), v["models"][0]["slug"].clone()),
         (json!("not-configured"), json!("gpt-6.1-sol"))

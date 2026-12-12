@@ -293,6 +293,7 @@ export function useToolSetup<P extends ToolPreview>(o: {
   scan: string;
   env?: Environment;
   selection: Record<string, unknown>;
+  previewWith?: (found: SetupClient | undefined) => Record<string, unknown>;
   isDefault: boolean;
   canRead: boolean;
   settings: (p: P) => ReadBack;
@@ -336,7 +337,9 @@ export function useToolSetup<P extends ToolPreview>(o: {
   const call: ToolCall = (op, input) =>
     nativeReply("program_call", { package: o.pkg, op, input, ...environment });
 
-  const selected = JSON.stringify([o.env?.mode ?? null, o.env?.selection ?? null, o.selection]);
+  const asked = { ...o.selection, ...o.previewWith?.(found) };
+  const chosenFiles = JSON.stringify([o.env?.mode ?? null, o.env?.selection ?? null, o.selection]);
+  const selected = JSON.stringify([o.env?.mode ?? null, o.env?.selection ?? null, asked]);
   const { preview, readFor, isCurrent } = usePreview<P>(selected);
   const [readingKey, setReadingKey] = useState<string>();
   const [readError, setReadError] = useState<{ key: string; message: string }>();
@@ -348,15 +351,13 @@ export function useToolSetup<P extends ToolPreview>(o: {
   onRead.current = o.onRead;
   const load = async () => {
     const key = selected;
-    intentFor.current ??= key;
+    intentFor.current ??= chosenFiles;
     const n = ++reads.current;
     setReadingKey(key);
-    const r = await readFor(key, () =>
-      call<P>("preview", { ...o.selection, ...(core ? { base_url: core } : {}) }),
-    );
+    const r = await readFor(key, () => call<P>("preview", { ...asked, ...(core ? { base_url: core } : {}) }));
     if (n === reads.current) setReadingKey(undefined);
     if (!isCurrent(key)) return;
-    if (r.error || key !== intentFor.current || o.env?.selection) intent.current = undefined;
+    if (r.error || chosenFiles !== intentFor.current || o.env?.selection) intent.current = undefined;
     setReadError(r.error ? { key, message: r.error.message } : undefined);
     if (r.body) onRead.current(r.body);
   };
