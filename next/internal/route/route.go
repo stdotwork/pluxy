@@ -1136,6 +1136,14 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	req := SentAs(c.req.LLM, t.upstream)
 	req.Caller = caller(a.Extension, c.req.Tenant)
+	var lost []llm.Loss
+	if takesNoImages(r.inputModalities(a, t.upstream)) {
+		if req, lost = withoutImages(req, t.upstream); len(lost) > 0 && req.DropPolicy == llm.DropReject {
+			c.skipped = true
+			r.state.end(a, seq)
+			return errorEvent(refuseImages(t.upstream, lost)), false
+		}
+	}
 	if r.contrib != nil {
 		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req, Headers: maps.Clone(call.Headers)}
 		if e := r.contrib.Attempt(c.ctx, &at); e != nil {
@@ -1170,6 +1178,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		r.state.end(a, seq)
 		return ev, false
 	}
+	ev = withLosses(ev, lost)
 	c.upstreamOutcome(a, seq, nil)
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
