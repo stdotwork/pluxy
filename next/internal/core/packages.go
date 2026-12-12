@@ -426,9 +426,12 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	if forgetErr != nil {
 		log.Printf("removing the state of package %s: %v", id, forgetErr)
 	}
-	c.settingsMu.Lock()
-	settingsErr := c.settings.Remove(id)
-	c.settingsMu.Unlock()
+	var settingsErr error
+	if !c.keepsSettingsOnRemove(id) {
+		c.settingsMu.Lock()
+		settingsErr = c.settings.Remove(id)
+		c.settingsMu.Unlock()
+	}
 	if settingsErr != nil {
 		log.Printf("removing the settings of package %s: %v", id, settingsErr)
 	}
