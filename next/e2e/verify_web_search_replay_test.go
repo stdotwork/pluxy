@@ -386,3 +386,44 @@ func TestVerifyWebSearchReplayNativeMessagesHistoryDoesNotFailCredentialFailover
 		}
 	}
 }
+
+func TestVerifyWebSearchReplayRefusedHistoryIsSentAgainWithoutSearch(t *testing.T) {
+	srv := claudetest.New(t)
+	keyA, keyB := srv.IssueKey(), srv.IssueKey()
+	srv.Messages = func(w http.ResponseWriter, r *http.Request, req claudetest.Request) {
+		if strings.Contains(string(req.Body), "encrypted_") {
+			writeClaudeCredentialError(w, "messages.1.content.1: Invalid `encrypted_content` in `search_result` block")
+			return
+		}
+		writeClaudeTextReply(w, "The conversation continued.")
+	}
+	base := startClaudeWebSearchFailoverCore(t, srv, keyA, keyB)
+
+	history := `{"model":"claude-opus-4-6","max_tokens":64,"messages":[{"role":"user","content":"Search for pluxy."},{"role":"assistant","content":[` +
+		`{"type":"server_tool_use","id":"srvtoolu_old","name":"web_search","input":{"query":"pluxy"}},` +
+		`{"type":"web_search_tool_result","tool_use_id":"srvtoolu_old","content":[{"type":"web_search_result","url":"https://example.com","title":"Result","encrypted_content":"minted-before-the-restart"}]},` +
+		`{"type":"text","text":"The search found it.","citations":[{"type":"web_search_result_location","url":"https://example.com","title":"Result","encrypted_index":"index-before-the-restart","cited_text":"found"}]}]},` +
+		`{"role":"user","content":"Continue from the search."}]}`
+	code, reply := clientPost(t, base, "/v1/messages", history, map[string]string{"Anthropic-Version": "2023-06-01"})
+	if code != http.StatusOK || !strings.Contains(reply, "The conversation continued.") {
+		t.Fatalf("history with search content nobody recorded: status %d, body %s", code, reply)
+	}
+	requests := srv.Requests()
+	if len(requests) != 2 {
+		t.Fatalf("upstream got %d Messages requests, want the refused one and one more", len(requests))
+	}
+	if first, second := requests[0].Header.Get("X-Api-Key"), requests[1].Header.Get("X-Api-Key"); first != second {
+		t.Fatalf("the second request went to another credential: %q then %q", first, second)
+	}
+	if !strings.Contains(string(requests[0].Body), "minted-before-the-restart") {
+		t.Fatalf("the first request did not carry the search content: %s", requests[0].Body)
+	}
+	for _, left := range []string{"encrypted_", "web_search_tool_result", "server_tool_use"} {
+		if strings.Contains(string(requests[1].Body), left) {
+			t.Errorf("the second request still holds %q: %s", left, requests[1].Body)
+		}
+	}
+	if !strings.Contains(string(requests[1].Body), "The search found it.") {
+		t.Errorf("the second request lost the answer text: %s", requests[1].Body)
+	}
+}

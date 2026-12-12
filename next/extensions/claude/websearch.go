@@ -1,9 +1,17 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
 	"sync"
+
+	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
+	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 // Anthropic refuses a web_search_result's encrypted_content or a citation's encrypted_index that
@@ -98,4 +106,39 @@ func rememberSearchResults(raw json.RawMessage, account string) {
 	case ev.Type == "content_block_delta" && ev.Delta.Type == "citations_delta":
 		searchOwners.remember(ev.Delta.Citation.EncryptedIndex, account)
 	}
+}
+
+var foreignSearchRefusals = []string{
+	"invalid encrypted_content in search_result block",
+	"invalid encrypted_index in text block",
+	"failed to decrypt web search result content",
+}
+
+func foreignSearchRefused(e *llm.Error) bool {
+	if e == nil || e.Status != http.StatusBadRequest {
+		return false
+	}
+	msg := strings.ToLower(strings.ReplaceAll(e.Message, "`", ""))
+	for _, w := range foreignSearchRefusals {
+		if strings.Contains(msg, w) {
+			return true
+		}
+	}
+	return false
+}
+
+func postResendingWithoutSearch(ctx context.Context, call sdk.Call, s settings, path string, body []byte, tr *llm.Translation, stream bool, out quotaSender) (*http.Response, error) {
+	resp, err := post(ctx, call, s, path, body, tr.Passthrough, stream, out)
+	var refused *llm.Error
+	if !errors.As(err, &refused) || !foreignSearchRefused(refused) || call.Request.DropPolicy == llm.DropReject {
+		return resp, err
+	}
+	again, losses, derr := anthropicmessages.DropForeignSearch(body, func(string) bool { return false })
+	if derr != nil || len(losses) == 0 {
+		return nil, err
+	}
+	for _, l := range losses {
+		tr.Losses = llm.AddLoss(tr.Losses, l)
+	}
+	return post(ctx, call, s, path, again, tr.Passthrough, stream, out)
 }
