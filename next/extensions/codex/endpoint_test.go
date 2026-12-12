@@ -23,6 +23,7 @@ type searchUpstream struct {
 	*httptest.Server
 	mu     sync.Mutex
 	status int
+	models string
 	seen   []searchRequest
 }
 
@@ -41,9 +42,13 @@ func newSearchUpstream(t *testing.T) *searchUpstream {
 		_ = json.Unmarshal(raw, &body)
 		u.mu.Lock()
 		u.seen = append(u.seen, searchRequest{path: r.URL.Path, header: r.Header.Clone(), body: body})
-		status := u.status
+		status, models := u.status, u.models
 		u.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if models != "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+			io.WriteString(w, models)
+			return
+		}
 		w.WriteHeader(status)
 		if status == http.StatusOK {
 			io.WriteString(w, `{"results":[{"title":"hit"}]}`)
