@@ -9,6 +9,9 @@ import (
 )
 
 func (r *Router) inputModalities(a *Account, upstream string) []string {
+	if len(a.Models) > 0 {
+		return nil
+	}
 	model, _ := llm.SplitThinkingSuffix(upstream)
 	r.lists.mu.Lock()
 	defer r.lists.mu.Unlock()

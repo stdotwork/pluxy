@@ -30,7 +30,11 @@ func modalitiesRouter(t *testing.T, modalities map[string][]string, accounts ...
 	r.UseCatalog(func(_ context.Context, a Account, _ *protocol.Credential) (*protocol.ModelList, *llm.Error) {
 		var models []protocol.Model
 		for _, id := range []string{"m", "n"} {
-			models = append(models, protocol.Model{ID: id, InputModalities: modalities[a.ID]})
+			in, ok := modalities[a.ID+"/"+id]
+			if !ok {
+				in = modalities[a.ID]
+			}
+			models = append(models, protocol.Model{ID: id, InputModalities: in})
 		}
 		return &protocol.ModelList{From: protocol.ModelListFromAccount, Models: models}, nil
 	})
@@ -120,13 +124,22 @@ func TestTextOnlyModelWithoutImagesKeepsTheClientsBody(t *testing.T) {
 }
 
 func TestVisionAndUnknownModelsKeepImages(t *testing.T) {
-	r, sent := modalitiesRouter(t, map[string][]string{"v1": {"text", "Image"}}, Account{ID: "v1", Extension: "V"}, Account{ID: "u1", Extension: "U"})
+	r, sent := modalitiesRouter(t, map[string][]string{"v1/m": {"text", "Image"}}, Account{ID: "v1", Extension: "V"})
 	runWith(r, sent, imageRequest(llm.DropReject))
 	unknown := imageRequest(llm.DropReject)
 	unknown.Model = "n"
 	runWith(r, sent, unknown)
 	if len(*sent) != 2 || imageCount((*sent)[0]) != 3 || imageCount((*sent)[1]) != 3 {
 		t.Fatalf("upstream requests = %d, images %d and %d, want 2 requests of 3 images each", len(*sent), imageCount((*sent)[0]), imageCount((*sent)[1]))
+	}
+}
+
+func TestAccountWithConfiguredModelsKeepsImagesWhateverWasListed(t *testing.T) {
+	r, sent := modalitiesRouter(t, map[string][]string{"c1": {"text"}}, Account{ID: "c1", Extension: "T", Models: []ModelEntry{{Name: "m"}}})
+	r.ServedModels(context.Background())
+	runWith(r, sent, imageRequest(llm.DropReject))
+	if len(*sent) != 1 || imageCount((*sent)[0]) != 3 {
+		t.Errorf("upstream requests = %d, want one with its 3 images: an account that names its models has no modalities", len(*sent))
 	}
 }
 
