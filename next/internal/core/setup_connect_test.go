@@ -733,7 +733,10 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 
 func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 	home := connectHome(t)
-	elsewhere := t.TempDir()
+	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	claudeDir, codexDir := filepath.Join(elsewhere, "claude"), filepath.Join(elsewhere, "codex")
 	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
 	t.Setenv("CODEX_HOME", codexDir)
