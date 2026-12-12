@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net"
 	"net/http"
@@ -22,7 +21,6 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
-	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
@@ -173,7 +171,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return send.costOnError(relayStream(ctx, resp.Body, send, wire.format, call.Request.BodyReachesClient(wire.format, true)))
+		return send.costOnError(sdk.RelayStream(ctx, resp.Body, send, streamDecoders[wire.format](), sdk.ReportLosses(call.Request.BodyReachesClient(wire.format, true))))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
@@ -699,68 +697,11 @@ func replyNames(req llm.Request, tr *llm.Translation) map[string]string {
 	return back
 }
 
-type eventSender interface{ Send(llm.Event) error }
-
-type streamDecoder interface {
-	Decode(data []byte) ([]llm.Event, error)
-	Close() ([]llm.Event, error)
-	Usage() *llm.Usage
-}
-
-var streamDecoders = map[string]func() streamDecoder{
-	llm.FormatOpenAIChat:        func() streamDecoder { return openaichat.NewStreamDecoder() },
-	llm.FormatOpenAIResponses:   func() streamDecoder { return openairesponses.NewStreamDecoder() },
-	llm.FormatAnthropicMessages: func() streamDecoder { return anthropicmessages.NewStreamDecoder() },
-	llm.FormatGeminiGenerate:    func() streamDecoder { return geminigenerate.NewStreamDecoder() },
-}
-
-func relayStream(ctx context.Context, body io.Reader, out eventSender, upstreamFormat string, bodyReaches bool) error {
-	r := sse.NewReader(body)
-	dec := streamDecoders[upstreamFormat]()
-	defer reportLosses(dec, bodyReaches)
-	for {
-		e, err := r.Next()
-		eof := err == io.EOF
-		var events []llm.Event
-		switch {
-		case eof:
-			events, err = dec.Close()
-			if err != nil {
-				return err
-			}
-		case err != nil:
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
-		default:
-			events, err = dec.Decode([]byte(e.Data))
-			if err != nil {
-				return llm.MarkContextOverflow(err)
-			}
-		}
-		for _, ev := range events {
-			if err := out.Send(ev); err != nil {
-				return err
-			}
-			if ev.Terminal() {
-				return nil
-			}
-		}
-		if eof {
-			return nil
-		}
-	}
-}
-
-func reportLosses(dec streamDecoder, bodyReaches bool) {
-	lr, ok := dec.(interface{ Losses() []llm.Loss })
-	if !ok {
-		return
-	}
-	for _, l := range llm.ReplyLosses(lr.Losses(), bodyReaches) {
-		logReplyLoss(l)
-	}
+var streamDecoders = map[string]func() sdk.StreamDecoder{
+	llm.FormatOpenAIChat:        func() sdk.StreamDecoder { return openaichat.NewStreamDecoder() },
+	llm.FormatOpenAIResponses:   func() sdk.StreamDecoder { return openairesponses.NewStreamDecoder() },
+	llm.FormatAnthropicMessages: func() sdk.StreamDecoder { return anthropicmessages.NewStreamDecoder() },
+	llm.FormatGeminiGenerate:    func() sdk.StreamDecoder { return geminigenerate.NewStreamDecoder() },
 }
 
 func logReplyLoss(l llm.Loss) {
