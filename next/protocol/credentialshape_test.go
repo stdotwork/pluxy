@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -67,5 +68,34 @@ func TestWithoutPublicKeepsObjectsAndSecretNamesWhole(t *testing.T) {
 	in := "tok-Qx7Rv2Lm9Tz4Wp8Ys3 lst-Lm9Tz4Wp8Ys3Nk6Df1 idt-Wp8Ys3Nk6Df1Gh5Jc0 https://oauth2.example/token"
 	if got, want := r.String(in), "[redacted] [redacted] [redacted] https://oauth2.example/token"; got != want {
 		t.Errorf("Redactor.String = %q, want %q", got, want)
+	}
+}
+
+func TestSignInTokenReadsAKeyWithATokenPrefixAsASignIn(t *testing.T) {
+	shape := &CredentialShape{TokenPrefixes: []string{"sk-ant-oat", "bad prefix", ""}}
+	got := shape.SignInToken(Credential{Kind: CredentialAPIKey, APIKey: "sk-ant-oat01-made-up"})
+	if want := (Credential{Kind: CredentialOAuth, AccessToken: "sk-ant-oat01-made-up"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("SignInToken = %+v, want %+v", got, want)
+	}
+}
+
+func TestSignInTokenLeavesEveryOtherCredentialAlone(t *testing.T) {
+	shape := &CredentialShape{TokenPrefixes: []string{"sk-ant-oat", "bad prefix", ""}}
+	for name, c := range map[string]Credential{
+		"another key":    {Kind: CredentialAPIKey, APIKey: "sk-ant-api03-made-up"},
+		"a sign-in":      {Kind: CredentialOAuth, AccessToken: "sk-ant-oat01-made-up", RefreshToken: "r"},
+		"a bound key":    {Kind: CredentialAPIKey, APIKey: "sk-ant-oat01-made-up", Data: json.RawMessage(`{"base_url":"https://gateway.example"}`)},
+		"an empty key":   {Kind: CredentialAPIKey},
+		"a spaced match": {Kind: CredentialAPIKey, APIKey: "bad prefix-made-up"},
+	} {
+		if got := shape.SignInToken(c); got.Kind != c.Kind || got.APIKey != c.APIKey || got.AccessToken != c.AccessToken || got.RefreshToken != c.RefreshToken {
+			t.Errorf("%s: SignInToken = %+v, want %+v", name, got, c)
+		}
+	}
+	key := Credential{Kind: CredentialAPIKey, APIKey: "sk-ant-oat01-made-up"}
+	for name, s := range map[string]*CredentialShape{"nil": nil, "none declared": {}} {
+		if got := s.SignInToken(key); !reflect.DeepEqual(got, key) {
+			t.Errorf("%s shape: SignInToken = %+v, want the key", name, got)
+		}
 	}
 }

@@ -103,6 +103,23 @@ func TestDeclaredKeepsLoginAccessFrom67AndOnlyKnownValues(t *testing.T) {
 	}
 }
 
+func TestDeclaredKeepsTokenPrefixesFrom68(t *testing.T) {
+	t.Parallel()
+	info := declaringInfo(protocol.TokenPrefixesMinor - 1)
+	info.Credential = &protocol.CredentialShape{KeyPrefixes: []string{"sk-"}, TokenPrefixes: []string{"sk-ant-oat"}}
+	got := declared(info).Credential
+	if got == nil || len(got.TokenPrefixes) != 0 || len(got.KeyPrefixes) != 1 {
+		t.Errorf("minor 67: credential = %+v, want the key prefixes and no token prefixes", got)
+	}
+	if len(info.Credential.TokenPrefixes) != 1 {
+		t.Errorf("declared changed the extension's own shape: %+v", info.Credential)
+	}
+	info.ProtocolMinor = protocol.TokenPrefixesMinor
+	if got := declared(info).Credential; got == nil || len(got.TokenPrefixes) != 1 {
+		t.Errorf("minor 68: credential = %+v, want the token prefixes kept", got)
+	}
+}
+
 func payloadFrom(t *testing.T, id, channel string) *payload.Rules {
 	t.Helper()
 	rules := &payload.Rules{Override: []payload.Rule{
