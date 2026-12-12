@@ -88,7 +88,7 @@ func buildClientModels(body []byte) ([]byte, error) {
 		if n.NonCodex {
 			for k, v := range map[string]json.RawMessage{
 				"prefer_websockets": raw(false), "service_tiers": raw([]any{}),
-				"apply_patch_tool_type": raw(nil), "tool_mode": raw("direct"), "use_responses_lite": raw(false),
+				"tool_mode": raw("direct"), "use_responses_lite": raw(false),
 				"supports_reasoning_effort_updates": raw(false), "upgrade": raw(nil), "availability_nux": raw(nil), "supports_search_tool": raw(false),
 			} {
 				m[k] = v
