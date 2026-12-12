@@ -555,6 +555,214 @@
         "opus_1m": false,
         "sonnet": "claude-sonnet-5-5",
         "sonnet_1m": false,
+        "haiku": "claude-sonnet-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves only Sonnet",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-sonnet-5-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-sonnet-5-5",
+        "opus_1m": false,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-sonnet-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a file with a model of its own, pluxy serves only Sonnet",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-sonnet-5-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "claude-opus-9",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-opus-9",
+        "opus_1m": false,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-sonnet-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves only Haiku",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-haiku-5-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-haiku-5-5",
+        "opus_1m": false,
+        "sonnet": "claude-haiku-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-5-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves Opus and Haiku, Sonnet is unserved",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-opus-5-5",
+        "opus_1m": false,
+        "sonnet": "claude-opus-5-5",
+        "sonnet_1m": false,
         "haiku": "claude-haiku-5-5",
         "haiku_1m": false,
         "fable": "",

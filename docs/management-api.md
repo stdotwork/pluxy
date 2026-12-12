@@ -610,9 +610,11 @@ keeps the files as they were, to put them back.
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
   valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
   model of its Opus, Sonnet and Haiku; without it, the tool keeps the models it has, and a tool not yet
-  pointed at pluxy gets Claude Code's own models, or the best match among the models core serves when
-  core serves none of those. Codex gets its model list in one of two ways, by the version `codex
-  --version` reports on core's machine. From 0.166.0, the connect puts `model_catalog_url` (core's
+  pointed at pluxy gets Claude Code's own models; for each of them core does not serve, it takes the
+  nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
+  tie), or the best match among the models core serves when it serves none of Claude Code's. A model
+  the settings file already names is kept. Codex gets its model list in one of two ways, by the version
+  `codex --version` reports on core's machine. From 0.166.0, the connect puts `model_catalog_url` (core's
   own `/v1/models`) in the `[model_providers.pluxy]` table, and Codex reads the catalog from core with
   the tool's key each time it starts: no model list file is written, and an existing
   `pluxy-model-catalog.json` is left as it is. For `model`, core then takes any model it serves

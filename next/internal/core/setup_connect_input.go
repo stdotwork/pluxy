@@ -201,6 +201,44 @@ type claudeReadBack struct {
 
 func bareModel(m string) string { return oneMSuffix.ReplaceAllString(strings.TrimSpace(m), "") }
 
+var claudeTiers = []string{"fable", "opus", "sonnet", "haiku"}
+
+func nearestServed(models map[string]string, served []string) {
+	best := SuggestClientModel("claude-code", served)
+	if best == "" {
+		return
+	}
+	var live []int
+	for i, r := range claudeTiers {
+		if m := bareModel(models[r]); m != "" && slices.Contains(served, m) {
+			live = append(live, i)
+		}
+	}
+	for i, r := range claudeTiers {
+		if slices.Contains(live, i) || models[r] != claudeDefaultModels[r] || models[r] == "" {
+			continue
+		}
+		near := -1
+		for _, j := range live {
+			if near < 0 || abs(j-i) < abs(near-i) {
+				near = j
+			}
+		}
+		if near < 0 {
+			models[r] = best
+		} else {
+			models[r] = bareModel(models[claudeTiers[near]])
+		}
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
 func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served []string, model string) (map[string]any, error) {
 	var rb claudeReadBack
 	if err := json.Unmarshal(settings, &rb); err != nil {
@@ -242,10 +280,7 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served [
 		pct = *rb.AutoCompactPct
 	}
 	if rb.State == "not-configured" {
-		if best := SuggestClientModel("claude-code", served); best != "" &&
-			!slices.ContainsFunc([]string{"opus", "sonnet", "haiku"}, func(r string) bool { return slices.Contains(served, bareModel(models[r])) }) {
-			models["opus"], models["sonnet"], models["haiku"] = best, best, best
-		}
+		nearestServed(models, served)
 	}
 	if model != "" {
 		models["opus"], models["sonnet"], models["haiku"] = model, model, model

@@ -626,7 +626,7 @@ describe("models", () => {
     const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1", "fake-gpt-mini"]);
     ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
     await settle();
-    expect(page.text()).toContain("so these start with fake-gpt-1, one your accounts serve.");
+    expect(page.text()).toContain("start as the nearest model they do serve.");
     expect(page.text()).not.toContain("Your accounts do not offer");
     await page.click("Connect Claude Code");
     const input = applies(ch)[0]?.input;
@@ -638,7 +638,7 @@ describe("models", () => {
     const page = await mount(() => <ClaudeCodePage />, ch.invoke, []);
     ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
     await settle();
-    expect(page.text()).not.toContain("so these start with");
+    expect(page.text()).not.toContain("start as the nearest model they do serve.");
     expect(page.shown("Opus")).toBe("claude-opus-5-5");
     await page.click("Connect Claude Code");
     const input = applies(ch)[0]?.input;
@@ -656,7 +656,7 @@ describe("models", () => {
       claudeCode("configured", { opus: "my-opus", sonnet: "my-sonnet", haiku: "my-haiku" }),
     );
     await settle();
-    expect(page.text()).not.toContain("so these start with");
+    expect(page.text()).not.toContain("start as the nearest model they do serve.");
     expect(page.shown("Opus")).toBe("my-opus");
     expect(page.shown("Haiku")).toBe("my-haiku");
   });

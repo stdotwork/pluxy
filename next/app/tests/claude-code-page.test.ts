@@ -126,9 +126,41 @@ describe("models pluxy serves", () => {
     expect(next.startup).toBe("opus");
   });
 
-  test("the form is left as it is when an account serves one of its models, or nothing is served", () => {
+  test("a tier no account serves takes the nearest served tier, the more capable one on a tie", () => {
+    const only = (...served: string[]) => withServedModels(fresh(), served).models;
+    expect(only("claude-sonnet-5-5", "fake-gpt-1")).toEqual({
+      opus: "claude-sonnet-5-5",
+      sonnet: "claude-sonnet-5-5",
+      haiku: "claude-sonnet-5-5",
+      fable: "",
+    });
+    expect(only("claude-haiku-5-5")).toEqual({
+      opus: "claude-haiku-5-5",
+      sonnet: "claude-haiku-5-5",
+      haiku: "claude-haiku-5-5",
+      fable: "",
+    });
+    expect(only("claude-opus-5-5", "claude-haiku-5-5")).toEqual({
+      opus: "claude-opus-5-5",
+      sonnet: "claude-opus-5-5",
+      haiku: "claude-haiku-5-5",
+      fable: "",
+    });
+  });
+
+  test("a model the file names itself stays, served or not", () => {
+    const f = withRoleModel(fresh(), "opus", "my-opus");
+    expect(withServedModels(f, ["claude-sonnet-5-5"]).models).toEqual({
+      opus: "my-opus",
+      sonnet: "claude-sonnet-5-5",
+      haiku: "claude-sonnet-5-5",
+      fable: "",
+    });
+  });
+
+  test("the form is left as it is when an account serves all of its models, or nothing is served", () => {
     const f = fresh();
-    expect(withServedModels(f, ["claude-sonnet-5-5", "fake-gpt-1"])).toBe(f);
+    expect(withServedModels(f, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])).toBe(f);
     expect(withServedModels(f, [])).toBe(f);
     expect(withServedModels(f, ["text-embedding-3"])).toBe(f);
   });
