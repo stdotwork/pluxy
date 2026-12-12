@@ -205,6 +205,65 @@ func TestPollGoesOnAfterAServerFailure(t *testing.T) {
 	}
 }
 
+func TestPollWaitsForRetryAfterOnATooManyRequests(t *testing.T) {
+	var waits []time.Duration
+	old := waitPoll
+	waitPoll = func(_ context.Context, d time.Duration) bool { waits = append(waits, d); return true }
+	defer func() { waitPoll = old }()
+	srv := metatest.New(t)
+	var polls atomic.Int32
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/oidc/device/token/" || polls.Add(1) > 1 {
+			return false
+		}
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"error":"rate_limited"}`)
+		return true
+	}
+	set, _ := readSettings(srv.Settings())
+	g, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+	if err != nil || g == nil {
+		t.Fatalf("grant %+v, err %v", g, err)
+	}
+	if len(waits) != 2 || waits[0] != time.Second || waits[1] != 7*time.Second {
+		t.Errorf("waits = %v, want the interval, then Retry-After", waits)
+	}
+}
+
+func TestPollEndsWhenTheCodeExpires(t *testing.T) {
+	old := waitPoll
+	waitPoll = func(ctx context.Context, d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+			return true
+		}
+	}
+	defer func() { waitPoll = old }()
+	srv := metatest.New(t)
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/oidc/device/authorization/":
+			io.WriteString(w, `{"device_code":"dc","user_code":"UC","verification_uri":"https://example.invalid/verify","expires_in":1,"interval":1}`)
+		case "/oidc/device/token/":
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":"authorization_pending"}`)
+		default:
+			return false
+		}
+		return true
+	}
+	set, _ := readSettings(srv.Settings())
+	_, err := deviceLogin(context.Background(), set, promptFunc(func(protocol.Prompt) {}))
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeAuth || !strings.Contains(e.Message, "expired") {
+		t.Fatalf("err = %v, want the code-expired refusal after the 1 second Meta gave", err)
+	}
+}
+
 func TestPollEndsOnAnUnknownAnswer(t *testing.T) {
 	srv := metatest.New(t)
 	var polls atomic.Int32
