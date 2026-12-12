@@ -79,12 +79,7 @@ func TestReplyLossLoggedOnlyWhenTheClientLosesTheCitations(t *testing.T) {
 	})))
 	t.Cleanup(up.Close)
 
-	var logs logBuffer
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: &logs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(ext.Stop)
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
 
 	geminiClient := func(stream bool) llm.Request {
 		req, err := geminigenerate.ParseRequest("m", stream, []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
@@ -116,21 +111,27 @@ func TestReplyLossLoggedOnlyWhenTheClientLosesTheCitations(t *testing.T) {
 		{"Responses stream, whole Responses client", "responses-sse", "responses", responsesClient(false), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			before := len(logs.String())
+			var logs logBuffer
+			ext, err := host.Start(manifest, host.Options{Log: &logs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(ext.Stop)
 			settings, _ := json.Marshal(map[string]string{"base_url": up.URL + "/" + c.upstream + "/v1", "wire_api": c.wire})
 			s := ext.Generate(context.Background(), protocol.Account{
 				ID: "a", Settings: settings, Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"},
 			}, c.req)
-			defer s.Close()
 			var ev llm.Event
 			for ev = s.Next(); !ev.Terminal(); ev = s.Next() {
 			}
+			s.Close()
 			if ev.Type != llm.EventFinish {
 				t.Fatalf("terminal event %+v, want finish", ev)
 			}
-			got := strings.Contains(logs.String()[before:], "reply loss: dropped citations")
+			ext.Stop()
+			got := strings.Contains(logs.String(), "reply loss: dropped citations")
 			if got != c.wantLoss {
-				t.Errorf("citation loss logged = %v, want %v; log: %s", got, c.wantLoss, logs.String()[before:])
+				t.Errorf("citation loss logged = %v, want %v; log: %s", got, c.wantLoss, logs.String())
 			}
 		})
 	}
