@@ -448,6 +448,11 @@ func TestReloadReplacesAnExtensionWhoseStartOutOfQuarantineIsRunning(t *testing.
 	ask(t, base, "crash")
 	waitStatus(t, base, "quarantine", func(s coreStatus) bool { return s.current().State == "quarantined" })
 	waitStatus(t, base, "the start out of quarantine", func(s coreStatus) bool { return s.current().State == "starting" })
+	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(pkg, "release-start"), nil, 0o644) })
+	waitUntil(t, "the extension to hold its start", 10*time.Second, func() bool {
+		_, err := os.Stat(filepath.Join(pkg, "slow-started"))
+		return err == nil
+	})
 
 	for _, name := range []string{"crash-on-start", "slow-start"} {
 		if err := os.Remove(filepath.Join(pkg, name)); err != nil {

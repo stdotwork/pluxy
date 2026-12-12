@@ -504,15 +504,15 @@ func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) 
 		t.Fatalf("install: status %d", code)
 	}
 	waitStatus(t, base, "codex running", codexRunning)
-	prog := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "bin", testenv.Exe("codex"))
-	b, err := os.ReadFile(prog)
+	manifest := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "pluxy-extension.json")
+	b, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(prog+".new", append(b, "changed"...), 0o755); err != nil {
+	if err := os.WriteFile(manifest+".new", append(b, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(prog+".new", prog); err != nil {
+	if err := os.Rename(manifest+".new", manifest); err != nil {
 		t.Fatal(err)
 	}
 	if code, s := reload(t, base); code != http.StatusUnprocessableEntity || !strings.Contains(s.Desired.Error, "changed since it was installed") {
