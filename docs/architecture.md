@@ -267,6 +267,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   sent. The API key sign-ins of Gemini and xAI use it. Gemini checks a Gemini API key against the
   model list, and a Vertex AI express mode key with a `countTokens` request, the cheapest call express
   mode serves.
+- `sdk.DecodeSettings` reads an account's settings JSON for an extension's `readSettings` (invalid
+  JSON is an `invalid_request` error on the credential), `sdk.ClampPercent` and `sdk.FirstNonBlank`
+  are the small helpers the quota code shares, and `sdk.ModelListLog` is the one-line log Claude,
+  Codex, Gemini and xAI write when an account's model list cannot be read, once per failure.
 - `sdk.BindKeyAddress` records on an API key the address its sign-in checked it against, when that
   is not the provider's own, and `sdk.BoundKey` reads it back. `sdk.KeyAt` refuses a URL outside it,
   and `sdk.WithKeyAddress` with `sdk.KeyRedirect` keeps redirects inside it. The Claude and Codex
