@@ -154,9 +154,14 @@ impl Merge for Checked {
     }
 }
 
-fn settings_of(config: Option<&[u8]>, catalog: Option<&[u8]>, base_url: Option<&str>) -> Value {
+fn settings_of(
+    config: Option<&[u8]>,
+    catalog: Option<&[u8]>,
+    base_url: Option<&str>,
+    codex_version: Option<&str>,
+) -> Value {
     let read = || -> Result<Value, Error> {
-        let mut read = config::read_back(config, base_url)?;
+        let mut read = config::read_back(config, base_url, codex_version)?;
         let cat = catalog::read_back(catalog)?;
         read["models"] = cat["models"].clone();
         read["approval_model"] = cat["approval_model"].clone();
@@ -173,28 +178,7 @@ fn leaves(target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
     }
 }
 
-fn settings(
-    input: &Value,
-    key: &str,
-    sels: &[Selection; 2],
-) -> Result<(config::Settings, Vec<catalog::Model>, String), Error> {
-    let base = input["base_url"].as_str().unwrap_or_default();
-    check_base_url(base)?;
-    check_key(key)?;
-    let short = |field: &str, may_be_empty: bool| -> Result<String, Error> {
-        let s = input[field].as_str().unwrap_or_default().trim().to_string();
-        if (s.is_empty() && !may_be_empty)
-            || s.chars().count() > 240
-            || s.chars().any(char::is_control)
-        {
-            return Err(Error::invalid_request(format!(
-                "{field} is a model name of at most 240 characters"
-            )));
-        }
-        Ok(s)
-    };
-    let model = short("model", false)?;
-    let approval = short("approval_model", true)?;
+fn listed_models(input: &Value, model: &str) -> Result<Vec<catalog::Model>, Error> {
     let list = input["models"]
         .as_array()
         .filter(|l| (1..=catalog::MODELS_MAX).contains(&l.len()))
@@ -221,6 +205,50 @@ fn settings(
             "the model {model} is not in the catalog"
         )));
     }
+    Ok(models)
+}
+
+fn settings(
+    input: &Value,
+    key: &str,
+    sels: &[Selection; 2],
+) -> Result<(config::Settings, Vec<catalog::Model>, String), Error> {
+    let base = input["base_url"].as_str().unwrap_or_default();
+    check_base_url(base)?;
+    check_key(key)?;
+    let by_url = match input["catalog"].as_str() {
+        None | Some("file") => false,
+        Some("url") => true,
+        Some(c) => {
+            return Err(Error::invalid_request(format!(
+                "catalog is file or url, not {c:?}"
+            )))
+        }
+    };
+    let short = |field: &str, may_be_empty: bool| -> Result<String, Error> {
+        let s = input[field].as_str().unwrap_or_default().trim().to_string();
+        if (s.is_empty() && !may_be_empty)
+            || s.chars().count() > 240
+            || s.chars().any(char::is_control)
+        {
+            return Err(Error::invalid_request(format!(
+                "{field} is a model name of at most 240 characters"
+            )));
+        }
+        Ok(s)
+    };
+    let model = short("model", false)?;
+    let approval = short("approval_model", true)?;
+    if by_url && !approval.is_empty() {
+        return Err(Error::invalid_request(
+            "approval_model is part of the model list file: with catalog url, Codex reads the models from pluxy",
+        ));
+    }
+    let models = if by_url {
+        Vec::new()
+    } else {
+        listed_models(input, &model)?
+    };
     let a = &input["agents"];
     let agents = config::Agents {
         enabled: a["enabled"].as_bool().unwrap_or(true),
@@ -260,7 +288,11 @@ fn settings(
             base_url: config::base_url_of(base),
             key: Secret::new(key),
             model,
-            catalog: catalog_setting(&sels[0], &sels[1]),
+            catalog: if by_url {
+                config::Catalog::Url(config::catalog_url_of(base))
+            } else {
+                config::Catalog::File(catalog_setting(&sels[0], &sels[1]))
+            },
             remote_compaction: input["remote_compaction"].as_bool().unwrap_or(false),
             agents,
         },
@@ -276,6 +308,7 @@ fn preview(
     base: impl Into<Base>,
 ) -> Result<Value, Error> {
     let base_url = input["base_url"].as_str();
+    let version = input["codex_version"].as_str();
     let sels = match selections(input, &base.into())? {
         Default::Files(sels) => sels,
         Default::Unmade { folder, targets } => {
@@ -284,7 +317,7 @@ fn preview(
                 "targets": targets,
                 "applied": false,
                 "edited": [false, false],
-                "settings": settings_of(None, None, base_url),
+                "settings": settings_of(None, None, base_url, version),
                 "create_folder": folder,
             }))
         }
@@ -296,7 +329,7 @@ fn preview(
         let (_, b) = Target::resolve(&sels[1])?.read_now()?;
         Ok((v, [a, b]))
     })?;
-    v["settings"] = settings_of(config.as_deref(), catalog.as_deref(), base_url);
+    v["settings"] = settings_of(config.as_deref(), catalog.as_deref(), base_url, version);
     Ok(v)
 }
 
@@ -360,12 +393,10 @@ fn write(
     Transactions::new(vault, data).apply(
         SET,
         pins,
-        &|i, _, before| {
-            if i == 0 {
-                config::apply(before, s).map(Some)
-            } else {
-                catalog::apply(before, models, approval).map(Some)
-            }
+        &|i, _, before| match (i, &s.catalog) {
+            (0, _) => config::apply(before, s).map(Some),
+            (_, config::Catalog::Url(_)) => Ok(before.map(<[u8]>::to_vec)),
+            _ => catalog::apply(before, models, approval).map(Some),
         },
         &Checked,
         &mut |_| {},

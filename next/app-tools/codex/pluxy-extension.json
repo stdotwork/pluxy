@@ -55,6 +55,10 @@
             "base_url": {
               "type": "string",
               "maxLength": 2048
+            },
+            "codex_version": {
+              "type": "string",
+              "maxLength": 64
             }
           },
           "required": [],
@@ -73,7 +77,7 @@
       },
       {
         "id": "import",
-        "description": "Import models from pluxy: the catalog entries the models pluxy serves would get from pluxy's Codex templates, and the models it has no template for. Nothing is written.",
+        "description": "Import models from pluxy (for a connection by model list file): the catalog entries the models pluxy serves would get from pluxy's Codex templates, and the models it has no template for. Nothing is written.",
         "effect": "read",
         "input_schema": {
           "type": "object",
@@ -234,6 +238,13 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            },
+            "catalog": {
+              "type": "string",
+              "enum": [
+                "file",
+                "url"
+              ]
             },
             "model": {
               "type": "string",
@@ -441,10 +452,8 @@
             "base_url",
             "key",
             "model",
-            "approval_model",
             "remote_compaction",
-            "agents",
-            "models"
+            "agents"
           ],
           "additionalProperties": false
         },

@@ -31,12 +31,43 @@ impl Agents {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum Catalog {
+    File(String),
+    Url(String),
+}
+
+const CATALOG_URL_FROM: (u64, u64, u64) = (0, 166, 0);
+
+/// Codex reads a provider's `model_catalog_url` from 0.156, but refused a reply over 1 MiB until
+/// 0.166, and pluxy's catalog can be bigger: https://github.com/openai/codex/pull/56525
+pub fn by_url(codex_version: Option<&str>) -> bool {
+    let Some(v) = codex_version else {
+        return false;
+    };
+    let v = v.trim().trim_start_matches('v');
+    let (numbers, pre) = match v.find(['-', '+']) {
+        Some(i) => (&v[..i], v.as_bytes()[i] == b'-'),
+        None => (v, false),
+    };
+    let parts: Vec<u64> = numbers.split('.').map_while(|p| p.parse().ok()).collect();
+    let [a, b, c] = parts[..] else {
+        return false;
+    };
+    let have = (a, b, c);
+    have > CATALOG_URL_FROM || (have == CATALOG_URL_FROM && !pre)
+}
+
+pub fn catalog_url_of(address: &str) -> String {
+    format!("{}/models", base_url_of(address))
+}
+
 #[derive(Debug)]
 pub struct Settings {
     pub base_url: String,
     pub key: Secret,
     pub model: String,
-    pub catalog: String,
+    pub catalog: Catalog,
     pub remote_compaction: bool,
     pub agents: Agents,
 }
@@ -78,10 +109,21 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     let root = doc.as_table_mut();
     set(root, "model_provider", PROVIDER);
     set(root, "model", s.model.as_str());
-    set(root, "model_catalog_json", s.catalog.as_str());
+    match &s.catalog {
+        Catalog::File(name) => set(root, "model_catalog_json", name.as_str()),
+        Catalog::Url(_) => {
+            root.remove("model_catalog_json");
+        }
+    }
     let p = table_mut(table_mut(root, "model_providers", true), PROVIDER, false);
     set(p, "name", PROVIDER);
     set(p, "base_url", s.base_url.as_str());
+    match &s.catalog {
+        Catalog::File(_) => {
+            p.remove("model_catalog_url");
+        }
+        Catalog::Url(url) => set(p, "model_catalog_url", url.as_str()),
+    }
     set(p, "wire_api", WIRE_API);
     set(p, "experimental_bearer_token", s.key.expose());
     for k in OTHER_AUTH {
@@ -126,7 +168,11 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     Ok(doc.to_string().into_bytes())
 }
 
-pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, Error> {
+pub fn read_back(
+    bytes: Option<&[u8]>,
+    base_url: Option<&str>,
+    codex_version: Option<&str>,
+) -> Result<Json, Error> {
     let doc = parse(bytes)?;
     let root = doc.as_table();
     let s = |t: &Table, k: &str| t.get(k).and_then(Item::as_str).map(str::to_string);
@@ -141,13 +187,18 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
     let key_set = key.is_some();
     let current = s(root, "model_provider");
     let pointed = provider.and_then(|p| s(p, "base_url"));
+    let catalog_url = provider.and_then(|p| s(p, "model_catalog_url"));
     let want = base_url.map(base_url_of);
+    let listed = root.contains_key("model_catalog_json")
+        || catalog_url
+            .as_ref()
+            .is_some_and(|u| base_url.is_none_or(|b| *u == catalog_url_of(b)));
     let state = match &pointed {
         None => "not-configured",
         Some(b)
             if key_set
                 && current.as_deref() == Some(PROVIDER)
-                && root.contains_key("model_catalog_json")
+                && listed
                 && want.as_ref().is_none_or(|w| w == b) =>
         {
             "configured"
@@ -172,6 +223,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
         "model": s(root, "model"),
         "profile": s(root, "profile"),
         "catalog": s(root, "model_catalog_json"),
+        "catalog_url": catalog_url,
+        "catalog_by": if by_url(codex_version) { "url" } else { "file" },
         "remote_compaction": provider
             .and_then(|p| p.get("capabilities"))
             .and_then(Item::as_table)

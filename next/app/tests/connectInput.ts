@@ -16,8 +16,10 @@ export interface Case {
 
 export function connectInputFor(c: Case): { input: unknown; import_input?: unknown } {
   if (c.tool === "codex") {
-    let f = codex.withImported(codex.fromFile(c.settings as codex.ReadBack), c.imported ?? []);
+    const settings = c.settings as codex.ReadBack;
+    let f = codex.withImported(codex.fromFile(settings), c.imported ?? []);
     if (c.model) f = { ...f, model: c.model };
+    if (codex.byUrl(settings)) return { input: codex.connectInputByUrl(f, c.create_folder) };
     return { import_input: codex.importInput(c.served), input: codex.connectInput(f, c.create_folder) };
   }
   let f = claude.fromFile(c.settings as claude.ReadBack);

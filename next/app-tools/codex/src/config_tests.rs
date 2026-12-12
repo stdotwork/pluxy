@@ -1,4 +1,7 @@
-use crate::config::{apply, base_url_of, leaves, merge, parse, read_back, Agents, Settings};
+use crate::config::{
+    apply, base_url_of, by_url, catalog_url_of, leaves, merge, parse, read_back, Agents, Catalog,
+    Settings,
+};
 use crate::Checked;
 use pluxy_transactions::Merge;
 use serde_json::json;
@@ -20,9 +23,16 @@ fn settings() -> Settings {
         base_url: base_url_of("http://127.0.0.1:41999/"),
         key: "the-key".into(),
         model: "gpt-6.1-terra".into(),
-        catalog: "pluxy-model-catalog.json".into(),
+        catalog: Catalog::File("pluxy-model-catalog.json".into()),
         remote_compaction: true,
         agents: Agents::codex_default(),
+    }
+}
+
+fn by_core() -> Settings {
+    Settings {
+        catalog: Catalog::Url(catalog_url_of("http://127.0.0.1:41999/")),
+        ..settings()
     }
 }
 
@@ -113,7 +123,7 @@ fn agents_are_written_only_when_they_differ_from_codex_defaults_or_the_file_has_
 #[test]
 fn codexs_max_threads_alias_is_read_and_replaced_by_the_one_setting_written() {
     let file = "[agents]\nmax_threads = 6\n";
-    let read = read_back(Some(file.as_bytes()), None).unwrap();
+    let read = read_back(Some(file.as_bytes()), None, None).unwrap();
     assert_eq!(read["agents"]["max_threads"], 6);
     let mut s = settings();
     s.agents.max_threads = Some(6);
@@ -196,7 +206,7 @@ fn files_codex_would_not_take_are_refused() {
 
 #[test]
 fn read_back_shows_the_state_never_the_key() {
-    let none = read_back(Some(ORIGINAL.as_bytes()), None).unwrap();
+    let none = read_back(Some(ORIGINAL.as_bytes()), None, None).unwrap();
     assert_eq!(none["state"], "not-configured");
     assert_eq!(none["model"], "gpt-6.1-sol");
     assert_eq!(
@@ -204,7 +214,7 @@ fn read_back_shows_the_state_never_the_key() {
         json!({"enabled": true, "max_threads": null, "model": "", "effort": "", "interrupt": true})
     );
     let applied = apply(Some(ORIGINAL.as_bytes()), &settings()).unwrap();
-    let v = read_back(Some(&applied), Some("http://127.0.0.1:41999")).unwrap();
+    let v = read_back(Some(&applied), Some("http://127.0.0.1:41999"), None).unwrap();
     assert_eq!(v["state"], "configured");
     assert_eq!(v["key_set"], true);
     assert_eq!(
@@ -215,8 +225,88 @@ fn read_back_shows_the_state_never_the_key() {
     assert_eq!(v["provider"], "pluxy");
     assert_eq!(v["remote_compaction"], true);
     assert!(!v.to_string().contains("the-key"));
-    let other = read_back(Some(&applied), Some("http://127.0.0.1:1")).unwrap();
+    let other = read_back(Some(&applied), Some("http://127.0.0.1:1"), None).unwrap();
     assert_eq!(other["state"], "needs-update");
+}
+
+#[test]
+fn a_catalog_url_in_the_provider_replaces_the_catalog_file_setting_and_back() {
+    let by_url_applied =
+        String::from_utf8(apply(Some(APPLIED.as_bytes()), &by_core()).unwrap()).unwrap();
+    assert!(
+        !by_url_applied.contains("model_catalog_json"),
+        "{by_url_applied}"
+    );
+    assert!(
+        by_url_applied.contains(
+            "wire_api = \"responses\"\nexperimental_bearer_token = \"the-key\"\nmodel_catalog_url = \"http://127.0.0.1:41999/v1/models\"\n"
+        ),
+        "{by_url_applied}"
+    );
+    let back =
+        String::from_utf8(apply(Some(by_url_applied.as_bytes()), &settings()).unwrap()).unwrap();
+    assert!(!back.contains("model_catalog_url"), "{back}");
+    assert!(
+        back.contains("model_catalog_json = \"pluxy-model-catalog.json\""),
+        "{back}"
+    );
+    assert_eq!(
+        apply(Some(by_url_applied.as_bytes()), &by_core()).unwrap(),
+        by_url_applied.as_bytes()
+    );
+}
+
+#[test]
+fn a_connection_by_url_reads_as_configured_only_for_the_cores_own_catalog_url() {
+    let applied = apply(Some(ORIGINAL.as_bytes()), &by_core()).unwrap();
+    let core = Some("http://127.0.0.1:41999");
+    let v = read_back(Some(&applied), core, Some("0.170.0")).unwrap();
+    assert_eq!(v["state"], "configured");
+    assert_eq!(v["catalog_url"], "http://127.0.0.1:41999/v1/models");
+    assert_eq!(v["catalog"], serde_json::Value::Null);
+    let moved = String::from_utf8(applied.clone())
+        .unwrap()
+        .replace("41999/v1/models", "41999/v1/other");
+    assert_eq!(
+        read_back(Some(moved.as_bytes()), core, None).unwrap()["state"],
+        "needs-update"
+    );
+    assert_eq!(
+        read_back(Some(moved.as_bytes()), None, None).unwrap()["state"],
+        "configured"
+    );
+    assert_eq!(
+        read_back(Some(&applied), Some("http://127.0.0.1:1"), None).unwrap()["state"],
+        "needs-update"
+    );
+}
+
+#[test]
+fn only_codex_without_the_one_mib_catalog_limit_gets_the_catalog_url() {
+    for (version, want) in [
+        (None, false),
+        (Some(""), false),
+        (Some("nonsense"), false),
+        (Some("0.170"), false),
+        (Some("0.155.0"), false),
+        (Some("0.165.9"), false),
+        (Some("0.166.0-alpha.3"), false),
+        (Some("0.166.0"), true),
+        (Some("v0.166.0"), true),
+        (Some("0.166.1"), true),
+        (Some("0.167.0-alpha.1"), true),
+        (Some("0.170.0"), true),
+        (Some("1.0.0+build"), true),
+    ] {
+        assert_eq!(by_url(version), want, "{version:?}");
+    }
+    let v = read_back(None, None, Some("0.170.0")).unwrap();
+    assert_eq!(v["catalog_by"], "url");
+    assert_eq!(
+        read_back(None, None, Some("0.165.0")).unwrap()["catalog_by"],
+        "file"
+    );
+    assert_eq!(read_back(None, None, None).unwrap()["catalog_by"], "file");
 }
 
 #[test]

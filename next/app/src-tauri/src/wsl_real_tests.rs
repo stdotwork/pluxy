@@ -209,6 +209,7 @@ impl World {
             home,
             tools,
             system: ToolEnv::system(),
+            folders: Vec::new(),
         });
         World {
             tag,

@@ -328,10 +328,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   `support_verbosity`, kept in the extension's memory per account each time its list is read) and
   fall back to that copy for a field the entry lacks or gives in a form the extension cannot read, a
   model with no entry, or an account whose list is unread; a restarted extension (it stops after ten
-  idle minutes) is in that last case until core reads the list again. The desktop
-  app's Codex setup tool embeds the copy for the model list file it writes for a Codex CLI older
-  than 0.166.0 (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its
-  templates.
+  idle minutes) is in that last case until core reads the list again. The desktop app's Codex setup
+  tool embeds the copy for the model list file it writes for a Codex CLI older than 0.166.0
+  (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its templates.
+  Connecting Codex (core's connect and the app's Codex page, both through the same add-on) writes
+  `model_catalog_url` in Codex's `[model_providers.pluxy]` table for a Codex CLI from 0.166.0
+  (`config.rs`, `by_url`), so Codex reads this catalog from core; an older or unreadable one gets the
+  file `pluxy-model-catalog.json`, built from those templates.
 - A Codex account's routing list is read from its upstream: a ChatGPT subscription's from the
   backend's `/models`, an API key's from `GET /models` under its `base_url` (`https://api.openai.com/v1`
   by default). An API key's list keeps the ids whose name does not mark a model the Responses API

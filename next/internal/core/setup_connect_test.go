@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -145,7 +146,15 @@ func connectHome(t *testing.T) string {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	fakeCodex(t, "0.165.0")
 	return home
+}
+
+func fakeCodex(t *testing.T, version string) {
+	t.Helper()
+	dir := testenv.Dir(t)
+	testenv.Program(t, dir, "codex", "CORETEST_TOOL_SAYS=codex-cli "+version)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func connectCall(t *testing.T, h http.Handler, verb, tool string) (int, management.ClientConnection, string) {
@@ -281,6 +290,60 @@ func TestConnectDisconnectCodex(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.toml")); !os.IsNotExist(err) {
 		t.Errorf("config.toml is still there after disconnect: %v", err)
+	}
+}
+
+func TestConnectCodexByTheCatalogURLWhenItsVersionReadsOne(t *testing.T) {
+	home := connectHome(t)
+	fakeCodex(t, "0.170.0")
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	dir := filepath.Join(home, ".codex")
+	original := "model = \"gpt-5.5\"\nmodel_catalog_json = \"mine.json\"\n"
+	writeTestFile(t, filepath.Join(dir, "config.toml"), original)
+
+	code, reply, body := connectCall(t, h, "connect", "codex")
+	if code != http.StatusOK || reply.Model != "fake-gpt-1" || len(reply.Files) != 2 ||
+		reply.Files[0] != (management.ClientConnectionFile{Path: "~/.codex/config.toml", Change: management.ClientFileChanged}) ||
+		reply.Files[1] != (management.ClientConnectionFile{Path: "~/.codex/pluxy-model-catalog.json", Change: management.ClientFileUnchanged}) ||
+		!reply.Client.ConnectedByPluxy ||
+		reply.Client.State != stateConfigured {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if !strings.Contains(string(b), `model_catalog_url = "`+connectURL+`/v1/models"`) || strings.Contains(string(b), "model_catalog_json") || writtenToken(b) == "" {
+		t.Errorf("config after connect:\n%s", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pluxy-model-catalog.json")); !os.IsNotExist(err) {
+		t.Errorf("a model list file was written: %v", err)
+	}
+	if code, off, body := connectCall(t, h, "disconnect", "codex"); code != http.StatusOK || off.Files[0].Change != management.ClientFileRestored {
+		t.Errorf("disconnect = %d %+v %s", code, off, body)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "config.toml")); string(b) != original {
+		t.Errorf("config after disconnect = %q, want %q", b, original)
+	}
+}
+
+func TestConnectCodexByTheCatalogURLKeepsTheModelsAskedAndRefusesOthers(t *testing.T) {
+	home := connectHome(t)
+	fakeCodex(t, "0.170.0")
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"model":"not-served"}`)
+	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "does not serve not-served") {
+		t.Errorf("connect with a model not served = %d %s", rec.Code, rec.Body)
+	}
+	if keys := clientKeys(t, h); len(keys) != 1 {
+		t.Errorf("client keys after a refused connect = %+v", keys)
+	}
+	var reply management.ClientConnection
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"model":"fake-gpt-1"}`)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || reply.Model != "fake-gpt-1" {
+		t.Fatalf("connect with a served model = %d %s", rec.Code, rec.Body)
 	}
 }
 

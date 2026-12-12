@@ -18,13 +18,12 @@ import (
 )
 
 const (
-	clientID            = "1031625952748946"
-	defaultAuthBaseURL  = "https://auth.meta.com"
-	defaultMintURL      = "https://api.meta.ai/muse-code/key"
-	deviceGrant         = "urn:ietf:params:oauth:grant-type:device_code"
-	loginUserAgent      = "muse-code/1.0.2"
-	defaultPollInterval = 5 * time.Second
-	maxPollDuration     = 15 * time.Minute
+	clientID           = "1031625952748946"
+	defaultAuthBaseURL = "https://auth.meta.com"
+	defaultMintURL     = "https://api.meta.ai/muse-code/key"
+	deviceGrant        = "urn:ietf:params:oauth:grant-type:device_code"
+	loginUserAgent     = "muse-code/1.0.2"
+	maxPollDuration    = 15 * time.Minute
 )
 
 var loginMethods = []protocol.LoginMethod{
@@ -61,16 +60,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("no login method %q", call.Method), Scope: llm.ScopeRequest}
 }
 
-var waitPoll = func(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
+var waitPoll func(ctx context.Context, d time.Duration) bool
 
 func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant, error) {
 	var dc struct {
@@ -102,71 +92,32 @@ func deviceLogin(ctx context.Context, set settings, s prompter) (*protocol.Grant
 	}); err != nil {
 		return nil, err
 	}
-	interval := defaultPollInterval
-	if d := sdk.BoundSeconds(dc.Interval, sdk.MaxPollInterval); d > 0 {
-		interval = d
-	}
-	wait := maxPollDuration
-	if lifetime > 0 && lifetime < wait {
-		wait = lifetime
-	}
-	ctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	expired := func(parent error) error {
-		if errors.Is(parent, context.DeadlineExceeded) {
-			return refused("the code expired before it was approved; start the login again")
-		}
-		return parent
-	}
-	for {
-		if !waitPoll(ctx, interval) {
-			return nil, expired(ctx.Err())
-		}
-		status, body, h, err := postForm(ctx, set.AuthBaseURL+"/oidc/device/token/", url.Values{
-			"grant_type": {deviceGrant}, "device_code": {dc.DeviceCode}, "client_id": {clientID},
-		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, expired(ctx.Err())
-			}
-			if wasSent(err) {
-				return nil, requestError(ctx, err)
-			}
-			continue
-		}
-		if status == http.StatusOK {
+	return sdk.PollDevice(ctx, sdk.DevicePoll{
+		Request: func(ctx context.Context) (*http.Request, error) {
+			return formRequest(ctx, set.AuthBaseURL+"/oidc/device/token/", url.Values{
+				"grant_type": {deviceGrant}, "device_code": {dc.DeviceCode}, "client_id": {clientID},
+			})
+		},
+		Grant: func(ctx context.Context, body []byte) (*protocol.Grant, error) {
 			var tok struct {
 				AccessToken string `json:"access_token"`
 			}
 			if json.Unmarshal(body, &tok) != nil || tok.AccessToken == "" {
 				return nil, &llm.Error{Code: llm.CodeUpstream, Message: "Meta's login sent no access token", Scope: llm.ScopeEndpoint}
 			}
-			g, err := mint(ctx, set, tok.AccessToken)
-			if err != nil {
-				return nil, hideSecrets(err, dc.DeviceCode)
-			}
-			return g, nil
-		}
-		if status >= 500 {
-			return nil, hideSecrets(loginFailure(status, body, h), dc.DeviceCode)
-		}
-		var e struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(body, &e)
-		switch e.Error {
-		case "authorization_pending":
-		case "slow_down":
-			interval += 5 * time.Second
-		case "access_denied":
-			return nil, refused("the sign-in was denied")
-		case "expired_token":
-			return nil, refused("the code expired before it was approved; start the login again")
-		case "":
-		default:
-			return nil, hideSecrets(loginFailure(status, body, h), dc.DeviceCode)
-		}
-	}
+			return mint(ctx, set, tok.AccessToken)
+		},
+		Client:    authClient,
+		Interval:  sdk.BoundSeconds(dc.Interval, sdk.MaxPollInterval),
+		ExpiresIn: lifetime,
+		MaxWait:   maxPollDuration,
+		Secrets:   []string{dc.DeviceCode},
+		Service:   "Meta",
+		Failure: func(status int, h http.Header, body []byte) *llm.Error {
+			return loginFailure(status, body, h)
+		},
+		Wait: waitPoll,
+	})
 }
 
 func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, error) {
@@ -231,14 +182,22 @@ func identityOf(email string) map[string]string {
 	return nil
 }
 
-func postForm(ctx context.Context, endpoint string, form url.Values) (int, []byte, http.Header, error) {
+func formRequest(ctx context.Context, endpoint string, form url.Values) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return 0, nil, nil, err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", loginUserAgent)
+	return req, nil
+}
+
+func postForm(ctx context.Context, endpoint string, form url.Values) (int, []byte, http.Header, error) {
+	req, err := formRequest(ctx, endpoint, form)
+	if err != nil {
+		return 0, nil, nil, err
+	}
 	return do(req)
 }
 

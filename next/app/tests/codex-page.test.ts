@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { connectInput, fresh, fromFile } from "../src/codexForm";
+import { byUrl, connectInput, connectInputByUrl, fresh, fromFile } from "../src/codexForm";
 
 describe("form from the files", () => {
   test("files Codex would not take give the fresh form", () => {
@@ -18,6 +18,7 @@ describe("form from the files", () => {
       agents,
       models: [],
       approval_model: "a",
+      catalog_by: "file",
     });
     expect(f).toEqual({ model: "", approval: "a", compaction: true, agents, models: [] });
   });
@@ -26,5 +27,26 @@ describe("form from the files", () => {
     const f = fresh();
     expect("create_folder" in connectInput(f)).toBe(false);
     expect(connectInput(f, "/home/me/.codex").create_folder).toBe("/home/me/.codex");
+    expect("create_folder" in connectInputByUrl(f)).toBe(false);
+    expect(connectInputByUrl(f, "/home/me/.codex").create_folder).toBe("/home/me/.codex");
+  });
+
+  test("the catalog is by URL only when the add-on says so for a file it could read", () => {
+    expect(byUrl(undefined)).toBe(false);
+    expect(byUrl({ state: "refused", reason: "x" })).toBe(false);
+    const read = (catalog_by: "url" | "file") => ({
+      state: "not-configured" as const,
+      key_set: false,
+      provider: null,
+      model: null,
+      profile: null,
+      remote_compaction: false,
+      agents: fresh().agents,
+      models: [],
+      approval_model: "",
+      catalog_by,
+    });
+    expect(byUrl(read("url"))).toBe(true);
+    expect(byUrl(read("file"))).toBe(false);
   });
 });

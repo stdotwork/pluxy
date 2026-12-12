@@ -12,7 +12,7 @@ describe("the input Connect sends a tool's add-on, as core builds it too", () =>
     test(c.name, () => {
       const got = connectInputFor(c);
       expect(got.input).toEqual(c.input);
-      if (c.tool === "codex") expect(got.import_input).toEqual(c.import_input);
+      if (c.tool === "codex" && c.import_input) expect(got.import_input).toEqual(c.import_input);
     });
   }
 });
