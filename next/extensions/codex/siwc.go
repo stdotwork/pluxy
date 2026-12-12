@@ -41,9 +41,9 @@ func siwcUserAgent(s settings) string {
 }
 
 func siwcLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string) (*protocol.Grant, error) {
-	verifier := randomString(64)
-	state := randomString(32)
-	nonce := randomString(32)
+	verifier := sdk.RandomString(64)
+	state := sdk.RandomString(32)
+	nonce := sdk.RandomString(32)
 	deviceID := randomUUID()
 	params, redirect, err := awaitRedirect(ctx, set, s, input, "127.0.0.1", state,
 		"Open the link and sign in with ChatGPT to let "+set.siwcIdentifier()+" use your plan.",
@@ -75,7 +75,7 @@ func siwcAuthURL(set settings, redirect, verifier, state, nonce, deviceID string
 func siwcExchange(ctx context.Context, set settings, params url.Values, redirect, verifier, deviceID string) (*protocol.Grant, error) {
 	issued := strings.TrimSpace(params.Get("client_id"))
 	if issued == "" {
-		return nil, refused("the sign-in result has no issued client ID; sign in again")
+		return nil, sdk.LoginRefused("the sign-in result has no issued client ID; sign in again")
 	}
 	tr, err := siwcToken(ctx, set, url.Values{
 		"grant_type":    {"authorization_code"},
@@ -93,7 +93,7 @@ func siwcExchange(ctx context.Context, set settings, params url.Values, redirect
 
 func siwcRefresh(ctx context.Context, set settings, c *protocol.Credential, d credentialData) (*protocol.Credential, error) {
 	if d.ClientID == "" {
-		return nil, refused("the SIWC credential has no issued client ID; sign in again")
+		return nil, sdk.LoginRefused("the SIWC credential has no issued client ID; sign in again")
 	}
 	tr, err := siwcToken(ctx, set, url.Values{
 		"grant_type":    {"refresh_token"},
@@ -116,7 +116,7 @@ func siwcToken(ctx context.Context, set settings, form url.Values, signIn bool) 
 	case tr.RefreshToken == "" || strings.TrimSpace(tr.Scope) == "" || tr.ExpiresIn <= 0 || signIn && tr.IDToken == "":
 		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the token endpoint sent an incomplete SIWC grant", Scope: llm.ScopeEndpoint}
 	case !slices.Contains(strings.Fields(tr.Scope), siwcDirectScope):
-		return nil, refused("the grant does not include " + siwcDirectScope + ", which a SIWC sign-in needs")
+		return nil, sdk.LoginRefused("the grant does not include " + siwcDirectScope + ", which a SIWC sign-in needs")
 	}
 	return tr, nil
 }

@@ -36,10 +36,6 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 }
 
-func refused(msg string) *llm.Error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
-}
-
 const vertexKeyProbeModel = "gemini-3.8-flash"
 
 func apiKeyLogin(ctx context.Context, call sdk.LoginCall, set settings) (*protocol.Grant, error) {
@@ -118,7 +114,7 @@ func serviceAccountLogin(ctx context.Context, set settings, key string) (*protoc
 		if errors.As(err, &e) {
 			switch {
 			case e.Code == llm.CodeAuth:
-				return nil, refused(e.Message)
+				return nil, sdk.LoginRefused(e.Message)
 			case e.Code == llm.CodeUnavailable && e.Status == 0:
 				c := *e
 				c.Retryable = !sent()

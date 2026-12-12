@@ -132,7 +132,7 @@ func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 		if parent.Err() != nil {
 			return parent.Err()
 		}
-		return cleaner.clean(loginRefused(codeExpired), false)
+		return cleaner.clean(LoginRefused(codeExpired), false)
 	}
 	fail := func(e *llm.Error) error { return cleaner.clean(e, false) }
 	failure := p.Failure
@@ -180,9 +180,9 @@ func PollDevice(ctx context.Context, p DevicePoll) (*protocol.Grant, error) {
 			interval = min(interval+SlowDownStep, MaxPollInterval)
 			delay = interval
 		case code == "access_denied":
-			return nil, fail(loginRefused("the sign-in was denied"))
+			return nil, fail(LoginRefused("the sign-in was denied"))
 		case code == "expired_token":
-			return nil, fail(loginRefused(codeExpired))
+			return nil, fail(LoginRefused(codeExpired))
 		case slices.Contains(terminalGrantErrors, code):
 			return nil, fail(failure(resp.StatusCode, resp.Header, body))
 		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
