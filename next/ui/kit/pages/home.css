@@ -438,6 +438,23 @@
     text-align: end;
   }
 
+  .hq-balance {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: calc(var(--b-s) * 2);
+    font-size: var(--px-font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hq-balance-title {
+    color: var(--px-color-text-muted);
+  }
+
+  .hq-balance-value {
+    font-weight: var(--px-font-weight-medium);
+  }
+
   .hq-time {
     display: grid;
     gap: calc(var(--b-s) * 4);
