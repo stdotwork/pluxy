@@ -45,6 +45,8 @@ func WritePackage(w http.ResponseWriter, v management.Package, err error) {
 		code, kind = http.StatusNotFound, "not_found"
 	case errors.Is(err, packages.ErrRefused), errors.Is(err, ErrNotStarted):
 		code, kind = http.StatusUnprocessableEntity, "refused"
+	case errors.Is(err, packages.ErrChanged):
+		code, kind = http.StatusConflict, "changed"
 	case errors.Is(err, packages.ErrConflict):
 		code, kind = http.StatusConflict, "conflict"
 	case errors.Is(err, packages.ErrFetch):

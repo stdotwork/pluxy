@@ -172,7 +172,7 @@ type changedError struct{ msg string }
 
 func (e *changedError) Error() string { return e.msg }
 
-func (e *changedError) Is(target error) bool { return target == ErrConflict }
+func (e *changedError) Is(target error) bool { return target == ErrConflict || target == ErrChanged }
 
 func (s *Staged) what() string {
 	id := s.ID

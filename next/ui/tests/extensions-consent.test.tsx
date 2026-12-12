@@ -193,7 +193,7 @@ test("a package that changed after the question asks again with what it is now, 
     kind: "failed",
     reply: {
       status: 409,
-      error: { code: "conflict", message: "the files in folder /x are not the ones you were shown" },
+      error: { code: "changed", message: "the files in folder /x are not the ones you were shown" },
     },
   };
   const { m, consents, done } = await start([
@@ -224,9 +224,9 @@ test("a conflict that is not a change keeps the question with core's reason, and
       error: { code: "conflict", message: "jo/low-quota-ping is installed from folder /a. Remove it first" },
     },
   };
-  const { m, consents } = await start([gateReply(shown), conflict, gateReply(shown)]);
+  const { m, consents } = await start([gateReply(shown), conflict]);
   await press(buttonNamed(m.root, "Install anyway"));
-  expect(consents).toHaveLength(3);
+  expect(consents).toHaveLength(2);
   expect(dialogText(m.root)).toContain(
     "Could not finish: jo/low-quota-ping is installed from folder /a. Remove it first",
   );
