@@ -170,6 +170,41 @@ func TestTheCacheKeeperStartsAWindowAfterItsReset(t *testing.T) {
 	checkWindowStarted(t, base, w)
 }
 
+func TestTheCacheKeeperRetriesAFailedStartWhenTheAccountsResetMoves(t *testing.T) {
+	t.Parallel()
+	out := t.TempDir()
+	runPack(t, buildPackTool(t), out, "-extensions", "cache-keeper")
+	w := newWindowAccounts(t, 3*time.Second)
+	base, env := secretGuardCore(t, filepath.Join(out, "bundled", "index.json"), w.extension())
+	if r := runCLIAgreeing(t, env, "ext", "install", keeperID); r.code != 0 {
+		t.Fatalf("installing the cache keeper: %s", r)
+	}
+	var reply map[string]any
+	if code := manage(t, base, http.MethodPatch, "/extensions/pluxy/cache-keeper/config", map[string]any{"values": map[string]any{
+		"start_windows": true, "start_hour": 0, "end_hour": 0, "end_grace_minutes": 0, "grace_seconds": 0.5, "hold_seconds": 15,
+		"window_choices": `{"extensions": {"test/ignition": {"model": "cooling"}}, "accounts": {"off": {"enabled": false}}}`,
+	}}, &reply); code != http.StatusOK {
+		t.Fatalf("PATCH the cache keeper's settings: %d %v", code, reply)
+	}
+	attempts := func() []protocol.UsageRecord {
+		var page struct {
+			Events []protocol.UsageRecord `json:"events"`
+		}
+		if code := manage(t, base, http.MethodGet, "/usage/events", nil, &page); code != http.StatusOK {
+			t.Fatalf("GET /usage/events: %d", code)
+		}
+		return slices.DeleteFunc(page.Events, func(e protocol.UsageRecord) bool { return e.Package != keeperID })
+	}
+	waitUntil(t, "the first request that starts the window", time.Until(w.reset)+windowPieceRefresh+30*time.Second, func() bool { return len(attempts()) >= 1 })
+	waitUntil(t, "a second try once the account's cooling ends, well before the five-minute retry", 90*time.Second, func() bool { return len(attempts()) >= 2 })
+	if tried := attempts(); !slices.ContainsFunc(tried, func(e protocol.UsageRecord) bool { return e.Failed }) {
+		t.Fatalf("the start requests did not fail: %+v", tried)
+	}
+	if it := oneWindow(t, base, "on"); !strings.Contains(it.Detail, "used up") {
+		t.Fatalf("the piece shows %+v, want the failure the retries are for", it)
+	}
+}
+
 func ignitionConfig(w windowAccounts) map[string]any {
 	return map[string]any{
 		"listen":         "127.0.0.1:0",

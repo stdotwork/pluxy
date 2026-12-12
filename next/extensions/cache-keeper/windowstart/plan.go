@@ -11,7 +11,10 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-const readEvery = time.Hour
+const (
+	readEvery  = time.Hour
+	resetSlack = 10 * time.Second
+)
 
 const (
 	StateRunning  = "running"
@@ -22,6 +25,7 @@ const (
 
 type Ref struct {
 	ID, Extension string
+	Until         time.Time
 }
 
 type Health struct {
@@ -48,6 +52,7 @@ type Planner struct {
 
 type plan struct {
 	ext     string
+	until   time.Time
 	next    time.Time
 	err     string
 	read    bool
@@ -87,14 +92,18 @@ func (p *Planner) Set(cfg *Config, accounts []Ref, now time.Time) {
 		keep[a.ID] = true
 		pl := p.accounts[a.ID]
 		if pl == nil || pl.ext != a.Extension {
-			p.accounts[a.ID] = &plan{ext: a.Extension, next: now, windows: map[string]*windowState{}}
+			p.accounts[a.ID] = &plan{ext: a.Extension, until: a.Until, next: now, windows: map[string]*windowState{}}
 			continue
 		}
+		shifted := moved(pl.until, a.Until)
+		pl.until = a.Until
 		if changed {
 			pl.next = now
 			for _, ws := range pl.windows {
 				ws.failures, ws.retryAt, ws.paused = 0, time.Time{}, time.Time{}
 			}
+		} else if shifted && pl.endRetries(now) {
+			pl.next = now
 		}
 	}
 	for id := range p.accounts {
@@ -102,6 +111,23 @@ func (p *Planner) Set(cfg *Config, accounts []Ref, now time.Time) {
 			delete(p.accounts, id)
 		}
 	}
+}
+
+func moved(was, now time.Time) bool {
+	if was.IsZero() || now.IsZero() {
+		return !was.IsZero() || !now.IsZero()
+	}
+	return now.Sub(was).Abs() > resetSlack
+}
+
+func (pl *plan) endRetries(now time.Time) bool {
+	var ended bool
+	for _, ws := range pl.windows {
+		if ws.retryAt.After(now) {
+			ws.retryAt, ended = time.Time{}, true
+		}
+	}
+	return ended
 }
 
 func (p *Planner) Due(now time.Time) []string {

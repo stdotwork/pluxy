@@ -140,7 +140,11 @@ func (s *starter) refs() []windowstart.Ref {
 	var refs []windowstart.Ref
 	for _, a := range s.accounts {
 		if !a.Disabled && !a.QuotaOnly && notRouted[a.State] == "" {
-			refs = append(refs, windowstart.Ref{ID: a.ID, Extension: a.Provider})
+			ref := windowstart.Ref{ID: a.ID, Extension: a.Provider}
+			if a.Until != nil {
+				ref.Until = *a.Until
+			}
+			refs = append(refs, ref)
 		}
 	}
 	return refs

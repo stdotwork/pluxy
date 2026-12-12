@@ -59,8 +59,8 @@ func TestManagedRestartRunsOnlyItsOwnCode(t *testing.T) {
 		t.Fatal("Acquire failed")
 	}
 	defer g.Release()
-	if ev := generateOnce(g); ev.Type != llm.EventError || !strings.Contains(ev.Error.Message, "files changed") {
-		t.Fatalf("first event after the package changed = %+v; want an error saying its files changed", ev)
+	if ev := generateOnce(g); ev.Type != llm.EventError || !strings.Contains(ev.Error.Message, "files changed") || !strings.Contains(ev.Error.Message, "install the package again") {
+		t.Fatalf("first event after the package changed = %+v; want an error saying its files changed and to install the package again", ev)
 	}
 }
 

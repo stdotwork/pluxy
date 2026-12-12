@@ -934,17 +934,34 @@ func ReadFrameLimit(r io.Reader, v any, limit int) error {
 	if n > MaxFrame || int64(n) > int64(limit) {
 		return ErrFrameTooLarge
 	}
-	body := make([]byte, n)
-	if _, err := io.ReadFull(r, body); err != nil {
-		if err == io.EOF {
-			err = io.ErrUnexpectedEOF
-		}
+	body, err := readBody(r, int(n))
+	if err != nil {
 		return fmt.Errorf("protocol: truncated frame: %w", err)
 	}
 	if c, ok := v.(*Call); ok && c != nil && len(body) >= spliceMin {
 		return jsonscan.StdError(jsonscan.Unmarshal(body, c))
 	}
 	return json.Unmarshal(body, v)
+}
+
+const readChunk = 1 << 20
+
+func readBody(r io.Reader, n int) ([]byte, error) {
+	buf := make([]byte, chunkFor(0, n))
+	for filled := 0; filled < n; {
+		if filled == len(buf) {
+			buf = growTo(buf, n)
+		}
+		m, err := io.ReadFull(r, buf[filled:])
+		filled += m
+		if err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+	}
+	return buf, nil
 }
 
 func HandshakeLine(version int, socket string) string {

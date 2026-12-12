@@ -50,9 +50,13 @@ const (
 	modelAccountClosed = "account-closed"
 	modelRateLimited   = "rate-limited"
 	modelServerError   = "server-error"
+	modelCooling       = "cooling"
 )
 
-const rateLimitRetryAfter = 5 * time.Minute
+const (
+	rateLimitRetryAfter = 5 * time.Minute
+	coolingRetryAfter   = 20 * time.Second
+)
 
 const (
 	methodBrowser  = "browser"
@@ -283,6 +287,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 		if len(lines) > 0 {
 			reply = strings.Join(lines, ",")
 		}
+	}
+	if call.Request.Model == modelCooling {
+		return &llm.Error{Code: llm.CodeQuota, Message: "the test provider's usage window is used up", Status: http.StatusTooManyRequests,
+			Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: coolingRetryAfter.Milliseconds()}
 	}
 	s := readSettings(call.Account.Settings)
 	if s.GenerateLog != "" {
