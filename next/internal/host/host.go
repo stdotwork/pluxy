@@ -63,13 +63,12 @@ type Extension struct {
 	manifest *Manifest
 	info     protocol.Info
 	opts     Options
-	cmd      *exec.Cmd
+	proc     *childProcess
 	stdin    io.WriteCloser
 	socket   string
 	dir      string
 	exited   chan struct{}
 	waitErr  error
-	tree     processTree
 	calls    atomic.Uint64
 	stopOnce sync.Once
 	held     held
@@ -365,28 +364,33 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	if v, ok := os.LookupEnv("TZ"); ok {
 		cmd.Env = append(cmd.Env, "TZ="+v)
 	}
-	stdin, err := cmd.StdinPipe()
+	inR, inW, err := os.Pipe()
 	if err != nil {
 		return time.Time{}, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	outR, outW, err := os.Pipe()
 	if err != nil {
+		inR.Close()
+		inW.Close()
 		return time.Time{}, err
 	}
+	cmd.Stdin = inR
+	cmd.Stdout = outW
 	e.out = output{w: e.opts.Log, held: &e.held, prefix: "[" + e.manifest.ID + "] "}
 	cmd.Stderr = &lineLogger{out: &e.out, prefix: "[" + e.manifest.ID + "] "}
 	cmd.WaitDelay = waitDelay
-	e.tree.prepare(cmd)
 	if e.opts.beforeProgramStart != nil {
 		e.opts.beforeProgramStart()
 	}
-	if err := cmd.Start(); err != nil {
+	proc, err := startProcess(cmd)
+	inR.Close()
+	outW.Close()
+	if err != nil {
+		inW.Close()
+		outR.Close()
 		return time.Time{}, fmt.Errorf("starting extension %s: %w", e.manifest.ID, err)
 	}
-	e.cmd, e.stdin = cmd, stdin
-	if err := e.tree.attach(cmd); err != nil {
-		e.out.core(fmt.Sprintf("its child processes are not stopped with it: %v", err))
-	}
+	e.proc, e.stdin = proc, inW
 	e.startTook = time.Since(began)
 	deadline := time.Now().Add(e.opts.StartTimeout)
 
@@ -396,14 +400,14 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	}
 	lines := make(chan handshake, 1)
 	go func() {
-		r := bufio.NewReaderSize(stdout, maxHandshakeLine)
+		defer outR.Close()
+		r := bufio.NewReaderSize(outR, maxHandshakeLine)
 		line, err := r.ReadSlice('\n')
 		lines <- handshake{string(line), err}
 		_, _ = io.Copy(&lineLogger{out: &e.out, prefix: "[" + e.manifest.ID + " stdout] "}, r)
 	}()
 	go func() {
-		e.waitErr = cmd.Wait()
-		e.tree.release()
+		e.waitErr = proc.wait()
 		os.RemoveAll(e.dir)
 		close(e.exited)
 	}()
@@ -449,12 +453,10 @@ func (e *Extension) start(prog string) (time.Time, error) {
 				handshake = "not readable, stdout closed"
 			}
 		default:
-			if f, ok := stdout.(*os.File); ok {
-				if n, ok := unreadBytes(f); ok && n > 0 {
-					handshake = fmt.Sprintf("not read, %d bytes waiting in its stdout", n)
-				} else if ok {
-					handshake = "not read, no bytes waiting in its stdout"
-				}
+			if n, ok := unreadBytes(outR); ok && n > 0 {
+				handshake = fmt.Sprintf("not read, %d bytes waiting in its stdout", n)
+			} else if ok {
+				handshake = "not read, no bytes waiting in its stdout"
 			}
 		}
 		err := e.startLimitError("sent no handshake", handshake)
@@ -566,17 +568,11 @@ func (e *Extension) ExitError() error {
 }
 
 func (e *Extension) PID() int {
-	if e.cmd == nil || e.cmd.Process == nil {
-		return 0
-	}
-	return e.cmd.Process.Pid
+	return e.proc.pid()
 }
 
 func (e *Extension) Kill() {
-	e.tree.kill()
-	if e.cmd != nil && e.cmd.Process != nil {
-		_ = e.cmd.Process.Kill()
-	}
+	e.proc.kill()
 }
 
 func (e *Extension) Stop() {
