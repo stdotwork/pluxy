@@ -46,7 +46,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 			respond.Error(w, http.StatusServiceUnavailable, "unavailable", "this home cannot read its devices file; its owner has to fix it")
 			return
 		}
-		mux.ServeHTTP(w, r)
+		respond.Mux(mux, w, r, "link")
 	})
 }
 
