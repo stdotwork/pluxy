@@ -80,7 +80,7 @@ cached prompt is read and its hour starts again. A warm-up that writes more to t
 reads, twice in a row, or two failed warm-ups in a row, pause the chat until its next message. Chats
 are kept in the program's memory only (`max_chats` of them at most), so a restart starts with none;
 `keep_chats_warm` off keeps nothing. Its Home card, Chats kept warm, lists each chat by model with
-its account, last message and next warm-up, and never its prompt.
+its account (by its label when it has one), last message and next warm-up, and never its prompt.
 
 With `start_windows` on, the same package starts usage windows early. Once an account's 5-hour usage window resets, the
 program sends one small request (the prompt `Hi`, at most 16 output tokens) through `generate`,
