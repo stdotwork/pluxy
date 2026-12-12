@@ -2115,8 +2115,9 @@ of a key checked at a gateway is sent only there too.
 
 ### Errors in login and refresh calls
 
-For a `login` or `refresh` call, `retryable` is true only when the request never reached the
-provider. Send `retryable: true` only when you are sure of that: the connection was refused, the
+For a `login` or `refresh` call, `retryable` is true only when the provider certainly did not run
+the request: it never reached the provider, or, for a `refresh`, the provider refused it with a 429.
+Send `retryable: true` for the first only when you are sure of it: the connection was refused, the
 host name was not found, the TLS handshake failed, or anything else went wrong before the first
 byte of the request was written. A request that was written may have run, so these are not
 retryable: a 5xx answer, a connection that was reset or timed out after
@@ -2129,11 +2130,12 @@ provider refused to run the request. For a `login`, a 429 is an answer like any 
 
 A login that polls for the user (the device grant) polls again after a poll that failed before the
 request was sent, after a 429 or a 5xx answer (waiting the interval, or `Retry-After` when that is
-longer), and after `authorization_pending` and `slow_down`, which work as RFC 8628 says. It goes on
-until the user approves, the code's lifetime is over, or the call is cancelled. It stops with the
-error when the provider refuses the grant for good (`invalid_grant` and the like), when it answers
-anything else that is not a success, or when a poll failed after it was sent and no answer came
-back: that one is `unavailable` and not retryable (`sdk.PollDevice` does this).
+longer, at most 5 minutes), and after `authorization_pending` and `slow_down`, which work as RFC 8628
+says. It goes on until the user approves, the code's lifetime is over, or the call is cancelled. It
+stops with the error when the provider refuses the grant for good (`invalid_grant` and the like),
+when it answers anything else that is not a success and that the provider does not use for "not
+approved yet", or when a poll failed after it was sent and no answer came back: that one is
+`unavailable` and not retryable (`sdk.PollDevice` does this).
 
 In Go, `sdk.TrackSend` wraps a request and tells you, after it failed, whether any of it was
 written.
