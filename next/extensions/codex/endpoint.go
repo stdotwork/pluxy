@@ -96,7 +96,7 @@ func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if a.siwc {
 		siwcBody(m, req.Options.ThinkingSuffix != "")
 	}
-	fit := shaper{m: m, model: req.Model}
+	fit := shaper{m: m, model: req.Model, accountID: call.Account.ID}
 	fit.minOutputTokens()
 	fit.clampEffort()
 	webSearchForHistory(m, lite)

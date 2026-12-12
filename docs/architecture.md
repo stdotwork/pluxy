@@ -323,8 +323,13 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   reasoning levels and points `upgrade` at a served name (`next/extensions/codex/client_models.go`).
   A model with no entry (an API-key account's, or while a list is unread) falls back to the
   hand-refreshed copy (`next/extensions/codex/client_models.json`, from `codex_client_models.json`
-  in the router-for-me/models repository). That copy also serves the extension's per-model service
-  tiers, verbosity and reasoning clamp, and the desktop app's Codex setup tool embeds it
+  in the router-for-me/models repository). The extension's per-model service tiers, verbosity and
+  reasoning clamp read the account's own entry (`supported_reasoning_levels`, `service_tiers`,
+  `support_verbosity`, kept in the extension's memory per account each time its list is read) and
+  fall back to that copy for a field the entry lacks or gives in a form the extension cannot read, a
+  model with no entry, or an account whose list is unread; a restarted extension (it stops after ten
+  idle minutes) is in that last case until core reads the list again. The desktop app's Codex setup
+  tool embeds the copy for the model list file it writes for a Codex CLI older than 0.166.0
   (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its templates.
   Connecting Codex (core's connect and the app's Codex page, both through the same add-on) writes
   `model_catalog_url` in Codex's `[model_providers.pluxy]` table for a Codex CLI from 0.166.0

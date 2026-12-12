@@ -209,26 +209,24 @@ type catalogEntry struct {
 	verbosity bool
 }
 
-func catalogEntryOf(model string) catalogEntry {
-	m, ok := clientTemplates()[strings.ToLower(strings.TrimSpace(model))]
-	if !ok {
-		return catalogEntry{}
-	}
+func catalogEntryOf(accountID, model string) catalogEntry {
 	var e catalogEntry
 	var tiers []struct {
 		ID string `json:"id"`
 	}
-	if json.Unmarshal(m["service_tiers"], &tiers) == nil {
+	if v, ok := shapeField(accountID, model, "service_tiers"); ok && json.Unmarshal(v, &tiers) == nil {
 		for _, t := range tiers {
 			e.tiers = append(e.tiers, t.ID)
 		}
 	}
-	_ = json.Unmarshal(m["support_verbosity"], &e.verbosity)
+	if v, ok := shapeField(accountID, model, "support_verbosity"); ok {
+		_ = json.Unmarshal(v, &e.verbosity)
+	}
 	return e
 }
 
-func narrowToModel(r llm.Request) (llm.Request, []llm.Loss) {
-	e := catalogEntryOf(r.Model)
+func narrowToModel(accountID string, r llm.Request) (llm.Request, []llm.Loss) {
+	e := catalogEntryOf(accountID, r.Model)
 	var losses []llm.Loss
 	if t := r.Options.ServiceTier; t != "" && !slices.Contains(e.tiers, llm.CanonicalServiceTier(t)) {
 		r.Options.ServiceTier = ""
