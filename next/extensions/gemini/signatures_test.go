@@ -52,7 +52,7 @@ func TestFixSignatures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := fixSignatures([]byte(modelTurn(tc.parts)), tc.host)
-			if !jsonEqual(got, modelTurn(tc.want)) {
+			if !jsonEqual(t, got, modelTurn(tc.want)) {
 				t.Errorf("got %s\nwant %s", got, modelTurn(tc.want))
 			}
 		})
@@ -62,7 +62,7 @@ func TestFixSignatures(t *testing.T) {
 func TestFixSignaturesDropsATurnLeftEmpty(t *testing.T) {
 	body := modelTurn(`{"text":"","thoughtSignature":"` + vertexSignature + `"}`)
 	want := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"user","parts":[{"text":"go on"}]}]}`
-	if got := fixSignatures([]byte(body), hostGeminiAPI); !jsonEqual(got, want) {
+	if got := fixSignatures([]byte(body), hostGeminiAPI); !jsonEqual(t, got, want) {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
 }
@@ -85,7 +85,7 @@ func TestFixSystemInstruction(t *testing.T) {
 		{"none", `{"contents":[]}`, `{"contents":[]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := fixSystemInstruction([]byte(tc.in)); !jsonEqual(got, tc.want) {
+			if got := fixSystemInstruction([]byte(tc.in)); !jsonEqual(t, got, tc.want) {
 				t.Errorf("got %s\nwant %s", got, tc.want)
 			}
 		})
