@@ -270,6 +270,9 @@ func main() {
 						"operations": manifest.App.Operations,
 						"state":      map[string]any{"version": manifest.App.State.Version},
 					})
+					if mode == "stop-reading" {
+						_ = os.WriteFile(filepath.Join(dataDir, "started"), nil, 0o600)
+					}
 					return
 				}
 
@@ -367,6 +370,7 @@ func main() {
 					replies["bad_ticket"] = w.askWithID("bad id!", map[string]any{"type": "vault", "for": callID, "op": "backup.list"})
 					_ = writeFrame(map[string]any{"type": "result", "id": callID, "output": replies})
 				case "cancel-coop":
+					_ = os.WriteFile(filepath.Join(dataDir, "started"), nil, 0o600)
 					<-cancelCh
 					_ = writeFrame(map[string]any{
 						"type":  "error",
@@ -374,6 +378,7 @@ func main() {
 						"error": map[string]any{"code": "cancelled", "message": "stopped cleanly"},
 					})
 				case "cancel-hang":
+					_ = os.WriteFile(filepath.Join(dataDir, "started"), nil, 0o600)
 					select {}
 				case "crash-write", "crash-read":
 					os.Exit(2)
@@ -550,6 +555,29 @@ func setFakeMode(t *testing.T, tool *AppTool, mode string) {
 	}
 }
 
+func cancelOnceStarted(t *testing.T, tool *AppTool) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	started := filepath.Join(tool.Data, "data", "started")
+	go func() {
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(started); err == nil {
+				cancel()
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return ctx
+}
+
 func requireAppErrCode(t *testing.T, err error, wantCode string) *AppToolError {
 	t.Helper()
 	if err == nil {
@@ -705,23 +733,24 @@ func TestAppTool(t *testing.T) {
 
 	t.Run("hello_and_describe_failures", func(t *testing.T) {
 		cases := []struct {
-			mode string
-			code string
+			mode    string
+			code    string
+			startup time.Duration
 		}{
-			{"hello-not-hello", "extension_crashed"},
-			{"hello-bad-contract", "incompatible"},
-			{"hello-bad-version", "incompatible"},
-			{"hello-bad-id", "incompatible"},
-			{"hello-bad-sha", "incompatible"},
-			{"hello-timeout", "extension_unavailable"},
-			{"describe-bad-ops", "incompatible"},
-			{"describe-bad-state", "incompatible"},
-			{"describe-error", "incompatible"},
+			{"hello-not-hello", "extension_crashed", 0},
+			{"hello-bad-contract", "incompatible", 0},
+			{"hello-bad-version", "incompatible", 0},
+			{"hello-bad-id", "incompatible", 0},
+			{"hello-bad-sha", "incompatible", 0},
+			{"hello-timeout", "extension_unavailable", 200 * time.Millisecond},
+			{"describe-bad-ops", "incompatible", 0},
+			{"describe-bad-state", "incompatible", 0},
+			{"describe-error", "incompatible", 0},
 		}
 		for _, tc := range cases {
 			t.Run(tc.mode, func(t *testing.T) {
 				tool, _ := newFakeTool(t, binPath, "test/"+tc.mode)
-				tool.startupTimeout = 200 * time.Millisecond
+				tool.startupTimeout = tc.startup
 				setFakeMode(t, tool, tc.mode)
 				_, err := tool.Call(context.Background(), "echo", nil, nil)
 				requireAppErrCode(t, err, tc.code)
@@ -767,16 +796,13 @@ func TestAppTool(t *testing.T) {
 
 	t.Run("cancel_cooperative_and_unresponsive", func(t *testing.T) {
 		tool, _ := newFakeTool(t, binPath, "test/cancel-coop")
-		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-		defer cancel()
+		ctx := cancelOnceStarted(t, tool)
 		_, err := tool.Call(ctx, "cancel-coop", nil, nil)
 		requireAppErrCode(t, err, "cancelled")
 
 		hangTool, _ := newFakeTool(t, binPath, "test/cancel-hang")
 		hangTool.cancelTimeout = 150 * time.Millisecond
-		ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
-		defer cancel2()
-		_, err = hangTool.Call(ctx2, "cancel-hang", nil, nil)
+		_, err = hangTool.Call(cancelOnceStarted(t, hangTool), "cancel-hang", nil, nil)
 		requireAppErrCode(t, err, "cancelled")
 
 		out, err := hangTool.Call(context.Background(), "echo", nil, nil)
@@ -798,10 +824,8 @@ func TestAppTool(t *testing.T) {
 		tool, _ := newFakeTool(t, binPath, "test/stop-reading")
 		tool.cancelTimeout = 200 * time.Millisecond
 		setFakeMode(t, tool, "stop-reading")
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
 		start := time.Now()
-		_, err := tool.Call(ctx, "echo", map[string]any{"big": strings.Repeat("x", 65500)}, nil)
+		_, err := tool.Call(cancelOnceStarted(t, tool), "echo", map[string]any{"big": strings.Repeat("x", 65500)}, nil)
 		requireAppErrCode(t, err, "cancelled")
 		if took := time.Since(start); took > 10*time.Second {
 			t.Fatalf("the call took %s", took)
