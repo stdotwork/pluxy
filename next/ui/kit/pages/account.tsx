@@ -63,7 +63,7 @@ import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
-import { methodWords } from "./addAccount";
+import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
 import { planOf } from "./home.helpers";
@@ -1017,7 +1017,7 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
   const [startedWith, setStartedWith] = useState("");
   const all = methods.data?.extensions.find((e) => e.extension === a.extension)?.methods ?? [];
   const fitting = all.filter((m) =>
-    a.kind === "api_key" ? m.method === "api_key" : a.kind === "oauth" ? m.method !== "api_key" : true,
+    a.kind === "api_key" ? payKind(m) === "key" : a.kind === "oauth" ? payKind(m) !== "key" : true,
   );
   const available = fitting.length > 0 ? fitting : all;
   const method = chosen ?? (available.length === 1 ? available[0] : undefined);

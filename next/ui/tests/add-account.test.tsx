@@ -369,6 +369,37 @@ test("the ways are grouped by how they are paid, and only a method named api_key
   ]);
 });
 
+test("a way that declares its access is grouped by it, whatever it is pasted as", async () => {
+  const setupToken: LoginMethod = {
+    method: "setup_token",
+    kind: "api_key",
+    access: "subscription",
+    label: "Setup token",
+    inputs: [{ name: "setup_token", label: "Token from claude setup-token", secret: true }],
+  };
+  const w = world({
+    methods: [
+      ok({
+        extensions: [
+          {
+            extension: "pluxy/claude",
+            methods: [browser, { ...apiKey, access: "key" }, setupToken],
+          },
+        ],
+      }),
+    ],
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const groups = withAttr(page.root, "data-part", "method-pay").map((g) => [
+    attr(g, "data-pay"),
+    all(g, "strong").map((n) => n.textContent.replace("Recommended", "").trim()),
+  ]);
+  expect(groups).toEqual([
+    ["subscription", ["Claude subscription", "Setup token"]],
+    ["key", ["API key"]],
+  ]);
+});
+
 test("one way to pay shows no group heading", async () => {
   const w = world({ methods: [ok({ extensions: [{ extension: "pluxy/gemini", methods: [apiKey] }] })] });
   const page = await w.mount(<AddAccountPage />);

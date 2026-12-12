@@ -504,7 +504,8 @@ Send one small request through core the way a connected coding tool would. Print
 ### `pluxy account methods`
 
 How each running extension can add an account: its sign-in methods and what each asks for. A table
-lists each method's inputs by name, marked `(secret)` or `(optional)`. Under it, each method with
+lists each method's `KIND` (how it signs in) and `ACCESS` (`subscription` or `key`, as the extension
+declares it, `-` when it does not), and its inputs by name, marked `(secret)` or `(optional)`. Under it, each method with
 inputs gets a block that gives every input's label, as the extension sends it (for
 `pluxy/openai-compatible`, the label of `wire_api` lists its values), in the order a value is read
 from standard input. With `--json` it prints the API's reply unchanged.
@@ -588,7 +589,8 @@ Add an account from a credential file: a Google service account key (a JSON obje
 
 ### `pluxy account list`
 
-Every account and its state. `QUOTA` is the most used window of the account's last quota reading,
+Every account and its state. `ACCESS` is `subscription` for a sign-in (including a Claude setup
+token), `key` for an API key, and the credential's own kind for any other. `QUOTA` is the most used window of the account's last quota reading,
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is

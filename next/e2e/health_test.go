@@ -205,7 +205,7 @@ func TestSavedBlockKeepsAccountOutAfterRestart(t *testing.T) {
 	}
 	for _, line := range strings.Split(r.stdout, "\n") {
 		f := strings.Fields(line)
-		if len(f) > 5 && f[0] == "a" && f[5] != "exhausted" || len(f) > 5 && f[0] == "b" && f[5] != "ok" {
+		if len(f) > 6 && f[0] == "a" && f[6] != "exhausted" || len(f) > 6 && f[0] == "b" && f[6] != "ok" {
 			t.Errorf("account list line %q: want a exhausted and b ok\n%s", line, r.stdout)
 		}
 	}
