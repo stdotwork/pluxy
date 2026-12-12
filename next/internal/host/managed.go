@@ -253,7 +253,7 @@ func (g *Managed) unchanged() error {
 		return err
 	}
 	if c.Fingerprint != g.fingerprint {
-		return fmt.Errorf("extension %s: its files changed since generation %d was prepared; reload the config to use them", g.manifest.ID, g.generation)
+		return fmt.Errorf("extension %s: its files changed since generation %d was prepared; install the package again (an extension run from a manifest takes a config reload)", g.manifest.ID, g.generation)
 	}
 	g.mu.Lock()
 	g.stamps = c.Stamps
