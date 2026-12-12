@@ -137,9 +137,28 @@ pub struct ToolEnv {
     pub home: PathBuf,
     pub tools: PathBuf,
     pub system: Vec<(&'static str, PathBuf)>,
+    pub folders: Vec<(&'static str, PathBuf)>,
 }
 
+const FOLDER_VARS: [&str; 2] = ["CODEX_HOME", "CLAUDE_CONFIG_DIR"];
+
 impl ToolEnv {
+    pub fn folders() -> Vec<(&'static str, PathBuf)> {
+        Self::folders_of(|k| std::env::var_os(k))
+    }
+
+    fn folders_of(
+        get: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Vec<(&'static str, PathBuf)> {
+        FOLDER_VARS
+            .into_iter()
+            .filter_map(|k| {
+                let v = get(k).filter(|v| !v.is_empty())?;
+                Some((k, PathBuf::from(v)))
+            })
+            .collect()
+    }
+
     /// `SystemRoot` (parts of Windows refuse to load without it).
     pub fn system() -> Vec<(&'static str, PathBuf)> {
         if !cfg!(windows) {
@@ -166,6 +185,7 @@ fn tool_env(inner: &Inner, spec: &Spec) -> Result<Vec<(&'static str, PathBuf)>, 
         .map_err(|e| format!("{}: its data folder: {e}", spec.id))?;
     let mut vars = vec![("HOME", env.home.clone()), ("PLUXY_TOOL_DATA_DIR", data)];
     vars.extend(env.system.iter().cloned());
+    vars.extend(env.folders.iter().cloned());
     Ok(vars)
 }
 

@@ -2116,6 +2116,7 @@ fn a_tool_gets_its_home_and_its_own_data_folder_and_a_planted_link_refuses_the_s
         home: home.clone(),
         tools: tools.clone(),
         system: vec![("SystemRoot", system)],
+        folders: Vec::new(),
     });
     let a = summary(&h, &["one"]).unwrap();
     assert_eq!(
@@ -2167,11 +2168,79 @@ fn a_tool_gets_its_home_and_its_own_data_folder_and_a_planted_link_refuses_the_s
         home,
         tools,
         system: Vec::new(),
+        folders: Vec::new(),
     });
     let e = summary(&h, &["one"]).unwrap_err();
     assert!(e.message.contains("data folder"), "{e:?}");
     assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
     assert_eq!(h.status(ID).pid, None);
+}
+
+#[test]
+fn the_folder_variables_come_from_the_apps_own_environment_when_they_are_set() {
+    let var = |set: &'static [(&'static str, &'static str)]| {
+        ToolEnv::folders_of(|k| {
+            set.iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+        })
+    };
+    assert_eq!(var(&[]), Vec::<(&str, PathBuf)>::new());
+    assert_eq!(
+        var(&[("CODEX_HOME", ""), ("CLAUDE_CONFIG_DIR", "")]),
+        Vec::<(&str, PathBuf)>::new()
+    );
+    assert_eq!(
+        var(&[
+            ("CLAUDE_CONFIG_DIR", "/c"),
+            ("HOME", "/h"),
+            ("CODEX_HOME", "/x")
+        ]),
+        vec![
+            ("CODEX_HOME", PathBuf::from("/x")),
+            ("CLAUDE_CONFIG_DIR", PathBuf::from("/c"))
+        ]
+    );
+}
+
+#[test]
+fn a_tool_gets_codex_home_and_claude_config_dir_and_nothing_else_of_the_apps_environment() {
+    let base = Folder(package(Value::Null).dir);
+    let home = base.0.join("home");
+    let tools = base.0.join("data").join("tools");
+    let (codex, claude) = (base.0.join("codex-folder"), base.0.join("claude-folder"));
+    std::fs::create_dir_all(&home).unwrap();
+    let h = host(Value::Null);
+    h.set_tool_env(ToolEnv {
+        home,
+        tools,
+        system: Vec::new(),
+        folders: vec![
+            ("CODEX_HOME", codex.clone()),
+            ("CLAUDE_CONFIG_DIR", claude.clone()),
+        ],
+    });
+    let a = summary(&h, &["one"]).unwrap();
+    assert_eq!(
+        a["env"],
+        json!([
+            "CLAUDE_CONFIG_DIR",
+            "CODEX_HOME",
+            "HOME",
+            "PLUXY_APP_ARTIFACT_SHA256",
+            "PLUXY_APP_CONTRACT_VERSIONS",
+            "PLUXY_EXTENSION_ID",
+            "PLUXY_TOOL_DATA_DIR"
+        ])
+    );
+    assert_eq!(
+        (
+            a["folders"]["CODEX_HOME"].clone(),
+            a["folders"]["CLAUDE_CONFIG_DIR"].clone()
+        ),
+        (json!(codex), json!(claude))
+    );
+    h.stop_all();
 }
 
 const LIFETIME_HOST: &str = "PLUXY_LIFETIME_TEST_HOST";
