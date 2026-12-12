@@ -507,3 +507,63 @@ func TestInHoursAcrossDaylightSaving(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanMovedResetEndsTheRetryWait(t *testing.T) {
+	now := at(10, 12, 0, 0)
+	p := newOwnerPlanner(now)
+	ref := func(until time.Time) []Ref { return []Ref{{ID: "a", Extension: "pluxy/claude", Until: until}} }
+	fail := &Failure{Message: "rate limited"}
+	if f := run(t, p, claudeReading(0, 0, 10), ok, now); len(f) != 1 {
+		t.Fatalf("first try: fires = %+v", f)
+	}
+	p.Done("a", "five_hour", "m", fail, now)
+	if got := p.Next(); !got.Equal(now.Add(5 * time.Minute)) {
+		t.Fatalf("after the failure: next reading %s, want 5 minutes on", got)
+	}
+
+	now = now.Add(time.Minute)
+	reset := now.Add(90 * time.Second)
+	p.Set(owner(), ref(reset), now)
+	if d := p.Due(now); len(d) != 1 {
+		t.Fatalf("a moved reset left the account waiting for the retry: due = %v", d)
+	}
+	cooling := Health{Until: reset, Why: "a rate limit"}
+	if f := p.Plan("a", claudeReading(0, 0, 10), cooling, now); len(f) != 0 {
+		t.Fatalf("started a cooling account: %+v", f)
+	}
+	if got := p.Next(); !got.Equal(reset.Add(2 * time.Second)) {
+		t.Fatalf("next reading %s, want the reset and the grace, not the retry", got)
+	}
+	if v := p.View("a").Windows[0]; v.Failures != 1 {
+		t.Fatalf("the failure count was dropped: view = %+v", v)
+	}
+
+	now = reset.Add(2 * time.Second)
+	p.Set(owner(), ref(time.Time{}), now)
+	if f := run(t, p, claudeReading(0, 0, 10), ok, now); len(f) != 1 {
+		t.Fatalf("not tried at the new window: fires = %+v", f)
+	}
+	p.Done("a", "five_hour", "m", fail, now)
+	if got := p.Next(); !got.Equal(now.Add(15 * time.Minute)) {
+		t.Fatalf("second failure: next reading %s, want the backed-off 15 minutes on", got)
+	}
+}
+
+func TestPlanResetThatDoesNotMoveKeepsTheRetryWait(t *testing.T) {
+	now := at(10, 12, 0, 0)
+	p := newOwnerPlanner(now)
+	reset := now.Add(time.Hour)
+	ref := func(until time.Time) []Ref { return []Ref{{ID: "a", Extension: "pluxy/claude", Until: until}} }
+	p.Set(owner(), ref(reset), now)
+	run(t, p, claudeReading(0, 0, 10), Health{Until: reset}, now)
+	p.Done("a", "five_hour", "m", &Failure{Message: "overloaded"}, now)
+	now = now.Add(time.Minute)
+	p.Set(owner(), ref(reset.Add(5*time.Second)), now)
+	if d := p.Due(now); len(d) != 0 {
+		t.Fatalf("a reset that drifted by seconds ended the wait: due = %v", d)
+	}
+	p.Set(owner(), ref(reset), now)
+	if d := p.Due(now); len(d) != 0 {
+		t.Fatalf("the same reset ended the wait: due = %v", d)
+	}
+}
