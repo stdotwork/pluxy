@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
+
+var modelLog = sdk.NewModelListLog("codex", os.Stderr)
 
 const (
 	modelsOwner = "openai"
@@ -135,7 +138,7 @@ func builtinModels(c *protocol.Credential) *protocol.ModelList {
 
 func modelReadFailure(ctx context.Context, call sdk.ModelsCall, reason string) ([]protocol.Model, bool) {
 	if !errors.Is(ctx.Err(), context.Canceled) {
-		modelReadFailed(call.Account.ID, call.Account.Credential, reason)
+		modelLog.Failed(call.Account.ID, call.Account.Credential, reason, sdk.BuiltinModelList)
 	}
 	return nil, false
 }
@@ -166,7 +169,7 @@ func readModelList(ctx context.Context, endpoint string, query url.Values, s set
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, requestFailure(err)
+		return nil, sdk.RequestFailure(err)
 	}
 	raw, readErr := bounded.ReadAll(resp.Body, modelsMaxBody)
 	resp.Body.Close()
@@ -232,7 +235,7 @@ func fetchAPIKeyModels(ctx context.Context, call sdk.ModelsCall, s settings, a a
 	if len(models) == 0 {
 		return modelReadFailure(ctx, call, "the list holds no model for the account")
 	}
-	modelReadOK(call.Account.ID)
+	modelLog.OK(call.Account.ID)
 	return withImageModels(models, seen), true
 }
 
@@ -304,6 +307,6 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 		return modelReadFailure(ctx, call, "the list holds no model for the account")
 	}
 	rememberShapes(call.Account.ID, entries)
-	modelReadOK(call.Account.ID)
+	modelLog.OK(call.Account.ID)
 	return withImageModels(models, seen), true
 }

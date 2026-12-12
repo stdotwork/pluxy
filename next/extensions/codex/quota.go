@@ -350,7 +350,7 @@ func (s *spendLimit) limit(now time.Time) (protocol.QuotaLimit, bool) {
 	}
 	l.Used, l.Limit, l.Remaining = amount(s.Used), amount(s.Limit), amount(s.Remaining)
 	if s.UsedPercent.ok {
-		p := clampPercent(s.UsedPercent.v)
+		p := sdk.ClampPercent(s.UsedPercent.v)
 		l.UsedPercent = &p
 	}
 	l.ResetsAt = resetTime(s.ResetAt, s.ResetAfterSeconds, now)
@@ -375,7 +375,7 @@ func (w *usageWindow) limit(id, label string, reached bool, now time.Time) proto
 	}
 	switch {
 	case w.UsedPercent.ok:
-		p := clampPercent(w.UsedPercent.v)
+		p := sdk.ClampPercent(w.UsedPercent.v)
 		l.UsedPercent = &p
 	case reached && l.ResetsAt > 0:
 		p := 100.0
@@ -393,8 +393,6 @@ func unixSeconds(v float64) int64 {
 	}
 	return int64(v)
 }
-
-func clampPercent(v float64) float64 { return math.Min(100, math.Max(0, v)) }
 
 func modelsNamed(name string, isLimitName bool) []string {
 	var out []string

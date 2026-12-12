@@ -61,10 +61,8 @@ type settings struct {
 
 func readSettings(raw json.RawMessage) (settings, error) {
 	var s settings
-	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid JSON", Scope: llm.ScopeCredential}
-		}
+	if err := sdk.DecodeSettings(raw, &s); err != nil {
+		return s, err
 	}
 	switch s.Domain {
 	case "", domainCom:

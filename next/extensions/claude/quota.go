@@ -176,7 +176,7 @@ func usageLimits(u map[string]json.RawMessage) []protocol.QuotaLimit {
 		out = append(out, l)
 	}
 	if fable != nil {
-		used := clampPercent(*fable.Percent)
+		used := sdk.ClampPercent(*fable.Percent)
 		out = append(out, protocol.QuotaLimit{ID: "seven_day_fable", Label: "Weekly Fable limit", UsedPercent: &used,
 			ResetsAt: parseTime(fable.ResetsAt), WindowSeconds: weekSeconds, Models: familyModels("fable")})
 	}
@@ -223,7 +223,7 @@ func readWindow(raw json.RawMessage) (w usageWindow, dollars, ok bool) {
 func (w usageWindow) limit(id, label string, seconds int64, dollars bool) protocol.QuotaLimit {
 	l := protocol.QuotaLimit{ID: id, Label: label, ResetsAt: parseTime(w.ResetsAt), WindowSeconds: seconds}
 	if w.Utilization.ok {
-		p := clampPercent(w.Utilization.v)
+		p := sdk.ClampPercent(w.Utilization.v)
 		l.UsedPercent = &p
 	}
 	if dollars {
@@ -295,7 +295,7 @@ func extraUsage(raw json.RawMessage) (protocol.QuotaLimit, bool) {
 		l.Unit = c
 	}
 	if x.Utilization.ok {
-		p := clampPercent(x.Utilization.v)
+		p := sdk.ClampPercent(x.Utilization.v)
 		l.UsedPercent = &p
 	}
 	major := func(n number) *float64 {
@@ -427,8 +427,6 @@ func (n number) ptr() *float64 {
 	}
 	return &n.v
 }
-
-func clampPercent(v float64) float64 { return math.Min(100, math.Max(0, v)) }
 
 func parseTime(s string) int64 {
 	t, err := time.Parse(time.RFC3339, strings.TrimSpace(s))
