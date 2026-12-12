@@ -88,7 +88,7 @@ var presets = map[string]preset{
 }
 
 type tierFields struct {
-	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations, remoteMedia, remoteURLs bool
+	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations, remoteMedia, remoteURLs, topK, modalities bool
 }
 
 // tierHosts are the vendors whose API documentation names a service tier, a verbosity, a hosted
@@ -129,9 +129,15 @@ type tierFields struct {
 //     fileData, which Google fetches itself (https://ai.google.dev/gemini-api/docs/file-input-methods,
 //     15 MB per file, a media type given with it). GenerateContent has no verbosity.
 //   - openrouter.ai: replayed assistant message annotations on Chat Completions
-//     (https://openrouter.ai/docs/features/multimodal/pdfs), and a video URL as a video_url part
+//     (https://openrouter.ai/docs/features/multimodal/pdfs), a video URL as a video_url part
 //     on Chat Completions or an input_video part on Responses, which OpenRouter forwards to
-//     providers that fetch it (https://openrouter.ai/docs/guides/overview/multimodal/videos).
+//     providers that fetch it (https://openrouter.ai/docs/guides/overview/multimodal/videos), and
+//     top_k and modalities (with "image") in the Chat Completions reference
+//     (https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request).
+//   - api.together.xyz: top_k on Chat Completions (https://docs.together.ai/reference/chat-completions-1).
+//   - api.fireworks.ai: top_k on Chat Completions (https://docs.fireworks.ai/api-reference/post-chatcompletions).
+//   - api.deepinfra.com: top_k on Chat Completions
+//     (https://docs.deepinfra.com/api-reference/chat-completions/openai-chat-completions).
 var tierHosts = map[string]map[string]tierFields{
 	"api.openai.com": {
 		llm.FormatOpenAIChat:      {serviceTier: true, verbosity: true, webSearch: true, candidateCount: true},
@@ -140,9 +146,12 @@ var tierHosts = map[string]map[string]tierFields{
 	"api.anthropic.com":                 {llm.FormatAnthropicMessages: {serviceTier: true, webSearch: true, codeExecution: true, structuredOutput: true}},
 	"generativelanguage.googleapis.com": {llm.FormatGeminiGenerate: {serviceTier: true, webSearch: true, codeExecution: true, candidateCount: true, remoteURLs: true}},
 	"openrouter.ai": {
-		llm.FormatOpenAIChat:      {assistantAnnotations: true, remoteMedia: true},
+		llm.FormatOpenAIChat:      {assistantAnnotations: true, remoteMedia: true, topK: true, modalities: true},
 		llm.FormatOpenAIResponses: {remoteMedia: true},
 	},
+	"api.together.xyz":  {llm.FormatOpenAIChat: {topK: true}},
+	"api.fireworks.ai":  {llm.FormatOpenAIChat: {topK: true}},
+	"api.deepinfra.com": {llm.FormatOpenAIChat: {topK: true}},
 }
 
 func tierFieldsOf(s settings, format string) tierFields {

@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
@@ -81,4 +82,34 @@ func TestCandidateCountDowngradeStillReportedAcrossFormats(t *testing.T) {
 		}
 	}
 	t.Errorf("losses = %+v, want n dropped", losses)
+}
+
+func TestTopKModalitiesDowngradeKeepsSameFormatBody(t *testing.T) {
+	const gen = `{"topK":40,"responseModalities":["Text","IMAGE"],"topP":0.5}`
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":` + gen + `}`
+	req, err := geminigenerate.ParseRequest("gemini-2.5-flash", false, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Options.TopK == nil || len(req.Options.ResponseModalities) != 2 {
+		t.Fatalf("options not read: %+v", req.Options)
+	}
+	down, lost := downgradeTopKModalities(TopKModalitiesMinor-1, "old", req)
+	if len(lost) != 0 || down.Options.TopK != nil || len(down.Options.ResponseModalities) != 0 {
+		t.Fatalf("lost = %+v, options = %+v; want no loss and no options", lost, down.Options)
+	}
+	out, losses, err := geminigenerate.EncodeRequestWith(down, geminigenerate.EncodeOptions{})
+	if err != nil || len(losses) != 0 {
+		t.Fatalf("encode: losses %+v, err %v", losses, err)
+	}
+	var got struct {
+		GenerationConfig json.RawMessage `json:"generationConfig"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	var gotMap, wantMap map[string]any
+	if json.Unmarshal(got.GenerationConfig, &gotMap) != nil || json.Unmarshal([]byte(gen), &wantMap) != nil || !reflect.DeepEqual(gotMap, wantMap) {
+		t.Errorf("generationConfig = %s, want %s", got.GenerationConfig, gen)
+	}
 }

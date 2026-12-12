@@ -49,6 +49,11 @@ func downgraders() []downgrader {
 	}
 	chatOrigin := &llm.Origin{Format: llm.FormatOpenAIChat, Raw: json.RawMessage(`{"model":"m","messages":[],"n":3}`)}
 	candidate := func(req *llm.Request) { req.Options.CandidateCount = 3 }
+	topKModalities := func(req *llm.Request) {
+		k := 40
+		req.Options.TopK, req.Options.ResponseModalities = &k, []string{"Text", "IMAGE"}
+	}
+	geminiOrigin := &llm.Origin{Format: llm.FormatGeminiGenerate, Raw: json.RawMessage(`{"generationConfig":{"topP":0.5}}`)}
 	return []downgrader{
 		{
 			name: "tool result parts", gate: toolResultPartsMinor,
@@ -104,6 +109,34 @@ func downgraders() []downgrader {
 			},
 			carries:  func(req llm.Request) bool { return req.Options.CandidateCount != 0 },
 			with:     with(func(req *llm.Request) { candidate(req); req.Origin = chatOrigin }),
+			without:  plain,
+			lossless: true,
+		},
+		{
+			name: "top-k and response modalities without a body to carry them", gate: TopKModalitiesMinor,
+			apply: func(minor int, req llm.Request) (llm.Request, []llm.Loss, *llm.Error) {
+				out, lost := downgradeTopKModalities(minor, downgradeID, req)
+				return out, lost, nil
+			},
+			refuse: func(minor int, req llm.Request, lost []llm.Loss) *llm.Error {
+				return refuseTopKModalities(downgradeID, minor, req, lost)
+			},
+			carries: func(req llm.Request) bool {
+				return req.Options.TopK != nil || len(req.Options.ResponseModalities) > 0
+			},
+			with:    with(topKModalities),
+			without: plain,
+		},
+		{
+			name: "top-k and response modalities carried by the same-format body", gate: TopKModalitiesMinor,
+			apply: func(minor int, req llm.Request) (llm.Request, []llm.Loss, *llm.Error) {
+				out, lost := downgradeTopKModalities(minor, downgradeID, req)
+				return out, lost, nil
+			},
+			carries: func(req llm.Request) bool {
+				return req.Options.TopK != nil || len(req.Options.ResponseModalities) > 0
+			},
+			with:     with(func(req *llm.Request) { topKModalities(req); req.Origin = geminiOrigin }),
 			without:  plain,
 			lossless: true,
 		},

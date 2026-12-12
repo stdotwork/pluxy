@@ -530,7 +530,7 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 	switch target {
 	case llm.FormatOpenAIChat:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {
-			return openaichat.EncodeRequestWith(r, openaichat.EncodeOptions{ServiceTier: f.serviceTier, Verbosity: f.verbosity, WebSearch: f.webSearch, CandidateCount: f.candidateCount, AssistantAnnotations: f.assistantAnnotations, RemoteMedia: f.remoteMedia})
+			return openaichat.EncodeRequestWith(r, openaichat.EncodeOptions{ServiceTier: f.serviceTier, Verbosity: f.verbosity, WebSearch: f.webSearch, CandidateCount: f.candidateCount, AssistantAnnotations: f.assistantAnnotations, RemoteMedia: f.remoteMedia, TopK: f.topK, Modalities: f.modalities})
 		}
 	case llm.FormatOpenAIResponses:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {

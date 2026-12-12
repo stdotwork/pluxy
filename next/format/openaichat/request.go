@@ -510,6 +510,8 @@ type tailRest struct {
 	ServiceTier       string          `json:"service_tier,omitempty"`
 	Verbosity         string          `json:"verbosity,omitempty"`
 	N                 *int            `json:"n,omitempty"`
+	TopK              *int            `json:"top_k,omitempty"`
+	Modalities        []string        `json:"modalities,omitempty"`
 	WebSearchOptions  json.RawMessage `json:"web_search_options,omitempty"`
 }
 
@@ -567,6 +569,8 @@ func EncodeRequest(req llm.Request) ([]byte, []llm.Loss, error) {
 	return EncodeRequestWith(req, EncodeOptions{})
 }
 
+const maxChatTopK = 999
+
 var serviceTiers = []string{"auto", "default", "flex", "scale", "priority", "fast"}
 
 type EncodeOptions struct {
@@ -577,6 +581,8 @@ type EncodeOptions struct {
 	// RemoteMedia is set for an upstream that takes a video_url part with a URL and fetches the
 	// URL itself.
 	RemoteMedia bool
+	TopK        bool
+	Modalities  bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -630,6 +636,32 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		default:
 			v := n
 			out.N = &v
+		}
+	}
+	if k := req.Options.TopK; !own && k != nil {
+		switch {
+		case !opts.TopK:
+			e.lose(llm.LossDropped, llm.TopKPath(req), llm.TopKUnsent)
+		case *k > maxChatTopK:
+			e.lose(llm.LossDropped, llm.TopKPath(req), fmt.Sprintf("Chat Completions top_k must be at most %d", maxChatTopK))
+		default:
+			v := *k
+			out.TopK = &v
+		}
+	}
+	if m := req.Options.ResponseModalities; !own && len(m) > 0 {
+		if !opts.Modalities {
+			e.lose(llm.LossDropped, llm.ResponseModalitiesPath(req), llm.ResponseModalitiesUnsent)
+		}
+		for i, name := range m {
+			chatName := strings.ToLower(strings.TrimSpace(name))
+			switch {
+			case !opts.Modalities:
+			case chatName != "text" && chatName != "image":
+				e.lose(llm.LossDropped, fmt.Sprintf("%s[%d]", llm.ResponseModalitiesPath(req), i), fmt.Sprintf("Chat Completions modalities are text and image here, not %q", name))
+			default:
+				out.Modalities = append(out.Modalities, chatName)
+			}
 		}
 	}
 	if req.Stream {

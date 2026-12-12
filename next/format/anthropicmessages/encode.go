@@ -157,6 +157,12 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if o.CandidateCount > 1 {
 		e.lose(llm.LossDropped, llm.CandidateCountPath(req), "Messages has no candidate count setting")
 	}
+	if o.TopK != nil {
+		e.lose(llm.LossDropped, llm.TopKPath(req), "pluxy does not send top_k to Messages: Anthropic documents extended thinking as incompatible with it")
+	}
+	if len(o.ResponseModalities) > 0 {
+		e.lose(llm.LossDropped, llm.ResponseModalitiesPath(req), "Messages has no response modalities setting")
+	}
 	caps := models.Claude(req.Model)
 	if rf := o.ResponseFormat; rf != nil && rf.Type != "" && rf.Type != llm.ResponseFormatText {
 		switch {
