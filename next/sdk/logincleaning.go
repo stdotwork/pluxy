@@ -35,10 +35,6 @@ func (c loginCleaner) clean(e *llm.Error, retryable bool) *llm.Error {
 	return &cp
 }
 
-func loginRefused(msg string) *llm.Error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
-}
-
 type redactedError struct {
 	text string
 	err  error

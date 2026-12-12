@@ -45,7 +45,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	case "token":
 		tok := formatToken(unquote(call.Input["session_token"]))
 		if tok == "" {
-			return nil, refused("enter a Devin session token")
+			return nil, sdk.LoginRefused("enter a Devin session token")
 		}
 		return grant(ctx, set, tok, true)
 	}
@@ -127,7 +127,7 @@ func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*prot
 		}
 		code := params.Get("code")
 		if code == "" {
-			return nil, refused("Devin's sign-in came back with no code")
+			return nil, sdk.LoginRefused("Devin's sign-in came back with no code")
 		}
 		tok, err := exchange(ctx, set, code, verifier)
 		if err != nil {
@@ -139,7 +139,7 @@ func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*prot
 
 func loginEnded(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return refused(fmt.Sprintf("the sign-in was not finished within %v; start it again", loginWait))
+		return sdk.LoginRefused(fmt.Sprintf("the sign-in was not finished within %v; start it again", loginWait))
 	}
 	return ctx.Err()
 }
@@ -298,7 +298,7 @@ func profile(ctx context.Context, set settings, tok string) (label, userID strin
 	case err != nil:
 		return "", "", nil
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return "", "", refused("Devin refused the session token; sign in again")
+		return "", "", sdk.LoginRefused("Devin refused the session token; sign in again")
 	case status != http.StatusOK:
 		return "", "", nil
 	}
@@ -355,11 +355,7 @@ func signInRefusal(code, description string) *llm.Error {
 		}
 		detail += d
 	}
-	return refused("Devin refused the sign-in (" + detail + ")")
-}
-
-func refused(msg string) *llm.Error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
+	return sdk.LoginRefused("Devin refused the sign-in (" + detail + ")")
 }
 
 func randomBase64(n int) string {

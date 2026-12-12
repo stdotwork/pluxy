@@ -64,7 +64,7 @@ func readCLIAuth(raw string) (*protocol.Grant, *llm.Error) {
 func cliLogin(input map[string]string) (*protocol.Grant, error) {
 	g, err := readCLIAuth(input[cliFileInput])
 	if err != nil {
-		return nil, refused(strings.TrimPrefix(err.Message, "invalid codex sign in: "))
+		return nil, sdk.LoginRefused(strings.TrimPrefix(err.Message, "invalid codex sign in: "))
 	}
 	return g, nil
 }
