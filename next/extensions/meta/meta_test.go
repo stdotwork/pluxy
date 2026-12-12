@@ -178,43 +178,49 @@ type promptFunc func(protocol.Prompt)
 
 func (f promptFunc) Prompt(p protocol.Prompt) error { f(p); return nil }
 
-func TestPollStopsOnServerFailure(t *testing.T) {
+func TestPollGoesOnAfterAServerFailure(t *testing.T) {
+	old := waitPoll
+	waitPoll = func(context.Context, time.Duration) bool { return true }
+	defer func() { waitPoll = old }()
 	for _, body := range []string{"upstream connect error\n", `{"error":"authorization_pending"}`} {
 		srv := metatest.New(t)
 		var polls atomic.Int32
 		srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-			if r.URL.Path != "/oidc/device/token/" {
+			if r.URL.Path != "/oidc/device/token/" || polls.Add(1) > 2 {
 				return false
 			}
-			polls.Add(1)
+			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			io.WriteString(w, body)
 			return true
 		}
 		set, _ := readSettings(srv.Settings())
-		_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-		sdktest.WantError(t, err, llm.CodeUnavailable, false)
-		if polls.Load() != 1 {
-			t.Errorf("503 %q: %d polls reached Meta, want 1", body, polls.Load())
+		g, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+		if err != nil || g == nil || g.Credential.AccessToken == "" {
+			t.Errorf("503 %q: grant %+v, err %v; want the sign-in to finish once Meta answers", body, g, err)
+		}
+		if polls.Load() < 3 {
+			t.Errorf("503 %q: %d polls reached Meta, want a poll after each of the two 503s", body, polls.Load())
 		}
 	}
 }
 
-func TestPollSurvivesOddAnswer(t *testing.T) {
+func TestPollEndsOnAnUnknownAnswer(t *testing.T) {
 	srv := metatest.New(t)
-	failed := false
+	var polls atomic.Int32
 	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path != "/oidc/device/token/" || failed {
+		if r.URL.Path != "/oidc/device/token/" {
 			return false
 		}
-		failed = true
+		polls.Add(1)
 		http.Error(w, "not here", http.StatusNotFound)
 		return true
 	}
 	set, _ := readSettings(srv.Settings())
-	g, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-	if err != nil || g.Credential.AccessToken == "" || !failed {
-		t.Fatalf("login after an odd answer: grant %+v, err %v (seen %v)", g, err, failed)
+	_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+	sdktest.WantError(t, err, llm.CodeUpstream, false)
+	if polls.Load() != 1 {
+		t.Errorf("%d polls reached Meta after a 404, want 1", polls.Load())
 	}
 }
 
