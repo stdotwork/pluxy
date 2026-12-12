@@ -89,6 +89,8 @@ var presets = map[string]preset{
 
 type tierFields struct {
 	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations, remoteMedia, remoteURLs, topK, modalities bool
+	candidateCountAnyModel                                                                                                                              bool
+	candidateCountMax                                                                                                                                   int
 }
 
 // tierHosts are the vendors whose API documentation names a service tier, a verbosity, a hosted
@@ -134,6 +136,14 @@ type tierFields struct {
 //     providers that fetch it (https://openrouter.ai/docs/guides/overview/multimodal/videos), and
 //     top_k and modalities (with "image") in the Chat Completions reference
 //     (https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request).
+//   - api.together.xyz, api.fireworks.ai, api.deepinfra.com, api.mistral.ai and api.x.ai: n on
+//     Chat Completions for every model, from 1 to 128 at Together
+//     (https://docs.together.ai/reference/chat-completions-1) and Fireworks
+//     (https://docs.fireworks.ai/api-reference/post-chatcompletions), to 4 at DeepInfra
+//     (https://docs.deepinfra.com/api-reference/chat-completions/openai-chat-completions); Mistral
+//     (https://docs.mistral.ai/api/endpoint/chat) and xAI
+//     (https://docs.grok.com/developers/rest-api-reference/inference/chat-completions) document n
+//     without a range.
 //   - api.together.xyz: top_k on Chat Completions (https://docs.together.ai/reference/chat-completions-1).
 //   - api.fireworks.ai: top_k on Chat Completions (https://docs.fireworks.ai/api-reference/post-chatcompletions).
 //   - api.deepinfra.com: top_k on Chat Completions
@@ -149,9 +159,11 @@ var tierHosts = map[string]map[string]tierFields{
 		llm.FormatOpenAIChat:      {assistantAnnotations: true, remoteMedia: true, topK: true, modalities: true},
 		llm.FormatOpenAIResponses: {remoteMedia: true},
 	},
-	"api.together.xyz":  {llm.FormatOpenAIChat: {topK: true}},
-	"api.fireworks.ai":  {llm.FormatOpenAIChat: {topK: true}},
-	"api.deepinfra.com": {llm.FormatOpenAIChat: {topK: true}},
+	"api.together.xyz":  {llm.FormatOpenAIChat: {candidateCount: true, candidateCountAnyModel: true, topK: true}},
+	"api.fireworks.ai":  {llm.FormatOpenAIChat: {candidateCount: true, candidateCountAnyModel: true, topK: true}},
+	"api.deepinfra.com": {llm.FormatOpenAIChat: {candidateCount: true, candidateCountAnyModel: true, candidateCountMax: 4, topK: true}},
+	"api.mistral.ai":    {llm.FormatOpenAIChat: {candidateCount: true, candidateCountAnyModel: true}},
+	"api.x.ai":          {llm.FormatOpenAIChat: {candidateCount: true, candidateCountAnyModel: true}},
 }
 
 func tierFieldsOf(s settings, format string) tierFields {
