@@ -266,10 +266,6 @@ func postBody(ctx context.Context, t target, body []byte, stream bool, model str
 	return resp, nil
 }
 
-func buildBody(req llm.Request) ([]byte, *llm.Translation, error) {
-	return buildBodyOn(req, settings{BaseURL: defaultBaseURL})
-}
-
 // takesServiceTier reports whether the account's upstream is known to take a service tier in its
 // GenerateContent request: the Gemini API at its own host does (the GenerateContentRequest
 // reference), Vertex AI's request has none, and any other host may refuse a field it does not list.
