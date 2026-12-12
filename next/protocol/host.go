@@ -135,6 +135,10 @@ var (
 	packageID    = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 )
 
+// ValidPackageID reports whether id is a package ID: publisher/name, each part in lower-case
+// letters, digits, '-' and '.', starting with a letter or digit.
+func ValidPackageID(id string) bool { return packageID.MatchString(id) }
+
 // EventPermission returns the permission listening to an event type needs ("" for none), and
 // whether the type is one a package may listen to: one of core's, or ExtEvent of a package.
 func EventPermission(typ string) (string, bool) {
@@ -162,7 +166,7 @@ func SplitExtEvent(typ string) (pkg, name string, ok bool) {
 		return "", "", false
 	}
 	pkg, name = rest[:i], rest[i+1:]
-	if !packageID.MatchString(pkg) || !extEventName.MatchString(name) {
+	if !ValidPackageID(pkg) || !extEventName.MatchString(name) {
 		return "", "", false
 	}
 	return pkg, name, true
