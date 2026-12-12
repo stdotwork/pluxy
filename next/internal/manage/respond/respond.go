@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
@@ -76,3 +77,29 @@ func DecodeStrict(w http.ResponseWriter, b []byte, v any) bool {
 	}
 	return true
 }
+
+func Mux(mux *http.ServeMux, w http.ResponseWriter, r *http.Request, what string) {
+	h, pattern := mux.Handler(r)
+	if pattern != "" {
+		mux.ServeHTTP(w, r)
+		return
+	}
+	miss := &unrouted{header: http.Header{}}
+	h.ServeHTTP(miss, r)
+	if miss.status == http.StatusMethodNotAllowed {
+		allow := miss.header.Get("Allow")
+		w.Header().Set("Allow", allow)
+		Error(w, http.StatusMethodNotAllowed, "method_not_allowed", fmt.Sprintf("%s takes %s, not %s", r.URL.Path, allow, r.Method))
+		return
+	}
+	Error(w, http.StatusNotFound, "not_found", "no "+what+" route at "+r.URL.Path)
+}
+
+type unrouted struct {
+	header http.Header
+	status int
+}
+
+func (u *unrouted) Header() http.Header         { return u.header }
+func (u *unrouted) Write(b []byte) (int, error) { return len(b), nil }
+func (u *unrouted) WriteHeader(status int)      { u.status = status }
