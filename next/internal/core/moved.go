@@ -183,7 +183,7 @@ func (c *Core) startMovedSettings() {
 	c.pokeMovedSettings()
 }
 
-func (c *Core) keepsSettingsOnRemove(id string) bool {
+func (c *Core) yamlMovedSettingsTarget(id string) bool {
 	return c.isYAML() && slices.ContainsFunc(settingsMovedToPackages, func(m movedSetting) bool { return m.pkg == id })
 }
 

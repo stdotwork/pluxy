@@ -501,8 +501,8 @@ func TestStoreRemoveDeletesOnlyThatPackagesSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.Remove("pub/ext"); err != nil {
-		t.Fatal(err)
+	if removed, err := st.Remove("pub/ext"); err != nil || !removed {
+		t.Fatalf("Remove of settings that are there = %v, %v", removed, err)
 	}
 	if v, err := st.Load("pub/ext"); err != nil || len(v.Values) != 0 {
 		t.Errorf("after Remove: %v, %v", v.Values, err)
@@ -510,13 +510,13 @@ func TestStoreRemoveDeletesOnlyThatPackagesSettings(t *testing.T) {
 	if v, err := st.Load("pub/other"); err != nil || len(v.Values) != 1 {
 		t.Errorf("another package's settings after Remove: %v, %v", v.Values, err)
 	}
-	if err := st.Remove("pub/ext"); err != nil {
-		t.Errorf("Remove of settings that are not there: %v", err)
+	if removed, err := st.Remove("pub/ext"); err != nil || removed {
+		t.Errorf("Remove of settings that are not there = %v, %v", removed, err)
 	}
-	if err := st.Remove("nobody/ext"); err != nil {
-		t.Errorf("Remove for a publisher with no folder: %v", err)
+	if removed, err := st.Remove("nobody/ext"); err != nil || removed {
+		t.Errorf("Remove for a publisher with no folder = %v, %v", removed, err)
 	}
-	if err := st.Remove("../x"); err == nil {
+	if _, err := st.Remove("../x"); err == nil {
 		t.Error("Remove accepted ../x")
 	}
 }

@@ -172,7 +172,7 @@ var commands = []command{
 		run: runExtKeysRemove},
 	packageVerb("enable", "start routing to an installed package"),
 	packageVerb("disable", "stop routing to an installed package"),
-	{words: "ext remove", args: []string{"id"}, routes: []string{"DELETE /packages/{publisher}/{name}"}, summary: "remove a package's files; its accounts stay",
+	{words: "ext remove", args: []string{"id"}, routes: []string{"DELETE /packages/{publisher}/{name}"}, summary: "remove a package's files and settings; its accounts stay",
 		run: runExtRemove},
 	extSettingsCommand,
 	{words: "account methods", routes: []string{"GET /login-methods"}, summary: "how each running extension can add an account: its sign-in methods and what each asks for",
