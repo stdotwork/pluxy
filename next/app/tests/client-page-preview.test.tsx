@@ -71,6 +71,7 @@ const codexRead = {
     },
   ],
   approval_model: "",
+  catalog_by: "file",
 };
 
 const pages: PageCase[] = [
