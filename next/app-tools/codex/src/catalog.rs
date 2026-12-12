@@ -34,9 +34,8 @@ const FROM_TEMPLATE: [&str; 24] = [
     "default_reasoning_summary",
 ];
 
-fn non_codex() -> [(&'static str, Value); 4] {
+fn non_codex() -> [(&'static str, Value); 3] {
     [
-        ("apply_patch_tool_type", Value::Null),
         ("tool_mode", json!("direct")),
         ("supports_search_tool", json!(false)),
         ("supports_image_detail_original", json!(false)),
