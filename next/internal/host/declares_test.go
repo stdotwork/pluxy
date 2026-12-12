@@ -75,6 +75,34 @@ func TestDeclaredClearsTheEndpointFormatsBelow59(t *testing.T) {
 	}
 }
 
+func TestDeclaredKeepsLoginAccessFrom67AndOnlyKnownValues(t *testing.T) {
+	t.Parallel()
+	info := declaringInfo(protocol.LoginAccessMinor - 1)
+	info.LoginMethods = []protocol.LoginMethod{
+		{Method: "a", Kind: protocol.LoginAPIKey, Access: protocol.AccessSubscription},
+		{Method: "b", Kind: protocol.LoginAPIKey, Access: protocol.AccessKey},
+		{Method: "c", Kind: protocol.LoginAPIKey, Access: "free"},
+		{Method: "d", Kind: protocol.LoginBrowser},
+	}
+	access := func(info protocol.Info) []string {
+		var got []string
+		for _, m := range declared(info).LoginMethods {
+			got = append(got, m.Access)
+		}
+		return got
+	}
+	if got := access(info); !slices.Equal(got, []string{"", "", "", ""}) {
+		t.Errorf("minor 66: access %q, want none kept", got)
+	}
+	info.ProtocolMinor = protocol.LoginAccessMinor
+	if got := access(info); !slices.Equal(got, []string{protocol.AccessSubscription, protocol.AccessKey, "", ""}) {
+		t.Errorf("minor 67: access %q, want the two known values kept and the unknown one dropped", got)
+	}
+	if info.LoginMethods[0].Access != protocol.AccessSubscription || info.LoginMethods[2].Access != "free" {
+		t.Errorf("declared changed the extension's own methods: %+v", info.LoginMethods)
+	}
+}
+
 func payloadFrom(t *testing.T, id, channel string) *payload.Rules {
 	t.Helper()
 	rules := &payload.Rules{Override: []payload.Rule{

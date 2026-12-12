@@ -16,7 +16,7 @@ import (
 func runAccountList(x *invocation) error {
 	var r management.AccountsReply
 	return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() {
-		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
+		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 		for _, a := range r.Accounts {
 			health := dash(a.Health.State)
 			if a.Health.Source == management.SourceUnverified {
@@ -29,11 +29,21 @@ func runAccountList(x *invocation) error {
 			case a.Health.NextCheck != nil:
 				until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 			}
-			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountSource(a.Source), health, quotaCell(a.Quota), until,
+			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accessOf(a.Kind), accountSource(a.Source), health, quotaCell(a.Quota), until,
 				healthWhy(a.Health), healthFix(a.ID, a.Health.Action)})
 		}
 		x.table(rows)
 	})
+}
+
+func accessOf(kind string) string {
+	switch kind {
+	case protocol.CredentialOAuth:
+		return protocol.AccessSubscription
+	case protocol.CredentialAPIKey:
+		return protocol.AccessKey
+	}
+	return dash(kind)
 }
 
 func accountSource(source string) string {

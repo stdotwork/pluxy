@@ -162,10 +162,10 @@ func runAccountMethods(x *invocation) error {
 			x.printf("no extension offers a sign-in: install one with pluxy ext install\n")
 			return
 		}
-		rows := [][]string{{"EXTENSION", "METHOD", "KIND", "LABEL", "INPUTS"}}
+		rows := [][]string{{"EXTENSION", "METHOD", "KIND", "ACCESS", "LABEL", "INPUTS"}}
 		for _, ext := range r.Extensions {
 			for _, m := range ext.Methods {
-				rows = append(rows, []string{ext.Extension, m.Method, m.Kind, dash(m.Label), inputsText(m.Inputs)})
+				rows = append(rows, []string{ext.Extension, m.Method, m.Kind, dash(m.Access), dash(m.Label), inputsText(m.Inputs)})
 			}
 		}
 		x.table(rows)
