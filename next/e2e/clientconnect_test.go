@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -200,13 +201,31 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn, err := client.ConnectClient(ctx, "claude-code", "", "")
-	if err != nil || conn.Model != "claude-opus-5-5" {
-		t.Fatalf("connect claude-code: %+v, %v", conn, err)
+	if err != nil {
+		t.Fatalf("connect claude-code: %v", err)
+	}
+	if conn.Model != "claude-sonnet-5-5" {
+		t.Errorf("connect claude-code started on %q, want the served Sonnet", conn.Model)
 	}
 	b, _ := os.ReadFile(settings)
-	for _, want := range []string{`"model": "opus"`, `"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5"`, `"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"`} {
+	for _, want := range []string{`"model": "opus"`, `"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-sonnet-5-5"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("claude settings lack %s:\n%s", want, b)
+		}
+	}
+	var written struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(b, &written); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"OPUS", "SONNET", "HAIKU"} {
+		resp := postPath(t, ctx, base, "/v1/messages", written.Env["ANTHROPIC_AUTH_TOKEN"],
+			`{"model":"`+written.Env["ANTHROPIC_DEFAULT_"+role+"_MODEL"]+`","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`)
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("a request for the %s role's model: status %d: %s", role, resp.StatusCode, raw)
 		}
 	}
 	edited := strings.Replace(string(b), "{\n", "{\n  \"theme\": \"dark\",\n", 1)

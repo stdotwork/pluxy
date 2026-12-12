@@ -200,8 +200,8 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	if len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: "~/.claude/settings.json", Change: management.ClientFileChanged}) {
 		t.Errorf("connect files = %+v", reply.Files)
 	}
-	if reply.Model != "claude-opus-5-5" {
-		t.Errorf("connect model = %q, want Claude Code's Opus, as the app starts it", reply.Model)
+	if reply.Model != "claude-sonnet-5-5" {
+		t.Errorf("connect model = %q, want the served Sonnet, which Opus takes as the nearest served tier", reply.Model)
 	}
 	if keys := clientKeys(t, h); len(keys) != 2 {
 		t.Fatalf("client keys after connect = %+v, want the old one and one for Claude Code", keys)
@@ -215,7 +215,12 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	if token == "" || !strings.Contains(string(cfg), token) || strings.Contains(body, token) {
 		t.Errorf("the file's key %q is not a key in the config, or the reply shows it: %s", token, body)
 	}
-	if !strings.Contains(string(b), `"ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5"`) || !strings.Contains(string(b), `"theme": "dark"`) || !strings.Contains(string(b), `"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317"`) {
+	for _, role := range []string{"OPUS", "SONNET", "HAIKU"} {
+		if want := `"ANTHROPIC_DEFAULT_` + role + `_MODEL": "claude-sonnet-5-5"`; !strings.Contains(string(b), want) {
+			t.Errorf("settings after connect lack %s:\n%s", want, b)
+		}
+	}
+	if !strings.Contains(string(b), `"theme": "dark"`) || !strings.Contains(string(b), `"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317"`) {
 		t.Errorf("settings after connect:\n%s", b)
 	}
 	recPath := filepath.Join(filepath.Dir(cfgPath), "state", "tools", "claude-code.json")
