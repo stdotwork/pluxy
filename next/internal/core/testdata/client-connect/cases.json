@@ -48,7 +48,8 @@
           "interrupt": true
         },
         "models": [],
-        "approval_model": ""
+        "approval_model": "",
+        "catalog_by": "file"
       },
       "imported": [
         {
@@ -191,7 +192,8 @@
           "interrupt": true
         },
         "models": [],
-        "approval_model": ""
+        "approval_model": "",
+        "catalog_by": "file"
       },
       "create_folder": "/home/a/.codex",
       "imported": [
@@ -365,7 +367,8 @@
             "system_prompt": "  Be brief.  "
           }
         ],
-        "approval_model": "my-model"
+        "approval_model": "my-model",
+        "catalog_by": "file"
       },
       "imported": [
         {
@@ -749,6 +752,139 @@
         "max_context_tokens": 1000000,
         "auto_compact_pct": 80,
         "disable_auto_compact": true
+      }
+    },
+    {
+      "name": "Codex by the catalog URL, a fresh file",
+      "tool": "codex",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "provider": null,
+        "model": null,
+        "profile": null,
+        "catalog": null,
+        "remote_compaction": false,
+        "agents": {
+          "enabled": true,
+          "max_threads": null,
+          "model": "",
+          "effort": "",
+          "interrupt": true
+        },
+        "models": [],
+        "approval_model": "",
+        "catalog_by": "url"
+      },
+      "model": "gpt-6.1-sol",
+      "input": {
+        "catalog": "url",
+        "model": "gpt-6.1-sol",
+        "remote_compaction": false,
+        "agents": {
+          "enabled": true,
+          "max_threads": null,
+          "model": "",
+          "effort": "",
+          "interrupt": true
+        }
+      }
+    },
+    {
+      "name": "Codex by the catalog URL, before Codex's first run, a file pluxy wrote kept as it is",
+      "tool": "codex",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "display_name": "GPT-6.1 Codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "display_name": "Claude Opus 5.5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "configured",
+        "base_url": null,
+        "key_set": true,
+        "provider": "pluxy",
+        "model": "gpt-6.1-codex",
+        "profile": null,
+        "catalog": null,
+        "remote_compaction": true,
+        "agents": {
+          "enabled": false,
+          "max_threads": 3,
+          "model": "gpt-6.1-sol",
+          "effort": "low",
+          "interrupt": false
+        },
+        "models": [],
+        "approval_model": "",
+        "catalog_by": "url",
+        "catalog_url": "http://127.0.0.1:8317/v1/models"
+      },
+      "create_folder": "/home/me/.codex",
+      "model": "",
+      "input": {
+        "catalog": "url",
+        "model": "gpt-6.1-codex",
+        "remote_compaction": true,
+        "agents": {
+          "enabled": false,
+          "max_threads": 3,
+          "model": "gpt-6.1-sol",
+          "effort": "low",
+          "interrupt": false
+        },
+        "create_folder": "/home/me/.codex"
       }
     }
   ]

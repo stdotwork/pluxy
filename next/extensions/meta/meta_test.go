@@ -68,7 +68,7 @@ func TestUpstreamErrors(t *testing.T) {
 		{"string error", 429, `{"code":"Too many requests","error":"Rate limit reached for requests"}`, llm.CodeRateLimit, llm.ScopeModel, 0},
 		{"model not found", 404, `{"error":{"message":"model muse-x not found","type":"not_found_error"}}`, llm.CodeNotFound, llm.ScopeModel, notFoundCooldownMS},
 	} {
-		e := upstreamError(c.status, []byte(c.body), http.Header{}, "muse-x", now)
+		e := replyError(c.status, []byte(c.body), http.Header{}, "muse-x", now)
 		if e.Code != c.code || e.Scope != c.scope || e.RetryAfterMS != c.waitMS || e.Message == "" || strings.HasPrefix(e.Message, "upstream returned") {
 			t.Errorf("%s: %s on %s after %dms (%q), want %s on %s after %dms with Meta's message", c.name, e.Code, e.Scope, e.RetryAfterMS, e.Message, c.code, c.scope, c.waitMS)
 		}
@@ -106,7 +106,7 @@ func TestMuseTools(t *testing.T) {
 func TestStreamErrorEvent(t *testing.T) {
 	body := "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r\",\"output\":[]}}\n\n" +
 		"event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}\n\n"
-	err := relayStream(context.Background(), strings.NewReader(body), recorder(func(llm.Event) {}), "muse-spark-1.3")
+	err := relay(context.Background(), strings.NewReader(body), recorder(func(llm.Event) {}), "muse-spark-1.3")
 	var e *llm.Error
 	if !errors.As(err, &e) || e.Code != llm.CodeQuota || e.Status != 429 || e.Scope != llm.ScopeCredential {
 		t.Fatalf("err = %+v, want a 429 quota error on the credential", err)
@@ -131,7 +131,7 @@ func TestStreamFailures(t *testing.T) {
 		{"response.failed after created", created + "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"failed\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}}\n\n", llm.CodeQuota, false},
 		{"after output", created + text + "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}\n\n", llm.CodeQuota, false},
 	} {
-		err := relayStream(context.Background(), strings.NewReader(c.body), recorder(func(llm.Event) {}), "muse-spark-1.3")
+		err := relay(context.Background(), strings.NewReader(c.body), recorder(func(llm.Event) {}), "muse-spark-1.3")
 		var e *llm.Error
 		if !errors.As(err, &e) || e.Code != c.code || e.Retryable != c.retryable {
 			t.Errorf("%s: err %+v, want code %s, retryable %v", c.name, err, c.code, c.retryable)
@@ -178,43 +178,108 @@ type promptFunc func(protocol.Prompt)
 
 func (f promptFunc) Prompt(p protocol.Prompt) error { f(p); return nil }
 
-func TestPollStopsOnServerFailure(t *testing.T) {
+func TestPollGoesOnAfterAServerFailure(t *testing.T) {
+	old := waitPoll
+	waitPoll = func(context.Context, time.Duration) bool { return true }
+	defer func() { waitPoll = old }()
 	for _, body := range []string{"upstream connect error\n", `{"error":"authorization_pending"}`} {
 		srv := metatest.New(t)
 		var polls atomic.Int32
 		srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-			if r.URL.Path != "/oidc/device/token/" {
+			if r.URL.Path != "/oidc/device/token/" || polls.Add(1) > 2 {
 				return false
 			}
-			polls.Add(1)
+			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			io.WriteString(w, body)
 			return true
 		}
 		set, _ := readSettings(srv.Settings())
-		_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-		sdktest.WantError(t, err, llm.CodeUnavailable, false)
-		if polls.Load() != 1 {
-			t.Errorf("503 %q: %d polls reached Meta, want 1", body, polls.Load())
+		g, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+		if err != nil || g == nil || g.Credential.AccessToken == "" {
+			t.Errorf("503 %q: grant %+v, err %v; want the sign-in to finish once Meta answers", body, g, err)
+		}
+		if polls.Load() < 3 {
+			t.Errorf("503 %q: %d polls reached Meta, want a poll after each of the two 503s", body, polls.Load())
 		}
 	}
 }
 
-func TestPollSurvivesOddAnswer(t *testing.T) {
+func TestPollWaitsForRetryAfterOnATooManyRequests(t *testing.T) {
+	var waits []time.Duration
+	old := waitPoll
+	waitPoll = func(_ context.Context, d time.Duration) bool { waits = append(waits, d); return true }
+	defer func() { waitPoll = old }()
 	srv := metatest.New(t)
-	failed := false
+	var polls atomic.Int32
 	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path != "/oidc/device/token/" || failed {
+		if r.URL.Path != "/oidc/device/token/" || polls.Add(1) > 1 {
 			return false
 		}
-		failed = true
-		http.Error(w, "not here", http.StatusNotFound)
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"error":"rate_limited"}`)
 		return true
 	}
 	set, _ := readSettings(srv.Settings())
 	g, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-	if err != nil || g.Credential.AccessToken == "" || !failed {
-		t.Fatalf("login after an odd answer: grant %+v, err %v (seen %v)", g, err, failed)
+	if err != nil || g == nil {
+		t.Fatalf("grant %+v, err %v", g, err)
+	}
+	if len(waits) != 2 || waits[0] != time.Second || waits[1] != 7*time.Second {
+		t.Errorf("waits = %v, want the interval, then Retry-After", waits)
+	}
+}
+
+func TestPollEndsWhenTheCodeExpires(t *testing.T) {
+	old := waitPoll
+	waitPoll = func(ctx context.Context, d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+			return true
+		}
+	}
+	defer func() { waitPoll = old }()
+	srv := metatest.New(t)
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/oidc/device/authorization/":
+			io.WriteString(w, `{"device_code":"dc","user_code":"UC","verification_uri":"https://example.invalid/verify","expires_in":1,"interval":1}`)
+		case "/oidc/device/token/":
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":"authorization_pending"}`)
+		default:
+			return false
+		}
+		return true
+	}
+	set, _ := readSettings(srv.Settings())
+	_, err := deviceLogin(context.Background(), set, promptFunc(func(protocol.Prompt) {}))
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeAuth || !strings.Contains(e.Message, "expired") {
+		t.Fatalf("err = %v, want the code-expired refusal after the 1 second Meta gave", err)
+	}
+}
+
+func TestPollEndsOnAnUnknownAnswer(t *testing.T) {
+	srv := metatest.New(t)
+	var polls atomic.Int32
+	srv.Answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/oidc/device/token/" {
+			return false
+		}
+		polls.Add(1)
+		http.Error(w, "not here", http.StatusNotFound)
+		return true
+	}
+	set, _ := readSettings(srv.Settings())
+	_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+	sdktest.WantError(t, err, llm.CodeUpstream, false)
+	if polls.Load() != 1 {
+		t.Errorf("%d polls reached Meta after a 404, want 1", polls.Load())
 	}
 }
 

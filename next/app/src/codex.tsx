@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
 import { Button, ConfirmButton, Notice, PageHead, Switch, useAction, useKit } from "../../ui/kit/ui";
@@ -20,8 +20,10 @@ import {
 } from "./clientPage";
 import {
   type Agents,
+  byUrl,
   CLIENT,
   connectInput,
+  connectInputByUrl,
   type Form,
   fresh,
   fromFile,
@@ -69,6 +71,8 @@ const t = strings("codex", {
   subInterruptNote: "Adds a message the model sees when a subagent is interrupted.",
   catalog: "Model list",
   catalogNote: "The models Codex lists. Only models Codex has a template for are imported.",
+  catalogByUrl: "Codex reads its models from pluxy each time it starts. Add or change them in pluxy.",
+  heldNoServed: "pluxy serves no model yet. Add an account in pluxy, then choose a default model.",
   count: { one: "{count} model", other: "{count} models" },
   importModels: "Import models from pluxy",
   noTemplate: "Codex has no template for: {models}",
@@ -278,6 +282,7 @@ export function CodexPage() {
     name: t("title"),
     scan: "codex",
     selection,
+    previewWith: (found) => (found?.version ? { codex_version: found.version } : {}),
     isDefault: where === "default",
     canRead:
       where === "default" ||
@@ -313,11 +318,19 @@ export function CodexPage() {
       return r;
     });
   const unmade = s.preview?.create_folder;
-  const input = () => connectInput(form, unmade);
-  const slugs = form.models.map((m) => m.slug);
+  const url = byUrl(s.settings as ReadBack | undefined);
+  const served = s.served.data?.models ?? [];
+  const input = () => (url ? connectInputByUrl(form, unmade) : connectInput(form, unmade));
+  const slugs = url ? served.map((m) => m.id) : form.models.map((m) => m.slug);
+  const first = (served.find((m) => m.extension === "pluxy/codex") ?? served[0])?.id ?? "";
+  useEffect(() => {
+    if (!url || form.model.trim() !== "" || first === "") return;
+    setForm((f) => ({ ...f, model: first }));
+    setRead((f) => ({ ...f, model: first }));
+  }, [url, form.model, first]);
   const held =
-    form.models.length === 0
-      ? [t("heldNoModels")]
+    slugs.length === 0
+      ? [t(url ? "heldNoServed" : "heldNoModels")]
       : slugs.includes(form.model.trim())
         ? []
         : [t("heldModel")];
@@ -371,25 +384,27 @@ export function CodexPage() {
               ))}
             </select>
           </SettingRow>
-          <SettingRow name={t("approval")} description={t("approvalNote")}>
-            <select
-              aria-label={t("approval")}
-              value={form.approval}
-              onChange={(e) => edit({ approval: e.currentTarget.value })}
-            >
-              <option value="">{t("approvalDefault")}</option>
-              {[...slugs, ...(form.approval && !slugs.includes(form.approval) ? [form.approval] : [])].map(
-                (m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ),
+          {!url && (
+            <SettingRow name={t("approval")} description={t("approvalNote")}>
+              <select
+                aria-label={t("approval")}
+                value={form.approval}
+                onChange={(e) => edit({ approval: e.currentTarget.value })}
+              >
+                <option value="">{t("approvalDefault")}</option>
+                {[...slugs, ...(form.approval && !slugs.includes(form.approval) ? [form.approval] : [])].map(
+                  (m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ),
+                )}
+              </select>
+              {form.approval && !slugs.includes(form.approval) && (
+                <small class="tool-unserved">{t("approvalMissing")}</small>
               )}
-            </select>
-            {form.approval && !slugs.includes(form.approval) && (
-              <small class="tool-unserved">{t("approvalMissing")}</small>
-            )}
-          </SettingRow>
+            </SettingRow>
+          )}
           <SettingRow name={t("compaction")} description={t("compactionNote")}>
             <Switch
               label={t("compaction")}
@@ -454,28 +469,36 @@ export function CodexPage() {
               />
             </SettingRow>
           </details>
-          <SettingRow name={t("catalog")} description={t("catalogNote")}>
-            <span class="tool-inline">
-              <span class="muted">{t("count", { count: form.models.length })}</span>
-              <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-                {t("importModels")}
-              </Button>
-            </span>
-          </SettingRow>
-          {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
-          {missing.length > 0 && (
-            <Notice tone="warn">{t("noTemplate", { models: missing.join(", ") })}</Notice>
+          {url ? (
+            <SettingRow name={t("catalog")} description={t("catalogByUrl")}>
+              <span class="muted">{t("count", { count: slugs.length })}</span>
+            </SettingRow>
+          ) : (
+            <>
+              <SettingRow name={t("catalog")} description={t("catalogNote")}>
+                <span class="tool-inline">
+                  <span class="muted">{t("count", { count: form.models.length })}</span>
+                  <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
+                    {t("importModels")}
+                  </Button>
+                </span>
+              </SettingRow>
+              {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
+              {missing.length > 0 && (
+                <Notice tone="warn">{t("noTemplate", { models: missing.join(", ") })}</Notice>
+              )}
+              <div class="tool-models">
+                {form.models.map((m, i) => (
+                  <ModelEditor
+                    key={m.slug}
+                    m={m}
+                    onChange={(n) => edit({ models: form.models.map((x, j) => (j === i ? n : x)) })}
+                    onRemove={() => edit({ models: form.models.filter((_, j) => j !== i) })}
+                  />
+                ))}
+              </div>
+            </>
           )}
-          <div class="tool-models">
-            {form.models.map((m, i) => (
-              <ModelEditor
-                key={m.slug}
-                m={m}
-                onChange={(n) => edit({ models: form.models.map((x, j) => (j === i ? n : x)) })}
-                onRemove={() => edit({ models: form.models.filter((_, j) => j !== i) })}
-              />
-            ))}
-          </div>
         </Section>
       )}
       {s.addon === "on" && (

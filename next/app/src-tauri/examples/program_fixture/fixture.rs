@@ -1328,6 +1328,12 @@ pub fn main() -> ! {
                                     .map(|v| v.to_string_lossy().into_owned()),
                                 "data_dir": std::env::var_os("PLUXY_TOOL_DATA_DIR")
                                     .map(|v| v.to_string_lossy().into_owned()),
+                                "folders": {
+                                    "CODEX_HOME": std::env::var_os("CODEX_HOME")
+                                        .map(|v| v.to_string_lossy().into_owned()),
+                                    "CLAUDE_CONFIG_DIR": std::env::var_os("CLAUDE_CONFIG_DIR")
+                                        .map(|v| v.to_string_lossy().into_owned()),
+                                },
                                 "fds": fds(),
                                 "cwd": std::env::current_dir().ok(),
                                 "chain": chain,
