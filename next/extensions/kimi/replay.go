@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 const (
@@ -449,7 +450,7 @@ func (c *replayCapture) content() ([]byte, bool) {
 }
 
 type replayDecoder struct {
-	streamDecoder
+	sdk.StreamDecoder
 	capture *replayCapture
 	turn    *replayTurn
 }
@@ -462,5 +463,5 @@ func (d replayDecoder) Decode(data []byte) ([]llm.Event, error) {
 			d.turn.keep(content)
 		}
 	}
-	return d.streamDecoder.Decode(data)
+	return d.StreamDecoder.Decode(data)
 }
