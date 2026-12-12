@@ -55,7 +55,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 func browserLogin(ctx context.Context, set settings, s *sdk.LoginSession) (*protocol.Grant, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginWait)
 	defer cancel()
-	verifier := randomBase64(64)
+	verifier := sdk.RandomString(64)
 	sum := sha256.Sum256([]byte(verifier))
 	state := randomHex(16)
 	q := url.Values{
@@ -356,12 +356,6 @@ func signInRefusal(code, description string) *llm.Error {
 		detail += d
 	}
 	return sdk.LoginRefused("Devin refused the sign-in (" + detail + ")")
-}
-
-func randomBase64(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 func randomHex(n int) string {

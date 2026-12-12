@@ -281,7 +281,7 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   is replaced by one that wraps nothing. Codex's and xAI's device sign-ins poll with it; Codex
   takes 403 and 404 as "not approved yet", as the official Codex client does.
 - `sdk.LoginRefused` is the `auth` error on the credential that a sign-in ends with when the
-  provider refuses it, and `sdk.RandomString` makes a sign-in's PKCE verifier and state.
+  provider refuses it, and `sdk.RandomString` makes a sign-in's PKCE verifier, state and nonce.
 - `sdk.ListenCallback` runs the browser half of an authorization-code sign-in: it listens on
   127.0.0.1 for the redirect, on the first of the extension's ports it can take (0: any free port),
   before the extension builds the authorize URL with its `RedirectURI`. `Await` prompts with the URL
