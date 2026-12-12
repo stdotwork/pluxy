@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -104,25 +103,7 @@ func formatToken(t string) string {
 	return t
 }
 
-var client = &http.Client{
-	Transport: sdk.Upstream(&http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 30 * time.Second,
-		ForceAttemptHTTP2:   true,
-		DisableCompression:  true,
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
-	}),
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	},
-}
+var client = sdk.NewClient(sdk.TuneTransport(func(t *http.Transport) { t.DisableCompression = true }))
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error { return chat(ctx, call, out) }
 

@@ -32,11 +32,7 @@ var loginMethods = []protocol.LoginMethod{
 
 const loginWait = 5 * time.Minute
 
-var authClient = &http.Client{
-	Transport:     sdk.Upstream(http.DefaultTransport.(*http.Transport).Clone()),
-	Timeout:       30 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+var authClient = sdk.NewClient(sdk.NoRedirects(), sdk.WithTimeout(30*time.Second))
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {
 	set, err := readSettings(call.Account.Settings)

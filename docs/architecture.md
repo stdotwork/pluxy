@@ -213,12 +213,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   as the defaults), and for a request whose context carries a key's address (`sdk.WithKeyAddress`)
   only under that address. A redirect it refuses is not followed and the 3xx reply is returned, which
   `sdk.StatusError` reports; going past 5 same-origin redirects is an error. `sdk.NoRedirects()`
-  makes it follow none, for login and token requests. Antigravity, Claude, Codex, Gemini, xAI and
+  makes it follow none, for login and token requests. Every provider extension and
   `next/examples/oauth` build their clients with `sdk.NewClient` (Claude's login and token requests
-  use its one client, which follows same-origin redirects); the other provider extensions still
-  build their own clients and redirect checks. Codex's token renewal and sign-in code exchange have
-  no time limit of their own beyond the sign-in's or the call's, so a renewal the token endpoint
-  answers slowly, after it already rotated the refresh token, is not lost.
+  use its one client, which follows same-origin redirects). Codex's token renewal and sign-in code
+  exchange have no time limit of their own beyond the sign-in's or the call's, so a renewal the token
+  endpoint answers slowly, after it already rotated the refresh token, is not lost.
 - `sdktest.CrossOriginRedirects` runs a credentialed client against a server that redirects to
   another port, to another host on the same port (127.0.0.2) and from https to http on one host and
   port, and fails if the credential arrives there.
