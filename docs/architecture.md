@@ -325,8 +325,10 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   hand-refreshed copy (`next/extensions/codex/client_models.json`, from `codex_client_models.json`
   in the router-for-me/models repository). The extension's per-model service tiers, verbosity and
   reasoning clamp read the account's own entry (`supported_reasoning_levels`, `service_tiers`,
-  `support_verbosity`, kept per account each time its list is read) and fall back to that copy for
-  a field the entry lacks, a model with no entry, or an account whose list is unread. The desktop
+  `support_verbosity`, kept in the extension's memory per account each time its list is read) and
+  fall back to that copy for a field the entry lacks or gives in a form the extension cannot read, a
+  model with no entry, or an account whose list is unread; a restarted extension (it stops after ten
+  idle minutes) is in that last case until core reads the list again. The desktop
   app's Codex setup tool embeds the copy for the model list file it writes for a Codex CLI older
   than 0.166.0 (`next/app-tools/codex/src/catalog.rs`); `TestClientModelTemplates` counts its
   templates.

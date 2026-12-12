@@ -6,7 +6,29 @@ import (
 	"sync"
 )
 
-var shapedKeys = []string{"supported_reasoning_levels", "service_tiers", "support_verbosity"}
+type accountEntry struct {
+	slug string
+	raw  json.RawMessage
+}
+
+var shapedFields = map[string]func(json.RawMessage) bool{
+	"supported_reasoning_levels": func(v json.RawMessage) bool {
+		var levels []struct {
+			Effort string `json:"effort"`
+		}
+		return json.Unmarshal(v, &levels) == nil
+	},
+	"service_tiers": func(v json.RawMessage) bool {
+		var tiers []struct {
+			ID string `json:"id"`
+		}
+		return json.Unmarshal(v, &tiers) == nil
+	},
+	"support_verbosity": func(v json.RawMessage) bool {
+		var on bool
+		return json.Unmarshal(v, &on) == nil
+	},
+}
 
 var accountShapes = struct {
 	sync.RWMutex
@@ -17,20 +39,24 @@ func modelKey(model string) string {
 	return strings.ToLower(strings.TrimSpace(model))
 }
 
-func rememberShapes(accountID string, entries map[string]json.RawMessage) {
+func rememberShapes(accountID string, entries []accountEntry) {
 	shapes := make(map[string]map[string]json.RawMessage, len(entries))
-	for slug, entry := range entries {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(entry, &fields) != nil {
+	for _, e := range entries {
+		key := modelKey(e.slug)
+		if _, dup := shapes[key]; dup {
 			continue
 		}
-		kept := make(map[string]json.RawMessage, len(shapedKeys))
-		for _, k := range shapedKeys {
-			if v, ok := fields[k]; ok && string(v) != "null" {
-				kept[k] = v
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(e.raw, &fields) != nil {
+			continue
+		}
+		kept := make(map[string]json.RawMessage, len(shapedFields))
+		for name, valid := range shapedFields {
+			if v, ok := fields[name]; ok && valid(v) && string(v) != "null" {
+				kept[name] = v
 			}
 		}
-		shapes[modelKey(slug)] = kept
+		shapes[key] = kept
 	}
 	accountShapes.Lock()
 	accountShapes.byAccount[accountID] = shapes
