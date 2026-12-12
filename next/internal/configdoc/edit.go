@@ -9,7 +9,6 @@ import (
 	"math"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -202,8 +201,6 @@ func (d *Doc) replaceString(n *yaml.Node, value string) ([]byte, bool) {
 }
 
 var ErrYAMLConflict = errors.New("unsupported in config.yaml")
-
-var extensionID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 
 type SettingsPatch struct {
 	Routing               *RoutingPatch              `json:"routing"`
@@ -444,7 +441,7 @@ func (d *Doc) applyModelNames(m map[string]json.RawMessage) error {
 		return fmt.Errorf("%w: a config.yaml keeps model aliases and excluded models under oauth.model-alias and oauth.excluded-models, keyed by CLIProxyAPI's channel names; edit them in config.yaml", ErrYAMLConflict)
 	}
 	for _, id := range slices.Sorted(maps.Keys(m)) {
-		if !extensionID.MatchString(id) {
+		if !protocol.ValidPackageID(id) {
 			return fmt.Errorf("%w: model_names[%q]: %q is not a package ID of the form publisher/name", ErrInvalid, id, id)
 		}
 		raw := bytes.TrimSpace(m[id])

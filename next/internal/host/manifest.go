@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/extconfig"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/routers"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const ManifestFile = "pluxy-extension.json"
@@ -129,11 +130,10 @@ func (u *UI) validate() error {
 }
 
 var (
-	idPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 	versionPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$`)
 )
 
-func ValidID(id string) bool { return idPattern.MatchString(id) }
+func ValidID(id string) bool { return protocol.ValidPackageID(id) }
 
 func ValidVersion(v string) bool { return versionPattern.MatchString(v) }
 
@@ -169,7 +169,7 @@ func (m *Manifest) validate() error {
 	if m.ManifestVersion < 0 || m.ManifestVersion > ManifestVersion {
 		return fmt.Errorf("manifest_version %d is not supported (this core reads 0 to %d)", m.ManifestVersion, ManifestVersion)
 	}
-	if !idPattern.MatchString(m.ID) {
+	if !ValidID(m.ID) {
 		return fmt.Errorf("id %q is not of the form publisher/name", m.ID)
 	}
 	if !ValidVersion(m.Version) {
