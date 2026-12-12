@@ -360,13 +360,14 @@ types are matched case-insensitively through `next/wirecase` and `next/format/in
 output changes for an existing body, raise `ParserVersion` in `next/format/format.go`
 (`TestParserVersion` fails until you do): an extension that parses the body itself declares the
 parser version it was built with, and core sends it the client's body only while the versions
-match. Before a request goes to an account, core checks the model's `input_modalities` (the
-account's list, else the extension's, else the models.dev catalogue's, as in the model list): when they are known and do
-not name `image`, it removes the request's image parts, a tool result's included, and sends the
+match. Before a request goes to an account, core reads the model's `input_modalities` from the account's
+model list (not the models.dev catalogue, whose name matching is looser). When they are listed and
+do not name `image`, it removes the request's image parts, a tool result's included, putting a
+short note in place of an image that would leave a turn or a tool result empty, and sends the
 request without the client's own body (`next/internal/route/modalities.go`). Each image is a
 dropped loss, so `drop_policy` `reject` refuses the request for that account (a retryable
 `unsupported` error) and routing may try another that takes images; a model with no listed
-modalities gets its images.
+modalities, or an account that names its `models` itself, gets its images.
 
 ## Routing, accounts and usage
 

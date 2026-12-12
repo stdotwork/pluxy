@@ -6,32 +6,35 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func (r *Router) inputModalities(a *Account, upstream string) []string {
-	catalogue := r.catalogueFunc()
-	var list *protocol.ModelList
+	model, _ := llm.SplitThinkingSuffix(upstream)
 	r.lists.mu.Lock()
-	if e := r.lists.entries[a.ID]; e != nil {
-		list = e.list
+	defer r.lists.mu.Unlock()
+	e := r.lists.entries[a.ID]
+	if e == nil || e.list == nil {
+		return nil
 	}
-	r.lists.mu.Unlock()
-	m, _, _ := r.listedModel(catalogue, a, Name{Upstream: upstream}, list, upstream)
-	return m.InputModalities
+	for _, m := range e.list.Models {
+		if m.ID == model {
+			return m.InputModalities
+		}
+	}
+	return nil
 }
 
 func takesNoImages(modalities []string) bool {
-	return len(modalities) > 0 && !slices.Contains(modalities, "image")
+	return len(modalities) > 0 && !slices.ContainsFunc(modalities, func(m string) bool { return strings.EqualFold(m, "image") })
 }
 
 func withoutImages(req llm.Request, model string) (llm.Request, []llm.Loss) {
 	detail := fmt.Sprintf("model %s takes no image input (its input_modalities do not list image)", model)
+	placeholder := fmt.Sprintf("[image omitted: model %s takes no image input]", model)
 	var losses []llm.Loss
 	var items []llm.Item
 	for i, it := range req.Items {
-		at := slices.IndexFunc(it.Content, func(p llm.Part) bool { return p.Type == llm.PartImage })
-		if at < 0 {
+		if !slices.ContainsFunc(it.Content, func(p llm.Part) bool { return p.Type == llm.PartImage }) {
 			continue
 		}
 		if items == nil {
@@ -53,14 +56,18 @@ func withoutImages(req llm.Request, model string) (llm.Request, []llm.Loss) {
 			}
 			losses = llm.AddLoss(losses, llm.Loss{Kind: llm.LossDropped, Path: pp, Detail: detail})
 		}
+		switch {
+		case it.Type == llm.ItemTypeToolResult && it.Output == "" && len(kept) == 0:
+			items[i].Output = placeholder
+		case it.Type == llm.ItemTypeMessage && len(kept) == 0:
+			kept = append(kept, llm.Part{Type: llm.PartText, Text: placeholder})
+		}
 		items[i].Content = kept
 	}
 	if items == nil {
 		return req, nil
 	}
-	req.Items = slices.DeleteFunc(items, func(it llm.Item) bool {
-		return it.Type == llm.ItemTypeMessage && len(it.Content) == 0
-	})
+	req.Items = items
 	req.Native = nil
 	return req, losses
 }
