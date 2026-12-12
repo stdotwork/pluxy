@@ -1152,7 +1152,7 @@ func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 		if s.exts[r.Extension] == nil {
 			continue
 		}
-		if slices.ContainsFunc(all, func(x route.Account) bool { return x.ID == r.ID }) {
+		if c.heldBy(all, r.ID) || c.heldBy(all, c.state.PublicID(r.ID)) {
 			if held == "" {
 				log.Printf("account %s is both in the config and added by login; using the config's", route.LogName(r.ID, r.Name()))
 			}
@@ -1228,7 +1228,11 @@ func (c *Core) reserved(id string) bool {
 
 func (c *Core) takenByConfig(id string) bool {
 	s := c.cur.Load()
-	return s != nil && slices.ContainsFunc(s.Config.Accounts(), func(a route.Account) bool { return c.holds(a.ID, id) })
+	return s != nil && c.heldBy(s.Config.Accounts(), id)
+}
+
+func (c *Core) heldBy(accounts []route.Account, id string) bool {
+	return slices.ContainsFunc(accounts, func(a route.Account) bool { return c.holds(a.ID, id) })
 }
 
 func (c *Core) holds(held, id string) bool {
