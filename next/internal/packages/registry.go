@@ -540,7 +540,7 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 		client = DefaultClient()
 	}
 	if err := CheckLocation(r.URL); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRefused, err)
+		return nil, fmt.Errorf("registry %s: %w: %v", r.Name, ErrRefused, err)
 	}
 	var buf bytes.Buffer
 	got, err := fetchTo(ctx, client, r.URL, limits{whole: IndexTimeout, max: maxIndex}, &buf)

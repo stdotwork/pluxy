@@ -789,7 +789,7 @@ it.
 
 | Flag | What it does |
 | --- | --- |
-| `--registry <value>` | the registry to install from (default: the first that has it) |
+| `--registry <value>` | the registry to install from (default: the first that has it; a registry that cannot be read stops the search) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
 | `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--unverified` | install it even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` (it runs as you and can read pluxy's keys and every account's sign-in) |
@@ -849,7 +849,7 @@ it. Core refuses (exit 6) to try a package whose ID is installed already.
 
 | Flag | What it does |
 | --- | --- |
-| `--registry <value>` | the registry to install from (default: the first that has it) |
+| `--registry <value>` | the registry to install from (default: the first that has it; a registry that cannot be read stops the search) |
 | `--replace` | replace the package when it is installed from another source, or with other files at the same version |
 | `--sha256 <digest>` | agree to install the unverified package whose digest (sha256, in hex) core showed in its consent text or gate, for agents and scripts that run without a terminal (may be repeated) |
 | `--unverified` | install it even when no key core trusts vouches for it, without asking on a terminal; with no terminal, use `--sha256` (it runs as you and can read pluxy's keys and every account's sign-in) |

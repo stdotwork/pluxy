@@ -312,20 +312,15 @@ func (in *Installer) index(ctx context.Context, client *http.Client, src Source)
 	if len(in.Registries) == 0 {
 		return Registry{}, nil, fmt.Errorf("%w: no registries are configured", ErrNotFound)
 	}
-	var errs []error
 	for _, r := range in.Registries {
 		ix, err := ReadIndex(ctx, client, r, in.Verifier)
 		if err != nil {
-			errs = append(errs, err)
-			continue
+			return Registry{}, nil, err
 		}
 		in.seen(Source{Kind: SourceRegistry, Registry: r.Name}, ix)
 		if _, ok := ix.Packages[src.ID]; ok {
 			return r, ix, nil
 		}
-	}
-	if len(errs) > 0 {
-		return Registry{}, nil, fmt.Errorf("no readable registry lists %s: %w", src.ID, errors.Join(errs...))
 	}
 	return Registry{}, nil, fmt.Errorf("%w: no registry lists %s", ErrNotFound, src.ID)
 }
