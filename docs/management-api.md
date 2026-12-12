@@ -477,7 +477,9 @@ both are left out when false.
 `clients` lists eight coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build` and `hermes`. A client's `state` is:
 
-- `not-configured`.
+- `not-configured`. For `claude-code` and `codex` core reads the file through the tool's add-on (the
+  program `connect` runs), so until that add-on is installed they read `not-configured`, and
+  `unchecked` while it is turned off, revoked or changed on disk or when it fails to run.
 - `configured`: it points at this core, at core's address with its scheme and port. For a core
   listening on every interface such as `0.0.0.0`, a loopback address or an address of core's machine
   on that port also counts (such as the one the panel was reached by), of the listener's family (IPv4
@@ -485,9 +487,11 @@ both are left out when false.
   the system allows it; `localhost` counts only then. When core's own address is not known, no address
   counts.
 - `needs-update`.
-- `refused`: a file the desktop app's writer for that tool would refuse to change. The pick that would
+- `refused`: a file the desktop app's writer for that tool would refuse to change (for `claude-code`
+  and `codex`, the add-on's own refusal). The pick that would
   write that tool's config is not suggested.
-- `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`. Core does not read their
+- `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`; also `claude-code` or
+  `codex` when their add-on cannot be run (see `not-configured`). Core does not read their
   settings, so it cannot say whether they point at this core, and it has no paste text for them.
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
@@ -690,18 +694,17 @@ settings file, so the client key never leaves core.
   takes, in any letter case. Unknown tool: 404 `not_found`.
 - Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
 - **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no
-  key with that ID). Otherwise, for `claude-code` and `codex`, core reads the key from the tool's
-  settings file on core's machine (under the same file checks as `connect`: 422 `refused` for a
-  link, another user's file or a file over 2 MiB), and requires it to be a client key core holds.
-  When no key is found, the file's key is not one core holds, or the tool is one whose settings
-  core does not read a key from: 422 `invalid_request`.
+  key with that ID). Otherwise, for `claude-code` and `codex`, core asks the tool's add-on which key
+  the settings file holds (the add-on answers with a hash of it, never the key) and requires it to be
+  a client key core holds; 409 `conflict` when the add-on is not installed, 422 `refused` for a file
+  it refuses. When no key is found, the file's key is not one core holds, or the tool is one whose
+  settings core does not read a key from: 422 `invalid_request`.
 - **Model.** When `model` is given, core checks it as `paste` does (400 `invalid_request` when
-  invalid). Otherwise core reads the model from the tool's settings file (Claude Code:
-  `env.ANTHROPIC_MODEL`, else `model`; its names `opus` and `best`, `sonnet` and `opusplan`,
-  `haiku`, and `fable`, in any letter case, become `env.ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`,
-  `_HAIKU_` or `_FABLE_` when that is set, and are sent as written when it is not; with neither set,
-  `env.ANTHROPIC_DEFAULT_SONNET_MODEL`. A trailing `[1m]` and the space before it are dropped, as
-  Claude Code does. Codex: `model`.) Else core
+  invalid). Otherwise core reads the model from the tool's settings file through its add-on (Claude Code:
+  `model`; its names `opus` and `best`, `sonnet` and `opusplan`, `haiku`, and `fable`, in any letter
+  case, become `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` or `_FABLE_` when that is set,
+  and give no model when it is not; a trailing `[1m]` is dropped, as Claude Code does. Codex:
+  `model`.) Else core
   picks the best match as `GET /setup/clients/{tool}/paste` does. When no model can be chosen: 422
   `invalid_request`.
 - **Request.** `claude-code` and `claude-desktop` call `POST /v1/messages` (`api`: `messages`);

@@ -23,7 +23,7 @@ func TestSetupScanImportPathWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	found := scanMachine(context.Background(), t.TempDir(), "127.0.0.1:8317", false, time.Second)
+	found := scanMachine(context.Background(), t.TempDir(), "127.0.0.1:8317", false, time.Second, inspectNoAddons)
 	if len(found.Imports) != 1 {
 		t.Fatalf("scanMachine found %d imports (%+v), want 1 for %s", len(found.Imports), found.Imports, want)
 	}

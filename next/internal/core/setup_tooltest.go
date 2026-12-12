@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -55,99 +56,6 @@ func knownToolIDs() []string {
 		out[i] = s.id
 	}
 	return out
-}
-
-func toolSettingsPath(id string) string {
-	switch id {
-	case "claude-code":
-		return "~/.claude/settings.json"
-	case "codex":
-		return "~/.codex/config.toml"
-	default:
-		return ""
-	}
-}
-
-func toolFileToken(id string, data []byte) string {
-	switch id {
-	case "claude-code":
-		return claudeToken(data)
-	case "codex":
-		return codexToken(data)
-	default:
-		return ""
-	}
-}
-
-func toolFileModel(id string, data []byte) string {
-	var m string
-	switch id {
-	case "claude-code":
-		m = claudeModel(data)
-	case "codex":
-		m = codexModel(data)
-	default:
-		return ""
-	}
-	if m == "" || m == ModelPlaceholder {
-		return ""
-	}
-	checked, err := checkClientModel(m)
-	if err != nil {
-		return ""
-	}
-	return checked
-}
-
-func claudeModel(b []byte) string {
-	root, err := claudeSettings(b)
-	if err != nil {
-		return ""
-	}
-	str := func(o jsonObj, k string) string {
-		v, ok := o.get(k)
-		if !ok {
-			return ""
-		}
-		var s string
-		if json.Unmarshal(v, &s) != nil {
-			return ""
-		}
-		return strings.TrimSpace(s)
-	}
-	env, _, _ := root.sub("env")
-	explicit := cmp.Or(str(env, "ANTHROPIC_MODEL"), str(root, "model"))
-	m := withoutContextSuffix(cmp.Or(explicit, "sonnet"))
-	if tier, ok := claudeAliasTiers[strings.ToLower(m)]; ok {
-		if mapped := str(env, "ANTHROPIC_DEFAULT_"+tier+"_MODEL"); mapped != "" {
-			return withoutContextSuffix(mapped)
-		}
-	}
-	if explicit == "" {
-		return ""
-	}
-	return m
-}
-
-func withoutContextSuffix(model string) string {
-	return strings.TrimSpace(strings.TrimSuffix(model, "[1m]"))
-}
-
-var claudeAliasTiers = map[string]string{
-	"best":     "OPUS",
-	"opus":     "OPUS",
-	"sonnet":   "SONNET",
-	"haiku":    "HAIKU",
-	"fable":    "FABLE",
-	"opusplan": "SONNET",
-}
-
-func codexModel(b []byte) string {
-	p := parseCodexConfigTOML(b)
-	if p.refused {
-		return ""
-	}
-	return strings.TrimSpace(p.model)
 }
 
 func toolTestRequestSpec(id, model string) (api, endpoint string, body []byte, err error) {
@@ -211,31 +119,31 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 		return management.ClientTestResult{}, err
 	}
 
-	var fileData []byte
-	if settingsPath := toolSettingsPath(id); settingsPath != "" {
-		f, openErr := openToolFile(userHomeDir(), settingsPath)
-		if openErr != nil {
-			if keyID == "" {
-				return management.ClientTestResult{}, fileError(openErr)
-			}
-		} else {
-			fileData = f.data
-			f.close()
+	var read toolSettings
+	if connectable(id) {
+		var readErr error
+		_, read, readErr = c.readTool(ctx, id, spec.name, userHomeDir())
+		if errors.Is(readErr, errAddonNotInstalled) {
+			readErr = &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+				"pluxy reads what %s sends through its add-on %s, which is not installed: connect %s first, or give key_id", spec.name, clientPackages[id], id)}
+		}
+		if readErr != nil && keyID == "" {
+			return management.ClientTestResult{}, fileError(readErr)
 		}
 	}
 
 	keys := c.Config().ClientKeys
 	var key string
-	if keyID != "" {
+	switch {
+	case keyID != "":
 		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == keyID })
 		if i < 0 {
 			return management.ClientTestResult{}, &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID)}
 		}
 		key = keys[i]
-	} else if toolSettingsPath(id) != "" {
-		token := toolFileToken(id, fileData)
-		if token != "" {
-			if i := slices.IndexFunc(keys, func(k string) bool { return sameSecret(k, token) }); i >= 0 {
+	case connectable(id):
+		if read.KeySHA256 != "" {
+			if i := slices.IndexFunc(keys, func(k string) bool { return keySHA256(k) == read.KeySHA256 }); i >= 0 {
 				key = keys[i]
 			}
 		}
@@ -243,14 +151,14 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 			return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",
 				fmt.Sprintf("%s's settings hold no key pluxy knows; connect it first", spec.name)}
 		}
-	} else {
+	default:
 		return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",
 			fmt.Sprintf("pluxy cannot tell which key %s sends; give key_id", spec.name)}
 	}
 	kv := c.keyView(key)
 
 	if model == "" {
-		model = toolFileModel(id, fileData)
+		model = checkedFileModel(read.fileModel(id))
 	}
 	if model == "" {
 		model, _ = c.clientModel(ctx, id, "")
@@ -441,4 +349,15 @@ func (c *Core) handleToolTest(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, management.ClientTestReply{Result: res})
 	})
+}
+
+func checkedFileModel(m string) string {
+	if m == "" || m == ModelPlaceholder {
+		return ""
+	}
+	checked, err := checkClientModel(m)
+	if err != nil {
+		return ""
+	}
+	return checked
 }

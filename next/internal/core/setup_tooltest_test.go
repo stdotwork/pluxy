@@ -31,7 +31,7 @@ func TestToolTestClaudeCodeAfterConnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawKey := claudeToken(settingsBytes)
+	rawKey := writtenToken(settingsBytes)
 	if rawKey == "" {
 		t.Fatalf("no key written to settings.json:\n%s", settingsBytes)
 	}
@@ -112,6 +112,11 @@ func TestToolTestErrors(t *testing.T) {
 	}
 
 	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", "")
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+		t.Errorf("claude-code without its add-on = %d %s, want 409 conflict", rec.Code, rec.Body)
+	}
+	installClientTools(t, h)
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", "")
 	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "invalid_request" {
 		t.Errorf("claude-code without settings = %d %s, want 422 invalid_request", rec.Code, rec.Body)
 	}
@@ -182,22 +187,26 @@ func TestToolTestNamesTheAccountWithExplainOff(t *testing.T) {
 
 func TestToolTestUsesTheModelClaudeCodeSends(t *testing.T) {
 	for _, c := range []struct{ settings, want string }{
-		{`{"model": "opus", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
-		{`{"model": "opus[1m]", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model[1m]"}}`, "alpha-model"},
-		{`{"model": "sonnet", "env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "alpha-model[1m]"}}`, "alpha-model"},
-		{`{"model": "opus [1m]", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
-		{`{"model": "Opus", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
-		{`{"model": "best", "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "alpha-model"},
-		{`{"model": "opus", "env": {"ANTHROPIC_MODEL": "pinned-model", "ANTHROPIC_DEFAULT_OPUS_MODEL": "alpha-model"}}`, "pinned-model"},
-		{`{"model": "opusplan", "env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "beta-model"}}`, "beta-model"},
-		{`{"model": "haiku"}`, "haiku"},
-		{`{"model": "gpt-6.1-sol"}`, "gpt-6.1-sol"},
-		{`{"env": {"ANTHROPIC_MODEL": "fable", "ANTHROPIC_DEFAULT_FABLE_MODEL": "gamma-model"}}`, "gamma-model"},
-		{`{"env": {"ANTHROPIC_DEFAULT_SONNET_MODEL": "beta-model"}}`, "beta-model"},
+		{`{"startup_model": "opus", "opus": "alpha-model"}`, "alpha-model"},
+		{`{"startup_model": "Opus", "opus": "alpha-model"}`, "alpha-model"},
+		{`{"startup_model": "best", "opus": "alpha-model"}`, "alpha-model"},
+		{`{"startup_model": "opusplan", "sonnet": "beta-model"}`, "beta-model"},
+		{`{"startup_model": "fable", "fable": "gamma-model"}`, "gamma-model"},
+		{`{"startup_model": "sonnet", "sonnet": "beta-model"}`, "beta-model"},
+		{`{"startup_model": "opus[1m]", "opus": "alpha-model"}`, "alpha-model"},
+		{`{"startup_model": "opus [1m]", "opus": "alpha-model"}`, "alpha-model"},
+		{`{"startup_model": "gpt-6.1-sol[1m]"}`, "gpt-6.1-sol"},
+		{`{"startup_model": "sonnet"}`, ""},
+		{`{"startup_model": "haiku"}`, ""},
+		{`{"startup_model": "gpt-6.1-sol"}`, "gpt-6.1-sol"},
 		{`{}`, ""},
 	} {
-		if got := claudeModel([]byte(c.settings)); got != c.want {
-			t.Errorf("claudeModel(%s) = %q, want %q", c.settings, got, c.want)
+		var read toolSettings
+		if err := json.Unmarshal([]byte(c.settings), &read); err != nil {
+			t.Fatal(err)
+		}
+		if got := read.fileModel("claude-code"); got != c.want {
+			t.Errorf("fileModel(%s) = %q, want %q", c.settings, got, c.want)
 		}
 	}
 }

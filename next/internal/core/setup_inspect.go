@@ -1,0 +1,91 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log"
+	"strings"
+	"time"
+)
+
+const inspectTimeout = 30 * time.Second
+
+type toolSettings struct {
+	State        string `json:"state"`
+	BaseURL      string `json:"base_url"`
+	KeySHA256    string `json:"key_sha256"`
+	Model        string `json:"model"`
+	StartupModel string `json:"startup_model"`
+	Opus         string `json:"opus"`
+	Sonnet       string `json:"sonnet"`
+	Haiku        string `json:"haiku"`
+	Fable        string `json:"fable"`
+}
+
+func (c *Core) readTool(ctx context.Context, id, name, home string) (string, toolSettings, error) {
+	prog, err := c.clientTool(ctx, id, name, home, false)
+	if err != nil {
+		return "", toolSettings{}, err
+	}
+	p, err := previewTool(ctx, prog, map[string]any{})
+	if err != nil {
+		return "", toolSettings{}, err
+	}
+	var s toolSettings
+	if err := json.Unmarshal(p.Settings, &s); err != nil {
+		return "", toolSettings{}, err
+	}
+	return homePath(home, p.Targets[0].Target), s, nil
+}
+
+func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
+	defer cancel()
+	cfg, s, err := c.readTool(ctx, spec.id, spec.name, home)
+	switch {
+	case errors.Is(err, errAddonNotInstalled):
+		return spec.display, stateNotConfigured
+	case refusesTheFile(err):
+		return spec.display, stateRefused
+	case err != nil:
+		log.Printf("setup: reading %s through its add-on: %v", spec.name, err)
+		return spec.display, stateUnchecked
+	}
+	switch s.State {
+	case stateConfigured:
+		if !pointsAtCore(spec.id, s.BaseURL, coreURL) {
+			return cfg, stateNeedsUpdate
+		}
+		return cfg, stateConfigured
+	case stateNotConfigured, stateNeedsUpdate:
+		return cfg, s.State
+	}
+	return cfg, stateRefused
+}
+
+func pointsAtCore(tool, address, coreURL string) bool {
+	if tool == "codex" {
+		return atCoreV1(address, coreURL)
+	}
+	return atCore(address, coreURL)
+}
+
+func (s toolSettings) fileModel(tool string) string {
+	if tool == "codex" {
+		return strings.TrimSpace(s.Model)
+	}
+	roles := map[string]string{"best": s.Opus, "opus": s.Opus, "sonnet": s.Sonnet, "haiku": s.Haiku, "fable": s.Fable, "opusplan": s.Sonnet}
+	m := bareModel(s.StartupModel)
+	if mapped, ok := roles[strings.ToLower(m)]; ok {
+		return strings.TrimSpace(mapped)
+	}
+	return m
+}
+
+func keySHA256(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
