@@ -11,6 +11,7 @@ export interface LoginInput {
 export interface LoginMethod {
   method: string;
   kind: "browser" | "device" | "api_key" | string;
+  access?: "subscription" | "key" | string;
   label?: string;
   inputs?: LoginInput[];
 }

@@ -34,14 +34,14 @@ const scopes = "user:profile user:inference user:sessions:claude_code user:mcp_s
 const renewAhead = time.Hour
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "subscription", Kind: protocol.LoginBrowser, Label: "Claude subscription", Inputs: []protocol.LoginInput{
+	{Method: "subscription", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "Claude subscription", Inputs: []protocol.LoginInput{
 		{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true},
 	}},
-	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "API key", Inputs: []protocol.LoginInput{
+	{Method: "api_key", Kind: protocol.LoginAPIKey, Access: protocol.AccessKey, Label: "API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "Anthropic API key", Secret: true},
 		{Name: "base_url", Label: "Address, for an Anthropic-compatible service; leave empty for Anthropic", Optional: true},
 	}},
-	{Method: "setup_token", Kind: protocol.LoginAPIKey, Label: "Setup token", Inputs: []protocol.LoginInput{
+	{Method: "setup_token", Kind: protocol.LoginAPIKey, Access: protocol.AccessSubscription, Label: "Setup token", Inputs: []protocol.LoginInput{
 		{Name: "setup_token", Label: "Token from claude setup-token", Secret: true},
 	}},
 }

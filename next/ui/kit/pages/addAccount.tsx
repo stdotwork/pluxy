@@ -348,12 +348,14 @@ function providerFromHash(): string | undefined {
 
 type PayKind = "subscription" | "key" | "other";
 
-const payKind = (method: LoginMethod): PayKind =>
-  method.kind === "browser" || method.kind === "device"
-    ? "subscription"
-    : method.kind === "api_key" && method.method === "api_key"
-      ? "key"
-      : "other";
+export const payKind = (method: LoginMethod): PayKind =>
+  method.access === "subscription" || method.access === "key"
+    ? method.access
+    : method.kind === "browser" || method.kind === "device"
+      ? "subscription"
+      : method.kind === "api_key" && method.method === "api_key"
+        ? "key"
+        : "other";
 
 function poolHint(
   kind: PayKind,

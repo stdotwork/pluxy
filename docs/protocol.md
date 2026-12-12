@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.66
+# pluxy extension protocol, version 0.67
 
 This is the contract between the pluxy core and an extension program. Version 0 covers one kind
 of extension, a **provider**: a program that takes a model request from core, calls an upstream
@@ -1883,6 +1883,7 @@ leases), and its ways of signing in in `login_methods`:
 | --- | --- |
 | `method` | Names the method in a login call. Unique within the extension. |
 | `kind` | `api_key` (the user enters a key), `browser` (the user opens a URL and signs in: OAuth authorization code with PKCE, [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) or `device` (the user enters a code on another device: [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)). |
+| `access` | Since 0.67, optional, and only from an extension that reports `protocol_minor` 67 or more: `subscription` (the account the method adds is a plan paid by the month) or `key` (a key whose use is paid per request), whichever way the user enters it: a token pasted like a key can still be a subscription's. Core shows it in `pluxy account methods` and the panel groups the ways to add an account by it; a method that does not say, or says another value, is grouped by its `kind` and name. It does not set the account's routing: that follows the `kind` of the credential the login returns ([Accounts](#accounts)), so a method that says `subscription` returns an `oauth` credential. |
 | `label` | For people. |
 | `inputs` | What the user enters when starting the login: `name`, `label`, `secret` (hide it), `optional`. |
 | `file` | Since 0.47, optional: the method also takes a credential file, which core reads with [`login_file`](#login_file) before it logs in. `import` names the management route that takes the file (`vertex` is `POST /vertex/import`), `input` is the method's input that gets the file's content, and `options` are values the route takes beside the file (its form fields or query parameters of the same names). |
@@ -3107,7 +3108,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.66. An extension reports the minor version it
+raise the minor version: this document is version 0.67. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3183,4 +3184,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.64 | `cost_usd` in a reply's usage ([Events](#events)). |
 | 0.65 | `reasoning_field` on a reasoning `item.start` ([Events](#events)). |
 | 0.66 | A model's `native` entry in the `codex.models` format ([models](#models)), and with it the `entry` of each model in a [`codex.models`](#codexmodels) call. |
+| 0.67 | A login method's `access` ([Login and refresh](#login-and-refresh)). |
 
