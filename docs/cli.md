@@ -589,8 +589,9 @@ Add an account from a credential file: a Google service account key (a JSON obje
 
 ### `pluxy account list`
 
-Every account and its state. `ACCESS` is `subscription` for a sign-in (including a Claude setup
-token), `key` for an API key, and the credential's own kind for any other. `QUOTA` is the most used window of the account's last quota reading,
+Every account and its state. `ACCESS` is `subscription` for an account whose credential is `oauth` (a
+sign-in, including a Claude setup token), `key` for one that is `api_key`, the credential's own kind
+for any other, and `-` when it has none. `QUOTA` is the most used window of the account's last quota reading,
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
