@@ -88,7 +88,7 @@ var presets = map[string]preset{
 }
 
 type tierFields struct {
-	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations, remoteURLs bool
+	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations, remoteMedia, remoteURLs bool
 }
 
 // tierHosts are the vendors whose API documentation names a service tier, a verbosity, a hosted
@@ -129,7 +129,9 @@ type tierFields struct {
 //     fileData, which Google fetches itself (https://ai.google.dev/gemini-api/docs/file-input-methods,
 //     15 MB per file, a media type given with it). GenerateContent has no verbosity.
 //   - openrouter.ai: replayed assistant message annotations on Chat Completions
-//     (https://openrouter.ai/docs/features/multimodal/pdfs).
+//     (https://openrouter.ai/docs/features/multimodal/pdfs), and a video URL as a video_url part
+//     on Chat Completions or an input_video part on Responses, which OpenRouter forwards to
+//     providers that fetch it (https://openrouter.ai/docs/guides/overview/multimodal/videos).
 var tierHosts = map[string]map[string]tierFields{
 	"api.openai.com": {
 		llm.FormatOpenAIChat:      {serviceTier: true, verbosity: true, webSearch: true, candidateCount: true},
@@ -137,7 +139,10 @@ var tierHosts = map[string]map[string]tierFields{
 	},
 	"api.anthropic.com":                 {llm.FormatAnthropicMessages: {serviceTier: true, webSearch: true, codeExecution: true, structuredOutput: true}},
 	"generativelanguage.googleapis.com": {llm.FormatGeminiGenerate: {serviceTier: true, webSearch: true, codeExecution: true, candidateCount: true, remoteURLs: true}},
-	"openrouter.ai":                     {llm.FormatOpenAIChat: {assistantAnnotations: true}},
+	"openrouter.ai": {
+		llm.FormatOpenAIChat:      {assistantAnnotations: true, remoteMedia: true},
+		llm.FormatOpenAIResponses: {remoteMedia: true},
+	},
 }
 
 func tierFieldsOf(s settings, format string) tierFields {
