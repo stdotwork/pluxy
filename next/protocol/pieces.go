@@ -462,6 +462,21 @@ func (shape *CredentialShape) keyPrefixes() []string {
 	return out
 }
 
+// SignInToken returns the oauth credential for a stored api_key credential whose key starts with
+// one of the shape's TokenPrefixes, and c itself for any other credential, a nil shape, or a
+// credential with data (a key bound to an address stays a key).
+func (shape *CredentialShape) SignInToken(c Credential) Credential {
+	if shape == nil || c.Kind != CredentialAPIKey || c.APIKey == "" || len(c.Data) != 0 && string(c.Data) != "null" {
+		return c
+	}
+	for _, p := range shape.TokenPrefixes {
+		if validKeyPrefix(p) && strings.HasPrefix(c.APIKey, p) {
+			return Credential{Kind: CredentialOAuth, AccessToken: c.APIKey}
+		}
+	}
+	return c
+}
+
 func validKeyPrefix(p string) bool {
 	if p == "" || len(p) > maxKeyPrefix {
 		return false

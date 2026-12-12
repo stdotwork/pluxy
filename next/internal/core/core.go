@@ -165,6 +165,7 @@ type Core struct {
 	reloading sync.Mutex
 	stopped   bool
 	cur       atomic.Pointer[snapshot]
+	shaping   atomic.Pointer[snapshot]
 	initial   packages.State
 
 	pkgOps sync.Mutex
@@ -740,6 +741,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 			c.discard(next, prev)
 			return nil, err
 		}
+		store.UseShapes(c.shapeOf)
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
 		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
@@ -978,6 +980,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	next.routedAt = time.Now()
+	c.shaping.Store(next)
 	accounts := c.routed(next, next.routedAt)
 	if err := next.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
@@ -1113,9 +1116,16 @@ func (c *Core) configured(s *snapshot) []route.Account {
 	return out
 }
 
+func (c *Core) shapeOf(extension string) *protocol.CredentialShape {
+	return credentialShapeOf(c.shaping.Load(), extension)
+}
+
 func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 	if a.Credential == nil {
 		return a
+	}
+	if signedIn := credentialShapeOf(s, a.Extension).SignInToken(*a.Credential); signedIn.Kind != a.Credential.Kind {
+		a.Credential = &signedIn
 	}
 	return c.extensionConfig(s, a.Extension).LoginDefaults(a, a.Credential.Kind)
 }

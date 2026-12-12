@@ -94,6 +94,7 @@ type Management struct {
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
+	Shape             func(extension string) *protocol.CredentialShape
 	state             *route.State
 	throttle          *throttle
 	routes            []string
@@ -390,6 +391,9 @@ func (m *Management) configView(a route.Account) AccountView {
 	v := AccountView{ID: a.ID, Name: a.ID, Source: "config", Extension: a.Extension, State: cred.StateActive}
 	if a.Credential != nil {
 		v.Kind = a.Credential.Kind
+		if m.Shape != nil {
+			v.Kind = m.Shape(a.Extension).SignInToken(*a.Credential).Kind
+		}
 	}
 	var hold route.Hold
 	if m.TurnedOff != nil && m.TurnedOff(a.ID) {
