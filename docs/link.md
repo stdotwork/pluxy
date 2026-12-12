@@ -183,7 +183,10 @@ directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redire
 The home serves these on its main listener, beside the client and management APIs. They answer
 callers on any machine, whatever `management_allow_remote` says, and a pluxy that is not a home
 answers 404 to all of them. Errors are `{"error": {"code", "message"}}`, as in the
-[management API](management-api.md#rules-every-call-follows).
+[management API](management-api.md#rules-every-call-follows), and so are the answers for a path
+under `/v0/link/` that is no call (404 `not_found`) and for a call made with another method (405
+`method_not_allowed`, with `Allow`); while the home cannot read its devices file, every path answers 503
+`unavailable`.
 
 | Call | Who calls | What it does |
 | --- | --- | --- |
