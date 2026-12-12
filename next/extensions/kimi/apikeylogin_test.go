@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,5 +106,35 @@ func TestAPIKeyLoginLimits(t *testing.T) {
 	_, err = login(ctx, apiKeyCall(srv.URL, "made-up-login-key"), nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel: %v", err)
+	}
+}
+
+func TestAPIKeyLoginRetriesOnlyALimit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      string
+		code      string
+		retryable bool
+	}{
+		{"rate limit", 429, `{"error":{"message":"Rate limit reached","type":"rate_limit_reached_error"}}`, llm.CodeRateLimit, true},
+		{"quota", 429, `{"error":{"message":"You exceeded your current quota","type":"exceeded_current_quota_error"}}`, llm.CodeQuota, true},
+		{"suspended account", 403, `{"error":{"message":"Your account has been suspended","type":"permission_error"}}`, llm.CodeAccountClosed, false},
+		{"disabled account", 400, `{"error":{"message":"This account has been disabled"}}`, llm.CodeAccountClosed, false},
+		{"model not found", 404, `{"error":{"message":"gone","code":"model_not_found"}}`, llm.CodeNotFound, false},
+		{"overloaded", 503, `{"error":{"message":"overloaded"}}`, llm.CodeUnavailable, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			_, err := login(context.Background(), apiKeyCall(srv.URL, "made-up-login-key"), nil)
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Code != tc.code || e.Retryable != tc.retryable {
+				t.Fatalf("error = %+v, want code %s retryable %v", err, tc.code, tc.retryable)
+			}
+		})
 	}
 }
