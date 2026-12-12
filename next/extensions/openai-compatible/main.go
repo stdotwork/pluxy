@@ -542,7 +542,7 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 		}
 	case llm.FormatGeminiGenerate:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {
-			return geminigenerate.EncodeRequestWith(r, geminigenerate.EncodeOptions{ServiceTier: f.serviceTier, WebSearch: f.webSearch, CodeExecution: f.codeExecution, CandidateCount: f.candidateCount})
+			return geminigenerate.EncodeRequestWith(r, geminigenerate.EncodeOptions{ServiceTier: f.serviceTier, WebSearch: f.webSearch, CodeExecution: f.codeExecution, CandidateCount: f.candidateCount, RemoteURLs: f.remoteURLs})
 		}
 	default:
 		return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,

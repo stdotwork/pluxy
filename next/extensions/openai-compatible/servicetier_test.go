@@ -160,7 +160,7 @@ func TestTierFieldsOf(t *testing.T) {
 		{"https://api.openai.com/v1", llm.FormatAnthropicMessages, tierFields{}},
 		{"https://api.anthropic.com", llm.FormatAnthropicMessages, tierFields{serviceTier: true, webSearch: true, codeExecution: true, structuredOutput: true}},
 		{"https://api.anthropic.com", llm.FormatOpenAIChat, tierFields{}},
-		{"https://generativelanguage.googleapis.com/v1beta", llm.FormatGeminiGenerate, tierFields{serviceTier: true, webSearch: true, codeExecution: true, candidateCount: true}},
+		{"https://generativelanguage.googleapis.com/v1beta", llm.FormatGeminiGenerate, tierFields{serviceTier: true, webSearch: true, codeExecution: true, candidateCount: true, remoteURLs: true}},
 		{"https://api.mistral.ai/v1", llm.FormatOpenAIChat, tierFields{}},
 		{"https://openrouter.ai/api/v1", llm.FormatOpenAIChat, tierFields{assistantAnnotations: true, remoteMedia: true, topK: true, modalities: true}},
 		{"https://api.together.xyz/v1", llm.FormatOpenAIChat, tierFields{topK: true}},

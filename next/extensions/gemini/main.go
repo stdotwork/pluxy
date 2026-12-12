@@ -349,6 +349,7 @@ func buildBodyOn(req llm.Request, s settings) ([]byte, *llm.Translation, error) 
 		Vertex:          s.Vertex != nil,
 		CandidateCount:  takesCandidateCount(s, req.Stream),
 		ToolCombination: takesToolCombination(s),
+		RemoteURLs:      takesWebSearch(s),
 	})
 	if err != nil {
 		return nil, nil, err
