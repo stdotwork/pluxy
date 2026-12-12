@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -104,7 +103,7 @@ func keyRefusal(e *llm.Error) bool {
 func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*protocol.Grant, error) {
 	key := strings.TrimSpace(input["api_key"])
 	if key == "" {
-		return nil, refused("enter an API key")
+		return nil, sdk.LoginRefused("enter an API key")
 	}
 	if strings.ContainsFunc(key, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the API key has a line break or another control character in it; paste the key alone", Scope: llm.ScopeRequest}
@@ -175,7 +174,7 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 	}
 	e := replyError(resp, "", false)
 	if keyRefusal(e) {
-		return nil, refused(who + " refused the key")
+		return nil, sdk.LoginRefused(who + " refused the key")
 	}
 	if (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) && chosen {
 		return accept()
@@ -184,9 +183,9 @@ func apiKeyLogin(ctx context.Context, set settings, input map[string]string) (*p
 }
 
 func browserLogin(ctx context.Context, set settings, s sdk.LoginPrompter, input map[string]string) (*protocol.Grant, error) {
-	verifier := randomString(64)
+	verifier := sdk.RandomString(64)
 	sum := sha256.Sum256([]byte(verifier))
-	state := randomString(32)
+	state := sdk.RandomString(32)
 	params, redirect, err := awaitRedirect(ctx, set, s, input, "127.0.0.1", state, "Open the link and sign in to ChatGPT.", func(redirect string) string {
 		q := url.Values{
 			"client_id":                  {clientID},
@@ -244,7 +243,7 @@ func awaitRedirect(ctx context.Context, set settings, s sdk.LoginPrompter, input
 }
 
 func callbackRefusal(e string) error {
-	return refused("sign-in was refused: " + sdk.LoginText(e))
+	return sdk.LoginRefused("sign-in was refused: " + sdk.LoginText(e))
 }
 
 func deviceLogin(ctx context.Context, set settings, s sdk.LoginPrompter) (*protocol.Grant, error) {
@@ -307,7 +306,7 @@ func deviceLogin(ctx context.Context, set settings, s sdk.LoginPrompter) (*proto
 		Failure: func(status int, _ http.Header, body []byte) *llm.Error {
 			e := loginFailure(status, body)
 			if status >= 400 && status < 500 && e.Code != llm.CodeAuth {
-				return refused(fmt.Sprintf("the device sign-in was refused or its code expired (%d)", status))
+				return sdk.LoginRefused(fmt.Sprintf("the device sign-in was refused or its code expired (%d)", status))
 			}
 			return e
 		},
@@ -588,14 +587,4 @@ func loginFailure(status int, body []byte) *llm.Error {
 		return &llm.Error{Code: llm.CodeUnavailable, Message: fmt.Sprintf("the login server answered %d", status), Status: status, Scope: llm.ScopeEndpoint}
 	}
 	return &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the login server answered %d (%s)", status, code), Status: status, ProviderCode: code, Scope: llm.ScopeEndpoint}
-}
-
-func refused(msg string) *llm.Error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
-}
-
-func randomString(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }

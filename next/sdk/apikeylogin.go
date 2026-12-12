@@ -125,7 +125,7 @@ func APIKeyLogin(ctx context.Context, call LoginCall, probe KeyProbe, classify K
 		if errors.As(err, &e) {
 			e = cleaner.clean(e, retryable)
 			if cfg.refusal != "" && (e.Code == llm.CodeAuth || e.Code == llm.CodePermission || e.Code == llm.CodeAccountClosed) {
-				e = cleaner.clean(loginRefused(cfg.refusal), false)
+				e = cleaner.clean(LoginRefused(cfg.refusal), false)
 			}
 			return e
 		}

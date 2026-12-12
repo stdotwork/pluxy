@@ -50,10 +50,10 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	case "api_key":
 		key := strings.TrimSpace(call.Input["api_key"])
 		if key == "" {
-			return nil, refused("enter an API key")
+			return nil, sdk.LoginRefused("enter an API key")
 		}
 		if strings.HasPrefix(key, "dca:") {
-			return nil, refused("a dca: token is a Muse Code login token, not an API key; sign in with the device code instead")
+			return nil, sdk.LoginRefused("a dca: token is a Muse Code login token, not an API key; sign in with the device code instead")
 		}
 		return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}, nil
 	}
@@ -286,8 +286,4 @@ func hideSecrets(err error, secrets ...string) error {
 		}
 	}
 	return &c
-}
-
-func refused(msg string) *llm.Error {
-	return &llm.Error{Code: llm.CodeAuth, Message: msg, Scope: llm.ScopeCredential}
 }
