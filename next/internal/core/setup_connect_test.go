@@ -409,7 +409,7 @@ func TestConnectWritesWhereALinkPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, conn, body := connectCall(t, h, "connect", "claude-code")
-	if code != http.StatusOK || len(conn.Files) != 1 || conn.Files[0].Path != filepath.ToSlash(target) || conn.Files[0].Change != "changed" {
+	if code != http.StatusOK || len(conn.Files) != 1 || conn.Files[0].Path != target || conn.Files[0].Change != "changed" {
 		t.Fatalf("connect through a link = %d %s, want the file it points to changed", code, body)
 	}
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
@@ -812,17 +812,24 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 	installClientTools(t, h)
 
 	code, reply, body := connectCall(t, h, "connect", "claude-code")
-	want := filepath.ToSlash(filepath.Join(claudeDir, "settings.json"))
+	want := filepath.Join(claudeDir, "settings.json")
 	if code != http.StatusOK || len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: want, Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
 		t.Fatalf("connect claude-code = %d %s, want %s created", code, body, want)
+	}
+	if reply.Client.Config != want {
+		t.Errorf("client.config = %q, want %q", reply.Client.Config, want)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude")); !os.IsNotExist(err) {
 		t.Errorf("~/.claude exists although CLAUDE_CONFIG_DIR names another folder: %v", err)
 	}
 
 	code, reply, body = connectCall(t, h, "connect", "codex")
-	if code != http.StatusOK || len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: filepath.ToSlash(filepath.Join(codexDir, "config.toml")), Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
+	wantCodex := filepath.Join(codexDir, "config.toml")
+	if code != http.StatusOK || len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: wantCodex, Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
 		t.Fatalf("connect codex = %d %s", code, body)
+	}
+	if reply.Client.Config != wantCodex {
+		t.Errorf("codex client.config = %q, want %q", reply.Client.Config, wantCodex)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".codex")); !os.IsNotExist(err) {
 		t.Errorf("~/.codex exists although CODEX_HOME names another folder: %v", err)
@@ -837,6 +844,21 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s after disconnect: %v", p, err)
 		}
+	}
+}
+
+func TestHomePathKeepsNativeSeparatorsOutsideHome(t *testing.T) {
+	home := t.TempDir()
+	inHome := filepath.Join(home, ".claude", "settings.json")
+	if got := homePath(home, inHome); got != "~/.claude/settings.json" {
+		t.Errorf("homePath(inHome) = %q, want ~/.claude/settings.json", got)
+	}
+	outside := filepath.Join(t.TempDir(), "claude", "settings.json")
+	if got := homePath(home, outside); got != outside {
+		t.Errorf("homePath(outside) = %q, want %q", got, outside)
+	}
+	if got := homePath(home, `\\?\`+outside); got != outside {
+		t.Errorf("homePath(extended) = %q, want %q", got, outside)
 	}
 }
 
