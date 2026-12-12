@@ -14,6 +14,7 @@ import {
 } from "../parts";
 import { strings } from "../strings";
 import { daysFrom, formatTime, shortDuration } from "../time";
+import { balanceLabel, isBalanceLimit } from "./account.helpers";
 import { type Access, type Comeback, comebacks, type Member, type Pool, type Provider } from "./home.helpers";
 
 const t = strings("home.quota", {
@@ -320,6 +321,10 @@ function AccountCard(props: {
   const tone = group === "needs" ? "bad" : group === "waiting" ? "warn" : "muted";
   const bars = group === "serving" && !m.unchecked;
   const used = props.requests.get(m.account.id) ?? 0;
+  const balances =
+    bars && m.windows?.state === "read"
+      ? m.windows.limits.filter(isBalanceLimit).map((l) => ({ id: l.id, ...balanceLabel(l) }))
+      : [];
   return (
     <li
       class="hq-card"
@@ -348,6 +353,12 @@ function AccountCard(props: {
           {reason && <p class="hq-quiet">{reason}</p>}
         </div>
       )}
+      {balances.map((b) => (
+        <div key={b.id} class="hq-balance" data-part="home-balance">
+          <span class="hq-balance-title">{b.title}</span>
+          <span class="hq-balance-value">{b.value}</span>
+        </div>
+      ))}
       {!pool.serves && !pool.quotaOnly && (
         <p class="hq-quiet">{t("keptAsideShort", { serving: usesWord(props.serving) })}</p>
       )}
