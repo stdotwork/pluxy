@@ -453,9 +453,9 @@ type Options struct {
 	// client named none. An upstream whose own API documents top_k takes it as that field.
 	TopK *int `json:"top_k,omitempty"`
 	// ResponseModalities are the kinds of output the client asked for (protocol minor version
-	// 69): Gemini generationConfig.responseModalities, lower-cased: text, image or audio, or
-	// another value as the client wrote it, lower-cased. Empty means the client named none. An
-	// upstream whose own API documents modalities takes them as that field.
+	// 69): Gemini generationConfig.responseModalities, as the client wrote them (TEXT, IMAGE or
+	// AUDIO in Google's spelling). Empty means the client named none. An upstream whose own API
+	// documents modalities takes the ones it lists, in its own spelling.
 	ResponseModalities []string `json:"response_modalities,omitempty"`
 }
 

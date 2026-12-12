@@ -227,15 +227,12 @@ func responseModalities(raw json.RawMessage) []string {
 	if json.Unmarshal(raw, &asked) != nil || len(asked) == 0 {
 		return nil
 	}
-	out := make([]string, len(asked))
-	for i, m := range asked {
-		m = strings.ToLower(strings.TrimSpace(m))
-		if m == "" {
+	for _, m := range asked {
+		if strings.TrimSpace(m) == "" {
 			return nil
 		}
-		out[i] = m
 	}
-	return out
+	return asked
 }
 
 var effortBudgets = []struct {

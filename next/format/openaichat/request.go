@@ -566,6 +566,8 @@ func EncodeRequest(req llm.Request) ([]byte, []llm.Loss, error) {
 	return EncodeRequestWith(req, EncodeOptions{})
 }
 
+const maxChatTopK = 999
+
 var serviceTiers = []string{"auto", "default", "flex", "scale", "priority", "fast"}
 
 type EncodeOptions struct {
@@ -631,18 +633,29 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 	}
 	if k := req.Options.TopK; !own && k != nil {
-		if opts.TopK {
+		switch {
+		case !opts.TopK:
+			e.lose(llm.LossDropped, llm.TopKPath(req), llm.TopKUnsent)
+		case *k > maxChatTopK:
+			e.lose(llm.LossDropped, llm.TopKPath(req), fmt.Sprintf("Chat Completions top_k must be at most %d", maxChatTopK))
+		default:
 			v := *k
 			out.TopK = &v
-		} else {
-			e.lose(llm.LossDropped, llm.TopKPath(req), llm.TopKUnsent)
 		}
 	}
 	if m := req.Options.ResponseModalities; !own && len(m) > 0 {
-		if opts.Modalities {
-			out.Modalities = slices.Clone(m)
-		} else {
+		if !opts.Modalities {
 			e.lose(llm.LossDropped, llm.ResponseModalitiesPath(req), llm.ResponseModalitiesUnsent)
+		}
+		for i, name := range m {
+			chatName := strings.ToLower(strings.TrimSpace(name))
+			switch {
+			case !opts.Modalities:
+			case chatName != "text" && chatName != "image":
+				e.lose(llm.LossDropped, fmt.Sprintf("%s[%d]", llm.ResponseModalitiesPath(req), i), fmt.Sprintf("Chat Completions modalities are text and image here, not %q", name))
+			default:
+				out.Modalities = append(out.Modalities, chatName)
+			}
 		}
 	}
 	if req.Stream {
