@@ -88,7 +88,7 @@ var presets = map[string]preset{
 }
 
 type tierFields struct {
-	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations bool
+	serviceTier, verbosity, webSearch, codeExecution, structuredOutput, candidateCount, assistantAnnotations, remoteURLs bool
 }
 
 // tierHosts are the vendors whose API documentation names a service tier, a verbosity, a hosted
@@ -125,7 +125,9 @@ type tierFields struct {
 //     (https://ai.google.dev/api/generate-content/generate-content), googleSearch in
 //     https://ai.google.dev/gemini-api/docs/google-search and codeExecution in
 //     https://aistudio.google.com/docs/code-execution (gated by the Gemini encoder to documented
-//     model families without function declarations). GenerateContent has no verbosity.
+//     model families without function declarations), and an https image or file URL named in
+//     fileData, which Google fetches itself (https://ai.google.dev/gemini-api/docs/file-input-methods,
+//     15 MB per file, a media type given with it). GenerateContent has no verbosity.
 //   - openrouter.ai: replayed assistant message annotations on Chat Completions
 //     (https://openrouter.ai/docs/features/multimodal/pdfs).
 var tierHosts = map[string]map[string]tierFields{
@@ -134,7 +136,7 @@ var tierHosts = map[string]map[string]tierFields{
 		llm.FormatOpenAIResponses: {serviceTier: true, verbosity: true, webSearch: true, codeExecution: true},
 	},
 	"api.anthropic.com":                 {llm.FormatAnthropicMessages: {serviceTier: true, webSearch: true, codeExecution: true, structuredOutput: true}},
-	"generativelanguage.googleapis.com": {llm.FormatGeminiGenerate: {serviceTier: true, webSearch: true, codeExecution: true, candidateCount: true}},
+	"generativelanguage.googleapis.com": {llm.FormatGeminiGenerate: {serviceTier: true, webSearch: true, codeExecution: true, candidateCount: true, remoteURLs: true}},
 	"openrouter.ai":                     {llm.FormatOpenAIChat: {assistantAnnotations: true}},
 }
 

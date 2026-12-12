@@ -101,6 +101,12 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    Google's file uploads, multipart and resumable: core answers a resumable start with an upload URL
    of its own and sends each chunk to the account and Google URL that the URL's id stands for, which
    `geminiuploads.go` keeps apart from the store.
+   An image or file the client names by an https URL goes to a Gemini upstream as `fileData` with
+   its media type (told from the URL's extension or the file's name), only where the upstream
+   fetches the URL itself: the Gemini API and Vertex AI at Google's own hosts (public or signed
+   URLs, 15 MB per file, <https://ai.google.dev/gemini-api/docs/file-input-methods>). Core never
+   fetches a client's URL. Any other Gemini upstream, Antigravity included, and a URL whose type
+   cannot be told, is a dropped loss.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
