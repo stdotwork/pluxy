@@ -3377,6 +3377,7 @@ pub fn run() {
                     #[cfg(not(windows))]
                     tools: app.path().app_data_dir()?.join("tools"),
                     system: program::ToolEnv::system(),
+                    folders: program::ToolEnv::folders(),
                 });
             #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
             if let Some(message) = handle
