@@ -431,6 +431,34 @@ func TestAValueStoredBeforeItsFieldWasPromotedIsKeptNotShown(t *testing.T) {
 	}
 }
 
+func TestStoreRemoveDeletesOnlyThatPackagesSettings(t *testing.T) {
+	st := NewStore(t.TempDir())
+	s := mustParse(t, schemaText)
+	for _, id := range []string{"pub/ext", "pub/other"} {
+		if _, err := st.Change(id, s, values(t, `{"name": "n"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Remove("pub/ext"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := st.Load("pub/ext"); err != nil || len(v.Values) != 0 {
+		t.Errorf("after Remove: %v, %v", v.Values, err)
+	}
+	if v, err := st.Load("pub/other"); err != nil || len(v.Values) != 1 {
+		t.Errorf("another package's settings after Remove: %v, %v", v.Values, err)
+	}
+	if err := st.Remove("pub/ext"); err != nil {
+		t.Errorf("Remove of settings that are not there: %v", err)
+	}
+	if err := st.Remove("nobody/ext"); err != nil {
+		t.Errorf("Remove for a publisher with no folder: %v", err)
+	}
+	if err := st.Remove("../x"); err == nil {
+		t.Error("Remove accepted ../x")
+	}
+}
+
 func TestStoreHoldsTheLargestAllowedSettings(t *testing.T) {
 	props := map[string]any{}
 	for i := range MaxFields {
