@@ -205,10 +205,21 @@ export const setupApi = (host: Host) => ({
       update_check: on,
     }),
   skipSetupStep: (step: SetupStep) => host.call<Setup>("POST", "/setup/skip", { step }),
-  importSetup: (config: string, authDir: string | undefined, dryRun: boolean) =>
-    host.call<ImportReport>("POST", "/setup/import", { config, auth_dir: authDir, dry_run: dryRun }),
-  switchSetup: (config: string, authDir: string | undefined, dryRun: boolean) =>
-    host.call<SwitchReport>("POST", "/setup/switch", { config, auth_dir: authDir, dry_run: dryRun }),
+  configVersion: async () => (await host.call<unknown>("GET", "/settings")).etag,
+  importSetup: (config: string, authDir: string | undefined, dryRun: boolean, ifMatch?: string) =>
+    host.call<ImportReport>(
+      "POST",
+      "/setup/import",
+      { config, auth_dir: authDir, dry_run: dryRun },
+      { ifMatch },
+    ),
+  switchSetup: (config: string, authDir: string | undefined, dryRun: boolean, ifMatch?: string) =>
+    host.call<SwitchReport>(
+      "POST",
+      "/setup/switch",
+      { config, auth_dir: authDir, dry_run: dryRun },
+      { ifMatch },
+    ),
   switchBack: (dryRun: boolean) => host.call<SwitchReport>("POST", "/setup/switch/back", { dry_run: dryRun }),
   finishSetup: () => host.call<{ first_run: boolean }>("POST", "/setup/done"),
   clientPaste: (id: string, keyId?: string, model?: string) => {

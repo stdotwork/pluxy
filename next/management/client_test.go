@@ -579,3 +579,32 @@ func TestCallRawHeadersAndContentType(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigVersionIsTheSettingsETagAndIfMatchIsSent(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Method+" "+r.URL.Path+" If-Match="+r.Header.Get("If-Match"))
+		if r.URL.Path == Prefix+"/settings" {
+			w.Header().Set("ETag", `"sha256:abc"`)
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL, Key: "k"}
+	version, err := c.ConfigVersion(context.Background())
+	if err != nil || version != `"sha256:abc"` {
+		t.Fatalf("ConfigVersion = %q, %v, want the ETag of GET /settings", version, err)
+	}
+	guarded := *c
+	guarded.IfMatch = version
+	if _, err := guarded.Call(context.Background(), http.MethodPost, "/setup/switch", nil, map[string]any{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Call(context.Background(), http.MethodPost, "/setup/switch", nil, map[string]any{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"GET " + Prefix + "/settings If-Match=", "POST " + Prefix + "/setup/switch If-Match=\"sha256:abc\"", "POST " + Prefix + "/setup/switch If-Match="}
+	if strings.Join(sent, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests = %q, want %q", sent, want)
+	}
+}
