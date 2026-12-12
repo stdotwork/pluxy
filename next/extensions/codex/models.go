@@ -253,7 +253,7 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 	var (
 		models  []protocol.Model
 		seen    = make(map[string]bool)
-		entries = make(map[string]json.RawMessage)
+		entries []accountEntry
 	)
 	for _, entry := range payload.Models {
 		var item struct {
@@ -280,7 +280,7 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 			}
 		}
 		seen[slug] = true
-		entries[slug] = entry
+		entries = append(entries, accountEntry{slug: slug, raw: entry})
 		var modalities []string
 		for _, m := range item.InputModalities {
 			if m = strings.TrimSpace(m); m != "" {
