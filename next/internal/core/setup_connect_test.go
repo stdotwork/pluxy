@@ -143,6 +143,8 @@ func connectHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	return home
 }
 
@@ -726,6 +728,47 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 	spec, _ := clientSpecByID("claude-code")
 	if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
 		t.Errorf("Claude Code's paste text reads %q, want %q", got, stateConfigured)
+	}
+}
+
+func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
+	home := connectHome(t)
+	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	claudeDir, codexDir := filepath.Join(elsewhere, "claude"), filepath.Join(elsewhere, "codex")
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	t.Setenv("CODEX_HOME", codexDir)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+
+	code, reply, body := connectCall(t, h, "connect", "claude-code")
+	want := filepath.ToSlash(filepath.Join(claudeDir, "settings.json"))
+	if code != http.StatusOK || len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: want, Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
+		t.Fatalf("connect claude-code = %d %s, want %s created", code, body, want)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); !os.IsNotExist(err) {
+		t.Errorf("~/.claude exists although CLAUDE_CONFIG_DIR names another folder: %v", err)
+	}
+
+	code, reply, body = connectCall(t, h, "connect", "codex")
+	if code != http.StatusOK || len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: filepath.ToSlash(filepath.Join(codexDir, "config.toml")), Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
+		t.Fatalf("connect codex = %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex")); !os.IsNotExist(err) {
+		t.Errorf("~/.codex exists although CODEX_HOME names another folder: %v", err)
+	}
+
+	for _, tool := range []string{"claude-code", "codex"} {
+		if code, _, body := connectCall(t, h, "disconnect", tool); code != http.StatusOK {
+			t.Fatalf("disconnect %s = %d %s", tool, code, body)
+		}
+	}
+	for _, p := range []string{filepath.Join(claudeDir, "settings.json"), filepath.Join(codexDir, "config.toml")} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s after disconnect: %v", p, err)
+		}
 	}
 }
 

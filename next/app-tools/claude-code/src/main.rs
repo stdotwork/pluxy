@@ -1,13 +1,12 @@
 mod settings;
 
 use pluxy_program::{run, Call, Error, Handler};
-use pluxy_setup::{one_target, pinned_read};
+use pluxy_setup::{one_target, pinned_read, Base};
 use pluxy_transactions::{
     backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
 use settings::{Checked, Settings};
-use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -15,12 +14,10 @@ const SET: &str = "claude-code";
 
 struct ClaudeCode;
 
-fn default_file(home: Option<OsString>) -> Result<(PathBuf, PathBuf), Error> {
-    let home = home
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))?;
-    let folder = home.join(".claude");
+const FOLDER_VAR: &str = "CLAUDE_CONFIG_DIR";
+
+fn default_file(base: &Base) -> Result<(PathBuf, PathBuf), Error> {
+    let folder = base.folder(FOLDER_VAR, ".claude")?;
     let file = folder.join("settings.json");
     Ok((folder, file))
 }
@@ -33,7 +30,9 @@ fn unmade(folder: &Path, file: &Path) -> Result<Value, Error> {
     let parent = folder.parent().unwrap_or(folder);
     let real = std::fs::canonicalize(parent)
         .map_err(|e| Error::unavailable(format!("{}: {e}", parent.display())))?;
-    let target = real.join(".claude").join("settings.json");
+    let target = real
+        .join(folder.file_name().unwrap_or_default())
+        .join("settings.json");
     Ok(json!({
         "selected": file,
         "link": null,
@@ -48,8 +47,8 @@ enum Default {
     Unmade { folder: PathBuf, target: Value },
 }
 
-fn default_selection(home: Option<OsString>) -> Result<Default, Error> {
-    let (folder, file) = default_file(home)?;
+fn default_selection(base: &Base) -> Result<Default, Error> {
+    let (folder, file) = default_file(base)?;
     if absent(&folder) {
         let target = unmade(&folder, &file)?;
         return Ok(Default::Unmade { folder, target });
@@ -91,9 +90,9 @@ const CHANGED: &str = "the settings file";
 
 const TARGETS: &str = "targets holds the one settings file";
 
-fn selection(input: &Value, home: Option<OsString>) -> Result<Default, Error> {
+fn selection(input: &Value, base: &Base) -> Result<Default, Error> {
     match input.get("targets") {
-        None => default_selection(home),
+        None => default_selection(base),
         Some(_) => one_target(input, TARGETS, Selection::from_json).map(Default::File),
     }
 }
@@ -102,10 +101,10 @@ fn preview(
     vault: &dyn Vault,
     data: PathBuf,
     input: &Value,
-    home: Option<OsString>,
+    base: impl Into<Base>,
 ) -> Result<Value, Error> {
     let base_url = input["base_url"].as_str();
-    let sel = match selection(input, home)? {
+    let sel = match selection(input, &base.into())? {
         Default::File(sel) => sel,
         Default::Unmade { folder, target } => {
             return Ok(json!({
@@ -133,7 +132,7 @@ fn apply(
     data: PathBuf,
     input: &Value,
     secrets: &Map<String, Value>,
-    home: Option<OsString>,
+    base: impl Into<Base>,
 ) -> Result<Value, Error> {
     let key = input["key"]
         .as_str()
@@ -145,7 +144,7 @@ fn apply(
         let pin = one_target(input, TARGETS, Pin::from_json)?;
         return write(vault, data, pin, &s);
     };
-    let (folder, file) = default_file(home)?;
+    let (folder, file) = default_file(&base.into())?;
     let target = unmade(&folder, &file)?;
     if *asked != json!(folder) || input["targets"] != json!([target]) {
         return Err(Error::invalid_request(
@@ -182,7 +181,7 @@ fn write(vault: &dyn Vault, data: PathBuf, pin: Pin, s: &Settings) -> Result<Val
 impl Handler for ClaudeCode {
     fn call(&self, call: &Call) -> Result<Value, Error> {
         let input = &call.input;
-        let home = || std::env::var_os("HOME");
+        let base = || Base::from_env(FOLDER_VAR);
         if !matches!(call.op.as_str(), "preview" | "apply") && is_unmade(input) {
             return Err(unmade_refusal(&call.op));
         }
@@ -193,8 +192,8 @@ impl Handler for ClaudeCode {
             }
         }
         match call.op.as_str() {
-            "preview" => preview(call, data_dir()?, input, home()),
-            "apply" => apply(call, data_dir()?, input, &call.secrets, home()),
+            "preview" => preview(call, data_dir()?, input, base()),
+            "apply" => apply(call, data_dir()?, input, &call.secrets, base()),
             "clear" => Transactions::new(call, data_dir()?).clear(
                 SET,
                 &[one_target(input, TARGETS, Pin::from_json)?],

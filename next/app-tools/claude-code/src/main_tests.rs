@@ -1,6 +1,6 @@
 use crate::{apply, default_selection, is_unmade, preview, settings_of, Default};
 use pluxy_program::Error;
-use pluxy_setup::pinned_read;
+use pluxy_setup::{pinned_read, Base};
 use pluxy_transactions::{sha256_of, Selection, Vault};
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
@@ -132,14 +132,14 @@ fn a_home_where_claude_code_never_ran_reads_as_not_set_up_and_nothing_is_made() 
     assert!(is_unmade(&json!({"targets": v["targets"]})));
     assert!(!folder.exists(), "a folder was made");
     std::fs::create_dir(&folder).unwrap();
-    match default_selection(Some(home.clone().into())).unwrap() {
+    match default_selection(&Base::from(Some(home.clone().into()))).unwrap() {
         Default::File(s) => assert_eq!(s, Selection::File(file)),
         Default::Unmade { .. } => panic!("the folder is there"),
     }
     let v = preview(&Mem::default(), data, &json!({}), Some(home.clone().into())).unwrap();
     assert!(v.get("create_folder").is_none(), "{v}");
     assert!(!is_unmade(&json!({"targets": v["targets"]})));
-    assert!(default_selection(None).is_err());
+    assert!(default_selection(&Base::from(None)).is_err());
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -390,4 +390,57 @@ fn settings_claude_code_would_not_take_are_reported_not_failed() {
     assert_eq!(v["state"], "refused");
     assert!(v["reason"].as_str().unwrap().contains("not JSON"), "{v}");
     assert_eq!(settings_of(None, None)["state"], "not-configured");
+}
+
+fn relocated(home: &Path, folder: &Path) -> Base {
+    Base {
+        home: Some(home.into()),
+        folder: Some(folder.into()),
+    }
+}
+
+#[test]
+fn claude_config_dir_moves_the_settings_and_the_folder_connect_makes() {
+    let (home, data, moved) = (tmp(), tmp_named("-data"), tmp_named("-moved"));
+    let folder = moved.join("elsewhere");
+    let v = preview(
+        &Mem::default(),
+        data.clone(),
+        &json!({}),
+        relocated(&home, &folder),
+    )
+    .unwrap();
+    assert_eq!(v["create_folder"], json!(folder));
+    assert_eq!(
+        v["targets"][0]["target"],
+        json!(std::fs::canonicalize(&moved)
+            .unwrap()
+            .join("elsewhere")
+            .join("settings.json"))
+    );
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join("settings.json"),
+        "{\n  \"theme\": \"dark\"\n}\n",
+    )
+    .unwrap();
+    let v = preview(&Mem::default(), data, &json!({}), relocated(&home, &folder)).unwrap();
+    assert_eq!(
+        v["targets"][0]["selected"],
+        json!(folder.join("settings.json"))
+    );
+    assert!(!home.join(".claude").exists());
+    let e = preview(
+        &Mem::default(),
+        tmp_named("-data2"),
+        &json!({}),
+        relocated(&home, Path::new("relative/dir")),
+    )
+    .unwrap_err();
+    assert!(
+        e.message
+            .contains("CLAUDE_CONFIG_DIR must be an absolute path"),
+        "{}",
+        e.message
+    );
 }
