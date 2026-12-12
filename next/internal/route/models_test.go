@@ -16,21 +16,41 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-type slowModelStream struct{ n int }
+type gatedModelStream struct {
+	n       int
+	reached func()
+	gate    <-chan struct{}
+	giveUp  <-chan struct{}
+}
 
-func (s *slowModelStream) Next() llm.Event {
+func (s *gatedModelStream) Next() llm.Event {
 	s.n++
+	if s.n == 2 {
+		s.reached()
+		select {
+		case <-s.gate:
+		case <-s.giveUp:
+		}
+	}
 	if s.n <= 50 {
-		time.Sleep(200 * time.Microsecond)
 		return llm.Event{Type: llm.EventTextDelta}
 	}
 	return llm.Event{Type: llm.EventFinish}
 }
-func (s *slowModelStream) Close() {}
+func (s *gatedModelStream) Close() {}
 
 func TestRefreshMidStream(t *testing.T) {
+	const refreshesMidStream = 3
+	var (
+		armOnce, gateOnce sync.Once
+		armed             = make(chan struct{})
+		gate              = make(chan struct{})
+		giveUp            = make(chan struct{})
+	)
+	giveUpTimer := time.AfterFunc(30*time.Second, func() { close(giveUp) })
+	t.Cleanup(func() { giveUpTimer.Stop() })
 	attempt := func(ctx context.Context, ext string, a protocol.Account, req llm.Request) Stream {
-		return &slowModelStream{}
+		return &gatedModelStream{reached: func() { armOnce.Do(func() { close(armed) }) }, gate: gate, giveUp: giveUp}
 	}
 	r, err := New(Config{}, []Account{{ID: "a", Extension: "x"}, {ID: "b", Extension: "x"}}, attempt, nil)
 	if err != nil {
@@ -50,6 +70,7 @@ func TestRefreshMidStream(t *testing.T) {
 	var refreshes atomic.Int64
 	var refreshWG sync.WaitGroup
 	refreshWG.Go(func() {
+		midStream := 0
 		for {
 			select {
 			case <-stop:
@@ -57,7 +78,13 @@ func TestRefreshMidStream(t *testing.T) {
 			default:
 				r.RefreshModels(context.Background(), "")
 				refreshes.Add(1)
-				time.Sleep(100 * time.Microsecond)
+				select {
+				case <-armed:
+					if midStream++; midStream == refreshesMidStream {
+						gateOnce.Do(func() { close(gate) })
+					}
+				default:
+				}
 			}
 		}
 	})
@@ -99,6 +126,11 @@ func TestRefreshMidStream(t *testing.T) {
 	refreshWG.Wait()
 	t.Logf("served whole=%d refused before start=%d torn=%d refreshes=%d list reads during the streams=%d",
 		served.Load(), refused.Load(), torn.Load(), refreshes.Load(), readsDuring)
+	select {
+	case <-gate:
+	default:
+		t.Fatalf("%d refreshes ran, none of them while a stream was open", refreshes.Load())
+	}
 	if torn.Load() != 0 {
 		t.Fatalf("%d streams were cut or changed mid-reply", torn.Load())
 	}
