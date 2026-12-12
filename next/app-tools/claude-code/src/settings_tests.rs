@@ -243,3 +243,50 @@ fn apply_writes_the_file_with_the_indent_it_had() {
     let fresh = String::from_utf8(apply(None, &settings(&input())).unwrap()).unwrap();
     assert!(fresh.contains("\n  \"env\": {"), "{fresh}");
 }
+
+#[test]
+fn bom_is_accepted_on_read_and_kept_on_write_and_merge() {
+    const BOM: &[u8] = b"\xEF\xBB\xBF";
+    let mut with_bom = BOM.to_vec();
+    with_bom.extend_from_slice(ORIGINAL.as_bytes());
+
+    let read = read_back(Some(&with_bom), None).unwrap();
+    assert_eq!(read["state"], "not-configured");
+    assert_eq!(read["startup_model"], "sonnet");
+
+    let out = apply(Some(&with_bom), &settings(&input())).unwrap();
+    assert!(out.starts_with(BOM), "apply dropped the UTF-8 BOM");
+    let body = out.strip_prefix(BOM).unwrap();
+    assert_eq!(String::from_utf8(body.to_vec()).unwrap(), applied());
+
+    let configured = read_back(Some(&out), Some("http://127.0.0.1:41999")).unwrap();
+    assert_eq!(configured["state"], "configured");
+
+    let bom_only = apply(Some(BOM), &settings(&input())).unwrap();
+    assert!(bom_only.starts_with(BOM));
+    let plain = apply(None, &settings(&input())).unwrap();
+    assert!(!plain.starts_with(BOM));
+    assert_eq!(bom_only.strip_prefix(BOM).unwrap(), plain.as_slice());
+
+    let mut edited = BOM.to_vec();
+    edited.extend_from_slice(
+        applied()
+            .replace("\"model\": \"opus\"", "\"model\": \"fable\"")
+            .as_bytes(),
+    );
+    let merged = Checked
+        .merge(0, Some(&with_bom), Some(&out), Some(&edited))
+        .unwrap()
+        .unwrap();
+    assert!(merged.starts_with(BOM), "merge dropped the UTF-8 BOM");
+    let parsed: Value = serde_json::from_slice(merged.strip_prefix(BOM).unwrap()).unwrap();
+    assert_eq!(parsed["model"], "fable");
+    assert_eq!(parsed["env"]["ANTHROPIC_API_KEY"], "own-key");
+    assert!(parsed["env"].get("ANTHROPIC_BASE_URL").is_none());
+
+    let restored = Checked
+        .merge(0, Some(&with_bom), Some(&out), Some(&out))
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored, with_bom);
+}

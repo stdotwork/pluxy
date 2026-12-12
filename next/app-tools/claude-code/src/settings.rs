@@ -5,6 +5,18 @@ use pluxy_transactions::{sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
 pub const SCHEMA: &str = "https://json.schemastore.org/claude-code-settings.json";
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
+pub(crate) fn strip_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes)
+}
+
+fn prepend_bom(bytes: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(UTF8_BOM.len() + bytes.len());
+    out.extend_from_slice(UTF8_BOM);
+    out.extend_from_slice(&bytes);
+    out
+}
 
 const MODEL_MAX: usize = 240;
 pub const WINDOW_MIN: u64 = 100_000;
@@ -148,7 +160,10 @@ fn presentation(role: Option<&str>, r: &Role, window: u64) -> (String, String) {
 }
 
 pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
-    let Some(bytes) = bytes.filter(|b| !b.iter().all(u8::is_ascii_whitespace)) else {
+    let Some(bytes) = bytes
+        .map(strip_bom)
+        .filter(|b| !b.iter().all(u8::is_ascii_whitespace))
+    else {
         return Ok(Map::new());
     };
     let Value::Object(root) = Json::parse(bytes)? else {
@@ -178,6 +193,7 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
 }
 
 pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
+    let has_bom = before.is_some_and(|b| b.starts_with(UTF8_BOM));
     let mut root = parse(before)?;
     {
         let env = root
@@ -247,7 +263,12 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     }
     root.insert("autoCompactWindow".into(), json!(s.max_context_tokens));
     root.insert("autoCompactEnabled".into(), json!(!s.disable_auto_compact));
-    Json::render_like(&Value::Object(root), before)
+    let out = Json::render_like(&Value::Object(root), before.map(strip_bom))?;
+    if has_bom {
+        Ok(prepend_bom(out))
+    } else {
+        Ok(out)
+    }
 }
 
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, Error> {
@@ -302,6 +323,27 @@ impl Merge for Checked {
         current: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>, Error> {
         parse(current)?;
-        Json.merge(target, original, applied, current)
+        if current == applied {
+            return Ok(original.map(<[u8]>::to_vec));
+        }
+        let has_bom = current.is_some_and(|b| b.starts_with(UTF8_BOM));
+        fn norm(b: Option<&[u8]>) -> Option<&[u8]> {
+            b.map(|s| {
+                let body = strip_bom(s);
+                if body.iter().all(u8::is_ascii_whitespace) {
+                    b"{}".as_slice()
+                } else {
+                    body
+                }
+            })
+        }
+        let Some(merged) = Json.merge(target, norm(original), norm(applied), norm(current))? else {
+            return Ok(None);
+        };
+        if has_bom && !merged.starts_with(UTF8_BOM) {
+            Ok(Some(prepend_bom(merged)))
+        } else {
+            Ok(Some(merged))
+        }
     }
 }
