@@ -26,7 +26,7 @@ func TestDeviceCodeNumbersAreBounded(t *testing.T) {
 		name, interval, expiresIn string
 		wantWait                  time.Duration
 	}{
-		{"negative", "-5", "-5", defaultPollInterval},
+		{"negative", "-5", "-5", sdk.DefaultPollInterval},
 		{"max int64", maxInt64, maxInt64, sdk.MaxPollInterval},
 		{"wraps int64", wraps, wraps, sdk.MaxPollInterval},
 		{"285 years", longLife, longLife, sdk.MaxPollInterval},
