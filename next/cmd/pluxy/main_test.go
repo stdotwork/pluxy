@@ -19,14 +19,15 @@ func TestMain(m *testing.M) {
 	}
 	xdg := filepath.Join(home, ".xdg")
 	for k, v := range map[string]string{
-		"HOME":            home,
-		"USERPROFILE":     home,
-		"XDG_CONFIG_HOME": filepath.Join(xdg, "config"),
-		"XDG_DATA_HOME":   filepath.Join(xdg, "data"),
-		"XDG_STATE_HOME":  filepath.Join(xdg, "state"),
-		"XDG_CACHE_HOME":  filepath.Join(xdg, "cache"),
-		"CODEX_HOME":      filepath.Join(home, ".codex"),
-		"LOCALAPPDATA":    filepath.Join(home, "AppData", "Local"),
+		"HOME":              home,
+		"USERPROFILE":       home,
+		"XDG_CONFIG_HOME":   filepath.Join(xdg, "config"),
+		"XDG_DATA_HOME":     filepath.Join(xdg, "data"),
+		"XDG_STATE_HOME":    filepath.Join(xdg, "state"),
+		"XDG_CACHE_HOME":    filepath.Join(xdg, "cache"),
+		"CODEX_HOME":        filepath.Join(home, ".codex"),
+		"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude"),
+		"LOCALAPPDATA":      filepath.Join(home, "AppData", "Local"),
 	} {
 		os.Setenv(k, v)
 	}

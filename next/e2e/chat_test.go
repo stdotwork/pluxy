@@ -404,6 +404,7 @@ func testHomeEnv(home string) []string {
 		"XDG_STATE_HOME=" + filepath.Join(xdg, "state"),
 		"XDG_CACHE_HOME=" + filepath.Join(xdg, "cache"),
 		"CODEX_HOME=" + filepath.Join(home, ".codex"),
+		"CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude"),
 	}
 }
 
