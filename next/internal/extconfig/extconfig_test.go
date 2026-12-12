@@ -508,3 +508,31 @@ func TestProgramGetsSecretsAndDefaults(t *testing.T) {
 		t.Fatalf("a secret the schema no longer marks writeOnly reached the program: %s", b)
 	}
 }
+
+func TestStoreRemoveDeletesOnlyThatPackagesSettings(t *testing.T) {
+	st := NewStore(t.TempDir())
+	s := mustParse(t, schemaText)
+	for _, id := range []string{"pub/ext", "pub/other"} {
+		if _, err := st.Change(id, s, values(t, `{"name": "n"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if removed, err := st.Remove("pub/ext"); err != nil || !removed {
+		t.Fatalf("Remove of settings that are there = %v, %v", removed, err)
+	}
+	if v, err := st.Load("pub/ext"); err != nil || len(v.Values) != 0 {
+		t.Errorf("after Remove: %v, %v", v.Values, err)
+	}
+	if v, err := st.Load("pub/other"); err != nil || len(v.Values) != 1 {
+		t.Errorf("another package's settings after Remove: %v, %v", v.Values, err)
+	}
+	if removed, err := st.Remove("pub/ext"); err != nil || removed {
+		t.Errorf("Remove of settings that are not there = %v, %v", removed, err)
+	}
+	if removed, err := st.Remove("nobody/ext"); err != nil || removed {
+		t.Errorf("Remove for a publisher with no folder = %v, %v", removed, err)
+	}
+	if _, err := st.Remove("../x"); err == nil {
+		t.Error("Remove accepted ../x")
+	}
+}

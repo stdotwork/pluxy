@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -180,6 +181,10 @@ func (c *Core) startMovedSettings() {
 		}
 	})
 	c.pokeMovedSettings()
+}
+
+func (c *Core) yamlMovedSettingsTarget(id string) bool {
+	return c.isYAML() && slices.ContainsFunc(settingsMovedToPackages, func(m movedSetting) bool { return m.pkg == id })
 }
 
 func (c *Core) pokeMovedSettings() {

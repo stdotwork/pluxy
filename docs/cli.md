@@ -956,7 +956,7 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files, those of its previous version too; its accounts stay.
+Remove a package's files, those of its previous version too, and the settings it kept (`pluxy ext settings`); its accounts stay. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
 
 ### `pluxy ext update [id...]`
 
