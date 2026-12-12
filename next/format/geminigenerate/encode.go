@@ -111,11 +111,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		gen["topK"] = *o.TopK
 	}
 	if len(o.ResponseModalities) > 0 {
-		modalities := make([]string, len(o.ResponseModalities))
-		for i, m := range o.ResponseModalities {
-			modalities[i] = strings.ToUpper(m)
-		}
-		gen["responseModalities"] = modalities
+		gen["responseModalities"] = o.ResponseModalities
 	}
 	if rf := o.ResponseFormat; rf != nil {
 		switch rf.Type {

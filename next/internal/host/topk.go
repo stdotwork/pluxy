@@ -52,11 +52,7 @@ func originWithTopKModalities(o *llm.Origin, topK *int, modalities []string) (*l
 		gen["topK"] = raw
 	}
 	if len(modalities) > 0 {
-		upper := make([]string, len(modalities))
-		for i, m := range modalities {
-			upper[i] = strings.ToUpper(m)
-		}
-		raw, err := json.Marshal(upper)
+		raw, err := json.Marshal(modalities)
 		if err != nil {
 			return nil, false
 		}

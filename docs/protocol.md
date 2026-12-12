@@ -1641,10 +1641,11 @@ count as a dropped loss in the reply's translation report, and refuse the reques
 **Top-k and response modalities.** Since 0.69, `options.top_k` is the number of most likely
 tokens the client asked to sample from, and `options.response_modalities` the kinds of output it
 asked for, from Gemini's `generationConfig.topK` and `generationConfig.responseModalities`; absent
-means the client named none. `top_k` is set only for a whole number of 1 or more, and
-`response_modalities` only for a list of strings, lower-cased (`text`, `image`, `audio`, or another
-value as the client wrote it, lower-cased): anything else stays in `origin.raw` as the client wrote
-it. Both leave `origin.raw` when core reads them, so an extension that builds its upstream request
+means the client named none. `top_k` is set only for an integer literal of 1 or more, and
+`response_modalities` only for a list of non-blank strings, as the client wrote them (Google
+spells them `TEXT`, `IMAGE` and `AUDIO`): anything else stays in `origin.raw` as the client wrote
+it. An extension whose upstream names modalities in its own spelling converts them itself and
+reports the ones it cannot send. Both leave `origin.raw` when core reads them, so an extension that builds its upstream request
 from `origin.raw` alone no longer sends them. It builds the request from the options where it
 knows its upstream takes the same setting (`top_k` and `modalities` on a Chat Completions upstream
 whose own API reference documents them, `topK` and `responseModalities` on Gemini), and otherwise

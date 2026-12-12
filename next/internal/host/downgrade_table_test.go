@@ -51,7 +51,7 @@ func downgraders() []downgrader {
 	candidate := func(req *llm.Request) { req.Options.CandidateCount = 3 }
 	topKModalities := func(req *llm.Request) {
 		k := 40
-		req.Options.TopK, req.Options.ResponseModalities = &k, []string{"text", "image"}
+		req.Options.TopK, req.Options.ResponseModalities = &k, []string{"Text", "IMAGE"}
 	}
 	geminiOrigin := &llm.Origin{Format: llm.FormatGeminiGenerate, Raw: json.RawMessage(`{"generationConfig":{"topP":0.5}}`)}
 	return []downgrader{
