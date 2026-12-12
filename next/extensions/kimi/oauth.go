@@ -295,10 +295,8 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 	if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
 		return &protocol.Grant{Credential: credential}, nil
 	}
-	e := upstreamError(resp, "")
-	if e.Status >= 500 || e.Code == llm.CodeAuth || e.Code == llm.CodePermission {
-		e.Retryable = false
-	}
+	e := replyError(resp, "")
+	e.Retryable = e.Retryable && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota)
 	return nil, clean(e)
 }
 

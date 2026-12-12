@@ -56,7 +56,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return upstreamError(resp, call.Request.Model)
+		return replyError(resp, call.Request.Model)
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {

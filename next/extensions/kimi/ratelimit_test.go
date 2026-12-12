@@ -16,7 +16,7 @@ func TestTooManyRequestsBlocksTheModel(t *testing.T) {
 	} {
 		resp := &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests",
 			Header: http.Header{}, Body: io.NopCloser(strings.NewReader(c.body))}
-		e := upstreamError(resp, "kimi-for-coding")
+		e := replyError(resp, "kimi-for-coding")
 		if e.Code != c.code || e.Scope != llm.ScopeModel || !e.Retryable {
 			t.Errorf("%s: code %q scope %q retryable %v, want %q on the model, retryable", c.body, e.Code, e.Scope, e.Retryable, c.code)
 		}
