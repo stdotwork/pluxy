@@ -444,3 +444,94 @@ fn claude_config_dir_moves_the_settings_and_the_folder_connect_makes() {
         e.message
     );
 }
+
+#[test]
+fn connect_and_disconnect_preserve_utf8_bom_in_settings_json() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = home.join(".claude");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("settings.json");
+    let bom = b"\xEF\xBB\xBF";
+    let mut seed = bom.to_vec();
+    seed.extend_from_slice(b"{\n  \"model\": \"sonnet\"\n}\n");
+    std::fs::write(&file, &seed).unwrap();
+
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    assert_eq!(v["settings"]["state"], "not-configured", "{v}");
+    assert_eq!(v["settings"]["startup_model"], "sonnet");
+
+    let (input, secrets) = connect(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+
+    let written = std::fs::read(&file).unwrap();
+    assert!(written.starts_with(bom), "apply dropped UTF-8 BOM");
+    let parsed: Value = serde_json::from_slice(written.strip_prefix(bom).unwrap()).unwrap();
+    assert_eq!(
+        parsed["env"]["ANTHROPIC_BASE_URL"],
+        "http://127.0.0.1:41999"
+    );
+
+    let after = preview(
+        &vault,
+        data.clone(),
+        &json!({"base_url": "http://127.0.0.1:41999"}),
+        h(),
+    )
+    .unwrap();
+    assert_eq!(after["settings"]["state"], "configured", "{after}");
+    assert_eq!(after["applied"], true);
+
+    let pin = pluxy_transactions::Pin::from_json(&after["targets"][0]).unwrap();
+    let tx = pluxy_transactions::Transactions::new(&vault, data.clone());
+    let bk = tx
+        .backup_create(crate::SET, std::slice::from_ref(&pin))
+        .unwrap();
+    let bk_id = bk["backup"].as_str().unwrap();
+
+    let mut edited = bom.to_vec();
+    edited.extend_from_slice(
+        String::from_utf8(written.strip_prefix(bom).unwrap().to_vec())
+            .unwrap()
+            .replace("\"model\": \"opus\"", "\"model\": \"fable\"")
+            .as_bytes(),
+    );
+    std::fs::write(&file, &edited).unwrap();
+
+    let diff = tx
+        .backup_diff(crate::SET, bk_id, &|_, b| {
+            pluxy_transactions::json_leaves(crate::settings::strip_bom(b))
+        })
+        .unwrap();
+    assert_eq!(diff["same"], false, "{diff}");
+    assert_eq!(diff["files"][0]["readable"], true, "{diff}");
+    assert_eq!(
+        diff["files"][0]["changes"],
+        json!([{"path": ["model"], "restore": "changes"}])
+    );
+
+    let after_edit = preview(
+        &vault,
+        data.clone(),
+        &json!({"base_url": "http://127.0.0.1:41999"}),
+        h(),
+    )
+    .unwrap();
+    let edited_pin = pluxy_transactions::Pin::from_json(&after_edit["targets"][0]).unwrap();
+    tx.clear(
+        crate::SET,
+        &[edited_pin],
+        &crate::settings::Checked,
+        &mut |_| {},
+    )
+    .unwrap();
+    let cleared = std::fs::read(&file).unwrap();
+    assert!(cleared.starts_with(bom), "clear dropped UTF-8 BOM");
+    let cleared_json: Value = serde_json::from_slice(cleared.strip_prefix(bom).unwrap()).unwrap();
+    assert_eq!(cleared_json["model"], "fable");
+    assert!(cleared_json.get("env").is_none());
+
+    let _ = std::fs::remove_dir_all(home);
+    let _ = std::fs::remove_dir_all(data);
+}

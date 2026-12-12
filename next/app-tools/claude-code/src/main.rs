@@ -187,7 +187,9 @@ impl Handler for ClaudeCode {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
+            if let Some(r) =
+                backup_call(call, &tx, SET, &|_, b| json_leaves(settings::strip_bom(b)))
+            {
                 return r;
             }
         }
