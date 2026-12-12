@@ -135,7 +135,7 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
   const { unauthorized, extensionsChanged, toasts } = useKit();
   const [phase, setPhase] = useState<Phase<P>>({ kind: "idle" });
   const finish = async (r: Installed<P>, attempt: Attempt<P>, asked?: Gate) => {
-    if (asked && r.kind === "failed" && r.reply.status === 409 && r.reply.error?.code === "conflict") {
+    if (asked && r.kind === "failed" && r.reply.status === 409 && r.reply.error?.code === "changed") {
       const again = await attempt.run();
       if (
         again.kind === "gate" &&

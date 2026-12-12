@@ -157,8 +157,8 @@ func TestFolderInstallRefusesAFolderThatIsNotTheOneAgreedTo(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = in.Fetch(context.Background(), Request{Source: Source{Kind: SourceFolder, Path: dir}, AllowUnverified: true, ExpectSHA256: agreed})
-			if !errors.Is(err, ErrConflict) {
-				t.Fatalf("a changed folder: %v, want ErrConflict", err)
+			if !errors.Is(err, ErrChanged) || !errors.Is(err, ErrConflict) {
+				t.Fatalf("a changed folder: %v, want ErrChanged", err)
 			}
 			if msg := err.Error(); strings.Contains(msg, agreed) || !strings.Contains(msg, "Nothing was installed") || !strings.Contains(msg, dir) {
 				t.Errorf("message = %q, want plain words naming the folder and no digest", msg)
