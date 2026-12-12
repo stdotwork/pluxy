@@ -5,23 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
-	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
-	"github.com/stdotwork/pluxy/next/sdk/limitkind"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
@@ -196,15 +191,15 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		turn.rejected(resp.StatusCode)
-		return upstreamError(resp, call.Request.Model)
+		return replyError(resp, call.Request.Model)
 	}
 	newDecoder := streamDecoders[up.format]
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		if turn == nil {
-			return relayStream(ctx, resp.Body, send, newDecoder(), call.Request.BodyReachesClient(up.format, true))
+			return sdk.RelayStream(ctx, resp.Body, send, newDecoder(), sdk.ReportLosses(call.Request.BodyReachesClient(up.format, true)))
 		}
 		capture := newReplayCapture()
-		err := relayStream(ctx, resp.Body, send, replayDecoder{newDecoder(), capture, turn}, call.Request.BodyReachesClient(up.format, true))
+		err := sdk.RelayStream(ctx, resp.Body, send, replayDecoder{newDecoder(), capture, turn}, sdk.ReportLosses(call.Request.BodyReachesClient(up.format, true)))
 		if capture.failed {
 			turn.forget()
 		}
@@ -272,16 +267,10 @@ func replyNames(req llm.Request, tr *llm.Translation) map[string]string {
 	return back
 }
 
-type streamDecoder interface {
-	Decode(data []byte) ([]llm.Event, error)
-	Close() ([]llm.Event, error)
-	Usage() *llm.Usage
-}
-
-var streamDecoders = map[string]func() streamDecoder{
-	llm.FormatOpenAIChat:        func() streamDecoder { return openaichat.NewStreamDecoder() },
-	llm.FormatOpenAIResponses:   func() streamDecoder { return openairesponses.NewStreamDecoder() },
-	llm.FormatAnthropicMessages: func() streamDecoder { return anthropicmessages.NewStreamDecoder() },
+var streamDecoders = map[string]func() sdk.StreamDecoder{
+	llm.FormatOpenAIChat:        func() sdk.StreamDecoder { return openaichat.NewStreamDecoder() },
+	llm.FormatOpenAIResponses:   func() sdk.StreamDecoder { return openairesponses.NewStreamDecoder() },
+	llm.FormatAnthropicMessages: func() sdk.StreamDecoder { return anthropicmessages.NewStreamDecoder() },
 }
 
 func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event, []llm.Loss, error) {
@@ -296,115 +285,6 @@ func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event,
 	return nil, nil, &llm.Error{Code: llm.CodeInternal, Message: "no decoder for upstream format " + format}
 }
 
-func reportLosses(dec streamDecoder, bodyReaches bool) {
-	lr, ok := dec.(interface{ Losses() []llm.Loss })
-	if !ok {
-		return
-	}
-	for _, l := range llm.ReplyLosses(lr.Losses(), bodyReaches) {
-		logReplyLoss(l)
-	}
-}
-
 func logReplyLoss(l llm.Loss) {
 	fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
-}
-
-func relayStream(ctx context.Context, body io.Reader, out interface{ Send(llm.Event) error }, dec streamDecoder, bodyReaches bool) error {
-	r := sse.NewReader(body)
-	defer reportLosses(dec, bodyReaches)
-	for {
-		e, err := r.Next()
-		eof := err == io.EOF
-		var events []llm.Event
-		switch {
-		case eof:
-			events, err = dec.Close()
-			if err != nil {
-				return err
-			}
-		case err != nil:
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
-		default:
-			events, err = dec.Decode([]byte(e.Data))
-			if err != nil {
-				return err
-			}
-		}
-		for _, ev := range events {
-			if err := out.Send(ev); err != nil {
-				return err
-			}
-			if ev.Terminal() {
-				return nil
-			}
-		}
-		if eof {
-			return nil
-		}
-	}
-}
-
-func upstreamError(resp *http.Response, model string) *llm.Error {
-	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-	var parsed struct {
-		Error struct {
-			Message string `json:"message"`
-			Type    string `json:"type"`
-			Code    any    `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &parsed)
-	e := &llm.Error{Status: resp.StatusCode, Message: parsed.Error.Message, ProviderCode: parsed.Error.Type}
-	if e.ProviderCode == "" && parsed.Error.Code != nil {
-		e.ProviderCode = fmt.Sprint(parsed.Error.Code)
-	}
-	if e.Message == "" {
-		e.Message = fmt.Sprintf("upstream returned %s", resp.Status)
-	}
-	if json.Valid(raw) {
-		e.Raw = raw
-	}
-	switch s := resp.StatusCode; {
-	case s >= 300 && s < 400:
-		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
-		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", resp.Status)
-	case s == http.StatusUnauthorized:
-		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case s == http.StatusForbidden && sdk.RefusesModel(e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
-	case s == http.StatusForbidden || s == http.StatusPaymentRequired:
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-	case s == http.StatusNotFound:
-		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		e.Retryable = model != "" && strings.Contains(e.Message, model)
-	case s == http.StatusTooManyRequests:
-		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
-		if model == "" {
-			e.Scope = llm.ScopeCredential
-		}
-		codeText := ""
-		if parsed.Error.Code != nil {
-			codeText = fmt.Sprint(parsed.Error.Code)
-		}
-		if strings.Contains(strings.ToLower(e.ProviderCode), "quota") {
-			e.Code = llm.CodeQuota
-		} else if k := limitkind.Of(codeText, parsed.Error.Type, parsed.Error.Message, string(raw)); k != "" {
-			e.Code = k
-		} else if strings.Contains(strings.ToLower(e.Message), "quota") {
-			e.Code = llm.CodeQuota
-		}
-		e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, resp.Header, time.Now())
-	case s == http.StatusServiceUnavailable || s == 529:
-		e.Code, e.Scope = llm.CodeUnavailable, llm.ScopeEndpoint
-		e.RetryAfterMS = sdk.RetryAfter(resp.Header.Get("Retry-After"), time.Now())
-	case s >= 500:
-		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
-	default:
-		e.Code, e.Scope = llm.CodeInvalidRequest, llm.ScopeRequest
-	}
-	return e
 }

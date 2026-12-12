@@ -79,7 +79,7 @@ func kimiGet(ctx context.Context, url, token, deviceID string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		e := upstreamError(resp, "")
+		e := replyError(resp, "")
 		if e.Code == llm.CodeNotFound {
 			e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint
 		}
