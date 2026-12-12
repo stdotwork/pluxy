@@ -34,3 +34,16 @@ func TestRemovingAPackageRemovesItsSettings(t *testing.T) {
 		t.Errorf("a package installed again found the settings of the one removed: %v, %v", stored.Values, err)
 	}
 }
+
+func TestAYAMLConfigThatMovedASettingKeepsItsPackageSettingsOnRemove(t *testing.T) {
+	moved := settingsMovedToPackages[0].pkg
+	for path, want := range map[string]bool{"config.yaml": true, "config.yml": true, "config.json": false} {
+		c := &Core{opts: Options{ConfigPath: path}}
+		if got := c.keepsSettingsOnRemove(moved); got != want {
+			t.Errorf("%s: keeps the settings of %s on remove = %v, want %v", path, moved, got, want)
+		}
+		if c.keepsSettingsOnRemove("acme/other") {
+			t.Errorf("%s: keeps the settings of a package no setting moved to", path)
+		}
+	}
+}

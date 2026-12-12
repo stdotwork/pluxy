@@ -956,7 +956,7 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files, those of its previous version too, and the settings it kept (`pluxy ext settings`); its accounts stay.
+Remove a package's files, those of its previous version too, and the settings it kept (`pluxy ext settings`); its accounts stay. The one exception is a package that a `config.yaml` setting was moved into (the prompt-cache keeper): it keeps its settings, so core does not install it again from that file.
 
 ### `pluxy ext update [id...]`
 
