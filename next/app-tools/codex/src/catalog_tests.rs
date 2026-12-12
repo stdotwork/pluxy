@@ -113,7 +113,7 @@ fn a_model_of_another_provider_gets_the_cores_non_codex_values() {
     m.non_codex = true;
     let out: Value = serde_json::from_slice(&apply(None, &[m], "").unwrap()).unwrap();
     let e = &out["models"][0];
-    assert_eq!(e["apply_patch_tool_type"], Value::Null);
+    assert_eq!(e["apply_patch_tool_type"], "freeform");
     assert_eq!(e["tool_mode"], "direct");
     assert_eq!(e["supports_search_tool"], false);
     assert_eq!(e["supports_image_detail_original"], false);

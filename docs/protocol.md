@@ -1044,8 +1044,10 @@ require a new protocol minor version (as with `codex.alpha_search`, `gemini.inte
 - For a model with `non_codex`, the extension clears `prefer_websockets`, `use_responses_lite`,
   `supports_reasoning_effort_updates`, `supports_search_tool` and an existing
   `supports_image_detail_original` to false, sets `service_tiers` to an empty array and
-  `tool_mode` to `"direct"`, and sets `apply_patch_tool_type`, `upgrade` and
-  `availability_nux` to null.
+  `tool_mode` to `"direct"`, and sets `upgrade` and `availability_nux` to null. It leaves
+  `apply_patch_tool_type` as the entry has it: with `freeform`, Codex offers `apply_patch` to the model, and where the
+  account's upstream takes no custom tools core sends it as a function and turns the model's call back into the
+  custom tool call Codex reads.
 
 #### The reply
 
