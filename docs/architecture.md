@@ -104,9 +104,10 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    An image or file the client names by an https URL goes to a Gemini upstream as `fileData` with
    its media type (told from the URL's extension or the file's name), only where the upstream
    fetches the URL itself: the Gemini API and Vertex AI at Google's own hosts (public or signed
-   URLs, 15 MB per file, <https://ai.google.dev/gemini-api/docs/file-input-methods>). Core never
-   fetches a client's URL. Any other Gemini upstream, Antigravity included, and a URL whose type
-   cannot be told, is a dropped loss.
+   URLs, 15 MB per file, <https://ai.google.dev/gemini-api/docs/file-input-methods>). A video URL
+   from Chat (`video_url`) or Responses (`input_video`) goes the same way, and a YouTube URL as
+   `video/mp4`. Core never fetches a client's URL. Any other Gemini upstream, Antigravity included,
+   and a URL whose type cannot be told, is a dropped loss.
    Before parsing, and again after, the request passes the revision's contribution registry
    (`next/internal/server/contributions.go`): the body step may edit or refuse the body, so the parsed
    request, the native body and the request log all come from the edited one; the step after parsing
