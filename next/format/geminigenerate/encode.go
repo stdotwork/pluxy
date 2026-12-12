@@ -32,7 +32,8 @@ var safetyOff = []map[string]string{
 }
 
 type encoder struct {
-	losses []llm.Loss
+	losses     []llm.Loss
+	remoteURLs bool
 }
 
 func (e *encoder) lose(kind, path, detail string) {
@@ -82,10 +83,13 @@ type EncodeOptions struct {
 	// declarations when toolConfig.includeServerSideToolInvocations is true: the Gemini API at its
 	// own host, not Vertex AI.
 	ToolCombination bool
+	// RemoteURLs is set for an upstream that fetches an https URL named in a file part itself:
+	// the Gemini API at its own host and Vertex AI.
+	RemoteURLs bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
-	e := &encoder{}
+	e := &encoder{remoteURLs: opts.RemoteURLs}
 	req, lowered := clienttools.Lower(req)
 	e.losses = append(e.losses, lowered...)
 	o := req.Options
@@ -575,7 +579,7 @@ func (e *encoder) parts(it llm.Item, msgPath string, textDocs bool) (parts []jso
 			part = map[string]any{"text": p.Text}
 		case llm.PartImage, llm.PartFile:
 			var problem string
-			part, problem = media(p)
+			part, problem = e.media(p)
 			if problem != "" {
 				e.lose(llm.LossDropped, pp, "GenerateContent cannot take this "+p.Type+": "+problem)
 				dropped = true
@@ -644,7 +648,7 @@ func InlineImage(url string) (mediaType, data, problem string) {
 	return mediaType, data, problem
 }
 
-func media(p llm.Part) (map[string]any, string) {
+func (e *encoder) media(p llm.Part) (map[string]any, string) {
 	url := p.URL
 	if p.Type == llm.PartFile && p.FileData != "" {
 		url = p.FileData
@@ -673,10 +677,13 @@ func media(p llm.Part) (map[string]any, string) {
 	if url != "" && p.Origin != nil && p.Origin.Format == format {
 		return map[string]any{"fileData": map[string]any{"fileUri": url}}, ""
 	}
-	if !geminiFileURI(url) {
-		return nil, "GenerateContent takes a URL only as a Files API URI (/v1/files/ or /v1beta/files/)"
+	if geminiFileURI(url) {
+		return map[string]any{"fileData": map[string]any{"fileUri": url}}, ""
 	}
-	return map[string]any{"fileData": map[string]any{"fileUri": url}}, ""
+	if e.remoteURLs && wirecase.HasScheme(url, "https") {
+		return remoteFile(p, url)
+	}
+	return nil, "GenerateContent takes a URL only as a Files API URI (/v1/files/ or /v1beta/files/)"
 }
 
 func geminiFileURI(raw string) bool {
