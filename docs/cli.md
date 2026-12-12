@@ -592,7 +592,8 @@ Every account and its state. `QUOTA` is the most used window of the account's la
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
-the one thing that brings the account back, as a command where there is one.
+the one thing that brings the account back, as a command where there is one. An account that only
+shows its quota (`quota_only`) has `(quota only)` after its `HEALTH`.
 
 ### `pluxy account enable <id>`
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -21,6 +22,9 @@ func runAccountList(x *invocation) error {
 			health := dash(a.Health.State)
 			if a.Health.Source == management.SourceUnverified {
 				health += " (unverified)"
+			}
+			if a.QuotaOnly {
+				health += " (" + leftOutWords[route.LeftQuotaOnly] + ")"
 			}
 			until := "-"
 			switch {
