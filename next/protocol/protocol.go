@@ -947,7 +947,7 @@ func ReadFrameLimit(r io.Reader, v any, limit int) error {
 const readChunk = 1 << 20
 
 func readBody(r io.Reader, n int) ([]byte, error) {
-	buf := make([]byte, min(n, readChunk))
+	buf := make([]byte, chunkFor(0, n))
 	for filled := 0; filled < n; {
 		if filled == len(buf) {
 			buf = growTo(buf, n)

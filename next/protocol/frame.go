@@ -27,8 +27,15 @@ type FrameReader struct {
 
 func NewFrameReader(r io.Reader) *FrameReader { return &FrameReader{r: r} }
 
+func chunkFor(have, n int) int {
+	if n <= 2*readChunk {
+		return n
+	}
+	return min(n, max(2*have, readChunk))
+}
+
 func growTo(buf []byte, n int) []byte {
-	bigger := make([]byte, min(n, 2*len(buf)))
+	bigger := make([]byte, chunkFor(len(buf), n))
 	copy(bigger, buf)
 	return bigger
 }

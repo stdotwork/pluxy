@@ -57,3 +57,14 @@ func TestAFrameOfSeveralChunksReadsWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestAFrameUpToTwiceTheChunkIsAllocatedInOneStep(t *testing.T) {
+	for _, tc := range []struct{ have, n, want int }{
+		{0, 300, 300}, {4096, 64 << 10, 64 << 10}, {4096, 2 * readChunk, 2 * readChunk},
+		{0, 2*readChunk + 1, readChunk}, {readChunk, 8 * readChunk, 2 * readChunk}, {4 * readChunk, 5 * readChunk, 5 * readChunk},
+	} {
+		if got := chunkFor(tc.have, tc.n); got != tc.want {
+			t.Errorf("chunkFor(%d, %d) = %d, want %d", tc.have, tc.n, got, tc.want)
+		}
+	}
+}
