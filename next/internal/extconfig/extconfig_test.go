@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -167,7 +168,7 @@ func TestStoreSavesPrivatelyAndRefusesWithoutSaving(t *testing.T) {
 	if want := (Stored{Values: Values{"name": json.RawMessage(`"n"`), "token": json.RawMessage(`"token-text"`)}, WriteOnly: []string{"token"}}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after a refused change: %s", got)
 	}
-	for _, id := range []string{"../x", "pub/../../x", "pub", "/abs", "pub/a/b"} {
+	for _, id := range []string{"../x", "pub/../../x", "pub", "/abs", "pub/a/b", "Pub/ext", "pub/Ext", "pub/ext_x", "pub/.x", "pub/ext x", "pub/ext\\x"} {
 		if _, err := st.Load(id); err == nil {
 			t.Errorf("Load(%q) accepted", id)
 		}
@@ -428,6 +429,21 @@ func TestAValueStoredBeforeItsFieldWasPromotedIsKeptNotShown(t *testing.T) {
 	}
 	if string(next.Values["api_key"]) != `"stored-before-key"` || !reflect.DeepEqual(next.WriteOnly, []string{"api_key"}) {
 		t.Fatalf("after the next change: %+v", next)
+	}
+}
+
+func TestStoreSaysTheRealSizeLimitOfAFileItRefuses(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "pub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	big := `{"values": {"name": "` + strings.Repeat("x", maxFile) + `"}}`
+	if err := os.WriteFile(filepath.Join(dir, "pub", "ext.json"), []byte(big), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewStore(dir).Load("pub/ext")
+	if want := fmt.Sprintf("larger than %d MiB", maxFile>>20); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("Load of a file over the limit = %v, want it to say %q", err, want)
 	}
 }
 
