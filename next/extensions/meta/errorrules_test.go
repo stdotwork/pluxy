@@ -25,7 +25,7 @@ func TestUpstreamErrorRules(t *testing.T) {
 		{"400 the request caused", 400, `{"error":{"message":"Invalid billing address","type":"invalid_request_error"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := upstreamError(tc.status, []byte(tc.body), http.Header{}, "muse-x", now)
+			e := replyError(tc.status, []byte(tc.body), http.Header{}, "muse-x", now)
 			if e.Code != tc.code || e.Scope != tc.scope || e.Retryable != tc.retryable {
 				t.Errorf("code %q scope %q retryable %v, want %q on %q retryable %v", e.Code, e.Scope, e.Retryable, tc.code, tc.scope, tc.retryable)
 			}

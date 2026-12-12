@@ -24,7 +24,7 @@ func TestTooManyRequestsWaitsForTheDocumentedReset(t *testing.T) {
 		{"quota", `{"error":{"message":"You exceeded your current quota, please check your plan and billing details."}}`, llm.CodeQuota, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			e := upstreamError(429, []byte(tc.body), resetHeaders(), "muse-x", now)
+			e := replyError(429, []byte(tc.body), resetHeaders(), "muse-x", now)
 			if e.Code != tc.code || e.RetryAfterMS != tc.want {
 				t.Errorf("code %q retry_after_ms %d, want %q %d", e.Code, e.RetryAfterMS, tc.code, tc.want)
 			}
