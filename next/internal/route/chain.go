@@ -43,8 +43,6 @@ func (s Step) String() string {
 	return out
 }
 
-var providerID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
-
 func needsEscape(s Step) bool {
 	text := s.Model
 	if s.Kind != "" {
@@ -57,7 +55,7 @@ func needsEscape(s Step) bool {
 		rest := text[i+1:]
 		beforeColon, _, _ := strings.Cut(rest, ":")
 		provider, kind, hasKind := strings.Cut(beforeColon, "+")
-		if (provider == "" || providerID.MatchString(provider)) && (!hasKind || kind != "") {
+		if (provider == "" || protocol.ValidPackageID(provider)) && (!hasKind || kind != "") {
 			return true
 		}
 	}
