@@ -240,7 +240,9 @@ too. `If-Match: *` and a call without `If-Match` write whatever the file holds. 
 and `POST /setup/switch` check `If-Match` before they start, since installing a pick or a switch's
 own steps change the file. `POST /setup/switch/back` and the connect calls take no `If-Match`: each
 changes only what it names (the address it put back, its own client key), in the file as it is when
-it writes. `base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
+it writes. The panel sends `If-Match` with a CLIProxyAPI import or switch it ran a dry run of first,
+with the version it read before that dry run, and so does `pluxy switch cpa` once its plan is confirmed.
+`base_hash` in the bodies of `PUT /config` and `PATCH /settings` does the same
 with 409 `conflict`. The panel and the app send `base_hash` with each setting changed on their
 settings and routing pages: when only other settings changed since they read, they send the change
 again on the new version, and when the same setting changed, they show its new value and say the

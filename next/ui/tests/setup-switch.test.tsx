@@ -15,6 +15,7 @@ import {
   IMPORT,
   must,
   press,
+  SEEN_VERSION,
   tick,
   withPart,
   world,
@@ -584,6 +585,22 @@ test("a refusal shows core's own words, and Check again looks at the computer ag
   expect(w.sent("POST", "/setup/scan").length).toBe(scans + 1);
   expect(state(m.root)).toBe("preview");
   expect(sentTo(w, "/setup/switch").map((b) => b.dry_run)).toEqual([true, true]);
+});
+
+test("the switch is sent with the config version read before its plan, and a stale one is refused with Check again", async () => {
+  const message = "the config file changed since it was read (If-Match names another version); read it again";
+  const { w, m } = await mountAt(CPA, (_, dry) =>
+    dry ? { status: 200, body: plan(dry) } : { status: 412, error: { code: "conflict", message } },
+  );
+  await pickSwitch(m);
+  expect(state(m.root)).toBe("preview");
+  await press(buttonIn(foot(m.root), "Switch now"));
+  expect(w.sent("POST", "/setup/switch").map((c) => c.ifMatch)).toEqual([undefined, SEEN_VERSION]);
+  expect(state(m.root)).toBe("refused");
+  expect(step(m.root).textContent).toContain(
+    `${message[0]?.toUpperCase()}${message.slice(1)}. Nothing changed.`,
+  );
+  expect(hasButton(foot(m.root), "Check again")).toBe(true);
 });
 
 test("a refusal to an already switched setup clears once Check again finds it switched", async () => {
