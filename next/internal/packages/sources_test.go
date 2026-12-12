@@ -455,8 +455,8 @@ func TestGitGateCarriesDigestCommitAndFactsAndRefusesAChangedRepo(t *testing.T) 
 	runGitCmd("-C", work, "push", "-q", bare, "main")
 
 	_, err = in.Fetch(context.Background(), Request{Source: src, AllowUnverified: true, ExpectSHA256: g.SHA256})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("changed git repo with old digest: %v, want ErrConflict", err)
+	if !errors.Is(err, ErrChanged) {
+		t.Fatalf("changed git repo with old digest: %v, want ErrChanged", err)
 	}
 	msg := err.Error()
 	if !strings.Contains(msg, src.String()) || !strings.Contains(msg, "Nothing was installed") ||
