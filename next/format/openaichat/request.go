@@ -583,6 +583,11 @@ type EncodeOptions struct {
 	RemoteMedia bool
 	TopK        bool
 	Modalities  bool
+	// CandidateCountAnyModel sends n for any model name, not only the OpenAI models that take it:
+	// set for an upstream whose own API documents n for all its models.
+	CandidateCountAnyModel bool
+	// CandidateCountMax is the largest n the upstream documents; zero means 128.
+	CandidateCountMax int
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -625,14 +630,18 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		}
 	}
 	caps := models.OpenAI(req.Model)
+	maxCandidates := maxChatCandidates
+	if opts.CandidateCountMax > 0 && opts.CandidateCountMax < maxCandidates {
+		maxCandidates = opts.CandidateCountMax
+	}
 	if n := req.Options.CandidateCount; !own && n > 1 {
 		switch {
 		case !opts.CandidateCount:
 			e.lose(llm.LossDropped, llm.CandidateCountPath(req), llm.CandidateCountUnsent)
-		case !caps.CandidateCount:
+		case !caps.CandidateCount && !opts.CandidateCountAnyModel:
 			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("Chat Completions model %q does not support translated n > 1", req.Model))
-		case n > maxChatCandidates:
-			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("Chat Completions n must be at most %d", maxChatCandidates))
+		case n > maxCandidates:
+			e.lose(llm.LossDropped, llm.CandidateCountPath(req), fmt.Sprintf("Chat Completions n must be at most %d", maxCandidates))
 		default:
 			v := n
 			out.N = &v
