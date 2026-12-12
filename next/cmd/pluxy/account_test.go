@@ -1539,6 +1539,34 @@ func TestCLIAccountListShowsFromHome(t *testing.T) {
 	}
 }
 
+func TestCLIAccountListMarksQuotaOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == management.Prefix+"/accounts" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"accounts":[` +
+				`{"id":"watch","public_id":"acc_1","name":"Ollama","extension":"pluxy/ollama-quota","source":"config","quota_only":true,"health":{"state":"ok"}},` +
+				`{"id":"serve","public_id":"acc_2","name":"Claude","extension":"pluxy/claude","source":"config","health":{"state":"ok"}}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	var out, errOut bytes.Buffer
+	code := runCLI([]string{"account", "list", "--url", srv.URL, "--key", "test-key"}, &out, &errOut, func(string) string { return "" })
+	if code != 0 || errOut.Len() != 0 {
+		t.Fatalf("account list: code=%d err=%q", code, errOut.String())
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		marked := strings.Contains(line, "quota only")
+		switch {
+		case strings.HasPrefix(line, "watch") && !marked:
+			t.Errorf("quota-only account line %q lacks the marker", line)
+		case strings.HasPrefix(line, "serve") && marked:
+			t.Errorf("serving account line %q has the marker", line)
+		}
+	}
+}
+
 func (f *fakeAccountCore) resetsSent() []map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
