@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,4 +79,43 @@ func rank(last bool) int {
 		return 1
 	}
 	return 0
+}
+
+func TestEveryLinkErrorIsTheEnvelope(t *testing.T) {
+	setTestHome(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(managementTestConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Start(Options{ConfigPath: path, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	h := c.LinkHandler(c.Management())
+	idle := httptest.NewRecorder()
+	h.ServeHTTP(idle, httptest.NewRequest(http.MethodPut, "/v0/link/requests", nil))
+	if idle.Code != http.StatusNotFound || errorCodeOf(t, idle) != "not_found" || idle.Header().Get("Allow") != "" {
+		t.Errorf("PUT /v0/link/requests on a pluxy that is no home = %d %s, want 404 not_found", idle.Code, idle.Body)
+	}
+	if rec := manageCall(t, c.Management(), http.MethodPost, "/devices/linking", `{"seconds":60}`); rec.Code != http.StatusOK {
+		t.Fatalf("POST /devices/linking = %d %s", rec.Code, rec.Body)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		code, allow  string
+	}{
+		{http.MethodGet, "/v0/link/no-such-route", http.StatusNotFound, "not_found", ""},
+		{http.MethodPut, "/v0/link/requests", http.StatusMethodNotAllowed, "method_not_allowed", "POST"},
+		{http.MethodPost, "/v0/link/requests/abc", http.StatusMethodNotAllowed, "method_not_allowed", "DELETE, GET, HEAD"},
+		{http.MethodPost, "/v0/link/connect", http.StatusMethodNotAllowed, "method_not_allowed", "GET, HEAD"},
+		{http.MethodGet, "/v0/link/device", http.StatusMethodNotAllowed, "method_not_allowed", "DELETE"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.status || rec.Header().Get("Content-Type") != "application/json" || errorCodeOf(t, rec) != tc.code || rec.Header().Get("Allow") != tc.allow {
+			t.Errorf("%s %s = %d %s, Allow %q, %q; want %d %s, Allow %q", tc.method, tc.path, rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("Allow"), rec.Body, tc.status, tc.code, tc.allow)
+		}
+	}
 }

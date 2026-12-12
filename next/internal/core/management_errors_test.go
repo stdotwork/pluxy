@@ -28,7 +28,7 @@ func TestManagementErrorTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	given, err := handlerErrorCodes(t, llmConsts, ".", "../server", "../manage")
+	given, err := handlerErrorCodes(t, llmConsts, ".", "../server", "../manage", "../manage/respond")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func calledName(fun ast.Expr) string {
 			return f.Sel.Name
 		}
 	case *ast.Ident:
-		if f.Name == "importError" {
+		if f.Name == "importError" || f.Name == "Error" {
 			return f.Name
 		}
 	}

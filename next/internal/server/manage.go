@@ -190,30 +190,8 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Management) route(w http.ResponseWriter, r *http.Request) {
-	h, pattern := m.mux.Handler(r)
-	if pattern != "" {
-		m.mux.ServeHTTP(w, r)
-		return
-	}
-	miss := &unrouted{header: http.Header{}}
-	h.ServeHTTP(miss, r)
-	if miss.status == http.StatusMethodNotAllowed {
-		allow := miss.header.Get("Allow")
-		w.Header().Set("Allow", allow)
-		respond.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", fmt.Sprintf("%s takes %s, not %s", r.URL.Path, allow, r.Method))
-		return
-	}
-	respond.Error(w, http.StatusNotFound, "not_found", "no management route at "+r.URL.Path)
+	respond.Mux(m.mux, w, r, "management")
 }
-
-type unrouted struct {
-	header http.Header
-	status int
-}
-
-func (u *unrouted) Header() http.Header         { return u.header }
-func (u *unrouted) Write(b []byte) (int, error) { return len(b), nil }
-func (u *unrouted) WriteHeader(status int)      { u.status = status }
 
 func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool) {
 	g := m.throttle.gateFor(r)
