@@ -611,11 +611,17 @@ keeps the files as they were, to put them back.
   valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
   model of its Opus, Sonnet and Haiku; without it, the tool keeps the models it has, and a tool not yet
   pointed at pluxy gets Claude Code's own models, or the best match among the models core serves when
-  core serves none of those. For Codex, `model` must be one core serves that Codex has a template for;
-  without it, the tool keeps its model when its model catalog or the models core serves list it, else
-  core picks the best match. Codex
-  also gets a model catalog file, `~/.codex/pluxy-model-catalog.json`, listing the models core serves
-  that Codex has a template for; 422 `refused` when there is none ("add an account first").
+  core serves none of those. Codex gets its model list in one of two ways, by the version `codex
+  --version` reports on core's machine. From 0.166.0, the connect puts `model_catalog_url` (core's
+  own `/v1/models`) in the `[model_providers.pluxy]` table, and Codex reads the catalog from core with
+  the tool's key each time it starts: no model list file is written, and an existing
+  `pluxy-model-catalog.json` is left as it is. For `model`, core then takes any model it serves
+  (422 `refused` when it serves none: "add an account first"); without it, the tool keeps its model when
+  core serves it, else core picks the best match, a model of a Codex account first. Before 0.166.0, and
+  when the version cannot be read, Codex gets a model catalog file, `~/.codex/pluxy-model-catalog.json`,
+  listing the models core serves that Codex has a template for, and `model` must be one of them (422
+  `refused` when there is none); without it, the tool keeps its model when its model catalog or the
+  models core serves list it, else core picks the best match.
 - Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
   in the home folder of the user core runs as. When the tool's folder (`~/.claude`, `~/.codex`) does
   not exist yet (the tool has not run on the machine), its add-on makes it. Every other setting in the file stays as written;

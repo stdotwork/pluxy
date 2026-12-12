@@ -71,6 +71,7 @@ const codex = (state: string, applied = false) => ({
     agents: { enabled: true, max_threads: null, model: "", effort: "", interrupt: true },
     models: [codexModel("gpt-6.1-sol")],
     approval_model: "",
+    catalog_by: "file",
   },
 });
 const desktop = (state: string, applied = false) => ({
@@ -954,6 +955,27 @@ describe("models", () => {
     expect(text).toContain("Codex 0.167 and later lists conversations from every provider when you resume");
     expect(text).toContain("conversations started with openai are not listed there");
     expect(text).not.toContain("stay hidden from resume");
+  });
+
+  test("Codex by the catalog URL starts with a model pluxy serves, has no model list to import, and Connect sends none", async () => {
+    const ch = channel();
+    const page = await mount(() => <CodexPage />, ch.invoke, ["gpt-6.1-sol", "gpt-6-luna"]);
+    const read = codex("not-configured") as { settings: Record<string, unknown> };
+    ch.reads[0]?.answer({
+      ...read,
+      settings: { ...read.settings, catalog_by: "url", models: [], model: null },
+    });
+    await settle();
+    const text = page.text();
+    expect(text).toContain("Codex reads its models from pluxy each time it starts.");
+    expect(text).not.toContain("Import models from pluxy");
+    expect(text).not.toContain("Approval model");
+    expect(page.canPress("Connect Codex")).toBe(true);
+    await page.click("Connect Codex");
+    const [apply] = applies(ch);
+    expect(apply?.input).toMatchObject({ catalog: "url", model: "gpt-6.1-sol" });
+    expect(apply?.input).not.toHaveProperty("models");
+    expect(apply?.input).not.toHaveProperty("approval_model");
   });
 
   test("Codex's Connect is held, with its reason, until a default model from the list is chosen", async () => {
