@@ -88,11 +88,6 @@ func fixToolSchemas(tools []json.RawMessage, path string, lose func(path, detail
 	return changed
 }
 
-func fixSchema(schema json.RawMessage) (json.RawMessage, bool) {
-	out, changed, _ := fixSchemaForMode(schema, false)
-	return out, changed
-}
-
 func fixSchemaForMode(schema json.RawMessage, strict bool) (out json.RawMessage, changed, strictOff bool) {
 	dec := json.NewDecoder(bytes.NewReader(schema))
 	dec.UseNumber()
