@@ -95,7 +95,7 @@ func TestClientModelsSharedProvider(t *testing.T) {
 	entry := codextest.CatalogEntry("gpt-fake", 1)
 	entry["prefer_websockets"], entry["supports_search_tool"] = true, true
 	got := catalogForTest(t, "", catalogModel{name: "shared", upstream: "gpt-fake", nonCodex: true, entry: entry})[0]
-	want := map[string]any{"prefer_websockets": false, "service_tiers": []any{}, "apply_patch_tool_type": nil, "tool_mode": "direct", "use_responses_lite": false, "supports_reasoning_effort_updates": false, "upgrade": nil, "availability_nux": nil, "supports_search_tool": false}
+	want := map[string]any{"prefer_websockets": false, "service_tiers": []any{}, "apply_patch_tool_type": "freeform", "tool_mode": "direct", "use_responses_lite": false, "supports_reasoning_effort_updates": false, "upgrade": nil, "availability_nux": nil, "supports_search_tool": false}
 	for k, v := range want {
 		if !reflect.DeepEqual(got[k], v) {
 			t.Errorf("shared %s = %v, want %v", k, got[k], v)
