@@ -32,6 +32,7 @@ type target struct {
 	config           string
 	configFrom       configSource
 	shadowed         string
+	strayFolder      string
 	noKey            string
 	notStarted       bool
 }
@@ -69,11 +70,18 @@ func exists(path string) bool {
 }
 
 func defaultConfig(getenv func(string) string) (path string, src configSource, err error) {
-	if exists(home.ConfigName) {
+	if exists(home.ConfigName) && server.IsConfigFile(home.ConfigName) {
 		return home.ConfigName, fromFolder, nil
 	}
 	p, err := home.Config(getenv)
 	return p, fromHome, err
+}
+
+func strayFolderFile() string {
+	if !exists(home.ConfigName) || server.IsConfigFile(home.ConfigName) {
+		return ""
+	}
+	return absPath(home.ConfigName)
 }
 
 func findCore(w where) (target, error) {
@@ -105,6 +113,9 @@ func findCore(w where) (target, error) {
 		return t, nil
 	}
 	t.config, t.configFrom = path, src
+	if src == fromHome {
+		t.strayFolder = strayFolderFile()
+	}
 	if src == fromFolder {
 		if hp, err := home.Config(w.getenv); err == nil && exists(hp) {
 			t.shadowed = hp
@@ -370,10 +381,14 @@ func pickConfig(w where) (string, configSource, error) {
 		return path, src, nil
 	}
 	var b strings.Builder
+	folder := "there is no config.json in this folder"
+	if stray := strayFolderFile(); stray != "" {
+		folder = fmt.Sprintf("%s is not a pluxy config (it has none of pluxy's keys), so pluxy skipped it", stray)
+	}
 	if w.local {
-		b.WriteString("no management key: none was given with --key or PLUXY_MANAGEMENT_KEY, and there is no config.json in this folder")
+		b.WriteString("no management key: none was given with --key or PLUXY_MANAGEMENT_KEY, and " + folder)
 	} else {
-		b.WriteString("no core to call: there is no config.json in this folder")
+		b.WriteString("no core to call: " + folder)
 	}
 	if err != nil {
 		fmt.Fprintf(&b, ", and pluxy's home cannot be found (%v)", err)
@@ -473,6 +488,9 @@ func (t target) describe() string {
 	}
 	if t.shadowed != "" && (t.urlFrom == fromConfig || t.keyFrom == fromConfig) {
 		fmt.Fprintf(&b, "; pluxy's home has a config too, %s, which was not read: config.json in the current folder comes first", t.shadowed)
+	}
+	if t.strayFolder != "" && (t.urlFrom == fromConfig || t.keyFrom == fromConfig) {
+		fmt.Fprintf(&b, "; %s is not a pluxy config (it has none of pluxy's keys), so it was skipped", t.strayFolder)
 	}
 	return b.String()
 }

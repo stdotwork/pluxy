@@ -154,7 +154,7 @@ func parsePluxyUse(text string) (pluxyUse, bool) {
 	return u, len(u.words) > 0
 }
 
-var cliFlags = []string{"json", "verbose", "config", "url", "key", "h", "help"}
+var cliFlags = []string{"json", "verbose", "config", "url", "key", "fields", "h", "help"}
 
 func commandFlags(cmd *command) []string {
 	fs := flag.NewFlagSet(cmd.words, flag.ContinueOnError)
@@ -172,7 +172,7 @@ var plannedCommands = []string{"config validate", "config apply", "ext config"}
 
 func checkPluxyUse(u pluxyUse) string {
 	switch u.words[0] {
-	case "serve", "init", "help":
+	case "serve", "init", "help", "version", "completion":
 		return ""
 	}
 	cmd, rest := find(u.words)
@@ -181,6 +181,9 @@ func checkPluxyUse(u pluxyUse) string {
 			if strings.HasPrefix(strings.Join(u.words, " "), p) {
 				return ""
 			}
+		}
+		if groupPrefix(u.words[0]) != "" && len(u.words) == 1 {
+			return ""
 		}
 		if groupPrefix(u.words[0]) != "" {
 			return fmt.Sprintf("pluxy %s is not a command: %s", strings.Join(u.words[:min(len(u.words), 2)], " "), commandHint(u.words[0]))
@@ -211,7 +214,7 @@ func commandHint(group string) string {
 		}
 	}
 	if group == "" {
-		out = append(out, "serve", "init", "help")
+		out = append(out, "serve", "init", "help", "version", "completion")
 		return "the commands are " + strings.Join(out, ", ") + " (pluxy help lists them); name one of them or take the line out"
 	}
 	return "the commands in the group are " + strings.Join(out, ", ") + "; name one of them or take the line out"

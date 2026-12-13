@@ -26,7 +26,7 @@ var stderrIsTerminal = func(w io.Writer) bool {
 	return ok && isInteractive(r)
 }
 
-var logsErrorsCommand = command{words: "logs errors", args: []string{"name"}, optional: true,
+var logsErrorsCommand = command{words: "log errors", aliases: []string{"logs errors"}, args: []string{"name"}, optional: true,
 	routes:  []string{"GET /request-error-logs", "GET /request-error-logs/{name}"},
 	summary: "the error logs, or one error log's text",
 	run: func(x *invocation) error {
@@ -47,7 +47,7 @@ var logsErrorsCommand = command{words: "logs errors", args: []string{"name"}, op
 		})
 	}}
 
-var logsRequestCommand = command{words: "logs request", args: []string{"id"},
+var logsRequestCommand = command{words: "log request", aliases: []string{"logs request"}, args: []string{"id"},
 	routes:  []string{"GET /request-log-by-id/{id}"},
 	summary: "the request log of the request with a trace ID",
 	run: func(x *invocation) error {
@@ -62,14 +62,14 @@ func (x *invocation) explainNoRequestLog(err error) error {
 	}
 	var s management.Settings
 	if _, serr := x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &s); serr != nil || s.Observability.Logs.RequestLog {
-		return withNextStep{err, "pluxy requests shows the trace IDs of the requests being served, and pluxy usage export those of finished ones"}
+		return withNextStep{err, "pluxy request list shows the trace IDs of the requests being served, and pluxy usage export those of finished ones"}
 	}
 	named := *ae
 	named.Message += `; request logging is off, so only requests that failed are logged. Set "logs": {"request_log": true} in core's config file, run pluxy reload, then send the request again`
 	return &named
 }
 
-var logsClearCommand = command{words: "logs clear", routes: []string{"DELETE /logs"},
+var logsClearCommand = command{words: "log clear", aliases: []string{"logs clear"}, routes: []string{"DELETE /logs"},
 	summary: "empty main.log and delete its rotated files; request logs and error logs stay",
 	run: func(x *invocation) error {
 		var r management.LogsCleared

@@ -132,7 +132,7 @@ func TestLogsArguments(t *testing.T) {
 	if code := runCLI([]string{"help"}, &help, io.Discard, func(string) string { return "" }); code != 0 {
 		t.Fatalf("help: %d", code)
 	}
-	for _, want := range []string{"logs errors [name]", "logs request <id>", "logs clear", "usage export"} {
+	for _, want := range []string{"log errors [name]", "log request <id>", "log clear", "usage export"} {
 		if !strings.Contains(help.String(), want) {
 			t.Errorf("help does not list %q:\n%s", want, help.String())
 		}

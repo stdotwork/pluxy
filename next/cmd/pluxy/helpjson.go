@@ -21,28 +21,81 @@ type helpExample struct {
 }
 
 type helpCommand struct {
-	Command  string        `json:"command"`
-	Usage    string        `json:"usage"`
-	Summary  string        `json:"summary"`
-	Flags    []helpFlag    `json:"flags"`
-	Examples []helpExample `json:"examples"`
+	Command     string        `json:"command"`
+	Usage       string        `json:"usage"`
+	Summary     string        `json:"summary"`
+	GlobalFlags *bool         `json:"global_flags,omitempty"`
+	Flags       []helpFlag    `json:"flags"`
+	Examples    []helpExample `json:"examples"`
+}
+
+func flagsOf(fs *flag.FlagSet, skip map[string]bool) []helpFlag {
+	out := []helpFlag{}
+	fs.VisitAll(func(f *flag.Flag) {
+		if skip[f.Name] {
+			return
+		}
+		value, usage := flag.UnquoteUsage(f)
+		out = append(out, helpFlag{Name: f.Name, Value: value, Default: f.DefValue, Usage: usage})
+	})
+	return out
+}
+
+func globalFlagSet() (map[string]bool, []helpFlag) {
+	fs, _, _, _, _, _ := flagSetFor(&command{}, new(opts))
+	names := map[string]bool{}
+	fs.VisitAll(func(f *flag.Flag) { names[f.Name] = true })
+	return names, flagsOf(fs, nil)
+}
+
+func ownFlagsCommand(name, usage, summary string, define func(*flag.FlagSet)) helpCommand {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	define(fs)
+	no := false
+	hc := helpCommand{Command: name, Usage: usage, Summary: summary, GlobalFlags: &no, Flags: flagsOf(fs, nil), Examples: []helpExample{}}
+	for _, e := range commandExamples[name] {
+		hc.Examples = append(hc.Examples, helpExample{Line: e.line, What: e.what})
+	}
+	return hc
+}
+
+func standaloneCommands() []helpCommand {
+	return []helpCommand{
+		ownFlagsCommand("serve", "pluxy serve [flags]", "run core in the foreground until Ctrl-C (pluxy with no command does too)", func(fs *flag.FlagSet) { defineServeFlags(fs) }),
+		ownFlagsCommand("init", "pluxy init [flags]", "write a first config with a new client key and management key, without starting core", func(fs *flag.FlagSet) { defineInitFlags(fs) }),
+		ownFlagsCommand("version", "pluxy version [--json]", "print the build's version, commit and build date", func(fs *flag.FlagSet) { defineVersionFlags(fs) }),
+		{Command: "completion", Usage: "pluxy completion <bash|zsh|fish|powershell>", Summary: "print the script that completes pluxy commands and flags in that shell", Flags: []helpFlag{}, Examples: []helpExample{
+			{Line: "pluxy completion bash > /etc/bash_completion.d/pluxy"},
+			{Line: "pluxy completion zsh > \"${fpath[1]}/_pluxy\""},
+		}},
+	}
 }
 
 func helpJSON(w io.Writer, prefix string) {
+	globalNames, global := globalFlagSet()
 	out := struct {
-		Commands []helpCommand `json:"commands"`
-	}{Commands: []helpCommand{}}
+		GlobalFlags []helpFlag    `json:"global_flags"`
+		Commands    []helpCommand `json:"commands"`
+	}{GlobalFlags: global, Commands: []helpCommand{}}
+	for _, hc := range standaloneCommands() {
+		if strings.HasPrefix(hc.Command+" ", prefix) {
+			out.Commands = append(out.Commands, hc)
+		}
+	}
 	for i := range commands {
 		c := &commands[i]
 		if !strings.HasPrefix(c.words+" ", prefix) {
 			continue
 		}
-		hc := helpCommand{Command: c.words, Usage: "pluxy " + c.words + argsUsage(c), Summary: c.summary, Flags: []helpFlag{}, Examples: []helpExample{}}
+		hc := helpCommand{Command: c.words, Usage: "pluxy " + c.words + argsUsage(c), Summary: c.summary, Examples: []helpExample{}}
 		fs, _, _, _, _, _ := flagSetFor(c, new(opts))
-		fs.VisitAll(func(f *flag.Flag) {
-			value, usage := flag.UnquoteUsage(f)
-			hc.Flags = append(hc.Flags, helpFlag{Name: f.Name, Value: value, Default: f.DefValue, Usage: usage})
-		})
+		if c.noCore || c.alone {
+			no := false
+			hc.GlobalFlags = &no
+			hc.Flags = flagsOf(fs, nil)
+		} else {
+			hc.Flags = flagsOf(fs, globalNames)
+		}
 		for _, e := range commandExamples[c.words] {
 			hc.Examples = append(hc.Examples, helpExample{Line: e.line, What: e.what})
 		}

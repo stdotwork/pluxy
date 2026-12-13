@@ -298,6 +298,16 @@ type AccountCheck struct {
 	At     *time.Time `json:"at,omitempty"`
 }
 
+type RouteEntry struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+}
+
+type IndexReply struct {
+	ManagementAPI int          `json:"management_api"`
+	Routes        []RouteEntry `json:"routes"`
+}
+
 type AccountsReply struct {
 	Accounts []Account `json:"accounts"`
 }
@@ -336,6 +346,7 @@ type AddAccountRequest struct {
 	ID            string            `json:"id"`
 	Extension     string            `json:"extension,omitempty"`
 	Method        string            `json:"method"`
+	Label         string            `json:"label,omitempty"`
 	Input         map[string]string `json:"input,omitempty"`
 	ProxyURL      string            `json:"proxy_url,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`

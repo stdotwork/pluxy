@@ -1431,8 +1431,8 @@ func TestCLIAccountUnknownSubcommand(t *testing.T) {
 		!strings.Contains(errOut, "account add <provider>") || !strings.Contains(errOut, "account import <file>") {
 		t.Fatalf("account frobnicate: code=%d out=%q err=%q, want 2, the name and the valid ones", code, out, errOut)
 	}
-	if _, errOut, code := f.run("account"); code != 2 || !strings.Contains(errOut, "needs a command") {
-		t.Errorf("pluxy account alone: %d %q", code, errOut)
+	if out, errOut, code := f.run("account"); code != 0 || errOut != "" || !strings.Contains(out, "usage: pluxy account <command>") {
+		t.Errorf("pluxy account alone: %d %q %q, want the group's help and exit 0", code, out, errOut)
 	}
 }
 

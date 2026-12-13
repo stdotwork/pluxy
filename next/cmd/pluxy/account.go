@@ -305,7 +305,7 @@ func runAccountAdd(x *invocation) error {
 	}
 	var reply management.LoginReply
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/accounts", nil, management.AddAccountRequest{
-		ID: id, Extension: ext.Extension, Method: method.Method, Input: input,
+		ID: id, Extension: ext.Extension, Method: method.Method, Label: x.opts.label, Input: input,
 		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy,
 	}, &reply)
 	if err != nil {
