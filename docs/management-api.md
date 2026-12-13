@@ -175,6 +175,7 @@ caller that sends no forwarding header counts as from this machine (above).
   | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account |
   | 409 | `in_config` | The account is set in core's config file, so the call cannot change it: it is signed in to, renewed and removed only there, and on a CLIProxyAPI `config.yaml` it changes only there |
   | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
+  | 409 | `same_account` | A file or key import is for an account core already stores under another ID (see [Sign-ins](#sign-ins)); nothing was added |
   | 409 | `link_closed` | `POST /link`: the pluxy at that address takes no link requests now ([link.md](link.md)) |
   | 409 | `logging_off` | `GET /logs` or `DELETE /logs` while logging to file is off |
   | 412 | `conflict` | A call that changes the config file sent an `If-Match` that names no version the file has now (see [Changing the config](#changing-the-config)) |
@@ -1447,7 +1448,12 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   a label a person gave), when both have one. Otherwise the sign-in ends `failed` with the code
   `different_account`, the account keeps its credential, and the message says to add the other account as
   a new one. A label a person gave stays; the provider's follows the new sign-in.
-- A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `state` is
+- A sign-in that adds an account (`POST /accounts`) and turns out to be for an account core already
+  stores for the same extension (when both have an identity, every field of the stored one matches,
+  letter case aside; when either has none, the key or token is the same) adds nothing: it ends `failed` with the code `same_account`, and
+  `same_as` names the stored account. Core keeps the new sign-in while it keeps the sign-in, so
+  `POST /logins/{id}/update-account` can put it on that account instead.
+- A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "same_as", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `state` is
   `pending`, `done`, `failed` or `cancelled`. `prompt` is what the sign-in needs now: an address to
   open, a code to type, or fields to fill in.
 - `from_this_computer` is `true` when the call that reads the sign-in came from the computer core
@@ -1465,6 +1471,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 | `GET /logins/{id}` | 200 with `{"login": {...}}`; 404 for an unknown login. Read it again until `state` is not `pending` |
 | `POST /logins/{id}/input` | `{"input": {"name": "value"}}`: sends the values a prompt asks for. 204 |
 | `DELETE /logins/{id}` | Cancels the sign-in. 204 |
+| `POST /logins/{id}/update-account` | Puts a sign-in that ended `same_account` on the account its `same_as` names, as a new sign-in to that account would (the account's names and settings stay). 200 with `{"login": {...}}`, now `done` with that account as `account`; 404 for an unknown sign-in (core forgets a sign-in 10 minutes after it ends) or a removed account; 409 `conflict` for a sign-in that holds nothing to put (it ended another way, or was put already) |
 
 ## Models
 

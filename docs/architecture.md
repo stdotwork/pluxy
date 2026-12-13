@@ -352,7 +352,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   catalog is the whole pool with or without a Codex account; the Pi adapter reads the same catalog.
   A model with no entry (an API-key account's, or while a list is unread) falls back to the
   hand-refreshed copy (`next/extensions/codex/client_models.json`, from `codex_client_models.json`
-  in the router-for-me/models repository). The extension's per-model service tiers, verbosity and
+  in the router-for-me/models repository). The Codex version the extension sends upstream (the
+  model list's `client_version` and the User-Agent) is the account's `codex_client_version` when set,
+  else the newest version a Codex client sent through pluxy since the extension started (its catalog
+  request's `client_version` or its `version` header), never older than the one the extension was
+  built with (`next/extensions/codex/clientversion.go`). The extension's per-model service tiers, verbosity and
   reasoning clamp read the account's own entry (`supported_reasoning_levels`, `service_tiers`,
   `support_verbosity`, kept in the extension's memory per account each time its list is read) and
   fall back to that copy for a field the entry lacks or gives in a form the extension cannot read, a
@@ -514,7 +518,9 @@ modalities, or an account that names its `models` itself, gets its images.
   renewal refused with `account_closed` (the provider put the account on hold) marks the record
   `on_hold`, stops renewals, and holds the account at once as `banned`; a
   renewed credential whose save fails is used and saved again until the save works or core stops; a
-  core that stops before a save works leaves the old credential on disk. Before each renewal core
+  core that stops before a save works leaves the old credential on disk. A stopping core starts no
+  renewal and waits up to 8 seconds for those already running before it stops the extensions
+  (`FinishRenewals`), so a renewal the provider answers in that time is saved. Before each renewal core
   notes in the record (`renewing`) that one is out; while a note that got no clear answer stands,
   core keeps using the access token and sends the refresh token again only shortly before it expires
   ([protocol.md](protocol.md#refresh)).

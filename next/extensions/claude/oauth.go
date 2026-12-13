@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,7 +57,7 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 	case "api_key":
 		return apiKeyLoginAt(ctx, set, call.Account.Settings, call.Input["api_key"], call.Input["base_url"])
 	case "setup_token":
-		return setupTokenLogin(call.Input["setup_token"])
+		return setupTokenLogin(ctx, set.BaseURL, call.Input["setup_token"])
 	}
 	return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 }
@@ -106,7 +107,7 @@ func subscriptionLogin(ctx context.Context, set settings, s sdk.LoginPrompter, i
 	return &protocol.Grant{Credential: tr.credential(time.Now()), Label: tr.Account.EmailAddress, Identity: tr.identity()}, nil
 }
 
-func setupTokenLogin(token string) (*protocol.Grant, error) {
+func setupTokenLogin(ctx context.Context, base, token string) (*protocol.Grant, error) {
 	token = strings.TrimSpace(token)
 	switch {
 	case token == "":
@@ -114,7 +115,27 @@ func setupTokenLogin(token string) (*protocol.Grant, error) {
 	case !isOAuthToken(token):
 		return nil, sdk.LoginRefused("this is not a setup token (a setup token starts with sk-ant-oat); add an API key with the api_key method")
 	}
-	return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}}, nil
+	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: token}
+	if _, err := setupTokenWorks(ctx, base, c); err != nil {
+		return nil, err
+	}
+	return &protocol.Grant{Credential: c}, nil
+}
+
+func setupTokenWorks(ctx context.Context, base string, c *protocol.Credential) (string, error) {
+	_, err := getJSON(ctx, c, base+usagePath)
+	var e *llm.Error
+	switch {
+	case err == nil:
+		return "Anthropic reads the setup token's usage", nil
+	case !errors.As(err, &e):
+		return "", err
+	case e.Status == http.StatusForbidden && strings.Contains(strings.ToLower(e.Message), "scope"):
+		return "Anthropic accepts the setup token (it may only send requests, so its usage is not shown)", nil
+	case e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden || e.Code == llm.CodeAuth || e.Code == llm.CodeAccountClosed:
+		return "", sdk.LoginRefused("Anthropic refused the setup token")
+	}
+	return "", e
 }
 
 func apiKeyLoginAt(ctx context.Context, set settings, existing json.RawMessage, key, address string) (*protocol.Grant, error) {
@@ -161,7 +182,7 @@ func apiKeyLogin(ctx context.Context, set settings, key string) (*protocol.Grant
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "enter an API key", Scope: llm.ScopeRequest}
 	}
 	if isOAuthToken(key) {
-		return setupTokenLogin(key)
+		return setupTokenLogin(ctx, set.BaseURL, key)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/v1/models?limit=1", nil)
 	if err != nil {

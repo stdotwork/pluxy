@@ -12,24 +12,19 @@ import (
 
 const codexOriginator = "codex-tui"
 
-var codexUserAgent = codexUserAgentFor(codexClientVersion)
-
 func codexUserAgentFor(version string) string {
 	return "codex-tui/" + version + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; " + version + ")"
 }
 
 func (s settings) clientVersion() string {
 	if s.CodexClientVersion == "" {
-		return codexClientVersion
+		return codexClients.current()
 	}
 	return s.CodexClientVersion
 }
 
 func (s settings) userAgent() string {
-	if s.CodexClientVersion == "" {
-		return codexUserAgent
-	}
-	return codexUserAgentFor(s.CodexClientVersion)
+	return codexUserAgentFor(s.clientVersion())
 }
 
 var passedHeaders = []string{
@@ -143,6 +138,7 @@ func setClientHeaders(h http.Header, req llm.Request, ur *upstreamRequest, s set
 	if req.Native != nil {
 		client = req.Native.Headers
 	}
+	codexClients.note(client["version"])
 	for _, name := range passedHeaders {
 		if v := client[name]; v != "" {
 			h.Set(name, v)

@@ -98,8 +98,8 @@ func proxyBase(s settings) string {
 
 func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
 	cred := call.Account.Credential
-	if cred != nil && cred.Kind != protocol.CredentialAPIKey {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "only an API key can be checked without a generation; a login is not checked", Scope: llm.ScopeCredential}
+	if cred != nil && cred.Kind == protocol.CredentialOAuth && cred.AccessToken == "" {
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "the sign-in has no access token yet; core renews it for the next request", Scope: llm.ScopeCredential}
 	}
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
@@ -108,6 +108,12 @@ func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, erro
 	tg, err := accountTarget(s, cred)
 	if err != nil {
 		return nil, err
+	}
+	if tg.cli {
+		if _, e := proxyGet(ctx, tg, s, "/billing"); e != nil {
+			return nil, e
+		}
+		return &protocol.CheckResult{Detail: "Grok reads the sign-in's billing"}, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tg.base+"/models", nil)
 	if err != nil {

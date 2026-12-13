@@ -499,11 +499,22 @@ func TestChangedPackageIsNotRun(t *testing.T) {
 func TestReloadKeepsThePackageWhoseFilesChangedButNeverStartsThem(t *testing.T) {
 	u := answeringUpstream(t)
 	srv := codextest.New(t)
-	base, pkgDir := packagesCore(t, u, srv, writeRegistry(t, codexArchive(t, "0.1.0"), ""), noWatch...)
+	pkgDir := filepath.Join(t.TempDir(), "packages")
+	cfg := packagesConfig(u, srv, writeRegistry(t, codexArchive(t, "0.1.0"), ""), pkgDir)
+	cfg["extensions"].(map[string]any)["pluxy/codex"].(map[string]any)["idle_stop_ms"] = 300
+	base, _, _ := runCoreArgs(t, cfg, noWatch...)
 	if code := manage(t, base, "POST", "/packages", map[string]any{"id": "pluxy/codex", "enable": true, "allow_unverified": true}, nil); code != http.StatusOK {
 		t.Fatalf("install: status %d", code)
 	}
 	waitStatus(t, base, "codex running", codexRunning)
+	waitStatus(t, base, "codex stopped until a request needs it", func(s coreStatus) bool {
+		for _, e := range s.Extensions {
+			if e.ID == "pluxy/codex" {
+				return e.State == "idle"
+			}
+		}
+		return false
+	})
 	manifest := filepath.Join(pkgDir, "pluxy", "codex", "0.1.0", "pluxy-extension.json")
 	b, err := os.ReadFile(manifest)
 	if err != nil {

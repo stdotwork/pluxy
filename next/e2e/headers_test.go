@@ -62,11 +62,15 @@ func (u *headerUpstream) posts(prefix string) []headerRequest {
 	defer u.mu.Unlock()
 	var out []headerRequest
 	for _, r := range u.seen {
-		if r.method == http.MethodPost && strings.HasPrefix(r.path, prefix+"/") {
+		if r.method == http.MethodPost && strings.HasPrefix(r.path, prefix+"/") && !accountCheck(r.path) {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+func accountCheck(path string) bool {
+	return strings.HasSuffix(path, "/v1internal:loadCodeAssist")
 }
 
 func pinned(t *testing.T, base, id, model string) (int, string) {

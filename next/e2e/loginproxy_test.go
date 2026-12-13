@@ -99,6 +99,22 @@ func TestSignInThroughALoginProxy(t *testing.T) {
 		t.Errorf("a proxy given for the sign-in was stored: %q", got)
 	}
 
+	again := newSOCKS5Proxy(t, true)
+	done("/accounts/once/login", map[string]any{"method": "device", "login_proxy_url": again.URL("socks5h")})
+	if seen, creds := again.seen(); len(seen) == 0 || seen[0] != "SOCKS "+strings.TrimPrefix(behindProxy, "http://") || creds[0] != proxyUser+":"+proxyPassword {
+		t.Errorf("signing in again did not go through the login proxy: it saw %v", seen)
+	}
+	if n := tokenExchanges(global, behindProxy); n != 0 || storedProxy("once") != "" {
+		t.Errorf("after signing in again: %d exchanges at the global proxy, stored proxy_url %q", n, storedProxy("once"))
+	}
+	removeAccount := func(id string) {
+		t.Helper()
+		if code := manage(t, base, "DELETE", "/accounts/"+id, nil, nil); code != http.StatusNoContent {
+			t.Fatalf("removing account %s: status %d", id, code)
+		}
+	}
+	removeAccount("once")
+
 	kept := newHTTPProxy(t, true)
 	done("/accounts", map[string]any{"id": "kept", "method": "device", "settings": settings(behindProxy),
 		"login_proxy_url": kept.URL("http"), "proxy_url": kept.URL("http")})
@@ -108,21 +124,14 @@ func TestSignInThroughALoginProxy(t *testing.T) {
 	if got, want := storedProxy("kept"), "http://redacted@"+kept.addr; got != want {
 		t.Errorf("the kept account's proxy_url is %q, want %q", got, want)
 	}
-
-	again := newSOCKS5Proxy(t, true)
-	done("/accounts/once/login", map[string]any{"method": "device", "login_proxy_url": again.URL("socks5h")})
-	if seen, creds := again.seen(); len(seen) == 0 || seen[0] != "SOCKS "+strings.TrimPrefix(behindProxy, "http://") || creds[0] != proxyUser+":"+proxyPassword {
-		t.Errorf("signing in again did not go through the login proxy: it saw %v", seen)
-	}
-	if n := tokenExchanges(global, behindProxy); n != 0 || storedProxy("once") != "" {
-		t.Errorf("after signing in again: %d exchanges at the global proxy, stored proxy_url %q", n, storedProxy("once"))
-	}
+	removeAccount("kept")
 
 	done("/accounts", map[string]any{"id": "inherits", "method": "device", "settings": settings(srv.URL)})
 	before := tokenExchanges(global, srv.URL)
 	if before != 1 {
 		t.Fatalf("a sign-in with no login proxy made %d token exchanges at the global proxy, want 1", before)
 	}
+	removeAccount("inherits")
 	done("/accounts", map[string]any{"id": "direct", "method": "device", "settings": settings(srv.URL), "login_proxy_url": "direct"})
 	if n := tokenExchanges(global, srv.URL); n != before {
 		t.Errorf("a sign-in told to use no proxy went through the global one (%d exchanges, %d before)", n, before)

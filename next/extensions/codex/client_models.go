@@ -58,6 +58,7 @@ func buildClientModels(body []byte) ([]byte, error) {
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "invalid Codex catalog request"}
 	}
+	codexClients.note(wire.Version)
 	entries := make([]map[string]json.RawMessage, 0, len(wire.Models))
 	templates := clientTemplates()
 	publicNames := make(map[string]string, len(wire.Models))

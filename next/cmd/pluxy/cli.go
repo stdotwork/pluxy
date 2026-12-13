@@ -53,6 +53,7 @@ type opts struct {
 	noWait                                         bool
 	loginProxy                                     string
 	keepProxy                                      bool
+	updateExisting                                 bool
 	showKey                                        bool
 	replace                                        bool
 	unverified                                     bool
@@ -219,24 +220,26 @@ var commands = []command{
 	extSettingsCommand,
 	{words: "account methods", routes: []string{"GET /login-methods"}, summary: "how each running extension can add an account: its sign-in methods and what each asks for",
 		run: runAccountMethods},
-	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}"},
+	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
 		summary: "add an account by signing in, following the sign-in to its end and asking for what it needs",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, acc_ and 8 hex digits)")
 			fs.StringVar(&o.label, "label", "", "a name for the account (one line, at most 64 characters)")
 			signInFlags(fs, o)
 			fs.BoolVar(&o.keepProxy, "keep-proxy", false, "with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it")
+			updateExistingFlag(fs, o)
 		},
 		run: runAccountAdd},
 	{words: "account login", args: []string{"id"}, routes: []string{"POST /accounts/{id}/login"},
 		summary: "sign in to an account again, following the sign-in as account add does",
 		flags:   signInFlags,
 		run:     runAccountLogin},
-	{words: "account finish", args: []string{"sign-in"}, routes: []string{"GET /logins/{id}", "GET /accounts", "POST /logins/{id}/input", "DELETE /logins/{id}"},
+	{words: "account finish", args: []string{"sign-in"}, routes: []string{"GET /logins/{id}", "GET /accounts", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
 		summary: "finish or check on a sign-in that is still running, such as one --no-wait left, following it as account add does",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			signInValueFlag(fs, o)
 			fs.BoolVar(&o.noWait, "no-wait", false, "send the values, read the sign-in once and stop, leaving it running in core")
+			updateExistingFlag(fs, o)
 		},
 		run: runAccountFinish},
 	{words: "account remove", args: []string{"id"}, routes: []string{"DELETE /accounts/{id}"}, summary: "remove an account and its credential",
