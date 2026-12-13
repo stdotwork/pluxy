@@ -40,6 +40,7 @@ usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <n
        pluxy-pack -out <folder> -app-tools <programs> [-platforms ...] [-extensions ...]
        pluxy-pack -keygen <path>
        pluxy-pack -sign <index.json> -sign-key <file.key>
+       pluxy-pack -sign-file <file> -sign-key <file.key>
 
 For every extension and platform it builds the program, writes
 <folder>/bundled/<publisher>-<name>-<version>-<goos>-<goarch>.tar.gz and lists every archive
@@ -70,6 +71,10 @@ public key line, which is what core is given to trust the key. The folder of <pa
 key_id to the key's, rewrites the index in place (two-space indent) and writes <index.json>.sig.
 It takes no other flag but -sign-key, and refuses an index that is not registry_version 1.
 
+-sign-file <file> signs any file, such as a release's SHA256SUMS, and writes the signature of its
+exact bytes beside it as <file>.sig, in the same layout. It changes nothing in the file and takes
+no other flag but -sign-key.
+
 With -clients it also packs every coding-tool add-on under ./app-tools whose kind is "client",
 for each platform a tool's manifest names among -platforms, from the program built beforehand at
 <programs>/<goos>-<goarch>/<program file name>, into <folder>/bundled/ and <folder>/bundled/index.json
@@ -82,6 +87,11 @@ With -core it also builds core, ./cmd/pluxy, into <folder>/pluxy (<folder>/pluxy
 targeting windows) with the digest of the index it just wrote stamped in, so core trusts the
 packages beside it as the ones it comes with. Without -clients, -core also builds and packs the
 coding-tool add-ons as with -clients build. It cannot be used with -dir or -app-tools.
+-core-archive <version> also stamps that version into core (as -core-ldflags with buildinfo.Version
+would) and writes <folder>/pluxy-<version>-<goos>-<goarch>.tar.gz: one folder of that name holding
+core (pluxy), the bundled folder core was stamped with, and THIRD_PARTY_NOTICES.md. Its files are
+sorted and carry no dates or owners, so the same inputs make the same archive. It is what
+install.sh downloads. The version is X.Y.Z or X.Y.Z-suffix.
 -core-platform names the platform to build core for (default: the single -platforms entry, or the
 platform this runs on) and -core-ldflags gives it further linker flags, such as
 -X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=1.2.3.
@@ -119,10 +129,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified, or verified with -sign-key)")
 	coreFlag := flags.Bool("core", false, "also build ./cmd/pluxy into <folder>/pluxy with the bundled index's digest stamped in, and pack coding-tool add-ons unless -clients is given")
 	corePlatformFlag := flags.String("core-platform", "", "with -core: the GOOS/GOARCH to build core for (default: the single -platforms entry, or the host platform)")
+	coreArchiveFlag := flags.String("core-archive", "", "with -core: stamp this version into core and write <out>/pluxy-<version>-<goos>-<goarch>.tar.gz holding core, its bundled folder and the notices")
 	coreLdflagsFlag := flags.String("core-ldflags", "", "with -core: further linker flags for core, such as -X .../buildinfo.Version=1.2.3")
 	signKeyFlag := flags.String("sign-key", "", "the secret key file (made by -keygen) that signs the index")
 	keygenFlag := flags.String("keygen", "", "make a key pair, <path>.key and <path>.pub, and print the key ID and public key")
 	signFlag := flags.String("sign", "", "sign this existing registry index in place with -sign-key and write <index.json>.sig")
+	signFileFlag := flags.String("sign-file", "", "sign this file's exact bytes with -sign-key and write <file>.sig, leaving the file as it is")
 	flags.Usage = func() {
 		fmt.Fprint(stderr, usage)
 		flags.SetOutput(stderr)
@@ -150,6 +162,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return errors.New("-sign needs -sign-key")
 		}
 		return signIndexFile(*signFlag, *signKeyFlag, stdout)
+	case *signFileFlag != "":
+		if err := onlyFlags(given, "sign-file", "sign-key"); err != nil {
+			return err
+		}
+		if *signKeyFlag == "" {
+			return errors.New("-sign-file needs -sign-key")
+		}
+		return signFile(*signFileFlag, *signKeyFlag, stdout)
 	}
 	if *out == "" {
 		flags.Usage()
@@ -169,6 +189,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 	platforms, err := parsePlatforms(*platformsFlag)
 	if err != nil {
 		return err
+	}
+	if *coreArchiveFlag != "" {
+		if !*coreFlag {
+			return errors.New("-core-archive needs -core")
+		}
+		if !releaseVersion.MatchString(*coreArchiveFlag) {
+			return fmt.Errorf("-core-archive %q is not a version like 1.2.3 or 1.2.3-rc.1", *coreArchiveFlag)
+		}
 	}
 	corePlatform := ""
 	if *coreFlag || *coreLdflagsFlag != "" || given["core-platform"] {
@@ -330,8 +358,15 @@ func run(args []string, stdout, stderr io.Writer) error {
 	sum := sha256.Sum256(body)
 	fmt.Fprintf(stdout, "wrote %d archives and %s\n", count, indexPath)
 	if *coreFlag {
-		if err := buildCore(root, *out, corePlatform, hex.EncodeToString(sum[:]), *coreLdflagsFlag, stdout, stderr); err != nil {
+		ldflags := *coreLdflagsFlag
+		if *coreArchiveFlag != "" {
+			ldflags = "-X " + buildinfoPackage + ".Version=" + *coreArchiveFlag + " " + ldflags
+		}
+		if err := buildCore(root, *out, corePlatform, hex.EncodeToString(sum[:]), ldflags, stdout, stderr); err != nil {
 			return err
+		}
+		if *coreArchiveFlag != "" {
+			return writeCoreArchive(root, *out, corePlatform, *coreArchiveFlag, stdout)
 		}
 	}
 	return nil

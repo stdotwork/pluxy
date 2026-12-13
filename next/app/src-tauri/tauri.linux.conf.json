@@ -1,1 +1,7 @@
-{}
+{
+  "bundle": {
+    "category": "DeveloperTool",
+    "shortDescription": "Manage the pluxy proxy for your AI accounts",
+    "longDescription": "pluxy puts your AI subscriptions and API keys in one pool and sits between them and your coding tools. This is its desktop app: it runs or connects to a pluxy core, shows its accounts, usage and quota, and sets up your coding tools."
+  }
+}

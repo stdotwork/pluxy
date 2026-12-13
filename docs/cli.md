@@ -319,17 +319,18 @@ Takes pluxy off this computer, the pluxy of one config file (`--config`, else `c
 2. **Removes the extensions**, each with its settings and data, as `pluxy ext remove` does. Accounts stay until step 4.
 3. **Stops pluxy.** When the background service is for this config, it is removed, as [`pluxy service remove`](#pluxy-service-remove) does, which stops it. Otherwise core is asked to stop, as [`pluxy stop`](#pluxy-stop) does. A background service for another config stays and is listed.
 4. **Deletes pluxy's data**: the config file, and the folders `credentials`, `packages`, `state`, `usage` and `logs` beside it, then the folder itself when nothing else is in it. A `credentials_dir` or `packages.dir` that the config puts outside that folder stays and is listed, and so does any other file in the folder. Nothing is deleted when step 3 failed, or when the config cannot be read.
+5. **Removes the program `install.sh` placed.** When the `pluxy` program that runs has an `install.json` beside it that names it ([install.md](install.md)), uninstall removes the link in the bin folder, the files `install.json` lists and the folder when nothing else is in it. A link that does not point to that program, a file not listed and an `install.json` that is not for this program stay, listed. Nothing is removed when an earlier step failed, so a second run finishes the job. A program that was not placed by `install.sh` (one built from source, or the app's own core) stays.
 
 On a terminal it asks a second time before step 4: `Delete pluxy's config and sign-ins in <folder> too? They cannot be brought back. [y/N]`; `n` keeps them, as `--keep-data` does. Without a terminal it asks nothing and exits 2 unless `--yes` is given.
 
 | Flag | What it does |
 | --- | --- |
-| `--yes` | ask nothing: do all four steps, the config and sign-ins included unless `--keep-data` is also given |
+| `--yes` | ask nothing: do all five steps, the config and sign-ins included unless `--keep-data` is also given |
 | `--keep-data` | skip step 4: the config, sign-ins, usage and logs stay, so a later install finds them |
 
-It prints each thing it did as it does it, then a `Kept <what>: <why>` line for each thing it left, and a `Could not remove <what>: <error>` line on standard error for each thing it could not remove. It exits 0 when everything it set out to do is done, and 1 when a step failed. When no config and no service for it exist, it says so and exits 0. With `--json` it prints one object when it ends: `config`, `done` (the lines it printed), `kept` and `failed` (each with `what` and `why`, or `error`) and `program`.
+It prints each thing it did as it does it, then a `Kept <what>: <why>` line for each thing it left, and a `Could not remove <what>: <error>` line on standard error for each thing it could not remove. It exits 0 when everything it set out to do is done, and 1 when a step failed. When no config, no service for it and no program `install.sh` placed exist, it says so and exits 0. With `--json` it prints one object when it ends: `config`, `done` (the lines it printed), `kept` and `failed` (each with `what` and `why`, or `error`) and `program`, the path of the program, only when it stays.
 
-It does not remove the `pluxy` program itself, which it names last, or the desktop app and the core the app runs.
+A `pluxy` program that `install.sh` did not place is not removed: uninstall names it last, as it does the desktop app and the core the app runs, which it never removes.
 
 ## Status and control
 

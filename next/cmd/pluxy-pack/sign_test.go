@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -255,6 +257,73 @@ func TestSignResignsAnEditedIndex(t *testing.T) {
 	}
 	if _, err := readRegistry(indexPath, k); !errors.Is(err, packages.ErrBadSignature) {
 		t.Fatalf("an index changed after -sign: %v", err)
+	}
+}
+
+func TestSignFileSignsTheExactBytesAndChangesNothingElse(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "mine")
+	id, line := keygenAt(t, base)
+	sums := filepath.Join(t.TempDir(), "SHA256SUMS")
+	body := []byte("0123  pluxy-1.0.0-linux-amd64.tar.gz\n")
+	if err := os.WriteFile(sums, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	if err := run([]string{"-sign-file", sums, "-sign-key", base + ".key"}, &stdout, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(sums); !bytes.Equal(got, body) {
+		t.Fatalf("-sign-file changed the file: %q", got)
+	}
+	sig, err := os.ReadFile(sums + ".sig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(sig), "\n"), "\n")
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "untrusted comment:") || !strings.HasPrefix(lines[2], "trusted comment: ") || !strings.HasSuffix(lines[2], "\tfile:SHA256SUMS") {
+		t.Fatalf("the signature file is not minisign's four lines naming the file: %q", sig)
+	}
+	pub, err := base64.StdEncoding.DecodeString(line)
+	if err != nil || len(pub) != 2+8+ed25519.PublicKeySize || string(pub[:2]) != "Ed" {
+		t.Fatalf("public key line %q: %v", line, err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(lines[1])
+	if err != nil || len(raw) != 2+8+ed25519.SignatureSize || string(raw[:2]) != "Ed" {
+		t.Fatalf("signature line %q: %v", lines[1], err)
+	}
+	key := ed25519.PublicKey(pub[10:])
+	if !ed25519.Verify(key, body, raw[10:]) {
+		t.Error("the signature does not verify against the file's bytes with the public key")
+	}
+	if ed25519.Verify(key, append(body, '\n'), raw[10:]) {
+		t.Error("the signature verifies against other bytes")
+	}
+	if !bytes.Equal(pub[2:10], raw[2:10]) {
+		t.Errorf("the key number in the signature is not the key's (%s)", id)
+	}
+	if !strings.Contains(stdout.String(), "signed "+sums+" with key "+id) {
+		t.Errorf("stdout: %q", stdout.String())
+	}
+}
+
+func TestSignFileTakesNoOtherFlagAndNeedsAKey(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "mine")
+	keygenAt(t, base)
+	file := filepath.Join(t.TempDir(), "SHA256SUMS")
+	if err := os.WriteFile(file, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-sign-file", file},
+		{"-sign-file", file, "-sign-key", base + ".key", "-out", t.TempDir()},
+		{"-sign-file", file + ".missing", "-sign-key", base + ".key"},
+	} {
+		if err := run(args, &bytes.Buffer{}, &bytes.Buffer{}); err == nil {
+			t.Errorf("%q signed", args)
+		}
+	}
+	if _, err := os.Stat(file + ".sig"); err == nil {
+		t.Error("a refused -sign-file left a signature")
 	}
 }
 

@@ -32,6 +32,12 @@ const APP_RUN = `#!/bin/sh
 echo "pluxy-appimage-smoke arg=$1 appimage=\${APPIMAGE:+set} appdir=$APPDIR"
 `;
 
+export const RUNTIME_AARCH64: Pin = {
+  cache: `type2-runtime-${TAG}-runtime-aarch64`,
+  url: `https://github.com/AppImage/type2-runtime/releases/download/${TAG}/runtime-aarch64`,
+  sha256: "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+};
+
 const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 /** GitHub's release downloads now and then refuse a request that a second try passes (403 and 429 from rate

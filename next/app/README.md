@@ -123,7 +123,17 @@ After `bun run build`, from this folder:
 bun run package:test <out-dir>          # the test package, for the native test
 bun run package:local [out-dir]         # the local build (Linux x86_64, Windows x64; default: local-build)
 bun run package:release [artifact...]   # the release gate: builds and checks; uploads nothing
+bun run package:linux <out-dir>         # the release AppImage, .deb and .rpm of this computer's architecture
 ```
+
+`package:linux` runs on x86_64 or arm64 Linux. It builds the app with `tauri build --bundles
+appimage,deb,rpm`, offline except for the AppImage bundler's tools, which it takes only at the
+SHA-256 it pins (`BUNDLER_TOOLS` and `BUNDLER_TOOLS_AARCH64` in `package.ts`, `RUNTIME` and
+`RUNTIME_AARCH64` in `native/appimage.ts`). It writes `pluxy-app-<version>-linux-<amd64 or arm64>`
+with the three extensions to `<out-dir>`, after checking that the `.deb` holds the build the release
+gate checked and running the gate on the AppImage. The bundles carry the desktop entry and icons
+from `src-tauri/tauri.linux.conf.json` and `src-tauri/icons`, and no core: a release app connects to
+one. [`docs/install.md`](../../docs/install.md) says how to install them.
 
 Before packaging or publishing a release, run `cargo run --locked --example validate-release-config`
 from `src-tauri/` (`src-tauri/examples/validate-release-config.rs` lists its arguments). Keep `tauri.linux.conf.json`,

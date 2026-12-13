@@ -26,7 +26,7 @@ var uninstallCommands = []command{
 		summary: "stop pluxy running on this computer: its background service, else its process, until pluxy serve or pluxy setup starts it again",
 		run:     runStop},
 	{words: "uninstall", noCore: true,
-		summary: "take pluxy off this computer: put back the coding tools' settings, stop and remove the background service, remove the extensions, then pluxy's config and sign-ins",
+		summary: "take pluxy off this computer: put back the coding tools' settings, stop and remove the background service, remove the extensions, then pluxy's config and sign-ins, and the program install.sh placed",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.BoolVar(&o.yes, "yes", false, "ask nothing: take everything out, the config and sign-ins too unless --keep-data is given")
 			fs.BoolVar(&o.keepData, "keep-data", false, "keep pluxy's config, sign-ins, usage and logs, so a later install finds them")
@@ -112,6 +112,10 @@ type uninstaller struct {
 	stuck    bool
 	keepData bool
 	report   uninstallReport
+
+	install        *installReceipt
+	installErr     error
+	programRemoved bool
 }
 
 func runUninstall(x *invocation) error {
@@ -152,6 +156,7 @@ func (u *uninstaller) kept(what, why string) {
 
 func (u *uninstaller) load() error {
 	x := u.x
+	u.loadInstall()
 	if _, err := os.Stat(u.config); err == nil {
 		cfg, err := server.LoadConfig(u.config)
 		if err != nil {
@@ -233,7 +238,7 @@ func (u *uninstaller) run() error {
 	if err := u.load(); err != nil {
 		return err
 	}
-	if u.cfg == nil && !u.unitMine {
+	if u.cfg == nil && !u.unitMine && u.install == nil && u.installErr == nil {
 		if x.json {
 			return x.emitReport(u.report)
 		}
@@ -259,6 +264,7 @@ func (u *uninstaller) run() error {
 	} else if u.cfg != nil {
 		u.kept(u.dir, "its config, sign-ins, usage and logs stay (--keep-data)")
 	}
+	u.removeProgram()
 	return u.finish(nil)
 }
 
@@ -284,6 +290,9 @@ func (u *uninstaller) confirmPlan(tools []management.SetupClient) bool {
 	data := u.cfg != nil && !u.keepData
 	if data {
 		plan = append(plan, "delete pluxy's config, sign-ins, usage and logs in "+u.dir)
+	}
+	if u.install != nil {
+		plan = append(plan, "remove the program install.sh put in "+u.install.Dir+" and its link "+cmpOr(u.install.Link, "(none)"))
 	}
 	if !x.json {
 		x.printf("pluxy uninstall, for the config %s:\n", x.cell(u.config))
@@ -475,7 +484,7 @@ func removeWithRetry(path string) error {
 
 func (u *uninstaller) finish(err error) error {
 	x := u.x
-	if p, perr := executable(); perr == nil {
+	if p, perr := executable(); perr == nil && !u.programRemoved {
 		u.report.Program = p
 	}
 	if x.json {

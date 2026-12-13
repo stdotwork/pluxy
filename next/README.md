@@ -9,7 +9,7 @@ module, `github.com/stdotwork/pluxy/next`. [docs/README.md](../docs/README.md) l
 | Path | What it is |
 | --- | --- |
 | `cmd/pluxy` | Core and the `pluxy` command that manages it ([CLI](../docs/cli.md)). |
-| `cmd/pluxy-pack` | Builds extension release archives and the bundled registry index; `-core` also builds core stamped with that index and the coding-tool add-ons, `-clients` packs the coding-tool add-ons into `bundled/`, and `-app-tools` packs the desktop app's native tools. |
+| `cmd/pluxy-pack` | Builds extension release archives and the bundled registry index; `-core` also builds core stamped with that index and the coding-tool add-ons (`-core-archive` packs it as a release archive), `-sign-file` signs a file, `-clients` packs the coding-tool add-ons into `bundled/`, and `-app-tools` packs the desktop app's native tools. |
 | `cmd/pluxy-bench` | Measures the time and memory pluxy adds between a client and a mock upstream. |
 | `cmd/pluxy-commentcheck` | Fails a change that adds a comment `AGENTS.md` does not allow (`make comment-check`; CI runs it as `comment-check.yml`). |
 | `protocol/` | Extension protocol wire types and framing ([spec](../docs/protocol.md)). |
