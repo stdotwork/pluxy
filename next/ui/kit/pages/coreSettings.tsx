@@ -149,6 +149,8 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
       const held = settingAt(reply.body, key);
       const waiting = reply.body.listen_after_restart;
       const tlsWaiting = reply.body.tls_after_restart;
+      const canRestart = reply.body.can_restart;
+      const staleClients = reply.body.stale_clients;
       const hash = reply.body.hash;
       setSettings((s) =>
         s.phase === "loading" || !s.data
@@ -158,7 +160,8 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
               data: {
                 ...withSetting(fresh ?? s.data, key, held),
                 hash,
-                ...(key === "listen" ? { listen_after_restart: waiting } : {}),
+                ...(canRestart !== undefined ? { can_restart: canRestart } : {}),
+                ...(key === "listen" ? { listen_after_restart: waiting, stale_clients: staleClients } : {}),
                 ...(key === "tls" || key.startsWith("tls.") ? { tls_after_restart: tlsWaiting } : {}),
               },
               at: Date.now(),

@@ -31,6 +31,22 @@ func runReload(x *invocation) error {
 	return err
 }
 
+func runRestart(x *invocation) error {
+	var before management.Status
+	_, _ = x.client.Call(x.ctx, http.MethodGet, "/status", nil, nil, &before)
+	var r management.RestartReply
+	return x.call(http.MethodPost, "/restart", nil, nil, &r, func() {
+		if r.Listen == "" {
+			x.printf("pluxy is restarting\n")
+			return
+		}
+		x.printf("pluxy is restarting and will answer at %s\n", x.cell(r.Listen))
+		if before.ListenAfterRestart != "" {
+			x.printf("pluxy client connect --all points the tools connected with it at the new address\n")
+		}
+	})
+}
+
 func runRequests(x *invocation) error {
 	var r management.RequestsReply
 	return x.call(http.MethodGet, "/requests", nil, nil, &r, func() {
@@ -75,6 +91,16 @@ func printStatus(x *invocation, s management.Status) {
 		x.printf("; revision %d refused: %s", s.Desired.Revision, x.cell(s.Desired.Error))
 	}
 	x.printf("\n")
+	if s.Listen != "" {
+		x.printf("answers at %s", x.cell(s.Listen))
+		if s.ListenAfterRestart != "" {
+			x.printf("; %s is saved for the next restart", x.cell(s.ListenAfterRestart))
+			if s.CanRestart {
+				x.printf(" (pluxy restart applies it)")
+			}
+		}
+		x.printf("\n")
+	}
 	for _, n := range s.Notices {
 		x.printf("warning: %s\n", x.cell(strings.TrimPrefix(n, "warning: ")))
 	}

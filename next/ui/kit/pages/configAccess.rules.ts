@@ -13,6 +13,21 @@ export function parseListen(text: string): Listen | undefined {
   return { host: (m[1] ?? m[2] ?? "").trim(), port };
 }
 
+export function movedOrigin(address: string | undefined, listen: string | undefined): string | undefined {
+  if (!address || !listen) return undefined;
+  const parsed = parseListen(listen);
+  if (!parsed || parsed.port === 0) return undefined;
+  try {
+    const u = new URL(address);
+    const currentPort = u.port ? Number(u.port) : u.protocol === "https:" ? 443 : 80;
+    if (currentPort === parsed.port) return undefined;
+    u.port = String(parsed.port);
+    return u.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 function isEverything(host: string): boolean {
   return host === "" || host === "0.0.0.0" || host === "::";
 }
@@ -46,11 +61,11 @@ const text = {
   listenYes: "Save the address",
   listenNo: "Do not change it",
   onlyHere:
-    "After pluxy next starts it will answer only on the computer it runs on (127.0.0.1 and localhost are that computer's own address). You are using pluxy from another computer, so you could not reach it from here again until the address is changed back on that computer.",
+    "Once this takes effect, pluxy will answer only on the computer it runs on (127.0.0.1 and localhost are that computer's own address). You are using pluxy from another computer, so you could not reach it from here again until the address is changed back on that computer.",
   otherAddress:
-    "You reached pluxy at {reached}. After pluxy next starts it will answer only at {host}, so this computer may no longer reach it.",
+    "You reached pluxy at {reached}. Once this takes effect, pluxy will answer only at {host}, so this computer may no longer reach it.",
   otherPort:
-    "This page is open at {reached}. After pluxy next starts it answers at port {port}, so this page stops working until you open it at that port.",
+    "This page is open at {reached}. Once this takes effect, pluxy answers at port {port}, so this page stops working until you open it at that port.",
   cannotFollow:
     "pluxy, as this app runs it, needs an IP address or localhost here, such as 127.0.0.1:{port} or 0.0.0.0:{port}. With {listen} it would not start again.",
   httpsOnTitle: "Turn on HTTPS?",

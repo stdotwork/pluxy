@@ -66,22 +66,23 @@ type Revision = management.Revision
 
 type snapshot struct {
 	server.Generation
-	revision uint64
-	hash     string
-	fileTLS  server.TLSFiles
-	exts     map[string]*host.Managed
-	loaded   map[string]string
-	offInfo  map[string]*host.Checked
-	themes   []packageTheme
-	pkgs     packages.State
-	failed   map[string]string
-	pprof    *pprofListener
-	rules    []packageRules
-	hooks    []packageHooks
-	pieces   []packagePieces
-	routers  []packageRouters
-	commands []packageCommands
-	routedAt time.Time
+	revision   uint64
+	hash       string
+	fileTLS    server.TLSFiles
+	fileListen string
+	exts       map[string]*host.Managed
+	loaded     map[string]string
+	offInfo    map[string]*host.Checked
+	themes     []packageTheme
+	pkgs       packages.State
+	failed     map[string]string
+	pprof      *pprofListener
+	rules      []packageRules
+	hooks      []packageHooks
+	pieces     []packagePieces
+	routers    []packageRouters
+	commands   []packageCommands
+	routedAt   time.Time
 }
 
 type packageHooks struct {
@@ -109,16 +110,20 @@ type Core struct {
 	pkgDir         string
 	registryClient *http.Client
 
-	settings     *extconfig.Store
-	settingsMu   sync.Mutex
-	settingsRevs sync.Map
-	settingsRead func()
-	swapped      func()
-	pagesPort    atomic.Int64
-	listenAddr   atomic.Value
-	setup        *setupManager
-	stopAsked    chan struct{}
-	stopOnce     sync.Once
+	settings        *extconfig.Store
+	settingsMu      sync.Mutex
+	settingsRevs    sync.Map
+	settingsRead    func()
+	swapped         func()
+	pagesPort       atomic.Int64
+	listenAddr      atomic.Value
+	setup           *setupManager
+	stopAsked       chan struct{}
+	stopOnce        sync.Once
+	restartAsked    chan struct{}
+	restartOnce     sync.Once
+	canRestart      atomic.Bool
+	inheritedListen atomic.Bool
 
 	switchMu  sync.Mutex
 	listeners Listeners
@@ -209,7 +214,7 @@ func Start(opts Options) (*Core, error) {
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
-		keys: server.NewKeyCheck(), localKey: newKey(), stopAsked: make(chan struct{})}
+		keys: server.NewKeyCheck(), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
@@ -614,14 +619,14 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
 	}
-	fileTLS := cfg.TLS
+	fileTLS, fileListen := cfg.TLS, cfg.Listen
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
 		return nil, err
 	}
 	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, fileListen: fileListen, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)
@@ -1415,6 +1420,9 @@ func (c *Core) Status() Status {
 	}
 	c.mu.Unlock()
 	if cur != nil {
+		s.Listen, _ = c.setupCoreTarget()
+		s.ListenAfterRestart = pendingListen(cur, s.Listen)
+		s.CanRestart = c.canRestart.Load()
 		if notices := slices.Concat(cur.Config.Notices, late); len(notices) > 0 {
 			s.Notices = notices
 		}

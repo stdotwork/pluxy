@@ -533,6 +533,56 @@ test("Restart button appears only when host.restartCore is set, shows Restarting
   expect(getsAfter).toBeGreaterThan(getsBefore);
 });
 
+test("Restart button also appears when core advertises can_restart and calls POST /restart", async () => {
+  const apiRestart = world({
+    settings: { listen_after_restart: "0.0.0.0:8317", can_restart: true },
+    answer: (c) =>
+      c.method === "POST" && c.path === "/restart"
+        ? { status: 202, body: { restarting: true, listen: "0.0.0.0:8317" } }
+        : undefined,
+  });
+  const { root } = await apiRestart.network();
+  const btn = buttonIn(row(root, "Address and port"), "Restart pluxy now") as FakeNode;
+  expect(btn).toBeDefined();
+  await act(async () => {
+    btn.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  await settle();
+  expect(apiRestart.calls.some((c) => c.method === "POST" && c.path === "/restart")).toBe(true);
+});
+
+test("Network page warns about stale coding tools and updates connectable ones on click", async () => {
+  let stale = [
+    { id: "claude-code", name: "Claude Code", can_connect: true, connected_by_pluxy: true },
+    { id: "opencode", name: "OpenCode", can_connect: false, connected_by_pluxy: false },
+  ];
+  const w = world({
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/settings") {
+        return { status: 200, body: { ...SETTINGS, stale_clients: stale } };
+      }
+      if (c.method === "POST" && c.path === "/setup/clients/claude-code/connect") {
+        stale = stale.filter((s) => s.id !== "claude-code");
+        return { status: 200, body: { files: [], client: { id: "claude-code", name: "Claude Code" } } };
+      }
+      return undefined;
+    },
+  });
+  const { root } = await w.network();
+  expect(root.textContent).toContain("These tools are not set up for 127.0.0.1:8317: Claude Code, OpenCode.");
+  expect(root.textContent).toContain("Update these by hand in Tools: OpenCode.");
+  const btn = buttonIn(root, "Update tools") as FakeNode;
+  expect(btn).toBeDefined();
+  await act(async () => {
+    btn.dispatchEvent(new Event("click", { bubbles: true }));
+  });
+  await settle();
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/setup/clients/claude-code/connect")).toBe(
+    true,
+  );
+  expect(root.textContent).toContain("Updated Claude Code.");
+});
+
 test("Models: How tools name models group reads and saves force-model-prefix and token_count_estimate", async () => {
   const w = world();
   const { root } = await w.models();
