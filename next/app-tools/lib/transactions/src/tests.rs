@@ -2844,3 +2844,30 @@ fn a_backup_diff_is_cut_at_its_limit_and_says_how_many_more() {
     assert_eq!((all.len(), more), (200, 50));
     assert_eq!(all[0], json!({"path": ["key-0"], "restore": "removes"}));
 }
+
+#[test]
+fn json_render_like_keeps_the_line_endings_of_the_file_it_follows() {
+    let v = json!({"a": {"b": 1}, "c": [1, 2]});
+    let crlf = Json::render_like(&v, Some(b"{\r\n    \"x\": 1\r\n}\r\n")).unwrap();
+    let text = String::from_utf8(crlf).unwrap();
+    assert_eq!(text, "{\r\n    \"a\": {\r\n        \"b\": 1\r\n    },\r\n    \"c\": [\r\n        1,\r\n        2\r\n    ]\r\n}\r\n");
+    let lf = Json::render_like(&v, Some(b"{\n  \"x\": 1\n}\n")).unwrap();
+    assert!(!lf.contains(&b'\r'));
+    assert!(!Json::render(&v).unwrap().contains(&b'\r'));
+}
+
+#[test]
+fn json_merge_keeps_a_crlf_file_crlf() {
+    let current = b"{\r\n  \"keep\": 1,\r\n  \"set\": 2\r\n}\r\n";
+    let applied = b"{\"set\": 2}";
+    let original = b"{}";
+    let out = Json
+        .merge(0, Some(original), Some(applied), Some(current))
+        .unwrap()
+        .unwrap();
+    assert!(out.windows(2).any(|w| w == b"\r\n"));
+    assert!(!String::from_utf8(out)
+        .unwrap()
+        .replace("\r\n", "")
+        .contains('\n'));
+}

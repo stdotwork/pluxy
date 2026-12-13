@@ -221,3 +221,29 @@ fn leaves_name_settings_by_path_down_to_non_tables_and_empty_tables() {
     assert!(leaves(parse, b"a = 1\n").is_none());
     assert!(leaves(parse, b"= nope").is_none());
 }
+
+#[test]
+fn merge_keeps_a_crlf_file_crlf_and_an_lf_file_lf() {
+    let applied = APPLIED.replace('\n', "\r\n");
+    let current = format!("{}\r\n[later]\r\nz = 1\r\n", ORIGINAL.replace('\n', "\r\n"));
+    let out = merge(
+        parse,
+        Some(ORIGINAL.replace('\n', "\r\n").as_bytes()),
+        Some(applied.as_bytes()),
+        current.as_bytes(),
+    )
+    .unwrap()
+    .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(!out.replace("\r\n", "").contains('\n'), "{out:?}");
+    assert!(out.contains("[later]"), "{out:?}");
+    let lf = merge(
+        parse,
+        Some(ORIGINAL.as_bytes()),
+        Some(APPLIED.as_bytes()),
+        APPLIED.as_bytes(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!String::from_utf8(lf).unwrap().contains('\r'));
+}

@@ -80,6 +80,14 @@ func writeFakeTool(t *testing.T, dir, name, output string, env ...string) {
 	testenv.Program(t, dir, name, append([]string{fakeToolEnv + "=" + output}, env...)...)
 }
 
+func homeShown(p string) string {
+	rest, ok := strings.CutPrefix(p, "~/")
+	if runtime.GOOS != "windows" || !ok {
+		return p
+	}
+	return `%USERPROFILE%\` + strings.ReplaceAll(rest, "/", `\`)
+}
+
 func isolatedSetupEnv(home string, fakeBins ...string) []string {
 	path := strings.Join(fakeBins, string(os.PathListSeparator))
 	env := testHomeEnv(home)
@@ -182,10 +190,10 @@ func TestSetupScanKeepApplyDone(t *testing.T) {
 	if !sv.FirstRun {
 		t.Errorf("GET /setup first_run = false, want true")
 	}
-	if cc := clientByID(sv, "claude-code"); !cc.Installed || cc.Version != "2.4.1" || cc.State != "not-configured" || cc.Config != "~/.claude/settings.json" {
+	if cc := clientByID(sv, "claude-code"); !cc.Installed || cc.Version != "2.4.1" || cc.State != "not-configured" || cc.Config != homeShown("~/.claude/settings.json") {
 		t.Errorf("claude-code client = %+v", cc)
 	}
-	if cx := clientByID(sv, "codex"); !cx.Installed || cx.Version != "" || cx.State != "not-configured" || cx.Config != "~/.codex/config.toml" {
+	if cx := clientByID(sv, "codex"); !cx.Installed || cx.Version != "" || cx.State != "not-configured" || cx.Config != homeShown("~/.codex/config.toml") {
 		t.Errorf("codex client = %+v (want installed, no version after the 4 s limit)", cx)
 	}
 	if len(sv.Found.SignIns) != 1 || sv.Found.SignIns[0].Provider != "pluxy/codex" {
@@ -431,7 +439,7 @@ func TestSetupScansDesktopTools(t *testing.T) {
 		}
 		want := map[string]struct{ version, config string }{
 			"claude-desktop": {"", desktopConfig},
-			"grok-build":     {"0.4.2", "~/.grok/config.toml"},
+			"grok-build":     {"0.4.2", homeShown("~/.grok/config.toml")},
 			"hermes":         {"1.2.3", hermesConfig},
 		}
 		for _, tool := range tools {

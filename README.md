@@ -47,7 +47,7 @@ go build -o ~/pluxy/pluxy ./cmd/pluxy
 ```
 
 Start it. The first start writes `config.json` in pluxy's home (`~/.local/share/pluxy` on Linux,
-`~/Library/Application Support/pluxy` on macOS; `PLUXY_HOME` names another), listening on
+`~/Library/Application Support/pluxy` on macOS, `%LOCALAPPDATA%\pluxy` on Windows; `PLUXY_HOME` names another), listening on
 `127.0.0.1:8317`, or a free port when 8317 is taken. The file holds a new client key and the
 management key. Leave it running and use a second terminal for the rest.
 

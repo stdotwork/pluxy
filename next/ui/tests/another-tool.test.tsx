@@ -36,6 +36,7 @@ function world(
     address?: string;
     listen?: string;
     reachableFromNetwork?: boolean;
+    os?: string;
     keys?: ClientKey[];
     revealed?: Record<string, string>;
     added?: { id: string; value: string; label?: string };
@@ -58,6 +59,7 @@ function world(
       core: {
         listen: init.listen ?? "127.0.0.1:8317",
         reachable_from_network: init.reachableFromNetwork ?? false,
+        os: init.os,
       },
     },
     picks: [],
@@ -389,4 +391,44 @@ test("a models list that reads as empty still says pluxy serves no models yet", 
   await pickRadio(root, "curl");
   expect(root.textContent).toContain("pluxy serves no models yet.");
   expect(alerts(root)).toEqual([]);
+});
+
+test("on a core that runs on Windows the examples are for PowerShell, with Command Prompt a choice away", async () => {
+  const w = world({
+    os: "windows",
+    added: { id: "key-1", value: "sk-pluxy-secret-4242", label: "Windows tool" },
+  });
+  const m = await open(w);
+  expect(snippet(m.root)).toBe(
+    '$env:OPENAI_BASE_URL = "http://127.0.0.1:8317/v1"\n$env:OPENAI_API_KEY = "<your pluxy key>"',
+  );
+  expect(snippet(m.root)).not.toContain("export");
+
+  const shells = descend(m.root).find(
+    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Shell",
+  ) as FakeNode;
+  await pickRadio(shells, "cmd");
+  expect(snippet(m.root)).toBe(
+    'set "OPENAI_BASE_URL=http://127.0.0.1:8317/v1"\nset "OPENAI_API_KEY=<your pluxy key>"',
+  );
+
+  const tabs = descend(m.root).find(
+    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
+  ) as FakeNode;
+  await pickRadio(tabs, "curl");
+  expect(snippet(m.root)).toContain("curl.exe http://127.0.0.1:8317/v1/chat/completions ^");
+  expect(snippet(m.root)).toContain('-d "{\\"model\\": \\"claude-sonnet-4\\"');
+  await pickRadio(shells, "powershell");
+  expect(snippet(m.root)).toContain(
+    'Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8317/v1/chat/completions"',
+  );
+});
+
+test("a core that does not run on Windows has no shell choice", async () => {
+  const m = await open(world({ os: "linux" }));
+  const shells = descend(m.root).find(
+    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Shell",
+  );
+  expect(shells).toBeUndefined();
+  expect(snippet(m.root)).toContain("export OPENAI_BASE_URL=");
 });

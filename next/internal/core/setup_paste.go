@@ -99,13 +99,13 @@ func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
 			env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
 			env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
 		}
-		s.Files = []ClientSnippetFile{{"~/.claude/settings.json", prettyJSON(doc)}}
+		s.Files = []ClientSnippetFile{{displayPath("~/.claude/settings.json"), prettyJSON(doc)}}
 	case "codex":
 		head := "model_provider = \"pluxy\"\n"
 		if model != "" {
 			head += fmt.Sprintf("model = %q\n", model)
 		}
-		s.Files = []ClientSnippetFile{{"~/.codex/config.toml", fmt.Sprintf(`%s
+		s.Files = []ClientSnippetFile{{displayPath("~/.codex/config.toml"), fmt.Sprintf(`%s
 [model_providers.pluxy]
 name = "pluxy"
 base_url = %q
@@ -114,7 +114,7 @@ experimental_bearer_token = %q`, head, codexBaseURL(base), key)}}
 		s.Note = codexTOMLNote
 	case "opencode":
 		m := cmp.Or(model, ModelPlaceholder)
-		s.Files = []ClientSnippetFile{{"~/.config/opencode/opencode.jsonc", prettyJSON(map[string]any{
+		s.Files = []ClientSnippetFile{{displayPath("~/.config/opencode/opencode.jsonc"), prettyJSON(map[string]any{
 			"$schema": openCodeSchema,
 			"provider": map[string]any{
 				"pluxy": map[string]any{
@@ -129,25 +129,25 @@ experimental_bearer_token = %q`, head, codexBaseURL(base), key)}}
 	case "pi":
 		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{
-			{"~/.pi/agent/cliproxyapi.json", prettyJSON(map[string]string{"baseUrl": piBaseURL(base), "apiKey": key})},
-			{"~/.pi/agent/settings.json", prettyJSON(map[string]any{
+			{displayPath("~/.pi/agent/cliproxyapi.json"), prettyJSON(map[string]string{"baseUrl": piBaseURL(base), "apiKey": key})},
+			{displayPath("~/.pi/agent/settings.json"), prettyJSON(map[string]any{
 				"packages":        []string{"./" + piAdapterFolder},
 				"defaultProvider": "cliproxyapi",
 				"defaultModel":    m,
 			})},
 		}
-		s.Note = "Pi also needs pluxy's adapter in ~/.pi/agent/" + piAdapterFolder + ", which the desktop app installs."
+		s.Note = "Pi also needs pluxy's adapter in " + displayPath("~/.pi/agent/"+piAdapterFolder) + ", which the desktop app installs."
 	case "omp":
 		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{
-			{"~/.omp/agent/models.yml", fmt.Sprintf(`providers:
+			{displayPath("~/.omp/agent/models.yml"), fmt.Sprintf(`providers:
   pluxy:
     baseUrl: %q
     apiKey: %q
     api: openai-responses
     discovery:
       type: openai-models-list`, ompBaseURL(base), key)},
-			{"~/.omp/agent/config.yml", fmt.Sprintf(`modelRoles:
+			{displayPath("~/.omp/agent/config.yml"), fmt.Sprintf(`modelRoles:
   default: %q`, "pluxy/"+m)},
 		}
 	}

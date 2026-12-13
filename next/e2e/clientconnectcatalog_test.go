@@ -51,7 +51,7 @@ func TestClientConnectCodexByTheCatalogURL(t *testing.T) {
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
 	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
-	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: created\n") {
+	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": created\n") {
 		t.Fatalf("pluxy client connect codex: %s", r)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
@@ -87,7 +87,7 @@ func TestClientConnectCodexByTheCatalogURL(t *testing.T) {
 	}
 
 	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
-	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: removed\n") {
+	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": removed\n") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
 	}
 }

@@ -162,6 +162,57 @@ func TestClientConnect(t *testing.T) {
 	}
 }
 
+func TestClientConnectKeepsLineEndings(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	env := isolatedSetupEnv(home, t.TempDir())
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg, _ := json.Marshal(map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+	})
+	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base, _, _, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &mgmt.Client{URL: base, Key: managementKey}
+	installClientAddOns(t, base)
+
+	settings := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := "{\r\n  \"env\": {\r\n    \"ANTHROPIC_API_KEY\": \"sk-ant-made-up\"\r\n  },\r\n  \"theme\": \"dark\"\r\n}\r\n"
+	if err := os.WriteFile(settings, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.ConnectClient(context.Background(), "claude-code", "", ""); err != nil {
+		t.Fatalf("connect claude-code: %v", err)
+	}
+	b, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "ANTHROPIC_AUTH_TOKEN") {
+		t.Fatalf("settings after connect hold no key:\n%q", b)
+	}
+	if strings.Contains(strings.ReplaceAll(string(b), "\r\n", ""), "\n") {
+		t.Errorf("connect put a bare line feed into a file that used CRLF:\n%q", b)
+	}
+
+	if _, err := client.DisconnectClient(context.Background(), "claude-code"); err != nil {
+		t.Fatalf("disconnect claude-code: %v", err)
+	}
+	if b, _ := os.ReadFile(settings); string(b) != original {
+		t.Errorf("settings after disconnect = %q, want them as they were: %q", b, original)
+	}
+}
+
 func TestClientConnectWritesServedModel(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -269,7 +320,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
-	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/config.toml: changed\n") || !strings.Contains(r.stdout, "~/.codex/pluxy-model-catalog.json: created\n") ||
+	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": changed\n") || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": created\n") ||
 		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") {
 		t.Fatalf("pluxy client connect codex --model gpt-6.1-sol: %s", r)
 	}
@@ -294,7 +345,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		resp.Body.Close()
 	}
 	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
-	if r.code != 0 || !strings.Contains(r.stdout, "~/.codex/pluxy-model-catalog.json: removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
+	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
 	}
 }
