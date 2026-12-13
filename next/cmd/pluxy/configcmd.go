@@ -1,0 +1,156 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+func runConfigHistory(x *invocation) error {
+	var h management.ConfigHistory
+	return x.call(http.MethodGet, "/config/history", nil, nil, &h, func() {
+		if len(h.Entries) == 0 {
+			x.printf("No config revisions are kept yet.\n")
+			return
+		}
+		rows := [][]string{{"ID", "WHEN", "BY", "CHANGED", "WHY"}}
+		for _, e := range h.Entries {
+			id := strconv.FormatUint(e.ID, 10)
+			if e.Current {
+				id += " *"
+			}
+			rows = append(rows, []string{id, e.At.Local().Format(time.DateTime), x.cell(e.By), dash(x.cell(strings.Join(e.Sections, ","))), x.cell(e.Why)})
+		}
+		x.table(rows)
+		x.printf("\n* is the config core runs now. pluxy config restore <id> puts a revision back.\n")
+	})
+}
+
+func revisionID(arg string) (string, error) {
+	id, err := strconv.ParseUint(arg, 10, 64)
+	if err != nil {
+		return "", usageError{fmt.Sprintf("%q is not a config revision number: pluxy config history lists them", arg)}
+	}
+	return strconv.FormatUint(id, 10), nil
+}
+
+func runConfigHistoryShow(x *invocation) error {
+	id, err := revisionID(x.args[0])
+	if err != nil {
+		return err
+	}
+	var v management.ConfigHistoryVersion
+	return x.call(http.MethodGet, "/config/history/"+id, nil, nil, &v, func() {
+		if stdoutIsTerminal(x.stdout) {
+			_ = writeEscapedText(x.stdout, []byte(v.Content))
+		} else {
+			x.printf("%s", v.Content)
+		}
+		if !strings.HasSuffix(v.Content, "\n") {
+			x.printf("\n")
+		}
+	})
+}
+
+func runConfigRestore(x *invocation) error {
+	id, err := revisionID(x.args[0])
+	if err != nil {
+		return err
+	}
+	var r management.ConfigRestored
+	return x.call(http.MethodPost, "/config/history/"+id+"/restore", nil, nil, &r, func() {
+		if !r.Changed {
+			x.printf("config revision %d is what core runs already; nothing changed\n", r.Restored)
+			return
+		}
+		x.printf("config revision %d is back (client keys and the management key stay as they are now)\n", r.Restored)
+	})
+}
+
+func runConfigValidate(x *invocation) error {
+	var text []byte
+	var err error
+	if x.args[0] == "-" {
+		text, err = io.ReadAll(x.stdin)
+	} else {
+		text, err = private.ReadFile(x.args[0])
+		err = missingFile(err, x.args[0], "a config file")
+	}
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Valid   bool     `json:"valid"`
+		Error   string   `json:"error"`
+		Notices []string `json:"notices"`
+	}
+	body, err := x.client.Call(x.ctx, http.MethodPost, "/config/validate", nil, map[string]string{"content": string(text)}, &r)
+	if err != nil {
+		return err
+	}
+	if x.json {
+		if _, err := x.stdout.Write(body); err != nil {
+			return err
+		}
+	} else if r.Valid {
+		x.printf("valid\n")
+		for _, n := range r.Notices {
+			x.printf("note: %s\n", x.cell(n))
+		}
+	}
+	if !r.Valid {
+		return errors.New("config is not valid: " + r.Error)
+	}
+	return nil
+}
+
+func runAppearance(x *invocation) error {
+	var a management.Appearance
+	return x.call(http.MethodGet, "/appearance", nil, nil, &a, func() { printAppearance(x, a) })
+}
+
+func printAppearance(x *invocation, a management.Appearance) {
+	rows := [][]string{{"NAME", "VALUE"},
+		{"theme", dash(x.cell(a.Theme))},
+		{"mode", dash(a.Mode)},
+		{"plans", dash(a.Plans)},
+		{"density", dash(a.Density)}}
+	for _, name := range []string{"frame", "nav", "list", "detail", "width", "tabs"} {
+		rows = append(rows, []string{"layout." + name, dash(a.Layout[name])})
+	}
+	x.table(rows)
+}
+
+func runAppearanceSet(x *invocation) error {
+	body := map[string]any{}
+	layout := map[string]any{}
+	for _, pair := range x.args {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || name == "" {
+			return usageError{fmt.Sprintf("%q is not name=value: name an appearance setting as pluxy appearance prints it, such as mode=dark", pair)}
+		}
+		if value == "null" {
+			value = ""
+		}
+		switch option, isLayout := strings.CutPrefix(name, "layout."); {
+		case isLayout:
+			layout[option] = value
+		case name == "theme", name == "mode", name == "plans", name == "density":
+			body[name] = value
+		default:
+			return usageError{fmt.Sprintf("%q is not an appearance setting: they are theme, mode, plans, density and layout.<option>; pluxy appearance lists them", name)}
+		}
+	}
+	if len(layout) > 0 {
+		body["layout"] = layout
+	}
+	var a management.Appearance
+	return x.call(http.MethodPatch, "/appearance", nil, body, &a, func() { printAppearance(x, a) })
+}

@@ -168,7 +168,7 @@ func commandFlags(cmd *command) []string {
 	return names
 }
 
-var plannedCommands = []string{"config validate", "config apply", "ext config"}
+var plannedCommands = []string{"config apply", "ext config"}
 
 func checkPluxyUse(u pluxyUse) string {
 	switch u.words[0] {

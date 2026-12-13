@@ -418,7 +418,10 @@ func TestThemeSelectionRules(t *testing.T) {
 	if r := do(http.MethodPut, "/themes/t3/stored", `{"name":"Stored"}`); r.Code != http.StatusOK {
 		t.Fatalf("PUT stored theme = %d", r.Code)
 	}
-	ids := append([]string{"t3/stored", "pluxy/from-a-newer-ui"}, builtInThemeIDs...)
+	if r := do(http.MethodPut, "/theme", `{"id":"pluxy/nonexistent"}`); r.Code != http.StatusNotFound {
+		t.Errorf("PUT /theme pluxy/nonexistent = %d (%s), want 404", r.Code, r.Body.String())
+	}
+	ids := append([]string{"t3/stored"}, builtInThemeIDs...)
 	for _, id := range ids {
 		if r := do(http.MethodPut, "/theme", `{"id":"`+id+`"}`); r.Code != http.StatusOK {
 			t.Errorf("PUT /theme %s = %d (%s), want 200", id, r.Code, r.Body.String())

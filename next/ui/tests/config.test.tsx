@@ -993,3 +993,69 @@ test("a saved address that waits for a restart still says other computers cannot
   expect(text).toContain("Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.");
   expect(text).toContain("cannot sign in until Let other computers manage pluxy is on");
 });
+
+const HISTORY = {
+  status: 200,
+  body: {
+    entries: [
+      {
+        id: 3,
+        at: "2026-12-13T10:20:00Z",
+        by: "panel",
+        why: "management API: settings",
+        hash: "h3",
+        sections: ["routing"],
+        current: true,
+      },
+      {
+        id: 2,
+        at: "2026-12-13T10:10:00Z",
+        by: "cli",
+        why: "management API: settings",
+        hash: "h2",
+        sections: ["routing", "usage"],
+        current: false,
+      },
+    ],
+  },
+};
+const REVISION = {
+  status: 200,
+  body: {
+    ...HISTORY.body.entries[1],
+    format: "json",
+    content: '{\n  "routing": {}\n}\n',
+    now: '{\n  "routing": {"strategy": "x"}\n}\n',
+  },
+};
+
+test("the history lists who changed the file and puts an older version back after showing what changes", async () => {
+  const w = world((c) => {
+    if (c.method === "GET" && c.path === "/config/history") return HISTORY;
+    if (c.method === "GET" && c.path === "/config/history/2") return REVISION;
+    if (c.method === "POST" && c.path === "/config/history/2/restore") {
+      return { status: 200, body: { restored: 2, changed: true } };
+    }
+    return undefined;
+  });
+  const { root } = await w.config();
+  expect(root.textContent).toContain("the pluxy command");
+  expect(root.textContent).toContain("the panel");
+  expect(root.textContent).toContain("routing, usage");
+  expect(root.textContent).toContain("In use now");
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+
+  await press(buttonIn(root, "Review"));
+  const shown = dialog(root);
+  expect(shown?.textContent).toContain("Restore the version of");
+  expect(withPart(shown as FakeNode, "diff-line").some((l) => attribute(l, "data-change") === "remove")).toBe(
+    true,
+  );
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+
+  await press(buttonIn(shown as FakeNode, "Restore"));
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+    "/config/history/2/restore",
+  ]);
+  expect(root.textContent).toContain("Restored.");
+});

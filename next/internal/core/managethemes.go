@@ -37,11 +37,12 @@ var (
 	errNoSuchTheme   = errors.New("no theme has this ID")
 )
 
-const builtInThemePublisher = "pluxy"
-
 var builtInThemeIDs = []string{"pluxy/default", "pluxy/paper", "pluxy/terminal"}
 
+var builtInThemeNames = map[string]string{"pluxy/default": "Default", "pluxy/paper": "Paper", "pluxy/terminal": "Terminal"}
+
 const (
+	themeSourceBuiltIn = "built-in"
 	themeSourceStored  = "stored"
 	themeSourcePackage = "package"
 )
@@ -88,6 +89,10 @@ func (c *Core) handleThemes(m *server.Management) {
 			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
+		for _, id := range builtInThemeIDs {
+			reply.Themes = append(reply.Themes, management.ThemeSummary{ID: id, Name: builtInThemeNames[id], Source: themeSourceBuiltIn})
+		}
+		slices.SortFunc(reply.Themes, func(a, b management.ThemeSummary) int { return strings.Compare(a.ID, b.ID) })
 		respond.JSON(w, http.StatusOK, reply)
 	})
 
@@ -217,16 +222,20 @@ func (c *Core) handleThemes(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *req.ID))
 			return
 		}
-		err := c.themes.setCurrent(*req.ID)
-		switch {
-		case errors.Is(err, errNoSuchTheme):
-			respond.Error(w, http.StatusNotFound, "not_found", noSuchThemeMessage(*req.ID))
-		case err != nil:
-			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
-		default:
-			respond.JSON(w, http.StatusOK, management.ThemeSelection{ID: *req.ID})
+		if err := c.themes.setCurrent(*req.ID); err != nil {
+			c.themeError(w, *req.ID, err)
+			return
 		}
+		respond.JSON(w, http.StatusOK, management.ThemeSelection{ID: *req.ID})
 	})
+}
+
+func (c *Core) themeError(w http.ResponseWriter, id string, err error) {
+	if errors.Is(err, errNoSuchTheme) {
+		respond.Error(w, http.StatusNotFound, "not_found", noSuchThemeMessage(id))
+		return
+	}
+	respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 }
 
 func packageThemeID(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -249,9 +258,7 @@ func noSuchThemeMessage(id string) string {
 	return fmt.Sprintf("no theme has the ID %s. The built-in themes are %s; run \"pluxy theme list\" to see the stored ones", id, builtIns)
 }
 
-func uiMayHoldTheme(id string) bool {
-	return slices.Contains(builtInThemeIDs, id) || (strings.HasPrefix(id, builtInThemePublisher+"/") && strings.Count(id, "/") == 1)
-}
+func uiMayHoldTheme(id string) bool { return slices.Contains(builtInThemeIDs, id) }
 
 func validThemePart(s string) bool { return host.ValidThemeName(s) }
 
