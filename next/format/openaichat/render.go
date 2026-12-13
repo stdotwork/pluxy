@@ -240,14 +240,6 @@ func created(r *llm.ResponseInfo) int64 {
 	return time.Now().Unix()
 }
 
-func WantsStreamUsage(req llm.Request) bool {
-	if req.Native == nil || req.Native.Format != llm.FormatOpenAIChat {
-		return false
-	}
-	var in chatRequest
-	return json.Unmarshal(req.Native.Body, &in) == nil && in.StreamOptions != nil && in.StreamOptions.IncludeUsage
-}
-
 type StreamWriter struct {
 	w            io.Writer
 	includeUsage bool

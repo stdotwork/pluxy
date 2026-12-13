@@ -3,7 +3,9 @@ package sdk
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/format"
@@ -16,6 +18,11 @@ const nativeOnlyChatBody = `{"model":"m","messages":[{"role":"system","content":
 
 func nativeOnlyRun(t *testing.T, call protocol.Call) (*Call, []llm.Event) {
 	t.Helper()
+	return nativeOnlyRunWith(t, Extension{}, call)
+}
+
+func nativeOnlyRunWith(t *testing.T, ext Extension, call protocol.Call) (*Call, []llm.Event) {
+	t.Helper()
 	var got *Call
 	handler := func(_ context.Context, c Call, out *Stream) error {
 		got = &c
@@ -24,7 +31,8 @@ func nativeOnlyRun(t *testing.T, call protocol.Call) (*Call, []llm.Event) {
 		}
 		return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 	}
-	socket, stdin, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Generate: handler})
+	ext.ID, ext.Version, ext.Generate = "test/sdk", "0.0.0", handler
+	socket, stdin, _ := startServe(t, ext)
 	defer stdin.Close()
 	conn := dial(t, socket)
 	defer conn.Close()
@@ -122,5 +130,89 @@ func TestFullCallIsNotParsed(t *testing.T) {
 	}
 	if r := got.Request; len(r.Items) != 0 || len(r.Tools) != 0 || r.Origin != nil {
 		t.Errorf("handler got %+v, want no items, tools or origin (a call that is not native-only is not parsed)", r)
+	}
+}
+
+func TestNativeOnlyCallInASentFormatIsNotParsed(t *testing.T) {
+	got, evs := nativeOnlyRunWith(t, Extension{SendsNative: []string{llm.FormatOpenAIChat}}, nativeOnlyCall(nativeOnlyChatBody, true))
+	if got == nil {
+		t.Fatalf("handler did not run: %+v", evs)
+	}
+	r := got.Request
+	if len(r.Items) != 0 || len(r.Tools) != 0 || r.Origin != nil {
+		t.Errorf("handler got %+v, want no items, tools or origin for a format the extension sends as it came", r)
+	}
+	if r.Native == nil || string(r.Native.Body) != nativeOnlyChatBody || r.Model != "renamed" || r.Options.ThinkingSuffix != "high" || r.Caller != "caller-1" {
+		t.Errorf("handler got %+v, want the frame's native body, model, options and caller", r)
+	}
+}
+
+func TestNativeOnlyCallInAnotherFormatIsParsed(t *testing.T) {
+	got, evs := nativeOnlyRunWith(t, Extension{SendsNative: []string{llm.FormatAnthropicMessages}}, nativeOnlyCall(nativeOnlyChatBody, true))
+	if got == nil {
+		t.Fatalf("handler did not run: %+v", evs)
+	}
+	if r := got.Request; len(r.Items) == 0 || len(r.Tools) == 0 || r.Origin == nil {
+		t.Errorf("handler got %+v, want the parsed form for a format the extension does not send as it came", r)
+	}
+}
+
+func agentMessagesBody() string {
+	text := strings.Repeat("The agent read the file and found the function it was asked about. ", 12)
+	var msgs []string
+	for range 32 {
+		msgs = append(msgs,
+			`{"role":"user","content":[{"type":"text","text":"`+text+`"}]}`,
+			`{"role":"assistant","content":[{"type":"text","text":"`+text+`"},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}`,
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"`+text+`"}]}`)
+	}
+	var tools []string
+	for i := range 30 {
+		tools = append(tools, fmt.Sprintf(`{"name":"tool_%d","description":"Runs a tool for the agent.","input_schema":{"type":"object","properties":{"path":{"type":"string"}}}}`, i))
+	}
+	return `{"model":"claude-sonnet-4-6","max_tokens":4096,"stream":true,"tools":[` + strings.Join(tools, ",") + `],"messages":[` + strings.Join(msgs, ",") + `]}`
+}
+
+func BenchmarkNativeOnlyCall(b *testing.B) {
+	body := agentMessagesBody()
+	b.Logf("body %d KB", len(body)/1024)
+	for _, tc := range []struct {
+		name string
+		ext  Extension
+	}{
+		{"parsed", Extension{}},
+		{"sends native", Extension{SendsNative: []string{llm.FormatAnthropicMessages}}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			tc.ext.ID, tc.ext.Version = "test/sdk", "0.0.0"
+			tc.ext.Generate = func(_ context.Context, _ Call, out *Stream) error {
+				if err := out.Start(llm.ResponseInfo{ID: "r"}); err != nil {
+					return err
+				}
+				return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+			}
+			socket, stdin, _ := startServe(b, tc.ext)
+			defer stdin.Close()
+			call := nativeOnlyCall(body, true)
+			call.Request.Native.Format = llm.FormatAnthropicMessages
+			b.SetBytes(int64(len(body)))
+			b.ReportAllocs()
+			for b.Loop() {
+				conn := dial(b, socket)
+				if err := protocol.WriteFrame(conn, call); err != nil {
+					b.Fatal(err)
+				}
+				for {
+					var r protocol.Reply
+					if err := protocol.ReadFrame(conn, &r); err != nil {
+						b.Fatal(err)
+					}
+					if r.Event.Terminal() {
+						break
+					}
+				}
+				conn.Close()
+			}
+		})
 	}
 }
