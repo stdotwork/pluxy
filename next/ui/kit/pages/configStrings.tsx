@@ -7,6 +7,8 @@ export const configText = strings("config", {
 
   restartNow: "Restart pluxy now",
   restarting: "Restarting…",
+  restartRefused: "pluxy refused to restart (HTTP {status}).",
+  restartNoAnswer: "pluxy has not answered since it was asked to restart. Check that it is running.",
   listenWaits: "Saved. Until pluxy restarts, it answers at {now}.",
   tlsWaits: "Saved. Until pluxy restarts, it answers over {now}.",
   jsonOnly:

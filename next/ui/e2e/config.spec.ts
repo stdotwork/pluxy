@@ -750,17 +750,9 @@ test("remote management saves from Keys & access and the listen address saves fr
   await expect(listen).toHaveValue(`192.0.2.77:${port}`);
   expect((await settings()).listen_after_restart).toBeUndefined();
 
-  const next = `127.0.0.1:${Number(port) + 1}`;
+  const next = `0.0.0.0:${port}`;
   await listen.fill(next);
   await listen.press("Enter");
-  const ask = page.getByRole("dialog", { name: "Change the address pluxy listens on?", exact: true });
-  await expect(ask).toContainText(`This page is open at ${active}`);
-  await ask.getByRole("button", { name: "Do not change it", exact: true }).click();
-  await expect(listen).toHaveValue(active);
-  expect((await settings()).listen_after_restart).toBeUndefined();
-  await listen.fill(next);
-  await listen.press("Enter");
-  await ask.getByRole("button", { name: "Save the address", exact: true }).click();
   await expect.poll(async () => (await settings()).listen_after_restart).toBe(next);
   expect((await settings()).listen).toBe(active);
   await expect(listen).toHaveValue(next);
@@ -786,6 +778,39 @@ test("remote management saves from Keys & access and the listen address saves fr
     { management_allow_remote: false },
     { listen: active },
   ]);
+});
+
+test("a new port applies at once: the page says where pluxy answers now, and connected tools are named", async ({
+  page,
+}) => {
+  const active = (await settings()).listen;
+  await openPanel(page, core, "/panel/#/settings/network");
+  await signIn(page, core);
+  const listen = page.getByRole("textbox", { name: "Address and port", exact: true });
+  const [, port] = active.split(":");
+  const next = `127.0.0.1:${Number(port) + 1}`;
+  await listen.fill(next);
+  await listen.press("Enter");
+  const ask = page.getByRole("dialog", { name: "Change the address pluxy listens on?", exact: true });
+  await ask.getByRole("button", { name: "Save the address", exact: true }).click();
+  await expect(page.getByText(`pluxy now answers at http://${next}.`)).toBeVisible();
+  await expect(page.getByRole("link", { name: `Open http://${next}` })).toBeVisible();
+  await expect(page.getByText("need the new address: " + next)).toBeVisible();
+  await expect(row(page, "Address and port")).not.toContainText("Until pluxy restarts");
+  const moved = { ...core, base: `http://${next}` };
+  const answer = await fetch(`${moved.base}/v0/management/settings`, {
+    headers: { Authorization: `Bearer ${core.key}` },
+  });
+  const now = (await answer.json()) as { listen: string; listen_after_restart?: string };
+  expect(now.listen).toBe(next);
+  expect(now.listen_after_restart).toBeUndefined();
+  const back = await fetch(`${moved.base}/v0/management/settings`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${core.key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ listen: active }),
+  });
+  expect(back.status).toBe(200);
+  expect((await settings()).listen).toBe(active);
 });
 
 test("turning remote management off while using pluxy from another computer says it would lock the person out, before saving", async ({
