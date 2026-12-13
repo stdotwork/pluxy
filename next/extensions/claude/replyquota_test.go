@@ -208,7 +208,7 @@ func TestHeaderQuotaPercent(t *testing.T) {
 		{"", "rejected", 100},
 		{"nonsense", "Rejected", 100},
 		{"1.02", "rejected", 100},
-		{"0.98", "rejected", 98},
+		{"0.98", "rejected", 100},
 		{"0.0", "allowed", 0},
 		{"0.53", "allowed_warning", 53},
 	} {
@@ -252,6 +252,12 @@ func TestHeaderQuotaReadsExtraUsageOnceThePlanIsUsedUp(t *testing.T) {
 		{"extra usage refused", out(map[string]string{hOverageStatus: "rejected", hOverageReason: "out_of_credits"}),
 			&protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Paid: true, Note: "Not available: out_of_credits."}},
 		{"no overage header", out(nil), nil},
+		{"rejected window below full utilization", http.Header{h5hStatus: {"rejected"}, h5hUtilization: {"0.99"}, h5hReset: {"1794236400"}, hOverageStatus: {"allowed"}},
+			&protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Paid: true, Unlimited: true}},
+		{"overage in use under an allowed unified status", http.Header{hUnifiedStatus: {"allowed"}, hRepresentative: {"five_hour"}, hUnifiedReset: {"1794236400"},
+			hOverageStatus: {"allowed"}, hOverageInUse: {"true"}}, &protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Paid: true, Unlimited: true}},
+		{"plan allowed, overage only offered", http.Header{hUnifiedStatus: {"allowed"}, hRepresentative: {"five_hour"}, hUnifiedReset: {"1794236400"},
+			hOverageStatus: {"allowed"}, hOverageInUse: {"false"}}, nil},
 		{"plan has room", http.Header{h5hStatus: {"allowed"}, h5hUtilization: {"0.3"}, h5hReset: {"1794236400"}, hOverageStatus: {"allowed"}, hOverageUtilization: {"0.25"}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -285,3 +291,38 @@ func TestHeaderQuotaTakesTheClaimedWindowFromTheUnifiedReset(t *testing.T) {
 }
 
 func percentOf(v float64) *float64 { return &v }
+
+func TestHeaderQuotaHoldsTheClaimedWindow(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		header http.Header
+		id     string
+		models bool
+	}{
+		{"rejected window below full utilization", http.Header{h5hStatus: {"rejected"}, h5hUtilization: {"0.99"}, h5hReset: {"1794236400"}, hOverageStatus: {"allowed"}}, "five_hour", false},
+		{"overage in use, five_hour claimed", http.Header{hUnifiedStatus: {"allowed"}, hRepresentative: {"five_hour"}, hUnifiedReset: {"1794236400"},
+			hOverageStatus: {"allowed"}, hOverageInUse: {"true"}}, "five_hour", false},
+		{"Sonnet's weekly window claimed", http.Header{hUnifiedStatus: {"rejected"}, hRepresentative: {"seven_day_sonnet"}, hUnifiedReset: {"1794236400"},
+			hOverageStatus: {"allowed"}}, "seven_day_sonnet", true},
+		{"Opus's weekly window claimed", http.Header{hUnifiedStatus: {"rejected"}, hRepresentative: {"seven_day_opus"}, hUnifiedReset: {"1794236400"},
+			hOverageStatus: {"allowed"}}, "seven_day_opus", true},
+		{"Fable's weekly window claimed", http.Header{hUnifiedStatus: {"rejected"}, hRepresentative: {"seven_day_fable"}, hUnifiedReset: {"1794236400"},
+			hOverageStatus: {"allowed"}}, "seven_day_fable", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := headerQuota(c.header)
+			if q == nil {
+				t.Fatal("no quota")
+			}
+			var got *protocol.QuotaLimit
+			for i := range q.Limits {
+				if q.Limits[i].ID == c.id {
+					got = &q.Limits[i]
+				}
+			}
+			if got == nil || !near(got.UsedPercent, 100) || got.ResetsAt != 1794236400 || (len(got.Models) > 0) != c.models {
+				t.Errorf("%s = %+v in %+v, want it used up until 1794236400", c.id, got, q.Limits)
+			}
+		})
+	}
+}

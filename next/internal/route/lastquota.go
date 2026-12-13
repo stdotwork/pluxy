@@ -68,6 +68,8 @@ func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time
 }
 
 func (s *State) keepReading(id string, r QuotaReading, asked, now time.Time) {
+	held := s.readingHolds(id, now)
+	defer s.signalHold(id, held, now)
 	s.readings[id] = accountReading{QuotaReading: r, routable: true}
 	if _, banned := s.bans[id]; !banned {
 		s.applyReading(id, r.Quota, asked, now)

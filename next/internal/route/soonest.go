@@ -84,6 +84,8 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, n
 		s.distrust(id)
 	case e != nil || q == nil:
 	default:
+		held := s.readingHolds(id, now)
+		defer s.signalHold(id, held, now)
 		r := s.readings[id].QuotaReading
 		if r.Quota == nil || r.At.Before(asked) {
 			kept := *q

@@ -28,8 +28,12 @@ func (s *State) paidUsageHold(a *Account, model string, now time.Time) (until ti
 	if !ok || r.Quota == nil {
 		return time.Time{}, 0, false
 	}
+	return paidHold(r.Quota, model, now)
+}
+
+func paidHold(q *protocol.Quota, model string, now time.Time) (until time.Time, windowMinutes int64, held bool) {
 	open := false
-	for _, l := range r.Quota.Limits {
+	for _, l := range q.Limits {
 		if l.Paid {
 			open = open || paidUsageOpen(l)
 			continue
@@ -44,10 +48,19 @@ func (s *State) paidUsageHold(a *Account, model string, now time.Time) (until ti
 	if !open || until.IsZero() {
 		return time.Time{}, 0, false
 	}
-	if limit := now.Add(maxReset); until.After(limit) {
-		until, windowMinutes = limit, 0
+	if limit := now.Add(believableReset(windowMinutes)); until.After(limit) {
+		until = limit
 	}
 	return until, windowMinutes, true
+}
+
+func (s *State) readingHolds(id string, now time.Time) bool {
+	r, ok := s.routable(id)
+	if !ok || r.Quota == nil {
+		return false
+	}
+	_, _, held := paidHold(r.Quota, "", now)
+	return held
 }
 
 func (s *State) paidReadDue(a *Account, every time.Duration) time.Duration {
@@ -55,17 +68,25 @@ func (s *State) paidReadDue(a *Account, every time.Duration) time.Duration {
 		return every
 	}
 	r, ok := s.routable(a.ID)
-	if !ok || r.Quota == nil || r.Source == SourceReply || !s.served[a.ID].After(r.At) {
+	if !ok || r.Quota == nil || r.Source == SourceReply || !s.servedAt[a.ID].After(r.At) {
 		return every
 	}
-	if slices.ContainsFunc(r.Quota.Limits, func(l protocol.QuotaLimit) bool { return l.Paid && paidUsageOpen(l) }) {
-		return paidReadEvery
+	if !slices.ContainsFunc(r.Quota.Limits, func(l protocol.QuotaLimit) bool { return l.Paid && paidUsageOpen(l) }) {
+		return every
 	}
-	return every
+	wait := paidReadEvery
+	if tried, ok := s.read[a.ID]; ok && tried.After(r.At) {
+		wait = max(wait, tried.Sub(r.At))
+	}
+	return min(wait, every)
 }
 
 func planLimit(l protocol.QuotaLimit, model string, now time.Time) bool {
-	return !l.Paid && !l.Feature && !l.Unlimited && l.ResetsAt > now.Unix() && (len(l.Models) == 0 || slices.Contains(l.Models, model))
+	return !l.Paid && !l.Feature && !l.Unlimited && l.ResetsAt > now.Unix() && limitCovers(l, model)
+}
+
+func limitCovers(l protocol.QuotaLimit, model string) bool {
+	return len(l.Models) == 0 || slices.ContainsFunc(l.Models, func(m string) bool { return SameModel(m, model) })
 }
 
 func full(l protocol.QuotaLimit) bool {
@@ -83,3 +104,33 @@ func paidUsageOpen(l protocol.QuotaLimit) bool {
 	}
 	return false
 }
+
+func (s *State) served(id string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.servedAt == nil {
+		s.servedAt = map[string]time.Time{}
+	}
+	s.servedAt[id] = now
+}
+
+func (s *State) signalHold(id string, was bool, now time.Time) {
+	if s.readingHolds(id, now) != was {
+		s.notify()
+	}
+}
+
+func (r *Router) HoldsForPaidUsage(id, model string) bool {
+	accounts, _ := r.snapshot()
+	for _, a := range accounts {
+		if a.ID == id {
+			r.state.mu.Lock()
+			defer r.state.mu.Unlock()
+			_, _, held := r.state.paidUsageHold(a, model, r.now())
+			return held
+		}
+	}
+	return false
+}
+
+func PaidUsageRefusal() *llm.Error { return paidUsageError() }

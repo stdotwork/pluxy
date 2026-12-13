@@ -105,6 +105,7 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
   const block = lastBlock(blocks, now);
   const oneModel =
     out === "exhausted" &&
+    a.health?.action !== "allow_paid_usage" &&
     a.cooldowns !== undefined &&
     !block &&
     blocks.some((c) => c.scope === "model" && (ms(c.until) ?? 0) > now);

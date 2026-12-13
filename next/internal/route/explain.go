@@ -635,7 +635,7 @@ func (s *State) quotaLeft(id, model string, now time.Time) *PlanQuota {
 	var out *PlanQuota
 	for i := range limits {
 		l := &limits[i]
-		if l.Paid || l.Feature || l.Unlimited || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
+		if l.Paid || l.Feature || l.Unlimited || !limitCovers(*l, model) {
 			continue
 		}
 		left, ok := percentLeft(l)

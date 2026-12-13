@@ -535,6 +535,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				s.session.Close()
 				s.session, s.sessionExt = nil, ""
 			}
+			if g.Router != nil && g.Router.HoldsForPaidUsage(a.ID, req.Model) {
+				return failedTurn(route.PaidUsageRefusal())
+			}
 			return overHTTP(ctx, ext, a, req)
 		}
 	}
