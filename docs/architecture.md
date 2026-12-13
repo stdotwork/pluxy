@@ -428,7 +428,7 @@ modalities, or an account that names its `models` itself, gets its images.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
-  `X-Session-Affinity`, then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
+  `X-Session-Affinity`, `Thread-Id` (Codex), `X-Grok-Conv-Id` (xAI's conversation header), then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
   `metadata.user_id`, `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey`
   in `next/internal/server/route.go`); its parent is the header `X-Parent-Session-Id`, else Claude
   Code's `parent_session_id`. A request with none that carries a reply gets a key derived

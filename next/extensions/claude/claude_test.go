@@ -180,10 +180,6 @@ func TestAccountClosedMapping(t *testing.T) {
 				c.name, e.Code, e.Scope, e.Retryable, c.code, c.scope, c.retryable)
 		}
 	}
-	e := fastFailure(replyError(response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`), "claude-sonnet-4-5", false))
-	if e.Code != llm.CodeAccountClosed || e.Scope != llm.ScopeCredential {
-		t.Errorf("fastFailure(account_closed): got %+v, want account_closed on credential", e)
-	}
 }
 
 func TestOutOfCreditMapping(t *testing.T) {

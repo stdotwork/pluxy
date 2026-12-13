@@ -22,6 +22,8 @@ var sessionHeaders = []string{
 	"Session_id",
 	"X-Session-Id",
 	"X-Session-Affinity",
+	"Thread-Id",
+	"X-Grok-Conv-Id",
 }
 
 const parentSessionHeader = "X-Parent-Session-Id"

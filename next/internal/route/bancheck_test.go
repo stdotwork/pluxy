@@ -248,3 +248,16 @@ func TestABanWaitingForARequestIsStillTriedAfterARestart(t *testing.T) {
 	h2.runOK("m")
 	h2.wantAttempts("a")
 }
+
+func TestAClosedAccountWhoseTryIsRateLimitedComesBack(t *testing.T) {
+	h, _ := bannedHarness(t, nil)
+	h.now = h.now.Add(banCheckFirst)
+	h.r.Check(context.Background())
+	h.attempts = nil
+	h.on("a", rateLimited(time.Minute))
+	h.runOK("m")
+	h.wantAttempts("a", "b")
+	if got := h.healthOf("a"); got.State == HealthBanned {
+		t.Fatalf("a after a rate-limited try = %+v, want back in service: the provider took its key", got)
+	}
+}

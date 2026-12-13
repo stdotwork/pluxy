@@ -17,6 +17,7 @@ import (
 const (
 	defaultPauseAfter          = 5
 	defaultMaxProviderAttempts = 3
+	maxTimeoutsPerUpstream     = 2
 	ProviderPaused             = "provider_paused"
 	ScopeProvider              = "provider"
 )

@@ -21,12 +21,12 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-func TestServiceUnavailableIsNotRetrySafe(t *testing.T) {
+func TestServiceUnavailableIsRetrySafe(t *testing.T) {
 	resp := &http.Response{StatusCode: http.StatusServiceUnavailable, Status: "503 Service Unavailable",
 		Header: http.Header{"Retry-After": {"7"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"overloaded"}}`))}
 	e := replyError(resp, "gpt-6.1-sol", false)
-	if e.Retryable {
-		t.Errorf("503 marked retryable: %+v", e)
+	if !e.Retryable {
+		t.Errorf("503 not marked retryable: %+v", e)
 	}
 	if e.RetryAfterMS != 7000 {
 		t.Errorf("retry_after_ms = %d, want 7000", e.RetryAfterMS)

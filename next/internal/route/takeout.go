@@ -60,7 +60,7 @@ func outClass(e *llm.Error) string {
 }
 
 func accepted(e *llm.Error) bool {
-	return e != nil && e.Code == llm.CodeQuota
+	return e != nil && (e.Code == llm.CodeQuota || e.Code == llm.CodeRateLimit)
 }
 
 func outWhy(class string, e *llm.Error) string {

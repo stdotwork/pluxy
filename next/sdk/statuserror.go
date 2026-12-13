@@ -40,9 +40,6 @@ type StatusOptions struct {
 	// Message replaces the message found in the body, for an upstream whose errors are not the JSON
 	// shapes StatusError reads.
 	Message string
-	// RefusedOnOverload marks a 503 or 529 retryable, for an upstream whose overload reply means it
-	// did not run the request.
-	RefusedOnOverload bool
 	// Refine, when set, is called with the error StatusError built and the body it read, after the
 	// status was classified and before a context overflow is marked. It adds what only this
 	// upstream knows, such as a quota code or a reset time.
@@ -104,8 +101,8 @@ func RefusesModel(message string) bool {
 //     RetryAfterMS from RateLimitRetryAfter: Retry-After, and for rate_limit the documented
 //     reset headers when it is absent; without either, the retryDelay of a google.rpc.RetryInfo
 //     in the error's "details";
-//   - 503 and 529: unavailable, endpoint, RetryAfterMS from Retry-After, retryable only with
-//     Options.RefusedOnOverload;
+//   - 503 and 529: unavailable, endpoint, retryable (an overloaded upstream did not run the
+//     request), RetryAfterMS from Retry-After;
 //   - other 5xx: upstream, endpoint;
 //   - anything else: invalid_request, request.
 //
@@ -164,7 +161,7 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 			e.RetryAfterMS = retryInfoDelay(raw)
 		}
 	case status == http.StatusServiceUnavailable || status == 529:
-		e.Code, e.Scope, e.Retryable = llm.CodeUnavailable, llm.ScopeEndpoint, opts.RefusedOnOverload
+		e.Code, e.Scope, e.Retryable = llm.CodeUnavailable, llm.ScopeEndpoint, true
 		e.RetryAfterMS = RetryAfter(header.Get("Retry-After"), now)
 	case status >= 500:
 		e.Code, e.Scope = llm.CodeUpstream, llm.ScopeEndpoint

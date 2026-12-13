@@ -143,45 +143,34 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 		return err
 	}
 	replayed := replaySignatures(built.inner, scope)
-	tracked := &sentTracker{out: out}
-	for attempt := 0; ; attempt++ {
-		var body []byte
-		var resp *http.Response
-		body, resp, err = sendGenerate(ctx, call, s, c, data, built)
-		if refusedSignature(asLLMError(err)) {
-			signatures.drop(replayed)
-			unsigned, rerr := buildBody(call.Request, meta)
-			if rerr != nil {
-				return rerr
-			}
-			scrubbed := scrubSignatures(unsigned.inner, everySignature, refusedSignatureDetail)
-			unsigned.tr.Losses = append(unsigned.tr.Losses, scrubbed...)
-			if rerr := refuseDropped(call.Request, unsigned.tr); rerr != nil {
-				return rerr
-			}
-			if len(scrubbed) > 0 || len(replayed) > 0 {
-				built, replayed = unsigned, nil
-				body, resp, err = sendGenerate(ctx, call, s, c, data, built)
-			}
+	body, resp, err := sendGenerate(ctx, call, s, c, data, built)
+	if refusedSignature(asLLMError(err)) {
+		signatures.drop(replayed)
+		unsigned, rerr := buildBody(call.Request, meta)
+		if rerr != nil {
+			return rerr
 		}
-		if err == nil {
-			openNext := func(token string) (*http.Response, error) {
-				next, err := withContinuation(body, token)
-				if err != nil {
-					return nil, err
-				}
-				return post(ctx, call, s, c, next)
-			}
-			err = relayReply(ctx, resp, built, &signatureRecorder{out: tracked, scope: scope}, openNext)
+		scrubbed := scrubSignatures(unsigned.inner, everySignature, refusedSignatureDetail)
+		unsigned.tr.Losses = append(unsigned.tr.Losses, scrubbed...)
+		if rerr := refuseDropped(call.Request, unsigned.tr); rerr != nil {
+			return rerr
 		}
-		wait, again := retryOnSameAccount(err)
-		if attempt > 0 || tracked.sent || !again {
-			return err
-		}
-		if err := sleep(ctx, wait); err != nil {
-			return err
+		if len(scrubbed) > 0 || len(replayed) > 0 {
+			built = unsigned
+			body, resp, err = sendGenerate(ctx, call, s, c, data, built)
 		}
 	}
+	if err != nil {
+		return err
+	}
+	openNext := func(token string) (*http.Response, error) {
+		next, err := withContinuation(body, token)
+		if err != nil {
+			return nil, err
+		}
+		return post(ctx, call, s, c, next)
+	}
+	return relayReply(ctx, resp, built, &signatureRecorder{out: out, scope: scope}, openNext)
 }
 
 func relayReply(ctx context.Context, resp *http.Response, built builtBody, out sdk.EventSender, openNext func(token string) (*http.Response, error)) error {
@@ -211,16 +200,6 @@ func relayReply(ctx context.Context, resp *http.Response, built builtBody, out s
 		}
 	}
 	return nil
-}
-
-type sentTracker struct {
-	out  interface{ Send(llm.Event) error }
-	sent bool
-}
-
-func (t *sentTracker) Send(ev llm.Event) error {
-	t.sent = true
-	return t.out.Send(ev)
 }
 
 func sendGenerate(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential, data credentialData, built builtBody) ([]byte, *http.Response, error) {

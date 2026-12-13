@@ -656,7 +656,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		s.fail(perr)
 		return s
 	}
-	e.resolveTimeouts(&account, req.Stream)
+	watch := e.resolveTimeouts(&account, req.Stream)
 	rules, perr := e.payload(ctx, req, payloadMinor)
 	if perr != nil {
 		s := &Stream{}
@@ -710,9 +710,9 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	s := &Stream{conn: conn, ctx: ctx, ext: e, redact: redact, pieces: e.accountPieces(account), capture: capture(ctx, e.info), account: account.ID, lost: lost}
 	alive := e.info.ProtocolMinor >= AliveMinor
 	if alive {
-		s.watch = watchdog(account.Timeouts, req.Stream)
+		s.watch = watchdog(watch, req.Stream)
 		if e.info.ProtocolMinor >= AliveOnHeadersMinor {
-			s.first = firstFrameLimit(account.Timeouts)
+			s.first = firstFrameLimit(watch)
 		}
 	}
 	if op == protocol.OpEndpoint {

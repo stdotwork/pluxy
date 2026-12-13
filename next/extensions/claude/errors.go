@@ -18,9 +18,8 @@ func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.
 
 func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusOptions {
 	return sdk.StatusOptions{
-		Model:             model,
-		Format:            llm.FormatAnthropicMessages,
-		RefusedOnOverload: true,
+		Model:  model,
+		Format: llm.FormatAnthropicMessages,
 		Refine: func(e *llm.Error, body sdk.StatusBody) {
 			e.ProviderCode = anthropicErrorType(body.Raw)
 			if e.Code == llm.CodeNotFound {
