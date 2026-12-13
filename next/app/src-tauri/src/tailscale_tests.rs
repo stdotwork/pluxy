@@ -559,7 +559,7 @@ fn ways_put_the_ones_that_can_be_managed_and_serve_first() {
     let p = Probing::standard();
     let d = discover_with(&s, &p, |c| match c.url.as_str() {
         "https://laptop.tail1234.ts.net" => Some(false),
-        "http://100.90.1.3:8317" => Some(true),
+        "http://100.90.1.3:7589" => Some(true),
         "https://laptop.tail1234.ts.net:8443" => Some(true),
         "http://laptop.tail1234.ts.net:8080" => Some(false),
         "http://build-box.tail1234.ts.net" => Some(true),
@@ -575,7 +575,7 @@ fn ways_put_the_ones_that_can_be_managed_and_serve_first() {
         urls(1),
         [
             "https://laptop.tail1234.ts.net:8443",
-            "http://100.90.1.3:8317",
+            "http://100.90.1.3:7589",
             "https://laptop.tail1234.ts.net",
             "http://laptop.tail1234.ts.net:8080"
         ]
