@@ -77,7 +77,7 @@ After `bun run build`, from this folder:
 
 ```bash
 bun run package:test <out-dir>          # the test package, for the native test
-bun run package:local <out-dir>         # the local build (Linux x86_64)
+bun run package:local [out-dir]         # the local build (Linux x86_64, Windows x64; default: local-build)
 bun run package:release [artifact...]   # the release gate: builds and checks; uploads nothing
 ```
 
@@ -88,22 +88,50 @@ only when a file it read changes.
 
 ## The local build
 
-The local build is the desktop app built to open and use on this Linux x86_64 computer, with a core,
-the provider extensions and the coding-tool add-ons inside. It is not a release. It needs Go, Bun
-`1.4.3`, Rust, and the WebKitGTK 4.1 and libayatana-appindicator development packages. From `next/`:
+The local build is the desktop app built to open and use on this computer (Linux x86_64 or Windows
+x64), with a core, the provider extensions and the coding-tool add-ons inside. It is not a release.
+It builds only into a new or empty folder or an earlier local build, stamps the SHA-256 of its
+add-on list into the app (so the add-ons it carries show as "Comes with pluxy" and turn on without
+a confirmation), and prints what it built in its last lines.
+
+### Linux x86_64
+
+Needs Go, Bun `1.4.3`, Rust, and the WebKitGTK 4.1 and libayatana-appindicator development
+packages. From `next/`:
 
 ```bash
 make app-local                        # builds into next/app/local-build
 make app-local LOCAL=/some/folder     # builds into another folder
 ```
 
-It builds only into a new or empty folder or an earlier local build, and its last lines say how to
-start it. Start it with `<folder>/start`: that runs the app in a home folder of its own
-(`<folder>/home`). The build stamps the SHA-256 of its add-on list into the app, so the add-ons it
-carries show as "Comes with pluxy" and turn on without a confirmation. `start --real-home` runs it on your own home
-folder instead. `local-start.sh` is the source of `start`; the build's identity is
-`dev.pluxy.desktop.local`, it never updates itself, and the release validator refuses it.
+Start it with `<folder>/start`: that runs the app in a home folder of its own (`<folder>/home`).
+`start --real-home` runs it on your own home folder instead. `local-start.sh` is the source of
+`start`; the build's identity is `dev.pluxy.desktop.local`, it never updates itself, and the
+release validator refuses it.
 
 The folder holds `start`, `bin/pluxy-app-local` (the app), `bin/pluxy` (the core),
 `lib/pluxy Local/core/bundled` (the bundled registry of every provider extension),
 `lib/pluxy Local/app-tools` (the add-ons and their list), `home/` and `local-build.json`.
+
+### Windows x64
+
+Needs Go, Bun `1.4.3` and Rust (the build fetches the pinned NSIS tools itself; no system-wide
+NSIS install is needed). From `next/` in PowerShell:
+
+```powershell
+go generate ./internal/panel
+cd app
+bun install --frozen-lockfile
+bun run build
+bun run package:local                 # builds into next/app/local-build
+```
+
+Pass a folder (`bun run package:local C:\some\folder`) to build elsewhere, or run `make app-local`
+from `next/` where `make` is available.
+
+The build produces an unsigned per-user NSIS installer (`pluxy_<version>_x64-setup.exe`) and a
+runnable folder (`app\`) under the normal product name `pluxy` (`dev.pluxy.desktop`), holding
+`app\pluxy-app.exe` (the app), `app\pluxy.exe` (the core), `app\bundled\` (the provider extensions
+and client add-ons), `app\app-tools\` (the coding-tool add-ons and their list), and
+`local-build.json`. Code signing is left for release time, so the installer and executables are
+unsigned.

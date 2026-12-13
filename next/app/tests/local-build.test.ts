@@ -16,10 +16,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { buildStage, checkOutDir, copyAppTools, LOCAL_RECORD, localVersion, swapIn } from "../package";
 
-const asUser = test.skipIf(process.getuid?.() === 0);
+const windows = process.platform === "win32";
+const onLinux = test.skipIf(process.platform !== "linux");
+const onWindows = test.skipIf(process.platform !== "win32");
+const asUser = test.skipIf(process.platform !== "linux" || process.getuid?.() === 0);
 
 const app = join(import.meta.dir, "..");
 const made: string[] = [];
@@ -51,6 +54,31 @@ function tree(dir: string): Record<string, string> {
 }
 
 function localBuildAt(outDir: string, record: Record<string, unknown> = {}) {
+  if (windows) {
+    mkdirSync(join(outDir, "app", "bundled"), { recursive: true });
+    mkdirSync(join(outDir, "app", "app-tools"), { recursive: true });
+    mkdirSync(join(outDir, "home"), { recursive: true });
+    const setup = join(outDir, "pluxy_0.1.0+local.0123456789ab_x64-setup.exe");
+    writeFileSync(join(outDir, "app", "pluxy-app.exe"), "old app");
+    writeFileSync(join(outDir, "app", "pluxy.exe"), "old core");
+    writeFileSync(join(outDir, "app", "bundled", "index.json"), '{"packages":{}}');
+    writeFileSync(join(outDir, "app", "app-tools", "index.json"), '{"packages":{}}');
+    writeFileSync(setup, "old setup");
+    writeFileSync(join(outDir, "home", "account.json"), '{"account":1}');
+    writeFileSync(
+      join(outDir, LOCAL_RECORD),
+      JSON.stringify({
+        program: join(outDir, "app", "pluxy-app.exe"),
+        setup,
+        identifier: "dev.pluxy.desktop",
+        product_name: "pluxy",
+        signed: false,
+        bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/claude"] },
+        ...record,
+      }),
+    );
+    return;
+  }
   mkdirSync(join(outDir, "bin"), { recursive: true });
   mkdirSync(join(outDir, "lib", "pluxy Local", "core", "bundled"), { recursive: true });
   mkdirSync(join(outDir, "home", ".local", "share"), { recursive: true });
@@ -70,7 +98,8 @@ function localBuildAt(outDir: string, record: Record<string, unknown> = {}) {
   );
 }
 
-function noProcesses(): string {
+function noProcesses(): string | (() => { pid: string; exe: string }[]) {
+  if (windows) return () => [];
   const proc = join(tempDir(), "proc");
   mkdirSync(proc);
   return proc;
@@ -87,8 +116,8 @@ describe("checkOutDir", () => {
     expect(() => checkOutDir(join(root, "built"), proc)).not.toThrow();
   });
 
-  const notLocal =
-    "holds files that are not a local build. Choose an empty or new folder: make app-local LOCAL=<folder>";
+  const elsewhere = windows ? "bun run package:local <folder>" : "make app-local LOCAL=<folder>";
+  const notLocal = `holds files that are not a local build. Choose an empty or new folder: ${elsewhere}`;
   const refusals: [string, (outDir: string) => void, string][] = [
     ["a folder with files and no record", (d) => writeFileSync(join(d, "notes"), "mine"), notLocal],
     [
@@ -101,8 +130,8 @@ describe("checkOutDir", () => {
     ],
     ["a record that is not JSON", (d) => writeFileSync(join(d, LOCAL_RECORD), "{program:"), notLocal],
     [
-      "a record of the release's identity",
-      (d) => localBuildAt(d, { identifier: "dev.pluxy.desktop" }),
+      "a record of another identity",
+      (d) => localBuildAt(d, { identifier: windows ? "dev.pluxy.desktop.test" : "dev.pluxy.desktop" }),
       notLocal,
     ],
     ["a record with no core version", (d) => localBuildAt(d, { bundled_core: { packages: [] } }), notLocal],
@@ -118,7 +147,7 @@ describe("checkOutDir", () => {
     ],
     [
       "a record whose program is relative",
-      (d) => localBuildAt(d, { program: "bin/pluxy-app-local" }),
+      (d) => localBuildAt(d, { program: windows ? "app/pluxy-app.exe" : "bin/pluxy-app-local" }),
       notLocal,
     ],
     [
@@ -133,7 +162,7 @@ describe("checkOutDir", () => {
       "a build whose app is gone",
       (d) => {
         localBuildAt(d);
-        rmSync(join(d, "bin", "pluxy-app-local"));
+        rmSync(windows ? join(d, "app", "pluxy-app.exe") : join(d, "bin", "pluxy-app-local"));
       },
       notLocal,
     ],
@@ -141,7 +170,7 @@ describe("checkOutDir", () => {
       "a build whose core is gone",
       (d) => {
         localBuildAt(d);
-        rmSync(join(d, "bin", "pluxy"));
+        rmSync(windows ? join(d, "app", "pluxy.exe") : join(d, "bin", "pluxy"));
       },
       notLocal,
     ],
@@ -149,29 +178,33 @@ describe("checkOutDir", () => {
       "a build whose providers are gone",
       (d) => {
         localBuildAt(d);
-        rmSync(join(d, "lib"), { recursive: true });
-      },
-      notLocal,
-    ],
-    [
-      "a build whose app is a link",
-      (d) => {
-        localBuildAt(d);
-        rmSync(join(d, "bin", "pluxy-app-local"));
-        symlinkSync("/usr/bin/true", join(d, "bin", "pluxy-app-local"));
-      },
-      notLocal,
-    ],
-    [
-      "a build whose bin folder is a link",
-      (d) => {
-        localBuildAt(d);
-        renameSync(join(d, "bin"), `${d}-bin`);
-        symlinkSync(`${d}-bin`, join(d, "bin"));
+        rmSync(windows ? join(d, "app", "bundled") : join(d, "lib"), { recursive: true });
       },
       notLocal,
     ],
   ];
+  if (!windows) {
+    refusals.push(
+      [
+        "a build whose app is a link",
+        (d) => {
+          localBuildAt(d);
+          rmSync(join(d, "bin", "pluxy-app-local"));
+          symlinkSync("/usr/bin/true", join(d, "bin", "pluxy-app-local"));
+        },
+        notLocal,
+      ],
+      [
+        "a build whose bin folder is a link",
+        (d) => {
+          localBuildAt(d);
+          renameSync(join(d, "bin"), `${d}-bin`);
+          symlinkSync(`${d}-bin`, join(d, "bin"));
+        },
+        notLocal,
+      ],
+    );
+  }
   for (const [name, fill, said] of refusals) {
     test(`refuses ${name}, leaving every file`, () => {
       const outDir = join(tempDir(), "out");
@@ -183,7 +216,7 @@ describe("checkOutDir", () => {
     });
   }
 
-  test("refuses a link, even to a local build", () => {
+  onLinux("refuses a link, even to a local build", () => {
     const root = tempDir();
     localBuildAt(join(root, "real"));
     symlinkSync(join(root, "real"), join(root, "out"));
@@ -193,7 +226,7 @@ describe("checkOutDir", () => {
     expect(existsSync(join(root, "real", "home", ".local", "share", "account.json"))).toBe(true);
   });
 
-  test("refuses a folder under a link, naming its own path", () => {
+  onLinux("refuses a folder under a link, naming its own path", () => {
     const root = tempDir();
     mkdirSync(join(root, "real"));
     localBuildAt(join(root, "real", "out"));
@@ -228,11 +261,11 @@ describe("checkOutDir", () => {
     expect(tree(`${outDir}.old`)).toEqual(before);
   });
 
-  test("refuses while a program runs from the folder: the app, or a core in its home folder", () => {
+  onLinux("refuses while a program runs from the folder: the app, or a core in its home folder", () => {
     const root = tempDir();
     const outDir = join(root, "out");
     localBuildAt(outDir);
-    const proc = noProcesses();
+    const proc = noProcesses() as string;
     mkdirSync(join(proc, "4242"));
     mkdirSync(join(proc, "self"));
     symlinkSync("/usr/bin/sleep", join(proc, "4242", "exe"));
@@ -250,7 +283,19 @@ describe("checkOutDir", () => {
     }
   });
 
-  test("refuses when it cannot list the processes", () => {
+  onWindows("refuses while a program runs from the folder on Windows", () => {
+    const root = tempDir();
+    const outDir = join(root, "out");
+    localBuildAt(outDir);
+    expect(() =>
+      checkOutDir(outDir, () => [{ pid: "4242", exe: "C:\\Windows\\System32\\notepad.exe" }]),
+    ).not.toThrow();
+    expect(() =>
+      checkOutDir(outDir, () => [{ pid: "4444", exe: join(outDir, "app", "pluxy-app.exe") }]),
+    ).toThrow(`pluxy is running from ${outDir}: quit it from its tray menu, then build again`);
+  });
+
+  onLinux("refuses when it cannot list the processes", () => {
     const outDir = join(tempDir(), "out");
     localBuildAt(outDir);
     const before = tree(outDir);
@@ -261,10 +306,10 @@ describe("checkOutDir", () => {
     expect(tree(outDir)).toEqual(before);
   });
 
-  test("refuses when it cannot read the program of a process of this user's with no capability", () => {
+  onLinux("refuses when it cannot read the program of a process of this user's with no capability", () => {
     const outDir = join(tempDir(), "out");
     localBuildAt(outDir);
-    const proc = noProcesses();
+    const proc = noProcesses() as string;
     const entry = (pid: string, caps: string) => {
       mkdirSync(join(proc, pid));
       writeFileSync(join(proc, pid, "exe"), "");
@@ -278,22 +323,28 @@ describe("checkOutDir", () => {
     );
   });
 
-  test("lets a build through on the real /proc, whose processes it may not read are not the build's", () => {
-    const outDir = join(tempDir(), "out");
-    localBuildAt(outDir);
-    expect(() => checkOutDir(outDir)).not.toThrow();
-  });
+  onLinux(
+    "lets a build through on the real /proc, whose processes it may not read are not the build's",
+    () => {
+      const outDir = join(tempDir(), "out");
+      localBuildAt(outDir);
+      expect(() => checkOutDir(outDir)).not.toThrow();
+    },
+  );
 });
 
 describe("swapIn", () => {
+  const newProgramPath = (dir: string) =>
+    windows ? join(dir, "app", "pluxy-app.exe") : join(dir, "bin", "pluxy-app-local");
+
   function staged() {
     const root = tempDir();
     const outDir = join(root, "out");
     localBuildAt(outDir);
     writeFileSync(join(outDir, "left-by-old"), "old");
     const stage = mkdtempSync(`${outDir}.stage-`);
-    mkdirSync(join(stage, "bin"));
-    writeFileSync(join(stage, "bin", "pluxy-app-local"), "new app");
+    mkdirSync(join(stage, windows ? "app" : "bin"));
+    writeFileSync(newProgramPath(stage), "new app");
     writeFileSync(join(stage, LOCAL_RECORD), "{}");
     return { root, outDir, stage };
   }
@@ -316,7 +367,7 @@ describe("swapIn", () => {
     const home = tree(join(outDir, "home"));
     swapIn(stage, outDir);
     expect(readdirSync(root)).toEqual(["out"]);
-    expect(readFileSync(join(outDir, "bin", "pluxy-app-local"), "utf8")).toBe("new app");
+    expect(readFileSync(newProgramPath(outDir), "utf8")).toBe("new app");
     expect(tree(join(outDir, "home"))).toEqual(home);
     expect(existsSync(join(outDir, "left-by-old"))).toBe(false);
   });
@@ -352,14 +403,14 @@ describe("swapIn", () => {
     const { outDir, stage } = staged();
     const home = tree(join(outDir, "home"));
     const move = (from: string, to: string) => {
-      if (from.endsWith(`.old${"/"}home`)) throw new Error("EACCES");
+      if (from.endsWith(`.old${sep}home`)) throw new Error("EACCES");
       renameSync(from, to);
     };
     expect(() => swapIn(stage, outDir, move)).toThrow(
-      `the new build is in ${outDir}, but its home folder could not be moved there (EACCES): it is in ${outDir}.old/home`,
+      `the new build is in ${outDir}, but its home folder could not be moved there (EACCES): it is in ${join(`${outDir}.old`, "home")}`,
     );
     expect(tree(join(`${outDir}.old`, "home"))).toEqual(home);
-    expect(readFileSync(join(outDir, "bin", "pluxy-app-local"), "utf8")).toBe("new app");
+    expect(readFileSync(newProgramPath(outDir), "utf8")).toBe("new app");
   });
 
   asUser("an old build that cannot be removed is named, with the new build and home folder in place", () => {
@@ -380,7 +431,7 @@ describe("swapIn", () => {
       `the new build is in ${outDir} with its home folder, but the previous build could not be removed (EACCES`,
     );
     expect(said).toEndWith(`: delete ${outDir}.old, then build again`);
-    expect(readFileSync(join(outDir, "bin", "pluxy-app-local"), "utf8")).toBe("new app");
+    expect(readFileSync(newProgramPath(outDir), "utf8")).toBe("new app");
     expect(tree(join(outDir, "home"))).toEqual(home);
   });
 
@@ -407,7 +458,7 @@ describe("the command", () => {
     return bin;
   }
 
-  test("a build that fails leaves the old build as it was and no stage", () => {
+  onLinux("a build that fails leaves the old build as it was and no stage", () => {
     const root = tempDir();
     const outDir = join(root, "out");
     localBuildAt(outDir);
@@ -433,7 +484,7 @@ describe("the command", () => {
     const before = tree(outDir);
     const r = spawnSync(process.execPath, ["package.ts", "local", outDir], {
       cwd: app,
-      env: { ...process.env, PATH: standIns(`: > ${join(root, "cargo-ran")}`) },
+      env: windows ? process.env : { ...process.env, PATH: standIns(`: > ${join(root, "cargo-ran")}`) },
       encoding: "utf8",
     });
     expect(r.status).toBe(1);
@@ -444,33 +495,37 @@ describe("the command", () => {
     expect(readdirSync(root)).toEqual(["out"]);
   });
 
-  test("SIGINT stops the build: the command ends with 130, the stage is gone, the old build stays", async () => {
-    const root = tempDir();
-    const outDir = join(root, "out");
-    localBuildAt(outDir);
-    const before = tree(outDir);
-    const started = join(root, "cargo-started");
-    const child = spawn(process.execPath, ["package.ts", "local", outDir], {
-      cwd: app,
-      env: { ...process.env, PATH: standIns(`: > ${started}; exec /bin/sleep 30`) },
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-    let stderr = "";
-    child.stderr.on("data", (b) => {
-      stderr += b;
-    });
-    const ended = new Promise<number | null>((done) => child.on("close", (code) => done(code)));
-    for (let i = 0; i < 400 && !existsSync(started); i++) await Bun.sleep(50);
-    expect(existsSync(started)).toBe(true);
-    expect(readdirSync(root).some((n) => n.startsWith("out.stage-"))).toBe(true);
-    const t0 = Date.now();
-    child.kill("SIGINT");
-    expect(await ended).toBe(130);
-    expect(Date.now() - t0).toBeLessThan(10_000);
-    expect(stderr).toContain(`package local: the build failed; ${outDir} is as it was`);
-    expect(readdirSync(root).sort()).toEqual(["cargo-started", "out"]);
-    expect(tree(outDir)).toEqual(before);
-  }, 30_000);
+  onLinux(
+    "SIGINT stops the build: the command ends with 130, the stage is gone, the old build stays",
+    async () => {
+      const root = tempDir();
+      const outDir = join(root, "out");
+      localBuildAt(outDir);
+      const before = tree(outDir);
+      const started = join(root, "cargo-started");
+      const child = spawn(process.execPath, ["package.ts", "local", outDir], {
+        cwd: app,
+        env: { ...process.env, PATH: standIns(`: > ${started}; exec /bin/sleep 30`) },
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (b) => {
+        stderr += b;
+      });
+      const ended = new Promise<number | null>((done) => child.on("close", (code) => done(code)));
+      for (let i = 0; i < 400 && !existsSync(started); i++) await Bun.sleep(50);
+      expect(existsSync(started)).toBe(true);
+      expect(readdirSync(root).some((n) => n.startsWith("out.stage-"))).toBe(true);
+      const t0 = Date.now();
+      child.kill("SIGINT");
+      expect(await ended).toBe(130);
+      expect(Date.now() - t0).toBeLessThan(10_000);
+      expect(stderr).toContain(`package local: the build failed; ${outDir} is as it was`);
+      expect(readdirSync(root).sort()).toEqual(["cargo-started", "out"]);
+      expect(tree(outDir)).toEqual(before);
+    },
+    30_000,
+  );
 });
 
 describe("the final phase", () => {
@@ -514,10 +569,10 @@ try {
 }
 `,
     );
-    return spawnSync(process.execPath, [script, outDir, when, noProcesses()], { encoding: "utf8" });
+    return spawnSync(process.execPath, [script, outDir, when, noProcesses() as string], { encoding: "utf8" });
   }
 
-  test("SIGTERM as the build ends, before the swap: exit 130, the old build stays, no stage", () => {
+  onLinux("SIGTERM as the build ends, before the swap: exit 130, the old build stays, no stage", () => {
     const root = tempDir();
     const outDir = join(root, "out");
     localBuildAt(outDir);
@@ -530,47 +585,56 @@ try {
     expect(readdirSync(root)).toEqual(["out"]);
   });
 
-  test("SIGTERM during the swap waits for it: exit 130, saying the new build is in place, home folder kept", () => {
-    const root = tempDir();
-    const outDir = join(root, "out");
-    localBuildAt(outDir);
-    const home = tree(join(outDir, "home"));
-    const r = finalPhase(outDir, "swap");
-    expect(r.stderr).toMatch(
-      new RegExp(
-        `package local: stopped by SIGTERM once the new build was in place: ${outDir} holds the new build, pluxy \\S+\\+local\\.[0-9a-f]{12}\\n`,
-      ),
-    );
-    expect(r.status).toBe(130);
-    expect(readdirSync(root)).toEqual(["out"]);
-    expect(readFileSync(join(outDir, "bin", "pluxy-app-local"), "utf8")).toBe("new app");
-    expect(tree(join(outDir, "home"))).toEqual(home);
-  });
+  onLinux(
+    "SIGTERM during the swap waits for it: exit 130, saying the new build is in place, home folder kept",
+    () => {
+      const root = tempDir();
+      const outDir = join(root, "out");
+      localBuildAt(outDir);
+      const home = tree(join(outDir, "home"));
+      const r = finalPhase(outDir, "swap");
+      expect(r.stderr).toMatch(
+        new RegExp(
+          `package local: stopped by SIGTERM once the new build was in place: ${outDir} holds the new build, pluxy \\S+\\+local\\.[0-9a-f]{12}\\n`,
+        ),
+      );
+      expect(r.status).toBe(130);
+      expect(readdirSync(root)).toEqual(["out"]);
+      expect(readFileSync(join(outDir, "bin", "pluxy-app-local"), "utf8")).toBe("new app");
+      expect(tree(join(outDir, "home"))).toEqual(home);
+    },
+  );
 
-  test("a folder put in the build's place after its last check is not deleted: it and the build stay", () => {
-    const root = tempDir();
-    const outDir = join(root, "out");
-    localBuildAt(outDir);
-    const build = tree(outDir);
-    const r = finalPhase(outDir, "replace");
-    expect(r.stderr).toContain(
-      `package local: not putting the new build in place: ${outDir} is no longer a local build (it changed while the build ran); it is as it was`,
-    );
-    expect(r.status).toBe(1);
-    expect(tree(outDir)).toEqual({ notes: `file ${Buffer.from("mine").toString("base64")}` });
-    expect(tree(`${outDir}-aside`)).toEqual(build);
-    expect(readdirSync(root).sort()).toEqual(["out", "out-aside"]);
-  });
+  onLinux(
+    "a folder put in the build's place after its last check is not deleted: it and the build stay",
+    () => {
+      const root = tempDir();
+      const outDir = join(root, "out");
+      localBuildAt(outDir);
+      const build = tree(outDir);
+      const r = finalPhase(outDir, "replace");
+      expect(r.stderr).toContain(
+        `package local: not putting the new build in place: ${outDir} is no longer a local build (it changed while the build ran); it is as it was`,
+      );
+      expect(r.status).toBe(1);
+      expect(tree(outDir)).toEqual({ notes: `file ${Buffer.from("mine").toString("base64")}` });
+      expect(tree(`${outDir}-aside`)).toEqual(build);
+      expect(readdirSync(root).sort()).toEqual(["out", "out-aside"]);
+    },
+  );
 });
 
 describe("buildStage", () => {
+  const platform = windows ? "windows/amd64" : "linux/amd64";
+  const platformDir = windows ? "windows-amd64" : "linux-amd64";
+
   function toolPrograms(): string[] {
     const tools = join(app, "..", "app-tools");
     const names: string[] = [];
     for (const folder of readdirSync(tools)) {
       const manifest = join(tools, folder, "pluxy-extension.json");
       if (folder === "usage-fixture" || !existsSync(manifest)) continue;
-      const program = JSON.parse(readFileSync(manifest, "utf8")).app?.programs?.["linux/amd64"];
+      const program = JSON.parse(readFileSync(manifest, "utf8")).app?.programs?.[platform];
       if (typeof program === "string") names.push(basename(program));
     }
     return names.sort();
@@ -584,27 +648,27 @@ describe("buildStage", () => {
     const outDir = join(root, "local-build");
     const calls: { cmd: string; args: string[]; env?: Record<string, string> }[] = [];
     const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1] as string;
+    const version = "0.1.0+local.0123456789ab";
     const run = async (cmd: string, args: string[], _cwd: string, env?: Record<string, string>) => {
       calls.push({ cmd, args, env });
       if (cmd === "go" && args[0] === "run" && args.includes("-app-tools")) {
-        const programs = join(after(args, "-app-tools"), "linux-amd64");
+        const programs = join(after(args, "-app-tools"), platformDir);
         const dest = join(after(args, "-out"), "app-tools");
         mkdirSync(dest, { recursive: true });
         const packages: Record<string, unknown> = {};
         for (const name of readdirSync(programs)) {
+          const idName = name.replace(/\.exe$/i, "");
           const bytes = Buffer.from(`archive of ${readFileSync(join(programs, name), "utf8")}`);
-          const url = `pluxy-${name}-0.1.0-linux-amd64.tar.gz`;
+          const url = `pluxy-${idName}-0.1.0-${platformDir}.tar.gz`;
           writeFileSync(join(dest, url), bytes);
           const sha256 = createHash("sha256").update(bytes).digest("hex");
-          packages[`pluxy/${name}`] = {
-            releases: [
-              { version: "0.1.0", artifacts: { "linux/amd64": { url, size: bytes.length, sha256 } } },
-            ],
+          packages[`pluxy/${idName}`] = {
+            releases: [{ version: "0.1.0", artifacts: { [platform]: { url, size: bytes.length, sha256 } } }],
           };
         }
         writeFileSync(join(dest, "index.json"), JSON.stringify({ registry_version: 0, packages }));
       } else if (cmd === "go" && args[0] === "run") {
-        const clients = args.includes("-clients") ? join(after(args, "-clients"), "linux-amd64") : "";
+        const clients = args.includes("-clients") ? join(after(args, "-clients"), platformDir) : "";
         if (!clients || !existsSync(clients) || readdirSync(clients).length === 0) {
           throw new Error(`core pluxy-pack ran without built client programs: ${args.join(" ")}`);
         }
@@ -615,30 +679,39 @@ describe("buildStage", () => {
       } else if (cmd === "cargo" && args.includes("--release")) {
         mkdirSync(join(target, "release"), { recursive: true });
         for (const name of args.filter((_, i) => args[i - 1] === "--bin")) {
-          writeFileSync(join(target, "release", name), `program ${name}`);
+          writeFileSync(join(target, "release", windows ? `${name}.exe` : name), `program ${name}`);
         }
       } else if (cmd === "cargo" && args.includes("bundle-core")) {
-      } else if (basename(cmd) === "bundle-core") {
+      } else if (basename(cmd) === (windows ? "bundle-core.exe" : "bundle-core")) {
         const out = args[4] as string;
         mkdirSync(join(out, "core", "bundled"), { recursive: true });
-        writeFileSync(join(out, "core", "pluxy"), "core program");
+        writeFileSync(join(out, "core", windows ? "pluxy.exe" : "pluxy"), "core program");
         writeFileSync(join(out, "core", "bundled", "index.json"), '{"packages":{"pluxy/openai":{}}}');
         writeFileSync(join(out, "bundled-core.json"), "{}");
-      } else if (basename(cmd) === "tauri") {
+      } else if (basename(cmd) === "tauri" || args.some((a) => a.endsWith("tauri.js"))) {
         mkdirSync(join(target, "release"), { recursive: true });
-        writeFileSync(join(target, "release", "pluxy-app-local"), "app program");
+        if (windows) {
+          writeFileSync(join(target, "release", "pluxy-app.exe"), "app program");
+          mkdirSync(join(target, "release", "bundle", "nsis"), { recursive: true });
+          writeFileSync(
+            join(target, "release", "bundle", "nsis", `pluxy_${version}_x64-setup.exe`),
+            "nsis setup",
+          );
+        } else {
+          writeFileSync(join(target, "release", "pluxy-app-local"), "app program");
+        }
       } else throw new Error(`a command the plan does not have: ${cmd} ${args.join(" ")}`);
     };
     const before = process.env.CARGO_TARGET_DIR;
     process.env.CARGO_TARGET_DIR = target;
     try {
+      const program = windows ? join(outDir, "app", "pluxy-app.exe") : join(outDir, "bin", "pluxy-app-local");
       const built = await buildStage(
         stage,
-        "0.1.0+local.0123456789ab",
-        join(outDir, "bin", "pluxy-app-local"),
-        {
-          run,
-        },
+        version,
+        program,
+        { run },
+        { prepareNsis: async () => {}, triple: () => "x86_64-pc-windows-msvc" },
       );
       return { stage, outDir, built, calls };
     } finally {
@@ -651,8 +724,9 @@ describe("buildStage", () => {
     const { stage, built, calls } = await planned();
     const programs = toolPrograms();
     expect(programs.length).toBeGreaterThan(0);
+    const bins = programs.map((p) => p.replace(/\.exe$/i, "")).sort();
     const cargo = calls.find((c) => c.cmd === "cargo" && c.args.includes("--release"));
-    expect(cargo?.args.filter((_, i, a) => a[i - 1] === "--bin").sort()).toEqual(programs);
+    expect(cargo?.args.filter((_, i, a) => a[i - 1] === "--bin").sort()).toEqual(bins);
     const appPackIndex = calls.findIndex(
       (c) => c.cmd === "go" && c.args[0] === "run" && c.args.includes("-app-tools"),
     );
@@ -666,53 +740,91 @@ describe("buildStage", () => {
     expect(corePackArgs[corePackArgs.indexOf("-clients") + 1]).toBe(
       appPackArgs[appPackArgs.indexOf("-app-tools") + 1],
     );
-    const tools = join(stage, "lib", "pluxy Local", "app-tools");
+    const tools = windows ? join(stage, "app", "app-tools") : join(stage, "lib", "pluxy Local", "app-tools");
     expect(existsSync(join(tools, "publisher.json"))).toBe(false);
     const index = JSON.parse(readFileSync(join(tools, "index.json"), "utf8"));
-    const ids = programs.map((p) => `pluxy/${p}`).sort();
+    const ids = bins.map((p) => `pluxy/${p}`).sort();
     expect(Object.keys(index.packages).sort()).toEqual(ids);
     for (const id of ids) {
-      const a = index.packages[id].releases[0].artifacts["linux/amd64"];
+      const a = index.packages[id].releases[0].artifacts[platform];
       expect(a.key_id).toBeUndefined();
       expect(existsSync(join(tools, a.url))).toBe(true);
     }
     expect(built.addOns).toEqual(ids);
   });
 
-  test("builds the app with the local-build feature alone, its core, and its add-on list stamped in", async () => {
-    const { stage, built, calls } = await planned();
-    const tauri = calls.filter((c) => basename(c.cmd) === "tauri");
-    expect(tauri).toHaveLength(1);
-    const args = tauri[0]?.args ?? [];
-    expect(args[args.indexOf("--features") + 1]).toBe("local-build");
-    expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
-    expect(tauri[0]?.env?.PLUXY_BUNDLED_APP_TOOLS).toBe(
-      join(stage, "lib", "pluxy Local", "app-tools", "index.json"),
-    );
-    expect(readFileSync(join(stage, "bin", "pluxy-app-local"), "utf8")).toBe("app program");
-    expect(readFileSync(join(stage, "bin", "pluxy"), "utf8")).toBe("core program");
-    expect(existsSync(join(stage, "lib", "pluxy Local", "core", "bundled", "index.json"))).toBe(true);
-    expect(existsSync(join(stage, "work"))).toBe(false);
-  });
+  onLinux(
+    "builds the app with the local-build feature alone, its core, and its add-on list stamped in",
+    async () => {
+      const { stage, built, calls } = await planned();
+      const tauri = calls.filter((c) => basename(c.cmd) === "tauri");
+      expect(tauri).toHaveLength(1);
+      const args = tauri[0]?.args ?? [];
+      expect(args[args.indexOf("--features") + 1]).toBe("local-build");
+      expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
+      expect(tauri[0]?.env?.PLUXY_BUNDLED_APP_TOOLS).toBe(
+        join(stage, "lib", "pluxy Local", "app-tools", "index.json"),
+      );
+      expect(readFileSync(join(stage, "bin", "pluxy-app-local"), "utf8")).toBe("app program");
+      expect(readFileSync(join(stage, "bin", "pluxy"), "utf8")).toBe("core program");
+      expect(existsSync(join(stage, "lib", "pluxy Local", "core", "bundled", "index.json"))).toBe(true);
+      expect(existsSync(join(stage, "work"))).toBe(false);
+    },
+  );
 
-  test("puts start in the stage, runnable, and a record naming it and the add-ons where they will be", async () => {
-    const { stage, outDir, built } = await planned();
-    expect(readFileSync(join(stage, "start"), "utf8")).toBe(
-      readFileSync(join(app, "local-start.sh"), "utf8"),
-    );
-    expect(lstatSync(join(stage, "start")).mode & 0o777).toBe(0o755);
-    expect(JSON.parse(readFileSync(join(stage, LOCAL_RECORD), "utf8"))).toEqual({
-      program: join(outDir, "bin", "pluxy-app-local"),
-      identifier: "dev.pluxy.desktop.local",
-      product_name: "pluxy Local",
-      bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/openai"] },
-      start: join(outDir, "start"),
-      app_tools: {
-        index: join(outDir, "lib", "pluxy Local", "app-tools", "index.json"),
-        packages: built.addOns,
-      },
-    });
-  });
+  onLinux(
+    "puts start in the stage, runnable, and a record naming it and the add-ons where they will be",
+    async () => {
+      const { stage, outDir, built } = await planned();
+      expect(readFileSync(join(stage, "start"), "utf8")).toBe(
+        readFileSync(join(app, "local-start.sh"), "utf8"),
+      );
+      expect(lstatSync(join(stage, "start")).mode & 0o777).toBe(0o755);
+      expect(JSON.parse(readFileSync(join(stage, LOCAL_RECORD), "utf8"))).toEqual({
+        program: join(outDir, "bin", "pluxy-app-local"),
+        identifier: "dev.pluxy.desktop.local",
+        product_name: "pluxy Local",
+        bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/openai"] },
+        start: join(outDir, "start"),
+        app_tools: {
+          index: join(outDir, "lib", "pluxy Local", "app-tools", "index.json"),
+          packages: built.addOns,
+        },
+      });
+    },
+  );
+
+  onWindows(
+    "builds the Windows NSIS installer and runnable folder under the normal product name",
+    async () => {
+      const { stage, outDir, built, calls } = await planned();
+      const tauri = calls.filter((c) => c.args.some((a) => a.endsWith("tauri.js")));
+      expect(tauri).toHaveLength(1);
+      const args = tauri[0]?.args ?? [];
+      expect(args).not.toContain("--no-bundle");
+      expect(args).not.toContain("--features");
+      expect(tauri[0]?.env?.PLUXY_BUNDLED_CORE).toBe(built.manifest);
+      expect(tauri[0]?.env?.PLUXY_BUNDLED_APP_TOOLS).toBe(join(stage, "app", "app-tools", "index.json"));
+      const setupName = "pluxy_0.1.0+local.0123456789ab_x64-setup.exe";
+      expect(readFileSync(join(stage, setupName), "utf8")).toBe("nsis setup");
+      expect(readFileSync(join(stage, "app", "pluxy-app.exe"), "utf8")).toBe("app program");
+      expect(readFileSync(join(stage, "app", "pluxy.exe"), "utf8")).toBe("core program");
+      expect(existsSync(join(stage, "app", "bundled", "index.json"))).toBe(true);
+      expect(existsSync(join(stage, "work"))).toBe(false);
+      expect(JSON.parse(readFileSync(join(stage, LOCAL_RECORD), "utf8"))).toEqual({
+        program: join(outDir, "app", "pluxy-app.exe"),
+        setup: join(outDir, setupName),
+        identifier: "dev.pluxy.desktop",
+        product_name: "pluxy",
+        signed: false,
+        bundled_core: { version: "0.1.0+local.0123456789ab", packages: ["pluxy/openai"] },
+        app_tools: {
+          index: join(outDir, "app", "app-tools", "index.json"),
+          packages: built.addOns,
+        },
+      });
+    },
+  );
 });
 
 describe("localVersion", () => {
