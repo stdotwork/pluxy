@@ -123,6 +123,8 @@ type account struct {
 	siwc         bool
 }
 
+func (a account) byKey() bool { return !a.subscription && !a.siwc }
+
 type credentialData struct {
 	IDToken   string  `json:"id_token,omitempty"`
 	PlanType  *string `json:"plan_type,omitempty"`

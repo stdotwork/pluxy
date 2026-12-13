@@ -10,8 +10,9 @@ import (
 )
 
 // The Codex endpoint refuses some conversations that other clients, other accounts or the Codex
-// client's own features produce. history repairs them before the request is sent, and reports
-// each change as a loss at the item's path in the request's input:
+// client's own features produce. history repairs them before the request is sent to a ChatGPT
+// account, and reports each change as a loss at the item's path in the request's input. A request
+// to an OpenAI API key keeps its conversation as sent:
 //   - a tool call with no output anywhere in the conversation (a session that stopped while the
 //     tool ran) gets an interrupted output right after it, as the Codex client's own history
 //     repair places one ("No tool output found for function call" otherwise);
@@ -57,12 +58,15 @@ func (h *shaper) history() {
 		typ, _ := str(o["type"])
 		switch typ {
 		case "item_reference":
-			if !h.ws {
+			if !h.ws && !h.a.byKey() {
 				h.lose(llm.LossDropped, path, "an item_reference, which Codex cannot resolve: it stores no response")
 				edited = true
 				continue
 			}
 		case "agent_message":
+			if h.a.byKey() {
+				break
+			}
 			if msg, changed := h.agentMessage(o, path); changed {
 				edited = true
 				if msg == nil {
@@ -80,6 +84,9 @@ func (h *shaper) history() {
 			}
 		}
 		out = append(out, r)
+		if h.a.byKey() {
+			continue
+		}
 		if output := missingOutput(typ, o, answered); output != nil {
 			out = append(out, output)
 			edited = true

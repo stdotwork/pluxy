@@ -20,7 +20,7 @@ func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			req := wsRequest(t, body)
-			ur, err := buildRequest(req, "acct", settings{}, account{token: "sk-test"}, c.ws)
+			ur, err := buildRequest(req, "acct", settings{}, account{token: "sk-test", subscription: true}, c.ws)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -28,7 +28,7 @@ func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {
 				t.Errorf("dropped %q, want %q", d, c.dropped)
 			}
 			req.DropPolicy = llm.DropReject
-			_, err = buildRequest(req, "acct", settings{}, account{token: "sk-test"}, c.ws)
+			_, err = buildRequest(req, "acct", settings{}, account{token: "sk-test", subscription: true}, c.ws)
 			var e *llm.Error
 			if !errors.As(err, &e) || e.Code != llm.CodeUnsupported || !slices.Equal(e.Dropped, c.dropped) {
 				t.Errorf("reject policy: %v, want unsupported naming %q", err, c.dropped)

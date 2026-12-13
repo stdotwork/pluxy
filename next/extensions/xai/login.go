@@ -30,10 +30,10 @@ const (
 var waitPoll func(ctx context.Context, d time.Duration) bool
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "xAI API key", Inputs: []protocol.LoginInput{
+	{Method: "api_key", Kind: protocol.LoginAPIKey, Access: protocol.AccessKey, Label: "xAI API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "API key", Secret: true},
 	}},
-	{Method: "device", Kind: protocol.LoginDevice, Label: "Grok account (device code)"},
+	{Method: "device", Kind: protocol.LoginDevice, Access: protocol.AccessSubscription, Label: "Grok account (device code)"},
 }
 
 var authClient = sdk.NewClient(sdk.NoRedirects(), sdk.WithTimeout(30*time.Second))

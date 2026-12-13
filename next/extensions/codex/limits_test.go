@@ -22,7 +22,7 @@ func sentBody(t *testing.T, req llm.Request) (*upstreamRequest, struct {
 	ToolChoice map[string]any   `json:"tool_choice"`
 }) {
 	t.Helper()
-	ur, err := buildRequest(req, "acct", settings{}, account{token: "sk-test"}, false)
+	ur, err := buildRequest(req, "acct", settings{}, account{token: "sk-test", subscription: true}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

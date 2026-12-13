@@ -96,7 +96,7 @@ func TestServiceTierTranslated(t *testing.T) {
 			if len(c.dropped) > 0 {
 				rej := c.req
 				rej.DropPolicy = llm.DropReject
-				_, err := buildRequest(rej, "acct", settings{}, account{token: "sk-test"}, false)
+				_, err := buildRequest(rej, "acct", settings{}, account{token: "sk-test", subscription: true}, false)
 				var le *llm.Error
 				if !errors.As(err, &le) || le.Code != llm.CodeUnsupported || !slices.Equal(le.Dropped, c.dropped) {
 					t.Errorf("reject policy: %v, want unsupported naming %q", err, c.dropped)
@@ -111,7 +111,7 @@ func TestVerbosityTranslated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ur, err := buildRequest(overProtocol(t, req), "acct", settings{}, account{token: "sk-test"}, false)
+	ur, err := buildRequest(overProtocol(t, req), "acct", settings{}, account{token: "sk-test", subscription: true}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestServiceTierPerModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := overProtocol(t, parsed)
-			ur, err := buildRequest(req, "acct", settings{}, account{token: "sk-test"}, false)
+			ur, err := buildRequest(req, "acct", settings{}, account{token: "sk-test", subscription: true}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -225,7 +225,7 @@ func TestServiceTierPerModel(t *testing.T) {
 			if len(c.dropped) > 0 {
 				rej := req
 				rej.DropPolicy = llm.DropReject
-				_, err := buildRequest(rej, "acct", settings{}, account{token: "sk-test"}, false)
+				_, err := buildRequest(rej, "acct", settings{}, account{token: "sk-test", subscription: true}, false)
 				var le *llm.Error
 				if !errors.As(err, &le) || le.Code != llm.CodeUnsupported || !slices.Equal(le.Dropped, c.dropped) {
 					t.Errorf("reject policy: %v, want unsupported naming %q", err, c.dropped)
@@ -237,7 +237,7 @@ func TestServiceTierPerModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ur, err := buildRequest(own, "acct", settings{}, account{token: "sk-test"}, false)
+	ur, err := buildRequest(own, "acct", settings{}, account{token: "sk-test", subscription: true}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
