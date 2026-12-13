@@ -37,46 +37,10 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	case !a.subscription:
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no ChatGPT plan to report", Scope: llm.ScopeCredential}
 	}
-	base := s.BaseURL
-	if base == "" {
-		base = defaultSubscriptionBaseURL
-	}
-	base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/codex")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+usagePath, nil)
+	base := usageBase(s)
+	body, u, err := readUsage(ctx, base, s, a)
 	if err != nil {
-		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+a.token)
-	setIdentity(req.Header, nil, s, a)
-	resp, err := client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		e := replyError(resp, "", false)
-		if e.Code == llm.CodeNotFound {
-			e.Scope = llm.ScopeEndpoint
-		}
-		return nil, e
-	}
-	body, err := bounded.ReadAll(resp.Body, maxUsageBody)
-	if errors.Is(err, bounded.ErrTooLarge) {
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the usage reply is larger than %d MiB", maxUsageBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "reading the usage reply: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
-	}
-	var u usagePayload
-	if err := json.Unmarshal(body, &u); err != nil {
-		return nil, &llm.Error{Code: llm.CodeUpstream, Message: "the usage reply is not valid JSON", Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+		return nil, err
 	}
 	q := &protocol.Quota{Plan: u.PlanType, Limits: u.limits(time.Now())}
 	if q.Plan == "" {
@@ -112,6 +76,54 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	q.PlanTier = planTiers[strings.ToLower(strings.TrimSpace(q.Plan))]
 	q.Raw, _ = json.Marshal(raw)
 	return q, nil
+}
+
+func usageBase(s settings) string {
+	base := s.BaseURL
+	if base == "" {
+		base = defaultSubscriptionBaseURL
+	}
+	return strings.TrimSuffix(strings.TrimRight(base, "/"), "/codex")
+}
+
+func readUsage(ctx context.Context, base string, s settings, a account) ([]byte, usagePayload, error) {
+	var u usagePayload
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+usagePath, nil)
+	if err != nil {
+		return nil, u, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	setIdentity(req.Header, nil, s, a)
+	resp, err := client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, u, ctx.Err()
+		}
+		return nil, u, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		e := replyError(resp, "", false)
+		if e.Code == llm.CodeNotFound {
+			e.Scope = llm.ScopeEndpoint
+		}
+		return nil, u, e
+	}
+	body, err := bounded.ReadAll(resp.Body, maxUsageBody)
+	if errors.Is(err, bounded.ErrTooLarge) {
+		return nil, u, &llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the usage reply is larger than %d MiB", maxUsageBody>>20), Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, u, ctx.Err()
+		}
+		return nil, u, &llm.Error{Code: llm.CodeUnavailable, Message: "reading the usage reply: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
+	}
+	if err := json.Unmarshal(body, &u); err != nil {
+		return nil, u, &llm.Error{Code: llm.CodeUpstream, Message: "the usage reply is not valid JSON", Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	}
+	return body, u, nil
 }
 
 func optionalQuotaJSON(ctx context.Context, endpoint string, s settings, a account) json.RawMessage {

@@ -2068,7 +2068,8 @@ the refresh began (a new login, a removal); otherwise the result is discarded. A
 never cancelled because a client stopped waiting (a provider that rotates refresh tokens, [RFC 9700
 section 4.14](https://www.rfc-editor.org/rfc/rfc9700#section-4.14), may already have retired the old
 one): only core shutting down, or the call running past its minute (see [Timeouts](#timeouts)), ends
-it. When saving the renewed credential fails, core uses it anyway and saves it again later; while
+it. A core that is stopping starts no refresh, and before it stops its extensions it waits up to 8
+seconds for the refreshes already running, so a credential renewed then is saved. When saving the renewed credential fails, core uses it anyway and saves it again later; while
 core runs, it never sends the old refresh token again. If core stops before a save works (a crash,
 or a last save at shutdown that fails), the old credential is what is on disk, and the next start
 treats it as below.

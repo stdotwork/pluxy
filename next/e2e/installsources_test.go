@@ -162,7 +162,9 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 			t.Fatalf("git gate lacks Commit: %s", r)
 		}
 		r = runCLIIn(t, work, cliEnv, withFlags(append([]string{"ext", "install"}, s.args...), agreeFlags(t, r))...)
-		if r.code != 0 || !strings.Contains(r.stdout, s.id+" ") || !strings.Contains(r.stdout, "installed from "+s.from+": "+s.state+", Unverified") {
+		if r.code != 0 || !strings.Contains(r.stdout, s.id+" ") || !slices.ContainsFunc(installStates(s.id, s.state), func(state string) bool {
+			return strings.Contains(r.stdout, "installed from "+s.from+": "+state+", Unverified")
+		}) {
 			t.Fatalf("ext install %v with what the refusal said to add: %s", s.args, r)
 		}
 	}
@@ -176,7 +178,7 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		if i < 0 {
 			t.Fatalf("%s is not listed: %+v", s.id, pkgs.Packages)
 		}
-		if p := pkgs.Packages[i]; p.Source.Kind != s.kind || p.Source.ID != s.id || len(p.SHA256) != 64 || p.State != s.state || !p.Enabled || p.Tier != "unverified" {
+		if p := pkgs.Packages[i]; p.Source.Kind != s.kind || p.Source.ID != s.id || len(p.SHA256) != 64 || !slices.Contains(installStates(s.id, s.state), p.State) || !p.Enabled || p.Tier != "unverified" {
 			t.Errorf("%s: %+v", s.id, p)
 		}
 	}
@@ -252,4 +254,11 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the url and github sources were left out: on Windows, Go checks a server's certificate against the system store and ignores SSL_CERT_FILE, so pluxy cannot be made to trust the test's HTTPS server (https://pkg.go.dev/crypto/x509#SystemCertPool)")
 	}
+}
+
+func installStates(id, state string) []string {
+	if id == "pluxy/codex" {
+		return []string{state, "starting", "active"}
+	}
+	return []string{state}
 }

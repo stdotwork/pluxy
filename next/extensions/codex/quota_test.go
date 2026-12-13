@@ -91,7 +91,7 @@ func TestQuotaRenewalAndManualResets(t *testing.T) {
 		if requests[i].Path != path {
 			t.Errorf("request %d path = %q, want %q", i, requests[i].Path, path)
 		}
-		for name, want := range map[string]string{"Authorization": "Bearer " + token, "Chatgpt-Account-Id": codextest.AccountID, "User-Agent": codexUserAgent, "Originator": codexOriginator, "OpenAI-Beta": ""} {
+		for name, want := range map[string]string{"Authorization": "Bearer " + token, "Chatgpt-Account-Id": codextest.AccountID, "User-Agent": settings{}.userAgent(), "Originator": codexOriginator, "OpenAI-Beta": ""} {
 			if got := requests[i].Header.Get(name); got != want {
 				t.Errorf("request %d %s = %q, want %q", i, name, got, want)
 			}
@@ -127,7 +127,7 @@ func TestQuotaReadsUsage(t *testing.T) {
 	for name, want := range map[string]string{
 		"Authorization":      "Bearer " + token,
 		"Chatgpt-Account-Id": codextest.AccountID,
-		"User-Agent":         codexUserAgent,
+		"User-Agent":         settings{}.userAgent(),
 		"Originator":         codexOriginator,
 	} {
 		if got := h.Get(name); got != want {

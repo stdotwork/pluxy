@@ -63,6 +63,9 @@ func TestLoginRefusesInputsTheMethodDoesNotTake(t *testing.T) {
 	if err != nil || v.State != LoginDone || logins != 1 {
 		t.Fatalf("a login with declared inputs = %+v, %v, %d calls; want done and one call", v, err, logins)
 	}
+	if err := m.Remove("fine"); err != nil {
+		t.Fatal(err)
+	}
 	if v, err = m.StartLogin(context.Background(), LoginRequest{Account: route.Account{ID: "bare"}, Method: "device"}); err != nil || v.State != LoginDone {
 		t.Fatalf("a login with no inputs = %+v, %v; want done", v, err)
 	}

@@ -90,6 +90,7 @@ const t = strings("addAccount", {
   startMethod: "Start: {method}",
   startRecommended: "Start: {method} (Recommended)",
   added: "Added {name}.",
+  updated: "{name} was already in pluxy, so pluxy updated its sign-in.",
   addedWithPlan: "Added {name} ({provider}, {plan})",
   addedUnnamed: "Added your {account}.",
   addedUnnamedWithPlan: "Added your {account} ({plan})",
@@ -401,7 +402,13 @@ function PoolLine(props: { account: Account; accounts: Account[] }) {
   );
 }
 
-function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAnother: () => void }) {
+function Added(props: {
+  id: string;
+  group: MethodGroup;
+  updated?: boolean;
+  embedded?: boolean;
+  onAnother: () => void;
+}) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const accounts = useLoad(api.accounts);
@@ -452,17 +459,19 @@ function Added(props: { id: string; group: MethodGroup; embedded?: boolean; onAn
     setSaved(true);
   };
   const provider = displayName(props.group);
-  const heading = label
-    ? plan
-      ? rich(t("addedWithPlan", { name: p.id(label), provider }), {
-          plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
-        })
-      : t("added", { name: p.id(label) })
-    : plan
-      ? rich(t("addedUnnamedWithPlan", { account: props.group.account }), {
-          plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
-        })
-      : t("addedUnnamed", { account: props.group.account });
+  const heading = props.updated
+    ? t("updated", { name: label ? p.id(label) : props.group.account })
+    : label
+      ? plan
+        ? rich(t("addedWithPlan", { name: p.id(label), provider }), {
+            plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+          })
+        : t("added", { name: p.id(label) })
+      : plan
+        ? rich(t("addedUnnamedWithPlan", { account: props.group.account }), {
+            plan: <ProviderPlanPill provider={props.group.extension} plan={plan} tier={tier} />,
+          })
+        : t("addedUnnamed", { account: props.group.account });
   return (
     <section class="added card" data-part="account-added">
       <div class="added-head" role="status">
@@ -563,7 +572,7 @@ export function AddAccountPage(
     props.embedded ? undefined : providerFromHash(),
   );
   const [selected, setSelected] = useState<string>();
-  const [added, setAdded] = useState<{ id: string; group: MethodGroup }>();
+  const [added, setAdded] = useState<{ id: string; group: MethodGroup; updated?: boolean }>();
   const [attempt, setAttempt] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -619,7 +628,13 @@ export function AddAccountPage(
       {!props.embedded && <PageHead title={t("title")} />}
       <div class="add-account stack" ref={root}>
         {added !== undefined ? (
-          <Added id={added.id} group={added.group} embedded={props.embedded} onAnother={another} />
+          <Added
+            id={added.id}
+            group={added.group}
+            updated={added.updated}
+            embedded={props.embedded}
+            onAnother={another}
+          />
         ) : (
           <Phases
             load={methods}
@@ -845,8 +860,8 @@ export function AddAccountPage(
                                           }
                                           loginProxy={proxy.url}
                                           keepProxy={proxy.keep}
-                                          onSuccess={(id) => {
-                                            setAdded({ id, group });
+                                          onSuccess={(id, updated) => {
+                                            setAdded({ id, group, updated });
                                             setSelected(undefined);
                                             props.onSuccess?.(id);
                                           }}

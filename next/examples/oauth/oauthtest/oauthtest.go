@@ -64,6 +64,7 @@ type Server struct {
 	refreshStarted chan struct{}
 	gate           chan struct{}
 	dropReplies    int
+	replyDelay     time.Duration
 	chatTokens     []string
 	checkTokens    []string
 	lastDevice     time.Time
@@ -217,6 +218,12 @@ func (s *Server) DropRefreshReplies(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dropReplies = n
+}
+
+func (s *Server) SlowRefreshReplies(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.replyDelay = d
 }
 
 func (s *Server) BlockRefresh() (release func()) {
@@ -415,6 +422,14 @@ func (s *Server) refreshToken(w http.ResponseWriter, r *http.Request) {
 		s.dropReplies--
 		hangUp(w)
 		return
+	}
+	if d := s.replyDelay; d > 0 {
+		s.mu.Unlock()
+		select {
+		case <-time.After(d):
+		case <-s.quit:
+		}
+		s.mu.Lock()
 	}
 	writeJSON(w, http.StatusOK, set)
 }

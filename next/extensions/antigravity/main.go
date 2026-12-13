@@ -37,6 +37,7 @@ func main() {
 		Lease:           lease,
 		Models:          listModels,
 		Quota:           quota,
+		Check:           check,
 		UseReset:        useReset,
 		Credential:      &protocol.CredentialShape{Public: []string{"project_id"}},
 		Catalogue:       &protocol.Catalogue{Providers: []string{"anthropic", "google"}},

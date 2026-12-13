@@ -221,6 +221,58 @@ func TestClaudeSetupToken(t *testing.T) {
 	}
 }
 
+func TestClaudeSetupTokenIsCheckedAndAddedOnce(t *testing.T) {
+	srv := claudetest.New(t)
+	srv.InferenceOnly = true
+	base := startClaudeCore(t)
+	signIn := func(id, token string) (state, code, sameAs string) {
+		t.Helper()
+		var l struct {
+			Login struct {
+				ID     string                          `json:"id"`
+				State  string                          `json:"state"`
+				SameAs string                          `json:"same_as"`
+				Error  *struct{ Code, Message string } `json:"error"`
+			} `json:"login"`
+		}
+		if code := manage(t, base, "POST", "/accounts", map[string]any{
+			"id": id, "method": "setup_token", "settings": srv.Settings(""), "input": map[string]string{"setup_token": token},
+		}, &l); code != http.StatusAccepted {
+			t.Fatalf("starting the sign-in: status %d, %+v", code, l.Login)
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for l.Login.State == "pending" {
+			if time.Now().After(deadline) {
+				t.Fatal("the sign-in did not finish")
+			}
+			time.Sleep(50 * time.Millisecond)
+			manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
+		}
+		if l.Login.Error != nil {
+			code = l.Login.Error.Code
+		}
+		return l.Login.State, code, l.Login.SameAs
+	}
+	if state, code, _ := signIn("made-up", "sk-ant-oat01-made-up"); state != "failed" || code != "auth" {
+		t.Errorf("a made-up setup token ended %s (%s), want failed with auth", state, code)
+	}
+	token := srv.SetupToken()
+	if state, code, _ := signIn("setup", token); state != "done" {
+		t.Fatalf("a working setup token ended %s (%s)", state, code)
+	}
+	if state, code, sameAs := signIn("setup-again", token); state != "failed" || code != "same_account" || sameAs != "setup" {
+		t.Errorf("the same setup token again ended %s (%s, same as %q), want same_account naming setup", state, code, sameAs)
+	}
+	var list accountList
+	manage(t, base, "GET", "/accounts", nil, &list)
+	if len(list.Accounts) != 1 || list.Accounts[0].ID != "setup" {
+		t.Errorf("accounts = %+v, want only setup", list.Accounts)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("checking setup tokens sent %d message requests, want none", n)
+	}
+}
+
 func TestClaudeSetupTokenStoredAsAKeyIsASubscription(t *testing.T) {
 	for _, where := range []string{"credentials", "config"} {
 		t.Run(where, func(t *testing.T) {
@@ -319,12 +371,23 @@ func TestClaudeGatewayKeySignedInAgainStaysAtTheGateway(t *testing.T) {
 	gateway := claudetest.New(t)
 	key := gateway.IssueKey()
 	proxy := newHTTPProxy(t, false)
+	creds := filepath.Join(t.TempDir(), "credentials")
+	if err := os.MkdirAll(creds, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := json.Marshal(map[string]any{
+		"format": 0, "id": "claude", "extension": "pluxy/claude", "registration": "reg-1", "version": 1, "state": "reauth_required",
+		"credential": map[string]any{"kind": "api_key", "api_key": "sk-ant-api-signed-out"},
+	})
+	if err := os.WriteFile(filepath.Join(creds, "claude.json"), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	base := runCore(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
 		"management_key":  managementKeyHash,
 		"proxy_url":       proxy.URL("http"),
-		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"credentials_dir": creds,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "claude", "pluxy-extension.json"),
 			"accounts": []any{},
@@ -361,9 +424,6 @@ func TestClaudeGatewayKeySignedInAgainStaysAtTheGateway(t *testing.T) {
 		return nil
 	}
 
-	if l := signIn("/accounts", map[string]any{"id": "claude", "method": "setup_token", "input": map[string]string{"setup_token": gateway.SetupToken()}}); l.Login.State != "done" {
-		t.Fatalf("adding the account: %+v", l.Login)
-	}
 	if s := settings(); s["base_url"] != nil {
 		t.Fatalf("the account starts with base_url %v, want none", s["base_url"])
 	}

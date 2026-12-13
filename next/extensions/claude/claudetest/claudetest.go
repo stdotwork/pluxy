@@ -59,6 +59,7 @@ type Server struct {
 	Usage, Profile string
 	ModelList      string
 	ProfileStatus  int
+	InferenceOnly  bool
 	DenySignIn     bool
 	TokenDown      bool
 	HoldRefresh    bool
@@ -342,12 +343,17 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) {
 	bearer, found := wirecase.Bearer(r.Header.Get("Authorization"))
 	ok := found && s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
 	usage, profile, status := s.Usage, s.Profile, s.ProfileStatus
+	scopeless := s.InferenceOnly && strings.HasPrefix(bearer, "sk-ant-oat")
 	if s.cedar != nil && r.URL.Path == "/api/oauth/usage" && r.URL.Query().Get("cedar_ember") == "1" {
 		usage = s.withCedar(usage)
 	}
 	s.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid bearer token")
+		return
+	}
+	if scopeless {
+		apiError(w, http.StatusForbidden, "permission_error", "OAuth token does not meet scope requirement user:profile")
 		return
 	}
 	body, fail := usage, 0

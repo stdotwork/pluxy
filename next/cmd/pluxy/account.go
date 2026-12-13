@@ -1032,7 +1032,32 @@ func (x *invocation) writeBody(body []byte) error {
 	return nil
 }
 
+func updateExistingFlag(fs *flag.FlagSet, o *opts) {
+	fs.BoolVar(&o.updateExisting, "update-existing", false, "when the sign-in is for an account pluxy already has, put it on that account instead of adding none")
+}
+
+func (x *invocation) sameAccount(l management.Login) (management.Login, []byte, error) {
+	if !x.opts.updateExisting {
+		return l, nil, &management.APIError{Status: http.StatusConflict, Code: cred.CodeSameAccount, Message: fmt.Sprintf(
+			"the sign-in is for account %s, which pluxy already has, so no account was added; to put the new sign-in on that account, run: %s --update-existing",
+			l.SameAs, x.finishCommand(l, false))}
+	}
+	var reply management.LoginReply
+	body, err := x.client.Call(x.ctx, http.MethodPost, "/logins/"+url.PathEscape(l.ID)+"/update-account", nil, nil, &reply)
+	if err != nil {
+		return l, nil, err
+	}
+	return reply.Login, body, nil
+}
+
 func (x *invocation) loginEnded(l management.Login, body []byte, done string) error {
+	if l.State == management.LoginFailed && l.Error != nil && l.Error.Code == cred.CodeSameAccount && l.SameAs != "" {
+		var err error
+		if l, body, err = x.sameAccount(l); err != nil {
+			return err
+		}
+		done = signedInAgain
+	}
 	if x.json {
 		if err := x.writeBody(body); err != nil {
 			return err

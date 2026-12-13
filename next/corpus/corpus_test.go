@@ -1,6 +1,7 @@
 package corpus
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,10 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 var binDir string
@@ -171,7 +176,8 @@ func runCase(t *testing.T, c *Case, global *Global) Result {
 func observe(t *testing.T, c *Case, start func(dir, upstreamURL string) (*Core, error)) (Observation, error) {
 	coreSlots <- struct{}{}
 	defer func() { <-coreSlots }()
-	up := NewFakeUpstream(c.Upstream, withAccountCheck(Providers[c.Provider].Aside))
+	var caseStarted atomic.Bool
+	up := NewFakeUpstream(c.Upstream, withAccountCheck(Providers[c.Provider].Aside, &caseStarted))
 	defer up.Close()
 	dir, err := os.MkdirTemp("", "pluxy-corpus-new-")
 	if err != nil {
@@ -185,6 +191,10 @@ func observe(t *testing.T, c *Case, start func(dir, upstreamURL string) (*Core, 
 	defer core.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	if err := waitForAccountChecks(ctx, core.URL, cmp.Or(managementKey(c), unusedManagementKey)); err != nil {
+		return nil, fmt.Errorf("%w\ncore output:\n%s", err, core.Logs())
+	}
+	caseStarted.Store(true)
 	obs, err := Run(ctx, c, core.URL, up)
 	if err != nil {
 		return nil, fmt.Errorf("%w\ncore output:\n%s", err, core.Logs())
@@ -235,8 +245,12 @@ func caseModels(c *Case) []string {
 	return []string{m}
 }
 
-func withAccountCheck(aside func(*http.Request) (Reply, bool)) func(*http.Request) (Reply, bool) {
+func withAccountCheck(aside func(*http.Request) (Reply, bool), caseStarted *atomic.Bool) func(*http.Request) (Reply, bool) {
 	return func(r *http.Request) (Reply, bool) {
+		if !caseStarted.Load() && accountCheckRequest(r) {
+			return Reply{Status: http.StatusNotFound, Headers: map[string]string{"Content-Type": "application/json"},
+				Body: json.RawMessage(`{"error":{"message":"not found"}}`)}, true
+		}
 		if aside != nil {
 			if rep, ok := aside(r); ok {
 				return rep, true
@@ -248,4 +262,54 @@ func withAccountCheck(aside func(*http.Request) (Reply, bool)) func(*http.Reques
 		}
 		return Reply{}, false
 	}
+}
+
+func accountCheckRequest(r *http.Request) bool {
+	if r.Method == http.MethodPost {
+		return strings.HasSuffix(r.URL.Path, "/v1internal:loadCodeAssist")
+	}
+	return r.Method == http.MethodGet && slices.ContainsFunc([]string{"/api/oauth/profile", "/api/oauth/usage", "/wham/usage", "/billing"}, func(suffix string) bool {
+		return strings.HasSuffix(r.URL.Path, suffix)
+	})
+}
+
+func waitForAccountChecks(ctx context.Context, base, key string) error {
+	for {
+		if checksDone(ctx, base, key) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("core's account checks did not finish before the case: %w", ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+type checkedAccount struct {
+	Check *struct {
+		State string `json:"state"`
+	} `json:"check"`
+}
+
+func checksDone(ctx context.Context, base, key string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v0/management/accounts", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var v struct {
+		Accounts []checkedAccount `json:"accounts"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&v) != nil {
+		return false
+	}
+	return !slices.ContainsFunc(v.Accounts, func(a checkedAccount) bool {
+		return a.Check == nil || a.Check.State == management.CheckRunning
+	})
 }

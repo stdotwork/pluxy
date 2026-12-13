@@ -881,7 +881,9 @@ func TestManageAccountIDAndLabel(t *testing.T) {
 		t.Fatalf("a request pinned to %s: %d, reply names account %q", id, resp.StatusCode, resp.Header.Get("X-Pluxy-Account"))
 	}
 
-	plain := addByDevice(t, base, srv, map[string]any{})
+	other := oauthtest.New(t)
+	other.UserID = "user-2"
+	plain := addByDevice(t, base, other, map[string]any{})
 	if plain == id || labelOf(t, base, plain).Label != "user@example.test" {
 		t.Fatalf("a second account without ID or label: %q, %+v", plain, labelOf(t, base, plain))
 	}
@@ -935,7 +937,9 @@ func TestManageAccountIDAndLabel(t *testing.T) {
 		t.Fatalf("PATCH label of a config account: %d, %+v", code, e)
 	}
 
-	named := addByDevice(t, base, srv, map[string]any{"id": "named-one"})
+	third := oauthtest.New(t)
+	third.UserID = "user-3"
+	named := addByDevice(t, base, third, map[string]any{"id": "named-one"})
 	for _, other := range []string{named, "fine"} {
 		pub := labelOf(t, base, other).PublicID
 		body := map[string]any{"id": pub, "method": "device", "settings": map[string]string{"base_url": srv.URL}}

@@ -198,3 +198,13 @@ func TestFileLoginFailureKeepsDifferentAccountAsBadRequest(t *testing.T) {
 		t.Fatalf("fileLoginFailure = %d %+v, want 400 invalid_request", e.Status, e.Body.Error)
 	}
 }
+
+func TestFileLoginFailureOfAnAccountCoreHasIsAConflict(t *testing.T) {
+	e := fileLoginFailure(cred.LoginView{
+		State: cred.LoginFailed, SameAs: "work",
+		Error: &llm.Error{Code: cred.CodeSameAccount, Message: "this sign-in is for account \"Work\", which pluxy already has"},
+	}, &protocol.FileAccount{})
+	if e.Status != http.StatusConflict || e.Body.Error.Code != cred.CodeSameAccount {
+		t.Fatalf("fileLoginFailure = %d %+v, want 409 same_account", e.Status, e.Body.Error)
+	}
+}

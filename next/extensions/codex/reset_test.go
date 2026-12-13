@@ -46,7 +46,7 @@ func TestUseResetSendsTheCreditAndTheIdempotencyKey(t *testing.T) {
 		t.Fatalf("consume requests = %+v, want one to /backend-api/wham/rate-limit-reset-credits/consume", got)
 	}
 	r := got[0]
-	for name, want := range map[string]string{"Authorization": "Bearer " + token, "Chatgpt-Account-Id": codextest.AccountID, "Content-Type": "application/json", "User-Agent": codexUserAgent, "Originator": codexOriginator} {
+	for name, want := range map[string]string{"Authorization": "Bearer " + token, "Chatgpt-Account-Id": codextest.AccountID, "Content-Type": "application/json", "User-Agent": settings{}.userAgent(), "Originator": codexOriginator} {
 		if v := r.Header.Get(name); v != want {
 			t.Errorf("%s = %q, want %q", name, v, want)
 		}
