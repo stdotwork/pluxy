@@ -69,7 +69,7 @@ func TestPatchConfigAccountFields(t *testing.T) {
 	}
 
 	wrote = nil
-	shownSettings := strings.Replace(string(view.Settings), "gw.example", "gw2.example", 1)
+	shownSettings := strings.Replace(string(view.Settings), "gw.example/v1", "gw.example/v2", 1)
 	rec = patch(`{"proxy_url": ` + mustJSON(view.ProxyURL) + `, "headers": {"X-Gateway-Key": ` + mustJSON(view.Headers["X-Gateway-Key"]) + `, "X-Team": "b"}, "settings": ` + shownSettings + `}`)
 	if rec.Code != http.StatusOK || len(wrote) != 1 {
 		t.Fatalf("PATCH with redacted secrets: %d %s, writes %v", rec.Code, rec.Body, wrote)
@@ -80,8 +80,33 @@ func TestPatchConfigAccountFields(t *testing.T) {
 	if h := string(wrote[0]["headers"]); !strings.Contains(h, "fake-gateway-key-1") || !strings.Contains(h, `"X-Team":"b"`) {
 		t.Errorf("headers keep their secret and take the change, got %s", h)
 	}
-	if s := string(wrote[0]["settings"]); !strings.Contains(s, "fake-settings-key") || !strings.Contains(s, "gw2.example") {
+	if s := string(wrote[0]["settings"]); !strings.Contains(s, "fake-settings-key") || !strings.Contains(s, "gw.example/v2") {
 		t.Errorf("settings keep their secret and take the change, got %s", s)
+	}
+
+	wrote = nil
+	moved := strings.Replace(string(view.Settings), "gw.example", "gw2.example", 1)
+	for name, body := range map[string]string{
+		"settings kept":        `{"headers": ` + mustJSON(view.Headers) + `, "settings": ` + moved + `}`,
+		"headers kept":         `{"headers": ` + mustJSON(view.Headers) + `, "settings": {"base_url": "https://gw2.example/v1", "api_key": "fake-settings-key-2"}}`,
+		"headers not sent":     `{"settings": {"base_url": "https://gw2.example/v1", "api_key": "fake-settings-key-2"}}`,
+		"settings not sent":    `{"headers": {"X-Gateway-Key": "fake-gateway-key-2"}, "proxy_url": "http://proxy2.example:3128"}`,
+		"only the proxy moved": `{"proxy_url": "http://elsewhere.example:3128"}`,
+	} {
+		rec := patch(body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "do not go with it") {
+			t.Errorf("PATCH moving the address, %s: %d %s, want 400 saying the secrets do not go with it", name, rec.Code, rec.Body)
+		}
+	}
+	if len(wrote) != 0 {
+		t.Errorf("a refused move wrote %v", wrote)
+	}
+	rec = patch(`{"proxy_url": "http://proxy2.example:3128", "headers": {"X-Gateway-Key": "fake-gateway-key-2"}, "settings": {"base_url": "https://gw2.example/v1", "api_key": "fake-settings-key-2"}}`)
+	if rec.Code != http.StatusOK || len(wrote) != 1 {
+		t.Fatalf("PATCH moving the address with its secrets written out: %d %s, writes %v", rec.Code, rec.Body, wrote)
+	}
+	if s := string(wrote[0]["settings"]); !strings.Contains(s, "fake-settings-key-2") || !strings.Contains(s, "gw2.example") {
+		t.Errorf("settings take the new address and secret, got %s", s)
 	}
 
 	wrote = nil

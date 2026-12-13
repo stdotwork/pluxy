@@ -6,6 +6,8 @@ import { strings } from "../strings";
 import { Button, Choices, Facts, Notice, Switch, useAction, useKit, useLoad } from "../ui";
 import {
   accountChange,
+  addressMoved,
+  asksForKeyAgain,
   codexWebSocketsOn,
   draftChanged,
   draftOf,
@@ -113,6 +115,13 @@ const t = strings("accountSettings", {
   invalid_headersJson: "Custom headers must be valid JSON.",
   invalid_headersObject: "Custom headers must be a JSON object.",
   invalid_headersValue: "Each custom header value must be a string.",
+  apiKey: "API key, again (api_key)",
+  apiKeyHint:
+    "The address changed, so the key saved for this account does not go to the new address. Enter the key again to send it there.",
+  addressMovedHint:
+    "The address changed, so this account's saved sign-in or key does not go with it. If pluxy refuses the change, remove the account and add it again at the new address, or write the key out in the config file.",
+  invalid_apiKey:
+    "Enter the account's API key again: the address changed, and the saved key does not go with it.",
   invalid_settings: "Settings must be a JSON object.",
   invalid_settingsNumber:
     "These settings contain a number the browser cannot edit accurately. Change them through the management API.",
@@ -335,6 +344,7 @@ function EditForm(props: {
     ? draft.aliases.findIndex((r) => r.alias === props.startAlias && !r.name)
     : -1;
   const settings = settingsObject(draft.settings);
+  const moved = addressMoved(a, draft);
   const rows = <R,>(list: R[], next: (l: R[]) => void) => ({
     edit: (i: number, row: Partial<R>) => next(list.map((r, j) => (j === i ? { ...r, ...row } : r))),
     remove: (i: number) => next(list.filter((_, j) => j !== i)),
@@ -686,6 +696,21 @@ function EditForm(props: {
             />
             <small class="hint">{t("settingsHint")}</small>
           </label>
+          {moved && asksForKeyAgain(a) && (
+            <label class="field" data-part="field">
+              <span class="label">{t("apiKey")}</span>
+              <input
+                data-slot="input"
+                type="password"
+                spellcheck={false}
+                autocomplete="off"
+                value={draft.apiKey}
+                onInput={(e) => set("apiKey", e.currentTarget.value)}
+              />
+              <small class="hint">{t("apiKeyHint")}</small>
+            </label>
+          )}
+          {moved && !asksForKeyAgain(a) && <small class="hint">{t("addressMovedHint")}</small>}
         </fieldset>
         {(invalid || save.error) && (
           <Notice tone="danger">

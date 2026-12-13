@@ -2,8 +2,10 @@ package configdoc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -274,10 +276,21 @@ func TestRedactRoundTripNeverLeaks(t *testing.T) {
 				edited = strings.Replace(edited, "# my config", "# my edited config", 1)
 				want = strings.Replace(want, "# my config", "# my edited config", 1)
 			}
-			if got, err := r.Restore([]byte(edited), []byte(src), isYAML); err != nil || string(got) != want {
+			got, err := r.Restore([]byte(edited), []byte(src), isYAML)
+			if errors.Is(err, ErrMoved) && editedAddress(src, was) {
+				return []string{string(red)}
+			}
+			if err != nil || string(got) != want {
 				t.Fatalf("Restore after editing %q to %q = %v:\n%s\nwant\n%s", was, now, err, got, want)
 			}
 		}
 		return []string{string(red)}
 	})
+}
+
+var addressLine = regexp.MustCompile(`(?i)\b(base|proxy)[_-]?url"?\s*:\s*['"]?$`)
+
+func editedAddress(src, value string) bool {
+	i := strings.Index(src, value)
+	return i >= 0 && addressLine.MatchString(src[:i])
 }

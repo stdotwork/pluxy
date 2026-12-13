@@ -108,6 +108,8 @@ type AccountRedactor interface {
 	RestoreHeaders(sent, cur map[string]string) (map[string]string, error)
 	RedactSettings(settings []byte) ([]byte, error)
 	RestoreSettings(sent, current []byte) ([]byte, error)
+	SettingsSecrets(settings []byte) []string
+	HoldsPlaceholder(b []byte) bool
 }
 
 var ErrStaleSecret = errors.New("a redacted value matches no secret the account's settings hold now")
@@ -155,28 +157,22 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
-	g := m.throttle.gateFor(r)
-	if !here {
-		if left := g.blocked(); left > 0 {
-			writeBlocked(w, left, "management keys")
-			return
-		}
-	}
-	right := here && m.isLocalKey(token)
-	if !right {
-		var err error
-		if right, err = m.isManagementKey(cfg, token); err != nil {
-			respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
-			return
-		}
-	}
-	if here {
-		if !right {
-			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
-			return
-		}
+	if here && m.isLocalKey(token) {
 		w.Header().Set("Cache-Control", "no-store")
 		m.route(w, r)
+		return
+	}
+	g := m.throttle.gateFor(r)
+	if here {
+		g = m.throttle.localGate(r)
+	}
+	if left := g.blocked(); left > 0 {
+		writeBlocked(w, left, "management keys")
+		return
+	}
+	right, err := m.isManagementKey(cfg, token)
+	if err != nil {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
 	}
 	if left := g.record(right, "management keys"); left > 0 {
@@ -723,6 +719,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	var disabled *bool
 	var label *string
 	var settings json.RawMessage
+	var apiKey string
 	var changes []func(*route.Account) error
 	for name, raw := range req {
 		if name == "label" {
@@ -749,6 +746,14 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		if name == "api_key" {
+			if json.Unmarshal(raw, &apiKey) != nil || strings.TrimSpace(apiKey) == "" {
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "api_key must be the key as a string")
+				return
+			}
+			apiKey = strings.TrimSpace(apiKey)
+			continue
+		}
 		if name == "settings" {
 			if m.Redactor == nil {
 				respond.Error(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
@@ -767,7 +772,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			set = m.patchHeaders
 		}
 		if !ok {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, label, settings or any of %s",
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, label, settings, api_key or any of %s",
 				name, strings.Join(slices.Sorted(maps.Keys(patchFields)), ", ")))
 			return
 		}
@@ -778,8 +783,8 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
-	if disabled == nil && label == nil && settings == nil && len(changes) == 0 {
-		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, label, settings or a routing field")
+	if disabled == nil && label == nil && settings == nil && apiKey == "" && len(changes) == 0 {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, label, settings, api_key or a routing field")
 		return
 	}
 	var probe route.Account
@@ -800,17 +805,30 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var change func(*route.Account) error
-	if len(changes) > 0 || settings != nil {
+	if len(changes) > 0 || settings != nil || apiKey != "" {
+		var held *protocol.Credential
+		if i >= 0 {
+			held = &recs[i].Credential
+		}
 		change = func(a *route.Account) error {
+			before := cloneAccount(*a)
 			for _, c := range changes {
 				if err := c(a); err != nil {
 					return fmt.Errorf("%w: %v; the account changed while it was being edited: read it again", cred.ErrConflict, err)
 				}
 			}
-			if settings == nil {
-				return nil
+			if settings != nil {
+				if err := m.restoreSettings(a, settings); err != nil {
+					return err
+				}
 			}
-			return m.restoreSettings(a, settings)
+			if err := m.movedSecrets(before, *a, held, storedAccount, req); err != nil {
+				return err
+			}
+			if apiKey != "" {
+				a.Credential = &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: apiKey}
+			}
+			return nil
 		}
 	}
 	rec, err := m.creds.SetAccount(id, change, disabled, label)
@@ -876,6 +894,10 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 	probe := a
 	for _, name := range slices.Sorted(maps.Keys(req)) {
 		raw := req[name]
+		if name == "api_key" {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("api_key cannot be changed here: account %q is set in the config, so its key changes only in the file", id))
+			return a, false
+		}
 		if name == "settings" {
 			if m.Redactor == nil {
 				respond.Error(w, http.StatusInternalServerError, "internal", "settings cannot be changed: core set no redactor for them")
@@ -913,6 +935,10 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 	}
 	if err := probe.Check(); err != nil {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return a, false
+	}
+	if err := m.movedSecrets(a, probe, a.Credential, configAccount, req); err != nil {
+		writeCredError(w, err)
 		return a, false
 	}
 	before, err := accountFields(a)

@@ -350,3 +350,39 @@ test("spend_paid_usage is a switch that is written only when it changes", () => 
     change: { spend_paid_usage: false },
   });
 });
+
+test("a change of address asks for the key again, and sends it with the change", () => {
+  const a: Account = { ...account(`{"base_url":"https://one.example/v1"}`), kind: "api_key" };
+  const moved = { ...draftOf(a), settings: `{"base_url":"https://two.example/v1"}` };
+  expect(accountChange(a, moved)).toEqual({ invalid: "apiKey" });
+  expect(accountChange(a, { ...moved, apiKey: "  sk-new  " })).toEqual({
+    change: { settings: { base_url: "https://two.example/v1" }, api_key: "sk-new" },
+  });
+  expect(accountChange(a, { ...draftOf(a), proxyUrl: "http://proxy.example:3128" })).toEqual({
+    invalid: "apiKey",
+  });
+});
+
+test("a change that keeps the address does not ask for the key", () => {
+  const a: Account = { ...account(`{"base_url":"https://one.example/v1"}`), kind: "api_key" };
+  const same = { ...draftOf(a), settings: `{"base_url":"https://ONE.example:443/v2"}`, apiKey: "ignored" };
+  expect(accountChange(a, same)).toEqual({
+    change: { settings: { base_url: "https://ONE.example:443/v2" } },
+  });
+});
+
+test("an account that does not keep an API key does not ask for one", () => {
+  const moved = { settings: `{"base_url":"https://two.example/v1"}` };
+  const oauth: Account = { ...account(`{"base_url":"https://one.example/v1"}`), kind: "oauth" };
+  expect(accountChange(oauth, { ...draftOf(oauth), ...moved })).toEqual({
+    change: { settings: { base_url: "https://two.example/v1" } },
+  });
+  const config: Account = {
+    ...account(`{"base_url":"https://one.example/v1"}`),
+    kind: "api_key",
+    source: "config",
+  };
+  expect(accountChange(config, { ...draftOf(config), ...moved })).toEqual({
+    change: { settings: { base_url: "https://two.example/v1" } },
+  });
+});

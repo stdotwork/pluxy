@@ -29,6 +29,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
 	"github.com/stdotwork/pluxy/next/internal/upheader"
+	"github.com/stdotwork/pluxy/next/internal/upstreamaddr"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -570,6 +571,20 @@ func secretParam(name string) bool {
 	return protocol.SecretName(name) || secretName(name)
 }
 
+func (*Redactor) HoldsPlaceholder(b []byte) bool {
+	d, err := Parse(b, false)
+	if err != nil {
+		return false
+	}
+	var holds func(n *yaml.Node) bool
+	holds = func(n *yaml.Node) bool {
+		return n.Kind == yaml.ScalarNode && placeholder.MatchString(n.Value) || slices.ContainsFunc(n.Content, holds)
+	}
+	return holds(d.root)
+}
+
+func (*Redactor) SettingsSecrets(b []byte) []string { return SettingsSecrets(b) }
+
 func SettingsSecrets(b []byte) []string {
 	d, err := Parse(b, false)
 	if err != nil {
@@ -739,6 +754,7 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 	}
 	values := map[string]*secret{}
 	cr := curReading{lists: map[string]*yaml.Node{}, marks: map[*yaml.Node]string{}}
+	curMaps := map[string]*yaml.Node{}
 	if cur, err := Parse(current, isYAML); err == nil {
 		cr.follow = cur.loads() == nil
 		where := map[*yaml.Node][]string{}
@@ -748,6 +764,10 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 				where[n] = append(where[n], at.at)
 			case yaml.SequenceNode:
 				cr.lists[at.at] = n
+			case yaml.MappingNode:
+				if curMaps[at.at] == nil {
+					curMaps[at.at] = n
+				}
 			}
 		})
 		nodes, texts, _ := found(cur.root, settings)
@@ -777,6 +797,7 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 	}
 	own := paths(d.root)
 	reads := map[*yaml.Node][]readAt{}
+	editedMaps := map[string]*yaml.Node{}
 	var dup *yaml.Node
 	if settings {
 		for _, n := range held {
@@ -789,7 +810,7 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 		for _, n := range held {
 			marks[n] = n.Value
 		}
-		reads, dup = slots(d.root, marks, cr)
+		reads, dup = slots(d.root, marks, cr, editedMaps)
 		if k := keyHolding(d.root, marks); k != nil {
 			return nil, fmt.Errorf("%w: line %d: a mapping key reads a redacted value; write the value itself there", ErrInvalid, d.line(k))
 		}
@@ -816,6 +837,16 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 		repl[n] = s.paths[reads[n][0].at]
 		if !allowed[n] && !(!settings && secretURL(s.value)) {
 			copies = append(copies, copyAt{own[n], s.value, d.line(n)})
+		}
+	}
+	if !settings {
+		if err := movedWithSecrets(d, editedMaps, curMaps, cr.follow, func(mark string) (string, bool) {
+			if s, ok := values[mark]; ok {
+				return s.value, true
+			}
+			return "", false
+		}, held, reads); err != nil {
+			return nil, err
 		}
 	}
 	if dup != nil {
@@ -862,6 +893,50 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 		return nil, err
 	}
 	return out, nil
+}
+
+var ErrMoved = errors.New("this item's address (base_url or proxy_url) changed, so its redacted secrets do not go with it; write the value itself there")
+
+func addresses(m *yaml.Node, follow bool, secret func(mark string) (string, bool)) string {
+	var pairs []string
+	var read func(m *yaml.Node, prefix string)
+	read = func(m *yaml.Node, prefix string) {
+		pairsRead(m, follow, func(name string, val, _ *yaml.Node) {
+			v := resolved(val)
+			switch {
+			case v.Kind == yaml.MappingNode && joinedName(name) == "settings" && prefix == "":
+				read(v, "settings.")
+			case v.Kind == yaml.ScalarNode && upstreamaddr.Key(name):
+				text := v.Value
+				if s, ok := secret(text); ok && placeholder.MatchString(text) {
+					text = s
+				}
+				if a := upstreamaddr.Of(text); a != "" {
+					pairs = append(pairs, prefix+strings.ToLower(name)+"="+a)
+				}
+			}
+		})
+	}
+	read(m, "")
+	slices.Sort(pairs)
+	return strings.Join(pairs, "\n")
+}
+
+func movedWithSecrets(d *Doc, edited, current map[string]*yaml.Node, follow bool, secret func(mark string) (string, bool), held []*yaml.Node, reads map[*yaml.Node][]readAt) error {
+	var moved []string
+	for at, e := range edited {
+		if c := current[at]; at != "" && c != nil && addresses(e, true, secret) != addresses(c, follow, func(string) (string, bool) { return "", false }) {
+			moved = append(moved, at)
+		}
+	}
+	for _, n := range held {
+		for _, r := range reads[n] {
+			if slices.ContainsFunc(moved, func(at string) bool { return strings.HasPrefix(r.at, at+".") || strings.HasPrefix(r.at, at+"[") }) {
+				return fmt.Errorf("%w: line %d: %w", ErrInvalid, d.line(n), ErrMoved)
+			}
+		}
+	}
+	return nil
 }
 
 type copyAt struct {
@@ -1058,7 +1133,7 @@ type curReading struct {
 	marks  map[*yaml.Node]string
 }
 
-func slots(edited *yaml.Node, marks map[*yaml.Node]string, cur curReading) (out map[*yaml.Node][]readAt, dup *yaml.Node) {
+func slots(edited *yaml.Node, marks map[*yaml.Node]string, cur curReading, maps map[string]*yaml.Node) (out map[*yaml.Node][]readAt, dup *yaml.Node) {
 	out = map[*yaml.Node][]readAt{}
 	readNodes(edited, true, func(list *yaml.Node, at string) []string {
 		paired, d := pairItems(list, cur.lists[at], marks, cur)
@@ -1080,6 +1155,9 @@ func slots(edited *yaml.Node, marks map[*yaml.Node]string, cur curReading) (out 
 	}, func(n *yaml.Node, at readAt) {
 		if _, ok := marks[n]; ok {
 			out[n] = append(out[n], at)
+		}
+		if n.Kind == yaml.MappingNode && maps[at.at] == nil {
+			maps[at.at] = n
 		}
 	})
 	return out, dup
