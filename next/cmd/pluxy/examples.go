@@ -27,7 +27,7 @@ var commandExamples = map[string][]example{
 		{"pluxy init -config ./config.json -port 9000", "write the config to this file, with core listening on port 9000"},
 	},
 	"serve": {
-		{"pluxy serve", "run core with the config in this folder or pluxy's home; Ctrl-C stops it"},
+		{"pluxy serve", "run core with the config in pluxy's home; Ctrl-C stops it"},
 		{"pluxy serve -config ./config.json -safe-mode", "run core with no extensions, to fix a config or an extension that breaks it"},
 		{"pluxy serve -ext ./my-package", "run core and try a package folder for this run only"},
 	},

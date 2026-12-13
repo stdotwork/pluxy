@@ -105,30 +105,55 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 	}
 
 	own := t.TempDir()
-	if err := os.WriteFile(filepath.Join(own, "config.json"), []byte(`{"listen": "127.0.0.1:1", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`), 0o600); err != nil {
+	ownCfg := filepath.Join(own, "config.json")
+	if err := os.WriteFile(ownCfg, []byte(`{"listen": "127.0.0.1:1", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r = h.run(t, own, nil, "status", "--verbose")
-	if r.code != 3 || !strings.Contains(r.stderr, "config.json in this folder") || !strings.Contains(r.stderr, "pluxy's home has a config too, "+h.homeCfg) {
+	if r.code != 0 || !strings.Contains(r.stderr, "core at "+base) || !strings.Contains(r.stderr, ownCfg+", in this folder, was not read: pass --config config.json to use it") {
 		t.Errorf("status in a folder with its own config.json: %s", r)
 	}
+	if r := h.run(t, own, nil, "status", "--config", "config.json"); r.code != 3 {
+		t.Errorf("status --config config.json: %s, want exit 3, the file's address", r)
+	}
+
 	ownServe := t.TempDir()
 	if err := os.WriteFile(filepath.Join(ownServe, "config.json"), []byte(`{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, logs, _, err = startCoreDir(t, h.env, ownServe, filepath.Join(binDir, "pluxy"), "serve", "-watch-interval", "0", "-safe-mode")
+	_, logs, _, err = startCoreDir(t, h.env, ownServe, filepath.Join(binDir, "pluxy"), "serve", "-config", "config.json", "-watch-interval", "0", "-safe-mode")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !logs.contains("config: " + filepath.Join(ownServe, "config.json") + " (config.json in the current folder)") {
-		t.Errorf("serve in a folder with its own config.json did not serve it")
+	if logs.contains("(pluxy's home)") {
+		t.Errorf("serve -config config.json served pluxy's home")
+	}
+}
+
+func TestServeIgnoresAConfigJSONInTheFolder(t *testing.T) {
+	h := newPluxyHome(t)
+	folder := t.TempDir()
+	folderCfg := filepath.Join(folder, "config.json")
+	body := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`
+	if err := os.WriteFile(folderCfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, logs, _, err := startCoreDir(t, h.env, folder, filepath.Join(binDir, "pluxy"), "serve", "-watch-interval", "0", "-safe-mode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !logs.contains("config: "+h.homeCfg+" (pluxy's home)") || !logs.contains("config: "+folderCfg+", in this folder, was not used: pluxy serve -config config.json serves it") {
+		t.Errorf("serve in a folder with a config.json did not serve pluxy's home and name the file it left")
+	}
+	if got, err := os.ReadFile(folderCfg); err != nil || string(got) != body {
+		t.Errorf("serve changed the config.json in the folder: %q %v", got, err)
 	}
 }
 
 func TestPluxysHomeNotFound(t *testing.T) {
 	h := newPluxyHome(t)
 	r := h.run(t, t.TempDir(), nil, "status")
-	if r.code != 5 || !strings.Contains(r.stderr, "no config.json in this folder") || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "pluxy serve") {
+	if r.code != 5 || !strings.Contains(r.stderr, "there is no config in pluxy's home, "+h.homeCfg) || !strings.Contains(r.stderr, "pluxy serve") {
 		t.Errorf("status with no config anywhere: %s", r)
 	}
 

@@ -36,12 +36,12 @@ reads, decides and writes without overwriting another writer's change
 Flags may come before, between or after a command's arguments, with one dash or two. `--` ends flag parsing: every word after `--` is taken as a plain argument (so `--json` after `--` is not treated as a flag). Extra arguments name the first unexpected word and exit 2.
 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
-`PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in the
-current folder, else `config.json` in pluxy's home; see [config.md](config.md)). A `config.json` in
-the current folder counts only when it holds at least one key of a pluxy config (`listen`,
-`client_keys`, `management_key` and so on): the `config.json` of a web app or another program is
-skipped, `--verbose` says so, and pluxy's home is used. A `config.json` with a pluxy key that core
-refuses stays the one used, and the error names the file. From the config come
+`PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in
+pluxy's home; see [config.md](config.md)). A `config.json` that merely sits in the current folder is
+never read: a folder you work in, such as a repository someone else controls, cannot stand in for
+your own config. When it holds at least one key of a pluxy config (`listen`, `client_keys`,
+`management_key` and so on), `--verbose` and the error for a missing config name it and say that
+`--config config.json` reads it. From the config come
 its `listen` address and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
@@ -59,10 +59,6 @@ file and why, and exits 5. When core refuses the local key, the command reads th
 tries again, in case core restarted. When the config holds only a hash and the local key file is
 missing, core is not running on that config, or has not started since this version of pluxy: the
 command exits 5 and says to start core or to give a key with `--key` or `PLUXY_MANAGEMENT_KEY`.
-
-When the key comes from `--key` or `PLUXY_MANAGEMENT_KEY` and the address only from a `config.json`
-in the current folder that is set up with a different key, the command sends nothing and exits 2,
-so a stray file in a folder cannot steer the key to another machine.
 
 ## Output and prompts
 
@@ -153,7 +149,7 @@ running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
 
 | Flag | What it does |
 | --- | --- |
-| `--config <file>` | The config file (default: `config.json` in the current folder when there is one, else in pluxy's home). |
+| `--config <file>` | The config file (default: `config.json` in pluxy's home). |
 | `-safe-mode` | Start no extensions: client requests fail, the management API works. |
 | `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch; a negative duration exits 2). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
@@ -179,7 +175,7 @@ a management key or its hash, also on a terminal:
 | --- | --- |
 | `config` | The config file written. |
 | `listen` | The address core listens on. |
-| `home` | `true` when the file is pluxy's home config (no `-config`, and no `config.json` in the current folder). |
+| `home` | `true` when the file is pluxy's home config (no `-config`). |
 | `app_config` | Only when `home` is `true` and the desktop app keeps a pluxy of its own: its config file, which shares no keys or accounts with this one. |
 | `management_key_command` | The command that makes a management key and shows it once. |
 
@@ -187,7 +183,7 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 
 | Flag | What it does |
 | --- | --- |
-| `-config <file>` | Where to write the config (default: `config.json` in pluxy's home; when the current folder has a `config.json`, that one). |
+| `-config <file>` | Where to write the config (default: `config.json` in pluxy's home). |
 | `-port <n>` | The port core listens on (default: `7589`, or the next free port when 7589 is taken; `0`: a free port). |
 | `-json` | Print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as `{"error":{"code","message"}}`. |
 
@@ -252,8 +248,7 @@ These commands work on this computer's own pluxy, found through its config file,
 
 ### `pluxy service install`
 
-Installs the service for the config file (`--config`, else `config.json` in the current folder, else
-in pluxy's home), writing a first config when there is none, and starts it. On Linux it writes the
+Installs the service for the config file (`--config`, else the config in pluxy's home), writing a first config when there is none, and starts it. On Linux it writes the
 systemd user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/`
 when that is set), with the `PATH` the command ran with, so the coding tools setup looks for are
 found. To start before anyone signs in it turns on lingering for your user
@@ -313,7 +308,7 @@ changes nothing.
 
 ### `pluxy uninstall`
 
-Takes pluxy off this computer, the pluxy of one config file (`--config`, else `config.json` in the current folder, else in pluxy's home). It works on this computer's own pluxy, so it takes no `--url` or `--key` and ignores `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`. It lists what it will do, asks `Uninstall pluxy? [y/N]`, then does these in order:
+Takes pluxy off this computer, the pluxy of one config file (`--config`, else the config in pluxy's home). It works on this computer's own pluxy, so it takes no `--url` or `--key` and ignores `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`. It lists what it will do, asks `Uninstall pluxy? [y/N]`, then does these in order:
 
 1. **Puts back the coding tools.** Every tool pluxy connected gets its settings back as they were, by [`pluxy client disconnect`](#pluxy-client-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: change the file by hand as the message says, then run it again.
 2. **Removes the extensions**, each with its settings and data, as `pluxy ext remove` does. Accounts stay until step 4.
