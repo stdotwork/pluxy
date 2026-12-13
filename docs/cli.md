@@ -373,7 +373,7 @@ When core ends the stream (because it stopped, for one) the command says so and 
 `--json` it prints one line per event: the local time, the event's type and what happened. For
 `package.changed` that is the package, its version and the states it went from and to, such as
 `acme/sunset 1.0.0  not_installed → active`, with the error after the new state when it failed.
-The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share used and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. `--type` takes any text, because packages publish their own `ext.<package>.<event>` types: a type core does not publish matches nothing, so the command waits and prints no event. Once core has set the stream up, a line on standard
+The other types print one line too: `request.finished` the model (and the model that served it when it differs), the account, the status or error code, the latency, the time to first token, the input and output tokens and the cost (as `pluxy usage events` shows it); `account.changed` the account and the states it went from and to, with `until` and the reason when there are any; `quota.updated` the account and each limit's share left and reset time; `config.changed` the revision and the sections that changed; `notification` the package's title (its ID when it has none), the tone, and the title with the body after a colon; `core.started` the version, why and the revision. A type this command does not know prints its data as compact JSON. `--type` takes any text, because packages publish their own `ext.<package>.<event>` types: a type core does not publish matches nothing, so the command waits and prints no event. Once core has set the stream up, a line on standard
 error says it is listening; an event that comes after dropped ones adds a line there saying how many
 were lost. With `--json` it prints each event as it came from core, one JSON object per line, with no
 `ready` event and no line on standard error.
@@ -697,7 +697,7 @@ Every account and its state, or those that fit `--provider <extension ID>`, `--h
 as `healthy` or `needs_login`) and `--kind <access>` (`subscription`, `key`, or the credential's own
 kind); the filters go to core, so `--json` prints the filtered reply. `ACCESS` is `subscription` for an account whose credential is `oauth` (a
 sign-in, including a Claude setup token), `key` for one that is `api_key`, the credential's own kind
-for any other, and `-` when it has none. `QUOTA` is the most used window of the account's last quota reading,
+for any other, and `-` when it has none. `QUOTA` is the tightest window of the account's last quota reading as `{n}% left (<label>)`,
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
@@ -750,7 +750,7 @@ the provider's answer is lost (exit 1 with a 502), the command prints a request 
 ### `pluxy account quota-history <id>`
 
 The quota readings pluxy kept of an account, oldest first: when each was read, whether pluxy asked
-the provider (`check`) or a reply showed it (`reply`), and how much of each window was used. It
+the provider (`check`) or a reply showed it (`reply`), and the share left of each window. It
 asks the provider nothing. pluxy keeps them for 30 days
 ([management-api.md](management-api.md#quota-readings)).
 
@@ -1182,8 +1182,9 @@ The commands of the packages that are turned on, from `GET /extensions/commands`
 
 Request and token totals, broken down by model, account, key or provider. `--by key` names each key
 as `label (id)` and adds a last row, `(no client key)`, for requests that came with no client key (the
-requests packages make through core), so the rows add up to the totals; in `--json` those requests are
-in the totals and in no `keys` group. A second line gives the
+requests packages make through core); `--by account` adds `(no account)` and `--by provider` adds
+`(no provider)` for requests no account or provider took, so the rows add up to the totals; in `--json`
+those requests stay in the totals and in no breakdown group. A second line gives the
 cost: what requests on API keys cost, what requests on subscriptions (sign-in accounts) would have
 cost at the provider's API prices, which the subscription did not charge, how many requests have no
 known price, and the average time to first token. The table has `COST`, `SUB AT API PRICES` and
