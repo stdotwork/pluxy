@@ -29,6 +29,14 @@ desktop app share one interface, starting with a guided setup.
 [docs/design/product.md](docs/design/product.md) says where pluxy is going;
 [docs/architecture.md](docs/architecture.md) describes the code as it is.
 
+## Install on Linux
+
+From a release (none is published yet), `install.sh` installs core for your user in
+`~/.local/share/pluxy-core`, linked as `~/.local/bin/pluxy`, with no toolchain and no `sudo`. It
+checks the download's signature and SHA-256 first, changes no shell file, and `pluxy uninstall`
+removes what it placed. The desktop app comes as an AppImage, a `.deb` and an `.rpm`.
+[docs/install.md](docs/install.md) has the options and the steps.
+
 ## Quick start
 
 This builds pluxy from source and sends one request through it. You need

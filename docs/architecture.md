@@ -10,7 +10,7 @@ folder is named.
 | Folder | What it holds |
 | --- | --- |
 | `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
-| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` or `-clients build` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, `-core` also builds core stamped with the index digest and packs the coding-tool add-ons unless `-clients` is given, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
+| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` or `-clients build` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, `-core` also builds core stamped with the index digest and packs the coding-tool add-ons unless `-clients` is given (`-core-archive <version>` then writes core, its `bundled/` and the notices as `pluxy-<version>-<os>-<arch>.tar.gz`, which `install.sh` installs), `-sign-file <file>` signs any file such as a release's `SHA256SUMS`, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
 | `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
 | `next/cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `next/internal/` | Core's packages (below) |
@@ -581,8 +581,8 @@ command. Text from a client or an upstream printed to a terminal goes through `w
 user service, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
 closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).
 `pluxy uninstall` (`next/cmd/pluxy/uninstall.go`) puts the coding tools back through `POST /setup/clients/{id}/disconnect`, removes the
-extensions through `DELETE /packages/{id}`, then removes the service or asks core to stop through `POST /stop`, and deletes the config's
-own folders last; it runs in the `pluxy` program, not in core, since core cannot remove the folder it runs from.
+extensions through `DELETE /packages/{id}`, then removes the service or asks core to stop through `POST /stop`, deletes the config's
+own folders, and last removes the program and link that `install.sh` placed, as the `install.json` beside the program lists them (`uninstall_program.go`); it runs in the `pluxy` program, not in core, since core cannot remove the folder it runs from.
 The desktop app's "Remove pluxy from this computer" (`removal.rs` in `next/app/src-tauri/src`, also run by the
 Windows uninstaller as `pluxy-app.exe --remove-pluxy`) runs `pluxy uninstall --yes --keep-data` on the pluxy the app
 runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders.

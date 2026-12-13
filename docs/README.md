@@ -4,6 +4,7 @@
   where the tests and fakes are. Start here before changing code.
 - [design/product.md](design/product.md): what pluxy is meant to become.
 - [design/corpus.md](design/corpus.md): what the differential test corpus compares pluxy with.
+- [install.md](install.md): installing, updating and removing pluxy on Linux from a release.
 - [cli.md](cli.md): every `pluxy` command and flag.
 - [config.md](config.md): every config key and environment variable.
 - [management-api.md](management-api.md): every management API route.
