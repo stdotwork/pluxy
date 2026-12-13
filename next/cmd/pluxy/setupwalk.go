@@ -190,7 +190,7 @@ var providerWordsByID = map[string]providerWords{
 	"pluxy/claude":            {"Claude", "Claude", "Claude account"},
 	"pluxy/codex":             {"ChatGPT (Codex)", "ChatGPT (Codex)", "ChatGPT (Codex) account"},
 	"pluxy/gemini":            {"Gemini", "Gemini", "Gemini account"},
-	"pluxy/openai-compatible": {"Another service with an API key", "another service", "account for another service"},
+	"pluxy/openai-compatible": {"Other service", "another service", "account for another service"},
 }
 
 func providerNamed(id, title string) providerWords {

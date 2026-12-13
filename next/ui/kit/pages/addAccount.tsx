@@ -12,14 +12,14 @@ import {
 import { ProviderPlanPill } from "../base/pill";
 import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
-import { LoginFlow } from "../loginFlow";
+import { LoginFlow, needsForm } from "../loginFlow";
 import { LoginProxy, useLoginProxy } from "../loginProxy";
 import {
-  accountServer,
   keptAside,
   Phases,
   ProviderMark,
   providerName,
+  providerPools,
   StatePane,
   useNaming,
   useWindows,
@@ -116,6 +116,7 @@ const t = strings("addAccount", {
   onlyQuotaHelp:
     "pluxy shows the account's quota and sends it no requests. You can change this later on its page.",
   readerOnly: "Accounts of {provider} only show their quota; pluxy sends them no requests.",
+  quotaOption: "Use it only for quota",
 });
 
 interface MethodRow {
@@ -163,6 +164,41 @@ export function groupMethods(
         method,
       })),
     }));
+}
+
+function QuotaOnlyChoice(props: {
+  folded: boolean;
+  checked: boolean;
+  disabled: boolean;
+  onChange(on: boolean): void;
+}) {
+  const choice = (
+    <div class="quota-only-choice" data-part="quota-only-choice">
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={props.checked}
+          disabled={props.disabled}
+          onChange={(e) => props.onChange(e.currentTarget.checked)}
+        />
+        {t("onlyQuota")}
+      </label>
+      <p class="muted">{t("onlyQuotaHelp")}</p>
+    </div>
+  );
+  if (!props.folded) return choice;
+  return (
+    <details class="login-more" data-part="quota-only-option">
+      <summary>{t("quotaOption")}</summary>
+      {choice}
+    </details>
+  );
+}
+
+function loneForm(open: MethodGroup[]): MethodRow | undefined {
+  const only = open.length === 1 ? open[0] : undefined;
+  const row = only?.rows.length === 1 ? only.rows[0] : undefined;
+  return row && needsForm(row.method) ? row : undefined;
 }
 
 function sentenceStart(label: string): string {
@@ -364,6 +400,7 @@ function poolHint(
   provider: string,
   accounts: Account[],
 ): string | undefined {
+  if (!providerPools(extension)) return undefined;
   const all = accounts.filter((a) => a.extension === extension);
   const serving = servingKind(all);
   const mine = all.filter((a) => !a.quota_only && !a.disabled);
@@ -383,6 +420,7 @@ function poolHint(
 function PoolLine(props: { account: Account; accounts: Account[] }) {
   const naming = useNaming(props.accounts);
   const a = props.account;
+  if (!providerPools(a.extension)) return null;
   const mine = props.accounts.filter((x) => x.extension === a.extension);
   const provider = providerName(a.extension);
   if (keptAside(a, servingKind(mine)))
@@ -419,14 +457,13 @@ function Added(props: {
   const tier = windows?.tier ?? account?.quota?.quota.plan_tier;
   const label = account?.label?.trim() ?? "";
   const saved0 = p.on ? "" : label;
-  const prefill = saved0 || (p.on || !account ? "" : (accountServer(account) ?? ""));
   const [typed, setTyped] = useState<string>();
   const [kept, setKept] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const value = typed ?? prefill;
+  const value = typed ?? saved0;
   const unchanged = value.trim() === (kept ?? saved0).trim();
   const ready = accounts.phase !== "loading";
   const check = account?.check;
@@ -577,6 +614,7 @@ export function AddAccountPage(
   const [moreOpen, setMoreOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const last = useRef<string | undefined>(undefined);
+  const autoOpen = useRef(false);
   const lastProvider = useRef<string | undefined>(undefined);
   const [backs, setBacks] = useState(0);
   useLayoutEffect(() => {
@@ -588,7 +626,7 @@ export function AddAccountPage(
     )?.focus();
   }, [selected, added, attempt]);
   useLayoutEffect(() => {
-    if (provider === undefined) return;
+    if (provider === undefined || autoOpen.current) return;
     (
       root.current?.querySelector<HTMLElement>('[data-part="method"] button[data-variant="primary"]') ||
       root.current?.querySelector<HTMLElement>('[data-part="method"] button') ||
@@ -622,6 +660,16 @@ export function AddAccountPage(
     const main = MAIN_KINDS.flatMap((kind) => picks.filter((pick) => pick.id === kind.id));
     return [...main, ...picks.filter((pick) => !main.includes(pick))];
   };
+  const scopeOf = (data: { extensions: LoginMethodsExtension[] }) => {
+    const all = groups(data);
+    const missing = missingOf(data);
+    const alone = props.embedded || (all.length === 1 && missing.length === 0);
+    const open = alone ? all : all.filter((group) => group.extension === provider);
+    return { all, missing, alone, open };
+  };
+  const lone = methods.data ? loneForm(scopeOf(methods.data).open) : undefined;
+  autoOpen.current = lone !== undefined && added === undefined;
+  const chosen = selected ?? (added === undefined ? lone?.id : undefined);
   const others = accounts.data?.accounts ?? [];
   return (
     <>
@@ -652,9 +700,7 @@ export function AddAccountPage(
             }
           >
             {(data) => {
-              const all = groups(data);
-              const missing = missingOf(data);
-              const alone = props.embedded || (all.length === 1 && missing.length === 0);
+              const { all, missing, alone, open } = scopeOf(data);
               const toInstall =
                 missing.find((pick) => pick.id === provider) ??
                 (installing?.id === provider ? installing : undefined);
@@ -745,10 +791,9 @@ export function AddAccountPage(
                   </>
                 );
               }
-              const open = alone ? all : all.filter((group) => group.extension === provider);
               return (
                 <>
-                  {!alone && selected === undefined && (
+                  {!alone && chosen === undefined && (
                     <div class="provider-back">
                       <Button
                         variant="ghost"
@@ -762,9 +807,9 @@ export function AddAccountPage(
                       </Button>
                     </div>
                   )}
-                  {props.embedded && selected === undefined && <p>{t("choose")}</p>}
+                  {props.embedded && chosen === undefined && <p>{t("choose")}</p>}
                   {open.map((group) => {
-                    const shown = selected ? group.rows.filter((row) => row.id === selected) : group.rows;
+                    const shown = chosen ? group.rows.filter((row) => row.id === chosen) : group.rows;
                     if (shown.length === 0) return null;
                     const suggested = recommendedWay(group.rows.map((row) => row.method));
                     const filled = props.embedded
@@ -783,18 +828,16 @@ export function AddAccountPage(
                           <ProviderMark extension={group.extension} />
                           <h2>{title}</h2>
                         </div>
-                        {!props.embedded && selected === undefined && <p>{t("choose")}</p>}
+                        {!props.embedded && chosen === undefined && <p>{t("choose")}</p>}
                         {(["subscription", "key", "other"] as const).map((pay) => {
                           const rows = shown.filter((row) => payKind(row.method) === pay);
                           if (rows.length === 0) return null;
                           const kinds = new Set(group.rows.map((row) => payKind(row.method)));
                           const hint =
-                            selected === undefined
-                              ? poolHint(pay, group.extension, title, others)
-                              : undefined;
+                            chosen === undefined ? poolHint(pay, group.extension, title, others) : undefined;
                           return (
                             <div key={pay} class="method-pay" data-part="method-pay" data-pay={pay}>
-                              {kinds.size > 1 && selected === undefined && (
+                              {kinds.size > 1 && chosen === undefined && (
                                 <h3 class="method-pay-title">
                                   {t(
                                     pay === "subscription"
@@ -815,42 +858,44 @@ export function AddAccountPage(
                                       class="method"
                                       data-part="method"
                                       data-method={row.id}
-                                      data-open={selected === row.id ? "" : undefined}
+                                      data-open={chosen === row.id ? "" : undefined}
                                     >
-                                      <div class="method-row">
-                                        <span class="method-text">
-                                          <strong>
-                                            {label}
-                                            {suggested === row.method.method && (
-                                              <>
-                                                {" "}
-                                                <span class="method-badge">{t("recommended")}</span>
-                                              </>
-                                            )}
-                                          </strong>
-                                          <span class="muted">{methodWords(row.method)}</span>
-                                        </span>
-                                        {selected !== row.id && (
-                                          <Button
-                                            variant={filled === row.method.method ? "primary" : undefined}
-                                            disabled={selected !== undefined}
-                                            label={t(
-                                              suggested === row.method.method
-                                                ? "startRecommended"
-                                                : "startMethod",
-                                              { method: label },
-                                            )}
-                                            onClick={() => {
-                                              if (!proxy.ready()) return;
-                                              last.current = row.id;
-                                              setSelected(row.id);
-                                            }}
-                                          >
-                                            {t("start")}
-                                          </Button>
-                                        )}
-                                      </div>
-                                      {selected === row.id && (
+                                      {lone?.id !== row.id && (
+                                        <div class="method-row">
+                                          <span class="method-text">
+                                            <strong>
+                                              {label}
+                                              {suggested === row.method.method && (
+                                                <>
+                                                  {" "}
+                                                  <span class="method-badge">{t("recommended")}</span>
+                                                </>
+                                              )}
+                                            </strong>
+                                            <span class="muted">{methodWords(row.method)}</span>
+                                          </span>
+                                          {chosen !== row.id && (
+                                            <Button
+                                              variant={filled === row.method.method ? "primary" : undefined}
+                                              disabled={chosen !== undefined}
+                                              label={t(
+                                                suggested === row.method.method
+                                                  ? "startRecommended"
+                                                  : "startMethod",
+                                                { method: label },
+                                              )}
+                                              onClick={() => {
+                                                if (!proxy.ready()) return;
+                                                last.current = row.id;
+                                                setSelected(row.id);
+                                              }}
+                                            >
+                                              {t("start")}
+                                            </Button>
+                                          )}
+                                        </div>
+                                      )}
+                                      {chosen === row.id && (
                                         <LoginFlow
                                           key={`${row.id}/${attempt}`}
                                           extension={row.extension}
@@ -865,7 +910,15 @@ export function AddAccountPage(
                                             setSelected(undefined);
                                             props.onSuccess?.(id);
                                           }}
-                                          onReset={reset}
+                                          beforeStart={proxy.ready}
+                                          leave={lone?.id === row.id && alone ? "none" : "back"}
+                                          onReset={() => {
+                                            reset();
+                                            if (lone?.id === row.id && !alone) {
+                                              setProvider(undefined);
+                                              setBacks((n) => n + 1);
+                                            }
+                                          }}
                                         />
                                       )}
                                     </li>
@@ -876,36 +929,30 @@ export function AddAccountPage(
                           );
                         })}
                         {!props.embedded &&
-                          selected === undefined &&
+                          (chosen === undefined || lone?.extension === group.extension) &&
                           (readers.has(group.extension) ? (
                             <p class="muted" data-part="quota-only-choice">
                               {t("readerOnly", { provider: title })}
                             </p>
                           ) : (
-                            <div class="quota-only-choice" data-part="quota-only-choice">
-                              <label class="check">
-                                <input
-                                  type="checkbox"
-                                  checked={quotaOnly}
-                                  disabled={selected !== undefined}
-                                  onChange={(e) => setQuotaOnly(e.currentTarget.checked)}
-                                />
-                                {t("onlyQuota")}
-                              </label>
-                              <p class="muted">{t("onlyQuotaHelp")}</p>
-                            </div>
+                            <QuotaOnlyChoice
+                              folded={lone?.extension === group.extension}
+                              checked={quotaOnly}
+                              disabled={chosen !== undefined && lone === undefined}
+                              onChange={setQuotaOnly}
+                            />
                           ))}
                       </section>
                     );
                   })}
-                  {selected === undefined && <LoginProxy proxy={proxy} offerKeep />}
+                  {(chosen === undefined || lone !== undefined) && <LoginProxy proxy={proxy} offerKeep />}
                 </>
               );
             }}
           </Phases>
         )}
         {!props.embedded && (
-          <div hidden={selected !== undefined || added !== undefined}>
+          <div hidden={chosen !== undefined || added !== undefined}>
             <AuthImport />
           </div>
         )}

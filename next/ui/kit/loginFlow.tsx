@@ -15,6 +15,7 @@ const t = strings("loginFlow", {
   continue: "Continue",
   generating: "Generating sign-in link…",
   waiting: "Waiting for sign-in…",
+  checking: "Checking it with the service…",
   authorize: "Open the sign-in page and sign in there.",
   device: "Enter this code on the sign-in page",
   copyCode: "Copy code",
@@ -48,6 +49,7 @@ const t = strings("loginFlow", {
   pollStopped: "Could not check the sign-in three times in a row. {reason}",
   tryAgain: "Try again",
   cancel: "Cancel",
+  back: "Back",
   cancelling: "Cancelling…",
 });
 
@@ -150,14 +152,14 @@ function LoginFields(props: {
       onReading={(reading) => props.onReading(f.name, reading)}
     />
   );
-  const optional = props.fields.filter((f) => f.optional);
+  const aside = props.fields.filter((f) => f.optional && !f.secret);
   return (
     <>
-      {props.fields.filter((f) => !f.optional).map(field)}
-      {optional.length > 0 && (
+      {props.fields.filter((f) => !f.optional || f.secret).map(field)}
+      {aside.length > 0 && (
         <details class="login-more" data-part="more-options">
           <summary>{t("moreOptions")}</summary>
-          <div class="stack">{optional.map(field)}</div>
+          <div class="stack">{aside.map(field)}</div>
         </details>
       )}
     </>
@@ -192,6 +194,7 @@ export interface LoginFlowProps {
   loginProxy?: string;
   keepProxy?: boolean;
   replacing?: boolean;
+  leave?: "cancel" | "back" | "none";
   beforeStart?(): boolean;
   onSuccess(accountId: string, updated?: boolean): void;
   onReset(): void;
@@ -202,6 +205,11 @@ const RESTART_TRIES = 15;
 export function optionalInput(field: LoginInput, kept: string[]): boolean {
   return field.optional === true || (!field.secret && kept.includes(field.name));
 }
+
+export const needsForm = (method: LoginMethod): boolean =>
+  !(method.inputs ?? []).every((field) => field.optional === true);
+
+const isEnded = (login: Login | undefined) => login?.state === "failed" || login?.state === "cancelled";
 
 export function signInRunning(r: Reply<unknown>): boolean {
   return r.status === 409 && r.error?.code === "login_running";
@@ -236,6 +244,7 @@ function pasteField(field: LoginInput): LoginInput {
 }
 
 export function LoginFlow(props: LoginFlowProps) {
+  const leave = props.leave ?? "cancel";
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -275,7 +284,7 @@ export function LoginFlow(props: LoginFlowProps) {
     ...field,
     optional: optionalInput(field, kept),
   }));
-  const startsAtOnce = (props.method.inputs ?? []).every((field) => field.optional === true);
+  const startsAtOnce = !needsForm(props.method);
   const readingFile = Object.values(reading).some(Boolean);
   const fileReading = (name: string, active: boolean) => setReading((all) => ({ ...all, [name]: active }));
 
@@ -299,6 +308,7 @@ export function LoginFlow(props: LoginFlowProps) {
   const accept = (next: Login) => {
     waiting.current = next.state === "pending" ? next.id : undefined;
     setLogin(next);
+    if (!isEnded(next)) setValues({});
     const key = JSON.stringify(next.prompt) ?? "";
     if (key !== promptKey.current) {
       promptKey.current = key;
@@ -336,9 +346,11 @@ export function LoginFlow(props: LoginFlowProps) {
         });
 
   const start = async () => {
-    if (locked.current || login || readingFile || props.beforeStart?.() === false) return;
+    if (locked.current || (login && !isEnded(login)) || readingFile || props.beforeStart?.() === false)
+      return;
     locked.current = true;
     setStarting(true);
+    setLogin(undefined);
     setStartError(undefined);
     setBlocking(undefined);
     const version = ++operation.current;
@@ -374,7 +386,6 @@ export function LoginFlow(props: LoginFlowProps) {
     } finally {
       if (live.current && version === operation.current) {
         setStarting(false);
-        setValues({});
         locked.current = false;
       }
     }
@@ -530,7 +541,7 @@ export function LoginFlow(props: LoginFlowProps) {
       : undefined;
   const pasting = view === "remote" || view === "finishes-itself";
   const remaining = Math.max(0, Math.ceil(((deadline ?? now) - now) / 1000));
-  const ended = login?.state === "failed" || login?.state === "cancelled";
+  const ended = isEnded(login);
   const terminalFailure = ended || startError || pollStopped;
   const reason =
     pollStopped?.reason ??
@@ -538,6 +549,19 @@ export function LoginFlow(props: LoginFlowProps) {
     (login?.state === "cancelled" ? t("wasCancelled") : login?.error?.message);
   const other = ended && !!props.existingAccountId && differentAccount(login?.error);
   const same = !props.existingAccountId && sameAccount(login);
+  const formAgain = !startsAtOnce && !other && !same && !pollStopped && (ended || !!startError) && !starting;
+  const showForm = !startsAtOnce && !starting && !pollStopped && (!login || formAgain) && !other && !same;
+  const failure = terminalFailure && (
+    <Notice tone={same ? "muted" : "danger"}>
+      {other
+        ? t("differentAccount", { provider: providerName(props.extension) })
+        : same
+          ? t("sameAccount", { provider: providerName(props.extension) })
+          : pollStopped?.repeated
+            ? t("pollStopped", { reason: mask(reason) ?? t("noReason") })
+            : t("failed", { reason: mask(reason) ?? t("noReason") })}
+    </Notice>
+  );
   const focusState = [
     starting,
     login?.state,
@@ -602,7 +626,7 @@ export function LoginFlow(props: LoginFlowProps) {
   );
   return (
     <section ref={root} class="login-flow stack" data-part="flow">
-      {!login && !starting && !startError && !startsAtOnce && (
+      {showForm && (
         <form
           class="stack"
           onSubmit={(e) => {
@@ -610,6 +634,7 @@ export function LoginFlow(props: LoginFlowProps) {
             void start();
           }}
         >
+          {formAgain && failure}
           <LoginFields
             fields={inputs}
             values={values}
@@ -621,13 +646,21 @@ export function LoginFlow(props: LoginFlowProps) {
             <Button type="submit" variant="primary" disabled={readingFile}>
               {t("continue")}
             </Button>
-            <Button onClick={props.onReset}>{t("cancel")}</Button>
+            {leave !== "none" && <Button onClick={props.onReset}>{t(leave)}</Button>}
           </div>
         </form>
       )}
       {starting && (
         <>
-          <Notice tone="muted">{t(props.method.kind === "browser" ? "generating" : "waiting")}</Notice>
+          <Notice tone="muted">
+            {t(
+              props.method.kind === "browser"
+                ? "generating"
+                : props.method.kind === "api_key"
+                  ? "checking"
+                  : "waiting",
+            )}
+          </Notice>
           <div data-login-cancel="">
             <Button onClick={props.onReset}>{t("cancel")}</Button>
           </div>
@@ -696,17 +729,9 @@ export function LoginFlow(props: LoginFlowProps) {
       )}
       {error && <Notice tone="danger">{mask(error)}</Notice>}
       {pollError && <Notice tone="danger">{mask(pollError)}</Notice>}
-      {terminalFailure && (
+      {terminalFailure && !formAgain && (
         <>
-          <Notice tone={same ? "muted" : "danger"}>
-            {other
-              ? t("differentAccount", { provider: providerName(props.extension) })
-              : same
-                ? t("sameAccount", { provider: providerName(props.extension) })
-                : pollStopped?.repeated
-                  ? t("pollStopped", { reason: mask(reason) ?? t("noReason") })
-                  : t("failed", { reason: mask(reason) ?? t("noReason") })}
-          </Notice>
+          {failure}
           {(other || same) && reason && (
             <details class="login-details" data-part="login-details">
               <summary>{t("details")}</summary>

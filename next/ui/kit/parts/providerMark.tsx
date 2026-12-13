@@ -1,8 +1,6 @@
 import { Icon } from "../icons";
 import { providerName } from "./account";
-
-export const providerId = (extension: string | undefined) =>
-  (extension ?? "").slice((extension ?? "").lastIndexOf("/") + 1);
+import { knownProvider, providerId } from "./providers";
 
 interface Mark {
   paths: { d: string; dot?: boolean; evenOdd?: boolean }[];
@@ -95,7 +93,8 @@ export function seriesOf(id: string): number {
   return (h % 6) + 1;
 }
 
-export const hasMark = (extension: string | undefined) => Object.hasOwn(MARKS, providerId(extension));
+export const hasMark = (extension: string | undefined) =>
+  Object.hasOwn(MARKS, providerId(extension)) || knownProvider(extension)?.keyOnly === true;
 
 export function ProviderMark(props: { extension?: string; size?: "small" | "medium"; named?: boolean }) {
   const id = providerId(props.extension);
@@ -106,7 +105,7 @@ export function ProviderMark(props: { extension?: string; size?: "small" | "medi
       ? { role: "img" as const, "aria-label": providerName(props.extension) }
       : { "aria-hidden": "true" as const };
   if (!mark) {
-    const key = id === "openai-compatible";
+    const key = knownProvider(props.extension)?.keyOnly === true;
     const initial = props.extension ? providerName(props.extension).charAt(0).toUpperCase() : "?";
     return (
       <span

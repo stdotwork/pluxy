@@ -7,6 +7,7 @@ import { packageName } from "../nav";
 import { stateText } from "../states";
 import { strings } from "../strings";
 import { clockText, daysFrom, formatTime, shortDuration } from "../time";
+import { providerTitle } from "./providers";
 
 const t = strings("parts.account", {
   needsYou: "Needs you",
@@ -158,29 +159,9 @@ export function backWhen(time: number, now = Date.now()): string {
   return daysFrom(time, now) <= 0 ? t("at", { time: formatTime(time, "clock") }) : clockText(time, now);
 }
 
-const PROVIDERS: Record<string, string> = {
-  claude: "Claude",
-  codex: "Codex",
-  gemini: "Gemini",
-  antigravity: "Antigravity",
-  devin: "Devin",
-  kimi: "Kimi",
-  xai: "xAI",
-  meta: "Muse (Meta)",
-  vertex: "Vertex AI",
-  "ai-studio": "AI Studio",
-  aistudio: "AI Studio",
-  "openai-compatible": "OpenAI Compatible",
-  "ollama-quota": "Ollama Cloud",
-  "zai-quota": "Z.ai",
-};
-
 export function providerName(extension: string | undefined): string {
   if (!extension) return t("noProvider");
-  const own = extension.slice(extension.lastIndexOf("/") + 1);
-  if (Object.hasOwn(PROVIDERS, own)) return PROVIDERS[own] as string;
-  const words = own.replace(/[-_]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return providerTitle(extension);
 }
 
 export function accountReason(a: Account, c: Condition, now = Date.now()): string | undefined {

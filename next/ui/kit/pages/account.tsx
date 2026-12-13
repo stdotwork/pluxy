@@ -16,6 +16,7 @@ import {
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
 import { Button as BaseButton, PlanPill, SegmentedControl, StateChip, WindowMeter } from "../base";
+import { suggestionFits } from "../extensions/applies";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
@@ -34,6 +35,7 @@ import {
   Placeholder,
   ProviderMark,
   providerColour,
+  providerId,
   providerName,
   RequestRow,
   StatePane,
@@ -538,7 +540,15 @@ function Loaded(props: {
             )}
           </>
         )}
-        <Slot slot="account.detail" context={{ account: a.id }} title={t("fromExtensions")} />
+        <Slot
+          slot="account.detail"
+          context={{ account: a.id }}
+          title={t("fromExtensions")}
+          fits={suggestionFits({
+            provider: providerId(a.extension),
+            hasQuota: a.kind !== "api_key" && w !== undefined && w.state !== "none",
+          })}
+        />
         <More
           account={a}
           reader={reader}

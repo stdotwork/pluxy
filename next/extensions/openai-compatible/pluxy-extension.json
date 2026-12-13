@@ -2,7 +2,7 @@
   "manifest_version": 0,
   "id": "pluxy/openai-compatible",
   "version": "0.1.0",
-  "title": "OpenAI-compatible APIs",
+  "title": "Other service",
   "summary": "Any service with an OpenAI-style API, with or without a key: OpenAI, OpenRouter, DeepSeek, local servers and more.",
   "protocol": [0],
   "programs": {

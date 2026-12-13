@@ -820,16 +820,18 @@ test.describe("in a pool with accounts out", () => {
     );
     await expect(routePreview(page).locator(".route-step-head")).toHaveText([
       "Step 1: claude-demo-sonnet",
-      "Step 2: gpt-demo-large on Codex",
+      "Step 2: gpt-demo-large on ChatGPT (Codex)",
     ]);
     const stop = routePreview(page).locator('[data-part="route-stop"]');
     await expect(stop).toContainText("A request stops here: it tries at most 3 accounts.");
     await expect(routeRows(page).nth(3)).toHaveAttribute("data-beyond", "");
     await expect(routeRows(page).nth(0)).toContainText("On trial");
-    await expect(routeRows(page).nth(2)).toContainText("Codex: Crashed");
+    await expect(routeRows(page).nth(2)).toContainText("ChatGPT (Codex): Crashed");
     await expect(routeRows(page).nth(2)).toContainText("sent as gpt-demo-large, without its team/ prefix");
     await expect(routePreview(page)).toContainText("acme/pacer picks among the first group");
-    await expect(routePreview(page)).toContainText("Kimi is turned off, so its 2 accounts aren't counted.");
+    await expect(routePreview(page)).toContainText(
+      "Kimi Code is turned off, so its 2 accounts aren't counted.",
+    );
     for (const size of [
       { width: 1280, height: 1400 },
       { width: 420, height: 2000 },
