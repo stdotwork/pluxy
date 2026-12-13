@@ -54,6 +54,26 @@ var commandExamples = map[string][]example{
 	"config show": {
 		{"pluxy config show", "the config file as core reads it, with its secrets hidden"},
 	},
+	"config history": {
+		{"pluxy config history", "the last revisions of the config, newest first, with who changed each and when"},
+	},
+	"config history show": {
+		{"pluxy config history show 7", "what revision 7 held, with its secrets hidden"},
+	},
+	"config restore": {
+		{"pluxy config restore 7", "put revision 7 back; the client keys and management key stay as they are now"},
+	},
+	"config validate": {
+		{"pluxy config validate ./config.json", "check a config file without saving it"},
+		{"pluxy config show | pluxy config validate -", "check what core shows now, read from standard input"},
+	},
+	"appearance": {
+		{"pluxy appearance", "the theme, light or dark, plan badges, density and layout every window follows"},
+	},
+	"appearance set": {
+		{"pluxy appearance set mode=dark layout.list=cards", "dark, and cards for the lists that have them, in the panel and the app"},
+		{"pluxy appearance set theme=pluxy/paper plans=null", "pick a theme, and let it draw the plan badges again"},
+	},
 	"settings": {
 		{"pluxy settings", "the basic and routing settings with their names and values"},
 	},

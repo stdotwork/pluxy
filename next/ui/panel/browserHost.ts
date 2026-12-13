@@ -115,7 +115,9 @@ export function browserHost(options?: {
       return { status: 400, error: { code: "invalid_request", message: `bad management path ${path}` } };
     }
     const headers: Record<string, string> =
-      withKey === undefined ? {} : { Authorization: `Bearer ${withKey}` };
+      withKey === undefined
+        ? { "X-Pluxy-Client": "panel" }
+        : { Authorization: `Bearer ${withKey}`, "X-Pluxy-Client": "panel" };
     const raw = body instanceof Blob;
     if (ifMatch !== undefined) headers["If-Match"] = ifMatch;
     if (raw) headers["Content-Type"] = "application/gzip";

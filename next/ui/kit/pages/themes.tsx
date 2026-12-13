@@ -55,7 +55,7 @@ const t = strings("themes", {
   ladderFree: "no charge",
   theme: "Theme",
   themeAbout:
-    "The theme is kept by pluxy, so every window connected to it shows the same one. Everything below it is for this device only.",
+    "pluxy keeps the theme, light or dark, plan badges, density and layout, so every panel and app window connected to it looks the same. Only your CSS stays on this device.",
   notRead: "Could not load pluxy's themes: {error}.",
   currentUnusable: "{name} cannot be used: {error}. Pick another theme or remove it.",
   notTurnedOn: "Could not turn on {name}: {error}.",

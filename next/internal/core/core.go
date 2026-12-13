@@ -146,6 +146,8 @@ type Core struct {
 	usage        *usage.Store
 	logs         *logfile.Files
 	themes       *themeStore
+	appearance   *appearanceStore
+	history      *configHistory
 	catalogue    *catalogue.Catalogue
 	catalogueNow func() time.Time
 	catalogueDue chan struct{}
@@ -258,6 +260,8 @@ func Start(opts Options) (*Core, error) {
 		c.logs = logfile.New(LogsDir(opts.ConfigPath))
 	}
 	c.themes = newThemeStore(filepath.Join(StateDir(opts.ConfigPath), "themes"))
+	c.appearance = newAppearanceStore(StateDir(opts.ConfigPath))
+	c.history = openConfigHistory(StateDir(opts.ConfigPath))
 	c.themes.packaged = func() []packageTheme {
 		if s := c.cur.Load(); s != nil {
 			return s.themes
@@ -430,10 +434,18 @@ func (c *Core) reload(force bool, why string) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.hashKeyInFile()
-	return c.transact(force, why, nil, nil, nil)
+	who := "file"
+	if why == "start" {
+		who = "start"
+	}
+	return c.transactAs(who, force, why, nil, nil, nil)
 }
 
 func (c *Core) transact(force bool, why string, change func(packages.State), strict map[string]bool, edit func([]byte) ([]byte, error)) error {
+	return c.transactAs("", force, why, change, strict, edit)
+}
+
+func (c *Core) transactAs(who string, force bool, why string, change func(packages.State), strict map[string]bool, edit func([]byte) ([]byte, error)) error {
 	if c.stopped {
 		return errors.New("core is stopping")
 	}
@@ -522,6 +534,7 @@ func (c *Core) transact(force bool, why string, change func(packages.State), str
 		return err
 	}
 	c.publish(next, prev, hash, why)
+	c.recordConfig(b, next, prev, hash, who, why)
 	c.catchUpSettings(next)
 	c.pokeMovedSettings()
 	log.Printf("config revision %d active (%s)", rev, why)

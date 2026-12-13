@@ -41,9 +41,13 @@ type editError struct {
 func (e *editError) Error() string { return e.msg }
 
 func (c *Core) WriteConfig(why string, edit func(cur []byte) ([]byte, error)) error {
+	return c.writeConfigAs("", why, edit)
+}
+
+func (c *Core) writeConfigAs(who, why string, edit func(cur []byte) ([]byte, error)) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
-	return c.transact(true, why, nil, nil, edit)
+	return c.transactAs(who, true, why, nil, nil, edit)
 }
 
 // On Windows, a mode sets only the read-only attribute. A temporary file made the usual way would
@@ -432,10 +436,14 @@ func (c *Core) checkOnDisk(check versionCheck) error {
 }
 
 func (c *Core) writeConfigIf(check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
+	return c.writeConfigIfAs("", check, why, edit)
+}
+
+func (c *Core) writeConfigIfAs(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
 	if check == nil {
-		return c.WriteConfig(why, edit)
+		return c.writeConfigAs(who, why, edit)
 	}
-	return c.WriteConfig(why, func(cur []byte) ([]byte, error) {
+	return c.writeConfigAs(who, why, func(cur []byte) ([]byte, error) {
 		if err := check(cur); err != nil {
 			return nil, err
 		}
@@ -444,7 +452,7 @@ func (c *Core) writeConfigIf(check versionCheck, why string, edit func(cur []byt
 }
 
 func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigIf(c.ifMatchCheck(r), why, edit)
+	return c.writeConfigIfAs(clientOf(r), c.ifMatchCheck(r), why, edit)
 }
 
 func docTLS(d *configdoc.Doc) server.TLSFiles {
