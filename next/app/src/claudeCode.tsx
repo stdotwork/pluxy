@@ -23,6 +23,7 @@ import {
   withServedModels,
 } from "./claudeCodeForm";
 import {
+  chatGroups,
   FileChoice,
   FileKeyBackups,
   fileDefault,
@@ -193,6 +194,7 @@ export function ClaudeCodePage() {
             <ModelInput
               label={t("startup")}
               value={form.startup}
+              groups={chatGroups(s)}
               served={served}
               known={ROLES}
               empty={t("claudeDefault")}
@@ -203,6 +205,7 @@ export function ClaudeCodePage() {
             <ModelInput
               label={t("subagent")}
               value={form.subagent}
+              groups={chatGroups(s)}
               served={served}
               known={ROLES}
               empty={t("sameAsMain")}
@@ -228,6 +231,7 @@ export function ClaudeCodePage() {
                   <ModelInput
                     label={LABELS[role]}
                     value={form.models[role]}
+                    groups={chatGroups(s)}
                     served={served}
                     empty={role === "fable" ? t("sameAsSonnet") : undefined}
                     onInput={(v) => setRoleModel(role, v)}

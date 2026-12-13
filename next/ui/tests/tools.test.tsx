@@ -509,18 +509,17 @@ test("in the app (extraTools given) such a row reads Needs its add-on", async ()
   expect(m.text()).not.toContain("are set up from the desktop app.");
 });
 
-test("a row marked unchecked reads pluxy can't see how it's set up, sits under Not found and is not counted as installed", async () => {
+test("a tool found but not readable reads pluxy can't see how it's set up, and is listed and counted as installed, not under Not found", async () => {
   const w = world({ clients: [CLAUDE] });
   const m = await w.mount(
     <ToolsPage options={{ extraTools: [client("hermes", "Hermes Agent", { state: "unchecked" })] }} />,
   );
-  const other = descend(m.root).find((n) => n.localName === "details");
-  expect(other?.textContent).toContain("Not found (1)");
-  expect(other?.textContent).toContain("Hermes Agent");
-  expect(other?.textContent).toContain("pluxy can't see how it's set up");
-  expect(m.text()).toContain("1 installed");
+  expect(descend(m.root).find((n) => n.localName === "details")).toBeUndefined();
+  expect(m.text()).not.toContain("Not found");
+  expect(rowOf(m.root, "Hermes Agent").textContent).toContain("pluxy can't see how it's set up");
+  expect(m.text()).toContain("2 installed");
   const scanned = await world({ clients: [CLAUDE, DESKTOP] }).mount(<ToolsPage />);
-  expect(scanned.text()).toContain("1 installed");
+  expect(scanned.text()).toContain("2 installed");
   expect(rowOf(scanned.root, "Claude Desktop").textContent).toContain("pluxy can't see how it's set up");
 });
 

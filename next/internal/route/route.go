@@ -1340,7 +1340,7 @@ func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeft
 		msg += " (" + strings.Join(why, "; ") + ")"
 	}
 	var names []string
-	for _, m := range r.servedModels(ctx, useNoWait) {
+	for _, m := range r.servedModels(ctx, useNoWait, false) {
 		names = append(names, m.ID)
 	}
 	switch {

@@ -60,10 +60,10 @@ func TestCodexClientModels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.StatusCode != 200 || len(got.Models) != 3 {
-			t.Fatalf("%s: status %d, Codex models = %+v; want three models in priority order, none for the one the account's list lacks", query, resp.StatusCode, got.Models)
+		if resp.StatusCode != 200 || len(got.Models) != 4 {
+			t.Fatalf("%s: status %d, Codex models = %+v; want the three the extension has entries for in priority order, then the one its list lacks with an entry of core's own", query, resp.StatusCode, got.Models)
 		}
-		if got.Models[0]["slug"] != "team/coding" || got.Models[1]["slug"] != "team/gpt-6.1-terra" || got.Models[2]["slug"] != "team/gpt-6-luna" {
+		if got.Models[0]["slug"] != "team/coding" || got.Models[1]["slug"] != "team/gpt-6.1-terra" || got.Models[2]["slug"] != "team/gpt-6-luna" || got.Models[3]["slug"] != "team/unknown-model" {
 			t.Fatalf("wrong priority order: %v, %v, %v", got.Models[0]["slug"], got.Models[1]["slug"], got.Models[2]["slug"])
 		}
 		m := got.Models[0]

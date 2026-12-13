@@ -657,10 +657,10 @@ func (c *Core) handleSetup(m *server.Management) {
 				model = checkedFileModel(read.fileModel(id))
 			}
 		}
-		model, names := c.clientModel(r.Context(), id, model)
-		snip, _ := ClientSnippetFor(id, baseURL, key, model)
+		model, names, groups := c.clientModel(r.Context(), id, model)
+		snip, _ := ClientSnippetForPool(id, baseURL, key, model, names)
 		reply := management.ClientPaste{Tool: snip.Tool, Name: snip.Name, BaseURL: baseURL, Key: key, Note: snip.Note,
-			Model: model, Models: names}
+			Model: model, Models: names, ModelGroups: groups}
 		for _, f := range snip.Files {
 			reply.Files = append(reply.Files, management.ClientPasteFile{Path: f.Path, Content: f.Content})
 		}

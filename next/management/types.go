@@ -879,14 +879,20 @@ type StopReply struct {
 }
 
 type ClientPaste struct {
-	Tool    string            `json:"tool"`
-	Name    string            `json:"name"`
-	BaseURL string            `json:"base_url"`
-	Key     string            `json:"key"`
-	Files   []ClientPasteFile `json:"files"`
-	Note    string            `json:"note,omitempty"`
-	Model   string            `json:"model,omitempty"`
-	Models  []string          `json:"models"`
+	Tool        string             `json:"tool"`
+	Name        string             `json:"name"`
+	BaseURL     string             `json:"base_url"`
+	Key         string             `json:"key"`
+	Files       []ClientPasteFile  `json:"files"`
+	Note        string             `json:"note,omitempty"`
+	Model       string             `json:"model,omitempty"`
+	Models      []string           `json:"models"`
+	ModelGroups []ClientModelGroup `json:"model_groups"`
+}
+
+type ClientModelGroup struct {
+	Extension string   `json:"extension"`
+	Models    []string `json:"models"`
 }
 
 type ClientPasteFile struct {
