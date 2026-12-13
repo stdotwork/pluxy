@@ -64,7 +64,11 @@ func Report(results []Result, reference string, global []Exception, staleGlobal 
 			if n > 0 {
 				kinds[e.Kind]++
 			}
-			fmt.Fprintf(&b, "(%s) %s, in %d cases: %s\n", e.Kind, e.Path, n, e.Reason)
+			scope := ""
+			if e.Provider != "" {
+				scope = " (" + e.Provider + " only)"
+			}
+			fmt.Fprintf(&b, "(%s) %s%s, in %d cases: %s\n", e.Kind, e.Path, scope, n, e.Reason)
 		}
 	}
 	group := ""
@@ -95,7 +99,10 @@ func Report(results []Result, reference string, global []Exception, staleGlobal 
 		}
 		for _, w := range r.Verdict.WantFailed {
 			wanted := "no value"
-			if !w.Exception.Absent {
+			switch {
+			case w.Exception.Sent:
+				wanted = "the value the client sent"
+			case !w.Exception.Absent:
 				wanted = showRaw(w.Exception.Want)
 			}
 			fmt.Fprintf(&b, "    WANT exception %s wants %s at %s, new core gave %s\n", w.Exception.Path, wanted, w.Path, Show(w.Got))

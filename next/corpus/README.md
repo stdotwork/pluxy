@@ -14,8 +14,15 @@ the reply CLIProxyAPI gave for the same case. Why the corpus exists is in
   `reason` and `kind`: `intended` (pluxy differs on purpose) or `gap` (does not match yet).
   `want` pins the value pluxy must give at `path`, and `absent` requires no value there; where
   pluxy is meant to differ, pin it.
+- `sent` pins a value to the one the client sent at that field in the case (absent when the client sent
+  none): use it where pluxy leaves the client's field alone and the value changes from case to case.
+  Over HTTP the client's value is read from the client request at the same position as the upstream
+  request when both counts match, else from any of them; over WebSocket, from the frames the client sent.
+  Set one of `want`, `absent` or `sent`.
 - An exception that covers no difference fails the case. Global exceptions in `cases/corpus.json`
-  fail only if they cover nothing in the whole corpus. The run also corrupts each value of pluxy's
+  fail only if they cover nothing in the whole corpus. The same file's `providers` object holds
+  exceptions for the cases of one provider (`providers.<provider folder>.exceptions`); they fail the
+  same way, over that provider's cases. The run also corrupts each value of pluxy's
   observation in turn and fails if the case still passes.
 - A new case needs a `recorded_old_core` that already exists: copy it unchanged from an existing
   case with the same request and scripted upstream replies, and say which in `description`. A
