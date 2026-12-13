@@ -137,9 +137,11 @@ func TestManagementGateOwnAddress(t *testing.T) {
 	for range lockoutFailures + 1 {
 		call("192.0.2.1:50000", "192.0.2.1:18417", "wrong-key", nil)
 	}
-	if w := call("192.0.2.1:50000", "192.0.2.1:18417", "right-key", nil); w.Code != http.StatusNoContent {
-		t.Errorf("right key after %d wrong ones from the address it arrived at: %d %s, want 204", lockoutFailures+1, w.Code, w.Body)
+	if w := call("192.0.2.1:50000", "192.0.2.1:18417", "right-key", nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "blocked") {
+		t.Errorf("right key after %d wrong ones from the address it arrived at: %d %s, want 403 blocked for a moment", lockoutFailures+1, w.Code, w.Body)
 	}
+	later := time.Now().Add(time.Hour)
+	m.throttle.local.now = func() time.Time { return later }
 
 	trusted, _ := parseTrustedProxies([]string{"192.0.2.0/24"})
 	cfg = &Config{ManagementKey: "right-key", trusted: trusted}

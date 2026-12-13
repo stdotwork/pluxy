@@ -65,9 +65,15 @@ Such calls still do not count as from this machine.
 minutes: every call, with any key, is 403 `blocked` with a `Retry-After` header before its key is
 checked, and core logs a line naming the client. A right key clears the count. A count is forgotten
 after 2 hours without a failure. An IPv6 client is counted by its /64 block. A call with no key at
-all is 401 `unauthorized` and does not count. A call from this machine is never counted or blocked.
-A wrong token on a home's link routes counts toward the same count, from this machine too, and a
-right one does not clear it ([link.md](link.md#link-routes)).
+all is 401 `unauthorized` and does not count. A call from this machine that sends core's local key is
+never counted or blocked. Any other key from this machine is counted on a count of its own, and five
+wrong ones in a row block that caller for 10 seconds (403 `blocked`, with `Retry-After: 10`), before
+the key is checked, so guesses cost no more than one in two seconds; a right management key clears
+that count. Every caller on this machine shares that one count, whatever loopback address it
+uses. A wrong token on a home's link routes counts toward the per-address count of other-machine
+callers above (30 minutes), from this machine too, and a right one does not clear it
+([link.md](link.md#link-routes)); it does not count toward the 10-second count of this machine's
+management calls.
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
@@ -344,11 +350,16 @@ document (422 `refused`), naming the line where it can. The rules:
 - A secret written with an explicit YAML tag (`!!int 0x1F`, `!!binary ...`) goes back with its tag.
 - A placeholder that carries an anchor (an alias reads it) makes core write the document out again as
   it reads it, so quotes and spacing may change.
-
-One limit: an account or a provider entry that keeps its secrets' placeholders keeps its secrets
-when its address or its proxy changes (an account's `base_url` or `proxy_url`, in the file or through
-`PATCH /accounts/{id}`, or an entry's `base-url` or `proxy-url` in a `config.yaml`). So a client that
-may change an account or an entry may point its kept secrets at another address.
+- An account or a provider entry whose address changes does not keep its secrets. The address is the
+  scheme, host and port of an item's `base_url` (also in its `settings`, and any key whose name ends
+  in `base_url`) and `proxy_url`, or of an entry's `base-url` and `proxy-url` in a `config.yaml`. When
+  an item's address is not the one the file holds for it now (also when an address is added or
+  removed), a placeholder anywhere in the item (its key, its headers, its `settings`) is refused
+  (422 `refused`, naming the line), so a kept secret never goes to a new address: write the secret
+  itself in the item, together with the new address. A placeholder moved into an item whose address
+  differs from the one it came from is refused the same way. Another path, another letter case in
+  the host, or the default port written out is not a change. The file's own top-level `proxy_url` is
+  not an item's address.
 
 A placeholder is accepted only while the file still holds that secret and core has not restarted
 (placeholders are keyed hashes with a key core picks at start); otherwise the call is 409 `conflict`.
@@ -384,7 +395,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `packages.update_check` | `packages.update_check` | `true` or `false`: whether core checks registries once a day for package updates and revocations |
 | `packages.auto_update` | `packages.auto_update` | `true` or `false`: whether core installs verified package updates after the daily check |
 | `token_count_estimate` | `token_count_estimate` | `true` or `false` |
-| `proxy-url` | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password |
+| `proxy-url` | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password. Moving it to another proxy (also by `PUT /config`, or `requests.proxy-url` in a `config.yaml`) is refused (422 `refused`, naming the accounts) while an account without a proxy of its own keeps a key or secret and uses a plain `http://` address, since the new proxy would see them in clear text; an `https://` account only passes through the proxy as a tunnel, so it does not stop the move |
 | `trusted-proxies` | `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `GET` always shows a list (`[]` when none); `[]` removes the key |
 | `model_names` | `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Object keyed by extension ID (`publisher/name`), each `{"model_alias": [...], "excluded_models": [...]}` (`model_alias` entries take `name` and `alias`, with optional `fork`, `display_name` and [`force_mapping`](config.md#force_mapping)). `GET` lists only extensions with either list set. On `PATCH`, a list present replaces it, `[]` removes it, and `null` for an ID removes both |
 | `payload` | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
@@ -1145,11 +1156,22 @@ An account's credential goes only to the extension the account belongs to, the o
 | --- | --- |
 | `disabled` | `true` or `false` |
 | `label` | The account's name for people: trimmed, one line, at most 64 characters (400 otherwise). `""` or `null` takes it away, which leaves the last label the provider gave the account (an imported credential file's e-mail address, for example), or none when it never gave one. An account with no provider's label on record treats its label as the provider's. An account set in the config has no label (its `id` is its name): 409 `conflict` |
+| `api_key` | A new API key for an account whose credential is an API key: it replaces the stored key. It is what a change of address carries (below). 400 `invalid_request` for an account that signs in another way, and for an account set in the config, whose key changes only in the file |
 | `settings` | The extension's settings for the account, an object that replaces all of its settings (core passes them to the extension as they are); `null` removes them. A placeholder as `GET /accounts` shows it is accepted only where that secret is now: a list item may move within its list, a placeholder anywhere else is 400 `invalid_request`, and one that matches no secret the account's settings hold now (or that was made before core restarted) is 409 `conflict` |
 | `priority`, `weight`, `quota_only`, `spend_paid_usage`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`, `models`, `excluded_models`, `model_alias`, `proxy_url`, `headers`, `timeouts` | The account's routing fields, by their config names ([Accounts](config.md#accounts)); `null` sets one back to its default. `quota_only` `false` (or `null`) for an account of a quota reader is 400 `invalid_request`: its accounts only show their quota |
 
 A name not in this table is 400 `invalid_request`. The change is checked as a whole first, so a bad
-member changes nothing. Placeholders in `headers` and `settings` go back as they do in the config
+member changes nothing.
+
+**A change of address.** When a `PATCH` changes the account's upstream address, the scheme, host or port
+of its `proxy_url` or of a `base_url` in its `settings` (or any key of its settings whose name ends in
+`base_url`), the secrets the account kept do not follow it. The call is refused with 400
+`invalid_request` unless it carries each of them again: the key as `api_key`, and, for an account that
+holds secret header values or secrets in its settings, `headers` and `settings` with the values
+written out and no redacted placeholder in them (`null` takes one away). The secrets of `settings` are all of them, whatever their length. An account whose key its provider bound to the address it was added at (a Claude or Codex key) cannot move: the call is refused, saying to remove the account and add it again. An account that signs in with
+OAuth, and an account set in the config (whose key is in the file), has no way to carry its key in a
+`PATCH`: the call is refused, saying to sign in again (remove the account and add it again) or to
+write the key out at the new address in the config (`PUT /config`). Placeholders in `headers` and `settings` go back as they do in the config
 ([Placeholders](#placeholders)); one that stands for no secret the account holds is 409 or 400. An
 account's `proxy_url` sent back as `GET /accounts` shows it keeps its password.
 

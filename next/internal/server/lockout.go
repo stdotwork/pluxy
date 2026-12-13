@@ -13,6 +13,7 @@ const (
 	lockoutFailures      = 5
 	lockoutProxyFailures = 50
 	lockoutFor           = 30 * time.Minute
+	lockoutLocalFor      = 10 * time.Second
 	lockoutIdle          = 2 * time.Hour
 	lockoutSweep         = 10 * time.Minute
 	lockoutClients       = 10000
@@ -30,6 +31,7 @@ type lockout struct {
 	counting list.List
 	blocking list.List
 	failures int
+	hold     time.Duration
 	max      int
 	swept    time.Time
 	now      func() time.Time
@@ -45,7 +47,7 @@ type attempts struct {
 }
 
 func newLockout(failures int) *lockout {
-	return &lockout{clients: map[netip.Prefix]*attempts{}, failures: failures, max: lockoutClients, now: time.Now}
+	return &lockout{clients: map[netip.Prefix]*attempts{}, failures: failures, hold: lockoutFor, max: lockoutClients, now: time.Now}
 }
 
 func lockoutKey(a netip.Addr) netip.Prefix {
@@ -101,7 +103,7 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		l.place(at, &l.counting)
 		return 0, false
 	}
-	at.failures, at.until = 0, now.Add(lockoutFor)
+	at.failures, at.until = 0, now.Add(l.hold)
 	l.place(at, &l.blocking)
 	return 0, true
 }
@@ -151,10 +153,13 @@ func (l *lockout) dropOne(now time.Time) {
 type throttle struct {
 	name                   string
 	direct, proxied, proxy *lockout
+	local                  *lockout
 }
 
 func newThrottle(name string) *throttle {
-	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: newLockout(lockoutProxyFailures)}
+	local := newLockout(lockoutFailures)
+	local.hold = lockoutLocalFor
+	return &throttle{name: name, direct: newLockout(lockoutFailures), proxied: newLockout(lockoutFailures), proxy: newLockout(lockoutProxyFailures), local: local}
 }
 
 type gate struct {
@@ -169,6 +174,12 @@ func (t *throttle) gateFor(r *http.Request) gate {
 		g.client, g.proxy, g.counts = a, g.client, t.proxied
 	}
 	return g
+}
+
+var thisMachine = netip.MustParseAddr("127.0.0.1")
+
+func (t *throttle) localGate() gate {
+	return gate{name: t.name, client: thisMachine, counts: t.local}
 }
 
 func (g gate) blocked() time.Duration {
@@ -189,7 +200,7 @@ func (g gate) record(right bool, what string) time.Duration {
 		}
 	}
 	if left == 0 && !right && blockedNow {
-		log.Printf("%s: %d failed %s in a row from %s; refusing it for %s", g.name, lockoutFailures, what, g.client, lockoutFor)
+		log.Printf("%s: %d failed %s in a row from %s; refusing it for %s", g.name, g.counts.failures, what, g.client, g.counts.hold)
 	}
 	return left
 }

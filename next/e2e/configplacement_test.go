@@ -315,14 +315,53 @@ func TestConfigPlacementOtherAccountKey(t *testing.T) {
 func TestConfigPlacementMovedBaseURL(t *testing.T) {
 	p := startPlacement(t, false)
 	r := p.config(t)
-	moved := editJSON(t, r.Content, func(cfg map[string]any) {
+	move := func(cfg map[string]any) {
 		configAccount(t, cfg, "b")["settings"] = map[string]any{"base_url": p.c.URL + "/v1"}
-	})
-	p.putOK(t, "b's base_url moved to a new upstream, its key's placeholder kept", moved, r.Hash)
+	}
+	p.putRefused(t, "b's base_url moved to a new upstream, its key's placeholder kept", editJSON(t, r.Content, move), r.Hash)
+	testAccount(t, p.base, "b")
+	wantReached(t, p.b, "account b")
+	if got := p.c.requests(); got != 0 {
+		t.Errorf("the refused move still sent %d requests to the new upstream", got)
+	}
+	wantNotSent(t, p.c, "the new upstream", placeKeyB, "b's base_url moved, its key's placeholder kept")
+
+	p.putOK(t, "b's base_url moved to a new upstream, its key written out", editJSON(t, r.Content, func(cfg map[string]any) {
+		move(cfg)
+		configAccount(t, cfg, "b")["credential"] = map[string]any{"kind": "api_key", "api_key": placeKeyB}
+	}), r.Hash)
 	testAccount(t, p.base, "b")
 	if len(p.c.carrying(placeKeyB)) == 0 {
-		t.Error("b's base_url moved, its key's placeholder kept: the new upstream did not receive b's key; if core now refuses or drops the kept key, update this test and the README's note on the limit")
+		t.Error("b's base_url moved with its key written out: the new upstream did not receive the key")
 	}
+}
+
+func TestConfigPlacementMovedBaseURLByAFoldedKey(t *testing.T) {
+	p := startPlacement(t, false)
+	r := p.config(t)
+	p.putRefused(t, "b's settings holding base_url and, beside it, a key that folds to base_url", editJSON(t, r.Content, func(cfg map[string]any) {
+		configAccount(t, cfg, "b")["settings"] = map[string]any{"base_url": p.b.URL + "/v1", "ba\u017fe_url": p.c.URL + "/v1"}
+	}), r.Hash)
+	testAccount(t, p.base, "b")
+	wantReached(t, p.b, "account b")
+	if got := p.c.requests(); got != 0 {
+		t.Errorf("the refused edit still sent %d requests to the new upstream", got)
+	}
+	wantNotSent(t, p.c, "the new upstream", placeKeyB, "a folded base_url key")
+}
+
+func TestConfigPlacementGlobalProxyMove(t *testing.T) {
+	p := startPlacement(t, false)
+	before := p.snap(t)
+	code, body := p.call(t, http.MethodPatch, "/settings", map[string]any{"proxy-url": "http://proxy.example:3128"})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "a, b") || !strings.Contains(string(body), "plain http://") {
+		t.Errorf("PATCH /settings moving the global proxy over plain-http accounts with keys: %d %s, want 422 naming a and b", code, body)
+	}
+	p.wantSame(t, before, "PATCH /settings with a moved global proxy")
+	r := p.config(t)
+	p.putRefused(t, "the global proxy_url moved over plain-http accounts with keys", editJSON(t, r.Content, func(cfg map[string]any) {
+		cfg["proxy_url"] = "http://proxy.example:3128"
+	}), r.Hash)
 }
 
 func TestConfigPlacementSecretInHeader(t *testing.T) {
@@ -460,12 +499,19 @@ func TestConfigPlacementLoginAccount(t *testing.T) {
 		p, _ := startPlacementLogin(t)
 		set := withSetting(loginSettings(t, p.base), "base_url", p.c.URL+"/v1")
 		var raw json.RawMessage
-		if code := manage(t, p.base, "PATCH", "/accounts/login", map[string]any{"settings": set}, &raw); code != http.StatusOK {
-			t.Fatalf("PATCH /accounts/login with base_url moved to a new upstream: status %d: %s", code, raw)
+		if code := manage(t, p.base, "PATCH", "/accounts/login", map[string]any{"settings": set}, &raw); code != http.StatusBadRequest {
+			t.Fatalf("PATCH /accounts/login with base_url moved to a new upstream, no key: status %d, want 400: %s", code, raw)
+		}
+		testAccount(t, p.base, "login")
+		if got := p.c.requests(); got != 0 {
+			t.Errorf("the refused move still sent %d requests to the new upstream", got)
+		}
+		if code := manage(t, p.base, "PATCH", "/accounts/login", map[string]any{"settings": set, "api_key": placeKeyLogin}, &raw); code != http.StatusOK {
+			t.Fatalf("PATCH /accounts/login with base_url moved and the key sent again: status %d: %s", code, raw)
 		}
 		testAccount(t, p.base, "login")
 		if len(p.c.carrying(placeKeyLogin)) == 0 {
-			t.Error("the login account's base_url moved: the new upstream did not receive its key; if core now refuses or drops the kept key, update this test and the README's note on the limit")
+			t.Error("the login account's base_url moved with its key sent again: the new upstream did not receive the key")
 		}
 	})
 }

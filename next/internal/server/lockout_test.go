@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -176,23 +177,65 @@ func TestManagementLockoutIgnoresMissingKey(t *testing.T) {
 	}
 }
 
-func TestManagementLockoutSparesThisMachine(t *testing.T) {
+func TestManagementLockoutBacksOffThisMachineBriefly(t *testing.T) {
 	m := lockoutManagement()
+	m.LocalKey = "local-key"
+	clock := &fakeClock{time.Unix(1_800_000_000, 0)}
+	m.throttle.local.now = clock.now
 	for _, from := range []string{"127.0.0.1", "::1"} {
-		for range lockoutFailures + 1 {
+		for i := range lockoutFailures {
 			if w := lockoutCall(m, from, "wrong"); w.Code != http.StatusUnauthorized {
-				t.Fatalf("wrong key from %s answered %d, want 401", from, w.Code)
+				t.Fatalf("wrong key %d from %s answered %d, want 401", i+1, from, w.Code)
 			}
 		}
-		if w := lockoutCall(m, from, "right-key"); w.Code != http.StatusNoContent {
-			t.Errorf("%s after %d wrong keys, with the right key: %d %s, want 204", from, lockoutFailures+1, w.Code, w.Body)
+		w := lockoutCall(m, from, "right-key")
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"blocked"`) || w.Header().Get("Retry-After") != "10" {
+			t.Errorf("%s after %d wrong keys, with the right key: %d %s, Retry-After %q, want 403 blocked for 10 seconds", from, lockoutFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
 		}
+		if w := lockoutCall(m, from, "local-key"); w.Code != http.StatusNoContent {
+			t.Errorf("%s blocked, with the local key: %d %s, want 204", from, w.Code, w.Body)
+		}
+		clock.t = clock.t.Add(lockoutLocalFor)
+		if w := lockoutCall(m, from, "right-key"); w.Code != http.StatusNoContent {
+			t.Errorf("%s after the backoff, with the right key: %d %s, want 204", from, w.Code, w.Body)
+		}
+		for range lockoutFailures - 1 {
+			lockoutCall(m, from, "wrong")
+		}
+		lockoutCall(m, from, "right-key")
+		if w := lockoutCall(m, from, "wrong"); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: a right key did not clear the count: %d", from, w.Code)
+		}
+		clock.t = clock.t.Add(3 * time.Hour)
 	}
-	for range lockoutFailures + 1 {
+	for range lockoutFailures {
 		lockoutCall(m, "198.51.100.9", "wrong")
 	}
-	if w := lockoutCall(m, "198.51.100.9", "right-key"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"blocked"`) {
-		t.Errorf("another machine after %d wrong keys, with the right key: %d %s, want 403 blocked", lockoutFailures+1, w.Code, w.Body)
+	if w := lockoutCall(m, "198.51.100.9", "right-key"); w.Code != http.StatusForbidden || w.Header().Get("Retry-After") != "1800" {
+		t.Errorf("another machine after %d wrong keys, with the right key: %d %s, Retry-After %q, want 403 blocked for 1800", lockoutFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
+	}
+}
+
+func TestManagementLockoutOfThisMachineSkipsTheLocalKey(t *testing.T) {
+	var runs atomic.Int32
+	m := lockoutManagement()
+	m.LocalKey = "local-key"
+	m.Keys = countingCheck(&runs)
+	for range 3 * lockoutFailures {
+		if w := lockoutCall(m, "127.0.0.1", "local-key"); w.Code != http.StatusNoContent {
+			t.Fatalf("the local key answered %d", w.Code)
+		}
+	}
+	if runs.Load() != 0 {
+		t.Errorf("bcrypt ran %d times for the local key", runs.Load())
+	}
+	for range lockoutFailures {
+		lockoutCall(m, "127.0.0.1", "wrong")
+	}
+	runs.Store(0)
+	lockoutCall(m, "127.0.0.1", "wrong-again")
+	if runs.Load() != 0 {
+		t.Errorf("bcrypt ran %d times for a wrong key from a blocked caller", runs.Load())
 	}
 }
 
@@ -326,5 +369,17 @@ func TestManagementLockoutProxyCountResetsOnARightKey(t *testing.T) {
 		if w := proxiedCall(m, "100.64.0.2", "right-key"); w.Code != http.StatusNoContent {
 			t.Fatalf("round %d: the right key after %d wrong ones answered %d %s, want 204", round, lockoutProxyFailures-1, w.Code, w.Body)
 		}
+	}
+}
+
+func TestManagementLockoutOfThisMachineIsOneBucket(t *testing.T) {
+	m := lockoutManagement()
+	for i := range lockoutFailures {
+		if w := lockoutCall(m, fmt.Sprintf("127.0.0.%d", i+1), "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d answered %d", i+1, w.Code)
+		}
+	}
+	if w := lockoutCall(m, "127.0.0.77", "wrong"); w.Code != http.StatusForbidden {
+		t.Errorf("a wrong key from another loopback address after %d wrong ones from others: %d, want 403", lockoutFailures, w.Code)
 	}
 }
