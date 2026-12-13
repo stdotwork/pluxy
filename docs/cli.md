@@ -396,6 +396,32 @@ Cancel a request core is serving, by its trace ID.
 
 The config file, with its secrets replaced by placeholders.
 
+### `pluxy config history`
+
+The last 50 versions of the config file that core ran, newest first: `ID`, `WHEN`, `BY` (who changed
+it: the pluxy command, the panel, the app, another program, the file edited by hand, or pluxy
+itself), `CHANGED` (the top-level keys) and `WHY`. `*` marks the version in use. Core keeps a
+version once it runs it, from any of those, so a change made in the panel can be put back from here.
+`--json` prints [`GET /config/history`](management-api.md#changing-the-config).
+
+### `pluxy config history show <id>`
+
+What a kept version held, with its secrets replaced by placeholders and without the client keys and
+management key. A number that is not a version of the list exits 5 (not found), and one that is not a
+number exits 2.
+
+### `pluxy config restore <id>`
+
+Put a kept version back, as a new change. The client keys, their labels and the management key stay
+as they are now: a restore never lets a removed key back in, and never changes the key you use. It
+says when the file already is that version and changes nothing. Core refusing the file now is exit 6.
+`--if-match` works as for `pluxy settings set`.
+
+### `pluxy config validate <file>`
+
+Check a config file as a reload would, without saving it; `-` reads standard input. It prints `valid`
+(and core's notices) and exits 0, or the mistake and exits 1. `--json` prints core's reply.
+
 ### `pluxy settings`
 
 The basic and routing settings by name.
@@ -1303,9 +1329,9 @@ Replace the management key with a new one, of which pluxy keeps only a hash; --s
 
 ### `pluxy theme list`
 
-The selected theme, stored themes and the themes of enabled packages. `SOURCE` is `stored` for a
-theme added with `pluxy theme add` and `package` for a package's theme, whose ID is
-`<publisher>/<name>/<theme>`.
+The selected theme, the built-in themes, stored themes and the themes of enabled packages. `SOURCE` is
+`built-in` for `pluxy/default`, `pluxy/paper` and `pluxy/terminal`, `stored` for a theme added with
+`pluxy theme add` and `package` for a package's theme, whose ID is `<publisher>/<name>/<theme>`.
 
 ### `pluxy theme show <id>`
 
@@ -1326,9 +1352,24 @@ Remove a stored theme. A package's theme is read only: disable or remove the pac
 
 ### `pluxy theme set <id>`
 
-Select a theme ID.
+Select a theme ID. A theme core does not know, `pluxy/nonexistent` too, is exit 5 and the selection stays.
 
 ### `pluxy theme clear`
 
 Clear the selected theme.
+
+### `pluxy appearance`
+
+The look every panel and app window of this core follows, from [`GET /appearance`](management-api.md#themes):
+`theme`, `mode` (`system`, `light` or `dark`), `plans` (the plan badges' look: `accent`, `metal` or
+`ink`), `density` and `layout.frame`, `layout.nav`, `layout.list`, `layout.detail`, `layout.width` and
+`layout.tabs`, with `-` for what the theme decides. Core keeps them, so the panel and the app show the
+same wherever they run; a window's own CSS stays in that window.
+
+### `pluxy appearance set <name=value>...`
+
+Change them: `mode=dark`, `plans=metal`, `density=0.8`, `layout.list=cards`, `theme=pluxy/paper`.
+`null` puts a name back to the theme's own. A name or value core does not take is exit 2, and all the
+pairs change or none. It prints the look afterwards, as `pluxy appearance` does. Windows already open
+pick it up when they come to the front.
 

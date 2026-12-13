@@ -1,5 +1,5 @@
 import { problem } from "../api";
-import { type StoredTheme, themesApi } from "../api/themes";
+import { type AppearancePatch, type CoreAppearance, type StoredTheme, themesApi } from "../api/themes";
 import type { Host, Reply } from "../host";
 import { isLayoutValue, isTierLook, LAYOUT_OPTIONS, type Layout, type Theme } from "./contract";
 import {
@@ -77,6 +77,7 @@ export class ThemeState {
   private api: ReturnType<typeof themesApi>;
   private last: Promise<unknown> = Promise.resolve();
   private rereading = false;
+  private unsent = 0;
   private unauthorized: () => void = () => {};
   themeId: string;
   choices: Choices;
@@ -214,6 +215,73 @@ export class ThemeState {
     this.update();
   }
 
+  private appearanceFromCore(a: CoreAppearance): Choices {
+    const layout: Partial<Layout> = {};
+    for (const option of LAYOUT_OPTIONS) {
+      const v = a.layout?.[option];
+      if (isLayoutValue(option, v)) (layout as Record<string, string>)[option] = v;
+    }
+    const next: Choices = {
+      ...this.choices,
+      appearance: a.mode === "light" || a.mode === "dark" ? a.mode : "system",
+      layout,
+    };
+    delete next.density;
+    delete next.plans;
+    if (a.density) next.density = a.density;
+    if (isTierLook(a.plans)) next.plans = a.plans;
+    return next;
+  }
+
+  private appearancePatch(): AppearancePatch {
+    const layout: Record<string, string | null> = {};
+    for (const option of LAYOUT_OPTIONS) layout[option] = this.choices.layout[option] ?? null;
+    return {
+      mode: this.choices.appearance,
+      plans: this.choices.plans ?? "",
+      density: this.choices.density ?? "",
+      layout,
+    };
+  }
+
+  private async readAppearance(): Promise<void> {
+    if (this.unsent > 0) return;
+    const r = await this.api.appearance();
+    if (!ok(r) || !r.body) return;
+    if (!r.body.saved) {
+      const mine = this.choices;
+      if (mine.appearance !== "system" || mine.density || mine.plans || Object.keys(mine.layout).length > 0)
+        await this.pushAppearance();
+      return;
+    }
+    const next = this.appearanceFromCore(r.body);
+    const { safe: _s, css: _c, ...before } = this.choices;
+    const { safe: _s2, css: _c2, ...after } = next;
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.choices = next;
+    this.saveChoices();
+    this.update();
+  }
+
+  private sendAppearance(): void {
+    this.unsent++;
+    void this.queue(async () => {
+      try {
+        await this.pushAppearance();
+      } finally {
+        this.unsent--;
+      }
+    });
+  }
+
+  private async pushAppearance(): Promise<void> {
+    const r = await this.api.setAppearance(this.appearancePatch());
+    if (!ok(r)) {
+      this.problem = this.failure(r);
+      for (const fn of this.listeners) fn();
+    }
+  }
+
   private saveChoices() {
     const { safe: _safe, ...rest } = this.choices;
     this.host.prefs.set(PREF_CHOICES, JSON.stringify(rest));
@@ -271,6 +339,7 @@ export class ThemeState {
     }
     this.problem = undefined;
     this.unusable = undefined;
+    await this.readAppearance();
     const before = new Map(this.stored.map((s) => [s.id, s.bytes]));
     this.stored = r.body.themes ?? [];
     for (const id of [...this.files.keys()]) {
@@ -402,6 +471,7 @@ export class ThemeState {
     this.choices = { ...this.choices, layout };
     this.saveChoices();
     this.update();
+    this.sendAppearance();
   }
 
   set(change: Partial<Pick<Choices, "appearance" | "density" | "plans" | "css">>) {
@@ -410,6 +480,7 @@ export class ThemeState {
     if ("plans" in change && change.plans === undefined) delete this.choices.plans;
     this.saveChoices();
     this.update();
+    if (Object.keys(change).some((name) => name !== "css")) this.sendAppearance();
   }
 
   resetLayout() {
@@ -417,6 +488,7 @@ export class ThemeState {
     delete this.choices.density;
     this.saveChoices();
     this.update();
+    this.sendAppearance();
   }
 
   setSafe(safe: boolean) {

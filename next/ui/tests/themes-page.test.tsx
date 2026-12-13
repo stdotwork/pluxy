@@ -215,7 +215,9 @@ test("the words of the page are the plain ones", async () => {
   for (const word of ["Export", "Safe mode", "Privacy", "data-part hooks'", "Refresh"]) {
     expect(text).not.toContain(word);
   }
-  expect(text).toContain("The theme is kept by pluxy, so every window connected to it shows the same one.");
+  expect(text).toContain(
+    "pluxy keeps the theme, light or dark, plan badges, density and layout, so every panel and app window connected to it looks the same.",
+  );
   expect(text).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
   expect(text).toContain("Or paste a theme file");
   expect(buttons(m.root)).toContain("Save theme file");

@@ -8,6 +8,7 @@ import { usePrivacy } from "../privacy";
 import { guardLeave, type PageDef } from "../shell";
 import { Button, Notice, PageHead, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
+import { ConfigHistory } from "./configHistory";
 import { ConfigSource } from "./configSource";
 import { fileError, configText as t } from "./configStrings";
 import { SettingsColumn } from "./settingGroup";
@@ -51,6 +52,7 @@ export function ConfigPage() {
   const [notInUse, setNotInUse] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [leave, setLeave] = useState<{ run: () => void }>();
+  const [saves, setSaves] = useState(0);
   const doc = file.phase === "ready" ? file.doc : undefined;
   const dirty = !!doc && doc.content !== text;
   const dirtyRef = useRef(dirty);
@@ -173,10 +175,23 @@ export function ConfigPage() {
             saved={(current) => {
               setFile({ phase: "ready", doc: current });
               setText(current.content);
+              setSaves((n) => n + 1);
               void loadStatus();
             }}
           />
         ) : null}
+        {file.phase === "ready" && (
+          <ConfigHistory
+            version={saves}
+            blocked={dirty}
+            busy={busy}
+            setBusy={setBusy}
+            restored={() => {
+              void loadFile(true);
+              void loadStatus();
+            }}
+          />
+        )}
         {leave && (
           <ConfigDialog title={t("leaveQuestion")} close={() => setLeave(undefined)}>
             <div class="actions">

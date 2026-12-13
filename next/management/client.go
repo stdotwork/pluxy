@@ -2,6 +2,7 @@ package management
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,8 @@ type Client struct {
 	HTTP *http.Client
 	// IfMatch, when set, is sent as the If-Match header of every call.
 	IfMatch string
+	// Name is sent as X-Pluxy-Client, so core's config history says which program made a change; empty means "cli".
+	Name string
 	// IdleTimeout is how long Stream waits for the next bytes of a reply; zero means defaultStreamIdle.
 	IdleTimeout time.Duration
 }
@@ -78,6 +81,7 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	if c.IfMatch != "" {
 		req.Header.Set("If-Match", c.IfMatch)
 	}
+	req.Header.Set(ClientHeader, cmp.Or(c.Name, "cli"))
 	return req, nil
 }
 
@@ -396,6 +400,8 @@ func (c *Client) SetupDone(ctx context.Context) (SetupDoneReply, error) {
 	_, err := c.Call(ctx, http.MethodPost, "/setup/done", nil, nil, &v)
 	return v, err
 }
+
+const ClientHeader = "X-Pluxy-Client"
 
 func ThemePath(id string) string {
 	parts := strings.Split(id, "/")

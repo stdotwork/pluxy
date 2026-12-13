@@ -497,6 +497,32 @@ type Config struct {
 	Content string `json:"content"`
 }
 
+type ConfigHistoryEntry struct {
+	ID       uint64    `json:"id"`
+	At       time.Time `json:"at"`
+	By       string    `json:"by"`
+	Why      string    `json:"why"`
+	Hash     string    `json:"hash"`
+	Sections []string  `json:"sections,omitempty"`
+	Current  bool      `json:"current"`
+}
+
+type ConfigHistory struct {
+	Entries []ConfigHistoryEntry `json:"entries"`
+}
+
+type ConfigHistoryVersion struct {
+	ConfigHistoryEntry
+	Format  string `json:"format"`
+	Content string `json:"content"`
+	Now     string `json:"now"`
+}
+
+type ConfigRestored struct {
+	Restored uint64 `json:"restored"`
+	Changed  bool   `json:"changed"`
+}
+
 type Settings struct {
 	Routing               RoutingSettings           `json:"routing"`
 	Observability         ObservabilitySettings     `json:"observability"`
@@ -911,6 +937,15 @@ type ThemesReply struct {
 
 type ThemeSelection struct {
 	ID string `json:"id"`
+}
+
+type Appearance struct {
+	Theme   string            `json:"theme"`
+	Mode    string            `json:"mode"`
+	Plans   string            `json:"plans"`
+	Density string            `json:"density"`
+	Layout  map[string]string `json:"layout"`
+	Saved   bool              `json:"saved"`
 }
 
 type RunningRequest struct {
