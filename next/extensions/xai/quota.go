@@ -472,7 +472,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 	}
 
 	if cap := pick(primary, fallback, func(b *billing) *float64 { return b.onDemandCap }); cap != nil && *cap > 0 {
-		l := protocol.QuotaLimit{ID: limitOnDemand, Label: "Pay as you go", Unit: "usd", Limit: usd(*cap)}
+		l := protocol.QuotaLimit{ID: limitOnDemand, Label: "Pay as you go", Unit: "usd", Limit: usd(*cap), Paid: true}
 		if od := pick(primary, fallback, func(b *billing) *float64 { return b.onDemandUsed }); od != nil {
 			l.Used = usd(*od)
 			l.Remaining = usd(math.Max(0, *cap-*od))
@@ -483,7 +483,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 	}
 
 	if bal := pick(primary, fallback, func(b *billing) *float64 { return b.prepaid }); bal != nil && *bal > 0 {
-		q.Limits = append(q.Limits, protocol.QuotaLimit{ID: limitPrepaid, Label: "Prepaid", Unit: "usd", Remaining: usd(*bal)})
+		q.Limits = append(q.Limits, protocol.QuotaLimit{ID: limitPrepaid, Label: "Prepaid", Unit: "usd", Remaining: usd(*bal), Paid: true})
 	}
 	return q
 }

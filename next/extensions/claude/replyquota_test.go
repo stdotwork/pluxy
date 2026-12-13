@@ -231,3 +231,57 @@ func TestHeaderQuotaReadsTheOverageIncludedWindow(t *testing.T) {
 		t.Errorf("limit = %+v", l)
 	}
 }
+
+func TestHeaderQuotaReadsExtraUsageOnceThePlanIsUsedUp(t *testing.T) {
+	out := func(extra map[string]string) http.Header {
+		h := http.Header{h5hStatus: {"rejected"}, h5hUtilization: {"1.0"}, h5hReset: {"1794236400"}, hUnifiedStatus: {"rejected"}}
+		for k, v := range extra {
+			h.Set(k, v)
+		}
+		return h
+	}
+	for _, c := range []struct {
+		name   string
+		header http.Header
+		want   *protocol.QuotaLimit
+	}{
+		{"extra usage in use", out(map[string]string{hOverageStatus: "allowed", hOverageUtilization: "0.25", hOverageReset: "1796083200"}),
+			&protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Paid: true, UsedPercent: percentOf(25), ResetsAt: 1796083200}},
+		{"extra usage without a cap", out(map[string]string{hOverageStatus: "allowed_warning"}),
+			&protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Paid: true, Unlimited: true}},
+		{"extra usage refused", out(map[string]string{hOverageStatus: "rejected", hOverageReason: "out_of_credits"}),
+			&protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", Paid: true, Note: "Not available: out_of_credits."}},
+		{"no overage header", out(nil), nil},
+		{"plan has room", http.Header{h5hStatus: {"allowed"}, h5hUtilization: {"0.3"}, h5hReset: {"1794236400"}, hOverageStatus: {"allowed"}, hOverageUtilization: {"0.25"}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got *protocol.QuotaLimit
+			if q := headerQuota(c.header); q != nil {
+				for i := range q.Limits {
+					if q.Limits[i].ID == "extra_usage" {
+						got = &q.Limits[i]
+					}
+				}
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("extra_usage = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestHeaderQuotaTakesTheClaimedWindowFromTheUnifiedReset(t *testing.T) {
+	q := headerQuota(http.Header{hUnifiedStatus: {"rejected"}, hRepresentative: {"five_hour"}, hUnifiedReset: {"1794236400"},
+		hOverageStatus: {"allowed"}, hOverageUtilization: {"0.1"}})
+	if q == nil || len(q.Limits) != 2 {
+		t.Fatalf("limits = %+v, want the five_hour window and extra usage", q)
+	}
+	if l := q.Limits[0]; l.ID != "five_hour" || !near(l.UsedPercent, 100) || l.ResetsAt != 1794236400 {
+		t.Errorf("window = %+v, want five_hour used up until the unified reset", l)
+	}
+	if l := q.Limits[1]; l.ID != "extra_usage" || !l.Paid || !near(l.UsedPercent, 10) {
+		t.Errorf("extra usage = %+v", l)
+	}
+}
+
+func percentOf(v float64) *float64 { return &v }

@@ -329,10 +329,10 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 	if c := u.Credits; c != nil {
 		switch {
 		case c.Unlimited:
-			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Unlimited: true, Unit: "credits"})
+			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Unlimited: true, Unit: "credits", Paid: true})
 		case c.Balance.ok && c.Balance.v >= 0:
 			b := c.Balance.v
-			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Remaining: &b, Unit: "credits"})
+			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Remaining: &b, Unit: "credits", Paid: true})
 		}
 	}
 	if c := u.SpendControl; c != nil && c.IndividualLimit != nil {
@@ -344,7 +344,7 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 }
 
 func (s *spendLimit) limit(now time.Time) (protocol.QuotaLimit, bool) {
-	l := protocol.QuotaLimit{ID: "spend_limit", Label: "Spend limit", Unit: "credits"}
+	l := protocol.QuotaLimit{ID: "spend_limit", Label: "Spend limit", Unit: "credits", Paid: true}
 	if s.Unit != nil {
 		switch *s.Unit {
 		case "credit":

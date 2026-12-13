@@ -70,16 +70,16 @@ func TestQuota(t *testing.T) {
 		t.Errorf("weekly %+v", w)
 	}
 	m := limitByID(t, q, "monthly_credits")
-	if m.Label != "Monthly credits" || m.Unit != "usd" || !same(m.Used, f(150)) || !same(m.Limit, f(150)) || !same(m.Remaining, f(0)) || !same(m.UsedPercent, f(100)) ||
+	if m.Paid || m.Label != "Monthly credits" || m.Unit != "usd" || !same(m.Used, f(150)) || !same(m.Limit, f(150)) || !same(m.Remaining, f(0)) || !same(m.UsedPercent, f(100)) ||
 		m.ResetsAt != 1796083200 || m.WindowSeconds != 30*24*3600 {
 		t.Errorf("monthly %+v", m)
 	}
 	o := limitByID(t, q, "pay_as_you_go")
-	if o.Label != "Pay as you go" || o.Unit != "usd" || !same(o.Used, f(10)) || !same(o.Limit, f(50)) || !same(o.Remaining, f(40)) || !same(o.UsedPercent, f(20)) {
+	if o.Label != "Pay as you go" || o.Unit != "usd" || !same(o.Used, f(10)) || !same(o.Limit, f(50)) || !same(o.Remaining, f(40)) || !same(o.UsedPercent, f(20)) || !o.Paid {
 		t.Errorf("pay as you go %+v", o)
 	}
 	p := limitByID(t, q, "prepaid")
-	if p.Label != "Prepaid" || p.Unit != "usd" || !same(p.Remaining, f(25)) {
+	if p.Label != "Prepaid" || p.Unit != "usd" || !same(p.Remaining, f(25)) || !p.Paid {
 		t.Errorf("prepaid %+v", p)
 	}
 	var raw map[string]json.RawMessage

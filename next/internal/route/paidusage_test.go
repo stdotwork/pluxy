@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,8 +58,26 @@ func TestPaidUsageIsNotSpentUnlessTheAccountSaysSo(t *testing.T) {
 	}
 }
 
-func TestPaidUsageFinalErrorSaysWhyNoAccountWasTried(t *testing.T) {
+func TestPaidUsageFinalErrorSaysWhenThePlanComesBack(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a")...)
+	h.r.state.NoteQuota("a", paidUsageReading(h.now, fiveHour(100), paidUsageOn()), h.now, h.now)
+
+	evs := h.run(h.req("m"))
+	e := evs[len(evs)-1].Error
+	if e == nil || e.Code != llm.CodeQuota || e.Status != 429 || e.ProviderCode != "usage_limit_reached" || e.UsageLimit == nil {
+		t.Fatalf("got %+v, want the 429 usage-limit reply", evs[len(evs)-1])
+	}
+	if want := h.now.Add(3 * time.Hour); !e.QuotaResetsAt.Equal(want) || e.UsageLimit.WindowMinutes != 300 {
+		t.Errorf("resets at %v, window %d min; want %v and the 5-hour window", e.QuotaResetsAt, e.UsageLimit.WindowMinutes, want)
+	}
+	if !strings.Contains(e.Message, "spend_paid_usage") {
+		t.Errorf("message = %q, want it to name spend_paid_usage", e.Message)
+	}
+	h.wantAttempts()
+}
+
+func TestPaidUsageRetryableModeSaysWhyNoAccountWasTried(t *testing.T) {
+	h := newHarness(t, Config{QuotaResponseMode: QuotaRetryable}, accts("a")...)
 	h.r.state.NoteQuota("a", paidUsageReading(h.now, fiveHour(100), paidUsageOn()), h.now, h.now)
 
 	evs := h.run(h.req("m"))
@@ -70,6 +89,76 @@ func TestPaidUsageFinalErrorSaysWhyNoAccountWasTried(t *testing.T) {
 		t.Errorf("message = %q, want %q", e.Message, want)
 	}
 	h.wantAttempts()
+}
+
+func TestPaidUsageHoldShowsInTheAccountsHealth(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.r.state.NoteQuota("a", paidUsageReading(h.now, fiveHour(100), paidUsageOn()), h.now, h.now)
+
+	got := h.r.state.Health(Account{ID: "a"}, h.now, Hold{})
+	if got.State != HealthExhausted || got.Action != ActionAllowPaid || got.Why != paidUsageWhy || got.Until == nil || !got.Until.Equal(h.now.Add(3*time.Hour)) {
+		t.Errorf("health = %+v, want exhausted until the reset with action %s", got, ActionAllowPaid)
+	}
+	if got := h.r.state.Health(Account{ID: "a", SpendPaidUsage: true}, h.now, Hold{}); got.State != HealthOK {
+		t.Errorf("health with spend_paid_usage on = %+v, want ok", got)
+	}
+	h.r.state.NoteQuota("a", paidUsageReading(h.now, fiveHour(100, "opus"), paidUsageOn()), h.now, h.now)
+	if got := h.r.state.Health(Account{ID: "a"}, h.now, Hold{}); got.State != HealthOK {
+		t.Errorf("health with only one model's window used up = %+v, want ok: the account serves its other models", got)
+	}
+}
+
+func TestAPaidLimitIsNotAPlanWindow(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategySoonestReset}, accts("a", "b")...)
+	spent := protocol.QuotaLimit{ID: "spend_limit", Paid: true, UsedPercent: pct(100), ResetsAt: h.now.Add(time.Hour).Unix(), WindowSeconds: 30 * 86400}
+	h.r.state.NoteQuota("a", paidUsageReading(h.now, fiveHour(40), spent), h.now, h.now)
+
+	if r := h.r.state.rank(&Account{ID: "a"}, "m", h.now); r.FullUntil != nil || r.WindowSeconds != 5*3600 {
+		t.Errorf("rank = %+v, want the 5-hour window and nothing full", r)
+	}
+	if q := h.r.state.quotaLeft("a", "m", h.now); q == nil || q.Label != "five_hour" || q.LeftPercent != 60 {
+		t.Errorf("quota left = %+v, want the 5-hour window at 60%%", q)
+	}
+	if order, left := paidPlan(h, "m"); !slices.Contains(order, "a") {
+		t.Errorf("order = %v, left out %+v; want a: its plan has room", order, left["a"])
+	}
+}
+
+func TestPaidUsageReadsAnAccountWithoutReplyReadingsSoonerOnceUsed(t *testing.T) {
+	h := newHarness(t, Config{}, extAccts("a", "x")...)
+	rd := &fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) {
+		return paidUsageReading(h.now, fiveHour(90), paidUsageOn()), nil
+	}}
+	h.r.UseReadings(rd)
+	h.r.Refresh(context.Background())
+	h.now = h.now.Add(paidReadEvery)
+	h.r.Refresh(context.Background())
+	if len(rd.calls) != 1 {
+		t.Fatalf("readings = %v, want one: nothing was served since the first", rd.calls)
+	}
+	h.runOK("m")
+	h.now = h.now.Add(paidReadEvery)
+	h.r.Refresh(context.Background())
+	if len(rd.calls) != 2 {
+		t.Fatalf("readings = %v, want a read again a minute after it served a request while paid usage is open", rd.calls)
+	}
+
+	h.r.state.NoteReplyQuota("a", paidUsageReading(h.now, fiveHour(90), paidUsageOn()), h.now, h.now)
+	h.runOK("m")
+	h.now = h.now.Add(paidReadEvery)
+	h.r.Refresh(context.Background())
+	if len(rd.calls) != 2 {
+		t.Errorf("readings = %v, want none: its replies already carry readings", rd.calls)
+	}
+
+	h.reload(Config{}, Account{ID: "a", Extension: "x", SpendPaidUsage: true})
+	h.r.state.NoteQuota("a", paidUsageReading(h.now, fiveHour(90), paidUsageOn()), h.now, h.now)
+	h.runOK("m")
+	h.now = h.now.Add(paidReadEvery)
+	h.r.Refresh(context.Background())
+	if len(rd.calls) != 2 {
+		t.Errorf("readings = %v, want none sooner: spend_paid_usage is on", rd.calls)
+	}
 }
 
 func TestPaidUsageHoldNeedsAnOpenExtraLimitAndAUsedUpWindow(t *testing.T) {

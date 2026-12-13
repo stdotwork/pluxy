@@ -95,6 +95,19 @@ func TestAReplyReadingEndsAQuotaBlockItShowsRoomFor(t *testing.T) {
 	}
 }
 
+func TestAFullPaidLimitDoesNotKeepAQuotaBlock(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	h.on("a", quotaOut(3*time.Hour))
+	h.runOK("m")
+	h.now = h.now.Add(time.Minute)
+	q := windows(h.now, 20, time.Hour, 10, day)
+	q.Limits = append(q.Limits, protocol.QuotaLimit{ID: "spend_limit", Paid: true, UsedPercent: pct(100), ResetsAt: h.now.Add(10 * day).Unix()})
+	h.r.state.NoteReplyQuota("a", q, h.now, h.now)
+	if got := h.healthOf("a"); got.State != HealthOK {
+		t.Fatalf("a after a reply showing plan room and a spent paid limit = %+v, want ok", got)
+	}
+}
+
 func TestAReplyReadBeforeAQuotaBlockLeavesIt(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a", "b")...)
 	read := h.now
