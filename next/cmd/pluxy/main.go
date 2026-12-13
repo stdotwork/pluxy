@@ -638,6 +638,8 @@ func run(configPath string, byRule, safeMode bool, watch time.Duration, bundled 
 	select {
 	case err := <-errc:
 		return err
+	case <-c.StopAsked():
+		log.Print("stop asked for through the management API")
 	case <-ctx.Done():
 	}
 	log.Print("shutting down")

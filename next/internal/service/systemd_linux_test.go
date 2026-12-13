@@ -142,6 +142,15 @@ func TestRemoveLeavesNothing(t *testing.T) {
 	if _, err := os.Stat(sd.UnitPath()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("unit file still there: %v", err)
 	}
+	if _, err := os.Stat(f.UnitDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("unit folder still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(f.UnitDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("systemd folder still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(filepath.Dir(f.UnitDir))); err != nil {
+		t.Errorf("the config folder above systemd went too: %v", err)
+	}
 	st, err := sd.State(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -183,5 +192,24 @@ func TestControlNeedsAnInstall(t *testing.T) {
 	f := servicetest.New(t.TempDir())
 	if err := f.Systemd().Control(context.Background(), "start"); !errors.Is(err, service.ErrNotInstalled) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRemoveKeepsAUnitFolderThatHoldsOtherFiles(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	if _, err := sd.Install(ctx, service.Unit{Program: "/p", Config: "/c.json"}); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(f.UnitDir, "other.service")
+	if err := os.WriteFile(other, []byte("[Unit]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sd.Remove(ctx, "/c.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("remove took a file that is not pluxy's: %v", err)
 	}
 }

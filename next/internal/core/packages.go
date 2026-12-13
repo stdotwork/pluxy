@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -408,10 +409,16 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok {
 		if !onlyTrial {
-			if removed, err := c.removeSettings(id); err != nil {
+			removed, err := c.removeSettings(id)
+			if err != nil {
 				return fmt.Errorf("package %s is not installed, and the settings it left are not removed: %w", id, err)
-			} else if removed {
-				log.Printf("package %s is not installed: removed the settings it left", id)
+			}
+			dataRemoved, err := c.removeToolData(id)
+			if err != nil {
+				return fmt.Errorf("package %s is not installed, and the data it left is not removed: %w", id, err)
+			}
+			if removed || dataRemoved {
+				log.Printf("package %s is not installed: removed the settings and data it left", id)
 				return nil
 			}
 		}
@@ -442,11 +449,38 @@ func (c *Core) RemovePackage(id string, onlyTrial bool) error {
 		log.Printf("removing the settings of package %s: %v", id, err)
 		left = append(left, fmt.Errorf("its settings are not removed (remove the package again to retry): %w", err))
 	}
+	if _, err := c.removeToolData(id); err != nil {
+		log.Printf("removing the data of package %s: %v", id, err)
+		left = append(left, fmt.Errorf("its data is not removed (remove the package again to retry): %w", err))
+	}
 	log.Printf("package %s %s removed", id, p.Version)
 	if len(left) > 0 {
 		return fmt.Errorf("package %s is removed, but %w", id, errors.Join(left...))
 	}
 	return nil
+}
+
+func (c *Core) removeToolData(id string) (bool, error) {
+	if c.setup == nil || !host.ValidID(id) {
+		return false, nil
+	}
+	for tool, pkg := range clientPackages {
+		if pkg == id && c.setup.hasRecord(tool) {
+			return false, fmt.Errorf("%s is still connected, and this folder holds the settings pluxy puts back when it is disconnected (pluxy client disconnect %s)", tool, tool)
+		}
+	}
+	publisher, name, _ := strings.Cut(id, "/")
+	root := filepath.Join(filepath.Dir(c.setup.statePath), toolDataDir)
+	dir := filepath.Join(root, publisher, name)
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return false, err
+	}
+	_ = os.Remove(filepath.Dir(dir))
+	_ = os.Remove(root)
+	return true, nil
 }
 
 func (c *Core) removeSettings(id string) (bool, error) {

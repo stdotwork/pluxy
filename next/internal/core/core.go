@@ -116,6 +116,8 @@ type Core struct {
 	pagesPort    atomic.Int64
 	listenAddr   atomic.Value
 	setup        *setupManager
+	stopAsked    chan struct{}
+	stopOnce     sync.Once
 
 	switchMu  sync.Mutex
 	listeners Listeners
@@ -202,7 +204,7 @@ func Start(opts Options) (*Core, error) {
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
-		keys: server.NewKeyCheck(), localKey: newKey()}
+		keys: server.NewKeyCheck(), localKey: newKey(), stopAsked: make(chan struct{})}
 	c.lender = newLender(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
