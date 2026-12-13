@@ -44,7 +44,7 @@ var scopes = []string{
 var defaultCallbackPort = 51121
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "browser", Kind: protocol.LoginBrowser, Label: "Google account (browser)", Inputs: []protocol.LoginInput{
+	{Method: "browser", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "Google account (browser)", Inputs: []protocol.LoginInput{
 		{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true},
 	}},
 }
