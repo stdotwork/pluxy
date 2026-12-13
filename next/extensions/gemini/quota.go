@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -13,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -312,6 +314,53 @@ func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parse
 	lastRateLimits.set(acctID, obs)
 }
 
+func confirmAccount(ctx context.Context, acct protocol.Account, s settings) error {
+	cred := acct.Credential
+	if s.Vertex == nil && cred != nil && cred.Kind == protocol.CredentialAPIKey {
+		_, err := check(ctx, sdk.CheckCall{Account: acct})
+		var e *llm.Error
+		if errors.As(err, &e) && e.Code == llm.CodeUnsupported {
+			return nil
+		}
+		return err
+	}
+	if refusedAccounts.has(acct.ID) {
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential,
+			Message: "Google offers no check of this account without a generation, and its last request was refused"}
+	}
+	return nil
+}
+
+type refusalStore struct {
+	mu sync.Mutex
+	by map[string]bool
+}
+
+var refusedAccounts = &refusalStore{by: map[string]bool{}}
+
+func (s *refusalStore) note(accountID string, err error) {
+	if accountID == "" {
+		return
+	}
+	var e *llm.Error
+	refused := errors.As(err, &e) && e.Scope == llm.ScopeCredential &&
+		(e.Code == llm.CodeAuth || e.Code == llm.CodePermission || e.Code == llm.CodeAccountClosed)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case refused:
+		s.by[accountID] = true
+	case err == nil:
+		delete(s.by, accountID)
+	}
+}
+
+func (s *refusalStore) has(accountID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.by[accountID]
+}
+
 func truncateString(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s
@@ -322,8 +371,12 @@ func truncateString(s string, max int) string {
 // quota returns what is known about the account's limits from its most recent HTTP 429 reply in
 // extension memory: Google offers no quota reading endpoint or rate-limit headers for Gemini API
 // keys or Vertex AI accounts.
-func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	if _, err := readSettings(call.Account.Settings); err != nil {
+func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
+	s, err := readSettings(call.Account.Settings)
+	if err != nil {
+		return nil, err
+	}
+	if err := confirmAccount(ctx, call.Account, s); err != nil {
 		return nil, err
 	}
 	obs, ok := lastRateLimits.get(call.Account.ID)

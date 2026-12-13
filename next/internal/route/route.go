@@ -643,7 +643,7 @@ func (c *call) attempts() llm.Event {
 	tried := map[targetKey]bool{}
 	used := map[string]bool{}
 	attempts, rounds := 0, 0
-	timeouts := 0
+	timedOut := map[string]int{}
 	rounded := r.cfg.RequestRetry != nil || slices.ContainsFunc(capable, func(t target) bool { return t.a.RequestRetry != nil })
 	limit := func(a *Account) int {
 		if a.RequestRetry != nil {
@@ -671,7 +671,7 @@ func (c *call) attempts() llm.Event {
 		for _, t := range capable {
 			a := t.a
 			st := r.standing(t, now, true)
-			if st.banned {
+			if st.banned || timedOut[a.upstreamKey()] >= maxTimeoutsPerUpstream {
 				continue
 			}
 			if rounded && limit(a) < rounds {
@@ -793,10 +793,7 @@ func (c *call) attempts() llm.Event {
 				continue
 			}
 			if last.IsTimeout() {
-				timeouts++
-				if timeouts > 1 {
-					return errorEvent(last)
-				}
+				timedOut[a.upstreamKey()]++
 			}
 			if a.pooled {
 				c.stay = t

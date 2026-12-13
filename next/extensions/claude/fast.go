@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json"
 	"strings"
-
-	"github.com/stdotwork/pluxy/next/llm"
 )
 
 // fastBeta is the beta Anthropic requires with "speed": "fast" (fast mode); without it Anthropic
@@ -41,11 +39,4 @@ func fastCredits(body []byte) bool {
 	m = strings.ToLower(m)
 	return strings.Contains(m, "fast request rejected") ||
 		(strings.Contains(m, "fast") && (strings.Contains(m, "usage credits") || strings.Contains(m, "credits are required")))
-}
-
-func fastFailure(e *llm.Error) *llm.Error {
-	if e.Code != llm.CodeQuota && e.Code != llm.CodeAccountClosed {
-		e.Scope = llm.ScopeRequest
-	}
-	return e
 }

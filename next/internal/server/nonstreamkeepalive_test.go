@@ -312,3 +312,42 @@ func TestNonStreamedKeepAliveSendsTheHeadersDecidedBeforeIt(t *testing.T) {
 	}
 	c.waitEmpty(t)
 }
+
+func TestNonStreamedKeepAliveLateErrorIsTheClientsOwnErrorBody(t *testing.T) {
+	overloaded := []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Status: 529, Message: "Overloaded"}}}
+	for _, tc := range []struct {
+		name, path, body string
+		check            func(map[string]any) bool
+	}{
+		{"chat", "/v1/chat/completions", heldChatBody, func(m map[string]any) bool {
+			e, _ := m["error"].(map[string]any)
+			return e != nil && e["message"] == "Overloaded" && m["choices"] == nil
+		}},
+		{"responses", "/v1/responses", `{"model":"m1","input":"hi"}`, func(m map[string]any) bool {
+			e, _ := m["error"].(map[string]any)
+			return e != nil && e["message"] == "Overloaded" && m["output"] == nil
+		}},
+		{"messages", "/v1/messages", heldMessagesBody, func(m map[string]any) bool {
+			e, _ := m["error"].(map[string]any)
+			return m["type"] == "error" && e != nil && e["type"] == "overloaded_error" && e["message"] == "Overloaded"
+		}},
+		{"gemini", "/v1beta/models/m1:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, func(m map[string]any) bool {
+			e, _ := m["error"].(map[string]any)
+			return e != nil && e["message"] == "Overloaded" && e["status"] != nil && m["candidates"] == nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newKeepOpenCore(t, 20)
+			resp, body := c.heldReply(t, tc.path, tc.body, nil, overloaded)
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("status %d, want the 200 the filler committed", resp.StatusCode)
+			}
+			if got := replyJSON(t, body); !tc.check(got) {
+				t.Errorf("late overload body %s, want the format's own error object and no reply", body)
+			}
+			if ev := c.lastEvent(t); !ev.Failed || ev.ErrorCode != llm.CodeUnavailable {
+				t.Errorf("usage event %+v, want the request recorded as failed with the upstream's code", ev)
+			}
+		})
+	}
+}

@@ -64,18 +64,42 @@ func TestFastCredits429(t *testing.T) {
 	}
 }
 
-func TestFastFailure(t *testing.T) {
-	for _, e := range []*llm.Error{
-		{Code: llm.CodeAuth, Scope: llm.ScopeCredential},
-		{Code: llm.CodeRateLimit, Scope: llm.ScopeModel},
-		{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint},
-	} {
-		if got := fastFailure(e); got.Scope != llm.ScopeRequest {
-			t.Errorf("%s: scope %s, want request", e.Code, got.Scope)
-		}
+func TestAFastRequestsFailureIsTheAccountsUnlessItNeedsCredits(t *testing.T) {
+	var status int
+	var body string
+	old := client.Transport
+	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})
+	t.Cleanup(func() { client.Transport = old })
+	s, err := readSettings(nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := fastFailure(&llm.Error{Code: llm.CodeQuota, Scope: llm.ScopeCredential}); got.Scope != llm.ScopeCredential {
-		t.Errorf("quota: scope %s, want credential", got.Scope)
+	for _, c := range []struct {
+		name   string
+		status int
+		body   string
+		code   string
+		scope  string
+	}{
+		{"refused key", 401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`, llm.CodeAuth, llm.ScopeCredential},
+		{"rate limit", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Number of requests has exceeded your rate limit."}}`, llm.CodeRateLimit, llm.ScopeModel},
+		{"overload", 529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, llm.CodeUnavailable, llm.ScopeEndpoint},
+		{"fast mode needs usage credits", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for fast mode."}}`, llm.CodeRateLimit, llm.ScopeRequest},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			status, body = c.status, c.body
+			call := sdk.Call{
+				Account: protocol.Account{ID: "a", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-ant-api-test"}},
+				Request: llm.Request{Model: "claude-test", Native: &llm.Native{Format: llm.FormatAnthropicMessages}},
+			}
+			_, err := post(context.Background(), call, s, "/v1/messages", []byte(`{"speed":"fast","messages":[]}`), true, false, &sdk.Stream{})
+			if e := llmError(t, err); e.Code != c.code || e.Scope != c.scope {
+				t.Errorf("got %s on %s, want %s on %s", e.Code, e.Scope, c.code, c.scope)
+			}
+		})
 	}
 }
 
@@ -113,13 +137,8 @@ func TestPostSeesFastModeBeforeBetasAreStripped(t *testing.T) {
 				Request: llm.Request{Model: "claude-test", Native: &llm.Native{Format: llm.FormatAnthropicMessages, Headers: headers}},
 			}
 			_, err := post(context.Background(), call, s, "/v1/messages", []byte(c.body), true, false, &sdk.Stream{})
-			e := llmError(t, err)
-			want := llm.ScopeEndpoint
-			if c.fast {
-				want = llm.ScopeRequest
-			}
-			if e.Scope != want {
-				t.Errorf("scope = %s, want %s", e.Scope, want)
+			if e := llmError(t, err); e.Scope != llm.ScopeEndpoint {
+				t.Errorf("scope = %s, want endpoint", e.Scope)
 			}
 			n := strings.Count(","+strings.ReplaceAll(sent.Get("Anthropic-Beta"), " ", "")+",", ",fast-mode-2026-02-01,")
 			if (n == 1) != c.fast || n > 1 {

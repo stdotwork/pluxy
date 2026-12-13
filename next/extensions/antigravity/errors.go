@@ -113,22 +113,7 @@ func statusOptions(model string) sdk.StatusOptions {
 	}
 }
 
-var (
-	overloadPause    = 250 * time.Millisecond
-	maxOverloadPause = 5 * time.Second
-)
-
-func retryOnSameAccount(err error) (time.Duration, bool) {
-	e := asLLMError(err)
-	if e == nil || e.Code != llm.CodeUnavailable || e.Status != http.StatusServiceUnavailable {
-		return 0, false
-	}
-	wait := overloadPause
-	if e.RetryAfterMS > 0 {
-		wait = time.Duration(e.RetryAfterMS) * time.Millisecond
-	}
-	return wait, wait <= maxOverloadPause
-}
+const maxOverloadPause = 5 * time.Second
 
 func retiredModel(model, replacement string) *llm.Error {
 	msg := fmt.Sprintf("Antigravity retired model %q", model)
