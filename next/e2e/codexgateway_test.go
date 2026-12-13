@@ -78,9 +78,20 @@ func TestCodexGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 	if code := chat("gpt-codextest"); code != http.StatusOK || toGateway() != 2 {
 		t.Errorf("with no settings: status %d, %d requests at the gateway; want 200 and 2", code, toGateway())
 	}
-	patch(map[string]any{"base_url": other.URL})
-	if code := chat(servedModel(t, base)); code == http.StatusOK || toGateway() != 2 {
-		t.Errorf("with base_url naming another address: status %d, %d requests at the gateway; want a refusal and 2", code, toGateway())
+	for name, c := range map[string]struct {
+		body map[string]any
+		want string
+	}{
+		"base_url naming another address":                   {map[string]any{"settings": map[string]any{"base_url": other.URL}}, "go with it"},
+		"base_url naming another address and a key with it": {map[string]any{"settings": map[string]any{"base_url": other.URL}, "api_key": "sk-other-address"}, "bound"},
+	} {
+		var reply json.RawMessage
+		if code := manage(t, base, "PATCH", "/accounts/gw", c.body, &reply); code != http.StatusBadRequest || !strings.Contains(string(reply), c.want) {
+			t.Errorf("PATCH with %s: status %d %s, want 400 saying %q", name, code, reply, c.want)
+		}
+	}
+	if code := chat("gpt-codextest"); code != http.StatusOK || toGateway() != 3 {
+		t.Errorf("after the refused moves: status %d, %d requests at the gateway; want 200 and 3", code, toGateway())
 	}
 	if n := elsewhere.Load(); n != 0 {
 		t.Errorf("the gateway's key reached another address %d times", n)
@@ -91,24 +102,4 @@ func TestCodexGatewayKeyGoesOnlyToItsAddress(t *testing.T) {
 			t.Errorf("the gateway's key was sent towards OpenAI: %s", s)
 		}
 	}
-}
-
-func servedModel(t *testing.T, base string) string {
-	t.Helper()
-	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models", nil)
-	req.Header.Set("Authorization", "Bearer "+clientKey)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	var list struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Data) == 0 {
-		t.Fatalf("GET /v1/models: %v, %d models", err, len(list.Data))
-	}
-	return list.Data[0].ID
 }
