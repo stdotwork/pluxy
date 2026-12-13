@@ -20,6 +20,7 @@ folder is named.
 | `next/sdk` | The Go SDK for writing an extension |
 | `next/extensions/` | The provider extensions (`antigravity`, `claude`, `codex`, `devin`, `gemini`, `kimi`, `meta`, `openai-compatible`, `xai`), Secret guard (`secret-guard`), a package of rules with no program, Quota alerts (`quota-alerts`), a listener with a Home card, Ollama Cloud (`ollama-quota`) and Z.ai (`zai-quota`), quota readers that share `next/quotereader`, Quota history (`quota-history`), a chart piece for each account's page with no program, and Keep the prompt cache warm (`cache-keeper`), a hook and listener program with a Home card that can also start accounts' usage windows early, with an account piece for them; its planner is `cache-keeper/windowstart` |
 | `next/management` | The management API's Go types and client |
+| `next/quotereader` | What the quota-reader extensions share, with a fake upstream for their tests in `quotereadertest` |
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
 | `next/errclass` | `errclass.Class`: an error's class as data that code sets and checks, never matched in message text |
@@ -76,6 +77,13 @@ Core is one Go process. Its packages under `next/internal/`:
 | `tokenest` | Core's own token count estimate |
 | `proxyurl`, `upheader` | Validation of outbound proxy URLs and upstream headers |
 | `lint` | Source lints run as `go test` (`make lint`): each flags a hand-written form that has a shared helper, against an allowlist that may only shrink |
+| `hooks` | Packages' [hooks](protocol.md#hooks): their manifest entries and checks, budgets, breakers and counters; the calls go through the hook connections in `host/hookpool.go` |
+| `breaker` | The breaker that rules, hooks and routers share: it opens after 5 failures within a minute, stays open 30 seconds, then lets one trial call through |
+| `resources` | Which account holds each file, upload, batch, stored response, video and Gemini file, each kind with its lifetime (`server/bindings.go`); `core/bindings.go` keeps it in `state/bindings.json` |
+| `nostart` | Marks work that may use an extension program only while it runs and must not start it (background work), and the `not_started` refusal such work gets |
+| `buildinfo` | The version, commit and build time a release stamps into the program, with Go's build information as the fallback, and the bundled registry index's digest |
+| `casefold`, `jsonscan`, `jsonerr` | Helpers: Unicode case folding, a JSON reader that accepts exactly what `encoding/json` accepts, and readable messages for JSON type errors |
+| `testenv`, `tracked` | Test helpers, and a test that no built program is tracked in git and every script is marked executable |
 
 State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and `state/`
 ([config.md](config.md) lists them).
@@ -645,8 +653,8 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
   for the same scenarios.
 - UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
   in `next/app/src-tauri`, and the native test in `next/app/native`.
-- A change that touches files, permissions, processes or paths needs the Windows and macOS runs:
-  label its PR `full-ci` ([ci.md](ci.md)).
+- A change that touches files, permissions, processes or paths needs the platform runs (Windows,
+  and macOS while macOS CI is on): label its PR `full-ci` ([ci.md](ci.md)).
 
 ### Test fakes
 

@@ -1,10 +1,11 @@
 # The corpus: pluxy's replies against CLIProxyAPI's
 
-pluxy is meant to replace CLIProxyAPI without the coding tools pointed at it noticing the change.
-The differential test corpus in `next/corpus` checks that: it sends pluxy the same requests that
-CLIProxyAPI was once sent, and compares what pluxy does with what CLIProxyAPI did. This page
-explains what the corpus compares and the bar it sets. How to run it and how to add a case is in
-[`next/corpus/README.md`](../../next/corpus/README.md).
+Someone moving from CLIProxyAPI to pluxy should not have to change the coding tools they point at
+it. The differential test corpus in `next/corpus` checks the part of that a recording can show: it
+sends pluxy the same requests that CLIProxyAPI was once sent, and compares what pluxy does with what
+CLIProxyAPI did. The recordings are a regression reference, not the goal: where pluxy does better
+on purpose, the case says so. This page explains what the corpus compares and the bar it sets. How
+to run it and how to add a case is in [`next/corpus/README.md`](../../next/corpus/README.md).
 
 ## What a case compares
 

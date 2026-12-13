@@ -10,7 +10,7 @@
 - [link.md](link.md): a home and its devices: linking, trust and the connection between them.
 - [protocol.md](protocol.md): the extension protocol, the contract between core and an extension.
 - [extensions.md](extensions.md): for package authors: what a package is, its manifest, and how
-  to make a theme package.
+  to make one.
 - [ci.md](ci.md): the CI workflows and where their jobs run.
 
 How to build, test and change pluxy is in [AGENTS.md](../AGENTS.md).

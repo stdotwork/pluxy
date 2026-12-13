@@ -61,7 +61,8 @@ and core logs how to take the new ones.
 
 | Package | What it adds | Setup offers it |
 | --- | --- | --- |
-| Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | no |
+| Secret guard (`pluxy/secret-guard`) | Rules that remove API keys and access tokens from requests before they leave the computer | yes |
+| Quota alerts (`pluxy/quota-alerts`) | A listener and a Home card that tell you when an account's limit is running low, when it is used up and when it is back ([Make a listener package](#make-a-listener-package) walks through it) | no |
 | Keep the prompt cache warm (`pluxy/cache-keeper`) | A hook, a listener and a Home card that keep Claude chats' prompt cache from running out while you are away, and a program that, once turned on in its settings, starts accounts' 5-hour usage windows early, with a list on each account's page | yes |
 | Ollama Cloud (`pluxy/ollama-quota`) | Accounts that only show an Ollama Cloud account's quota, which pluxy does not route to | no |
 | Z.ai (`pluxy/zai-quota`) | Accounts that only show a Z.ai GLM Coding Plan account's quota, which pluxy does not route to | no |
