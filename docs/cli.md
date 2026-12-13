@@ -571,6 +571,18 @@ Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to it
 | `--dry-run` | say what switching back would do, and change nothing |
 | `--yes` | switch back without asking |
 
+### `pluxy quota-source`
+
+The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
+
+### `pluxy quota-source connect <tool>`
+
+Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
+
+### `pluxy quota-source disconnect <tool>`
+
+Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
+
 ### `pluxy client show <tool>`
 
 Print what to paste into a client tool's config to point it at core. A tool pluxy does not know exits 5 and names the known ones, as `pluxy client connect`, `disconnect` and `test` exit 5 for it.
@@ -1308,6 +1320,26 @@ Print a client key, to point a tool at core with it.
 ### `pluxy key remove <id>`
 
 Remove a client key.
+
+### `pluxy key quota list`
+
+The quota keys, masked: keys that read pluxy's quota and nothing else.
+
+### `pluxy key quota add`
+
+Add a key that can only read pluxy's quota, for an outside tool, and print it. Give the tool the address `pluxy quota-source` prints with it.
+
+| Flag | What it does |
+| --- | --- |
+| `--label <value>` | a name for the key, such as the tool that reads with it |
+
+### `pluxy key quota show <id>`
+
+Print a quota key, to give it to an outside tool.
+
+### `pluxy key quota remove <id>`
+
+Remove a quota key: the tool that reads with it stops reading.
 
 ### `pluxy key management`
 

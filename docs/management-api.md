@@ -151,8 +151,9 @@ caller that sends no forwarding header counts as from this machine (above).
   object, with 400 `invalid_request`: `POST /models/refresh`, `POST /config/validate`, `PUT /config`,
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
   `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
-  `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /management-key/rotate/commit` and
-  `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
+  `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /quota-keys`, `PATCH /quota-keys/{id}`,
+  `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/disconnect`,
+  `POST /management-key/rotate/commit` and `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
   `PUT /themes/{publisher}/{name}` stores any valid JSON object.
 - **Errors.** Every failure is `{"error": {"code": "...", "message": "..."}}` with the HTTP status that
   fits. `code` is stable; `message` is for a person. The error of an account's models, quota or test
@@ -242,9 +243,9 @@ another program writes the file while a change is being prepared, the change is 
 
 Two writers (two panels, a panel and a script, or anyone and a hand edit of the file) can keep from
 overwriting each other's change without seeing it. `GET /config`, `GET /settings`, `GET /client-keys`,
-`GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
+`GET /quota-keys`, `GET /chains` and `GET /trusted-keys` send an `ETag` header: the version of the config file they show,
 `"sha256:<hex>"` (`GET /config`'s is the file on disk; the others' the file as core last loaded it).
-`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys`,
+`PUT /config`, `PATCH /settings`, `POST`, `PATCH` and `DELETE` on `/client-keys` and `/quota-keys`,
 `POST /management-key/rotate` and `POST /management-key/rotate/commit`, `PUT` and `DELETE` on `/chains/{name}`, `POST`
 and `DELETE` on `/trusted-keys`, `POST /setup/apply`, `POST /setup/import` and `POST /setup/switch`
 take an `If-Match` header with one or more of those values,
@@ -300,7 +301,7 @@ JSON config, in a `config.yaml` and in an account's `settings`:
   `client_keys`). A name ending in a number or in `value`, `pem`, `der`, `data`, `raw`, `b64`,
   `base64`, `hex`, `str`, `string`, `text` or `bytes` is read without that ending (`apiKey2`,
   `api_key_value`, `privateKeyPem`). The result is a secret name when it is `apikeys`,
-  `managementkey` or `clientkeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
+  `managementkey`, `clientkeys` or `quotakeys`, or ends in `token`, `secret`, `secrets`, `password`, `passwords`,
   `apikey`, `secretkey`, `privatekey`, `secretaccesskey` or `passphrase`. Below any key named `settings` (an
   account's, in any letter case) and in the `settings` of one account or package on their own, a
   name is also a secret name when it is `authorization`, `auth`, `bearer`, `cookie`, `cookies`, `key`,
@@ -443,8 +444,28 @@ A label is trimmed, one line, at most 64 characters, and never a client key or t
 (400 `invalid_request` otherwise). The labels are kept in the config file as `client_key_labels`,
 keyed by the key's `id`; usage events record the label a key had at request time. `GET /config` shows
 them, since labels are not secrets. A label edited into the file by hand that is not valid (not one
-line of at most 64 characters), or that is a client key or the management key, makes core refuse the
-file.
+line of at most 64 characters), or that is a client key, a quota key or the management key, makes
+core refuse the file.
+
+### Quota keys
+
+A quota key reads the quota of pluxy's accounts and nothing else: core takes it only on
+[`GET /v0/quota`](#quota-for-outside-tools). Every other client route answers it as a wrong client
+key (401, counted toward blocking a client as any wrong key is), and the management API answers it
+as a wrong management key. What a quota key sees: for each account that is turned on and has a
+quota reading, its public ID, its label (or its name, often an email address, when it has no
+label), its provider, its plan and its limits. It is for an outside tool, such as T3 Code, that shows quota but should
+never spend or change anything. Quota keys are kept in the config file as `quota_keys`
+([config.md](config.md)), apart from `client_keys`; their labels are kept with the client keys'
+labels in `client_key_labels`, by the key's `id`.
+
+| Call | What it does |
+| --- | --- |
+| `GET /quota-keys` | `{"keys": [{"id", "masked", "label"?}]}`, as `GET /client-keys` lists client keys |
+| `POST /quota-keys` | Adds a random quota key (`pq-` and 26 random characters). An optional body `{"label": "..."}` names it, as for a client key. 201 with `{"key": {...}, "value": "<the key>"}` |
+| `POST /quota-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no quota key has |
+| `PATCH /quota-keys/{id}` | `{"label": "..."}` names a quota key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no quota key has |
+| `DELETE /quota-keys/{id}` | Removes the key and its label: the tool that reads with it gets 401 from then on. 204. 404 for an ID no quota key has. The last quota key can go: a config needs none |
 
 ## Management key
 
@@ -734,6 +755,87 @@ The reply to connect and disconnect has:
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
 which files changed, never a key.
+
+### Quota for outside tools
+
+`GET /v0/quota` is on the client API, beside `/v1/...`, not under `/v0/management`: it is served
+to other machines like the rest of the client API, whatever `management_allow_remote` says. It
+takes only a quota key, sent as a client key is (`Authorization: Bearer <key>` or `x-api-key`); a
+missing or wrong key, a client key included, is 401. Wrong keys here are counted and blocked as
+wrong client keys are ([Wrong keys](#where-a-call-comes-from)), on a count of their own: they never
+block a client's requests, and a right quota key never clears a count of wrong client keys. It answers from the quota readings core already holds
+([Quota readings](#quota-readings)) and sends nothing to any provider, so a tool may ask as often as
+it likes. The reply is the HTTP quota source format of T3 Code ([Connect an HTTP quota
+source](https://github.com/pingdotgg/t3code/blob/main/docs/user/usage.md#connect-an-http-quota-source)),
+with `Cache-Control: no-store`:
+
+```json
+{
+  "version": 1,
+  "accounts": [
+    {
+      "id": "acc_4e26e0c2",
+      "label": "Codex · work@example.com (Plus)",
+      "windows": [
+        { "id": "primary", "kind": "session", "label": "5 hours", "usedPercent": 41.3, "resetsAt": "2026-12-13T13:00:00Z" },
+        { "id": "secondary", "kind": "weekly", "label": "Week", "usedPercent": 12, "resetsAt": "2026-12-18T09:00:00Z" }
+      ]
+    }
+  ]
+}
+```
+
+- `accounts` lists each account that is not turned off and whose last reading has a limit with a
+  share used, sorted by `label`. `id` is the account's public ID; `label` is the provider's title,
+  the account's label or name, and its plan in brackets when the reading names one.
+- `windows` lists those limits (at most 32 per account): `id` and `label` as the reading has them;
+  `usedPercent` from 0 to 100, from the reading's share used or else from its amounts, to one
+  decimal; `kind` by the limit's window: `session` for a day or less, `weekly` for 6 to 8 days,
+  `monthly` for 28 to 31 days, else `other`; `resetsAt` (RFC 3339, UTC) when the limit resets in
+  the future. A limit whose reset has passed since the reading shows `usedPercent` 0 and no
+  `resetsAt`. A limit with no share or amounts, or one marked unlimited, is left out.
+- The reply stays under 1 MiB, the most T3 Code reads: accounts past that are left out.
+
+`GET /setup/quota-source` replies `{"url", "tools"}`: `url` is the address of `GET /v0/quota` (core's
+own for a caller on core's machine, else the address the caller reached core by, as
+[Client paste text](#client-paste-text) gives it), and `tools` the outside tools core can set up on
+its machine. Today that is T3 Code: `{"id": "t3code", "name", "installed", "connected", "settings",
+"key", "problem"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
+or `~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in. `connected` is
+true when its `settings.json` there holds `usageLimitSources.pluxy` of kind `http`, at core's own
+`/v0/quota` address, not turned off (`enabled` `false`; left out, it counts as on); `settings` is
+that file's path, from the home folder; `key` is the quota key core made for it, with `id`,
+`masked` and `label`, while it still exists; `problem` says why core could not read that file (T3
+Code reads comments and trailing commas, core does not) or its own record of the connect, and is
+left out when there is none. The call answers 200 with `url` whatever the file holds.
+
+`POST /setup/quota-source/t3code/connect` (also `t3-code`, in any letter case) makes a quota key
+labelled `T3 Code` and writes the source into T3 Code's `settings.json`, as T3 Code's own Settings,
+Providers, Usage providers, Add HTTP source would: `{"kind": "http", "label": "pluxy", "url": "<core's
+own address>/v0/quota", "managementKey": "<the key>", "enabled": true}` under
+`usageLimitSources.pluxy`. Every other setting in the file stays as it was. Core writes the file
+in the folder a link in its path leads to, keeps an existing file's permissions, makes a new file
+readable by your user only, and never changes the folder's permissions. When the file changes
+between core reading and replacing it, core reads it again and tries once more. T3 Code reads the
+file again when it changes, moves the key into its own secret store (leaving a mark in its place)
+and starts reading quota at once. A connect again keeps the key it made while core still holds it,
+turns a source that was turned off back on, and changes nothing when the file already holds the
+same source. It replies `{"tool", "change", "key_made"}`, `change` being `created`, `changed` or
+`unchanged`. 422 `refused` when T3 Code is not installed on core's machine (give it the address and
+a quota key by hand) or its `settings.json` is not a JSON object core can change, such as one with
+comments. 409 `conflict` when `usageLimitSources.pluxy` is a source pluxy did not set up (core has
+no record of a connect and it does not point at core's own address) or takes its key from one of
+T3 Code's secret providers: core leaves it as it is. On any refusal no key is left behind. Core
+keeps which key it made in `state/quota-sources/t3code.json`.
+
+`POST /setup/quota-source/t3code/disconnect` takes `usageLimitSources.pluxy` out of T3 Code's
+settings when it is pluxy's (core has a record of the connect, or it points at core's own
+address), and removes the quota key the connect made, or the quota key the source holds. It replies
+`{"tool", "change", "key_removed"}`, `change` being `removed` or `unchanged`, `key_removed` true
+only when a key was removed. When the key cannot be removed, the call fails and core keeps its
+record, so a disconnect again removes it. 409 `conflict` when there is nothing of pluxy's to take
+out, including a source named `pluxy` that pluxy did not set up, which stays. Any other tool is 404
+`not_found` on both calls.
 
 ### Use a sign-in found on this computer
 

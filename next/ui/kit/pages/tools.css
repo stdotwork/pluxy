@@ -557,6 +557,29 @@
     text-decoration: underline;
   }
 
+  .tools-outside .tools-card-body > .tools-card-title {
+    flex: none;
+  }
+
+  .tools-outside h3.tools-heading {
+    font-size: var(--px-font-size);
+  }
+
+  .tools-outside-address {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    min-width: 0;
+  }
+
+  .tools-outside .tools-card-body > .actions,
+  .tools-outside .tools-card-body > .tools-new {
+    justify-self: start;
+  }
+
+  .tools-outside .tool-key-actions {
+    gap: calc(var(--s) * 2);
+  }
+
   .tools-keys-banner {
     padding: calc(var(--s) * 3) calc(var(--s) * 3.5);
     border-top: var(--px-shape-border) solid var(--px-color-border);

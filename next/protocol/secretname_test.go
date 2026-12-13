@@ -19,7 +19,7 @@ var (
 	fieldSecretNames = []string{
 		"api_key", "apiKey", "API-KEY", "accessToken", "access_token", "refreshToken", "id-token",
 		"client_secret", "clientSecret", "aws_secret_access_key", "AWS_SECRET_ACCESS_KEY", "secretAccessKey",
-		"password", "dbPassword", "private_key", "privateKey", "secret_key", "management_key", "client_keys",
+		"password", "dbPassword", "private_key", "privateKey", "secret_key", "management_key", "client_keys", "quota_keys",
 		"passphrase", "token", "secret", "accesstoken", "apitoken", "clientsecret", "secretkey", "privatekey",
 		"awssecretaccesskey", "dbpassword", "x-apikey", "client_secrets", "secrets", "passwords", "dbPasswords",
 		"api_key_value", "apiKey2", "privateKeyPem", "client_secret_b64", "TOKEN_VALUE",
