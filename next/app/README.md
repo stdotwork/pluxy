@@ -46,6 +46,50 @@ At start the app opens its window and tray first and reads a kept key from the k
 so a keyring that waits for its unlock prompt never holds the window back: until the keyring
 answers, the window and the tray say the app is waiting for this computer's keyring.
 
+## Removing pluxy
+
+Settings > General has "Remove pluxy from this computer". It first checks and stops what reaches
+outside the app's own folders, and goes on to the data only when that worked (or when you say to go
+on anyway):
+
+1. It runs `pluxy uninstall --yes --keep-data` on the pluxy the app runs itself (the core's own
+   command; the app deletes the core's folder in step 3 unless you keep it). That puts back the
+   settings of every coding tool pluxy connected, removes the extensions, and stops and removes the
+   background service ("Keep pluxy running when the app is closed") when it runs the app's own
+   pluxy. If a tool's settings cannot be put back, it stops there and removes nothing more. A
+   pluxy the app only connects to (on this computer or another) is left alone, and so are the
+   tools it connected. A pluxy older than this command cannot do it: the page says so.
+2. It removes the keys the app kept in the system's store (the Credential Manager, the Secret
+   Service or the Keychain) and its open-at-sign-in entry.
+3. It stops what the app itself started, then deletes the app's config, data and
+   cache folders and the folder of the instance socket (`$XDG_RUNTIME_DIR/pluxy-app` on Linux). A
+   file that is still in use, such as the window's browser profile, is deleted when the app has
+   closed.
+
+"Keep my sign-ins and settings" leaves `core/` (pluxy's config, accounts and usage, without its
+extensions, which step 1 removed), `connection.json` and the kept key, and removes the rest. The app closes when it is done. On Windows, an app installed
+by its setup program then runs its uninstaller (which removes the program and the install
+folder); otherwise, and on Linux, the program file stays and the page says so.
+
+The setup program's uninstaller does the same without the app open: it asks a running app to
+quit, runs the app's own removal (`pluxy-app.exe --remove-pluxy`) and then removes the install
+folder, the login item and the setup's record under `HKCU\Software\pluxy`. Ticking "Delete the
+application data" on its confirm page removes the sign-ins and settings too; unticked, they stay.
+A silent (`/S`) or passive (`/P`) uninstall deletes them unless it is given `/KEEPDATA`.
+
+| Program | Argument | What it does |
+| --- | --- | --- |
+| `pluxy-app` | `--quit-running` | Asks the running app to quit, waits until it has, and exits 0 (1 when it did not within a minute) |
+| `pluxy-app` | `--remove-pluxy` | Steps 1 to 3 with no window, after asking a running app to quit; exits 1 when a step failed, and lists what it left in `<identifier>-removal.txt` in the temporary folder |
+| `pluxy-app` | `--keep-sign-ins` | With `--remove-pluxy`: keeps what "Keep my sign-ins and settings" keeps |
+| `pluxy-app` | `--data-only` | With `--remove-pluxy`: skips steps 1 and 2 (the app did them already) |
+| setup | `/NS`, `/DESKTOP`, `/SIGNIN`, `/BACKGROUND` | Silent or passive setup: no shortcut at all, a Desktop shortcut too (the Start menu one is made without it), open at sign-in, keep pluxy running in the background |
+| uninstaller | `/KEEPDATA`, `/APPREMOVED` | Silent or passive uninstall: keep the sign-ins and settings; the app has done steps 1 and 2 |
+
+The setup program asks what to set up on its first page: the Start menu shortcut (ticked), open at
+sign-in and keep pluxy running in the background (both unticked). The background choice is a file,
+`install-choices.json`, which the app reads once it runs its own pluxy.
+
 ## Build and test
 
 Bun `1.4.3`, a stable Rust toolchain, Go, and on Linux the WebKitGTK 4.1 and

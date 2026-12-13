@@ -92,6 +92,9 @@
     "allow-tailscale-action-preview",
     "allow-tailscale-action-run",
     "allow-share-get",
-    "allow-share-set"
+    "allow-share-set",
+    "allow-removal-plan",
+    "allow-removal-run",
+    "allow-removal-finish"
   ]
 }

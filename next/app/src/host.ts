@@ -297,6 +297,24 @@ export type Background =
 export const backgroundGet = () => invoke<Background>("background_get");
 export const backgroundSet = (on: boolean) => invoke<Background>("background_set", { on });
 
+export type RemovalOutcome = "done" | "nothing" | "failed";
+export interface RemovalStep {
+  what: string;
+  outcome: RemovalOutcome;
+  detail: string;
+}
+export interface RemovalReport {
+  steps: RemovalStep[];
+}
+export interface RemovalPlan {
+  program: "uninstaller" | "by_hand";
+  store: string;
+}
+export const removalPlan = () => invoke<RemovalPlan>("removal_plan");
+export const removalRun = () => invoke<RemovalReport>("removal_run");
+export const removalFinish = (keepSignIns: boolean) =>
+  invoke<RemovalReport>("removal_finish", { keepSignIns });
+
 export type CloseBehavior = "ask" | "exit" | "minimize-to-tray";
 export interface WindowPreferences {
   close_behavior: CloseBehavior;

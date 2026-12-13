@@ -32,6 +32,7 @@ import {
 } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
+import { RemoveRow } from "./removal";
 import { sharingPage } from "./sharing";
 import {
   createKeepRunningStore,
@@ -198,7 +199,15 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     return [
       ...corePages({
         about: { startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden" },
-        general: { signOut: false, appRows: () => <AppRows connection={shown} /> },
+        general: {
+          signOut: false,
+          appRows: () => (
+            <>
+              <AppRows connection={shown} />
+              <RemoveRow />
+            </>
+          ),
+        },
         setup,
         tools,
         tool,

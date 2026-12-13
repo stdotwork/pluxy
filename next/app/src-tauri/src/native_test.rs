@@ -321,6 +321,8 @@ const ACTING: &[&str] = &[
     "app_update_cancel",
     "tailscale_action_run",
     "tailscale_pluxy_machines",
+    "removal_run",
+    "removal_finish",
 ];
 
 fn window_calls() -> Vec<&'static str> {
