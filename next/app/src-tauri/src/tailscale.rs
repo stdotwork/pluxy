@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-pub const DIRECT_PORT: u16 = 8317;
+pub const DIRECT_PORT: u16 = 7589;
 pub const SHARE_PORTS: [u16; 2] = [443, 8443];
 pub const HTTP_SHARE_PORTS: [u16; 2] = [80, 8080];
 pub const PROBE_LIMIT: Duration = Duration::from_secs(2);

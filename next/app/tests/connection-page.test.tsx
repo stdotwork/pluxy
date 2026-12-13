@@ -263,7 +263,7 @@ test("On another computer grows the address under it, with the hint following wh
   expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true"]);
   expect(m.commands("connection_set")).toEqual([]);
   expect(m.text()).toContain(
-    "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:8317 on this computer.",
+    "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:7589 on this computer.",
   );
   expect((m.button("Connect") as FakeNode).disabled).toBe(true);
   await m.input("Address", "http://127.0.0.1:8317");
@@ -433,10 +433,10 @@ test("a certificate that does not check out says to give the authority's file, a
   expect(m.text()).not.toContain("give the app its certificate file");
 });
 
-test("the form says the key was shown once at setup, and the command that makes a new one", async () => {
+test("the form says the key is shown once in the first start's terminal, and the command that makes a new one", async () => {
   const { m } = await connectStep();
   expect(m.text()).toContain(
-    "pluxy showed it once when it was set up. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
+    "pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
   );
   expect(m.text()).not.toContain("config.json");
 });

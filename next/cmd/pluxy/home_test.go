@@ -254,7 +254,7 @@ func TestNoSecondPluxyBesideTheApp(t *testing.T) {
 	emptyFolder(t)
 	writeConfig(t, h.appCfg, 18413, "fake-app-core-key")
 
-	err := firstStart(h.homeCfg, true, false)
+	_, err := firstStart(h.homeCfg, true, false, listenFlag{})
 	if err == nil {
 		t.Fatal("a first start in pluxy's home wrote a config beside the app's own core")
 	}
@@ -264,7 +264,7 @@ func TestNoSecondPluxyBesideTheApp(t *testing.T) {
 	}
 
 	named := filepath.Join(t.TempDir(), "named", "config.json")
-	if err := firstStart(named, false, false); err != nil {
+	if _, err := firstStart(named, false, false, listenFlag{}); err != nil {
 		t.Errorf("first start at a named -config: %v", err)
 	} else if _, err := os.Stat(named); err != nil {
 		t.Errorf("first start at a named -config wrote nothing: %v", err)
@@ -275,7 +275,7 @@ func TestNoSecondPluxyBesideTheApp(t *testing.T) {
 		t.Fatalf("init beside the app's core: %d %q", code, errOut.String())
 	}
 	mustContain(t, "init beside the app's core", errOut.String(), "The desktop app keeps a separate pluxy at "+h.appCfg)
-	if err := firstStart(h.homeCfg, true, false); err != nil {
+	if _, err := firstStart(h.homeCfg, true, false, listenFlag{}); err != nil {
 		t.Errorf("start with pluxy's home's config beside the app's core: %v", err)
 	}
 }

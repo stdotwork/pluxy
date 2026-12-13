@@ -268,7 +268,7 @@ var commandExamples = map[string][]example{
 	},
 	"usage import": {
 		{"pluxy usage import usage.jsonl", "add the records of a pluxy usage export --format jsonl file"},
-		{"pluxy usage import --url http://10.0.0.5:8317 usage.jsonl", "send them to a core on another computer; its key is in PLUXY_MANAGEMENT_KEY"},
+		{"pluxy usage import --url http://10.0.0.5:7589 usage.jsonl", "send them to a core on another computer; its key is in PLUXY_MANAGEMENT_KEY"},
 	},
 	"theme list": {
 		{"pluxy theme list", "the selected theme, stored themes and those of enabled packages"},

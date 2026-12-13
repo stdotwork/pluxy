@@ -39,13 +39,14 @@ func TestWriteFirstConfigRefusesAFolderOthersCanChange(t *testing.T) {
 		want func(dir string) string
 	}{
 		{"0777", func(t *testing.T) string { return folder(t, 0o777) }, func(d string) string { return writable(d, "0777") }},
-		{"0770", func(t *testing.T) string { return folder(t, 0o770) }, func(d string) string { return writable(d, "0770") }},
 		{"0702", func(t *testing.T) string { return folder(t, 0o702) }, func(d string) string { return writable(d, "0702") }},
 		{"a link to a 0700 folder", link, func(d string) string {
 			return "not writing a config in " + d + ": it is a link. Point PLUXY_HOME or -config at the folder itself."
 		}},
 		{"0700", func(t *testing.T) string { return folder(t, 0o700) }, nil},
 		{"0755", func(t *testing.T) string { return folder(t, 0o755) }, nil},
+		{"0770 in a group of the user's", func(t *testing.T) string { return folder(t, 0o770) }, nil},
+		{"0775 in a group of the user's", func(t *testing.T) string { return folder(t, 0o775) }, nil},
 		{"a 0700 folder under a 0777 one", func(t *testing.T) string {
 			return filepath.Join(folder(t, 0o777), "home")
 		}, nil},

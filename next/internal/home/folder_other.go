@@ -8,13 +8,20 @@ import (
 	"io/fs"
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 	"syscall"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
-var euid = os.Geteuid
+var (
+	euid = os.Geteuid
+	gids = func() []int {
+		groups, _ := os.Getgroups()
+		return append(groups, os.Getegid())
+	}
+)
 
 func openDir(dir string) (*os.Root, error) {
 	st, err := os.Lstat(dir)
@@ -44,15 +51,20 @@ func openDir(dir string) (*os.Root, error) {
 	if !st.IsDir() {
 		return nil, fmt.Errorf("%s is not a folder", dir)
 	}
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok && int(sys.Uid) != euid() {
-		name := "user ID " + strconv.FormatUint(uint64(sys.Uid), 10)
-		if u, err := user.LookupId(strconv.FormatUint(uint64(sys.Uid), 10)); err == nil && u.Username != "" {
-			name = u.Username
+	group := -1
+	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
+		if int(sys.Uid) != euid() {
+			name := "user ID " + strconv.FormatUint(uint64(sys.Uid), 10)
+			if u, err := user.LookupId(strconv.FormatUint(uint64(sys.Uid), 10)); err == nil && u.Username != "" {
+				name = u.Username
+			}
+			return nil, &Refusal{Dir: dir, Owner: name}
 		}
-		return nil, &Refusal{Dir: dir, Owner: name}
+		group = int(sys.Gid)
 	}
-	if st.Mode().Perm()&0o022 != 0 {
-		return nil, &Refusal{Dir: dir, Mode: st.Mode().Perm()}
+	perm := st.Mode().Perm()
+	if perm&0o002 != 0 || perm&0o020 != 0 && !slices.Contains(gids(), group) {
+		return nil, &Refusal{Dir: dir, Mode: perm}
 	}
 	return private.Dir{Path: dir}.Root(f)
 }

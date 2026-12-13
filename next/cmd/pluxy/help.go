@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/home"
 )
 
@@ -71,8 +72,19 @@ func isHelpFlag(arg string) bool {
 	return slices.Contains([]string{"-h", "--h", "-help", "--help"}, arg)
 }
 
+func welcome(w io.Writer) {
+	fmt.Fprintln(w, buildinfo.Line())
+	fmt.Fprintln(w, "pluxy is one local address for your coding tools and apps, served from your AI accounts.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "To start it, run:")
+	fmt.Fprintln(w, "  pluxy serve   run pluxy in this terminal until Ctrl-C; the first start shows how to sign in to its web panel")
+	fmt.Fprintln(w, "  pluxy setup   or start pluxy in the background and set it up here: accounts and coding tools")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "pluxy help lists every command; pluxy serve -h lists what serve takes, such as -port.")
+}
+
 func help(w io.Writer, prefix string) {
-	fmt.Fprintln(w, "usage: pluxy serve [--config file] [flags]           run core (pluxy with no subcommand does too)")
+	fmt.Fprintln(w, "usage: pluxy serve [--config file] [flags]           run core (pluxy with no subcommand does too, except on a terminal, where it says how to start)")
 	fmt.Fprintln(w, "       pluxy init [--config file] [--port n] [--json]  write a first config (pluxy serve does when there is none)")
 	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
 	fmt.Fprintln(w, "       pluxy version [--json]                         print the build's version, commit and build date")
@@ -133,7 +145,7 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "serve" {
-		fmt.Fprintln(stdout, "usage: pluxy serve [--config file] [flags]   run core (pluxy with no subcommand does too)")
+		fmt.Fprintln(stdout, "usage: pluxy serve [--config file] [flags]   run core (pluxy with no subcommand does too, except on a terminal, where it says how to start)")
 		fmt.Fprintln(stdout, "  run pluxy serve -h for flags")
 		return exitOK
 	}

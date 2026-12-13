@@ -249,7 +249,7 @@ fn candidates_are_online_peers_by_serve_name_then_address() {
                 pin("100.90.1.5:8080"),
                 Reach::Serve
             ),
-            ("http://100.90.1.5:8317", None, Reach::Direct),
+            ("http://100.90.1.5:7589", None, Reach::Direct),
             (
                 "https://laptop.tail1234.ts.net",
                 pin("100.90.1.3:443"),
@@ -270,7 +270,7 @@ fn candidates_are_online_peers_by_serve_name_then_address() {
                 pin("100.90.1.3:8080"),
                 Reach::Serve
             ),
-            ("http://100.90.1.3:8317", None, Reach::Direct),
+            ("http://100.90.1.3:7589", None, Reach::Direct),
         ]
     );
     let v6 = Machine {
@@ -284,7 +284,7 @@ fn candidates_are_online_peers_by_serve_name_then_address() {
     };
     let list = candidates(&[v6], &Probing::standard());
     assert_eq!(list.len(), 1);
-    assert_eq!(list[0].url, "http://[fd7a:115c:a1e0::9]:8317");
+    assert_eq!(list[0].url, "http://[fd7a:115c:a1e0::9]:7589");
     assert!(Probing::standard().tailscale_only);
 }
 
