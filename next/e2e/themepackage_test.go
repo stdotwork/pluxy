@@ -53,6 +53,16 @@ func themeIDs(r mgmt.ThemesReply) []string {
 	return ids
 }
 
+func nonBuiltInThemes(r mgmt.ThemesReply) []mgmt.ThemeSummary {
+	var found []mgmt.ThemeSummary
+	for _, th := range r.Themes {
+		if th.Source != "built-in" {
+			found = append(found, th)
+		}
+	}
+	return found
+}
+
 func themePackageConfig(t *testing.T) (map[string]any, string) {
 	t.Helper()
 	out := t.TempDir()
@@ -100,7 +110,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 	}
 
 	themes := cliThemes(t, env)
-	if want := []string{"acme/themes/dusk=package", "acme/themes/paper=package"}; !slices.Equal(themeIDs(themes), want) {
+	if want := []string{"acme/themes/dusk=package", "acme/themes/paper=package", "pluxy/default=built-in", "pluxy/paper=built-in", "pluxy/terminal=built-in"}; !slices.Equal(themeIDs(themes), want) {
 		t.Fatalf("themes after install: %v, want %v", themeIDs(themes), want)
 	}
 	if th := themes.Themes[0]; th.Name != "Dusk" || th.Package != "acme/themes" || th.Bytes != len(duskTheme) {
@@ -138,7 +148,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 		t.Fatalf("ext disable: %s", r)
 	}
 	themes = cliThemes(t, env)
-	if len(themes.Themes) != 0 || themes.Current != "" {
+	if len(nonBuiltInThemes(themes)) != 0 || themes.Current != "" {
 		t.Fatalf("themes after disable: %v, current %q", themeIDs(themes), themes.Current)
 	}
 	if r := runCLI(t, env, "theme", "set", "acme/themes/dusk"); r.code != 5 {
@@ -155,7 +165,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 		t.Fatalf("ext remove: %s", r)
 	}
 	themes = cliThemes(t, env)
-	if len(themes.Themes) != 0 || themes.Current != "" {
+	if len(nonBuiltInThemes(themes)) != 0 || themes.Current != "" {
 		t.Fatalf("themes after remove: %v, current %q", themeIDs(themes), themes.Current)
 	}
 	if code := manage(t, base, "GET", "/themes/acme/themes/paper", nil, nil); code != http.StatusNotFound {
@@ -197,7 +207,7 @@ func TestSelectedPackageThemeIsClearedWhenItsPackageFailsAtStart(t *testing.T) {
 			t.Fatalf("packages: %+v", ps)
 		}
 		themes := cliThemes(t, env)
-		if len(themes.Themes) != 0 || themes.Current != "" {
+		if len(nonBuiltInThemes(themes)) != 0 || themes.Current != "" {
 			t.Fatalf("themes after a start whose theme package failed: %v, current %q", themeIDs(themes), themes.Current)
 		}
 	})

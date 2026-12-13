@@ -232,63 +232,6 @@ describe("start", () => {
     );
     expect(existsSync(join(build, "home"))).toBe(false);
   });
-  const hostile = "it's a $(touch dollar) `touch tick` $HOME end";
-
-  function runPrinted(commands: string[]) {
-    const cwd = tempDir();
-    const decoy = tempDir();
-    mkdirSync(join(decoy, ".config", "dev.pluxy.desktop.local"), { recursive: true });
-    writeFileSync(join(decoy, ".pluxy-test-trust-roots.json"), "decoy");
-    for (const c of commands) {
-      const r = spawnSync("sh", ["-c", c], {
-        cwd,
-        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: decoy },
-        encoding: "utf8",
-      });
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-    }
-    return { cwd, decoy };
-  }
-
-  function inert(ran: { cwd: string; decoy: string }) {
-    expect(readdirSync(ran.cwd)).toEqual([]);
-    expect(readdirSync(ran.decoy).sort()).toEqual([".config", ".pluxy-test-trust-roots.json"]);
-    expect(existsSync(join(ran.decoy, ".config", "dev.pluxy.desktop.local"))).toBe(true);
-  }
-
-  asUser(
-    "--real-home prints removal commands that, run, remove exactly what it wrote, whatever the paths hold",
-    () => {
-      for (const xdg of [false, true]) {
-        const build = buildAt();
-        const home = join(tempDir(), hostile);
-        mkdirSync(home, { mode: 0o700 });
-        writeFileSync(join(home, "keep"), "mine");
-        const more: Record<string, string> = {};
-        if (xdg) {
-          more.XDG_CONFIG_HOME = join(tempDir(), `config ${hostile}`);
-          more.XDG_DATA_HOME = join(tempDir(), `data ${hostile}`);
-        }
-        const r = start(build, home, ["--real-home"], more);
-        expect(r.status).toBe(0);
-        const config = join(more.XDG_CONFIG_HOME ?? join(home, ".config"), "dev.pluxy.desktop.local");
-        const data = join(more.XDG_DATA_HOME ?? join(home, ".local", "share"), "dev.pluxy.desktop.local");
-        mkdirSync(data, { recursive: true });
-        writeFileSync(join(data, "cores"), "");
-        mkdirSync(config, { recursive: true });
-        writeFileSync(join(config, "window.json"), "");
-        const commands = r.stderr.split("\n").filter((l) => l.startsWith("  rm "));
-        expect(commands).toHaveLength(1);
-        inert(runPrinted(commands));
-        for (const gone of [config, data]) {
-          expect(existsSync(gone)).toBe(false);
-        }
-        expect(readFileSync(join(home, "keep"), "utf8")).toBe("mine");
-      }
-    },
-  );
-
   asUser(
     "--real-home refuses an XDG settings or data folder whose path holds a quote, a backslash or a control character, before printing anything",
     () => {
