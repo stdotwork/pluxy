@@ -34,7 +34,7 @@ const manifestFile = "pluxy-extension.json"
 const usage = `pluxy-pack builds the release archives of the extensions in ./extensions and the registry
 index that installs them. Run it from the next module (the folder with go.mod).
 
-usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...] [-clients <programs>]
+usage: pluxy-pack -out <folder> [-platforms <goos>/<goarch>,...] [-extensions <name>,...] [-clients <programs>|build] [-core]
        pluxy-pack -out <folder> -dir <packages> [-platforms ...] [-extensions ...]
        pluxy-pack -out <folder> ... -sign-key <file.key>
        pluxy-pack -out <folder> -app-tools <programs> [-platforms ...] [-extensions ...]
@@ -73,7 +73,18 @@ It takes no other flag but -sign-key, and refuses an index that is not registry_
 With -clients it also packs every coding-tool add-on under ./app-tools whose kind is "client",
 for each platform a tool's manifest names among -platforms, from the program built beforehand at
 <programs>/<goos>-<goarch>/<program file name>, into <folder>/bundled/ and <folder>/bundled/index.json
-beside the extensions. It cannot be used with -dir or -app-tools.
+beside the extensions. With -clients build it builds those programs here instead, with cargo in
+./app-tools, and packs them for the platform this runs on; a released index is packed with
+-clients <programs> from the programs built on each platform. It cannot be used with -dir or
+-app-tools.
+
+With -core it also builds core, ./cmd/pluxy, into <folder>/pluxy (<folder>/pluxy.exe when
+targeting windows) with the digest of the index it just wrote stamped in, so core trusts the
+packages beside it as the ones it comes with. Without -clients, -core also builds and packs the
+coding-tool add-ons as with -clients build. It cannot be used with -dir or -app-tools.
+-core-platform names the platform to build core for (default: the single -platforms entry, or the
+platform this runs on) and -core-ldflags gives it further linker flags, such as
+-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=1.2.3.
 
 With -app-tools it packs the desktop app's native tools under ./app-tools instead, for each
 platform a tool's manifest names among -platforms, from the program built beforehand at
@@ -103,9 +114,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 	out := flags.String("out", "", "output folder (required)")
 	platformsFlag := flags.String("platforms", runtime.GOOS+"/"+runtime.GOARCH, "comma-separated GOOS/GOARCH platforms (default: the host platform)")
 	extensionsFlag := flags.String("extensions", "", "comma-separated extension folder names to pack (default: all)")
-	clientsFlag := flags.String("clients", "", "also pack coding-tool add-ons (kind client) under ./app-tools into bundled/, from programs built in this folder as <folder>/<goos>-<goarch>/<program>")
+	clientsFlag := flags.String("clients", "", "also pack coding-tool add-ons (kind client) under ./app-tools into bundled/, from programs built in this folder as <folder>/<goos>-<goarch>/<program>, or from source with \"build\"")
 	appToolsFlag := flags.String("app-tools", "", "pack the app's native tools from the programs built in this folder, as <folder>/<goos>-<goarch>/<program>")
 	dirFlag := flags.String("dir", "", "pack the packages in this folder's subfolders instead of ./extensions (tier unverified, or verified with -sign-key)")
+	coreFlag := flags.Bool("core", false, "also build ./cmd/pluxy into <folder>/pluxy with the bundled index's digest stamped in, and pack coding-tool add-ons unless -clients is given")
+	corePlatformFlag := flags.String("core-platform", "", "with -core: the GOOS/GOARCH to build core for (default: the single -platforms entry, or the host platform)")
+	coreLdflagsFlag := flags.String("core-ldflags", "", "with -core: further linker flags for core, such as -X .../buildinfo.Version=1.2.3")
 	signKeyFlag := flags.String("sign-key", "", "the secret key file (made by -keygen) that signs the index")
 	keygenFlag := flags.String("keygen", "", "make a key pair, <path>.key and <path>.pub, and print the key ID and public key")
 	signFlag := flags.String("sign", "", "sign this existing registry index in place with -sign-key and write <index.json>.sig")
@@ -156,6 +170,29 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	corePlatform := ""
+	if *coreFlag || *coreLdflagsFlag != "" || given["core-platform"] {
+		if !*coreFlag {
+			return errors.New("-core-platform and -core-ldflags need -core")
+		}
+		if given["core-platform"] {
+			named, err := parsePlatforms(*corePlatformFlag)
+			if err != nil {
+				return fmt.Errorf("-core-platform: %w", err)
+			}
+			if len(named) != 1 {
+				return errors.New("-core-platform names one platform")
+			}
+			corePlatform = named[0]
+		} else if len(platforms) == 1 {
+			corePlatform = platforms[0]
+		} else {
+			corePlatform = runtime.GOOS + "/" + runtime.GOARCH
+		}
+		if !slices.Contains(platforms, corePlatform) {
+			return fmt.Errorf("-core-platform %s is not among -platforms (%s)", corePlatform, strings.Join(platforms, ","))
+		}
+	}
 	var root string
 	var extensions []extension
 	if *dirFlag != "" {
@@ -164,6 +201,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 		if *clientsFlag != "" {
 			return errors.New("-clients cannot be used with -dir")
+		}
+		if *coreFlag {
+			return errors.New("-core cannot be used with -dir")
 		}
 		if extensions, err = readExtensions(*dirFlag, true); err != nil {
 			return fmt.Errorf("-dir: %w", err)
@@ -179,10 +219,23 @@ func run(args []string, stdout, stderr io.Writer) error {
 			if *clientsFlag != "" {
 				return errors.New("-clients cannot be used with -app-tools")
 			}
+			if *coreFlag {
+				return errors.New("-core cannot be used with -app-tools")
+			}
 			return packAppTools(root, *out, *appToolsFlag, platforms, *extensionsFlag, stdout)
 		}
 		if extensions, err = loadExtensions(root); err != nil {
 			return err
+		}
+	}
+	clients := *clientsFlag
+	if *coreFlag && clients == "" {
+		clients = clientsFromSource
+	}
+	if clients == clientsFromSource {
+		host := runtime.GOOS + "/" + runtime.GOARCH
+		if len(platforms) != 1 || platforms[0] != host {
+			return fmt.Errorf("-clients %s builds only for the host platform %s; pass -clients <programs> for %s", clientsFromSource, host, strings.Join(platforms, ","))
 		}
 	}
 	extensions, err = selectExtensions(extensions, *extensionsFlag, "extension")
@@ -244,8 +297,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 		ix.Packages[ext.manifest.ID] = ext.registryPackage(release, secret != nil)
 	}
-	if *clientsFlag != "" {
-		n, err := packClientTools(root, bundled, *clientsFlag, platforms, secret != nil, &ix, stdout)
+	if clients != "" {
+		programs := clients
+		if clients == clientsFromSource {
+			if programs, err = buildClientPrograms(root, buildDir, platforms, stderr); err != nil {
+				return err
+			}
+		}
+		n, err := packClientTools(root, bundled, programs, platforms, secret != nil, &ix, stdout)
 		if err != nil {
 			return err
 		}
@@ -268,7 +327,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	} else if err := os.Remove(indexPath + packages.SignatureSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	sum := sha256.Sum256(body)
 	fmt.Fprintf(stdout, "wrote %d archives and %s\n", count, indexPath)
+	if *coreFlag {
+		if err := buildCore(root, *out, corePlatform, hex.EncodeToString(sum[:]), *coreLdflagsFlag, stdout, stderr); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -491,6 +556,31 @@ func buildProgram(dir, pkg, out, goos, goarch string, stderr io.Writer) error {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("building %s for %s/%s: %w", pkg, goos, goarch, err)
 	}
+	return nil
+}
+
+const buildinfoPackage = "github.com/stdotwork/pluxy/next/internal/buildinfo"
+
+func buildCore(root, out, platform, digest, extra string, stdout, stderr io.Writer) error {
+	goos, goarch, _ := strings.Cut(platform, "/")
+	name := "pluxy"
+	if goos == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(out, name)
+	ldflags := []string{"-s", "-w"}
+	if extra = strings.TrimSpace(extra); extra != "" {
+		ldflags = append(ldflags, extra)
+	}
+	ldflags = append(ldflags, "-X "+buildinfoPackage+".BundledIndex="+digest)
+	cmd := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-ldflags", strings.Join(ldflags, " "), "-o", path, "./cmd/pluxy")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
+	cmd.Stdout, cmd.Stderr = stderr, stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("building ./cmd/pluxy for %s: %w", platform, err)
+	}
+	fmt.Fprintf(stdout, "built %s\n", path)
 	return nil
 }
 

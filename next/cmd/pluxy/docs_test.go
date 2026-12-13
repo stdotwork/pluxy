@@ -502,6 +502,9 @@ func docsQuickStart(t *testing.T) {
 			if out != "" {
 				built[strings.TrimSuffix(path.Base(filepath.ToSlash(out)), ".exe")] = true
 			}
+			if fields[1] == "run" && pkg == "./cmd/pluxy-pack" && slices.Contains(flags, "core") && slices.Contains(flags, "out") {
+				built["pluxy"] = true
+			}
 			if fields[1] == "run" {
 				src := ""
 				for _, f := range goFiles {
@@ -528,7 +531,7 @@ func docsQuickStart(t *testing.T) {
 		}
 	}
 	if !built["pluxy"] {
-		t.Errorf("README.md's quick start never builds pluxy (go build -o <folder>/pluxy ./cmd/pluxy), or the line is not in a bash block of %q", quickHead)
+		t.Errorf("README.md's quick start never builds pluxy (go run ./cmd/pluxy-pack -out <folder> -core or go build -o <folder>/pluxy ./cmd/pluxy), or the line is not in a bash block of %q", quickHead)
 	}
 }
 

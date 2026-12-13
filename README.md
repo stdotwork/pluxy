@@ -32,18 +32,19 @@ desktop app share one interface, starting with a guided setup.
 ## Quick start
 
 This builds pluxy from source and sends one request through it. You need
-[Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12 or newer and
-[Bun](https://bun.sh) 1.4.3. The commands are for a Linux or macOS shell; CI tests pluxy
+[Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12 or newer,
+[Bun](https://bun.sh) 1.4.3 and [Rust](https://rustup.rs) 1.89 or newer (for the coding-tool
+add-ons). The commands are for a Linux or macOS shell; CI tests pluxy
 on Linux and Windows, and not on macOS at the moment.
 
-Build core with the panel inside it, and the provider extensions beside it:
+Build core with the panel inside it, with the provider extensions and coding-tool add-ons packed
+beside it:
 
 ```bash
 git clone https://github.com/stdotwork/pluxy.git pluxy-src
 cd pluxy-src/next
 go generate ./internal/panel
-go run ./cmd/pluxy-pack -out ~/pluxy
-go build -o ~/pluxy/pluxy ./cmd/pluxy
+go run ./cmd/pluxy-pack -out ~/pluxy -core
 ```
 
 Start it. The first start writes `config.json` in pluxy's home (`~/.local/share/pluxy` on Linux,
