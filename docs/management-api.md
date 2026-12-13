@@ -263,6 +263,7 @@ saves nothing and asks you to refresh the file and make your edits again.
 A change made with the structured calls (client keys, management key, settings, chains) writes the
 file out again. A `config.yaml` keeps its comments and the order of its keys, and is written with
 two-space indents and no blank lines; a JSON config keeps the order of its keys and its indent.
+A call may send `X-Pluxy-Client` (`cli`, `panel` or `app`); the `pluxy` command, the panel and the app do, and config history records it.
 `PUT /config` writes the document as sent, except that a management key in clear in it is written as
 its hash ([Where the key is kept](#where-the-key-is-kept)).
 
@@ -273,6 +274,9 @@ to `remote-management.secret-key` when only that is there.
 | Call | What it does |
 | --- | --- |
 | `GET /config` | `{"format", "hash", "content"}`: `format` is `json` or `yaml`, `hash` is the SHA-256 of the file as `sha256:<hex>`, and `content` is the file with each secret replaced by a placeholder such as `pluxy-redacted-4f1c...`. 422 `invalid_config` when the file does not parse |
+| `GET /config/history` | `{"entries": [...]}`, newest first: each `{"id", "at", "by", "why", "hash", "sections", "current"}`, the last 50 versions of the config file that core ran, whoever changed them. `by` is `cli`, `panel` or `app` (the program named by the `X-Pluxy-Client` header of the call), `api` (a call that names none of those), `file` (the file edited by hand and read again), `start` (the file core found at a start that is not the last one kept) or `core` (core itself, such as a setup step); `why` is core's own note (`management API: settings`); `sections` are the top-level keys that changed; `current` marks the version core runs. A version is kept once core runs it, so a refused change is not there, and a change that leaves the file as it was is not either. They are in `state/config-history/`, with the client keys and the management key left out |
+| `GET /config/history/{id}` | One version: the entry with `format`, `content` (the version with its secrets replaced by placeholders, as `GET /config` shows them, and no client keys or management key) and `now` (the file core runs, shown the same way), for a client to show what restoring would change. 404 `not_found` when no such version is kept, 400 `invalid_request` for an `id` that is not a number |
+| `POST /config/history/{id}/restore` | Puts that version back as a new change, through the same steps as `PUT /config`: core prepares it, and writes it only when it is ready to serve. The client keys, their labels and the management key stay as they are now, so a restore never lets a removed key back in or locks out the key in use. 200 `{"restored": <id>, "changed": <bool>}`, `changed` false when the file was already that version. 409 `conflict` when the version is of the other file format, 412 or 409 as for `PUT /config` with `If-Match`, 422 `refused` when core refuses the file now |
 | `POST /config/validate` | `{"content": "..."}`: checks a document as a reload would, without starting extensions or writing anything, with placeholders put back as `PUT /config` puts them. 200 with `{"valid": true, "notices": [...]}`, the `notices` being what a load logs (a `config.yaml`'s unsupported settings, a JSON config's unknown keys, weak or example client keys), or `{"valid": false, "error": "..."}` for a document core would refuse, including one with a placeholder where its secret is not (see [Placeholders](#placeholders)). A refused document is not a 4xx here; only a placeholder that matches no secret in the file now is 409 `conflict`. 400 `invalid_request` when `content` is missing |
 | `PUT /config` | `{"content": "...", "base_hash": "..."}`: replaces the file with the document and applies it. 200 with the file as `GET /config` shows it. 409 `conflict` when `base_hash` is set and the file has changed since, or a placeholder's secret is no longer in the file; 422 `refused` when core refuses the document, naming the line where it can; a refused document writes nothing |
 | `GET /routing/strategies` | `{"strategies": [...], "selected", "in_use"}`: core's built-in strategies, then those of the packages that are turned on, each with `id` (the value `routing.strategy` takes), `title`, `summary`, `built_in` or `package`, and `selected`. `selected` is the strategy the config names (core's default when it names none); `in_use` is the one routing uses, which is core's default while the selected package strategy is not installed or turned off |
@@ -1602,8 +1606,8 @@ the exit code or failure and the time it took.
 
 ## Themes
 
-A theme is a JSON object. Core stores user-added themes and the selected theme's ID; the three
-built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`) are held by the UI, not by core.
+A theme is a JSON object. Core stores user-added themes and the selected theme's ID, and lists the
+three built-in themes (`pluxy/default`, `pluxy/paper`, `pluxy/terminal`), whose files the UI holds.
 An enabled package can also bring themes ([`docs/extensions.md`](extensions.md)). A package theme's
 ID is the package's ID and the theme's name, `<publisher>/<name>/<theme>`, such as
 `acme/themes/dusk`; it is read only, and it is gone once the package is disabled or removed, or
@@ -1612,14 +1616,16 @@ package theme that is no longer listed is cleared, so the default theme is used.
 
 | Call | What it does |
 | --- | --- |
-| `GET /themes` | `{"current": "<id>", "themes": [{"id", "name", "bytes", "source", "package"}]}`: the selected theme, the stored themes (`source` `stored`) and the themes of enabled packages (`source` `package`, with the package's ID in `package`), sorted by ID |
+| `GET /themes` | `{"current": "<id>", "themes": [{"id", "name", "bytes", "source", "package"}]}`: the selected theme, the built-in themes (`source` `built-in`, `bytes` 0), the stored themes (`source` `stored`) and the themes of enabled packages (`source` `package`, with the package's ID in `package`), sorted by ID |
 | `GET /themes/{publisher}/{name}` | One stored theme's JSON, unchanged. 404 `not_found` when none is stored |
 | `PUT /themes/{publisher}/{name}` | Stores the theme: the body is one JSON object, up to 256 KiB, and at most 64 themes are stored. Replies `{"id", "name", "bytes", "source"}`. 422 `refused` for a built-in theme's ID, or past 64 themes |
 | `DELETE /themes/{publisher}/{name}` | Removes a stored theme and clears `current` if it was selected: 204. 404 `not_found` when none is stored |
 | `GET /themes/{publisher}/{name}/{theme}` | One package theme's JSON, as the package holds it. 404 `not_found` when no enabled package has it |
 | `PUT /themes/{publisher}/{name}/{theme}` | 422 `refused`: package themes are read only. The message says how to take them away or keep a copy |
 | `DELETE /themes/{publisher}/{name}/{theme}` | 422 `refused` for a theme of an enabled package, which is read only; 404 `not_found` when no enabled package has it |
-| `PUT /theme` | `{"id": "<id>"}` selects a theme; an empty `id` clears the selection. Core takes a stored theme, a theme of an enabled package, a built-in theme, and any other two-part ID whose publisher is `pluxy`, since a newer UI may hold a built-in this core does not list. Any other ID is 404 `not_found` and the selection stays. Replies `{"id": "<id>"}` |
+| `PUT /theme` | `{"id": "<id>"}` selects a theme; an empty `id` clears the selection. Core takes a stored theme, a theme of an enabled package or a built-in theme. Any other ID, `pluxy/nonexistent` too, is 404 `not_found` and the selection stays. Replies `{"id": "<id>"}` |
+| `GET /appearance` | The look every panel and app window of this core follows: `{"theme", "mode", "plans", "density", "layout", "saved"}`. `mode` is `system`, `light` or `dark` (empty until one is chosen, which windows read as `system`); `plans` is the plan badges' look, `accent`, `metal` or `ink` (empty: the theme draws them); `density` is a number from 0.5 to 2 (empty: the theme's own); `layout` holds the options the person set, among `frame` (`inset`, `flat`), `nav` (`sidebar`, `rail`, `top`), `list` (`table`, `cards`), `detail` (`side`, `below`), `width` (`wide`, `full`, `narrow`) and `tabs` (`top`, `side`); `saved` is false until something was set. A window's own CSS and safe mode are not kept here |
+| `PATCH /appearance` | Changes what the body names (`theme`, `mode`, `plans`, `density`, `layout` with any of its options) and replies as `GET` does. An empty string or `null` puts a value back to the theme's own. 400 `invalid_request` for a value or name it does not take, and 404 `not_found` for an unknown `theme`; a refused change changes nothing. It is kept in `state/appearance.json`. Windows read it again when they come to the front |
 
 ## What client replies carry
 

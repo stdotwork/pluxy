@@ -411,3 +411,75 @@ test("a VS Code theme is added as the T3 Code file it turns into", async () => {
   expect(JSON.parse(themes.exportFile().text)).toEqual(s.core.files.get("vscode/reef"));
   expect(await themes.addTheme(text)).toEqual({ replaced: false });
 });
+
+test("light or dark, plan badges, density and layout follow core, so a second window shows the same", async () => {
+  const s = setup();
+  s.core.appearance = {
+    theme: "",
+    mode: "dark",
+    plans: "metal",
+    density: "0.8",
+    layout: { list: "cards", nav: "rail" },
+    saved: true,
+  };
+  const themes = s.state();
+  expect(themes.choices.appearance).toBe("system");
+  themes.connect();
+  await until(() => themes.choices.appearance === "dark");
+  expect(themes.choices.plans).toBe("metal");
+  expect(themes.choices.density).toBe("0.8");
+  expect(themes.choices.layout).toEqual({ list: "cards", nav: "rail" });
+  expect(s.core.patches).toEqual([]);
+
+  const other = setup();
+  other.core.appearance = s.core.appearance;
+  const second = other.state();
+  second.connect();
+  await until(() => second.choices.appearance === "dark");
+  expect(second.choices).toEqual(themes.choices);
+});
+
+test("a change is sent to core, and CSS stays in this window", async () => {
+  const s = setup();
+  const themes = s.state();
+  themes.connect();
+  await until(() => s.core.count("GET /appearance") === 1);
+
+  themes.set({ appearance: "light", plans: "ink" });
+  themes.setLayout("list", "cards");
+  themes.set({ css: "body { margin: 0 }" });
+  await until(() => s.core.patches.length === 2);
+  expect(s.core.appearance.mode).toBe("light");
+  expect(s.core.appearance.plans).toBe("ink");
+  expect(s.core.appearance.layout).toEqual({ list: "cards" });
+  expect(JSON.stringify(s.core.patches)).not.toContain("margin");
+
+  themes.resetLayout();
+  await until(() => s.core.patches.length === 3);
+  expect(s.core.appearance.layout).toEqual({});
+  expect(themes.choices.css).toBe("body { margin: 0 }");
+});
+
+test("what this window chose before core kept it moves to core once", async () => {
+  const s = setup({ choices: JSON.stringify({ appearance: "dark", layout: { frame: "flat" } }) });
+  const themes = s.state();
+  themes.connect();
+  await until(() => s.core.appearance.saved);
+  expect(s.core.appearance.mode).toBe("dark");
+  expect(s.core.appearance.layout).toEqual({ frame: "flat" });
+  expect(themes.choices.appearance).toBe("dark");
+});
+
+test("a change core refuses is said, not hidden", async () => {
+  const s = setup();
+  const themes = s.state();
+  themes.connect();
+  await until(() => s.core.count("GET /appearance") === 1);
+  s.core.instead = (method, path) =>
+    method === "PATCH" && path === "/appearance"
+      ? { status: 400, error: { code: "invalid_request", message: "mode is not valid" } }
+      : undefined;
+  themes.set({ appearance: "light" });
+  await until(() => themes.problem !== undefined);
+  expect(themes.problem).toContain("mode is not valid");
+});

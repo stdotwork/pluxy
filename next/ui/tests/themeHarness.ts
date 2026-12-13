@@ -8,6 +8,15 @@ export class FakeCore {
   files = new Map<string, unknown>();
   packages: { id: string; title?: string }[] = [];
   fromPackage = new Map<string, string>();
+  appearance = {
+    theme: "",
+    mode: "",
+    plans: "",
+    density: "",
+    layout: {} as Record<string, string>,
+    saved: false,
+  };
+  patches: unknown[] = [];
   calls: string[] = [];
   instead: (method: Method, path: string) => Reply<unknown> | undefined = () => undefined;
 
@@ -29,6 +38,23 @@ export class FakeCore {
     }
     if (method === "GET" && path === "/packages") {
       return { status: 200, body: { packages: this.packages } };
+    }
+    if (method === "GET" && path === "/appearance") return { status: 200, body: this.appearance };
+    if (method === "PATCH" && path === "/appearance") {
+      const patch = body as {
+        mode?: string;
+        plans?: string;
+        density?: string;
+        layout?: Record<string, string | null>;
+      };
+      this.patches.push(patch);
+      const { layout, ...rest } = patch;
+      Object.assign(this.appearance, rest, { saved: true });
+      for (const [option, value] of Object.entries(layout ?? {})) {
+        if (value) this.appearance.layout[option] = value;
+        else delete this.appearance.layout[option];
+      }
+      return { status: 200, body: this.appearance };
     }
     if (method === "PUT" && path === "/theme") {
       this.current = (body as { id: string }).id;

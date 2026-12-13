@@ -17,7 +17,25 @@ export interface ConfigValidation {
   notices?: string[];
   error?: string;
 }
+export interface ConfigHistoryEntry {
+  id: number;
+  at: string;
+  by: string;
+  why: string;
+  hash: string;
+  sections?: string[];
+  current: boolean;
+}
+export interface ConfigHistoryVersion extends ConfigHistoryEntry {
+  format: "json" | "yaml";
+  content: string;
+  now: string;
+}
 export const configApi = (host: Host) => ({
+  configHistory: () => host.call<{ entries: ConfigHistoryEntry[] }>("GET", "/config/history"),
+  configRevision: (id: number) => host.call<ConfigHistoryVersion>("GET", `/config/history/${id}`),
+  restoreConfig: (id: number) =>
+    host.call<{ restored: number; changed: boolean }>("POST", `/config/history/${id}/restore`),
   config: () => host.call<ConfigDocument>("GET", "/config"),
   validateConfig: (content: string) => host.call<ConfigValidation>("POST", "/config/validate", { content }),
   saveConfig: (content: string, base_hash: string) =>

@@ -716,6 +716,7 @@ impl Client {
                 Some(tag) => r.header("If-Match", tag),
                 None => r,
             };
+            let r = r.header("X-Pluxy-Client", "app");
             if key.is_empty() {
                 r
             } else {
