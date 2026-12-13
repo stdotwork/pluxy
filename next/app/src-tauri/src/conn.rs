@@ -2202,6 +2202,44 @@ impl Connection {
         self.error.clone().map_or(Ok(()), Err)
     }
 
+    pub fn follow_listen(&mut self, listen: &str) -> Result<bool, String> {
+        if self.working || self.settings.mode != Some(Mode::Managed) {
+            return Ok(false);
+        }
+        let next_addr: SocketAddr = if let Ok(a) = listen.parse() {
+            a
+        } else if let Some(Ok(port)) = listen.strip_prefix("localhost:").map(str::parse::<u16>) {
+            SocketAddr::from(([127, 0, 0, 1], port))
+        } else {
+            return Ok(false);
+        };
+        let connect_addr = if next_addr.ip().is_unspecified() {
+            match next_addr {
+                SocketAddr::V4(v4) => SocketAddr::from(([127, 0, 0, 1], v4.port())),
+                SocketAddr::V6(v6) => SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v6.port())),
+            }
+        } else {
+            next_addr
+        };
+        let next_base = format!("http://{connect_addr}");
+        if self.client.as_ref().map(Client::base) == Some(next_base.as_str()) {
+            return Ok(false);
+        }
+        if let Some(core) = self.managed.as_mut() {
+            let client = Client::for_core(&next_base, core)?;
+            core.set_base(next_base);
+            self.client = Some(client);
+            self.revision += 1;
+            return Ok(true);
+        }
+        if self.background && self.client.is_some() {
+            self.client = Some(Client::new(&next_base, None));
+            self.revision += 1;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     pub(crate) fn prepare_key(&self, change: Option<Change>) -> Result<KeyTarget, String> {
         let ch = change.unwrap_or_else(|| Change {
             mode: self.settings.mode,

@@ -55,7 +55,9 @@ fn status_text(v: &View) -> String {
         return "pluxy: Waiting for the keyring".into();
     }
     match (v.mode, &v.target, &v.core) {
-        (Some(Mode::Managed), Some(_), Some(c)) if c.state == "running" => "pluxy: Running".into(),
+        (Some(Mode::Managed), Some(t), Some(c)) if c.state == "running" => {
+            format!("pluxy: Running ({})", host_of(t))
+        }
         (Some(Mode::Managed), _, Some(c)) if c.state == "missing" => "pluxy: Not installed".into(),
         (Some(Mode::Managed), _, Some(c)) if c.state == "paused" => {
             "pluxy: Stopped restarting".into()
