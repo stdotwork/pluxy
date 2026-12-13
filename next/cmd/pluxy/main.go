@@ -467,7 +467,7 @@ type initFlags struct {
 func defineInitFlags(fs *flag.FlagSet) initFlags {
 	return initFlags{
 		config: fs.String("config", "", "where to write the config file (default: config.json in pluxy's home; when this folder has a config.json, that one); an existing file is never replaced"),
-		port:   fs.Int("port", 0, "the port core listens on (default: 7589, or a free port when 7589 is taken; 0: a free port)"),
+		port:   fs.Int("port", 0, "the port core listens on (default: 7589, or the next free port when 7589 is taken; 0: a free port)"),
 		asJSON: fs.Bool("json", false, "print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as {\"error\":{\"code\",\"message\"}}"),
 	}
 }
@@ -604,6 +604,17 @@ func defaultBundled() string {
 }
 
 func run(o serveOptions) error {
+	for {
+		restart, err := runOnce(o)
+		if err != nil || !restart {
+			return err
+		}
+		o.listen = listenFlag{}
+		log.Print("restarting")
+	}
+}
+
+func runOnce(o serveOptions) (restart bool, err error) {
 	configPath, byRule, safeMode, watch, bundled, listenFD, tries := o.configPath, o.byRule, o.safeMode, o.watch, o.bundled, o.listenFD, o.tries
 	if bundled == "" {
 		bundled = defaultBundled()
@@ -620,7 +631,7 @@ func run(o serveOptions) error {
 	if listenFD >= 0 {
 		l, err := listen("", listenFD)
 		if err != nil {
-			return err
+			return false, err
 		}
 		ln = l
 	}
@@ -637,7 +648,7 @@ func run(o serveOptions) error {
 		if ln != nil {
 			ln.Close()
 		}
-		return err
+		return false, err
 	}
 	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs})
 	if err != nil {
@@ -649,9 +660,10 @@ func run(o serveOptions) error {
 		if !safeMode && !errors.As(err, &store) && !errors.As(err, &config) {
 			err = fmt.Errorf("%w (start with -safe-mode to run without extensions)", err)
 		}
-		return err
+		return false, err
 	}
 	defer c.Stop()
+	c.SetInheritedListen(listenFD >= 0)
 	cfg := c.Config()
 	if safeMode {
 		log.Print("safe mode: no extension runs")
@@ -666,14 +678,14 @@ func run(o serveOptions) error {
 
 	if ln == nil {
 		if ln, err = listen(listenAddress(cfg.Listen, o.listen), -1); err != nil {
-			return err
+			return false, err
 		}
 	}
 	c.SetListenAddr(ln.Addr().String())
 	pagesLn, err := net.Listen("tcp", cfg.ExtensionPages.Listen)
 	if err != nil {
 		ln.Close()
-		return fmt.Errorf("extension_pages.listen: %w", err)
+		return false, fmt.Errorf("extension_pages.listen: %w", err)
 	}
 	c.SetPagesPort(pagesLn.Addr().(*net.TCPAddr).Port)
 	mux := http.NewServeMux()
@@ -697,7 +709,7 @@ func run(o serveOptions) error {
 	if err != nil {
 		ln.Close()
 		pagesLn.Close()
-		return err
+		return false, err
 	}
 	srv := newHTTPServer(server.WithClientIP(c.Config, mux))
 	srv.TLSConfig = tlsConfig
@@ -759,15 +771,19 @@ func run(o serveOptions) error {
 	listeners := newListenerSet(srv, tlsConfig != nil, errc)
 	listeners.serve(ln)
 	c.SetListeners(listeners)
+	c.SetCanRestart(listenFD < 0)
 	if len(tries) > 0 {
 		go tryOnStart(ctx, c, tries)
 	}
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
 	select {
 	case err := <-errc:
-		return err
+		return false, err
 	case <-c.StopAsked():
 		log.Print("stop asked for through the management API")
+	case <-c.RestartAsked():
+		log.Print("restart asked for through the management API")
+		restart = true
 	case <-ctx.Done():
 	}
 	log.Print("shutting down")
@@ -775,9 +791,9 @@ func run(o serveOptions) error {
 	defer cancel()
 	_ = pagesSrv.Shutdown(shutdownCtx)
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return err
+		return false, err
 	}
 	srv.Close()
 	pagesSrv.Close()
-	return nil
+	return restart, nil
 }
