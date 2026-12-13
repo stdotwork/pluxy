@@ -1,6 +1,9 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/packages"
 )
@@ -414,5 +418,153 @@ func main() {
 	}
 	if strings.TrimSpace(string(got)) != wantDigest {
 		t.Fatalf("core printed %q, want %q", strings.TrimSpace(string(got)), wantDigest)
+	}
+}
+
+func readCoreArchive(t *testing.T, path string) map[string]struct {
+	mode int64
+	body []byte
+} {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]struct {
+		mode int64
+		body []byte
+	}{}
+	var order []string
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Typeflag != tar.TypeReg || h.Uid != 0 || h.Gid != 0 || !h.ModTime.Equal(time.Unix(0, 0)) {
+			t.Errorf("%s: type %c, owner %d:%d, time %v; want a regular file owned by root with no date", h.Name, h.Typeflag, h.Uid, h.Gid, h.ModTime)
+		}
+		files[h.Name] = struct {
+			mode int64
+			body []byte
+		}{h.Mode, body}
+		order = append(order, h.Name)
+	}
+	if !slices.IsSorted(order) {
+		t.Errorf("the archive's files are not sorted: %v", order)
+	}
+	return files
+}
+
+func TestPackCoreArchiveHoldsCoreItsBundledFolderAndTheNotices(t *testing.T) {
+	root := fakeCoreModule(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(root), noticesFile), []byte("notices\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	programs := t.TempDir()
+	writeClientTool(t, root, programs, "codex", "pluxy/codex-setup", "Codex CLI", "Points Codex CLI at pluxy.", kindClient, "bin/codex-setup")
+
+	_, out, err := packed(t, root, "-core", "-clients", programs, "-core-archive", "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := "pluxy-1.2.3-" + runtime.GOOS + "-" + runtime.GOARCH
+	archive := filepath.Join(out, top+".tar.gz")
+	files := readCoreArchive(t, archive)
+
+	program := top + "/pluxy"
+	if runtime.GOOS == "windows" {
+		program += ".exe"
+	}
+	if f, ok := files[program]; !ok || f.mode != 0o755 {
+		t.Errorf("%s in the archive: %v, mode %o", program, ok, f.mode)
+	}
+	index, err := os.ReadFile(filepath.Join(out, "bundled", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := files[top+"/bundled/index.json"]; !bytes.Equal(f.body, index) || f.mode != 0o644 {
+		t.Errorf("the archive's bundled/index.json is not the one core was stamped with")
+	}
+	if f := files[top+"/"+noticesFile]; string(f.body) != "notices\n" {
+		t.Errorf("notices in the archive: %q", f.body)
+	}
+	for name := range files {
+		if !strings.HasPrefix(name, top+"/") {
+			t.Errorf("%s is outside the folder %s", name, top)
+		}
+	}
+	bundledFiles := 0
+	entries, err := os.ReadDir(filepath.Join(out, "bundled"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if _, ok := files[top+"/bundled/"+e.Name()]; !ok {
+			t.Errorf("bundled/%s is not in the archive", e.Name())
+		}
+		bundledFiles++
+	}
+	if len(files) != bundledFiles+2 {
+		t.Errorf("%d files in the archive, want core, the notices and %d bundled files", len(files), bundledFiles)
+	}
+
+	sum := sha256.Sum256(index)
+	got, err := exec.Command(filepath.Join(out, filepath.Base(program))).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running built core: %v: %s", err, got)
+	}
+	if want := "1.2.3 " + hex.EncodeToString(sum[:]); strings.TrimSpace(string(got)) != want {
+		t.Errorf("core printed %q, want %q: the version is stamped and the digest is the bundled index's", strings.TrimSpace(string(got)), want)
+	}
+	if !bytes.Equal(files[program].body, mustRead(t, filepath.Join(out, filepath.Base(program)))) {
+		t.Errorf("the archive holds another core than the one built")
+	}
+
+	_, again, err := packed(t, root, "-core", "-clients", programs, "-core-archive", "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(mustRead(t, archive), mustRead(t, filepath.Join(again, top+".tar.gz"))) {
+		t.Errorf("packing the same inputs twice made two different archives")
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestPackCoreArchiveRefusesWhatItCannotName(t *testing.T) {
+	root := fakeCoreModule(t)
+	programs := t.TempDir()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-core-archive", "1.2.3"}, "-core-archive needs -core"},
+		{[]string{"-core", "-clients", programs, "-core-archive", "1.2"}, "is not a version"},
+		{[]string{"-core", "-clients", programs, "-core-archive", "v1.2.3"}, "is not a version"},
+		{[]string{"-core", "-clients", programs, "-core-archive", "../1.2.3"}, "is not a version"},
+	} {
+		if _, _, err := packed(t, root, tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: %v, want an error with %q", tc.args, err, tc.want)
+		}
 	}
 }

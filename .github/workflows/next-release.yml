@@ -1,10 +1,5 @@
 name: Next release
 
-# A tag next-vX.Y.Z packs the extensions for every platform, uploads the archives and
-# registry.json to that tag's GitHub release, and pushes the container image to the GitHub
-# container registry. A pull request that touches the image, this workflow or the pack tool
-# builds the image and starts it, so a broken image fails before any tag.
-
 on:
   push:
     tags:
@@ -15,6 +10,12 @@ on:
       - 'next/.dockerignore'
       - 'next/compose.example.yaml'
       - 'next/cmd/pluxy-pack/**'
+      - 'next/cmd/pluxy/uninstall*.go'
+      - 'next/app/package.ts'
+      - 'next/app/native/appimage.ts'
+      - 'next/app/src-tauri/tauri.linux.conf.json'
+      - 'install.sh'
+      - '.github/scripts/install-check.sh'
       - '.github/workflows/next-release.yml'
 
 concurrency:
@@ -300,10 +301,145 @@ jobs:
           path: next/dist/bundled
           if-no-files-found: error
 
+  core-archive:
+    needs: build-clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: next/go.mod
+          cache: false
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.3'
+          no-cache: true
+      - name: Get the coding-tool add-ons
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: client-programs-*
+          path: client-programs
+          merge-multiple: true
+      - name: Build the web panel core embeds
+        working-directory: next
+        run: go generate ./internal/panel
+      - name: Pack core and its bundled packages for each Linux architecture
+        working-directory: next
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#next-v}"
+          else
+            version="$(jq -r .version app/core-release.json)"
+          fi
+          date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          buildinfo=github.com/stdotwork/pluxy/next/internal/buildinfo
+          mkdir -p ../core-archives
+          for arch in amd64 arm64; do
+            go run ./cmd/pluxy-pack -out "dist-core-$arch" -platforms "linux/$arch" -clients ../client-programs \
+              -core -core-archive "$version" -core-ldflags "-X $buildinfo.Commit=$GITHUB_SHA -X $buildinfo.Date=$date"
+            mv "dist-core-$arch/pluxy-$version-linux-$arch.tar.gz" ../core-archives/
+          done
+          ls -l ../core-archives
+      - name: Keep the core archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-archives
+          path: core-archives
+          if-no-files-found: error
+
+  install-check:
+    needs: core-archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: next/go.mod
+          cache: false
+      - name: Get the core archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-archives
+          path: core-archives
+      - name: Lint install.sh and run it under dash and bash
+        run: |
+          set -euo pipefail
+          shellcheck --shell=sh install.sh
+          shellcheck .github/scripts/install-check.sh
+          dash -n install.sh
+          bash --posix -n install.sh
+      - name: Install from a signed release served on this machine, update it and uninstall it
+        run: .github/scripts/install-check.sh core-archives
+
+  app-linux:
+    name: app (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install WebKitGTK, the tray library and squashfs-tools
+        uses: ./.github/actions/apt-install
+        with:
+          cache: native
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev squashfs-tools
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.3'
+          no-cache: true
+      - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - name: Build the window
+        working-directory: next/app
+        run: |
+          set -euo pipefail
+          (cd ../ui && bun install --frozen-lockfile)
+          bun install --frozen-lockfile
+          bun run build
+      - name: Build the AppImage, deb and rpm, and run the release gate on them
+        working-directory: next/app
+        run: bun package.ts linux "$GITHUB_WORKSPACE/app-bundles"
+      - name: Keep the app bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-linux-${{ matrix.arch }}
+          path: app-bundles
+          if-no-files-found: error
+
   # Only a tag runs the jobs below. Each holds only the permission it needs.
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')
-    needs: pack
+    needs: [pack, core-archive, install-check, app-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -319,10 +455,54 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not next-vX.Y.Z or next-vX.Y.Z-suffix"
             exit 1
           fi
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: next/go.mod
+          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bundled
           path: bundled
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-archives
+          path: linux-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-linux-*
+          path: linux-assets
+          merge-multiple: true
+      - name: Checksum and sign the Linux downloads
+        env:
+          SIGNING_KEY: ${{ secrets.PLUXY_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::the repository secret PLUXY_RELEASE_SIGNING_KEY is not set: install.sh cannot check a download without a signature, so this release stops here"
+            exit 1
+          fi
+          (cd linux-assets && sha256sum -- * > SHA256SUMS)
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          (cd next && go run ./cmd/pluxy-pack -sign-file "$GITHUB_WORKSPACE/linux-assets/SHA256SUMS" -sign-key "$key")
+          key_number() { printf '%s' "$1" | base64 -d | tail -c +3 | head -c 8 | od -An -tx1 | tr -d ' \n'; }
+          embedded="$(sed -n "s/^release_public_key='\(.*\)'$/\1/p" install.sh)"
+          if [ -z "$embedded" ]; then
+            echo "::error::install.sh holds no release public key (release_public_key): put the key's second line in it"
+            exit 1
+          fi
+          if [ "$(key_number "$embedded")" != "$(key_number "$(sed -n 2p linux-assets/SHA256SUMS.sig)")" ]; then
+            echo "::error::the secret PLUXY_RELEASE_SIGNING_KEY is not the key whose public half install.sh holds"
+            exit 1
+          fi
+          cat linux-assets/SHA256SUMS
       - name: Create the release if there is none, and upload
         run: |
           set -euo pipefail
@@ -337,6 +517,7 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${flags[@]}"
           fi
           gh release upload "$GITHUB_REF_NAME" bundled/*.tar.gz registry.json --clobber
+          gh release upload "$GITHUB_REF_NAME" linux-assets/* install.sh --clobber
 
   image:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')

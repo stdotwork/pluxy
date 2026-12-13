@@ -19,7 +19,14 @@ import {
 } from "node:fs";
 import { arch, homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { appImageHeader, type Pin, pinnedBytes, runtimeBytes } from "./native/appimage";
+import {
+  appImageHeader,
+  type Pin,
+  pinnedBytes,
+  RUNTIME,
+  RUNTIME_AARCH64,
+  runtimeBytes,
+} from "./native/appimage";
 import { release as coreRelease } from "./native/core-steps";
 import { signUpdate, updaterKey } from "./native/minisign";
 import { setArchive } from "./native/set-archive";
@@ -184,6 +191,26 @@ const BUNDLER_TOOLS: (Pin & { file: string })[] = [
     cache: "linuxdeploy-plugin-appimage-1-alpha-20250213-1-x86_64.AppImage",
     url: "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage",
     sha256: "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3",
+  },
+];
+const BUNDLER_TOOLS_AARCH64: (Pin & { file: string })[] = [
+  {
+    file: "AppRun-aarch64",
+    cache: "tauri-apprun-old-AppRun-aarch64",
+    url: "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-aarch64",
+    sha256: "072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578",
+  },
+  {
+    file: "linuxdeploy-07333c6-aarch64.AppImage",
+    cache: "tauri-linuxdeploy-07333c6-aarch64.AppImage",
+    url: "https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-aarch64.AppImage",
+    sha256: "556ab80baa98e600aa80f0dcedfb70bca0e1ce7e9f147fb345be3fcc3e91b2b1",
+  },
+  {
+    file: "linuxdeploy-plugin-appimage.AppImage",
+    cache: "linuxdeploy-plugin-appimage-1-alpha-20250213-1-aarch64.AppImage",
+    url: "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-aarch64.AppImage",
+    sha256: "83c292149274965a865dcd44c135cfca8ba28c6b7de3eb628d4b8b5f248af17c",
   },
 ];
 const BUNDLER_SCRIPTS = ["linuxdeploy-plugin-gtk.sh", "linuxdeploy-plugin-gstreamer.sh"];
@@ -1143,12 +1170,23 @@ export async function buildStage(
   return { ...core, addOns: tools.packages };
 }
 
+function buildOutputs(build: string): string[] {
+  const outs: string[] = [];
+  for (const name of readdirSync(build)) {
+    if (name === "pluxy-app") {
+      for (const hash of readdirSync(join(build, name))) outs.push(join(build, name, hash, "out"));
+    } else if (name.startsWith("pluxy-app-")) {
+      outs.push(join(build, name, "out"));
+    }
+  }
+  return outs;
+}
+
 function snapshots(binary: string): string {
   const bytes = readFileSync(binary);
   const build = join(targetDir, "release", "build");
-  for (const name of readdirSync(build)) {
-    const out = join(build, name, "out");
-    if (!name.startsWith("pluxy-app-") || !existsSync(join(out, "build_receipt.rs"))) continue;
+  for (const out of buildOutputs(build)) {
+    if (!existsSync(join(out, "build_receipt.rs"))) continue;
     const receipt = /PLUXY_BUILD_RECEIPT_V1:[0-9a-f]{64}/.exec(
       readFileSync(join(out, "build_receipt.rs"), "utf8"),
     );
@@ -1190,6 +1228,109 @@ function releasePackage(appImages: string[]): boolean {
   return false;
 }
 
+const LINUX_RELEASE_TARGETS: Record<
+  string,
+  { goarch: string; tools: (Pin & { file: string })[]; runtime: Pin }
+> = {
+  x64: { goarch: "amd64", tools: BUNDLER_TOOLS, runtime: RUNTIME },
+  arm64: { goarch: "arm64", tools: BUNDLER_TOOLS_AARCH64, runtime: RUNTIME_AARCH64 },
+};
+
+function onlyBundle(folder: string, extension: string): string {
+  const found = readdirSync(folder).filter((name) => name.endsWith(extension));
+  if (found.length !== 1) {
+    throw new Error(`${folder} holds ${found.length} ${extension} files, not one: ${found.join(", ")}`);
+  }
+  return join(folder, found[0] as string);
+}
+
+const BUILD_RECEIPT = /PLUXY_BUILD_RECEIPT_V1:[0-9a-f]{64}/;
+
+function buildReceipt(bytes: Uint8Array): string | undefined {
+  return BUILD_RECEIPT.exec(Buffer.from(bytes).toString("latin1"))?.[0];
+}
+
+function debCarriesBuild(deb: string, program: string): boolean {
+  const unpacked = spawnSync("sh", ["-c", 'ar p "$1" data.tar.gz | tar -xzO usr/bin/pluxy-app', "sh", deb], {
+    maxBuffer: 1 << 30,
+  });
+  if (unpacked.status !== 0) {
+    throw new Error(`could not read usr/bin/pluxy-app from ${deb}: ${unpacked.stderr}`);
+  }
+  const receipt = buildReceipt(readFileSync(program));
+  return receipt !== undefined && buildReceipt(unpacked.stdout) === receipt;
+}
+
+/** The Linux release bundles of this computer's architecture, named pluxy-app-<version>-linux-<amd64 or arm64>
+ * with .AppImage, .deb and .rpm, written to outDir after the release gate passed on the AppImage. */
+export async function linuxPackage(outDir: string): Promise<boolean> {
+  const target = process.platform === "linux" ? LINUX_RELEASE_TARGETS[process.arch] : undefined;
+  if (!target)
+    throw new Error(
+      `the Linux bundles are made on x86_64 or arm64 Linux; this is ${process.platform} ${process.arch}`,
+    );
+  mkdirSync(outDir, { recursive: true });
+  const work = mkdtempSync(join(outDir, "config-"));
+  const bundles = join(targetDir, "release", "bundle");
+  try {
+    const runtime = join(work, "runtime");
+    writeFileSync(runtime, await pinnedBytes(target.runtime), { mode: 0o600 });
+    const callerCargo = resolve(tauriDir, process.env.CARGO_HOME || join(homedir(), ".cargo"));
+    run("cargo", ["fetch", "--locked"], tauriDir, { ...process.env, CARGO_HOME: callerCargo } as Record<
+      string,
+      string
+    >);
+    const env = isolatedEnv(work, runtime, callerCargo);
+    const tools = join(env.XDG_CACHE_HOME as string, "tauri");
+    mkdirSync(tools, { mode: 0o700 });
+    for (const tool of target.tools) {
+      writeFileSync(join(tools, tool.file), await pinnedBytes(tool), { mode: 0o700 });
+    }
+    rmSync(bundles, { recursive: true, force: true });
+    run(tauri, ["build", "--ci", "--bundles", "appimage,deb,rpm", "--", "--locked"], app, env);
+    const expected = [...target.tools.map((t) => t.file), ...BUNDLER_SCRIPTS].sort();
+    const found = readdirSync(tools).sort();
+    if (JSON.stringify(found) !== JSON.stringify(expected)) {
+      throw new Error(
+        `the bundler's tools folder holds ${found.join(", ")}, not only ${expected.join(", ")}`,
+      );
+    }
+    const built = {
+      appimage: onlyBundle(join(bundles, "appimage"), ".AppImage"),
+      deb: onlyBundle(join(bundles, "deb"), ".deb"),
+      rpm: onlyBundle(join(bundles, "rpm"), ".rpm"),
+    };
+    const header = appImageHeader(built.appimage);
+    if (!header.elf || header.type !== 2) {
+      throw new Error(`${built.appimage} is not a type-2 AppImage (first bytes ${header.hex})`);
+    }
+    if (!debCarriesBuild(built.deb, join(targetDir, "release", "pluxy-app"))) {
+      throw new Error(
+        `${built.deb} holds a usr/bin/pluxy-app of another build than the one the release gate checks`,
+      );
+    }
+    mkdirSync(outDir, { recursive: true });
+    const named = (extension: string) =>
+      join(outDir, `pluxy-app-${version}-linux-${target.goarch}${extension}`);
+    copyFileSync(built.appimage, named(".AppImage"));
+    copyFileSync(built.deb, named(".deb"));
+    copyFileSync(built.rpm, named(".rpm"));
+    chmodSync(named(".AppImage"), 0o755);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  const appimage = join(outDir, `pluxy-app-${version}-linux-${target.goarch}.AppImage`);
+  const valid = releasePackage([appimage]);
+  if (valid) {
+    for (const extension of [".AppImage", ".deb", ".rpm"]) {
+      console.log(
+        `linux package: ${join(outDir, `pluxy-app-${version}-linux-${target.goarch}${extension}`)}`,
+      );
+    }
+  }
+  return valid;
+}
+
 if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   try {
@@ -1199,14 +1340,18 @@ if (import.meta.main) {
       await localBuild(resolve(args[0] ?? join(app, "local-build")));
     } else if (command === "release") {
       process.exitCode = releasePackage(args) ? 0 : 1;
+    } else if (command === "linux" && args.length === 1) {
+      process.exitCode = (await linuxPackage(resolve(args[0] as string))) ? 0 : 1;
     } else {
       console.error(
-        "usage: bun package.ts test <out-dir> | bun package.ts local [out-dir] | bun package.ts release [artifact...]",
+        "usage: bun package.ts test <out-dir> | bun package.ts local [out-dir] | bun package.ts linux <out-dir> | bun package.ts release [artifact...]",
       );
       process.exitCode = 2;
     }
   } catch (e) {
-    if (command === "release") console.log(`release-package: failed: ${(e as Error).message}`);
+    if (command === "release" || command === "linux") {
+      console.log(`release-package: failed: ${(e as Error).message}`);
+    }
     console.error(`package ${command}: ${(e as Error).message}`);
     process.exitCode = interrupted ? 130 : 1;
   }
