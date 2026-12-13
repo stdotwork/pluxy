@@ -333,7 +333,7 @@ func homePath(home, p string) string {
 	p = strings.TrimPrefix(p, `\\?\`)
 	for _, h := range []string{home, evalOr(home)} {
 		if rel, err := filepath.Rel(h, p); err == nil && filepath.IsLocal(rel) {
-			return "~/" + filepath.ToSlash(rel)
+			return displayPath("~/" + filepath.ToSlash(rel))
 		}
 	}
 	return filepath.Clean(p)

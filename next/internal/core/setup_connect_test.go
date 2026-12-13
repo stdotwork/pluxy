@@ -197,7 +197,7 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	if !reply.KeyMade || reply.Key == nil || reply.Key.Label != "Claude Code" || reply.Client.State != stateConfigured || !reply.Client.ConnectedByPluxy || !reply.Client.CanConnect {
 		t.Errorf("connect reply = %+v", reply)
 	}
-	if len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: "~/.claude/settings.json", Change: management.ClientFileChanged}) {
+	if len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.claude/settings.json"), Change: management.ClientFileChanged}) {
 		t.Errorf("connect files = %+v", reply.Files)
 	}
 	if reply.Model != "claude-sonnet-5-5" {
@@ -268,7 +268,7 @@ func TestConnectDisconnectCodex(t *testing.T) {
 	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"label":"Codex"}`)
 	var reply management.ClientConnection
 	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil ||
-		len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: "~/.codex/config.toml", Change: management.ClientFileCreated}) ||
+		len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileCreated}) ||
 		reply.Key == nil || reply.Key.Label != "Codex" || reply.Model != "gpt-6-luna" {
 		t.Fatalf("connect = %d %+v %s", rec.Code, reply, rec.Body)
 	}
@@ -309,8 +309,8 @@ func TestConnectCodexByTheCatalogURLWhenItsVersionReadsOne(t *testing.T) {
 
 	code, reply, body := connectCall(t, h, "connect", "codex")
 	if code != http.StatusOK || reply.Model != "fake-gpt-1" || len(reply.Files) != 2 ||
-		reply.Files[0] != (management.ClientConnectionFile{Path: "~/.codex/config.toml", Change: management.ClientFileChanged}) ||
-		reply.Files[1] != (management.ClientConnectionFile{Path: "~/.codex/pluxy-model-catalog.json", Change: management.ClientFileUnchanged}) ||
+		reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileChanged}) ||
+		reply.Files[1] != (management.ClientConnectionFile{Path: displayPath("~/.codex/pluxy-model-catalog.json"), Change: management.ClientFileUnchanged}) ||
 		!reply.Client.ConnectedByPluxy ||
 		reply.Client.State != stateConfigured {
 		t.Fatalf("connect = %d %s", code, body)
@@ -580,7 +580,11 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 		snip, _ := ClientSnippetFor(tool, reached, connectKey, "")
 		home := t.TempDir()
 		for _, f := range snip.Files {
-			writeTestFile(t, filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(f.Path, "~/"))), f.Content)
+			rest, ok := homeRelative(f.Path)
+			if !ok {
+				t.Fatalf("snippet path %q is not below the home folder", f.Path)
+			}
+			writeTestFile(t, filepath.Join(home, rest), f.Content)
 		}
 		if tool == "pi" {
 			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
@@ -640,7 +644,7 @@ func TestDisconnectWithNothingToPutBack(t *testing.T) {
 	}
 	connected, _ := os.ReadFile(settings)
 	code, _, body := connectCall(t, h, "disconnect", "claude-code")
-	if code != http.StatusConflict || !strings.Contains(body, "Change ~/.claude/settings.json by hand") {
+	if code != http.StatusConflict || !strings.Contains(body, "Change "+strings.ReplaceAll(displayPath("~/.claude/settings.json"), `\`, `\\`)+" by hand") {
 		t.Fatalf("disconnect with the add-on's copy lost = %d %s, want 409 saying what to change", code, body)
 	}
 	if b, _ := os.ReadFile(settings); string(b) != string(connected) {
@@ -690,8 +694,8 @@ func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
 	installClientTools(t, h)
 	code, reply, body := connectCall(t, h, "connect", "codex")
 	if code != http.StatusOK || len(reply.Files) != 2 ||
-		reply.Files[0] != (management.ClientConnectionFile{Path: "~/.codex/config.toml", Change: management.ClientFileCreated}) ||
-		reply.Files[1] != (management.ClientConnectionFile{Path: "~/.codex/pluxy-model-catalog.json", Change: management.ClientFileCreated}) {
+		reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileCreated}) ||
+		reply.Files[1] != (management.ClientConnectionFile{Path: displayPath("~/.codex/pluxy-model-catalog.json"), Change: management.ClientFileCreated}) {
 		t.Fatalf("connect with no ~/.codex = %d %s", code, body)
 	}
 	if reply.Client.State != stateConfigured {
@@ -850,8 +854,8 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 func TestHomePathKeepsNativeSeparatorsOutsideHome(t *testing.T) {
 	home := t.TempDir()
 	inHome := filepath.Join(home, ".claude", "settings.json")
-	if got := homePath(home, inHome); got != "~/.claude/settings.json" {
-		t.Errorf("homePath(inHome) = %q, want ~/.claude/settings.json", got)
+	if got := homePath(home, inHome); got != displayPath("~/.claude/settings.json") {
+		t.Errorf("homePath(inHome) = %q, want %q", got, displayPath("~/.claude/settings.json"))
 	}
 	outside := filepath.Join(t.TempDir(), "claude", "settings.json")
 	if got := homePath(home, outside); got != outside {

@@ -89,7 +89,7 @@ func inspectOpenCode(home, coreURL string) (string, string) {
 			name = "opencode.json"
 		}
 	}
-	display := "~/.config/opencode/" + name
+	display := displayPath("~/.config/opencode/" + name)
 	b, err := readClientFile(filepath.Join(dir, name))
 	switch {
 	case errors.Is(err, errNoFile):
@@ -313,7 +313,7 @@ func piSource(entry any) (string, bool) {
 }
 
 func inspectPi(home, coreURL string) (string, string) {
-	const display = "~/.pi/agent/settings.json"
+	display := displayPath("~/.pi/agent/settings.json")
 	agent := filepath.Join(home, ".pi", "agent")
 	cfg, ok := piObject(filepath.Join(agent, "cliproxyapi.json"))
 	if !ok || !stringOrAbsent(cfg, "baseUrl") || !stringOrAbsent(cfg, "apiKey") || !stringOrAbsent(cfg, "providerId") {
@@ -421,7 +421,7 @@ func inspectOMP(home, coreURL string) (string, string) {
 	agent := filepath.Join(home, ".omp", "agent")
 	modelsName, modelsOld := ompFile(agent, "models.json", "models.yml", "models.yaml")
 	configName, configOld := ompFile(agent, "settings.json", "config.yml", "config.yaml")
-	display := "~/.omp/agent/" + modelsName
+	display := displayPath("~/.omp/agent/" + modelsName)
 	if modelsOld || configOld {
 		return display, stateRefused
 	}

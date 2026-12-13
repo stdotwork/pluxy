@@ -753,6 +753,7 @@ type SetupLastImport struct {
 type SetupCore struct {
 	Listen               string `json:"listen"`
 	ReachableFromNetwork bool   `json:"reachable_from_network"`
+	OS                   string `json:"os"`
 }
 
 type SetupPick struct {

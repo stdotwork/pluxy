@@ -192,9 +192,9 @@ func TestClientSnippetsReadAsConfigured(t *testing.T) {
 				t.Fatalf("no snippet for %s", tool)
 			}
 			for _, f := range snip.Files {
-				rest, ok := strings.CutPrefix(f.Path, "~/")
+				rest, ok := homeRelative(f.Path)
 				if !ok {
-					t.Fatalf("snippet path %q is not below ~", f.Path)
+					t.Fatalf("snippet path %q is not below the home folder", f.Path)
 				}
 				writeTestFile(t, filepath.Join(home, rest), f.Content)
 			}
@@ -1006,6 +1006,35 @@ func TestSetupStalledRegistry(t *testing.T) {
 	}
 }
 
+func homeRelative(p string) (string, bool) {
+	if rest, ok := strings.CutPrefix(p, `%USERPROFILE%\`); ok {
+		return filepath.FromSlash(strings.ReplaceAll(rest, `\`, "/")), true
+	}
+	rest, ok := strings.CutPrefix(p, "~/")
+	return filepath.FromSlash(rest), ok
+}
+
+func TestDisplayPathOnWindowsNamesTheProfileFolder(t *testing.T) {
+	for _, tc := range []struct{ goos, in, want string }{
+		{"windows", "~/.claude/settings.json", `%USERPROFILE%\.claude\settings.json`},
+		{"windows", "~", `%USERPROFILE%`},
+		{"windows", `%LOCALAPPDATA%\hermes\config.yaml`, `%LOCALAPPDATA%\hermes\config.yaml`},
+		{"windows", `C:\Users\a\x.json`, `C:\Users\a\x.json`},
+		{"linux", "~/.claude/settings.json", "~/.claude/settings.json"},
+		{"darwin", "~/.codex/config.toml", "~/.codex/config.toml"},
+	} {
+		if got := displayPathOn(tc.goos, tc.in); got != tc.want {
+			t.Errorf("displayPathOn(%s, %q) = %q, want %q", tc.goos, tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSetupCoreNamesTheSystemItRunsOn(t *testing.T) {
+	if got := setupCoreInfo("127.0.0.1:8317").OS; got != runtime.GOOS {
+		t.Errorf("core.os = %q, want %q", got, runtime.GOOS)
+	}
+}
+
 func TestDesktopToolLocations(t *testing.T) {
 	const home = "/home/p"
 	local := t.TempDir()
@@ -1016,9 +1045,12 @@ func TestDesktopToolLocations(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
 	}
-	eq("claude desktop on linux", claudeDesktopApps("linux", home), nil)
-	eq("claude desktop on windows", claudeDesktopApps("windows", home), nil)
-	eq("claude desktop on macOS", claudeDesktopApps("darwin", home),
+	eq("claude desktop on linux", claudeDesktopApps("linux", home, local), nil)
+	eq("claude desktop on windows", claudeDesktopApps("windows", home, local),
+		[]string{j(local, "Claude-3p"), j(local, "Packages", "Claude_pzs8sxrjxfjjc"), j(local, "AnthropicClaude")})
+	eq("claude desktop on windows, no LOCALAPPDATA", claudeDesktopApps("windows", home, " "),
+		[]string{j(home, "AppData", "Local", "Claude-3p"), j(home, "AppData", "Local", "Packages", "Claude_pzs8sxrjxfjjc"), j(home, "AppData", "Local", "AnthropicClaude")})
+	eq("claude desktop on macOS", claudeDesktopApps("darwin", home, local),
 		[]string{j("/Applications", "Claude.app"), j(home, "Applications", "Claude.app")})
 	eq("grok on linux", grokPaths("linux", home), []string{j(home, ".grok", "bin", "grok")})
 	eq("grok on macOS", grokPaths("darwin", home), []string{j(home, ".grok", "bin", "grok")})
@@ -1032,7 +1064,7 @@ func TestDesktopToolLocations(t *testing.T) {
 			[]string{j(home, "AppData", "Local", "hermes", "bin", "hermes.exe")})
 	}
 	for _, goos := range []string{"linux", "darwin", "windows"} {
-		if got := slices.Concat(claudeDesktopApps(goos, ""), grokPaths(goos, ""), hermesPaths(goos, "", "")); len(got) != 0 {
+		if got := slices.Concat(claudeDesktopApps(goos, "", ""), grokPaths(goos, ""), hermesPaths(goos, "", "")); len(got) != 0 {
 			t.Errorf("%s with no home folder looks in %q", goos, got)
 		}
 	}
@@ -1041,6 +1073,7 @@ func TestDesktopToolLocations(t *testing.T) {
 func TestScanFindsClaudeDesktopBundle(t *testing.T) {
 	home := setTestHome(t)
 	t.Setenv("PATH", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
 	var spec clientProbeSpec
 	for _, s := range clientSpecs {
 		if s.id == "claude-desktop" {
@@ -1056,6 +1089,35 @@ func TestScanFindsClaudeDesktopBundle(t *testing.T) {
 	}
 	if found := slices.ContainsFunc(spec.apps(home), isDir); found != (runtime.GOOS == "darwin") {
 		t.Errorf("with %s there, found = %v on %s", app, found, runtime.GOOS)
+	}
+}
+
+func TestScanFindsClaudeDesktopOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Claude Desktop's Windows folders are looked for only on Windows")
+	}
+	home := setTestHome(t)
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("PATH", t.TempDir())
+	spec, ok := clientSpecByID("claude-desktop")
+	if !ok {
+		t.Fatal("no claude-desktop spec")
+	}
+	if slices.ContainsFunc(spec.apps(home), isDir) {
+		t.Fatal("found Claude Desktop in an empty LOCALAPPDATA")
+	}
+	for _, folder := range []string{"Claude-3p", filepath.Join("Packages", "Claude_pzs8sxrjxfjjc"), "AnthropicClaude"} {
+		dir := filepath.Join(local, folder)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(spec.apps(home), isDir) {
+			t.Errorf("with %s there, Claude Desktop was not found", dir)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

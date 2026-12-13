@@ -64,6 +64,28 @@ fn indent_of(bytes: &[u8]) -> Vec<u8> {
         .unwrap_or_else(|| b"  ".to_vec())
 }
 
+pub fn uses_crlf(bytes: &[u8]) -> bool {
+    let lines = bytes.iter().filter(|b| **b == b'\n').count();
+    let crlf = bytes.windows(2).filter(|w| w == b"\r\n").count();
+    crlf > 0 && crlf * 2 >= lines
+}
+
+pub fn keep_line_endings(text: Vec<u8>, like: Option<&[u8]>) -> Vec<u8> {
+    if !like.is_some_and(uses_crlf) {
+        return text;
+    }
+    let mut out = Vec::with_capacity(text.len() + text.len() / 16);
+    let mut prev = 0u8;
+    for b in text {
+        if b == b'\n' && prev != b'\r' {
+            out.push(b'\r');
+        }
+        out.push(b);
+        prev = b;
+    }
+    out
+}
+
 impl Json {
     pub fn parse(bytes: &[u8]) -> Result<Value, Error> {
         serde_json::from_slice(bytes)
@@ -81,7 +103,7 @@ impl Json {
         v.serialize(&mut serde_json::Serializer::with_formatter(&mut out, fmt))
             .map_err(|e| Error::internal(format!("cannot write JSON: {e}")))?;
         out.push(b'\n');
-        Ok(out)
+        Ok(keep_line_endings(out, like))
     }
 }
 
