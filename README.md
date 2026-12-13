@@ -5,14 +5,14 @@
 </picture>
 
 pluxy (plug + proxy) sits between your coding tools and the AI accounts you pay for. You put your
-subscriptions (such as Claude, ChatGPT or Kimi) and API keys into one pool, point every coding tool
-(Claude Code, Codex, OpenCode, Pi and the like) at pluxy, and pluxy picks an account for each
-request. It serves the OpenAI, Anthropic, Gemini and Codex APIs, translates between them, moves on
-to another account when one runs out, and records usage and quota across all of them.
+subscriptions (such as Claude, ChatGPT, Grok or Google's Antigravity) and API keys into one pool,
+point every coding tool (Claude Code, Codex, OpenCode, Pi and the like) at pluxy, and pluxy picks an
+account for each request. It serves the OpenAI, Anthropic, Gemini and Codex APIs, translates between
+them, moves on to another account when one runs out, and records usage and quota across all of them.
 
-It does what CLIProxyAPI and its desktop app EasyCLIProxyAPI do, rebuilt the way the Pi coding
-agent is built: a small, fast core, and everything else an extension you add when you want it. A new
-pluxy has no providers installed; you add the ones you use.
+It is built the way the Pi coding agent is built: a small, fast core, and everything else an
+extension you add when you want it. A new pluxy has no providers installed; you add the ones you
+use. It can also take over a CLIProxyAPI setup, accounts and settings included.
 
 pluxy has three parts: **core**, a Go program with the `pluxy` command, made mainly for agents and
 scripts; a **web panel** that core serves, for a core on a machine without a screen; and a
@@ -20,11 +20,12 @@ scripts; a **web panel** that core serves, for a core on a machine without a scr
 
 ## Where it stands
 
-Core and the provider extensions work: a fresh checkout builds, serves OpenAI- and Anthropic-style
-requests (streamed or not) through a pooled account, counts usage, and imports a CLIProxyAPI setup.
-Extensions can only be providers so far: Claude, Codex, Gemini, xAI, Antigravity, Kimi, Meta Muse,
-Devin and any OpenAI-compatible API. The web panel and the desktop app share one interface: a guided
-setup, then Home, Accounts, Usage, Requests, Tools, Extensions and Settings. There is no release yet.
+A fresh checkout builds and serves requests through pooled accounts; there is no release yet.
+Provider extensions cover Claude, Codex, Antigravity, xAI, Gemini, Kimi, Meta Muse, Devin and any
+OpenAI-compatible API. Extensions can also add request rules and hooks, routing strategies, quota
+readers, cards and charts for the panel and the app, commands and themes, and pluxy comes with a
+few, such as Secret guard, Quota alerts and Keep the prompt cache warm. The web panel and the
+desktop app share one interface, starting with a guided setup.
 [docs/design/product.md](docs/design/product.md) says where pluxy is going;
 [docs/architecture.md](docs/architecture.md) describes the code as it is.
 
@@ -32,7 +33,8 @@ setup, then Home, Accounts, Usage, Requests, Tools, Extensions and Settings. The
 
 This builds pluxy from source and sends one request through it. You need
 [Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12 or newer and
-[Bun](https://bun.sh) 1.4.3. The commands are for Linux and macOS.
+[Bun](https://bun.sh) 1.4.3. The commands are for a Linux or macOS shell; CI tests pluxy
+on Linux and Windows, and not on macOS at the moment.
 
 Build core with the panel inside it, and the provider extensions beside it:
 

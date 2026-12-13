@@ -1,10 +1,12 @@
 # pluxy extension protocol, version 0.69
 
-This is the contract between the pluxy core and an extension program. Version 0 covers one kind
-of extension, a **provider**: a program that takes a model request from core, calls an upstream
-model service, and streams the reply back; a provider may also sign in to accounts and renew their
-credentials (see [Login and refresh](#login-and-refresh)). [Versioning](#versioning) lists what
-each minor version adds.
+This is the contract between the pluxy core and an extension program, and the manifest and
+registry formats of the packages that carry them. The main kind of extension is a **provider**: a
+program that takes a model request from core, calls an upstream model service, and streams the reply
+back; a provider may also sign in to accounts and renew their credentials (see
+[Login and refresh](#login-and-refresh)). Packages can also add hooks, listeners, routing
+strategies, virtual models, UI pieces, commands, rules and themes ([Kinds](#kinds)).
+[Versioning](#versioning) lists what each minor version adds.
 
 A Go SDK (`github.com/stdotwork/pluxy/next/sdk`) implements the extension side of
 this document, and the conformance kit (`github.com/stdotwork/pluxy/next/conformance`) checks an
@@ -487,9 +489,9 @@ until a release that is not revoked is installed.
 
 Trust: the curated registry lists releases its maintainers reviewed, each pinned by digest; core
 uses a local or private registry only when its config names it or an install names its URL. A digest pins the archive the
-registry listed; it does not prove who built it. Version 0 has no signatures, so a registry, or
-whoever controls it, can list an older release or a changed digest; core refuses a changed digest
-only for a version it has installed.
+registry listed; it does not prove who built it. An index that is unsigned, or signed by a key core
+does not trust ([Signed indexes](#signed-indexes)), can list an older release or a changed digest;
+core refuses a changed digest only for a version it has installed.
 
 ## Starting and the handshake
 

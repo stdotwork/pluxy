@@ -4,8 +4,8 @@ One pluxy, usually on a server that runs all day, can be your **home**; the plux
 other computers can be linked to it as a **device**. This page describes the link between them: how
 a device asks to link, how the home approves it, what each keeps, and the connection that stays
 open between them. The link carries the home's accounts to its devices ([Accounts a home lends](#accounts-a-home-lends)),
-so a device sends its requests straight to the providers with the home's sign-ins; it does not
-carry core's own settings (client keys, routing) yet.
+so a device sends its requests straight to the providers with the home's sign-ins. It does not
+carry core's own settings, such as client keys and routing.
 
 ## Standalone, home and device
 
