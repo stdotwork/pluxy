@@ -205,9 +205,10 @@ func (x *invocation) quotaDetail(q management.QuotaUpdated) string {
 			name = l.ID
 		}
 		part := x.cell(name)
+		left, shared := limitLeftPercent(l)
 		switch {
-		case l.UsedPercent != nil:
-			part += fmt.Sprintf(" %s%% used", strconv.FormatFloat(*l.UsedPercent, 'f', -1, 64))
+		case shared:
+			part += fmt.Sprintf(" %d%% left", left)
 		case l.Unlimited:
 			part += " unlimited"
 		default:

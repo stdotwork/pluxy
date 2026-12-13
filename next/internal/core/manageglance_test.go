@@ -304,7 +304,7 @@ func TestGlancePoolsWithEchoCore(t *testing.T) {
 		Pools: []management.GlancePool{
 			{
 				Extension: echoFakeID,
-				Title:     echoFakeID,
+				Title:     "Echo",
 				Accounts:  2,
 				Limits: []management.GlanceLimit{
 					{ID: "five_hour", Label: "5 hours", LeftPercent: 60, ResetsAt: soon},
@@ -365,5 +365,83 @@ func TestGlanceModelGroupsPoolByWindow(t *testing.T) {
 	}
 	if len(got.Pools) != 1 || !reflect.DeepEqual(got.Pools[0].Limits, want) {
 		t.Fatalf("glance of an account whose limits all name models = %s, want the tightest group of each window: %s", mustJSON(t, got), mustJSON(t, want))
+	}
+}
+
+func TestGlanceExcludesKeptAsideAndEmptyQuota(t *testing.T) {
+	now := time.Unix(1770000000, 0).UTC()
+	num := func(v float64) *float64 { return &v }
+	quota := func(limits ...protocol.QuotaLimit) *management.QuotaReply {
+		return &management.QuotaReply{FetchedAt: now, Source: "check", Quota: &protocol.Quota{Limits: limits}}
+	}
+	installed := map[string]bool{
+		"demo/claude": true,
+		"demo/xai":    true,
+	}
+	views := []management.Account{
+		{
+			ID: "sub-1", Extension: "demo/claude", Kind: protocol.CredentialOAuth, Priority: 10,
+			State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: quota(protocol.QuotaLimit{ID: "five_hour", Label: "5-hour limit", UsedPercent: num(38)}),
+		},
+		{
+			ID: "sub-2", Extension: "demo/claude", Kind: protocol.CredentialOAuth, Priority: 10,
+			State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: quota(protocol.QuotaLimit{ID: "five_hour", Label: "5-hour limit", UsedPercent: num(99.7)}),
+		},
+		{
+			ID: "sub-empty", Extension: "demo/claude", Kind: protocol.CredentialOAuth, Priority: 10,
+			State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: quota(),
+		},
+		{
+			ID: "claude-key", Extension: "demo/claude", Kind: protocol.CredentialAPIKey, Priority: 0,
+			State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: quota(protocol.QuotaLimit{ID: "five_hour", Label: "5-hour limit", UsedPercent: num(0)}),
+		},
+		{
+			ID: "xai-sub-off", Extension: "demo/xai", Kind: protocol.CredentialOAuth, Priority: 10, Disabled: true,
+			State: cred.StateActive, Health: route.Health{State: management.HealthDisabled},
+		},
+		{
+			ID: "xai-key", Extension: "demo/xai", Kind: protocol.CredentialAPIKey, Priority: 0,
+			State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: quota(protocol.QuotaLimit{ID: "weekly", Label: "Weekly limit", UsedPercent: num(10)}),
+		},
+	}
+	got := buildGlance(views, installed, providerDisplayName, now)
+	want := management.GlanceReply{
+		NeedsYou: 0,
+		Pools: []management.GlancePool{
+			{
+				Extension: "demo/claude",
+				Title:     "Claude",
+				Accounts:  2,
+				Limits: []management.GlanceLimit{
+					{ID: "five_hour", Label: "5-hour limit", LeftPercent: 32},
+				},
+			},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("buildGlance =\n%s\nwant\n%s", mustJSON(t, got), mustJSON(t, want))
+	}
+}
+
+func TestProviderDisplayName(t *testing.T) {
+	cases := map[string]string{
+		"pluxy/claude":            "Claude",
+		"demo/claude":             "Claude",
+		"pluxy/xai":               "xAI",
+		"pluxy/meta":              "Muse (Meta)",
+		"pluxy/openai-compatible": "OpenAI Compatible",
+		"pluxy/antigravity":       "Antigravity",
+		"test/echo":               "Echo",
+		"acme/custom-provider":    "Custom provider",
+	}
+	for ext, want := range cases {
+		if got := providerDisplayName(ext); got != want {
+			t.Errorf("providerDisplayName(%q) = %q, want %q", ext, got, want)
+		}
 	}
 }

@@ -1601,7 +1601,7 @@ func runAccountQuotaHistory(x *invocation) error {
 			x.printf("no quota readings kept\n")
 			return
 		}
-		rows := [][]string{{"READ", "FROM", "USED"}}
+		rows := [][]string{{"READ", "FROM", "LEFT"}}
 		for _, k := range r.Readings {
 			rows = append(rows, []string{k.FetchedAt.Local().Format(time.DateTime), dash(k.Source), quotaWindows(k.Quota)})
 		}
@@ -1635,9 +1635,9 @@ func printQuota(x *invocation, r management.QuotaReply) {
 		x.printf("no usage limits reported\n")
 		return
 	}
-	rows := [][]string{{"LIMIT", "USED", "PERCENT", "RESETS", "WINDOW"}}
+	rows := [][]string{{"LIMIT", "USED", "LEFT", "RESETS", "WINDOW"}}
 	for _, l := range limits {
-		rows = append(rows, []string{quotaLabel(l), quotaAmount(l), quotaPercent(l), quotaReset(l), quotaWindow(l)})
+		rows = append(rows, []string{quotaLabel(l), quotaAmount(l), quotaLeft(l), quotaReset(l), quotaWindow(l)})
 	}
 	x.printf("\n")
 	x.table(rows)
@@ -1668,28 +1668,52 @@ func quotaCell(r *management.QuotaReply) string {
 	if r == nil || r.Quota == nil {
 		return "-"
 	}
-	var most *protocol.QuotaLimit
-	for i := range r.Quota.Limits {
-		l := &r.Quota.Limits[i]
-		if l.Feature || l.UsedPercent == nil || l.ResetsAt != 0 && l.ResetsAt <= time.Now().Unix() {
+	now := time.Now().Unix()
+	var plain, grouped []protocol.QuotaLimit
+	for _, l := range r.Quota.Limits {
+		if l.Feature || (l.ResetsAt != 0 && l.ResetsAt <= now) {
 			continue
 		}
-		if most == nil || *l.UsedPercent > *most.UsedPercent {
-			most = l
+		if _, ok := limitLeftPercent(l); !ok {
+			continue
+		}
+		if len(l.Models) > 0 {
+			grouped = append(grouped, l)
+		} else {
+			plain = append(plain, l)
 		}
 	}
-	if most == nil {
+	candidates := plain
+	if len(candidates) == 0 {
+		candidates = grouped
+	}
+	var tightest *protocol.QuotaLimit
+	var tightestLeft int
+	for i := range candidates {
+		l := &candidates[i]
+		left, ok := limitLeftPercent(*l)
+		if !ok {
+			continue
+		}
+		if tightest == nil || left < tightestLeft {
+			tightest = l
+			tightestLeft = left
+		}
+	}
+	if tightest == nil {
 		return "-"
 	}
-	return quotaPercent(*most) + " " + quotaLabel(*most)
+	return fmt.Sprintf("%d%% left (%s)", tightestLeft, quotaLabel(*tightest))
 }
 
 func quotaWindows(q *protocol.Quota) string {
 	var parts []string
 	if q != nil {
 		for _, l := range q.Limits {
-			if !l.Feature && l.UsedPercent != nil {
-				parts = append(parts, quotaLabel(l)+" "+quotaPercent(l))
+			if !l.Feature {
+				if left, ok := limitLeftPercent(l); ok {
+					parts = append(parts, fmt.Sprintf("%s %d%% left", quotaLabel(l), left))
+				}
 			}
 		}
 	}
@@ -1706,22 +1730,34 @@ func quotaLabel(l protocol.QuotaLimit) string {
 	return dash(l.ID)
 }
 
-func quotaPercent(l protocol.QuotaLimit) string {
-	p := l.UsedPercent
-	if p == nil && l.Limit != nil && *l.Limit > 0 && (l.Used != nil || l.Remaining != nil) {
-		used := *l.Limit
-		if l.Used != nil {
-			used = *l.Used
-		} else {
-			used -= *l.Remaining
-		}
-		pct := used / *l.Limit * 100
-		p = &pct
+func limitLeftPercent(l protocol.QuotaLimit) (int, bool) {
+	if l.Unlimited {
+		return 0, false
 	}
-	if p == nil {
+	var used float64
+	switch {
+	case l.UsedPercent != nil && !math.IsNaN(*l.UsedPercent) && !math.IsInf(*l.UsedPercent, 0):
+		used = *l.UsedPercent
+	case l.Used != nil && l.Limit != nil && *l.Limit > 0:
+		used = *l.Used / *l.Limit * 100
+	case l.Remaining != nil && l.Limit != nil && *l.Limit > 0:
+		used = (*l.Limit - *l.Remaining) / *l.Limit * 100
+	default:
+		return 0, false
+	}
+	left := 100 - math.Min(100, math.Max(0, used))
+	if left <= 0 {
+		return 0, true
+	}
+	return int(math.Max(1, math.Round(left))), true
+}
+
+func quotaLeft(l protocol.QuotaLimit) string {
+	left, ok := limitLeftPercent(l)
+	if !ok {
 		return "-"
 	}
-	return strconv.FormatFloat(math.Round(*p*100)/100, 'f', -1, 64) + "%"
+	return fmt.Sprintf("%d%% left", left)
 }
 
 func quotaAmount(l protocol.QuotaLimit) string {

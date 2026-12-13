@@ -124,7 +124,7 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		"  request.finished  m -  rate_limit  3 ms  first token -  -/- tokens  -",
 		"  account.changed  a  ok → cooling until " + until + ": rate limited",
 		"  account.changed  b  ok → none",
-		"  quota.updated  a  5 hours 42% used, resets " + resets + "; weekly unlimited",
+		"  quota.updated  a  5 hours 58% left, resets " + resets + "; weekly unlimited",
 		"  config.changed  revision 4: client_keys, routing (management API)",
 		"  core.started  1.2.3 reload revision 4",
 		"  pieces.changed  home.card, extension.detail",
