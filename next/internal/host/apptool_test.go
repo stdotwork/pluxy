@@ -1255,8 +1255,8 @@ func TestAppToolRealPrograms(t *testing.T) {
 		if err := json.Unmarshal(prevRaw, &prev); err != nil {
 			t.Fatal(err)
 		}
-		if len(prev.Targets) != 2 {
-			t.Fatalf("expected 2 targets from codex preview, got %s", prevRaw)
+		if len(prev.Targets) != 3 {
+			t.Fatalf("expected 3 targets from codex preview, got %s", prevRaw)
 		}
 
 		impRaw, err := tool.Call(context.Background(), "import", map[string]any{
@@ -1279,11 +1279,10 @@ func TestAppToolRealPrograms(t *testing.T) {
 		}
 
 		applyIn := map[string]any{
-			"targets":           prev.Targets,
-			"base_url":          baseURL,
-			"model":             "gpt-6.1-sol",
-			"approval_model":    "",
-			"remote_compaction": false,
+			"targets":        prev.Targets,
+			"base_url":       baseURL,
+			"model":          "gpt-6.1-sol",
+			"approval_model": "",
 			"agents": map[string]any{
 				"enabled":     true,
 				"max_threads": nil,
@@ -1307,8 +1306,12 @@ func TestAppToolRealPrograms(t *testing.T) {
 			t.Fatalf("reading config.toml: %v", err)
 		}
 		cfg := string(cfgBytes)
-		if !strings.Contains(cfg, `model_provider = "pluxy"`) || !strings.Contains(cfg, key) {
+		if !strings.Contains(cfg, `openai_base_url = "`+baseURL+`/v1"`) || strings.Contains(cfg, key) {
 			t.Fatalf("config.toml missing expected settings:\n%s", cfg)
+		}
+		signBytes, err := os.ReadFile(filepath.Join(homeDir, ".codex", "auth.json"))
+		if err != nil || !strings.Contains(string(signBytes), key) {
+			t.Fatalf("auth.json does not hold the key: %v\n%s", err, signBytes)
 		}
 
 		prev2Raw, err := tool.Call(context.Background(), "preview", map[string]any{"base_url": baseURL}, nil)

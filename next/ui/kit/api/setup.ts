@@ -38,7 +38,6 @@ export interface SetupSignIn {
 
 export interface SignInMoved {
   account: string;
-  removed?: string;
   connected?: ClientConnection;
   problem?: string;
 }

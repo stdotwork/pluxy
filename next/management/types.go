@@ -692,7 +692,6 @@ type SetupSignIn struct {
 
 type SignInMoved struct {
 	Account   string            `json:"account"`
-	Removed   string            `json:"removed,omitempty"`
 	Connected *ClientConnection `json:"connected,omitempty"`
 	Problem   string            `json:"problem,omitempty"`
 }

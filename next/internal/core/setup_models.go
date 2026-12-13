@@ -11,9 +11,11 @@ import (
 
 const maxClientModel = 240
 
-const codexTOMLNote = "If config.toml already has tables (lines such as [name]), put its first two lines, " +
-	"model_provider and model, above the first table: a key written below a table line belongs to " +
-	"that table, not to the file. The [model_providers.pluxy] block can go after them."
+const codexTOMLNote = "Leave model_provider out of config.toml: Codex resumes and lists only the conversations of the provider in use, " +
+	"and the ones you already have belong to the built-in openai provider. If config.toml already has tables (lines such as [name]), " +
+	"put model and openai_base_url above the first table: a key written below a table line belongs to that table, not to the file. " +
+	"auth.json is where Codex keeps its sign-in: if it holds a ChatGPT sign-in, add only auth_mode and OPENAI_API_KEY to it, keeping its other keys, " +
+	"and put the earlier auth_mode and OPENAI_API_KEY back to disconnect."
 
 func checkClientModel(model string) (string, error) {
 	model = strings.TrimSpace(model)

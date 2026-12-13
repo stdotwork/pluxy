@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -39,12 +40,24 @@ func scanSignIns(home string) []management.SetupSignIn {
 		return out
 	}
 	for _, f := range foundSignIns {
-		info, err := os.Stat(filepath.Join(append([]string{home}, f.path...)...))
+		path := filepath.Join(append([]string{home}, f.path...)...)
+		info, err := os.Stat(path)
 		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			if b, err := private.ReadFile(path); f.importer != "" && err == nil && info.Size() <= signInFileMax && signInParked(b) {
+				continue
+			}
 			out = append(out, management.SetupSignIn{Provider: f.provider, From: f.from, Label: f.label, Movable: f.importer != ""})
 		}
 	}
 	return out
+}
+
+func signInParked(data []byte) bool {
+	var f struct {
+		AuthMode string          `json:"auth_mode"`
+		Tokens   json.RawMessage `json:"tokens"`
+	}
+	return json.Unmarshal(data, &f) == nil && f.AuthMode == "apikey" && len(f.Tokens) > 0 && string(f.Tokens) != "null"
 }
 
 type signInFile struct {
@@ -102,6 +115,10 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 	if err != nil {
 		return management.SignInMoved{}, err
 	}
+	if signInParked(file.data) {
+		return management.SignInMoved{}, &editError{http.StatusNotFound, "not_found",
+			found.client + " already goes through pluxy: its sign-in in " + path + " is kept as it was, and pluxy holds the one that is in use"}
+	}
 	reply, ierr := m.ImportFile(ctx, found.importer, file.data, nil, file.written)
 	if ierr != nil {
 		return management.SignInMoved{}, ierr
@@ -122,11 +139,9 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 		}
 		return true, nil
 	}
-	gone := false
 	for renewed := false; ; renewed = true {
 		same, err := unchanged()
 		if isNotFound(err) {
-			gone = true
 			break
 		}
 		if err != nil {
@@ -147,16 +162,6 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 		return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
 	}
 	moved.Connected = &conn
-	if gone {
-		return moved, nil
-	}
-	if same, err := unchanged(); err != nil || !same {
-		return left(found.client + " changed " + path + " while pluxy pointed it at pluxy")
-	}
-	if err := os.Remove(path); err != nil {
-		return left("pluxy took the sign-in and pointed " + found.client + " at pluxy, but could not remove the file: " + c.scrub(err.Error()))
-	}
-	moved.Removed = path
 	return moved, nil
 }
 

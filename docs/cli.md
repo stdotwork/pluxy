@@ -481,8 +481,8 @@ Record that a first-run setup step is skipped, so `pluxy setup` and the panel do
 ### `pluxy setup use-sign-in <from>`
 
 Move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews
-it: `codex` (Codex's `~/.codex/auth.json`). It prints the account that now holds the sign-in, the file
-it removed, the tool it connected, and any step that failed and what to do; see
+it: `codex` (Codex's `~/.codex/auth.json`, which stays, so the tool keeps its earlier conversations). It
+prints the account that now holds the sign-in, the tool it connected, and any step that failed and what to do; see
 [`POST /setup/sign-ins/{from}/use`](management-api.md#use-a-sign-in-found-on-this-computer).
 
 ### `pluxy setup scan`

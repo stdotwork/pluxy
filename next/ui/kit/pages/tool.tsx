@@ -257,7 +257,7 @@ function ChangesSection(props: {
                 {rich(t("changesModel", { tool: props.tool }), {
                   model: <span class="mono">{activeModel}</span>,
                 })}
-                {!byPluxy && models.length > 1 && (
+                {models.length > 1 && (
                   <label class="field tool-model-field" data-part="field">
                     <span class="label">{t("modelLabel", { tool: props.tool })}</span>
                     <select
@@ -376,6 +376,7 @@ function ToolView(props: { id: string }) {
   const made = useMadeKeys();
   const [pickedModel, setPickedModel] = useState<string>();
   const [pasteModel, setPasteModel] = useState<string>();
+  const [configuredModel, setConfiguredModel] = useState<string>();
   const [note, setNote] = useState<RowNote>();
   const [lastConnectReason, setLastConnectReason] = useState<string>();
   const test = useToolTest(props.id);
@@ -442,16 +443,19 @@ function ToolView(props: { id: string }) {
     setNote(next);
     if (next.tone === "danger" && next.reason) setLastConnectReason(next.reason);
     else if (next.tone === "ok") setLastConnectReason(undefined);
+    if (next.tone === "ok" && next.verb === "connect") setPickedModel(undefined);
   };
 
   const onConnectChanged = () => {
     setup.reload();
   };
 
+  const modelChanged = byPluxy && pickedModel !== undefined && pickedModel !== configuredModel;
   const connectButtons = (
     <ConnectButtons
       client={client}
       model={chosenModel}
+      changed={modelChanged}
       primary={!byPluxy || status === "needs-update"}
       onDone={onConnectDone}
       onChanged={onConnectChanged}
@@ -533,7 +537,10 @@ function ToolView(props: { id: string }) {
           tool={name}
           model={pickedModel}
           onModel={setPickedModel}
-          onPasteModel={setPasteModel}
+          onPasteModel={(m) => {
+            setPasteModel(m);
+            if (pickedModel === undefined) setConfiguredModel(m);
+          }}
         />
       )}
       {hasSteps &&

@@ -599,6 +599,7 @@ function disconnectedText(reply: ClientConnection): string {
 export function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
+  changed?: boolean;
   primary?: boolean;
   single?: boolean;
   onDone: (note: RowNote) => void;
@@ -647,7 +648,7 @@ export function ConnectButtons(props: {
     });
   };
   const busy = (which: "connect" | "disconnect") => action.busy && running === which;
-  const showConnect = !byPluxy || props.client.state !== "configured";
+  const showConnect = !byPluxy || props.client.state !== "configured" || props.changed === true;
   const showDisconnect = byPluxy && (!props.single || !showConnect);
   const connectLabel =
     byPluxy || (props.single && props.client.state === "needs-update") ? t("connectAgain") : t("connect");

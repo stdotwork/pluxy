@@ -19,7 +19,6 @@ export function connectInputFor(c: Case): { input: unknown; import_input?: unkno
     const settings = c.settings as codex.ReadBack;
     let f = codex.withImported(codex.fromFile(settings), c.imported ?? []);
     if (c.model) f = { ...f, model: c.model };
-    if (codex.byUrl(settings)) return { input: codex.connectInputByUrl(f, c.create_folder) };
     return { import_input: codex.importInput(c.served), input: codex.connectInput(f, c.create_folder) };
   }
   let f = claude.fromFile(c.settings as claude.ReadBack);
@@ -29,6 +28,6 @@ export function connectInputFor(c: Case): { input: unknown; import_input?: unkno
       c.served.map((m) => m.id),
     );
   }
-  if (c.model) for (const r of ["opus", "sonnet", "haiku"] as const) f = claude.withRoleModel(f, r, c.model);
+  if (c.model) f = { ...f, startup: c.model };
   return { input: claude.connectInput(f, c.create_folder) };
 }
