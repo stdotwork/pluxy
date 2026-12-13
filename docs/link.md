@@ -5,7 +5,7 @@ other computers can be linked to it as a **device**. This page describes the lin
 a device asks to link, how the home approves it, what each keeps, and the connection that stays
 open between them. The link carries the home's accounts to its devices ([Accounts a home lends](#accounts-a-home-lends)),
 so a device sends its requests straight to the providers with the home's sign-ins. It does not
-carry core's own settings, such as client keys and routing.
+carry core's own settings, such as client keys and the `routing` section of the home's config.
 
 ## Standalone, home and device
 
