@@ -19,48 +19,48 @@ var linkWait = time.Second
 
 func init() {
 	commands = append(commands, deviceCommands()...)
-	commandExamples["devices"] = []example{{"pluxy devices", "the linked devices, online or not, and the link requests waiting"}}
-	commandExamples["devices add"] = []example{
-		{"pluxy devices add", "take link requests for 10 minutes"},
-		{"pluxy devices add --for 30m", "take them for 30 minutes"},
+	commandExamples["device list"] = []example{{"pluxy device list", "the linked devices, online or not, and the link requests waiting"}}
+	commandExamples["device add"] = []example{
+		{"pluxy device add", "take link requests for 10 minutes"},
+		{"pluxy device add --for 30m", "take them for 30 minutes"},
 	}
-	commandExamples["devices close"] = []example{{"pluxy devices close", "stop taking link requests before the time is up"}}
-	commandExamples["devices approve"] = []example{{"pluxy devices approve amber-otter-maple", "link the device that shows this match phrase"}}
-	commandExamples["devices decline"] = []example{{"pluxy devices decline amber-otter-maple", "turn the request with this match phrase down"}}
-	commandExamples["devices remove"] = []example{{"pluxy devices remove laptop", "unlink the device named laptop"}}
+	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests before the time is up"}}
+	commandExamples["device approve"] = []example{{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"}}
+	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
+	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
 		{"pluxy link http://192.168.1.20:8317", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 8317, print the request as JSON and stop"},
 	}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
-	for _, words := range []string{"devices approve", "devices decline", "devices remove"} {
-		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy devices lists the devices and the link requests"}
+	for _, words := range []string{"device approve", "device decline", "device remove"} {
+		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
 }
 
 func deviceCommands() []command {
 	return []command{
-		{words: "devices", routes: []string{"GET /devices"}, summary: "the devices linked to this pluxy, its home, and the link requests waiting for an answer",
+		{words: "device list", aliases: []string{"devices"}, routes: []string{"GET /devices"}, summary: "the devices linked to this pluxy, its home, and the link requests waiting for an answer",
 			run: runDevices},
-		{words: "devices add", routes: []string{"POST /devices/linking"},
+		{words: "device add", aliases: []string{"devices add"}, routes: []string{"POST /devices/linking"},
 			summary: "let devices ask to link to this pluxy for a while (10 minutes unless --for says otherwise); on the device, run pluxy link with this pluxy's address, then approve its match phrase here",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.DurationVar(&o.linkFor, "for", 0, "how long link requests are taken, such as 30m (default 10m, at most 1h)")
 			},
 			run: runDevicesAdd},
-		{words: "devices close", routes: []string{"DELETE /devices/linking"}, summary: "stop taking link requests now, and decline those still waiting",
+		{words: "device close", aliases: []string{"devices close"}, routes: []string{"DELETE /devices/linking"}, summary: "stop taking link requests now, and decline those still waiting",
 			run: func(x *invocation) error {
 				var l management.Linking
 				return x.call(http.MethodDelete, "/devices/linking", nil, nil, &l, func() { x.printf("link requests are closed\n") })
 			}},
-		{words: "devices approve", args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
+		{words: "device approve", aliases: []string{"devices approve"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
 			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
 			run:     func(x *invocation) error { return runAnswer(x, "approve") }},
-		{words: "devices decline", args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
+		{words: "device decline", aliases: []string{"devices decline"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
 			summary: "decline a link request, named by its match phrase (or the device's name or the request ID)",
 			run:     func(x *invocation) error { return runAnswer(x, "decline") }},
-		{words: "devices remove", args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
+		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
 		{words: "link", args: []string{"home"}, routes: []string{"POST /link", "GET /link", "DELETE /link"},
@@ -85,7 +85,7 @@ func deviceCommands() []command {
 					}
 					x.printf("unlinked from %s\n", x.cell(r.Ended.Home.Name))
 					if !r.HomeTold {
-						x.eprintf("the home could not be reached, so it still lists this computer: remove it there with pluxy devices remove %s\n", x.errCell(r.Name))
+						x.eprintf("the home could not be reached, so it still lists this computer: remove it there with pluxy device remove %s\n", x.errCell(r.Name))
 					}
 				})
 			}},
@@ -99,7 +99,7 @@ func runDevices(x *invocation) error {
 			x.printf("link requests are taken until %s\n", r.Linking.Until.Local().Format(time.DateTime))
 		}
 		if len(r.Devices) == 0 && len(r.Requests) == 0 {
-			x.printf("no devices are linked to this pluxy; pluxy devices add lets one ask\n")
+			x.printf("no devices are linked to this pluxy; pluxy device add lets one ask\n")
 			return
 		}
 		if len(r.Devices) > 0 {
@@ -120,7 +120,7 @@ func runDevices(x *invocation) error {
 			if len(r.Devices) > 0 {
 				x.printf("\n")
 			}
-			x.printf("waiting for an answer (pluxy devices approve <match>):\n")
+			x.printf("waiting for an answer (pluxy device approve <match>):\n")
 			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
 			for _, q := range r.Requests {
 				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(q.OS)), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
@@ -152,7 +152,7 @@ func runDevicesAdd(x *invocation) error {
 			x.printf("devices may ask to link to this pluxy until %s\n", l.Until.Local().Format(time.DateTime))
 		}
 		x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
-		x.printf("then approve the match phrase it shows: pluxy devices approve <match>\n")
+		x.printf("then approve the match phrase it shows: pluxy device approve <match>\n")
 	})
 }
 
@@ -190,7 +190,7 @@ func runAnswer(x *invocation, verb string) error {
 	}
 	switch len(found) {
 	case 0:
-		return notFoundError{fmt.Sprintf("no link request %q is waiting; pluxy devices lists them", key)}
+		return notFoundError{fmt.Sprintf("no link request %q is waiting; pluxy device list shows them", key)}
 	case 1:
 	default:
 		return usageError{fmt.Sprintf("%d link requests come from devices named %q: name one by its match phrase", len(found), key)}
@@ -228,7 +228,7 @@ func runDevicesRemove(x *invocation) error {
 	}
 	switch len(found) {
 	case 0:
-		return notFoundError{fmt.Sprintf("no device %q is linked to this pluxy; pluxy devices lists them", key)}
+		return notFoundError{fmt.Sprintf("no device %q is linked to this pluxy; pluxy device list shows them", key)}
 	case 1:
 	default:
 		return usageError{fmt.Sprintf("%d devices are named %q: name one by its ID", len(found), key)}
@@ -251,7 +251,7 @@ func runLink(x *invocation) error {
 	}
 	x.eprintf("asked %s to link this pluxy\n", home)
 	x.eprintf("match phrase: %s\n", s.Match)
-	x.eprintf("on the home, check that it shows the same phrase, then run: pluxy devices approve %s\n", s.Match)
+	x.eprintf("on the home, check that it shows the same phrase, then run: pluxy device approve %s\n", s.Match)
 	if x.opts.noWait {
 		if x.json {
 			if err := x.writeBody(body); err != nil {

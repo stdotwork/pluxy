@@ -250,7 +250,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	case d.CoreID == n.self.CoreID:
 		return fail(&HomeError{Code: "conflict", Message: "that address is this pluxy: link to the pluxy on another computer"})
 	case d.Link != management.LinkOpen:
-		return fail(&HomeError{Code: "link_closed", Message: fmt.Sprintf("the pluxy at %s is not taking link requests: run pluxy devices add on it, then try again", addr)})
+		return fail(&HomeError{Code: "link_closed", Message: fmt.Sprintf("the pluxy at %s is not taking link requests: run pluxy device add on it, then try again", addr)})
 	}
 	var r askReply
 	if err := call(ctx, http.MethodPost, addr+requestsPath, "", askBody{CoreID: n.self.CoreID, Name: name, OS: n.self.OS, Version: n.self.Version}, &r); err != nil {

@@ -72,16 +72,18 @@ func isHelpFlag(arg string) bool {
 }
 
 func help(w io.Writer, prefix string) {
-	fmt.Fprintln(w, "usage: pluxy serve [-config file] [flags]          run core (pluxy with no subcommand does too)")
-	fmt.Fprintln(w, "       pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
+	fmt.Fprintln(w, "usage: pluxy serve [--config file] [flags]           run core (pluxy with no subcommand does too)")
+	fmt.Fprintln(w, "       pluxy init [--config file] [--port n] [--json]  write a first config (pluxy serve does when there is none)")
 	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
-	fmt.Fprintln(w, "       pluxy -version                              print the build's version, commit and build date")
+	fmt.Fprintln(w, "       pluxy version [--json]                         print the build's version, commit and build date")
+	fmt.Fprintln(w, "       pluxy completion <bash|zsh|fish|powershell>    print the script that completes pluxy in that shell")
 	if prefix == "" {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "start here:")
 		fmt.Fprintln(w, "  pluxy setup                         on a terminal: start pluxy, sign in and connect your coding tools, asking at each step")
 		fmt.Fprintln(w, "  pluxy setup --yes --json            for scripts and agents: the same with no questions; it lists what needs a person")
 		fmt.Fprintln(w, "  pluxy <command> -h                  a command's flags and examples")
+		fmt.Fprintln(w, "  pluxy help --json                   every command and flag as JSON, for agents")
 		fmt.Fprintln(w)
 		if dir, err := home.Dir(os.Getenv); err == nil {
 			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, %s (%s names another).\n", dir, home.Env)
@@ -111,9 +113,14 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	args, asJSON := takeJSONFlag(args)
+	if cmd, rest := find(args); cmd != nil && len(rest) == 0 {
+		args = strings.Fields(cmd.words)
+	}
 	if asJSON {
 		prefix := strings.Join(args, " ")
-		if !slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words+" ", prefix) }) {
+		known := slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words+" ", prefix) }) ||
+			slices.ContainsFunc(standaloneCommands(), func(c helpCommand) bool { return strings.HasPrefix(c.Command+" ", prefix) })
+		if !known {
 			printError(stderr, true, usageError{fmt.Sprintf("no command %q. See pluxy help --json", prefix)})
 			return exitUsage
 		}
@@ -126,13 +133,21 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "serve" {
-		fmt.Fprintln(stdout, "usage: pluxy serve [-config file] [flags]   run core (pluxy with no subcommand does too)")
+		fmt.Fprintln(stdout, "usage: pluxy serve [--config file] [flags]   run core (pluxy with no subcommand does too)")
 		fmt.Fprintln(stdout, "  run pluxy serve -h for flags")
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "init" {
-		fmt.Fprintln(stdout, "usage: pluxy init [-config file] [-port n] [-json]  write a first config (pluxy serve does when there is none)")
+		fmt.Fprintln(stdout, "usage: pluxy init [--config file] [--port n] [--json]  write a first config (pluxy serve does when there is none)")
 		fmt.Fprintln(stdout, "  run pluxy init -h for flags")
+		return exitOK
+	}
+	if len(args) == 1 && args[0] == "version" {
+		fmt.Fprintln(stdout, "usage: pluxy version [--json]  print the build's version, commit and build date")
+		return exitOK
+	}
+	if len(args) == 1 && args[0] == "completion" {
+		fmt.Fprintln(stdout, "usage: pluxy completion <bash|zsh|fish|powershell>  print the script that completes pluxy in that shell")
 		return exitOK
 	}
 	prefix := strings.Join(args, " ")
