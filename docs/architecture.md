@@ -277,10 +277,17 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   decoder makes of it, and ends at the terminal event. A broken body, a decoder error and a prompt
   too long for the model each end it with the error core expects. `sdk.ReportLosses` logs the
   decoder's reply losses, and `sdk.StreamFailures` ends the stream with `sdk.StatusError`'s error
-  when an OpenAI Responses `error` or `response.failed` frame arrives, or a frame with no `type`
-  whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions),
-  retryable only before any event was sent. Antigravity, Claude, Codex, Gemini and xAI relay their streams with
-  `sdk.RelayStream`, and Antigravity also passes `sdk.StreamFailures`.
+  when an OpenAI Responses or Anthropic `error` frame or a `response.failed` frame arrives, or a frame with no `type`
+  whose `error` is an object (the error frame of Gemini, Cloud Code and OpenAI Chat Completions).
+  The status is the error's numeric code, else the one its code or type names (`overloaded_error`
+  is 529, `rate_limit_exceeded` 429), else 502; `sdk.StreamFailuresAs` builds the error with the
+  extension's own classifier instead, so a failure in a stream counts as the same status over HTTP
+  would. With either, `sdk.RelayStream` holds a stream's start and native events until its first
+  content, for at most 5 seconds, 48 events or 1 MiB (`next/sdk/relay.go`), so such a failure that
+  comes before any content is the attempt's first event and keeps its retryability; after an event
+  was sent it is not retryable. Antigravity, Claude, Codex, Gemini, Kimi, Meta, OpenAI-compatible
+  and xAI relay their streams with `sdk.RelayStream`; Antigravity and Meta pass `sdk.StreamFailures`, and Claude, xAI and
+  OpenAI-compatible pass `sdk.StreamFailuresAs`.
 - `sdk.APIKeyLogin` signs in with an API key: it trims the key, probes the provider with a request
   the extension builds, and returns the credential. The probe is sent with the call's context and a
   30 second limit (`sdk.KeyTimeout`). Every error leaves with the key removed, including one the
@@ -483,7 +490,9 @@ modalities, or an account that names its `models` itself, gets its images.
   (counted on the WebSocket from sending the request) or 48 events
   (`next/extensions/codex/bootstrap.go`), so an overload, rate limit or used-up quota the upstream
   sends inside a stream it has opened reaches core before anything else and moves to another
-  account, as does one that arrives after the 5 seconds when nothing was sent yet. A WebSocket
+  account, as does one that arrives after the 5 seconds when nothing was sent yet. Claude, xAI and
+  OpenAI-compatible hold their streams the same way through `sdk.RelayStream`, so an overload or
+  rate limit sent as an error event before any content moves on as its HTTP status would. A WebSocket
   client sees `response.created`, and can interrupt, only once the hold ends. A Responses
   WebSocket keeps the whole conversation even while its turns run on an upstream WebSocket
   (`next/internal/server/responses_ws.go`), so routing only prefers the client socket's account
@@ -503,7 +512,8 @@ modalities, or an account that names its `models` itself, gets its images.
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
   first reply byte, each of these ends the attempt retry-safe, and a request moves on after a
-  timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
+  timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set; on the Codex
+  extension's upstream WebSocket, until the turn's first message, `sdk.SilentBeforeReply`), `idle_ms` when no
   body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
   extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
   extension (`next/internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer

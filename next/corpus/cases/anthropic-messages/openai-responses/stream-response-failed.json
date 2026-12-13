@@ -72,12 +72,6 @@
   },
   "exceptions": [
     {
-      "path": "client.events[0].data.message.usage.input_tokens",
-      "kind": "gap",
-      "reason": "Today's core puts its own local estimate of the input tokens in message_start; the new core has no tokenizer and sends 0 there, as Anthropic's message_start allows, until message_delta carries the upstream's count.",
-      "want": 0
-    },
-    {
       "path": "upstream[0].body.include",
       "kind": "intended",
       "reason": "Today's core reaches a Responses upstream only through its Codex API-key provider, which reshapes the request for the Codex endpoint (system as developer, empty instructions, include, store false, parallel_tool_calls, tool_choice auto, strict false on tools, prompt_cache_key and Session-Id, an image_generation tool, every request streamed). The new core's generic Responses upstream gets the translated request without them; Codex endpoint rules belong to the Codex provider extension.",
@@ -118,6 +112,43 @@
       "path": "upstream[0].headers.Session-Id",
       "kind": "intended",
       "reason": "Today's core reaches a Responses upstream only through its Codex API-key provider, which reshapes the request for the Codex endpoint (system as developer, empty instructions, include, store false, parallel_tool_calls, tool_choice auto, strict false on tools, prompt_cache_key and Session-Id, an image_generation tool, every request streamed). The new core's generic Responses upstream gets the translated request without them; Codex endpoint rules belong to the Codex provider extension."
+    },
+    {
+      "path": "client.status",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": 500
+    },
+    {
+      "path": "client.headers.Content-Type",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": "application/json"
+    },
+    {
+      "path": "client.headers.Cache-Control",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.events",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.body",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": {
+        "error": {
+          "message": "The model failed to generate a response.",
+          "pluxy": "(volatile)",
+          "type": "api_error"
+        },
+        "type": "error"
+      }
     }
   ]
 }

@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/format/sse"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -34,8 +37,7 @@ type RelayOption func(*relayConfig)
 type relayConfig struct {
 	losses      bool
 	bodyReaches bool
-	failures    bool
-	failureOpts StatusOptions
+	failure     func(status int, body []byte) *llm.Error
 }
 
 var lossLog io.Writer = os.Stderr
@@ -48,15 +50,31 @@ func ReportLosses(bodyReaches bool) RelayOption {
 }
 
 // StreamFailures makes RelayStream end the stream with an error when a frame is an OpenAI
-// Responses "error" event, a "response.failed" event that carries an error, or a frame with no
-// "type" whose "error" is an object (the error frame of Gemini, Cloud Code and OpenAI Chat
-// Completions), before the decoder sees it. The error is StatusError's, built with opts from the
-// failure's status (the error's "code" when it is a number or a string of digits from 400 to 599,
-// otherwise 502) and its body, with the decoder's usage when the error has none. It is not
-// retryable once any event was sent to the client, because a retry on another account would
-// repeat what the client already has.
+// Responses "error" event (an Anthropic one too), a "response.failed" event that carries an error,
+// or a frame with no "type" whose "error" is an object (the error frame of Gemini, Cloud Code and
+// OpenAI Chat Completions), before the decoder sees it. The error is StatusError's, built with opts
+// from the failure's status and its body, as StreamFailuresAs says.
 func StreamFailures(opts StatusOptions) RelayOption {
-	return func(c *relayConfig) { c.failures, c.failureOpts = true, opts }
+	return StreamFailuresAs(func(status int, body []byte) *llm.Error {
+		return StatusError(status, http.Header{}, body, opts)
+	})
+}
+
+// StreamFailuresAs does what StreamFailures does, with the error build makes from the failure's
+// status and body, so an extension classifies a failure in a stream as it does the same status in
+// an HTTP reply. The status is the error's "code" when it is a number or a string of digits from
+// 400 to 599, else the status its code, type or status names (Anthropic's error types such as
+// overloaded_error, 529, and OpenAI's codes such as rate_limit_exceeded, 429), else 400 when its
+// message says the prompt is over the model's context window, else 502. The error carries the
+// decoder's usage when it has none.
+//
+// With either option RelayStream holds the events that come before the reply's first content (a
+// response start and native events) for at most 5 seconds, 48 events or 1 MiB, so a failure the
+// upstream sends right after opening its stream is the first thing the extension sends. Such a
+// failure keeps the Retryable that build gave it; once any event was sent it is not retryable,
+// because a retry on another account would repeat what the client already has.
+func StreamFailuresAs(build func(status int, body []byte) *llm.Error) RelayOption {
+	return func(c *relayConfig) { c.failure = build }
 }
 
 // RelayStream reads body as SSE and sends the events dec decodes from it to send, until a
@@ -76,8 +94,15 @@ func RelayStream(ctx context.Context, body io.Reader, send EventSender, dec Stre
 	if cfg.losses {
 		defer reportLosses(dec, cfg.bodyReaches)
 	}
+	if cfg.failure == nil {
+		return relayFrames(ctx, body, send, dec, nil)
+	}
+	h := holdStart(send)
+	return h.end(relayFrames(ctx, body, h, dec, cfg.failure))
+}
+
+func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec StreamDecoder, failure func(int, []byte) *llm.Error) error {
 	r := sse.NewReader(body)
-	sent := false
 	for {
 		e, err := r.Next()
 		eof := err == io.EOF
@@ -94,14 +119,13 @@ func RelayStream(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			}
 			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
 		default:
-			if cfg.failures {
-				if status, failure := streamFailure([]byte(e.Data)); failure != nil {
-					fe := StatusError(status, http.Header{}, failure, cfg.failureOpts)
+			if failure != nil {
+				if status, raw := streamFailure([]byte(e.Data)); raw != nil {
+					fe := failure(status, raw)
 					if fe.Usage == nil {
 						fe.Usage = dec.Usage()
 					}
-					fe.Retryable = fe.Retryable && !sent
-					return fe
+					return streamFailed{fe}
 				}
 			}
 			events, err = dec.Decode([]byte(e.Data))
@@ -113,7 +137,6 @@ func RelayStream(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			if err := send.Send(ev); err != nil {
 				return err
 			}
-			sent = true
 			if ev.Terminal() {
 				return nil
 			}
@@ -122,6 +145,100 @@ func RelayStream(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			return nil
 		}
 	}
+}
+
+type streamFailed struct{ e *llm.Error }
+
+func (f streamFailed) Error() string { return f.e.Error() }
+
+var (
+	startHeldFor    = 5 * time.Second
+	startHeldEvents = 48
+	startHeldBytes  = 1 << 20
+)
+
+type startHold struct {
+	out EventSender
+
+	mu       sync.Mutex
+	held     []llm.Event
+	size     int
+	released bool
+	sent     bool
+	err      error
+	timer    *time.Timer
+}
+
+func holdStart(out EventSender) *startHold {
+	h := &startHold{out: out}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.timer = time.AfterFunc(startHeldFor, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.release()
+	})
+	return h
+}
+
+func (h *startHold) Send(ev llm.Event) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.released {
+		if h.err != nil {
+			return h.err
+		}
+		if err := h.out.Send(ev); err != nil {
+			return err
+		}
+		h.sent = true
+		return nil
+	}
+	h.held = append(h.held, ev)
+	h.size += len(ev.Raw)
+	if ev.Type != llm.EventResponseStart && ev.Type != llm.EventNative || len(h.held) >= startHeldEvents || h.size >= startHeldBytes {
+		return h.release()
+	}
+	return nil
+}
+
+func (h *startHold) release() error {
+	if h.released {
+		return h.err
+	}
+	h.released = true
+	h.timer.Stop()
+	held := h.held
+	h.held = nil
+	for _, ev := range held {
+		if h.err = h.out.Send(ev); h.err != nil {
+			return h.err
+		}
+		h.sent = true
+	}
+	return nil
+}
+
+func (h *startHold) end(err error) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var failed streamFailed
+	if errors.As(err, &failed) {
+		err = failed.e
+		if h.sent {
+			failed.e.Retryable = false
+		}
+	}
+	if err != nil && !h.sent {
+		h.released = true
+		h.timer.Stop()
+		h.held = nil
+		return err
+	}
+	if ferr := h.release(); ferr != nil {
+		return ferr
+	}
+	return err
 }
 
 func reportLosses(dec StreamDecoder, bodyReaches bool) {
@@ -158,22 +275,47 @@ func streamFailure(data []byte) (status int, body []byte) {
 	return failureStatus(body), body
 }
 
+var namedFailureStatus = map[string]int{
+	"invalid_api_key":         http.StatusUnauthorized,
+	"invalid_token":           http.StatusUnauthorized,
+	"invalid_authentication":  http.StatusUnauthorized,
+	"authentication_error":    http.StatusUnauthorized,
+	"account_deactivated":     http.StatusUnauthorized,
+	"billing_error":           http.StatusPaymentRequired,
+	"permission_error":        http.StatusForbidden,
+	"not_found_error":         http.StatusNotFound,
+	"conflict_error":          http.StatusConflict,
+	"request_too_large":       http.StatusRequestEntityTooLarge,
+	"invalid_request_error":   http.StatusBadRequest,
+	"context_length_exceeded": http.StatusBadRequest,
+	"rate_limit_error":        http.StatusTooManyRequests,
+	"rate_limit_exceeded":     http.StatusTooManyRequests,
+	"insufficient_quota":      http.StatusTooManyRequests,
+	"api_error":               http.StatusInternalServerError,
+	"server_error":            http.StatusInternalServerError,
+	"timeout_error":           http.StatusGatewayTimeout,
+	"overloaded_error":        529,
+	"server_is_overloaded":    http.StatusServiceUnavailable,
+	"slow_down":               http.StatusServiceUnavailable,
+}
+
 func failureStatus(body []byte) int {
-	var ev struct {
-		Error struct {
-			Code any `json:"code"`
-		} `json:"error"`
+	b := ReadStatusBody(body)
+	if n, err := strconv.Atoi(strings.TrimSpace(b.Code)); err == nil && n >= 400 && n <= 599 {
+		return n
 	}
-	_ = json.Unmarshal(body, &ev)
-	switch c := ev.Error.Code.(type) {
-	case float64:
-		if c >= 400 && c <= 599 {
-			return int(c)
+	for _, name := range []string{b.Code, b.Type, b.Status} {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if status, ok := namedFailureStatus[name]; ok {
+			return status
 		}
-	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(c)); err == nil && n >= 400 && n <= 599 {
-			return n
+		if strings.HasPrefix(name, "invalid_") {
+			return http.StatusBadRequest
 		}
+	}
+	overflow := &llm.Error{Code: llm.CodeUpstream, Message: b.Message}
+	if llm.MarkContextOverflow(overflow); overflow.ProviderCode == llm.ProviderContextLengthExceeded {
+		return http.StatusBadRequest
 	}
 	return http.StatusBadGateway
 }
