@@ -64,6 +64,27 @@ func statusError(status int, header http.Header, raw []byte, model string) *llm.
 	})
 }
 
+func streamStatus(status int, raw []byte) int {
+	if status != http.StatusBadGateway {
+		return status
+	}
+	b := sdk.ReadStatusBody(raw)
+	e := &llm.Error{Message: b.Message}
+	for _, c := range []string{b.Type, b.Code, b.Status} {
+		if classifyingCode(c) {
+			e.ProviderCode = c
+			break
+		}
+	}
+	switch {
+	case outOfCredits(e):
+		return http.StatusPaymentRequired
+	case refusesContent(e), badCredentials(strings.ToLower(string(raw))):
+		return http.StatusForbidden
+	}
+	return status
+}
+
 func outOfCredits(e *llm.Error) bool {
 	return strings.EqualFold(strings.TrimSpace(e.ProviderCode), spendingLimitCode) ||
 		strings.Contains(strings.ToLower(e.Message), "[wke="+spendingLimitCode+"]")

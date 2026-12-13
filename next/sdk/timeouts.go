@@ -153,16 +153,17 @@ func HeaderTimeout(ctx context.Context, fallback time.Duration) time.Duration {
 	return header
 }
 
-// SilentBeforeReply returns the error for an upstream that sent nothing back for limit after a
+// SilentBeforeReply returns the error for an upstream that sent nothing back for value after a
 // request went to it on a connection that was already open, such as a turn on a WebSocket, which
-// has no response headers of its own. It logs a header timeout, and the error is sent to core as
-// a retry-safe extension_timeout, as a header timeout of an HTTP request is, so core moves the
-// request to another account.
-func SilentBeforeReply(ctx context.Context, limit time.Duration) error {
+// has no response headers of its own. limit names the limit that ran out ("header" or "idle"), as
+// LogTimeout writes it. It logs the timeout, and the error is sent to core as a retry-safe
+// extension_timeout, as a header timeout of an HTTP request is, so core moves the request to
+// another account.
+func SilentBeforeReply(ctx context.Context, limit string, value time.Duration) error {
 	info, _ := UpstreamInfo(ctx)
-	te := &timeoutError{kind: timeoutHeader, limit: limit, account: info.AccountID, retryable: true}
+	te := &timeoutError{kind: limit, limit: value, account: info.AccountID, retryable: true}
 	timeoutRecordFrom(ctx).note(ctx, te)
-	LogTimeout(timeoutHeader, info.AccountID, limit)
+	LogTimeout(limit, info.AccountID, value)
 	return te
 }
 

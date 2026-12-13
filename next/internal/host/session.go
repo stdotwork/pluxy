@@ -179,10 +179,10 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	if perr != nil {
 		return refuse(perr)
 	}
-	watch := s.ext.resolveTimeouts(&account, req.Stream)
+	watch := s.ext.resolveTimeouts(&account, true)
 	alive := s.ext.info.ProtocolMinor >= AliveMinor
 	if alive {
-		t.watch = watchdog(watch, req.Stream)
+		t.watch = watchdog(watch, true)
 	}
 	rules, perr := s.ext.payload(ctx, req, payloadTurnMinor)
 	if perr != nil {

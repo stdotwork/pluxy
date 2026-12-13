@@ -653,3 +653,40 @@ func TestSessionRelayMarksAPromptTooLong(t *testing.T) {
 		}
 	}
 }
+
+func TestBootstrapReleasesAServerToolAtOnce(t *testing.T) {
+	out := &collected{}
+	b := holdBootstrap(out)
+	created := llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "resp_1"}}
+	progress := llm.Event{Type: llm.EventNative, Raw: json.RawMessage(`{"type":"response.in_progress","response":{"id":"resp_1"}}`)}
+	search := llm.Event{Type: llm.EventNative, Raw: json.RawMessage(`{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"in_progress"}}`)}
+	for _, ev := range []llm.Event{created, progress} {
+		if err := b.Send(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(out.events) != 0 {
+		t.Fatalf("sent %+v before any content; want the start and progress held", out.events)
+	}
+	if err := b.Send(search); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.events) != 3 {
+		t.Fatalf("sent %d events after a web search began; want the start, the progress and the search at once", len(out.events))
+	}
+	overloaded := &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Raw: json.RawMessage(`{"error":{"code":"server_is_overloaded","message":"busy"}}`)}
+	var e *llm.Error
+	if err := b.end(overloaded); !errors.As(err, &e) || e.Retryable {
+		t.Errorf("end after the search went out: %+v; want the overload, not retryable", err)
+	}
+}
+
+func TestSocketSilentBeforeItsFirstFrameNamesTheIdleLimitWhenHeaderIsOff(t *testing.T) {
+	oldFirst, oldIdle := wsFirstFrameTimeout, wsIdleTimeout
+	wsFirstFrameTimeout, wsIdleTimeout = 0, 100*time.Millisecond
+	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
+	_, err := silentSocketTurn(t, newFakeWS(t))
+	if !sdk.Retryable(err) || !strings.Contains(err.Error(), "idle") {
+		t.Fatalf("relay: %v; want a retry-safe idle timeout, since header_ms is off", err)
+	}
+}

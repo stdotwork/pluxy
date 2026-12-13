@@ -445,7 +445,6 @@ func TestVerifyMessagesReplyShapeFromOddUpstreams(t *testing.T) {
 				f.Flush()
 			}
 			write(`{"type":"response.created","response":{"id":"resp_1","object":"response","created_at":1,"status":"in_progress","model":"gpt-test-upstream","output":[]}}`)
-			write(`{"type":"response.output_item.added","output_index":0,"item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}`)
 			write(`{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"Hi"}`)
 			write(`{"type":"error","code":"server_error","message":"upstream broke"}`)
 		})

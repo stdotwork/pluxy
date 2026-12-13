@@ -282,8 +282,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   The status is the error's numeric code, else the one its code or type names (`overloaded_error`
   is 529, `rate_limit_exceeded` 429), else 502; `sdk.StreamFailuresAs` builds the error with the
   extension's own classifier instead, so a failure in a stream counts as the same status over HTTP
-  would. With either, `sdk.RelayStream` holds a stream's start and native events until its first
-  content, for at most 5 seconds, 48 events or 1 MiB (`next/sdk/relay.go`), so such a failure that
+  would. With either, `sdk.RelayStream` holds a stream's start and its progress and keep-alive
+  events (`sdk.StartOfReply`) until its first content, for at most 5 seconds, 48 events or 1 MiB (`next/sdk/relay.go`), so such a failure that
   comes before any content is the attempt's first event and keeps its retryability; after an event
   was sent it is not retryable. Antigravity, Claude, Codex, Gemini, Kimi, Meta, OpenAI-compatible
   and xAI relay their streams with `sdk.RelayStream`; Antigravity and Meta pass `sdk.StreamFailures`, and Claude, xAI and

@@ -68,8 +68,8 @@ func StreamFailures(opts StatusOptions) RelayOption {
 // message says the prompt is over the model's context window, else 502. The error carries the
 // decoder's usage when it has none.
 //
-// With either option RelayStream holds the events that come before the reply's first content (a
-// response start and native events) for at most 5 seconds, 48 events or 1 MiB, so a failure the
+// With either option RelayStream holds the events that come before the reply's first content (those
+// StartOfReply accepts) for at most 5 seconds, 48 events or 1 MiB, so a failure the
 // upstream sends right after opening its stream is the first thing the extension sends. Such a
 // failure keeps the Retryable that build gave it; once any event was sent it is not retryable,
 // because a retry on another account would repeat what the client already has.
@@ -151,6 +151,31 @@ type streamFailed struct{ e *llm.Error }
 
 func (f streamFailed) Error() string { return f.e.Error() }
 
+var startOnlyTypes = map[string]bool{
+	"ping":                 true,
+	"response.in_progress": true,
+	"response.queued":      true,
+	"response.metadata":    true,
+	"codex.rate_limits":    true,
+}
+
+// StartOfReply reports whether ev only opens a reply or keeps it alive: a response start, or a
+// native event whose upstream type carries nothing of the answer (Anthropic's ping, and the
+// Responses events response.in_progress, response.queued, response.metadata and
+// codex.rate_limits). Any other event, a native one for a server tool among them, is content.
+func StartOfReply(ev llm.Event) bool {
+	switch ev.Type {
+	case llm.EventResponseStart:
+		return true
+	case llm.EventNative:
+		var head struct {
+			Type string `json:"type"`
+		}
+		return json.Unmarshal(ev.Raw, &head) == nil && startOnlyTypes[head.Type]
+	}
+	return false
+}
+
 var (
 	startHeldFor    = 5 * time.Second
 	startHeldEvents = 48
@@ -196,7 +221,7 @@ func (h *startHold) Send(ev llm.Event) error {
 	}
 	h.held = append(h.held, ev)
 	h.size += len(ev.Raw)
-	if ev.Type != llm.EventResponseStart && ev.Type != llm.EventNative || len(h.held) >= startHeldEvents || h.size >= startHeldBytes {
+	if !StartOfReply(ev) || len(h.held) >= startHeldEvents || h.size >= startHeldBytes {
 		return h.release()
 	}
 	return nil
@@ -291,6 +316,7 @@ var namedFailureStatus = map[string]int{
 	"rate_limit_error":        http.StatusTooManyRequests,
 	"rate_limit_exceeded":     http.StatusTooManyRequests,
 	"insufficient_quota":      http.StatusTooManyRequests,
+	"usage_limit_reached":     http.StatusTooManyRequests,
 	"api_error":               http.StatusInternalServerError,
 	"server_error":            http.StatusInternalServerError,
 	"timeout_error":           http.StatusGatewayTimeout,
@@ -301,14 +327,20 @@ var namedFailureStatus = map[string]int{
 
 func failureStatus(body []byte) int {
 	b := ReadStatusBody(body)
-	if n, err := strconv.Atoi(strings.TrimSpace(b.Code)); err == nil && n >= 400 && n <= 599 {
+	if n := numericStatus(b.Code); n != 0 {
 		return n
 	}
-	for _, name := range []string{b.Code, b.Type, b.Status} {
-		name = strings.ToLower(strings.TrimSpace(name))
-		if status, ok := namedFailureStatus[name]; ok {
+	if n := numericStatus(frameStatus(body)); n != 0 {
+		return n
+	}
+	names := []string{b.Code, b.Type, b.Status}
+	for i, name := range names {
+		names[i] = strings.ToLower(strings.TrimSpace(name))
+		if status, ok := namedFailureStatus[names[i]]; ok {
 			return status
 		}
+	}
+	for _, name := range names {
 		if strings.HasPrefix(name, "invalid_") {
 			return http.StatusBadRequest
 		}
@@ -318,4 +350,30 @@ func failureStatus(body []byte) int {
 		return http.StatusBadRequest
 	}
 	return http.StatusBadGateway
+}
+
+func numericStatus(s string) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && n >= 400 && n <= 599 {
+		return n
+	}
+	return 0
+}
+
+func frameStatus(body []byte) string {
+	var f struct {
+		Status json.RawMessage `json:"status"`
+		Error  struct {
+			Status json.RawMessage `json:"status"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &f) != nil {
+		return ""
+	}
+	for _, raw := range []json.RawMessage{f.Status, f.Error.Status} {
+		var n json.Number
+		if json.Unmarshal(raw, &n) == nil {
+			return n.String()
+		}
+	}
+	return ""
 }

@@ -178,3 +178,107 @@ func TestXAIStreamErrorBeforeContentMovesOn(t *testing.T) {
 		t.Errorf("account a's stream opened and then said rate_limit_exceeded: status %d, keys %v, body %.300s; want 200 from account b", resp.StatusCode, keys, b)
 	}
 }
+
+func TestXAIStreamRefusalsKeepTheirMeaning(t *testing.T) {
+	for _, c := range []struct {
+		name, frame string
+		status      int
+		keys        int
+	}{
+		{"a content policy refusal fails the request alone", `{"type":"response.failed","sequence_number":1,"response":{"id":"resp_a","status":"failed","error":{"code":"content_policy_violation","message":"Content violates usage guidelines"}}}`, http.StatusForbidden, 1},
+		{"a spending limit moves to the next account", `{"type":"error","sequence_number":1,"code":"personal-team-blocked:spending-limit","message":"Your team has reached its spending limit"}`, http.StatusOK, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := xaitest.New(t)
+			keyA, keyB := srv.Key(), srv.Key()
+			srv.Generate = func(w http.ResponseWriter, r *http.Request, _ xaitest.Request) {
+				if r.Header.Get("Authorization") != "Bearer "+keyA {
+					xaitest.StreamText(w, "from-", "b")
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				sseChunk(w, `{"type":"response.created","sequence_number":0,"response":{"id":"resp_a","object":"response","status":"in_progress","model":"grok-4.6","output":[]}}`)
+				sseChunk(w, c.frame)
+			}
+			account := func(id, key string, priority int) map[string]any {
+				return map[string]any{"id": id, "models": []string{"grok-4.6"}, "priority": priority,
+					"settings":   map[string]any{"base_url": srv.URL + "/v1"},
+					"credential": map[string]any{"kind": "api_key", "api_key": key}}
+			}
+			base := runCore(t, map[string]any{
+				"listen":         "127.0.0.1:0",
+				"client_keys":    []string{clientKey},
+				"management_key": managementKeyHash,
+				"extension": map[string]any{
+					"manifest": filepath.Join(binDir, "xai", "pluxy-extension.json"),
+					"accounts": []any{account("a", keyA, 10), account("b", keyB, 0)},
+				},
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			resp := post(t, ctx, base, clientKey, `{"model":"grok-4.6","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			var tried int
+			for _, r := range srv.Requests() {
+				if r.Path == "/v1/responses" {
+					tried++
+				}
+			}
+			if resp.StatusCode != c.status || tried != c.keys {
+				t.Errorf("status %d after %d upstream requests, body %.300s; want %d after %d", resp.StatusCode, tried, b, c.status, c.keys)
+			}
+		})
+	}
+}
+
+func TestStreamModerationRefusalBansNoAccount(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if strings.Contains(string(body), "flagged prompt") {
+			sseChunk(w, `{"id":"gen-1","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test","error":{"code":403,"message":"Your chosen model requires moderation and your input was flagged","metadata":{"reasons":["violence"],"flagged_input":"flagged prompt"}},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}`)
+			return
+		}
+		sseChunk(w, `{`+chatHead+`,"choices":[{"index":0,"delta":{"role":"assistant","content":"answered"},"finish_reason":"stop"}]}`)
+		sseChunk(w, "[DONE]")
+	}
+	base := startCoreAccounts(t, u, map[string]any{"strategy": "fill-first"}, "sk-a", "sk-b")
+	ask := func(text string) (int, string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"`+text+`"}]}`)
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode, string(b)
+	}
+	for i := range 4 {
+		if code, body := ask("flagged prompt"); code == http.StatusOK && strings.Contains(body, "answered") {
+			t.Fatalf("flagged prompt %d was answered: %.300s", i+1, body)
+		}
+	}
+	if keys := usedKeys(u); !slices.Equal(keys, []string{"sk-a", "sk-a", "sk-a", "sk-a"}) {
+		t.Errorf("four flagged prompts went to %v; want each to fail on sk-a alone, not move to sk-b", keys)
+	}
+	if code, body := ask("a normal prompt"); code != http.StatusOK || !strings.Contains(body, "answered") {
+		t.Errorf("a normal prompt after four flagged ones: status %d, body %.300s; want it answered, since no account was at fault", code, body)
+	}
+}
+
+func TestStreamRateLimitKeepsTheReplysHeaders(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Retry-After", "42")
+		sseChunk(w, `{"error":{"code":429,"message":"Rate limit exceeded upstream"}}`)
+	}
+	base := startCoreAccounts(t, u, map[string]any{"strategy": "fill-first"}, "sk-a")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "42" {
+		t.Errorf("status %d, Retry-After %q, body %.300s; want 429 with the upstream's Retry-After 42", resp.StatusCode, resp.Header.Get("Retry-After"), b)
+	}
+}

@@ -16,9 +16,9 @@ func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.
 	return sdk.StatusError(resp.StatusCode, resp.Header, raw, statusOptions(resp.StatusCode, model, modelLevelCooling))
 }
 
-func streamFailure(model string, modelLevelCooling bool) func(int, []byte) *llm.Error {
+func streamFailure(header http.Header, model string, modelLevelCooling bool) func(int, []byte) *llm.Error {
 	return func(status int, body []byte) *llm.Error {
-		e := sdk.StatusError(status, http.Header{}, body, statusOptions(status, model, modelLevelCooling))
+		e := sdk.StatusError(status, header, body, statusOptions(status, model, modelLevelCooling))
 		if fastRefusal(e) {
 			e.Scope = llm.ScopeRequest
 		}
