@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/stdotwork/pluxy/next/bounded"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -81,15 +83,18 @@ func stringOrAbsent(m map[string]any, k string) bool {
 	return ok
 }
 
-func inspectOpenCode(home, coreURL string) (string, string) {
-	dir := filepath.Join(home, ".config", "opencode")
+func inspectOpenCode(env toolenv.Env, home, coreURL string) (string, string) {
+	dir, err := toolenv.Folder("opencode", env, home, runtime.GOOS)
+	if err != nil {
+		return displayPath("~/.config/opencode/opencode.jsonc"), stateRefused
+	}
 	name := "opencode.jsonc"
 	if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 		if _, err := os.Stat(filepath.Join(dir, "opencode.json")); err == nil {
 			name = "opencode.json"
 		}
 	}
-	display := displayPath("~/.config/opencode/" + name)
+	display := homePath(home, filepath.Join(dir, name))
 	b, err := readClientFile(filepath.Join(dir, name))
 	switch {
 	case errors.Is(err, errNoFile):
@@ -312,9 +317,12 @@ func piSource(entry any) (string, bool) {
 	return "", false
 }
 
-func inspectPi(home, coreURL string) (string, string) {
-	display := displayPath("~/.pi/agent/settings.json")
-	agent := filepath.Join(home, ".pi", "agent")
+func inspectPi(env toolenv.Env, home, coreURL string) (string, string) {
+	agent, err := toolenv.Folder("pi", env, home, runtime.GOOS)
+	if err != nil {
+		return displayPath("~/.pi/agent/settings.json"), stateRefused
+	}
+	display := homePath(home, filepath.Join(agent, "settings.json"))
 	cfg, ok := piObject(filepath.Join(agent, "cliproxyapi.json"))
 	if !ok || !stringOrAbsent(cfg, "baseUrl") || !stringOrAbsent(cfg, "apiKey") || !stringOrAbsent(cfg, "providerId") {
 		return display, stateRefused
@@ -417,11 +425,14 @@ func ompMapping(m map[string]any, k string) (map[string]any, bool) {
 	return o, ok
 }
 
-func inspectOMP(home, coreURL string) (string, string) {
-	agent := filepath.Join(home, ".omp", "agent")
+func inspectOMP(env toolenv.Env, home, coreURL string) (string, string) {
+	agent, err := toolenv.Folder("omp", env, home, runtime.GOOS)
+	if err != nil {
+		return displayPath("~/.omp/agent/models.yml"), stateRefused
+	}
 	modelsName, modelsOld := ompFile(agent, "models.json", "models.yml", "models.yaml")
 	configName, configOld := ompFile(agent, "settings.json", "config.yml", "config.yaml")
-	display := displayPath("~/.omp/agent/" + modelsName)
+	display := homePath(home, filepath.Join(agent, modelsName))
 	if modelsOld || configOld {
 		return display, stateRefused
 	}

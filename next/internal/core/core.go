@@ -320,6 +320,7 @@ func Start(opts Options) (*Core, error) {
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
 	c.setup.inspectAddon = c.inspectAddon
+	c.setup.toolEnv = c.toolEnv
 	c.cpaCtl = systemCPA{}
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()

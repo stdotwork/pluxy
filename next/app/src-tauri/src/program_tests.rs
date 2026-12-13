@@ -2201,6 +2201,24 @@ fn the_folder_variables_come_from_the_apps_own_environment_when_they_are_set() {
             ("CLAUDE_CONFIG_DIR", PathBuf::from("/c"))
         ]
     );
+    assert_eq!(
+        var(&[
+            ("GROK_HOME", "/g"),
+            ("HERMES_HOME", "/h"),
+            ("PI_CODING_AGENT_DIR", "/p"),
+            ("XDG_CONFIG_HOME", "/xdg"),
+            ("OMP_PROFILE", ""),
+            ("PI_PROFILE", ""),
+            ("T3CODE_HOME", "/t3"),
+        ]),
+        vec![
+            ("XDG_CONFIG_HOME", PathBuf::from("/xdg")),
+            ("PI_CODING_AGENT_DIR", PathBuf::from("/p")),
+            ("OMP_PROFILE", PathBuf::new()),
+            ("HERMES_HOME", PathBuf::from("/h")),
+            ("GROK_HOME", PathBuf::from("/g")),
+        ]
+    );
 }
 
 #[test]

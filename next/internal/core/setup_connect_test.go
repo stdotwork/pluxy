@@ -19,6 +19,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -144,6 +145,8 @@ func connectHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	isolateToolFolders(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	fakeCodex(t, "0.165.0")
@@ -695,6 +698,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 	for _, tool := range ClientSnippetTools {
 		snip, _ := ClientSnippetFor(tool, reached, connectKey, "")
 		home := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 		for _, f := range snip.Files {
 			rest, ok := homeRelative(f.Path)
 			if !ok {
@@ -709,7 +713,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 		if spec.inspect == nil {
 			continue
 		}
-		if _, state := spec.inspect(home, core); state != stateConfigured {
+		if _, state := spec.inspect(toolenv.New(nil), home, core); state != stateConfigured {
 			t.Errorf("%s at %s reads %q against %s", tool, reached, state, core)
 		}
 	}

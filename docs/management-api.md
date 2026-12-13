@@ -407,6 +407,7 @@ otherwise.
 | `models.prices` | Prices a person enters for models, in US dollars per million tokens: an object keyed by model name, each `{"input", "output"}` with optional `cache_read`, `cache_write` and `reasoning` ([config.md](config.md#models)). A `PATCH` replaces the whole object; `{}` or `null` removes it. A rate below 0 or above 1000000, a name given twice (case and a leading `models/` do not matter), or more than 1000 models is 400 `invalid_request`. `GET` always shows the object |
 | `packages.update_check` | `true` or `false` (default): whether core checks registries once a day for package updates and revocations |
 | `packages.auto_update` | `true` or `false` (default): whether core installs verified package updates after the daily check |
+| `tools.env` | Environment variables that say where a coding tool keeps its settings, for a core that does not see the shell the tools run in: an object of variable name to value, from `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE`, `HERMES_HOME`, `GROK_HOME` and `T3CODE_HOME` (see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) for what each moves). A value wins over core's own environment. It is an absolute path (`~/` is the home folder for `PI_CODING_AGENT_DIR` and `T3CODE_HOME`), except `PI_CONFIG_DIR`, a folder name inside the home folder, and `OMP_PROFILE` and `PI_PROFILE`, profile names; anything else is 400 `invalid_request`. A `PATCH` replaces the whole object; `{}` removes it. Only pluxy's JSON config can hold it |
 | `drop_policy` | `report` (default) or `reject`: what happens to a request that would lose part of itself in translation |
 | `token_count_estimate` | `true` (default) or `false` |
 | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password. Moving it to another proxy (also by `PUT /config`, or `requests.proxy-url` in a `config.yaml`) is refused (422 `refused`, naming the accounts) while an account without a proxy of its own keeps a key or secret and uses a plain `http://` address, since the new proxy would see them in clear text; an `https://` account only passes through the proxy as a tunnel, so it does not stop the move |
@@ -744,13 +745,30 @@ back.
   to `keyring` (422 `refused`), which makes Codex ignore `auth.json`. A `[model_providers.pluxy]`
   table and `model_provider = "pluxy"` written by an earlier pluxy are taken out, and a disconnect
   puts both files back as they were.
-- When core runs with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set, the tool's folder is the one it names
-  instead of `~/.claude` or `~/.codex`, as the tool does: `files` and `config` give that folder's paths,
-  and the state shown by `GET /setup` and `test` read it. The value must be an absolute path (422 `refused` otherwise);
-  a folder that does not exist yet is made, as `~/.codex` is. Core passes only these two variables to
-  an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine. The add-ons of
-  `gemini-cli`, `aider`, `crush` and `kilo` use the folders named above under the home folder and do not follow
-  `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG` or `XDG_CONFIG_HOME`.
+- Each tool's folder is the one the tool itself reads, so a person who moved it is not connected in the
+  wrong place: `files` and `config` give the real paths, and detection, `GET /setup`, `test`, connect and
+  disconnect all use them. The variables, each as its tool reads it:
+
+  | Tool | Variable | Folder |
+  | --- | --- | --- |
+  | `claude-code` | `CLAUDE_CONFIG_DIR` | that folder, else `~/.claude` |
+  | `codex` | `CODEX_HOME` | that folder, else `~/.codex` |
+  | `opencode` | `XDG_CONFIG_HOME` | `opencode` inside it, else `~/.config/opencode` (on Windows too) |
+  | `pi` | `PI_CODING_AGENT_DIR` (a leading `~/` is the home folder) | that folder, else `~/.pi/agent` |
+  | `omp` | `OMP_PROFILE` (else `PI_PROFILE`; `default` or empty is no profile), `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR` | `<home>/<PI_CONFIG_DIR, else .omp>/profiles/<profile>/agent` when a profile is set, else `PI_CODING_AGENT_DIR`, else `<home>/<PI_CONFIG_DIR, else .omp>/agent` |
+  | `hermes` | `HERMES_HOME` | that folder itself (no active profile is looked up), else `~/.hermes` (`%LOCALAPPDATA%\hermes` on Windows) and its active profile |
+  | `grok-build` | `GROK_HOME` | that folder, else `~/.grok` |
+  | `gemini-cli` | `GEMINI_CLI_HOME` | `.gemini` inside it, else `~/.gemini` |
+  | `crush` | `CRUSH_GLOBAL_CONFIG`, `XDG_CONFIG_HOME` | `CRUSH_GLOBAL_CONFIG` itself, else `crush` inside `XDG_CONFIG_HOME`, else `~/.config/crush` (on Windows too) |
+  | `kilo` | `XDG_CONFIG_HOME` | `kilo` inside it, else `~/.config/kilo` (on Windows too) |
+
+  A value must be an absolute path (422 `refused` otherwise, naming the variable); a folder that does not
+  exist yet is made, as `~/.codex` is. `claude-desktop` keeps its folder in the app's own place, and `aider` reads `~/.aider.conf.yml` in the home folder, which no variable moves. Core reads
+  these from its own environment, and a core run as a service or by another program often does not have the
+  shell's: the setting `tools.env` (`pluxy settings set`, or a `tools` object in `config.json`) names the same variables with the
+  values to use, and wins over the environment, so the folder is the one the person confirmed, never a guess.
+  Core passes these variables, and only these, to an add-on, and the desktop app passes them to the add-ons
+  it runs on its own machine.
 - Gemini CLI reads `~/.gemini/.env` only in a folder it trusts (it asks the first time it starts in a folder, and
   `~/.gemini/trustedFolders.json` lists the answers), and ignores the file in any other: there it asks for a sign-in
   instead of using core. Crush finds the models core serves by itself, from core's `/v1/models`, so its file lists none;
@@ -844,7 +862,7 @@ own for a caller on core's machine, else the address the caller reached core by,
 [Client paste text](#client-paste-text) gives it), and `tools` the outside tools core can set up on
 its machine. Today that is T3 Code: `{"id": "t3code", "name", "installed", "connected", "settings",
 "key", "problem"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
-or `~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in. `connected` is
+or `~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in or as the setting `tools.env` gives it. `connected` is
 true when its `settings.json` there holds `usageLimitSources.pluxy` of kind `http`, at core's own
 `/v0/quota` address, not turned off (`enabled` `false`; left out, it counts as on); `settings` is
 that file's path, from the home folder; `key` is the quota key core made for it, with `id`,

@@ -607,7 +607,7 @@ The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quot
 
 ### `pluxy quota-source connect <tool>`
 
-Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
+Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`; a core that does not see your shell takes `T3CODE_HOME` from the setting `tools.env`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
 
 ### `pluxy quota-source disconnect <tool>`
 
@@ -624,7 +624,7 @@ Print what to paste into a client tool's config to point it at core. A tool plux
 
 ### `pluxy client connect [tool]`
 
-Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo` (`grok`, `hermes-agent`, `gemini`, `kilo-cli` and `kilocode` name some of them too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy client disconnect <tool>` puts the files back and removes what connect added.
+Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo` (`grok`, `hermes-agent`, `gemini`, `kilo-cli` and `kilocode` name some of them too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy client disconnect <tool>` puts the files back and removes what connect added. Each tool's files are where the tool itself reads them, honouring its folder variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` for OpenCode, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME` and the others in [the management API](management-api.md#connect-and-disconnect-a-coding-tool)), and the command prints the paths it changed; a core that does not see your shell is told the folders with `pluxy settings set tools.env='{"CODEX_HOME":"/path"}'`.
 
 | Flag | What it does |
 | --- | --- |

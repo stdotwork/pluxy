@@ -576,14 +576,19 @@ fn a_preview_takes_the_three_files_selected() {
         file("cliproxyapi.json"), file("settings.json"), file("cliproxyapi-models.json"),
     ]});
     let home = || Ok(abs("home"));
-    let crate::Selected::Files(sels) = crate::selections(&input, &home).unwrap() else {
+    let crate::Selected::Files(sels) = crate::selections(&input, &home, &|_| None).unwrap() else {
         panic!("the selected files are read")
     };
     assert_eq!(
         crate::agent_of(&[&sels[0], &sels[1], &sels[2]]).unwrap(),
         abs("s")
     );
-    assert!(crate::selections(&json!({"targets": [file("settings.json")]}), &home).is_err());
+    assert!(
+        crate::selections(&json!({"targets": [file("settings.json")]}), &home, &|_| {
+            None
+        })
+        .is_err()
+    );
 }
 
 #[test]
@@ -1482,7 +1487,14 @@ fn a_home_where_pi_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     let (home, data) = fresh_home("unmade-preview");
     let h = home.clone();
     let at = move || Ok(h.clone());
-    let v = crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap();
+    let v = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &|_| None,
+    )
+    .unwrap();
     let agent = home.join(".pi").join("agent");
     assert_eq!(v["pi"]["state"], "not-configured", "{v}");
     assert_eq!(v["pi"]["adapter"]["installed"], false);
@@ -1506,7 +1518,10 @@ fn a_home_where_pi_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     ));
     assert!(!home.join(".pi").exists(), "a folder was made");
     std::fs::create_dir_all(&agent).unwrap();
-    let v = crate::preview_in(&Mem::default(), data, &serde_json::json!({}), &at).unwrap();
+    let v = crate::preview_in(&Mem::default(), data, &serde_json::json!({}), &at, &|_| {
+        None
+    })
+    .unwrap();
     assert!(v.get("create_folder").is_none(), "{v}");
     assert!(!crate::is_unmade(
         &serde_json::json!({"targets": v["targets"]})
@@ -1524,9 +1539,10 @@ fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
         let h = home.clone();
         let at = move || Ok(h.clone());
         let vault = Mem::default();
-        let v = crate::preview_in(&vault, data.clone(), &serde_json::json!({}), &at).unwrap();
+        let v = crate::preview_in(&vault, data.clone(), &serde_json::json!({}), &at, &|_| None)
+            .unwrap();
         let (input, secrets) = connect_input(&v);
-        let out = crate::apply_in(&vault, data.clone(), &input, &secrets, &at).unwrap();
+        let out = crate::apply_in(&vault, data.clone(), &input, &secrets, &at, &|_| None).unwrap();
         assert_eq!(out["adapter"], "installed");
         let agent = home.join(".pi").join("agent");
         assert!(agent.join("pluxy-cliproxyapi-provider").is_dir());
@@ -1546,7 +1562,7 @@ fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
             assert_eq!(mode(&agent.join("cliproxyapi.json")), 0o600);
         }
         let again = serde_json::json!({"base_url": "http://127.0.0.1:41999/"});
-        let v = crate::preview_in(&vault, data.clone(), &again, &at).unwrap();
+        let v = crate::preview_in(&vault, data.clone(), &again, &at, &|_| None).unwrap();
         assert_eq!(v["pi"]["state"], "configured", "{v}");
         assert!(v.get("create_folder").is_none());
         assert!(vault.all_committed());
@@ -1560,14 +1576,24 @@ fn connect_makes_only_pis_own_agent_folder_for_the_preview_it_names() {
     let (home, data) = fresh_home("unmade-refused");
     let h = home.clone();
     let at = move || Ok(h.clone());
-    let v = crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap();
+    let v = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &|_| None,
+    )
+    .unwrap();
     let (input, secrets) = connect_input(&v);
     let mut elsewhere = input.clone();
     elsewhere["create_folder"] = serde_json::json!(home.join("other"));
     let mut moved = input.clone();
     moved["targets"][1]["target"] = serde_json::json!(home.join("other").join("settings.json"));
     for bad in [elsewhere, moved] {
-        let e = crate::apply_in(&Mem::default(), data.clone(), &bad, &secrets, &at).unwrap_err();
+        let e = crate::apply_in(&Mem::default(), data.clone(), &bad, &secrets, &at, &|_| {
+            None
+        })
+        .unwrap_err();
         assert!(
             e.message.contains("create_folder is Pi's agent folder"),
             "{e}"
@@ -1580,13 +1606,26 @@ fn connect_makes_only_pis_own_agent_folder_for_the_preview_it_names() {
     let mut no_model = input.clone();
     no_model["model"] = serde_json::json!("");
     for bad in [plain, no_key, no_model] {
-        assert!(crate::apply_in(&Mem::default(), data.clone(), &bad, &secrets, &at).is_err());
+        assert!(
+            crate::apply_in(&Mem::default(), data.clone(), &bad, &secrets, &at, &|_| {
+                None
+            })
+            .is_err()
+        );
     }
     assert!(names(&home).is_empty(), "made {:?}", names(&home));
     let agent = home.join(".pi").join("agent");
     std::fs::create_dir_all(&agent).unwrap();
     std::fs::write(agent.join("settings.json"), "{}\n").unwrap();
-    let e = crate::apply_in(&Mem::default(), data.clone(), &input, &secrets, &at).unwrap_err();
+    let e = crate::apply_in(
+        &Mem::default(),
+        data.clone(),
+        &input,
+        &secrets,
+        &at,
+        &|_| None,
+    )
+    .unwrap_err();
     assert!(e.message.contains("read the settings again"), "{e}");
     assert_eq!(names(&agent), ["settings.json"]);
     std::fs::remove_dir_all(&home).unwrap();
@@ -1599,9 +1638,16 @@ fn a_connect_that_fails_takes_away_the_folders_it_made() {
     std::fs::write(&data, "").unwrap();
     let h = home.clone();
     let at = move || Ok(h.clone());
-    let v = crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap();
+    let v = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &|_| None,
+    )
+    .unwrap();
     let (input, secrets) = connect_input(&v);
-    assert!(crate::apply_in(&Mem::default(), data, &input, &secrets, &at).is_err());
+    assert!(crate::apply_in(&Mem::default(), data, &input, &secrets, &at, &|_| None).is_err());
     assert!(!home.join(".pi").exists(), "{:?}", names(&home));
     std::fs::remove_dir_all(&home).unwrap();
 }
@@ -1628,15 +1674,28 @@ fn connect_makes_no_agent_folder_through_a_link_at_pi() {
     let agent = home.join(".pi").join("agent");
     let real = std::fs::canonicalize(&elsewhere).unwrap().join("agent");
     let (input, secrets) = connect_input(&unmade_input(&agent, &real));
-    let r = crate::apply_in(&Mem::default(), data.clone(), &input, &secrets, &at);
+    let r = crate::apply_in(
+        &Mem::default(),
+        data.clone(),
+        &input,
+        &secrets,
+        &at,
+        &|_| None,
+    );
     let made: Vec<String> = files_under(&elsewhere)
         .into_iter()
         .map(|(p, _)| p)
         .collect();
     assert!(r.is_err() && made.is_empty(), "{r:?}; made {made:?}");
     assert!(names(&elsewhere).is_empty(), "made {:?}", names(&elsewhere));
-    let e =
-        crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap_err();
+    let e = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &|_| None,
+    )
+    .unwrap_err();
     assert!(
         e.message.contains("is a link to another place") && e.message.contains("run Pi once"),
         "{e}"
@@ -1653,8 +1712,14 @@ fn a_link_put_at_pi_or_its_agent_folder_after_the_preview_is_not_followed() {
         let elsewhere = temp(&format!("pi-link-after-{at_agent}-elsewhere"));
         let h = home.clone();
         let at = move || Ok(h.clone());
-        let v =
-            crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap();
+        let v = crate::preview_in(
+            &Mem::default(),
+            data.clone(),
+            &serde_json::json!({}),
+            &at,
+            &|_| None,
+        )
+        .unwrap();
         let (input, secrets) = connect_input(&v);
         let link = if at_agent {
             std::fs::create_dir(home.join(".pi")).unwrap();
@@ -1663,7 +1728,15 @@ fn a_link_put_at_pi_or_its_agent_folder_after_the_preview_is_not_followed() {
             home.join(".pi")
         };
         link_dir(&elsewhere, &link);
-        assert!(crate::apply_in(&Mem::default(), data.clone(), &input, &secrets, &at).is_err());
+        assert!(crate::apply_in(
+            &Mem::default(),
+            data.clone(),
+            &input,
+            &secrets,
+            &at,
+            &|_| None
+        )
+        .is_err());
         assert!(names(&elsewhere).is_empty(), "made {:?}", names(&elsewhere));
         unlink_dir(&link);
         std::fs::remove_dir_all(&home).unwrap();
@@ -1686,8 +1759,14 @@ fn a_link_put_in_place_of_a_folder_connect_just_made_is_not_written_through() {
         let elsewhere = temp(&format!("pi-swap-{swapped}-elsewhere"));
         let h = home.clone();
         let at = move || Ok(h.clone());
-        let v =
-            crate::preview_in(&Mem::default(), data.clone(), &serde_json::json!({}), &at).unwrap();
+        let v = crate::preview_in(
+            &Mem::default(),
+            data.clone(),
+            &serde_json::json!({}),
+            &at,
+            &|_| None,
+        )
+        .unwrap();
         let (input, secrets) = connect_input(&v);
         let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let (s, e) = (seen.clone(), elsewhere.clone());
@@ -1701,8 +1780,15 @@ fn a_link_put_in_place_of_a_folder_connect_just_made_is_not_written_through() {
                 }
             }))
         });
-        let err =
-            crate::apply_in(&Mem::default(), data.clone(), &input, &secrets, &at).unwrap_err();
+        let err = crate::apply_in(
+            &Mem::default(),
+            data.clone(),
+            &input,
+            &secrets,
+            &at,
+            &|_| None,
+        )
+        .unwrap_err();
         assert!(err.message.contains("changed since it was read"), "{err}");
         assert!(
             seen.borrow().iter().all(Vec::is_empty),
@@ -1766,7 +1852,10 @@ fn other_writes_say_in_words_that_the_agent_folder_does_not_exist_yet() {
     let (home, data) = fresh_home("unmade-other");
     let h = home.clone();
     let at = move || Ok(h.clone());
-    let v = crate::preview_in(&Mem::default(), data, &serde_json::json!({}), &at).unwrap();
+    let v = crate::preview_in(&Mem::default(), data, &serde_json::json!({}), &at, &|_| {
+        None
+    })
+    .unwrap();
     let input = serde_json::json!({"targets": v["targets"]});
     for op in ["clear", "restore"] {
         let e = call_error(op, input.clone());
@@ -1781,4 +1870,73 @@ fn other_writes_say_in_words_that_the_agent_folder_does_not_exist_yet() {
         assert!(e.contains("Connect makes it"), "{op}: {e}");
     }
     std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn the_agent_folder_follows_pi_coding_agent_dir_and_expands_the_home_folder() {
+    let (home, data) = fresh_home("moved-agent");
+    let moved = temp("moved-agent-folder").join("agent");
+    let h = home.clone();
+    let at = move || Ok(h.clone());
+    let moved_text = moved.to_str().unwrap().to_string();
+    let var = |value: String| {
+        move |k: &str| (k == "PI_CODING_AGENT_DIR").then(|| std::ffi::OsString::from(value.clone()))
+    };
+    let v = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &var(moved_text.clone()),
+    )
+    .unwrap();
+    assert_eq!(v["create_folder"], serde_json::json!(moved), "{v}");
+    assert!(!home.join(".pi").exists());
+    std::fs::create_dir_all(&moved).unwrap();
+    let v = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &var(moved_text),
+    )
+    .unwrap();
+    let targets: Vec<String> = v["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["target"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        targets
+            .iter()
+            .all(|t| t.starts_with(&*moved.to_string_lossy())),
+        "{targets:?}"
+    );
+    std::fs::create_dir_all(home.join("agents").join("pi")).unwrap();
+    let v = crate::preview_in(
+        &Mem::default(),
+        data.clone(),
+        &serde_json::json!({}),
+        &at,
+        &var("~/agents/pi".to_string()),
+    )
+    .unwrap();
+    assert!(
+        v["targets"][0]["target"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("agents{}pi", std::path::MAIN_SEPARATOR)),
+        "{v}"
+    );
+    let missing = home.join("nowhere").join("pi");
+    let e = crate::preview_in(
+        &Mem::default(),
+        data,
+        &serde_json::json!({}),
+        &at,
+        &var(missing.to_str().unwrap().to_string()),
+    )
+    .unwrap_err();
+    assert!(e.message.contains("PI_CODING_AGENT_DIR"), "{e}");
 }

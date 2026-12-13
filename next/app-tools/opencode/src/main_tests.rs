@@ -130,3 +130,35 @@ fn the_desktop_app_is_where_opencodes_installer_puts_it_on_each_system() {
     }
     std::fs::remove_dir_all(d).unwrap();
 }
+
+fn vars(pairs: &[(&str, &std::path::Path)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+    let pairs: Vec<(String, std::ffi::OsString)> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.as_os_str().to_owned()))
+        .collect();
+    move |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+}
+
+#[test]
+fn the_config_folder_follows_xdg_config_home_as_opencode_does() {
+    let home = tmp();
+    let xdg = tmp().join("xdg");
+    assert_eq!(
+        crate::config_folder(&vars(&[("HOME", &home)])).unwrap(),
+        home.join(".config").join("opencode")
+    );
+    assert_eq!(
+        crate::config_folder(&vars(&[("HOME", &home), ("XDG_CONFIG_HOME", &xdg)])).unwrap(),
+        xdg.join("opencode")
+    );
+    let e = crate::config_folder(&vars(&[
+        ("HOME", &home),
+        ("XDG_CONFIG_HOME", std::path::Path::new("cfg")),
+    ]))
+    .unwrap_err();
+    assert!(
+        e.message
+            .contains("XDG_CONFIG_HOME must be an absolute path"),
+        "{e}"
+    );
+}

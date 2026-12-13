@@ -294,6 +294,7 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string, install 
 		SHA256:        in.SHA256,
 		App:           *app,
 		Home:          home,
+		Folders:       c.toolEnv().Pairs(),
 		Data:          filepath.Join(filepath.Dir(c.setup.statePath), toolDataDir, pub, pname),
 		Log:           log.Writer(),
 	}, nil

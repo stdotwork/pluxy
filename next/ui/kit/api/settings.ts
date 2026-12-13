@@ -97,6 +97,7 @@ export interface CoreSettings {
   proxy_url: string;
   trusted_proxies: string[];
   cors: { allowed_origins: string[] };
+  tools: { env: Record<string, string> };
   extensions: Record<string, ModelNamesEntry>;
   payload?: PayloadRules;
   management_allow_remote: boolean;

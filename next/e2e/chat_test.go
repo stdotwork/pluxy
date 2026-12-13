@@ -399,7 +399,7 @@ func testHomeEnv(home string) []string {
 		"USERPROFILE=" + home,
 		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
 		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"),
-		"XDG_CONFIG_HOME=" + filepath.Join(xdg, "config"),
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"XDG_DATA_HOME=" + filepath.Join(xdg, "data"),
 		"XDG_STATE_HOME=" + filepath.Join(xdg, "state"),
 		"XDG_CACHE_HOME=" + filepath.Join(xdg, "cache"),
