@@ -861,10 +861,8 @@ fn supervise(app: &AppHandle, r: &Restart) {
             let kept = kept_path(&r.dir, &p.from);
             #[cfg(windows)]
             let how = format!(
-                "copy {}, {} and {} from {} into {}",
-                set::BUNDLED,
-                set::CORE,
-                exe::program_name(),
+                "copy {} from {} into {}",
+                set::parts_in(&kept, &exe::program_name()).join(", "),
                 kept.display(),
                 p.installed.display()
             );

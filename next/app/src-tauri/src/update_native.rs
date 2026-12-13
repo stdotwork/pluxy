@@ -240,7 +240,12 @@ fn own(app: &AppHandle) -> Vec<String> {
             .ok()
             .and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_default();
-        let mut v = vec!["bundled".to_string(), "pluxy.exe".into(), exe];
+        let mut v = vec![
+            "app-tools".into(),
+            "bundled".to_string(),
+            "pluxy.exe".into(),
+            exe,
+        ];
         if leftovers_folder(app).is_some_and(|f| f.join("uninstall.exe").is_file()) {
             v.push("uninstall.exe".into());
         }

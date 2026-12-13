@@ -53,9 +53,9 @@ export function treeDigest(bundle: string): string {
 }
 
 export const SET_EXE = "pluxy-app-test.exe";
-export const SET_PARTS = ["bundled", SET_EXE, "pluxy.exe"].sort();
+export const SET_PARTS = ["app-tools", "bundled", SET_EXE, "pluxy.exe"].sort();
 
-export function setDigest(folder: string, exe = SET_EXE): string {
+export function setDigest(folder: string, exe = SET_EXE, withUninstaller?: boolean): string {
   const lines: [Buffer, string][] = [];
   const walk = (rel: string) => {
     const st = lstatSync(join(folder, rel));
@@ -68,8 +68,13 @@ export function setDigest(folder: string, exe = SET_EXE): string {
       throw new Error(`${join(folder, rel)} is neither a folder nor a regular file`);
     }
   };
-  for (const part of ["bundled", "pluxy.exe", exe]) {
-    if (lstatSync(join(folder, part)).isDirectory() !== (part === "bundled"))
+  const includeUninstaller = withUninstaller ?? existsSync(join(folder, "uninstall.exe"));
+  const parts = includeUninstaller
+    ? ["bundled", "app-tools", "pluxy.exe", "uninstall.exe", exe]
+    : ["bundled", "app-tools", "pluxy.exe", exe];
+  for (const part of parts) {
+    const isDir = part === "bundled" || part === "app-tools";
+    if (lstatSync(join(folder, part)).isDirectory() !== isDir)
       throw new Error(`${join(folder, part)} is not a part of a program set`);
     walk(part);
   }
