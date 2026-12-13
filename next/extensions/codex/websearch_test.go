@@ -17,7 +17,7 @@ func shapedBody(t *testing.T, body string, headers map[string]string, ws bool) m
 	t.Helper()
 	req := wsRequest(t, body)
 	req.Native = &llm.Native{Format: llm.FormatOpenAIResponses, Body: json.RawMessage(body), Headers: headers}
-	ur, err := buildRequest(req, "acct", settings{}, account{}, ws)
+	ur, err := buildRequest(req, "acct", settings{}, account{subscription: true}, ws)
 	if err != nil {
 		t.Fatal(err)
 	}

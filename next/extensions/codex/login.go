@@ -37,10 +37,10 @@ var callbackPorts = []string{"1455", "1457"}
 var callbackPortField = protocol.LoginInput{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true}
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "browser", Kind: protocol.LoginBrowser, Label: "ChatGPT (browser)", Inputs: []protocol.LoginInput{callbackPortField}},
-	{Method: "device", Kind: protocol.LoginDevice, Label: "ChatGPT (device code)"},
-	{Method: "siwc", Kind: protocol.LoginBrowser, Label: "Sign in with ChatGPT (SIWC)", Inputs: []protocol.LoginInput{callbackPortField}},
-	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "OpenAI API key", Inputs: []protocol.LoginInput{
+	{Method: "browser", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "ChatGPT (browser)", Inputs: []protocol.LoginInput{callbackPortField}},
+	{Method: "device", Kind: protocol.LoginDevice, Access: protocol.AccessSubscription, Label: "ChatGPT (device code)"},
+	{Method: "siwc", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "Sign in with ChatGPT (SIWC)", Inputs: []protocol.LoginInput{callbackPortField}},
+	{Method: "api_key", Kind: protocol.LoginAPIKey, Access: protocol.AccessKey, Label: "OpenAI API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "API key", Secret: true},
 		{Name: "base_url", Label: "Base URL, for a compatible provider including its /v1 (default OpenAI's)", Optional: true},
 	}},
