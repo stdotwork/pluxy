@@ -762,3 +762,20 @@ func TestChainMovesOnAfterTimeoutsOnOneProvider(t *testing.T) {
 	}
 	h.wantAttempts("c1", "c2", "x1")
 }
+
+func TestTimeoutsEndTheRequestAfterFourAcrossUpstreams(t *testing.T) {
+	timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream response header timeout"})
+	ids := []string{"u1", "u2", "u3", "u4", "u5", "u6"}
+	var accounts []Account
+	for _, id := range ids {
+		accounts = append(accounts, Account{ID: id, ProxyURL: "http://proxy-" + id})
+	}
+	h := newHarness(t, noBlocks(Config{Strategy: StrategyFillFirst}), accounts...)
+	for _, id := range ids {
+		h.on(id, timedOut)
+	}
+	if last := lastEvent(h.run(h.req("m"))); last.Error == nil || last.Error.Code != llm.CodeExtensionTimeout {
+		t.Errorf("got %+v, want the last timeout", last)
+	}
+	h.wantAttempts("u1", "u2", "u3", "u4")
+}

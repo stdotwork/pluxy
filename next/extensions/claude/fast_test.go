@@ -88,6 +88,11 @@ func TestAFastRequestsFailureIsTheAccountsUnlessItNeedsCredits(t *testing.T) {
 		{"rate limit", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Number of requests has exceeded your rate limit."}}`, llm.CodeRateLimit, llm.ScopeModel},
 		{"overload", 529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, llm.CodeUnavailable, llm.ScopeEndpoint},
 		{"fast mode needs usage credits", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for fast mode."}}`, llm.CodeRateLimit, llm.ScopeRequest},
+		{"fast mode not offered to the organization", 403, `{"type":"error","error":{"type":"permission_error","message":"Fast mode is not available for your organization."}}`, llm.CodePermission, llm.ScopeRequest},
+		{"fast mode credits used up", 402, `{"type":"error","error":{"type":"billing_error","message":"Fast mode requires usage credits."}}`, llm.CodePermission, llm.ScopeRequest},
+		{"fast-mode beta refused", 403, `{"type":"error","error":{"type":"permission_error","message":"You do not have access to the fast-mode-2026-02-01 beta."}}`, llm.CodePermission, llm.ScopeRequest},
+		{"account refused", 403, `{"type":"error","error":{"type":"permission_error","message":"Your API key does not have permission to use the specified resource."}}`, llm.CodePermission, llm.ScopeCredential},
+		{"organization disabled", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`, llm.CodeAccountClosed, llm.ScopeCredential},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			status, body = c.status, c.body

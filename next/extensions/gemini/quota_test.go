@@ -51,6 +51,7 @@ func TestQuotaBeforeRateLimit(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			workingAccounts.accepted(tc.acct.ID)
 			q, err := quota(context.Background(), sdk.QuotaCall{ID: "q", Account: tc.acct})
 			if err != nil {
 				t.Fatalf("quota before 429 failed: %v", err)
@@ -610,6 +611,7 @@ func TestQuotaPlanTier(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name+"/before 429", func(t *testing.T) {
+			workingAccounts.accepted(tc.acct.ID)
 			q, err := quota(context.Background(), sdk.QuotaCall{ID: "q", Account: tc.acct})
 			if err != nil {
 				t.Fatal(err)

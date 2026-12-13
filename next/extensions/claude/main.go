@@ -215,7 +215,11 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
-		return nil, replyError(resp, call.Request.Model, s.ModelLevelCooling)
+		e := replyError(resp, call.Request.Model, s.ModelLevelCooling)
+		if fast && fastRefusal(e) {
+			e.Scope = llm.ScopeRequest
+		}
+		return nil, e
 	}
 	return resp, nil
 }

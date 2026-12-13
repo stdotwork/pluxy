@@ -14,6 +14,7 @@ func TestOnceRequestsAreNotSentToASecondAccountAfterTheFirstMayHaveRun(t *testin
 	refused := llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream unreachable: dial tcp: connection refused"}
 	cut := llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Message: "upstream unreachable: connection reset"}
 	limited := llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential, Message: "slow down"}
+	overloaded := llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "overloaded"}
 	for _, tc := range []struct {
 		name         string
 		once         bool
@@ -26,6 +27,8 @@ func TestOnceRequestsAreNotSentToASecondAccountAfterTheFirstMayHaveRun(t *testin
 		{"not once and timeout", false, timeout, []string{"a", "b"}, ""},
 		{"once and a dial the extension marks retry-safe", true, refused, []string{"a", "b"}, ""},
 		{"once and a cut the extension does not mark retry-safe", true, cut, []string{"a"}, llm.CodeUnavailable},
+		{"once and an upstream 503, which a gateway may answer after making the job", true, overloaded, []string{"a"}, llm.CodeUnavailable},
+		{"not once and an upstream 503", false, overloaded, []string{"a", "b"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, Config{}, accts("a", "b")...)

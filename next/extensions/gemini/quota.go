@@ -312,6 +312,7 @@ func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parse
 		obs.ResetsAt = obs.ObservedAt.Unix() + (delayMS+999)/1000
 	}
 	lastRateLimits.set(acctID, obs)
+	workingAccounts.accepted(acctID)
 }
 
 func confirmAccount(ctx context.Context, acct protocol.Account, s settings) error {
@@ -319,43 +320,48 @@ func confirmAccount(ctx context.Context, acct protocol.Account, s settings) erro
 	if s.Vertex == nil && cred != nil && cred.Kind == protocol.CredentialAPIKey {
 		_, err := check(ctx, sdk.CheckCall{Account: acct})
 		var e *llm.Error
-		if errors.As(err, &e) && e.Code == llm.CodeUnsupported {
-			return nil
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported {
+			return err
 		}
-		return err
 	}
-	if refusedAccounts.has(acct.ID) {
+	if !workingAccounts.worked(acct.ID) {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential,
-			Message: "Google offers no check of this account without a generation, and its last request was refused"}
+			Message: "Google offers no check of this account without a generation, and no request has worked on it since it was last refused or since the extension started"}
 	}
 	return nil
 }
 
-type refusalStore struct {
+type workStore struct {
 	mu sync.Mutex
 	by map[string]bool
 }
 
-var refusedAccounts = &refusalStore{by: map[string]bool{}}
+var workingAccounts = &workStore{by: map[string]bool{}}
 
-func (s *refusalStore) note(accountID string, err error) {
+func (s *workStore) note(accountID string, err error) {
 	if accountID == "" {
 		return
 	}
 	var e *llm.Error
-	refused := errors.As(err, &e) && e.Scope == llm.ScopeCredential &&
-		(e.Code == llm.CodeAuth || e.Code == llm.CodePermission || e.Code == llm.CodeAccountClosed)
+	refused := errors.As(err, &e) && (e.Code == llm.CodeAccountClosed ||
+		e.Scope == llm.ScopeCredential && (e.Code == llm.CodeAuth || e.Code == llm.CodePermission))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
 	case refused:
-		s.by[accountID] = true
-	case err == nil:
 		delete(s.by, accountID)
+	case err == nil || e != nil && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota):
+		s.by[accountID] = true
 	}
 }
 
-func (s *refusalStore) has(accountID string) bool {
+func (s *workStore) accepted(accountID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.by[accountID] = true
+}
+
+func (s *workStore) worked(accountID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.by[accountID]
