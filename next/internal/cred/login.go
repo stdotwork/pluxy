@@ -28,7 +28,14 @@ const (
 	LoginCancelled = "cancelled"
 
 	CodeDifferentAccount = "different_account"
+	CodeSameAccount      = "same_account"
 )
+
+type sameAccountError struct{ id, name string }
+
+func (e *sameAccountError) Error() string {
+	return fmt.Sprintf("this sign-in is for account %q, which pluxy already has, so no account was added; update that account's sign-in with it instead", e.name)
+}
 
 type LoginRunningError struct {
 	Account string
@@ -63,6 +70,7 @@ type LoginView struct {
 	State     string           `json:"state"`
 	Prompt    *protocol.Prompt `json:"prompt,omitempty"`
 	Error     *llm.Error       `json:"error,omitempty"`
+	SameAs    string           `json:"same_as,omitempty"`
 
 	FromThisComputer bool `json:"from_this_computer"`
 }
@@ -83,10 +91,12 @@ type login struct {
 	prompt *protocol.Prompt
 	err    *llm.Error
 	ended  time.Time
+	sameAs string
+	held   *protocol.Grant
 }
 
 func (l *login) view() LoginView {
-	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err}
+	return LoginView{ID: l.id, Account: l.account, Name: l.name, Extension: l.extension, Method: l.method, State: l.state, Prompt: l.prompt, Error: l.err, SameAs: l.sameAs}
 }
 
 func (l *login) notifyFirst() {
@@ -254,7 +264,10 @@ func (m *Manager) runLogin(l *login) {
 			m.mu.Lock()
 			if err != nil {
 				l.state, l.err = LoginFailed, &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
+				var same *sameAccountError
 				switch {
+				case errors.As(err, &same):
+					l.err.Code, l.sameAs, l.held = CodeSameAccount, same.id, r.Grant
 				case errors.Is(err, ErrIdentity):
 					l.err.Code = CodeDifferentAccount
 				case errors.Is(err, ErrExists), errors.Is(err, ErrNotFound), errors.Is(err, ErrStale), errors.Is(err, ErrConflict):
@@ -283,46 +296,21 @@ func (m *Manager) runLogin(l *login) {
 
 func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if l.reauth {
-		for {
-			cur, ok := m.store.Get(l.account)
-			if !ok || cur.Registration != l.registration {
-				return fmt.Errorf("account %q was removed during the login", l.account)
-			}
-			if err := sameIdentity(cur, g); err != nil {
-				log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
-				return err
-			}
-			_, err := m.store.Update(l.account, cur.Registration, cur.Version, func(r *Record) {
-				r.Credential = *g.Credential
-				r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
-				r.State, r.Reason = StateActive, ""
-				if g.Label != "" {
-					if !r.Named {
-						r.Label = g.Label
-					}
-					r.ProviderLabel = g.Label
-				}
-				if len(g.Identity) > 0 {
-					r.Identity = g.Identity
-				}
-			})
-			if errors.Is(err, ErrStale) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			m.mu.Lock()
-			delete(m.renewals, l.account)
-			m.mu.Unlock()
-			log.Printf("credentials: account %s signed in again", route.LogName(l.account, cur.Name()))
-			if m.onReauth != nil {
-				m.onReauth(l.account)
-			}
-			m.changed()
-			m.credentialChanged(l.account)
-			return nil
-		}
+		return m.signInAgain(l.account, l.registration, g)
+	}
+	fields := l.fields
+	if len(g.Settings) > 0 {
+		var defaults, explicit map[string]json.RawMessage
+		_ = json.Unmarshal(g.Settings, &defaults)
+		_ = json.Unmarshal(fields.Settings, &explicit)
+		maps.Copy(defaults, explicit)
+		fields.Settings, _ = json.Marshal(defaults)
+	}
+	m.adding.Lock()
+	defer m.adding.Unlock()
+	if same, ok := m.sameAccount(l.extension, g, fields); ok {
+		log.Printf("credentials: a new sign-in is for account %s, which is already stored; no account was added", route.LogName(same.ID, same.Name()))
+		return &sameAccountError{id: same.ID, name: same.Name()}
 	}
 	if m.reserved(l.account) {
 		return fmt.Errorf("%w: account %q is now set in core's config", ErrInConfig, l.account)
@@ -334,14 +322,6 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if label == "" {
 		label = g.Label
 	}
-	fields := l.fields
-	if len(g.Settings) > 0 {
-		var defaults, explicit map[string]json.RawMessage
-		_ = json.Unmarshal(g.Settings, &defaults)
-		_ = json.Unmarshal(fields.Settings, &explicit)
-		maps.Copy(defaults, explicit)
-		fields.Settings, _ = json.Marshal(defaults)
-	}
 	rec, err := m.store.Create(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
 		Identity: g.Identity, Account: fields, Credential: *g.Credential})
 	if err != nil {
@@ -350,6 +330,131 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	log.Printf("credentials: account %s added", route.LogName(rec.ID, rec.Name()))
 	m.changed()
 	return nil
+}
+
+func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) error {
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok || cur.Registration != registration {
+			return fmt.Errorf("account %q was removed during the login", id)
+		}
+		if err := sameIdentity(cur, g); err != nil {
+			log.Printf("credentials: new login to account %s refused: %v", route.LogName(cur.ID, cur.Name()), err)
+			return err
+		}
+		_, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
+			r.Credential = *g.Credential
+			r.Account.Settings = withMissingSettings(r.Account.Settings, g.Settings)
+			r.State, r.Reason = StateActive, ""
+			if g.Label != "" {
+				if !r.Named {
+					r.Label = g.Label
+				}
+				r.ProviderLabel = g.Label
+			}
+			if len(g.Identity) > 0 {
+				r.Identity = g.Identity
+			}
+		})
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.mu.Lock()
+		delete(m.renewals, id)
+		m.mu.Unlock()
+		log.Printf("credentials: account %s signed in again", route.LogName(id, cur.Name()))
+		if m.onReauth != nil {
+			m.onReauth(id)
+		}
+		m.changed()
+		m.credentialChanged(id)
+		return nil
+	}
+}
+
+func (m *Manager) sameAccount(extension string, g *protocol.Grant, fields route.Account) (Record, bool) {
+	if g == nil || g.Credential == nil {
+		return Record{}, false
+	}
+	for _, r := range m.store.List() {
+		if r.Extension != extension || r.Home != "" {
+			continue
+		}
+		if len(r.Identity) > 0 && len(g.Identity) > 0 {
+			if sameIdentity(r, g) == nil {
+				return r, true
+			}
+			continue
+		}
+		if sameSecret(r.Credential, *g.Credential) && sameAddress(r.Account, fields) {
+			return r, true
+		}
+	}
+	return Record{}, false
+}
+
+func sameAddress(a, b route.Account) bool {
+	return a.ProxyURL == b.ProxyURL && settingText(a.Settings, "base_url") == settingText(b.Settings, "base_url")
+}
+
+func settingText(settings json.RawMessage, name string) string {
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(settings, &all)
+	var v string
+	_ = json.Unmarshal(all[name], &v)
+	return strings.TrimRight(v, "/")
+}
+
+func sameSecret(a, b protocol.Credential) bool {
+	switch {
+	case a.Kind != b.Kind:
+		return false
+	case a.Kind == protocol.CredentialAPIKey:
+		return a.APIKey != "" && a.APIKey == b.APIKey
+	case a.Kind == protocol.CredentialOAuth:
+		return a.AccessToken != "" && a.AccessToken == b.AccessToken || a.RefreshToken != "" && a.RefreshToken == b.RefreshToken
+	}
+	return false
+}
+
+func (m *Manager) UpdateFromLogin(id string) (LoginView, error) {
+	m.mu.Lock()
+	l, ok := m.logins[id]
+	if !ok {
+		m.mu.Unlock()
+		return LoginView{}, noSignIn(id)
+	}
+	g, target := l.held, l.sameAs
+	if g == nil || target == "" {
+		m.mu.Unlock()
+		return LoginView{}, fmt.Errorf("%w: sign-in %s holds no sign-in of an account pluxy already has", ErrConflict, id)
+	}
+	l.held = nil
+	m.mu.Unlock()
+	rec, ok := m.store.Get(target)
+	var err error
+	switch {
+	case !ok:
+		err = noAccount(target)
+	case rec.Home != "":
+		err = leasedError(target)
+	default:
+		err = m.signInAgain(target, rec.Registration, g)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err != nil {
+		l.held = g
+		return LoginView{}, err
+	}
+	l.state, l.err, l.account, l.sameAs, l.reauth = LoginDone, nil, target, "", true
+	if cur, ok := m.store.Get(target); ok {
+		l.name = cur.Name()
+	}
+	return l.view(), nil
 }
 
 func withMissingSettings(own, grant json.RawMessage) json.RawMessage {

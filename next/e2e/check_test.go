@@ -281,4 +281,15 @@ func TestLoginAccountCheck(t *testing.T) {
 	if n := len(srv.CheckTokens()); n != 1 {
 		t.Errorf("check calls after a renewal and a reload = %d, want still 1", n)
 	}
+
+	if l := reauthDevice(t, base, srv, "work"); l.Login.State != "done" {
+		t.Fatalf("signing in to work again ended %+v", l.Login)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for len(srv.CheckTokens()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if checked := srv.CheckTokens(); len(checked) != 2 || checked[1] == checked[0] {
+		t.Errorf("check calls after a new sign-in = %d (%q), want a second one with the new sign-in's token", len(checked), checked)
+	}
 }

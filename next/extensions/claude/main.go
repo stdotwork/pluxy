@@ -227,15 +227,24 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 
 func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {
 	cred := call.Account.Credential
-	if cred != nil && cred.Kind != protocol.CredentialAPIKey {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "only an API key can be checked without a generation; a login is not checked", Scope: llm.ScopeCredential}
-	}
-	if cred != nil && isOAuthToken(cred.APIKey) {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "a setup token cannot be checked without a generation; it is not checked", Scope: llm.ScopeCredential}
-	}
 	s, err := accountSettings(call.Account)
 	if err != nil {
 		return nil, err
+	}
+	switch {
+	case isSetupToken(cred):
+		detail, err := setupTokenWorks(ctx, s.BaseURL, cred)
+		if err != nil {
+			return nil, err
+		}
+		return &protocol.CheckResult{Detail: detail}, nil
+	case cred != nil && cred.Kind == protocol.CredentialOAuth && cred.AccessToken == "":
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "the sign-in has no access token yet; core renews it for the next request", Scope: llm.ScopeCredential}
+	case cred != nil && cred.Kind == protocol.CredentialOAuth:
+		if _, err := getJSON(ctx, cred, s.BaseURL+profilePath); err != nil {
+			return nil, err
+		}
+		return &protocol.CheckResult{Detail: "Anthropic reads the sign-in's profile"}, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.BaseURL+"/v1/models", nil)
 	if err != nil {

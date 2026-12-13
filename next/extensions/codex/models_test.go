@@ -122,7 +122,7 @@ func TestCodexClientVersionMatchesModelList(t *testing.T) {
 		setting string
 		want    string
 	}{
-		{name: "default", want: "0.159.0"},
+		{name: "default", want: codexClientVersion},
 		{name: "account setting", setting: "0.201.3-beta.1", want: "0.201.3-beta.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -168,8 +168,8 @@ func TestListModelsSubscriptionLive(t *testing.T) {
 			return
 		}
 		calls.Add(1)
-		if got := r.URL.Query().Get("client_version"); got != "0.159.0" {
-			t.Errorf("client_version = %q, want 0.159.0", got)
+		if got := r.URL.Query().Get("client_version"); got != codexClientVersion {
+			t.Errorf("client_version = %q, want %s", got, codexClientVersion)
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer live-tok" {
 			t.Errorf("Authorization = %q, want Bearer live-tok", got)

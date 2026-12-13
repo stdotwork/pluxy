@@ -197,6 +197,8 @@ func fileLoginFailure(l cred.LoginView, fa *protocol.FileAccount) *ImportError {
 		return importError(http.StatusBadRequest, llm.CodeAuth, e.Message)
 	case e.Code == llm.CodeInvalidRequest, e.Code == cred.CodeDifferentAccount:
 		return importError(http.StatusBadRequest, "invalid_request", e.Message)
+	case e.Code == cred.CodeSameAccount:
+		return importError(http.StatusConflict, "same_account", e.Message)
 	case e.Code == llm.CodeInternal:
 		return importError(http.StatusInternalServerError, "internal", e.Message)
 	default:

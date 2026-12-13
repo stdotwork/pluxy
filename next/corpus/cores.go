@@ -577,6 +577,8 @@ func exe(name string) string {
 
 const accountKey = "636f727075732d6163636f756e742d6b65792d666f722d7075626c69632d6964"
 
+const unusedManagementKey = "corpus-unused-management-key"
+
 func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []string, extra map[string]json.RawMessage, over *CoreOverride, managementKey string) (*Core, error) {
 	p, ok := Providers[provider]
 	if !ok || p.NewCore == nil {
@@ -601,7 +603,7 @@ func StartNewCore(binDir, workDir, provider, upstreamURL string, models, keys []
 			"accounts": accounts,
 		},
 	}
-	cfg["management_key"] = cmp.Or(managementKey, "corpus-unused-management-key")
+	cfg["management_key"] = cmp.Or(managementKey, unusedManagementKey)
 	for k, v := range extra {
 		cfg[k] = v
 	}

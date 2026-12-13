@@ -46,6 +46,7 @@ export interface Login {
   prompt?: LoginPrompt;
   from_this_computer?: boolean;
   error?: LoginError;
+  same_as?: string;
 }
 
 export const loginsApi = (host: Host) => ({
@@ -68,4 +69,6 @@ export const loginsApi = (host: Host) => ({
   submitLoginInput: (id: string, input: Record<string, string>) =>
     host.call<void>("POST", `/logins/${one(id)}/input`, { input }),
   cancelLogin: (id: string) => host.call<void>("DELETE", `/logins/${one(id)}`),
+  updateAccountFromLogin: (id: string) =>
+    host.call<{ login: Login }>("POST", `/logins/${one(id)}/update-account`),
 });

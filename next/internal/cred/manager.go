@@ -95,6 +95,8 @@ type Manager struct {
 	leaseCh            chan struct{}
 	lapsing            map[string]chan struct{}
 	spent              map[string]spentToken
+	stopping           bool
+	adding             sync.Mutex
 }
 
 type spentToken struct {
@@ -249,7 +251,38 @@ func (m *Manager) credentialChanged(id string) {
 	}
 }
 
+func (m *Manager) FinishRenewals(wait time.Duration) {
+	m.mu.Lock()
+	m.stopping = true
+	running := make([]*flight, 0, len(m.flights))
+	for _, f := range m.flights {
+		running = append(running, f)
+	}
+	m.mu.Unlock()
+	if len(running) == 0 {
+		return
+	}
+	what := fmt.Sprintf("%d credential renewals", len(running))
+	if len(running) == 1 {
+		what = "a credential renewal"
+	}
+	log.Printf("credentials: waiting up to %s for %s to finish before stopping, so a renewed sign-in is saved", llm.WholeSeconds(wait), what)
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	for _, f := range running {
+		select {
+		case <-f.done:
+		case <-t.C:
+			log.Printf("error: credentials: a credential renewal was still running after %s, so core stops it; the account keeps its note that a renewal is out and keeps using its current sign-in after the restart", llm.WholeSeconds(wait))
+			return
+		}
+	}
+}
+
 func (m *Manager) Close() {
+	m.mu.Lock()
+	m.stopping = true
+	m.mu.Unlock()
 	m.cancel()
 	m.wg.Wait()
 	for _, id := range m.store.Unsaved() {
@@ -546,6 +579,10 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool, reason str
 			}
 		}
 		if f == nil {
+			if m.stopping {
+				m.mu.Unlock()
+				return cur, credentialError(llm.CodeUnavailable, "core is stopping, so it starts no credential renewal")
+			}
 			if rn := m.renewalFor(cur); !force && rn != nil && rn.until.After(m.now()) {
 				m.mu.Unlock()
 				return cur, rn.err
@@ -574,7 +611,7 @@ func (m *Manager) renewLater(seen Record) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cur, ok := m.store.Get(seen.ID)
-	if !ok || cur.Registration != seen.Registration || cur.Version != seen.Version || m.flights[seen.ID] != nil {
+	if m.stopping || !ok || cur.Registration != seen.Registration || cur.Version != seen.Version || m.flights[seen.ID] != nil {
 		return
 	}
 	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {

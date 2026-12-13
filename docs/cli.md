@@ -666,6 +666,14 @@ needs nothing beyond the `--input` values reads nothing from standard input.
 | `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
+| `--update-existing` | when the sign-in is for an account pluxy already has, put it on that account instead of adding none |
+
+A sign-in for an account pluxy already has (the same upstream account, or the same key for the same `base_url` and `proxy_url`) adds no second
+account: without `--update-existing` the command exits 6 with the error code `same_account`, names
+that account, and prints the `pluxy account finish <sign-in> --update-existing` command that puts the
+new sign-in on it, which works while core keeps the sign-in (10 minutes after it ended). With
+`--update-existing` it puts the sign-in on that account at once and reports it as signed in again; the
+account's name and settings stay.
 
 `--login-proxy socks5://127.0.0.1:1080` sends this sign-in through that proxy instead of core's global
 `proxy_url`; `--login-proxy direct` sends it through none. The proxy is not saved unless you add
@@ -694,7 +702,8 @@ Finish or check on a sign-in that is still running, such as one --no-wait left, 
 `<sign-in>` is the ID that `--no-wait` prints (`sign-in: login-3`), `login.id` in its `--json` reply.
 The values given with `--input` are sent first; a name the sign-in does not ask for, or a secret, is
 refused with exit 2 and nothing is sent. A value core refuses leaves the sign-in running. A sign-in
-that has already ended is only reported, and nothing is sent to it. With `--no-wait` the command
+that has already ended is only reported, and nothing is sent to it, except that `--update-existing` puts
+a sign-in that ended `same_account` on the account pluxy already has. With `--no-wait` the command
 exits 0 when the sign-in is done, 7 while it still waits, and as `pluxy account add` does when it
 failed. With `--json` on a terminal it asks for nothing: when the sign-in waits for a value it exits
 2 and leaves the sign-in running (use `--no-wait` to read it). An ID core does not have exits 5. It
@@ -705,6 +714,7 @@ waiting (7): run it again.
 | --- | --- |
 | `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
 | `--no-wait` | send the values, read the sign-in once and stop, leaving it running in core |
+| `--update-existing` | when the sign-in is for an account pluxy already has, put it on that account instead of adding none |
 
 ### `pluxy account remove <id>`
 

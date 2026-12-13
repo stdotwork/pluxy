@@ -38,21 +38,41 @@ func TestSetupTokenIsSentAsOAuthToken(t *testing.T) {
 	}
 }
 
-func TestSetupTokenLoginKeepsTokenUnchecked(t *testing.T) {
-	srv := claudetest.New(t)
-	for _, method := range []string{"setup_token", "api_key"} {
-		token := srv.SetupToken()
-		g, err := login(context.Background(), sdk.LoginCall{Method: method, Account: protocol.Account{ID: "a", Settings: srv.Settings("")},
-			Input: map[string]string{method: "  " + token + "\n"}}, nil)
-		if err != nil {
-			t.Fatalf("%s: %v", method, err)
+func TestSetupTokenLoginChecksTheTokenWithoutGenerating(t *testing.T) {
+	for _, inferenceOnly := range []bool{false, true} {
+		srv := claudetest.New(t)
+		srv.InferenceOnly = inferenceOnly
+		for _, method := range []string{"setup_token", "api_key"} {
+			token := srv.SetupToken()
+			g, err := login(context.Background(), sdk.LoginCall{Method: method, Account: protocol.Account{ID: "a", Settings: srv.Settings("")},
+				Input: map[string]string{method: "  " + token + "\n"}}, nil)
+			if err != nil {
+				t.Fatalf("%s (inference only %v): %v", method, inferenceOnly, err)
+			}
+			if c := g.Credential; c == nil || c.Kind != protocol.CredentialOAuth || c.AccessToken != token || c.APIKey != "" || c.RefreshToken != "" || c.ExpiresAt != 0 {
+				t.Errorf("%s: credential = %+v, want the trimmed token as a subscription's access token, with nothing to renew", method, g.Credential)
+			}
 		}
-		if c := g.Credential; c == nil || c.Kind != protocol.CredentialOAuth || c.AccessToken != token || c.APIKey != "" || c.RefreshToken != "" || c.ExpiresAt != 0 {
-			t.Errorf("%s: credential = %+v, want the trimmed token as a subscription's access token, with nothing to renew", method, g.Credential)
+		if reqs := srv.OAuthRequests(); len(reqs) != 2 || reqs[0].Prefix != "/api/oauth/usage" || reqs[1].Prefix != "/api/oauth/usage" {
+			t.Errorf("inference only %v: the logins sent %+v, want one usage read each", inferenceOnly, reqs)
+		}
+		if n := srv.ModelRequests() + len(srv.Requests()); n != 0 {
+			t.Errorf("the logins sent %d model or message requests, want none", n)
 		}
 	}
-	if n := srv.ModelRequests() + len(srv.OAuthRequests()) + len(srv.Requests()); n != 0 {
-		t.Errorf("the logins sent %d requests, want none", n)
+}
+
+func TestSetupTokenLoginRefusesATokenAnthropicRefuses(t *testing.T) {
+	srv := claudetest.New(t)
+	for _, method := range []string{"setup_token", "api_key"} {
+		_, err := login(context.Background(), sdk.LoginCall{Method: method, Account: protocol.Account{ID: "a", Settings: srv.Settings("")},
+			Input: map[string]string{method: "sk-ant-oat01-made-up"}}, nil)
+		if e := llmError(t, err); e.Code != llm.CodeAuth || strings.Contains(e.Message, "made-up") {
+			t.Errorf("%s: a made-up setup token gave %+v, want it refused without the value", method, e)
+		}
+	}
+	if n := srv.ModelRequests() + len(srv.Requests()); n != 0 {
+		t.Errorf("the logins sent %d model or message requests, want none", n)
 	}
 }
 
@@ -74,7 +94,7 @@ func TestLoginMethodsDeclareWhetherTheyAddASubscriptionOrAKey(t *testing.T) {
 
 func TestSetupTokenLoginRefusesOtherValues(t *testing.T) {
 	for in, code := range map[string]string{"": llm.CodeInvalidRequest, "  ": llm.CodeInvalidRequest, "sk-ant-api03-not-a-setup-token": llm.CodeAuth} {
-		_, err := setupTokenLogin(in)
+		_, err := setupTokenLogin(context.Background(), "http://127.0.0.1:1", in)
 		if e := llmError(t, err); e.Code != code || strings.Contains(e.Message, "not-a-setup-token") {
 			t.Errorf("%q: error = %+v, want code %s without the value", in, e, code)
 		}
@@ -93,14 +113,49 @@ func TestSetupTokenLoginMethod(t *testing.T) {
 	t.Error("no setup_token login method")
 }
 
-func TestCheckSetupTokenIsUnsupportedWithoutRequest(t *testing.T) {
-	srv := claudetest.New(t)
-	_, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.SetupToken()})
-	if e := llmError(t, err); e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error = %+v, want unsupported on the credential", e)
+func TestCheckSetupTokenReadsUsageOnly(t *testing.T) {
+	for _, inferenceOnly := range []bool{false, true} {
+		srv := claudetest.New(t)
+		srv.InferenceOnly = inferenceOnly
+		res, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.SetupToken()})
+		if err != nil || res == nil {
+			t.Fatalf("inference only %v: check of a working setup token: %v", inferenceOnly, err)
+		}
+		if reqs := srv.OAuthRequests(); len(reqs) != 1 || reqs[0].Prefix != "/api/oauth/usage" {
+			t.Errorf("inference only %v: requests = %+v, want one usage read", inferenceOnly, reqs)
+		}
+		if n := srv.ModelRequests() + len(srv.Requests()); n != 0 {
+			t.Errorf("the upstream got %d model or message requests, want none", n)
+		}
 	}
-	if n := srv.ModelRequests() + len(srv.Requests()); n != 0 {
-		t.Errorf("the upstream got %d requests, want none", n)
+	srv := claudetest.New(t)
+	_, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "sk-ant-oat01-revoked"})
+	if e := llmError(t, err); e.Code != llm.CodeAuth {
+		t.Errorf("check of a refused setup token gave %+v, want auth", e)
+	}
+}
+
+func TestCheckSignInReadsItsProfile(t *testing.T) {
+	srv := claudetest.New(t)
+	access, refresh := srv.Grant()
+	res, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh})
+	if err != nil || res == nil {
+		t.Fatalf("check of a working sign-in: %v", err)
+	}
+	if reqs := srv.OAuthRequests(); len(reqs) != 1 || reqs[0].Prefix != "/api/oauth/profile" {
+		t.Errorf("requests = %+v, want one profile read", reqs)
+	}
+	if n := srv.ModelRequests() + len(srv.Requests()) + srv.Renewals(); n != 0 {
+		t.Errorf("the check sent %d model, message or renewal requests, want none", n)
+	}
+	srv.Revoke(access)
+	_, err = runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh})
+	if e := llmError(t, err); e.Code != llm.CodeAuth {
+		t.Errorf("check of a revoked sign-in gave %+v, want auth", e)
+	}
+	_, err = runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: refresh})
+	if e := llmError(t, err); e.Code != llm.CodeUnsupported {
+		t.Errorf("check of a sign-in with no access token gave %+v, want unsupported", e)
 	}
 }
 

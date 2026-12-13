@@ -31,7 +31,7 @@ func (p *proxyRecorder) Login(_ context.Context, a protocol.Account, _ protocol.
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.proxies = append(p.proxies, a.ProxyURL)
-	return &grantedLogin{}
+	return &grantedLogin{token: "access-" + a.ID}
 }
 
 func (p *proxyRecorder) Refresh(context.Context, protocol.Account, string) (*protocol.Credential, *llm.Error) {
@@ -47,11 +47,11 @@ func (p *proxyRecorder) last() string {
 	return p.proxies[len(p.proxies)-1]
 }
 
-type grantedLogin struct{}
+type grantedLogin struct{ token string }
 
-func (grantedLogin) Next() protocol.Reply {
+func (l grantedLogin) Next() protocol.Reply {
 	return protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginDone},
-		Grant: &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "access"}}}
+		Grant: &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: l.token}}}
 }
 func (grantedLogin) Send(map[string]string) error { return nil }
 func (grantedLogin) Close()                       {}

@@ -769,7 +769,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		store.UseShapes(c.shapeOf)
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
-			OnReauth: func(id string) { c.state.Unban(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
+			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
 		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
 	}
 	var steps contrib.Steps
@@ -1331,6 +1331,8 @@ func policy(x server.ExtensionConfig) host.Policy {
 	return p
 }
 
+const renewalsAtStop = 8 * time.Second
+
 func (c *Core) Stop() {
 	c.stopLink()
 	c.bgCancel()
@@ -1355,6 +1357,7 @@ func (c *Core) Stop() {
 		c.setup.stop()
 	}
 	c.stopRouting()
+	c.creds.FinishRenewals(renewalsAtStop)
 	c.mu.Lock()
 	gens := append([]*host.Managed(nil), c.draining...)
 	c.mu.Unlock()

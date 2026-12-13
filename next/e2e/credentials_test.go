@@ -391,3 +391,163 @@ func TestLostRenewalReplyKeepsTheSignInAcrossARestart(t *testing.T) {
 		t.Errorf("chat tokens = %v, want the signed-in access token each time", tokens)
 	}
 }
+
+func TestStoppingDuringARenewalKeepsTheRotatedSignIn(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	srv.AccessTTL = func(n int) time.Duration {
+		if n == 1 {
+			return 5*time.Minute + 2*time.Second
+		}
+		return time.Hour
+	}
+	credDir := filepath.Join(t.TempDir(), "credentials")
+	b, _ := json.Marshal(map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": credDir,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	})
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pluxy := filepath.Join(binDir, "pluxy")
+	base, logs, stop, err := startCoreStoppable(t, pluxy, "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceLogin(t, base, srv, "work")
+	signedIn := storedSignIn(t, credDir)
+	time.Sleep(2500 * time.Millisecond)
+
+	srv.SlowRefreshReplies(2 * time.Second)
+	postOK(t, base, plainBody)
+	select {
+	case <-srv.RefreshStarted():
+	case <-time.After(10 * time.Second):
+		t.Fatal("no renewal reached the token server")
+	}
+	stop()
+	if !logs.contains("waiting up to") {
+		t.Errorf("core did not say it waits for the renewal before stopping")
+	}
+	srv.SlowRefreshReplies(0)
+	if saved := storedSignIn(t, credDir); saved.RefreshToken == "" || saved.RefreshToken == signedIn.RefreshToken || saved.Renewing {
+		t.Errorf("after the stop the stored sign-in still has the spent refresh token or a renewal note: renewing %v, token changed %v", saved.Renewing, saved.RefreshToken != signedIn.RefreshToken)
+	}
+
+	base, _, _, err = startCoreStoppable(t, pluxy, "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := manage(t, base, "POST", "/accounts/work/refresh", nil, nil); code != http.StatusOK {
+		var v renewalView
+		manage(t, base, "GET", "/accounts", nil, &v)
+		t.Fatalf("renewing after the restart: status %d, accounts %+v; the rotated refresh token was lost", code, v)
+	}
+	postOK(t, base, plainBody)
+	var v renewalView
+	manage(t, base, "GET", "/accounts", nil, &v)
+	if len(v.Accounts) != 1 || v.Accounts[0].State != "active" {
+		t.Errorf("after the restart the account is %+v, want active", v.Accounts)
+	}
+	if c := srv.RefreshCalls(); c != 2 {
+		t.Errorf("refresh calls = %d, want 2 (the one running at the stop, and the one after the restart)", c)
+	}
+}
+
+type storedOAuth struct {
+	RefreshToken string
+	Renewing     bool
+}
+
+func storedSignIn(t *testing.T, credDir string) storedOAuth {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(credDir, "work.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec struct {
+		Credential struct {
+			RefreshToken string `json:"refresh_token"`
+		} `json:"credential"`
+		Renewing json.RawMessage `json:"renewing"`
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	return storedOAuth{RefreshToken: rec.Credential.RefreshToken, Renewing: len(rec.Renewing) > 0 && string(rec.Renewing) != "null"}
+}
+
+func TestSigningInToAnAccountPluxyHasAgainIsCaught(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	base, _ := startOAuthCore(t)
+	deviceLogin(t, base, srv, "work")
+
+	var l struct {
+		Login struct {
+			ID, State, SameAs string
+			Prompt            *struct {
+				UserCode string `json:"user_code"`
+			}
+			Error *struct{ Code, Message string }
+		} `json:"login"`
+	}
+	if code := manage(t, base, "POST", "/accounts", map[string]any{
+		"id": "again", "method": "device", "settings": map[string]string{"base_url": srv.URL},
+	}, &l); code != http.StatusAccepted || l.Login.Prompt == nil {
+		t.Fatalf("starting the second sign-in: status %d, %+v", code, l.Login)
+	}
+	srv.ApproveDevice(l.Login.Prompt.UserCode)
+	deadline := time.Now().Add(15 * time.Second)
+	for l.Login.State == "pending" {
+		if time.Now().After(deadline) {
+			t.Fatal("the second sign-in did not end")
+		}
+		time.Sleep(100 * time.Millisecond)
+		var next struct {
+			Login json.RawMessage `json:"login"`
+		}
+		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &next)
+		var v struct {
+			State  string `json:"state"`
+			SameAs string `json:"same_as"`
+			Error  *struct{ Code, Message string }
+		}
+		_ = json.Unmarshal(next.Login, &v)
+		l.Login.State, l.Login.SameAs, l.Login.Error = v.State, v.SameAs, v.Error
+	}
+	if l.Login.State != "failed" || l.Login.Error == nil || l.Login.Error.Code != "same_account" || l.Login.SameAs != "work" {
+		t.Fatalf("a second sign-in to the same account ended %+v, want failed with same_account naming work", l.Login)
+	}
+	var list accountList
+	manage(t, base, "GET", "/accounts", nil, &list)
+	if len(list.Accounts) != 1 || list.Accounts[0].ID != "work" {
+		t.Fatalf("accounts after the second sign-in = %+v, want only work", list.Accounts)
+	}
+	before := list.Accounts[0].Version
+
+	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
+	r := runCLI(t, env, "account", "finish", l.Login.ID)
+	if r.code != 6 || !strings.Contains(r.stderr, "account work") || !strings.Contains(r.stderr, "--update-existing") {
+		t.Fatalf("pluxy account finish of the caught sign-in: %s", r)
+	}
+	r = runCLI(t, env, "account", "finish", l.Login.ID, "--update-existing")
+	if r.code != 0 || !strings.Contains(r.stdout, "signed in again") {
+		t.Fatalf("pluxy account finish --update-existing: %s", r)
+	}
+	manage(t, base, "GET", "/accounts", nil, &list)
+	if len(list.Accounts) != 1 || list.Accounts[0].ID != "work" || list.Accounts[0].Version <= before || list.Accounts[0].State != "active" {
+		t.Fatalf("accounts after the update = %+v, want work alone with a newer credential", list.Accounts)
+	}
+	postOK(t, base, plainBody)
+	if code := manage(t, base, "POST", "/logins/"+l.Login.ID+"/update-account", nil, nil); code != http.StatusConflict {
+		t.Errorf("putting the same sign-in on the account twice: status %d, want 409", code)
+	}
+}
