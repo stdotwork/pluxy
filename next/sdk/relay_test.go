@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
@@ -220,7 +224,15 @@ func TestRelayStreamFailures(t *testing.T) {
 		{"a status named as a string, first", []string{`{"type":"error","error":{"code":"401","message":"Invalid API key"}}`}, llm.CodeAuth, 401, true},
 		{"an error event first", []string{quotaFailure}, llm.CodeQuota, 429, true},
 		{"response.failed first", []string{failedResponse}, llm.CodeQuota, 429, true},
-		{"response.failed after the start", []string{responseCreated, failedResponse}, llm.CodeQuota, 429, false},
+		{"response.failed after the start, before content", []string{responseCreated, failedResponse}, llm.CodeQuota, 429, true},
+		{"Anthropic overload after the start", []string{responseCreated, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, true},
+		{"Anthropic rate limit first", []string{anthropicFailure("rate_limit_error")}, llm.CodeRateLimit, 429, true},
+		{"Anthropic server error first", []string{anthropicFailure("api_error")}, llm.CodeUpstream, 500, false},
+		{"a Responses error event named by its code", []string{responseCreated, `{"type":"error","code":"rate_limit_exceeded","message":"slow down"}`}, llm.CodeRateLimit, 429, true},
+		{"a used-up quota named by its code", []string{`{"type":"error","code":"insufficient_quota","message":"no credit"}`}, llm.CodeQuota, 429, true},
+		{"a failed response named server_error", []string{responseCreated, `{"type":"response.failed","response":{"id":"r","status":"failed","error":{"code":"server_error","message":"boom"}}}`}, llm.CodeUpstream, 500, false},
+		{"a context overflow with no code", []string{`{"error":{"message":"This model's maximum context length is 8192 tokens.","code":null}}`}, llm.CodeInvalidRequest, 400, false},
+		{"Anthropic overload after output", []string{responseCreated, responseText, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, false},
 		{"an error event after output", []string{responseCreated, responseText, quotaFailure}, llm.CodeQuota, 429, false},
 		{"no status in the error", []string{`{"type":"error","error":{"code":"overloaded","message":"busy"}}`}, llm.CodeUpstream, 502, false},
 		{"a Google error frame first", []string{`{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
@@ -235,6 +247,25 @@ func TestRelayStreamFailures(t *testing.T) {
 			}
 		})
 	}
+	t.Run("events before the failure are not sent", func(t *testing.T) {
+		out := &collector{}
+		err := RelayStream(context.Background(), strings.NewReader(sseBody(responseCreated, anthropicFailure("overloaded_error"))), out, openairesponses.NewStreamDecoder(), StreamFailures(StatusOptions{}))
+		if err == nil || len(out.events) != 0 {
+			t.Errorf("err %v, sent %+v; want the failure alone", err, out.events)
+		}
+	})
+	t.Run("the builder gets the failure's status and body", func(t *testing.T) {
+		var got []int
+		build := func(status int, body []byte) *llm.Error {
+			got = append(got, status)
+			return &llm.Error{Code: llm.CodeUnavailable, Status: status, Retryable: true, Message: string(body)}
+		}
+		err := RelayStream(context.Background(), strings.NewReader(sseBody(responseCreated, anthropicFailure("overloaded_error"))), &collector{}, openairesponses.NewStreamDecoder(), StreamFailuresAs(build))
+		var e *llm.Error
+		if !errors.As(err, &e) || !slices.Equal(got, []int{529}) || !e.Retryable || !strings.Contains(e.Message, "overloaded_error") {
+			t.Errorf("err %+v, statuses %v; want the builder's retryable error for 529", err, got)
+		}
+	})
 	t.Run("the decoder's usage is kept", func(t *testing.T) {
 		usage := &llm.Usage{}
 		dec := &scriptedDecoder{usage: usage}
@@ -272,4 +303,53 @@ func TestRelayStreamFailures(t *testing.T) {
 			t.Errorf("err = %+v, want the decoder's own upstream error", err)
 		}
 	})
+}
+
+func anthropicFailure(typ string) string {
+	return `{"type":"error","error":{"type":"` + typ + `","message":"refused"}}`
+}
+
+type lockedCollector struct {
+	mu     sync.Mutex
+	events []llm.Event
+	got    chan struct{}
+}
+
+func (c *lockedCollector) Send(ev llm.Event) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.events = append(c.events, ev)
+	select {
+	case c.got <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func TestRelayStreamReleasesTheHeldStartInTime(t *testing.T) {
+	held := startHeldFor
+	startHeldFor = 50 * time.Millisecond
+	t.Cleanup(func() { startHeldFor = held })
+	pr, pw := io.Pipe()
+	out := &lockedCollector{got: make(chan struct{}, 1)}
+	done := make(chan error, 1)
+	go func() {
+		done <- RelayStream(context.Background(), pr, out, openairesponses.NewStreamDecoder(), StreamFailures(StatusOptions{}))
+	}()
+	if _, err := io.WriteString(pw, sseBody(responseCreated)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-out.got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held start was not sent once the hold's time was up")
+	}
+	if _, err := io.WriteString(pw, sseBody(anthropicFailure("overloaded_error"))); err != nil {
+		t.Fatal(err)
+	}
+	pw.Close()
+	var e *llm.Error
+	if err := <-done; !errors.As(err, &e) || e.Code != llm.CodeUnavailable || e.Retryable {
+		t.Errorf("err %+v; want the overload, not retryable, since the start already went out", err)
+	}
 }

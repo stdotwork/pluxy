@@ -27,6 +27,7 @@ type wsUpstream struct {
 	postKeys []string
 	hold     chan struct{}
 	limited  map[string]int
+	silent   map[string]bool
 }
 
 const usageLimitFrame = `{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":7200}}`
@@ -112,7 +113,11 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 		conn.messages = append(conn.messages, m)
 		limit, limited := u.limited[conn.key]
 		refuse := limited && len(conn.messages) > limit
+		silent := u.silent[conn.key]
 		u.mu.Unlock()
+		if silent {
+			continue
+		}
 		if refuse {
 			if c.Write(context.Background(), websocket.MessageText, []byte(usageLimitFrame)) != nil {
 				return

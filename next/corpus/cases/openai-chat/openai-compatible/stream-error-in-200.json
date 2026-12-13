@@ -52,5 +52,44 @@
         "path": "/v1/chat/completions"
       }
     ]
-  }
+  },
+  "exceptions": [
+    {
+      "path": "client.status",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": 500
+    },
+    {
+      "path": "client.headers.Content-Type",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": "application/json"
+    },
+    {
+      "path": "client.headers.Cache-Control",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.events",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.body",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": {
+        "error": {
+          "code": "internal_error",
+          "message": "The server had an error while processing your request.",
+          "pluxy": "(volatile)",
+          "type": "server_error"
+        }
+      }
+    }
+  ]
 }

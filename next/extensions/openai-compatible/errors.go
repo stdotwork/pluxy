@@ -15,7 +15,10 @@ const cloudflareChallengeMessage = "the provider's site answered with a Cloudfla
 
 func replyError(resp *http.Response, model, format string) *llm.Error {
 	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-	status, header := resp.StatusCode, resp.Header
+	return statusError(resp.StatusCode, resp.Header, raw, model, format)
+}
+
+func statusError(status int, header http.Header, raw []byte, model, format string) *llm.Error {
 	return sdk.StatusError(status, header, raw, sdk.StatusOptions{
 		Model:  model,
 		Format: format,
