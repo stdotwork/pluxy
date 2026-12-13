@@ -6,7 +6,17 @@ import { Phases, SettingRow } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { rich, strings } from "../../ui/kit/strings";
 import { formatTime } from "../../ui/kit/time";
-import { Badge, Button, Choices, Notice, PageHead, useLoad, useThemeState, when } from "../../ui/kit/ui";
+import {
+  Badge,
+  Button,
+  Choices,
+  Notice,
+  PageHead,
+  useKit,
+  useLoad,
+  useThemeState,
+  when,
+} from "../../ui/kit/ui";
 import { Section } from "./clientPage";
 import { type Connection, reply } from "./host";
 import { Details, Intro, TextField } from "./pageBits";
@@ -85,6 +95,8 @@ const t = strings("updates", {
   available: "Version {version} available",
   notChecked: "Not checked",
   checkFailed: "Check failed",
+  pluxyOlder: "Older than this app",
+  appOlder: "Newer than this app",
   latest: "Latest version {version}",
   noneOnChannel: "No release on this channel",
   unknown: "Unknown",
@@ -418,6 +430,7 @@ function VersionRow(props: {
   about?: string;
   view: ProductView;
   installed?: string;
+  fit?: string;
   sourceSet: boolean;
   checked: boolean;
   failed: boolean;
@@ -449,6 +462,7 @@ function VersionRow(props: {
               <span class="mono">{props.view.installed ?? t("unknown")}</span>
             )}
             {status}
+            {props.fit && <Badge tone="warn">{props.fit}</Badge>}
           </span>
           {props.sourceSet && props.checked && (
             <span class="version-latest muted">
@@ -497,6 +511,7 @@ function pluxyAbout(c: Connection): string {
 }
 
 export function UpdatesPage(props: { connection: Connection }) {
+  const { mismatch } = useKit();
   const themes = useThemeState();
   const loaded = useLoad(readBoth);
   const [view, setView] = useState<ReleaseView>();
@@ -642,6 +657,7 @@ export function UpdatesPage(props: { connection: Connection }) {
                   name={t("pluxy")}
                   about={pluxyAbout(c)}
                   installed={!c.target || !c.signed_in ? t("notConnected") : undefined}
+                  fit={mismatch && (mismatch.older === "pluxy" ? t("pluxyOlder") : t("appOlder"))}
                   view={v.core}
                   sourceSet={!!v.source}
                   checked={checked}

@@ -28,6 +28,7 @@ export interface Status {
   version: string;
   commit: string;
   built: string;
+  management_api?: number;
 }
 
 export const statusApi = (host: Host) => ({

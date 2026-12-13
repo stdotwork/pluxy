@@ -175,6 +175,7 @@ export function AppFrame(props: {
   rootRef?: Ref<HTMLDivElement>;
   announced?: string;
   overlay?: ComponentChildren;
+  notice?: ComponentChildren;
   children: ComponentChildren;
 }) {
   const { themes } = props;
@@ -257,6 +258,7 @@ export function AppFrame(props: {
               </div>
             }
           />
+          {props.notice}
           <main class="main" data-part="main" data-pane tabIndex={-1} ref={pane}>
             <HeadContext.Provider value={slot.head}>
               <div class="content">{props.children}</div>

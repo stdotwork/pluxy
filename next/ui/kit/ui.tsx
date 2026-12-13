@@ -2,6 +2,7 @@ import { type ComponentChildren, createContext, type Ref } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Api, problem } from "./api";
 import type { Toasts } from "./base/toasts";
+import type { Mismatch } from "./compat";
 import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
@@ -34,6 +35,7 @@ export interface Kit {
   setupFirstRun?(first: boolean): void;
   toasts?: Toasts;
   events?: EventHub;
+  mismatch?: Mismatch;
 }
 
 export const KitContext = createContext<Kit | null>(null);

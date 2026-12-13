@@ -196,7 +196,12 @@ caller that sends no forwarding header counts as from this machine (above).
   the same steps as a config reload; requests already running finish on what they started with. See
   [Changing the config](#changing-the-config).
 - **Compatibility.** `GET /status` has `management_api`, a number that goes up when a call changes in
-  a way an older client would misread. Between such changes fields are only added.
+  a way an older client would misread. Between such changes fields are only added. The web panel and
+  the desktop app know the range of numbers they were built for (`MANAGEMENT_API` in
+  `next/ui/kit/compat.ts`, whose upper end a test keeps equal to `APIVersion`), check it against
+  `GET /status` while signed in, and show one notice naming the older side when it is outside: a
+  `management_api` below the range, or none, means pluxy is older; above it means the page or app is.
+  A change that raises the number needs the kit's range moved in the same change.
 
 In the tables, `{id}` of a package is `publisher/name`, written as two path segments. A call's reply
 is the JSON object named in its row; `204` means an empty reply.

@@ -41,6 +41,7 @@ import {
 } from "./startup";
 import { toolHooks } from "./toolHooks";
 import { updatesPage } from "./updates";
+import { VersionActions } from "./versionActions";
 import { AppRows, ClosePrompt } from "./window";
 
 function brand(c: Connection): string {
@@ -259,6 +260,8 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           pages={pages}
           status={connectionStatus(shown)}
           switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+          surface="app"
+          versionActions={(mismatch) => <VersionActions connection={shown} mismatch={mismatch} />}
           extensionPages
           extensionPage={NativeExtensionPage}
         />
