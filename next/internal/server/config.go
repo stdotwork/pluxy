@@ -364,6 +364,29 @@ func LoadConfig(path string) (*Config, error) {
 	return ParseConfig(b, path)
 }
 
+func IsConfigFile(path string) bool {
+	b, err := private.ReadFile(path)
+	if err != nil {
+		return true
+	}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &doc) != nil {
+		return true
+	}
+	fields := jsonFields(reflect.TypeFor[Config]())
+	for k := range doc {
+		if _, ok := fields[k]; ok {
+			return true
+		}
+		for name := range fields {
+			if strings.EqualFold(name, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *Config) ExampleClientKeys() []string {
 	var found []string
 	for _, k := range c.ClientKeys {
@@ -491,10 +514,10 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	if c.Listen == "" {
-		return nil, errors.New("config: listen is required")
+		return nil, fmt.Errorf("config %s: listen is required", path)
 	}
 	if len(c.ClientKeys) == 0 {
-		return nil, errors.New("config: client_keys is empty (access.api-keys in a config.yaml): set at least one client key; core serves no client without one")
+		return nil, fmt.Errorf("config %s: client_keys is empty (access.api-keys in a config.yaml): set at least one client key; core serves no client without one", path)
 	}
 	for id, label := range c.ClientKeyLabels {
 		l, err := CheckLabel(label)

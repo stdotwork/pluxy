@@ -45,6 +45,12 @@ func main() {
 		serve(args[1:])
 	case args[0] == "init":
 		os.Exit(initConfig(args[1:], os.Stdout, os.Stderr, os.Getenv))
+	case args[0] == "version":
+		os.Exit(runVersion(args[1:], os.Stdout, os.Stderr))
+	case args[0] == "completion":
+		os.Exit(runCompletion(args[1:], os.Stdout, os.Stderr))
+	case args[0] == completeWord:
+		os.Exit(runComplete(args[1:], os.Stdout))
 	default:
 		os.Exit(runCLI(args, os.Stdout, os.Stderr, os.Getenv))
 	}
@@ -56,24 +62,42 @@ func serve(args []string) {
 	}
 }
 
+type serveFlags struct {
+	config   *string
+	safeMode *bool
+	watch    *time.Duration
+	bundled  *string
+	version  *bool
+	asJSON   *bool
+	listenFD *int
+	tries    *sourceFlags
+}
+
+func defineServeFlags(fs *flag.FlagSet) serveFlags {
+	var f serveFlags
+	f.config = fs.String("config", "", "path to the config file (default: config.json in this folder when there is one, else in pluxy's home)")
+	f.safeMode = fs.Bool("safe-mode", false, "start no extensions: client requests fail, the management API works")
+	f.watch = fs.Duration("watch-interval", time.Second, "how often to look for config file changes (0: do not watch)")
+	f.bundled = fs.String("bundled", "", "index of the registry of bundled packages (default: bundled/index.json beside this program, when it exists)")
+	f.version = fs.Bool("version", false, "print the build's version, commit and build date, then exit")
+	f.asJSON = fs.Bool("json", false, "with --version: print the build's version, commit and build date as JSON")
+	f.listenFD = fs.Int("listen-fd", -1, "serve on the listening TCP socket inherited at this file descriptor instead of binding listen (for a program that starts core and keeps the socket)")
+	f.tries = new(sourceFlags)
+	fs.Var(f.tries, "ext", "try a package for this run of core: a `source` as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
+	return f
+}
+
 func runServe(args []string, stdout, stderr io.Writer, start func(configPath string, byRule, safeMode bool, watch time.Duration, bundled string, listenFD int, tries []string) error) int {
 	fs := flag.NewFlagSet("pluxy serve", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	configPath := fs.String("config", "", "path to the config file (default: config.json in this folder when there is one, else in pluxy's home)")
-	safeMode := fs.Bool("safe-mode", false, "start no extensions: client requests fail, the management API works")
-	watch := fs.Duration("watch-interval", time.Second, "how often to look for config file changes (0: do not watch)")
-	bundled := fs.String("bundled", "", "index of the registry of bundled packages (default: bundled/index.json beside this program, when it exists)")
-	version := fs.Bool("version", false, "print the build's version, commit and build date, then exit")
-	asJSON := fs.Bool("json", false, "with -version: print the build's version, commit and build date as JSON")
-	listenFD := fs.Int("listen-fd", -1, "serve on the listening TCP socket inherited at this file descriptor instead of binding listen (for a program that starts core and keeps the socket)")
-	var tries sourceFlags
-	fs.Var(&tries, "ext", "try a package for this run of core: a `source` as pluxy ext install takes it, with a registry URL's package ID after a space (may be repeated)")
+	sf := defineServeFlags(fs)
+	configPath, safeMode, watch, bundled, version, asJSON, listenFD, tries := sf.config, sf.safeMode, sf.watch, sf.bundled, sf.version, sf.asJSON, sf.listenFD, sf.tries
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: pluxy [serve] [flags]   run core in the foreground until Ctrl-C; pluxy help lists the client commands")
 		fmt.Fprintln(fs.Output(), "  to keep pluxy running in the background, pluxy setup starts it for you (a service where systemd runs and on Windows, else a background process that logs to background.log in the logs folder beside its config); pluxy service install makes it a service")
 		printExamples(fs.Output(), "serve")
 		fmt.Fprintln(fs.Output(), "\nflags:")
-		fs.PrintDefaults()
+		printFlagDefaults(fs.Output(), fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -114,7 +138,7 @@ func runServe(args []string, stdout, stderr io.Writer, start func(configPath str
 		return exitOK
 	}
 	if *asJSON {
-		printError(stderr, true, usageError{"--json goes with -version; pluxy serve runs core and does not take --json"})
+		printError(stderr, true, usageError{"--json goes with --version; pluxy serve runs core and does not take --json"})
 		return exitUsage
 	}
 	if *watch < 0 {
@@ -140,7 +164,7 @@ func runServe(args []string, stdout, stderr io.Writer, start func(configPath str
 		}
 		path, byRule = p, true
 	}
-	if err := start(path, byRule, *safeMode, *watch, *bundled, *listenFD, tries); err != nil {
+	if err := start(path, byRule, *safeMode, *watch, *bundled, *listenFD, *tries); err != nil {
 		log.Print(err)
 		return exitFailed
 	}
@@ -351,19 +375,32 @@ type initResult struct {
 	ManagementKeyCommand string `json:"management_key_command"`
 }
 
+type initFlags struct {
+	config *string
+	port   *int
+	asJSON *bool
+}
+
+func defineInitFlags(fs *flag.FlagSet) initFlags {
+	return initFlags{
+		config: fs.String("config", "", "where to write the config file (default: config.json in pluxy's home; when this folder has a config.json, that one); an existing file is never replaced"),
+		port:   fs.Int("port", 0, "the port core listens on (default: 8317, or a free port when 8317 is taken; 0: a free port)"),
+		asJSON: fs.Bool("json", false, "print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as {\"error\":{\"code\",\"message\"}}"),
+	}
+}
+
 func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("pluxy init", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	configPath := fs.String("config", "", "where to write the config file (default: config.json in pluxy's home; when this folder has a config.json, that one); an existing file is never replaced")
-	port := fs.Int("port", 0, "the port core listens on (default: 8317, or a free port when 8317 is taken; 0: a free port)")
-	asJSON := fs.Bool("json", false, "print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
+	inf := defineInitFlags(fs)
+	configPath, port, asJSON := inf.config, inf.port, inf.asJSON
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintln(out, "usage: pluxy init [-config file] [-port n] [-json]")
 		fmt.Fprintln(out, "  write a first config: listening on 127.0.0.1, with a new client key and management key (the management key only as a hash; on a terminal it is shown once)")
 		printExamples(out, "init")
 		fmt.Fprintln(out, "\nflags:")
-		fs.PrintDefaults()
+		printFlagDefaults(fs.Output(), fs)
 	}
 	fail := func(code int, err error) int {
 		printError(stderr, true, err)

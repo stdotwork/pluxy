@@ -408,7 +408,7 @@ func TestNegativeNumericAndDurationFlagsExitUsage(t *testing.T) {
 }
 
 func TestJSONReachesErrorsBeforeTheFlagIsParsed(t *testing.T) {
-	for _, args := range [][]string{{"account", "bogus", "--json"}, {"account", "--json"}, {"ext", "--json"}} {
+	for _, args := range [][]string{{"account", "bogus", "--json"}} {
 		out, errOut, code := runAgainstReply(t, http.StatusOK, "{}", args...)
 		var body struct {
 			Error struct{ Code, Message string }

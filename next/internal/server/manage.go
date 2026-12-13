@@ -117,7 +117,9 @@ var ErrSecretCopy = errors.New("settings")
 func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) *Management {
 	m := &Management{mux: http.NewServeMux(), cfg: cfg, creds: creds, state: state, throttle: newThrottle("management"),
 		Keys: NewKeyCheck()}
+	m.mux.HandleFunc("GET "+ManagementPrefix+"/{$}", m.index)
 	m.Handle("GET /accounts", m.list)
+	m.Handle("GET /accounts/{id}", m.show)
 	m.Handle("POST /accounts", m.add)
 	m.Handle("PATCH /accounts/{id}", m.patch)
 	m.Handle("DELETE /accounts/{id}", m.remove)
@@ -434,7 +436,44 @@ func (m *Management) Views() []AccountView {
 }
 
 func (m *Management) list(w http.ResponseWriter, r *http.Request) {
-	respond.JSON(w, http.StatusOK, management.AccountsReply{Accounts: m.Views()})
+	q := r.URL.Query()
+	views := m.Views()
+	extension, health, kind := q.Get("extension"), q.Get("health"), q.Get("kind")
+	switch kind {
+	case protocol.AccessSubscription:
+		kind = protocol.CredentialOAuth
+	case protocol.AccessKey:
+		kind = protocol.CredentialAPIKey
+	}
+	if extension != "" || health != "" || kind != "" {
+		views = slices.DeleteFunc(views, func(v AccountView) bool {
+			return extension != "" && v.Extension != extension || health != "" && v.Health.State != health || kind != "" && v.Kind != kind
+		})
+	}
+	respond.JSON(w, http.StatusOK, management.AccountsReply{Accounts: views})
+}
+
+func (m *Management) show(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	v, ok := m.View(id)
+	if !ok {
+		respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", id))
+		return
+	}
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: v})
+}
+
+func (m *Management) index(w http.ResponseWriter, r *http.Request) {
+	routes := make([]management.RouteEntry, 0, len(m.routes)+1)
+	routes = append(routes, management.RouteEntry{Method: http.MethodGet, Path: management.Prefix + "/"})
+	for _, pattern := range m.routes {
+		method, path, _ := strings.Cut(pattern, " ")
+		routes = append(routes, management.RouteEntry{Method: method, Path: management.Prefix + path})
+	}
+	slices.SortStableFunc(routes, func(a, b management.RouteEntry) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Method, b.Method))
+	})
+	respond.JSON(w, http.StatusOK, management.IndexReply{ManagementAPI: management.APIVersion, Routes: routes})
 }
 
 type addRequest struct {

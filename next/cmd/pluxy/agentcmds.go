@@ -1,0 +1,62 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+func runAccountShow(x *invocation) error {
+	var r management.AccountReply
+	return x.call(http.MethodGet, accountPath(x.args[0]), nil, nil, &r, func() {
+		a := r.Account
+		health := dash(a.Health.State)
+		if a.Health.Source == management.SourceUnverified {
+			health += " (unverified)"
+		}
+		rows := [][]string{
+			{"ID", a.ID},
+			{"NAME", dash(a.Name)},
+			{"LABEL", dash(a.Label)},
+			{"PUBLIC ID", dash(a.PublicID)},
+			{"EXTENSION", dash(a.Extension)},
+			{"ACCESS", accessOf(a.Kind)},
+			{"SOURCE", accountSource(a.Source)},
+			{"DISABLED", yesNo(a.Disabled)},
+			{"HEALTH", health},
+			{"WHY", healthWhy(a.Health)},
+			{"FIX", healthFix(a.ID, a.Health.Action)},
+			{"QUOTA", quotaCell(a.Quota)},
+			{"PRIORITY", strconv.Itoa(a.Priority)},
+			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
+		}
+		if a.Health.Until != nil {
+			rows = append(rows, []string{"UNTIL", a.Health.Until.Local().Format(time.DateTime)})
+		}
+		x.table(rows)
+	})
+}
+
+func runGlance(x *invocation) error {
+	var r management.GlanceReply
+	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
+		x.printf("%d accounts need you\n", r.NeedsYou)
+		if len(r.Pools) == 0 {
+			return
+		}
+		rows := [][]string{{"PROVIDER", "ACCOUNTS", "LIMIT", "LEFT", "RESETS"}}
+		for _, p := range r.Pools {
+			for _, l := range p.Limits {
+				resets := "-"
+				if l.ResetsAt > 0 {
+					resets = time.Unix(l.ResetsAt, 0).Local().Format(time.DateTime)
+				}
+				rows = append(rows, []string{p.Title, strconv.Itoa(p.Accounts), l.Label, fmt.Sprintf("%d%%", l.LeftPercent), resets})
+			}
+		}
+		x.table(rows)
+	})
+}

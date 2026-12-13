@@ -24,9 +24,7 @@ import (
 
 var laterCommands = []string{
 	"POST /config/validate", "PUT /config",
-	"PATCH /client-keys/{id}",
 	"GET /pieces",
-	"GET /glance",
 }
 
 var noCommand = []string{
@@ -272,7 +270,7 @@ func TestCLIOutput(t *testing.T) {
 	if _, _, code := run("status", "--key", "wrong"); code != 4 {
 		t.Errorf("wrong key: %d, want 4", code)
 	}
-	for _, args := range [][]string{{"account"}, {"account", "enable"}, {"account", "enable", "a", "b"}, {"nope"}, {"status", "--bogus"}} {
+	for _, args := range [][]string{{"account", "frobnicate"}, {"account", "enable"}, {"account", "enable", "a", "b"}, {"nope"}, {"status", "--bogus"}} {
 		if _, _, code := run(args...); code != 2 {
 			t.Errorf("%q: exit %d, want 2", args, code)
 		}
@@ -1143,8 +1141,8 @@ func TestGroupHelp(t *testing.T) {
 				}
 			}
 		}
-		if out, errOut, code := run(group); code != exitUsage || out != "" || !strings.Contains(errOut, group+" needs a command") {
-			t.Errorf("bare %s: exit %d, stdout %q, stderr %q", group, code, out, errOut)
+		if out, errOut, code := run(group); code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy "+group+" <command> [flags]\n") {
+			t.Errorf("bare %s: exit %d, stdout %q, stderr %q, want the group's help and exit 0", group, code, out, errOut)
 		}
 		if out, errOut, code := run(group, "frobnicate", "--help"); code != exitUsage || out != "" || !strings.Contains(errOut, "unknown "+group+" command") {
 			t.Errorf("%s frobnicate --help: exit %d, stdout %q, stderr %q", group, code, out, errOut)
@@ -1276,7 +1274,7 @@ func TestCLIMessages(t *testing.T) {
 	}
 
 	out, errOut, code := run(nil, "help")
-	if code != exitOK || errOut != "" || !strings.Contains(out, "pluxy -version") || !strings.Contains(out, "examples:") {
+	if code != exitOK || errOut != "" || !strings.Contains(out, "pluxy version") || !strings.Contains(out, "examples:") {
 		t.Errorf("help: code=%d err=%q out=%q", code, errOut, out)
 	}
 
@@ -1290,7 +1288,7 @@ func TestCLIMessages(t *testing.T) {
 	}
 
 	_, errOut, code = run(nil, "logs", "--limit", "abc")
-	if code != exitUsage || strings.Count(strings.TrimSpace(errOut), "\n") != 0 || !strings.Contains(errOut, "pluxy help logs") {
+	if code != exitUsage || strings.Count(strings.TrimSpace(errOut), "\n") != 0 || !strings.Contains(errOut, "pluxy help log show") {
 		t.Errorf("logs --limit abc: code=%d err=%q", code, errOut)
 	}
 

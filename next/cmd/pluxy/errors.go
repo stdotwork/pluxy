@@ -119,8 +119,8 @@ var listingSteps = map[string]listingStep{
 	"key show":        {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
 	"key remove":      {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
 	"route":           {status: http.StatusNotFound, next: "pluxy account list shows the accounts"},
-	"request cancel":  {status: http.StatusNotFound, next: "pluxy requests shows the requests being served"},
-	"logs errors":     {status: http.StatusBadRequest, next: "pluxy logs errors shows the error logs"},
+	"request cancel":  {status: http.StatusNotFound, next: "pluxy request list shows the requests being served"},
+	"log errors":      {status: http.StatusBadRequest, next: "pluxy log errors shows the error logs"},
 	"ext keys remove": {status: http.StatusNotFound, next: "pluxy ext keys shows the trusted keys"},
 	"ext settings":    {status: http.StatusNotFound, next: "pluxy ext list shows the packages"},
 	"ext install":     {status: http.StatusNotFound, next: installSourceNext},
@@ -272,7 +272,7 @@ func exitCode(err error, readOnly bool) int {
 			return exitRefused
 		case http.StatusNotFound:
 			return exitNotFound
-		case http.StatusConflict, http.StatusUnprocessableEntity:
+		case http.StatusConflict, http.StatusUnprocessableEntity, http.StatusPreconditionFailed:
 			if readOnly {
 				return exitFailed
 			}

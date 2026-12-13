@@ -150,8 +150,8 @@ func TestHelpJSONListsEachCommandWithItsFlagsAndExamples(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Commands) != len(commands) {
-		t.Fatalf("%d commands, want %d", len(got.Commands), len(commands))
+	if want := len(commands) + len(standaloneCommands()); len(got.Commands) != want {
+		t.Fatalf("%d commands, want %d", len(got.Commands), want)
 	}
 	for _, c := range got.Commands {
 		if c.Command != "account add" {

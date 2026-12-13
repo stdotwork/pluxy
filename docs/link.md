@@ -11,16 +11,16 @@ carry core's own settings, such as client keys and the `routing` section of the 
 
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
-| Becomes one by | nothing: every pluxy starts this way | `pluxy devices add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
+| Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
 | Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json` |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
 `/v0/link/`. A pluxy is at most one of home or device: a device cannot take link requests
-(`pluxy devices add` and `pluxy devices approve` are refused with 409 `conflict` until
+(`pluxy device add` and `pluxy device approve` are refused with 409 `conflict` until
 `pluxy unlink`), and a home with devices, with link requests open or with requests still waiting
-cannot link to a home (`pluxy link` is refused until `pluxy devices remove` has taken its devices
-off and `pluxy devices close` has closed linking).
+cannot link to a home (`pluxy link` is refused until `pluxy device remove` has taken its devices
+off and `pluxy device close` has closed linking).
 
 Each pluxy has a **core id**, 32 hex digits, made from the key in `state/account-key` beside its
 config, so it stays the same across restarts and changes only when that key is replaced. `GET
@@ -31,7 +31,7 @@ config, so it stays the same across restarts and changes only when that key is r
 On the home:
 
 ```bash
-pluxy devices add
+pluxy device add
 ```
 
 It takes link requests for 10 minutes (`--for 30m` for longer, at most 1 hour; `pluxy devices
@@ -47,19 +47,19 @@ such as `amber-otter-maple`, which the home picks for each request. On the home,
 phrase is the one the device shows, then approve it:
 
 ```bash
-pluxy devices              # the waiting requests, with their match phrases
-pluxy devices approve amber-otter-maple
+pluxy device list         # the waiting requests, with their match phrases
+pluxy device approve amber-otter-maple
 ```
 
 `pluxy link` waits until the request is answered, then prints `linked to your home, <name>`; with
 `--no-wait` it prints the phrase and exits 7, and `pluxy link status` shows the result later. A
-request not answered in 10 minutes expires. `pluxy devices decline <match>` turns one down, and
+request not answered in 10 minutes expires. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.
 The home keeps at most 16 requests waiting, at most 4 from one address. A request that carries the
-core id of a device already linked says so (`replaces` in `GET /devices`, and `pluxy devices`):
+core id of a device already linked says so (`replaces` in `GET /devices`, and `pluxy device list`):
 approving it gives that core id's link to the new request and unlinks the old device.
 
 A pluxy linked to a home cannot approve requests, and one with requests still waiting cannot link
@@ -107,7 +107,7 @@ device, which then unlinks as if it had been told; when it is another pluxy, the
 link and keeps trying. Any other answer, a closed connection or none, only makes it try again.
 
 A home that cannot read `state/devices.json` at start (a damaged file, a disk error) says so in its
-log, answers 503 `unavailable` to every link call and refuses `pluxy devices`, `devices add`,
+log, answers 503 `unavailable` to every link call and refuses `pluxy device list`, `device add`,
 `approve` and `remove` with the same error, so it never writes over the file; it cannot link to a
 home either. Its devices keep their links and keep trying until the file is fixed and the home
 restarted. Removing the file instead unlinks every device: the restarted home no longer knows them,
@@ -115,12 +115,12 @@ so each one, at its next connection, finds the same home answering 404 (401 whil
 devices or takes link requests) and unlinks.
 
 `pluxy link status` (or `GET /v0/management/link`) shows the link: `online`, `connecting` or
-`offline`, since when, and the last error. `pluxy devices` on the home shows each device online or
+`offline`, since when, and the last error. `pluxy device list` on the home shows each device online or
 offline, with its version and when it was last seen.
 
 ## Unlinking
 
-- On the home, `pluxy devices remove <name or ID>` deletes the device's record and token. A device
+- On the home, `pluxy device remove <name or ID>` deletes the device's record and token. A device
   online is sent `unlinked` at once and is standalone within a second; one offline finds out when it
   next connects.
 - On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`. When
@@ -140,7 +140,7 @@ a `leases` message when a device connects, and sends it again whenever an accoun
 changed, renewed, turned off or removed. It asks for a new credential 15 minutes before the last
 one expires, so a token the extension makes just for devices (a Google service account's) is
 replaced before a device stops using it. An account the home cannot lend stays on the home, and
-`pluxy devices` lists it with the reason, such as an Antigravity sign-in that names no Google Cloud
+`pluxy device list` lists it with the reason, such as an Antigravity sign-in that names no Google Cloud
 project, or a sign-in that needs signing in again on the home. When the home cannot make a lease for
 a while (its extension could not start, the provider cannot be reached), it tells its devices to
 keep what they have of that account; an account whose provider is turned off or removed on the home

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,7 +50,7 @@ func runUsage(x *invocation) error {
 			groups = u.Breakdown
 		case "key":
 			header = "KEY"
-			groups = u.Breakdown
+			groups = withoutKey(u)
 		case "provider":
 			header = "PROVIDER"
 			groups = u.Breakdown
@@ -70,12 +71,40 @@ func runUsage(x *invocation) error {
 		} else {
 			rows = [][]string{{header, "REQUESTS", "FAILED", "INPUT", "OUTPUT", "COST", "SUB AT API PRICES", "FIRST TOKEN"}}
 			for _, g := range groups {
-				rows = append(rows, append([]string{g.Name, strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
+				name := g.Name
+				if header == "KEY" {
+					name = accountShown(g.Name, g.Label)
+				}
+				rows = append(rows, append([]string{name, strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
 					strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)}, spendCells(g.Totals)...))
 			}
 		}
 		x.table(rows)
 	})
+}
+
+const noClientKey = "(no client key)"
+
+func withoutKey(u management.UsageReply) []usage.Group {
+	groups := slices.Clone(u.Breakdown)
+	var rest usage.Totals
+	rest.Requests, rest.Failure, rest.Success = u.Requests, u.Failure, u.Success
+	rest.Tokens = u.Tokens
+	rest.CostUSD, rest.SubscriptionCostUSD = u.CostUSD, u.SubscriptionCostUSD
+	for _, g := range groups {
+		rest.Requests -= g.Requests
+		rest.Failure -= g.Failure
+		rest.Success -= g.Success
+		rest.Tokens.Input -= g.Tokens.Input
+		rest.Tokens.Output -= g.Tokens.Output
+		rest.CostUSD -= g.CostUSD
+		rest.SubscriptionCostUSD -= g.SubscriptionCostUSD
+	}
+	if rest.Requests <= 0 {
+		return groups
+	}
+	rest.CostUSD, rest.SubscriptionCostUSD = max(rest.CostUSD, 0), max(rest.SubscriptionCostUSD, 0)
+	return append(groups, usage.Group{Name: noClientKey, Totals: rest})
 }
 
 func runUsageEvents(x *invocation) error {
@@ -154,6 +183,7 @@ func usageFilterFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.provider, "provider", "", "only this provider (extension)")
 	fs.StringVar(&o.clientKey, "client-key", "", "only this client key ID")
 	fs.StringVar(&o.failed, "failed", "", "which requests to keep, `true|false`: only failed ones (true) or only successful ones (false)")
+	fs.StringVar(&o.errorCode, "error-code", "", "only requests that failed with this error code, such as rate_limit (separate several with commas)")
 }
 
 func addUsageFilterQuery(q url.Values, o opts) {
@@ -165,6 +195,8 @@ func addUsageFilterQuery(q url.Values, o opts) {
 		"provider": o.provider,
 		"key":      o.clientKey,
 		"failed":   o.failed,
+
+		"error_code": o.errorCode,
 	} {
 		if v != "" {
 			q.Set(k, v)

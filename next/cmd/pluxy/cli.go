@@ -20,6 +20,8 @@ const (
 
 type command struct {
 	words         string
+	aliases       []string
+	ifMatch       bool
 	args          []string
 	optional      bool
 	more          bool
@@ -66,6 +68,7 @@ type opts struct {
 	linkName                                       string
 	requestID                                      string
 	session                                        string
+	ifMatch, label, errorCode, health, fields      string
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -91,7 +94,7 @@ var commands = []command{
 		run: runStatus},
 	{words: "reload", routes: []string{"POST /reload"}, summary: "reload the config file now",
 		run: runReload},
-	{words: "requests", routes: []string{"GET /requests"}, summary: "the requests core is serving now, oldest first",
+	{words: "request list", aliases: []string{"requests"}, routes: []string{"GET /requests"}, summary: "the requests core is serving now, oldest first",
 		run: runRequests},
 	eventsCommand,
 	notificationsCommand,
@@ -101,17 +104,23 @@ var commands = []command{
 		run: runConfigShow},
 	{words: "settings", routes: []string{"GET /settings"}, summary: "the basic and routing settings by name",
 		run: runSettings},
-	{words: "settings set", args: []string{"name=value"}, more: true, routes: []string{"PATCH /settings"},
+	{words: "settings set", ifMatch: true, args: []string{"name=value"}, more: true, routes: []string{"PATCH /settings"},
 		summary: "change settings by the names pluxy settings prints, such as observability.logs.logging-to-file=true; a value is read as JSON when it is JSON (true, 3, null, {...}), else as text",
 		run:     runSettingsSet},
 	{words: "key list", routes: []string{"GET /client-keys"}, summary: "the client keys, masked",
 		run: runKeyList},
-	{words: "key add", routes: []string{"POST /client-keys"}, summary: "add a new client key and print it",
+	{words: "key add", ifMatch: true, routes: []string{"POST /client-keys"}, summary: "add a new client key and print it",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.label, "label", "", "a name for the key, such as the tool that uses it (one line, at most 64 characters)")
+		},
 		run: runKeyAdd},
+	{words: "key set", ifMatch: true, args: []string{"id", "label=name"}, routes: []string{"PATCH /client-keys/{id}"},
+		summary: "name a client key: label=work, or label=null for none",
+		run:     runKeySet},
 	{words: "key show", args: []string{"id"}, routes: []string{"POST /client-keys/{id}/reveal"},
 		summary: "print a client key, to point a tool at core with it",
 		run:     runKeyShow},
-	{words: "key remove", args: []string{"id"}, routes: []string{"DELETE /client-keys/{id}"}, summary: "remove a client key",
+	{words: "key remove", ifMatch: true, args: []string{"id"}, routes: []string{"DELETE /client-keys/{id}"}, summary: "remove a client key",
 		run: runKeyRemove},
 	{words: "key management", local: true, summary: "where the management key the pluxy commands use comes from; --show-key prints it when they hold it",
 		flags: showKeyFlag, run: runKeyManagement},
@@ -122,7 +131,7 @@ var commands = []command{
 			fs.BoolVar(&o.yes, "yes", false, "rotate without asking")
 		},
 		run: runKeyRotate},
-	{words: "logs", routes: []string{"GET /logs"}, summary: "lines of core's log files",
+	{words: "log show", aliases: []string{"logs"}, routes: []string{"GET /logs"}, summary: "lines of core's log files",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "only lines after this time, in `unix-seconds` as a reply's latest-timestamp gives it")
 			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: core's, 1000)")
@@ -165,10 +174,10 @@ var commands = []command{
 		run:     runExtDev},
 	{words: "ext keys", routes: []string{"GET /trusted-keys"}, summary: "the keys core trusts to vouch for packages: a registry whose index one of them signed shows its packages as verified",
 		run: runExtKeys},
-	{words: "ext keys add", args: []string{"name", "key"}, routes: []string{"POST /trusted-keys"},
+	{words: "ext keys add", ifMatch: true, args: []string{"name", "key"}, routes: []string{"POST /trusted-keys"},
 		summary: "trust a key to vouch for packages: give the public key line pluxy-pack -keygen printed, or its .pub file",
 		run:     runExtKeysAdd},
-	{words: "ext keys remove", args: []string{"name"}, routes: []string{"DELETE /trusted-keys/{name}"}, summary: "stop trusting a key; packages already installed keep the trust they were installed with",
+	{words: "ext keys remove", ifMatch: true, args: []string{"name"}, routes: []string{"DELETE /trusted-keys/{name}"}, summary: "stop trusting a key; packages already installed keep the trust they were installed with",
 		run: runExtKeysRemove},
 	packageVerb("enable", "start routing to an installed package"),
 	packageVerb("disable", "stop routing to an installed package"),
@@ -180,7 +189,8 @@ var commands = []command{
 	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}"},
 		summary: "add an account by signing in, following the sign-in to its end and asking for what it needs",
 		flags: func(fs *flag.FlagSet, o *opts) {
-			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, account- and 12 hex digits)")
+			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, acc_ and 8 hex digits)")
+			fs.StringVar(&o.label, "label", "", "a name for the account (one line, at most 64 characters)")
 			signInFlags(fs, o)
 			fs.BoolVar(&o.keepProxy, "keep-proxy", false, "with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it")
 		},
@@ -207,14 +217,23 @@ var commands = []command{
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
 		run:     runAccountImport},
 	{words: "account list", routes: []string{"GET /accounts"}, summary: "every account and its state",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.provider, "provider", "", "only accounts of this provider (extension ID, such as pluxy/claude)")
+			fs.StringVar(&o.health, "health", "", "only accounts in this health state, such as healthy or needs_login")
+			fs.StringVar(&o.kind, "kind", "", "only accounts of this access: subscription (oauth), key (api_key), or a kind an extension defines")
+		},
 		run: runAccountList},
+	{words: "account show", args: []string{"id"}, routes: []string{"GET /accounts/{id}"}, summary: "one account and its state",
+		run: runAccountShow},
+	{words: "glance", routes: []string{"GET /glance"}, summary: "what needs you, and the quota left in each provider's pool",
+		run: runGlance},
 	routeCommand(),
 	{words: "chain list", routes: []string{"GET /chains"}, summary: "the fallback chains",
 		run: runChainList},
-	{words: "chain set", args: []string{"name", "step"}, more: true, routes: []string{"PUT /chains/{name}"},
+	{words: "chain set", ifMatch: true, args: []string{"name", "step"}, more: true, routes: []string{"PUT /chains/{name}"},
 		summary: "set a model name's fallback chain; a step is model[@provider][+kind][:account,account], where kind is the kind of access of an account: oauth (a subscription sign-in), api_key, or one an extension defines such as service_account, in lowercase letters, digits and underscores (a model with a colon, or a + and such a word at its end, ends with @: llama3:8b@; what follows the last @ is a provider only when it is an extension ID, so claude-opus-4-7@20260416 is a model)",
 		run:     runChainSet},
-	{words: "chain remove", args: []string{"name"}, routes: []string{"DELETE /chains/{name}"}, summary: "remove a fallback chain: the name goes back to one provider's accounts",
+	{words: "chain remove", ifMatch: true, args: []string{"name"}, routes: []string{"DELETE /chains/{name}"}, summary: "remove a fallback chain: the name goes back to one provider's accounts",
 		run: runChainRemove},
 	accountSwitch("enable", false, "turn an account on"),
 	accountSwitch("disable", true, "turn an account off"),
@@ -327,6 +346,10 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 		verbose = fs.Bool("verbose", false, "say on standard error which core is called and where its address and key came from")
 		addr = fs.String("url", "", "core's address, such as http://127.0.0.1:8317 (default: $PLUXY_URL, else from the config)")
 		key = fs.String("key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else, for a core on this computer, the config's while it is in clear, else core's local key)")
+		fs.StringVar(&o.fields, "fields", "", "with --json: keep only these names of the reply, separated by commas and dotted into objects (id,health.state); a name in an array applies to each item")
+	}
+	if cmd.ifMatch {
+		fs.StringVar(&o.ifMatch, "if-match", "", "change the config only while its version is this `hash` (the hash that pluxy config show --json or pluxy settings --json prints); refused with exit 6 when the config changed since")
 	}
 	if cmd.flags != nil {
 		cmd.flags(fs, o)
