@@ -76,6 +76,18 @@
         }
       },
       {
+        "id": "folders",
+        "description": "Create Oh My Pi's agent folder (~/.omp/agent) and the folders above it that are missing, private to this user, when it does not exist yet, so the config has a place to go",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object"
+        }
+      },
+      {
         "id": "apply",
         "description": "Point Oh My Pi at pluxy: write a pluxy provider with pluxy's address, the client key, the OpenAI Responses API and model discovery from pluxy into the previewed models file, and make pluxy's model the default model role in the previewed settings file, keeping everything else in them. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",

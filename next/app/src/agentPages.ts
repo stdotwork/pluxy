@@ -85,13 +85,14 @@ export function toolPage(
 }
 
 export function rowAction(
-  client: Pick<SetupClient, "id" | "state" | "installed" | "connected_by_pluxy">,
+  client: Pick<SetupClient, "id" | "state" | "installed" | "connected_by_pluxy" | "can_connect">,
   agents: Pick<AgentPage, "id" | "package">[],
   view: AddonView,
 ): RowAction {
   const page = toolPage(client, agents);
   const agent = agents.find((a) => a.id === page);
   if (!page || !agent || !client.installed || client.connected_by_pluxy) return { kind: "none" };
+  if (client.can_connect && client.state !== "configured") return { kind: "none" };
   if (view.unread || view.catalog?.safe_mode) return { kind: "none" };
   if (!view.catalog) return { kind: "checking" };
   const [item] = items([agent.package], view.catalog, view.offers);

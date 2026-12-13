@@ -77,6 +77,18 @@
         }
       },
       {
+        "id": "folders",
+        "description": "Create Hermes Agent's home folder (~/.hermes, or hermes in the local application data folder on Windows, or the folder of the active profile) and the folders above it that are missing, private to this user, when it does not exist yet, so the config has a place to go",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object"
+        }
+      },
+      {
         "id": "apply",
         "description": "Point Hermes Agent at pluxy: write a pluxy provider with pluxy's address, the client key, the chat completions transport and the chosen model into the previewed config file, and select it as the model provider with that model as the default, keeping everything else in it. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",

@@ -480,7 +480,7 @@ Print what to paste into a client tool's config to point it at core. A tool plux
 
 ### `pluxy client connect <tool>`
 
-Point a client tool on core's machine at core: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was.
+Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build` and `hermes` (`grok` and `hermes-agent` name the last two too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first. `pluxy client disconnect <tool>` puts the files back and removes what connect added.
 
 | Flag | What it does |
 | --- | --- |
@@ -488,7 +488,7 @@ Point a client tool on core's machine at core: core runs the tool's add-on, as t
 
 ### `pluxy client disconnect <tool>`
 
-Put back a client tool's settings as they were before pluxy client connect.
+Put back a client tool's settings as they were before pluxy client connect, remove the client key it made and the add-on it installed.
 
 ### `pluxy client test <tool>`
 

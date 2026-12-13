@@ -4,7 +4,9 @@ use omp::Settings;
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::yaml::Product;
-use pluxy_setup::{check_base_url, check_key_with, pinned_read, targets};
+use pluxy_setup::{
+    check_base_url, check_key_with, make_folder, pinned_read, require_folder, targets,
+};
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -58,6 +60,7 @@ fn selections(input: &Value) -> Result<[Selection; 2], Error> {
         ]);
     }
     let agent = home()?.join(".omp").join("agent");
+    require_folder(&agent, "Oh My Pi's agent folder")?;
     Ok([
         Selection::File(agent.join(pick(&agent, MODELS))),
         Selection::File(agent.join(pick(&agent, CONFIG))),
@@ -175,6 +178,12 @@ impl Handler for Omp {
                     input["base_url"].as_str(),
                 );
                 Ok(v)
+            }
+            "folders" => {
+                let folder = home()?.join(".omp").join("agent");
+                let created = make_folder(&folder)
+                    .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
+                Ok(json!({"created": created, "folder": folder}))
             }
             "apply" => {
                 let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;

@@ -71,6 +71,18 @@
         }
       },
       {
+        "id": "folders",
+        "description": "Create OpenCode's config folder (~/.config/opencode) and the folders above it that are missing, private to this user, when it does not exist yet, so the config has a place to go",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object"
+        }
+      },
+      {
         "id": "apply",
         "description": "Point OpenCode at pluxy: write the pluxy provider (pluxy's address, the client key and the listed models) and the default model into the previewed config file, keeping comments and everything else in it. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",
