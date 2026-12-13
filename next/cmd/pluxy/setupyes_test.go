@@ -351,7 +351,7 @@ func TestSetupWalkTicksTheProviderCopiedAccountsNeed(t *testing.T) {
 	f.picks = append(f.picks, walkPick("pluxy/openai-compatible", "provider", "OpenAI-compatible", false, false, ""))
 	f.accounts = []map[string]any{{"id": "upstream-1", "name": "upstream", "extension": "pluxy/openai-compatible", "state": "active", "health": map[string]any{"state": "ok"}}}
 	out, errOut, _ := f.walk("\n\n")
-	wantAll(t, "stdout", out, "[x] Another service with an API key: an account pluxy already has uses it")
+	wantAll(t, "stdout", out, "[x] Other service: an account pluxy already has uses it")
 	if got := f.sent("POST /setup/apply"); len(got) != 1 || got[0]["picks"].([]any)[0] != "pluxy/openai-compatible" {
 		t.Errorf("apply: %v\n%s\n%s", got, out, errOut)
 	}

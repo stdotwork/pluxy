@@ -303,7 +303,7 @@ test("Install orders found kinds first, then the named kinds, the rest under Mor
     "pluxy/theme-pack",
   ]);
   expect(pickRow(m.root, "pluxy/codex").textContent).toContain("ChatGPT (Codex)");
-  expect(pickRow(m.root, "pluxy/openai-compatible").textContent).toContain("Another service with an API key");
+  expect(pickRow(m.root, "pluxy/openai-compatible").textContent).toContain("Other service");
   expect(text(m.root)).toContain("Extras");
   await press(buttonIn(screen(m.root), "More (2)"));
   expect(pickIds(m.root).slice(8, 10)).toEqual(["pluxy/qwen", "pluxy/vertex"]);
@@ -351,9 +351,9 @@ test("a kind core suggests is ticked with its reason, an installed one is ticked
   expect(box(done).checked).toBe(true);
   expect(box(done).disabled).toBe(true);
   expect(done.textContent).toContain("Installed");
-  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi Code"]);
   await tick(box(pickRow(m.root, "pluxy/claude")), true);
-  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi and Claude"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi Code and Claude"]);
   await tick(box(pickRow(m.root, "pluxy/codex")), true);
   expect(footLabels(m.root)).toEqual(["Back", "Install 3"]);
   await tick(box(pickRow(m.root, "pluxy/kimi")), false);

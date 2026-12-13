@@ -307,7 +307,7 @@ test("models are grouped by provider, one row per name a tool asks for, with Cop
   const models = card(m.root, "Models your tools can ask for");
   expect(models.textContent).toContain("3 models");
   const groups = all(models, "section").filter((s) => attribute(s, "data-part") === "model-group");
-  expect(groups.map((g) => attribute(g, "aria-label"))).toEqual(["Claude", "Codex"]);
+  expect(groups.map((g) => attribute(g, "aria-label"))).toEqual(["Claude", "ChatGPT (Codex)"]);
   const claude = groups[0] as FakeNode;
   expect(claude.textContent).toContain("pluxy/claude");
   expect(claude.textContent).toContain("2 models");

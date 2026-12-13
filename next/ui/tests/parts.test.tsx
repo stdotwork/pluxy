@@ -76,7 +76,7 @@ test("AccountRow shows an API-key account's address under its provider, and noth
     settings: { base_url: "http://127.0.0.1:18500/v1", api_key: "pluxy-redacted-1" },
   });
   const html = row(keyed);
-  expect(plain(html)).toContain("OpenAI Compatible");
+  expect(plain(html)).toContain("Other service");
   expect(plain(html)).toContain("127.0.0.1:18500");
   expect(plain(html)).not.toContain("/v1");
   expect(html).not.toContain("pluxy-redacted");
@@ -1128,7 +1128,7 @@ test("an opened request lists each attempt's account, provider, model and result
   const items = attempts.split("<li").slice(1);
   expect(items).toHaveLength(2);
   expect(items[0]).toContain('href="#/accounts/acc_a"');
-  expect(plain(`<li${items[0]}`)).toMatch(/^Alpha\W*Codex\W*gpt-5\W*Rate limited$/);
+  expect(plain(`<li${items[0]}`)).toMatch(/^Alpha\W*ChatGPT \(Codex\)\W*gpt-5\W*Rate limited$/);
   expect(items[1]).toContain('href="#/accounts/acc_b"');
   expect(plain(`<li${items[1]}`)).toMatch(/^Beta\W*Claude\W*opus-5\W*Succeeded$/);
 });

@@ -487,7 +487,7 @@ test("fallbacks are lines of the model asked for and its steps in order", async 
     }),
   });
   expect(page.text()).toContain(
-    "claude-opus-4-7 → claude-opus-4-7 (Claude, API keys) → gpt-5.5 (Codex) → g (Gemini, only g1)",
+    "claude-opus-4-7 → claude-opus-4-7 (Claude, API keys) → gpt-5.5 (ChatGPT (Codex)) → g (Gemini, only g1)",
   );
 });
 
@@ -1542,7 +1542,10 @@ test("a fallback chain groups the order by step and counts the steps in the answ
   expect(answer(page.root)).toBe(
     "A request for claude-x goes to a1 first, then 1 more account, across 2 fallback steps.",
   );
-  expect(text(preview(page.root), "h4").slice(0, 2)).toEqual(["Step 1: claude-x", "Step 2: gpt-x on Codex"]);
+  expect(text(preview(page.root), "h4").slice(0, 2)).toEqual([
+    "Step 1: claude-x",
+    "Step 2: gpt-x on ChatGPT (Codex)",
+  ]);
   expect(preview(page.root).textContent).toContain("The only account for this step");
 });
 
@@ -1682,9 +1685,9 @@ test("a package strategy, session affinity and providers that are off each get o
   const text = preview(page.root).textContent;
   expect(text).toContain("acme/pacer picks among the first group when a request arrives.");
   expect(text).toContain("A conversation already under way stays on its account");
-  expect(text).toContain("Codex is turned off, so its 2 accounts aren't counted.");
-  expect(text).toContain("Kimi isn't installed, so its account isn't counted.");
-  const open = all(preview(page.root), "a").find((a) => a.textContent === "Open Codex");
+  expect(text).toContain("ChatGPT (Codex) is turned off, so its 2 accounts aren't counted.");
+  expect(text).toContain("Kimi Code isn't installed, so its account isn't counted.");
+  const open = all(preview(page.root), "a").find((a) => a.textContent === "Open ChatGPT (Codex)");
   expect(open && attr(open, "href")).toBe("#/extensions/pluxy/codex");
 });
 

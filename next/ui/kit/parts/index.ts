@@ -4,6 +4,7 @@ export * from "./accountRow";
 export * from "./connectionCard";
 export * from "./hooks";
 export * from "./providerMark";
+export * from "./providers";
 export * from "./quotaOnly";
 export * from "./requestRow";
 export * from "./settingRow";

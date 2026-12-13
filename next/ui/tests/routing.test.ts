@@ -183,7 +183,7 @@ test("a provider with only quota-only accounts is neither listed as having one a
   ];
   const { sections, single } = orderOf(accounts);
   expect(sections.map((p) => p.extension)).toEqual(["pluxy/gemini"]);
-  expect(single).toEqual(["xAI"]);
+  expect(single).toEqual(["Grok (xAI)"]);
   expect(servingProviders(accounts).sort()).toEqual(["pluxy/gemini", "pluxy/xai"]);
 });
 
@@ -302,11 +302,11 @@ test("stepParts separates the model from its qualifier", () => {
   expect(stepParts({ model: "claude-opus-4-7" }, name)).toEqual({ model: "claude-opus-4-7" });
   expect(stepParts({ model: "gpt-5.5", provider: "pluxy/codex" }, name)).toEqual({
     model: "gpt-5.5",
-    detail: "Codex",
+    detail: "ChatGPT (Codex)",
   });
   expect(stepParts({ model: "gpt-5.5", provider: "pluxy/codex", kind: "api_key" }, name)).toEqual({
     model: "gpt-5.5",
-    detail: "Codex, API keys",
+    detail: "ChatGPT (Codex), API keys",
   });
   expect(stepParts({ model: "gpt-5.5", kind: "oauth" }, name)).toEqual({
     model: "gpt-5.5",
@@ -318,7 +318,7 @@ test("stepParts separates the model from its qualifier", () => {
   });
   expect(stepParts({ model: "gpt-5.5", provider: "pluxy/codex", accounts: ["work", "home"] }, name)).toEqual({
     model: "gpt-5.5",
-    detail: "Codex, only Work, Home",
+    detail: "ChatGPT (Codex), only Work, Home",
   });
 });
 
