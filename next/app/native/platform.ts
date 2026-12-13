@@ -813,9 +813,10 @@ async function bundle() {
     check(read.status === 0, `${tar} could not list the update archive: ${read.out}`);
     const listed = read.out.split(/\r?\n/).filter(Boolean);
     const tops = [...new Set(listed.map((e) => e.replace(/\/.*$/, "")))].sort();
+    const expectedTops = [...SET_PARTS, "uninstall.exe"].sort();
     check(
-      JSON.stringify(tops) === JSON.stringify(SET_PARTS),
-      `the update archive's top entries are ${tops.join(", ")}, not the program set's`,
+      JSON.stringify(tops) === JSON.stringify(expectedTops),
+      `the update archive's top entries are ${tops.join(", ")}, not ${expectedTops.join(", ")}`,
     );
     check(made.update.target === "windows-x86_64-set", `the update's target is ${made.update.target}`);
     say(`update archive: ${listed.length} entries`);
@@ -837,6 +838,10 @@ async function bundle() {
     check(
       listed.length > 0 && listed.every((e) => e.startsWith(`${TEST_PRODUCT}.app/`) && !e.includes("/._")),
       `the update archive holds more than one app bundle: ${listed.slice(0, 5).join(", ")}`,
+    );
+    check(
+      listed.some((e) => e === `${TEST_PRODUCT}.app/Contents/Resources/app-tools/index.json`),
+      `the macOS update archive holds no app-tools/index.json: ${listed.slice(0, 10).join(", ")}`,
     );
     say(`update archive: ${listed.length} entries under ${TEST_PRODUCT}.app/`);
   }
@@ -1104,7 +1109,7 @@ async function update() {
     const v1 = pinOf(installed);
     writeFileSync(join(work, "v1.sha256"), v1);
     const payload = readFileSync(made.update.payload);
-    const v2 = windows ? setDigest(made.update.bundle) : treeDigest(made.update.bundle);
+    const v2 = windows ? setDigest(made.update.bundle, undefined, false) : treeDigest(made.update.bundle);
     say(`installed ${installed}: v1 ${v1}, v2 ${v2}`);
 
     say("starting the test core");
@@ -1863,8 +1868,8 @@ const regKeyExists = (key: string) => run("reg", ["query", key]).status === 0;
  * is the identifier's second part. */
 const SETUP_RECORD = `HKCU\\Software\\pluxy\\${TEST_PRODUCT}`;
 
-function runSetup(setup: string) {
-  const r = spawnSync(setup, ["/S"], { encoding: "utf8", timeout: 300_000 });
+function runSetup(setup: string, more: string[] = []) {
+  const r = spawnSync(setup, ["/S", ...more], { encoding: "utf8", timeout: 300_000 });
   return { status: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 }
 
@@ -2069,7 +2074,7 @@ async function install() {
     const work = privateFolder(join(root, "work"));
     const v1 = pinOf(folder);
     writeFileSync(join(work, "v1.sha256"), v1);
-    const v2 = setDigest(made.update.bundle);
+    const v2 = setDigest(made.update.bundle, undefined, true);
     say(`installed ${folder}: v1 ${v1}, v2 ${v2}`);
     core = await startCore();
     mkdirSync(local, { recursive: true });
@@ -2111,6 +2116,8 @@ async function install() {
     });
     const display: Record<string, string | undefined> = {};
     const bundleType: Record<string, unknown> = {};
+    const uninstallerBytes: Record<string, Buffer> = {};
+    const appToolsIndex: Record<string, Buffer> = {};
     await updateRoute({
       program,
       installed: folder,
@@ -2128,8 +2135,26 @@ async function install() {
       onStage: (stage, v) => {
         display[stage] = regValue(UNINSTALL_KEY, "DisplayVersion");
         bundleType[stage] = v.bundle_type;
+        uninstallerBytes[stage] = readFileSync(join(folder, "uninstall.exe"));
+        appToolsIndex[stage] = readFileSync(join(folder, "app-tools", "index.json"));
       },
     });
+    check(
+      uninstallerBytes.updated?.equals(readFileSync(join(made.update.bundle, "uninstall.exe"))),
+      "the in-app update did not replace uninstall.exe with the new version's",
+    );
+    check(
+      uninstallerBytes["rolled-back"]?.equals(uninstallerBytes.first as Buffer),
+      "the rollback did not put back the earlier uninstall.exe",
+    );
+    check(
+      appToolsIndex.updated?.equals(readFileSync(join(made.update.bundle, "app-tools", "index.json"))),
+      "the in-app update did not replace app-tools/index.json with the new version's",
+    );
+    check(
+      appToolsIndex["rolled-back"]?.equals(appToolsIndex.first as Buffer),
+      "the rollback did not put back the earlier app-tools/index.json",
+    );
     say(
       `DisplayVersion at each stage: ${JSON.stringify(display)}; bundle type: ${JSON.stringify(bundleType)}`,
     );
@@ -2138,7 +2163,7 @@ async function install() {
       JSON.stringify(display) === JSON.stringify(wantDisplay),
       `the uninstall entry's DisplayVersion at each stage was ${JSON.stringify(display)}, not ${JSON.stringify(wantDisplay)}`,
     );
-    const wantType = { first: "Nsis", refused: "Nsis", updated: null, "rolled-back": "Nsis" };
+    const wantType = { first: "Nsis", refused: "Nsis", updated: "Nsis", "rolled-back": "Nsis" };
     check(
       JSON.stringify(bundleType) === JSON.stringify(wantType),
       `the app's bundle type at each stage was ${JSON.stringify(bundleType)}, not ${JSON.stringify(wantType)}`,
@@ -2154,7 +2179,7 @@ async function install() {
     const up = await running.next("up", UP_MS);
     check(up, `the installed app never came up: ${running.dump()}`);
     const pinned = pinOf(folder);
-    const again = runSetup(setup);
+    const again = runSetup(setup, ["/NORESTART"]);
     say(`setup /S while the app runs: exit ${again.status}${again.out ? `: ${again.out}` : ""}`);
     check(again.status === 0, `the setup run while the app runs exited with ${again.status}, not 0`);
     const closedBySetup = await running.exitWithin(60_000);
@@ -2196,6 +2221,7 @@ async function install() {
       join(folder, ".pluxy-old-0123456789abcdef-bundled", "stub.txt"),
       join(folder, ".pluxy-old-0123456789abcdef-pluxy.exe"),
       join(folder, "bundled", "packages-9.9.9.txt"),
+      join(folder, "app-tools", "packages-9.9.9.txt"),
     ];
     for (const f of leftovers) {
       mkdirSync(dirname(f), { recursive: true });
@@ -2258,6 +2284,7 @@ async function install() {
     mkdirSync(join(folder, ".pluxy-update-0123456789abcdef"), { recursive: true });
     for (const junction of [
       join(folder, "bundled", "link"),
+      join(folder, "app-tools", "link"),
       join(folder, ".pluxy-update-0123456789abcdef", "link"),
     ]) {
       const made8 = run("cmd.exe", ["/d", "/c", "mklink", "/J", junction, outside]);

@@ -29,6 +29,7 @@ import {
 } from "./native/appimage";
 import { release as coreRelease } from "./native/core-steps";
 import { signUpdate, updaterKey } from "./native/minisign";
+import { uninstallerCopyHooks } from "./native/nsis-hooks";
 import { setArchive } from "./native/set-archive";
 
 const app = import.meta.dir;
@@ -154,15 +155,49 @@ function hostTriple(): string {
   return triple;
 }
 
-function bundledConfig(core: BundledCore, work: string, triple: string) {
+function bundledConfig(core: BundledCore, work: string, triple: string, appToolsDir?: string) {
   const windows = process.platform === "win32";
   const bin = join(work, `sidecar-${core.version}`);
   mkdirSync(bin, { recursive: true });
   copyFileSync(join(core.dir, coreProgram), join(bin, `pluxy-${triple}${windows ? ".exe" : ""}`));
   return {
     externalBin: [join(bin, "pluxy")],
-    resources: { [join(core.dir, "bundled")]: windows ? "bundled" : "core/bundled" },
+    resources: {
+      [join(core.dir, "bundled")]: windows ? "bundled" : "core/bundled",
+      ...(appToolsDir ? { [appToolsDir]: "app-tools" } : {}),
+    },
   };
+}
+
+function testAppTools(
+  work: string,
+  v: string,
+  platform: string,
+): { dir: string; index: string; packages: string[] } {
+  const dir = join(work, `app-tools-${v}`);
+  mkdirSync(dir, { recursive: true });
+  const platformDir = platform.replace("/", "-");
+  const url = `pluxy-test-tool-${v}-${platformDir}.tar.gz`;
+  const bytes = Buffer.from(`test-app-tool-${v}-${platform}\n`);
+  writeFileSync(join(dir, url), bytes);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const index = join(dir, "index.json");
+  writeFileSync(
+    index,
+    JSON.stringify(
+      {
+        registry_version: 0,
+        packages: {
+          "pluxy/test-tool": {
+            releases: [{ version: v, artifacts: { [platform]: { url, sha256, size: bytes.length } } }],
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  );
+  return { dir, index, packages: ["pluxy/test-tool"] };
 }
 
 /** Tauri copies an externalBin program beside the program it builds in target/debug. */
@@ -316,6 +351,7 @@ async function testPackage(outDir: string) {
     const cores = await bundledCores(work);
     const triple = hostTriple();
     const build = (v: string, core: BundledCore, bundle = true): string => {
+      const toolsDir = testAppTools(work, v, "linux/amd64");
       const overlay = join(work, `tauri.test.${v}.conf.json`);
       writeFileSync(
         overlay,
@@ -324,7 +360,7 @@ async function testPackage(outDir: string) {
           identifier: "dev.pluxy.desktop.test",
           productName: "pluxy Test",
           mainBinaryName: "pluxy-app-test",
-          bundle: { active: true, targets: ["appimage"], ...bundledConfig(core, work, triple) },
+          bundle: { active: true, targets: ["appimage"], ...bundledConfig(core, work, triple, toolsDir.dir) },
           plugins: { updater: { pubkey: key.pubkey } },
         }),
       );
@@ -341,7 +377,7 @@ async function testPackage(outDir: string) {
           ...(bundle ? [] : ["--no-bundle"]),
         ],
         app,
-        { ...env, PLUXY_BUNDLED_CORE: core.manifest },
+        { ...env, PLUXY_BUNDLED_CORE: core.manifest, PLUXY_BUNDLED_APP_TOOLS: toolsDir.index },
       );
       removeSidecarCopy();
       if (!bundle) return join(targetDir, "debug", "pluxy-app-test");
@@ -429,8 +465,24 @@ async function bundleTestPackage(outDir: string) {
     const cores = await bundledCores(work);
     const triple = hostTriple();
     if (windows) await placeNsisTools(work);
-    const build = (v: string, core: BundledCore, folder: string, installer = false): string => {
+    const platform = windows ? "windows/amd64" : arch() === "arm64" ? "darwin/arm64" : "darwin/amd64";
+    const build = (
+      v: string,
+      core: BundledCore,
+      folder: string,
+      installer = false,
+      exportUninstaller?: string,
+    ): string => {
+      const toolsDir = testAppTools(work, v, platform);
       const overlay = join(work, `tauri.test.${v}.conf.json`);
+      let installerHooks: string | undefined;
+      if (exportUninstaller) {
+        installerHooks = join(work, `hooks.${v}.nsh`);
+        writeFileSync(
+          installerHooks,
+          uninstallerCopyHooks(join(tauriDir, "nsis", "hooks.nsh"), exportUninstaller),
+        );
+      }
       writeFileSync(
         overlay,
         JSON.stringify({
@@ -443,13 +495,14 @@ async function bundleTestPackage(outDir: string) {
               ? {
                   active: true,
                   useLocalToolsDir: true,
-                  ...bundledConfig(core, work, triple),
+                  ...(installerHooks ? { windows: { nsis: { installerHooks } } } : {}),
+                  ...bundledConfig(core, work, triple, toolsDir.dir),
                 }
               : { active: false }
             : {
                 active: true,
                 targets: installer ? ["app", "dmg"] : ["app"],
-                ...bundledConfig(core, work, triple),
+                ...bundledConfig(core, work, triple, toolsDir.dir),
               },
           plugins: { updater: { pubkey: key.pubkey } },
         }),
@@ -468,19 +521,33 @@ async function bundleTestPackage(outDir: string) {
           ...(windows && !installer ? ["--no-bundle"] : []),
         ],
         app,
-        { ...env, PLUXY_BUNDLED_CORE: core.manifest },
+        {
+          ...env,
+          PLUXY_BUNDLED_CORE: core.manifest,
+          PLUXY_BUNDLED_APP_TOOLS: toolsDir.index,
+        },
       );
       removeSidecarCopy();
       mkdirSync(folder, { recursive: true });
       if (windows) {
-        // Tauri's build script copied the setup's resources beside the program in target/debug, where the dev
-        // app is built later.
-        if (installer) rmSync(join(targetDir, "debug", "bundled"), { recursive: true, force: true });
+        if (installer) {
+          // Tauri's build script copied the setup's resources beside the program in target/debug, where the dev
+          // app is built later.
+          rmSync(join(targetDir, "debug", "bundled"), { recursive: true, force: true });
+          rmSync(join(targetDir, "debug", "app-tools"), { recursive: true, force: true });
+        }
         const bundle = join(folder, name);
         mkdirSync(bundle);
         copyFileSync(join(targetDir, "debug", exe), join(bundle, exe));
         copyFileSync(join(core.dir, coreProgram), join(bundle, coreProgram));
         cpSync(join(core.dir, "bundled"), join(bundle, "bundled"), { recursive: true });
+        cpSync(toolsDir.dir, join(bundle, "app-tools"), { recursive: true });
+        if (exportUninstaller) {
+          if (!existsSync(exportUninstaller)) {
+            throw new Error(`NSIS build did not export uninstall.exe to ${exportUninstaller}`);
+          }
+          copyFileSync(exportUninstaller, join(bundle, "uninstall.exe"));
+        }
         return bundle;
       }
       const bundle = join(folder, `${name}.app`);
@@ -519,7 +586,14 @@ async function bundleTestPackage(outDir: string) {
       setup = join(outDir, `pluxy-test_${version}_x64-setup.exe`);
       copyFileSync(built, setup);
     }
-    const updateBundle = build(UPDATE_VERSION, updateCore, join(outDir, "update"));
+    const updateUninstaller = windows ? join(work, `uninstall-${UPDATE_VERSION}.exe`) : undefined;
+    const updateBundle = build(
+      UPDATE_VERSION,
+      updateCore,
+      join(outDir, "update"),
+      windows,
+      updateUninstaller,
+    );
     const program = windows ? join(bundle, exe) : join(bundle, "Contents", "MacOS", exe);
     const binary = windows ? program : join(outDir, exe);
     if (!windows) copyFileSync(program, binary);
