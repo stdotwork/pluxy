@@ -313,9 +313,28 @@ const DAY = 86400;
 
 const isWindow = (l: QuotaLimit) => !l.feature && !l.models?.length && (l.window_seconds ?? 0) > 0;
 
+const isGroupWindow = (l: QuotaLimit) => !l.feature && !!l.models?.length && (l.window_seconds ?? 0) > 0;
+
+function tightestGroupWindows(limits: QuotaLimit[]): QuotaLimit[] {
+  const tightest = new Map<number, QuotaLimit>();
+  for (const l of limits.filter(isGroupWindow)) {
+    const seconds = l.window_seconds ?? 0;
+    const had = tightest.get(seconds);
+    const left = leftPercent(l);
+    if (left === undefined) continue;
+    if (had === undefined || left < (leftPercent(had) ?? 100)) tightest.set(seconds, l);
+  }
+  return [...tightest].map(([seconds, l]) => ({
+    ...l,
+    id: `window_${seconds}`,
+    label: undefined,
+    models: undefined,
+  }));
+}
+
 export function rowWindows(limits: QuotaLimit[]): QuotaLimit[] {
-  return limits
-    .filter(isWindow)
+  const plain = limits.filter(isWindow);
+  return (plain.length > 0 ? plain : tightestGroupWindows(limits))
     .sort((a, b) => (a.window_seconds ?? 0) - (b.window_seconds ?? 0))
     .slice(0, 2);
 }

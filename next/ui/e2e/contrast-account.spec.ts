@@ -50,7 +50,7 @@ async function openStaleAccount(page: Page, theme: string, appearance: (typeof A
     for (const a of body.accounts) if (a.id === "alpha-1") a.quota = quota;
     await route.fulfill({ response: reply, json: body });
   });
-  await page.route("**/v0/management/accounts/alpha-1/quota", (route) => route.fulfill({ json: quota }));
+  await page.route("**/v0/management/accounts/alpha-1/quota*", (route) => route.fulfill({ json: quota }));
   let usageCalls = 0;
   await page.route("**/v0/management/usage?*", async (route) => {
     usageCalls += 1;
@@ -88,9 +88,10 @@ for (const theme of THEMES) {
           ".account-hero-name",
           ".account-hero-kind",
           ".account-use-line",
-          ".account-limit-name",
-          ".account-limit-value",
-          ".account-limit-reset",
+          ".account-limit .b-meter-label",
+          ".account-limit .b-meter-number",
+          ".account-limit .b-meter-left",
+          ".account-limit .b-meter-line",
           ".account-limit-pace",
           ".account-read",
           ".account-week-summary strong",
@@ -112,7 +113,7 @@ for (const theme of THEMES) {
       const opacities = await page.evaluate(() => ({
         fade: getComputedStyle(document.querySelector(".account-fade") as Element).opacity,
         mark: getComputedStyle(document.querySelector(".account-hero .provider-mark") as Element).opacity,
-        limitBar: getComputedStyle(document.querySelector(".account-limit-bar") as Element).opacity,
+        limitBar: getComputedStyle(document.querySelector(".account-limit .b-bar") as Element).opacity,
         weekBar: getComputedStyle(document.querySelector(".account-bar-track") as Element).opacity,
       }));
       expect(opacities).toEqual({ fade: "1", mark: "0.6", limitBar: "0.6", weekBar: "0.6" });
@@ -162,10 +163,10 @@ for (const theme of THEMES) {
         for (const a of body.accounts) if (a.id === "alpha-1") a.quota = quota;
         await route.fulfill({ response: reply, json: body });
       });
-      await page.route("**/v0/management/accounts/alpha-1/quota", (route) => route.fulfill({ json: quota }));
+      await page.route("**/v0/management/accounts/alpha-1/quota*", (route) => route.fulfill({ json: quota }));
       await openPanel(page, core, "/panel/#/accounts/alpha-1");
       await signIn(page, core);
-      await expect(page.locator(".account-pace-tick")).toHaveCount(3);
+      await expect(page.locator(".account-limit .b-bar-tick")).toHaveCount(3);
       const results = await page.evaluate(() => {
         const ctx = document.createElement("canvas").getContext("2d");
         if (!ctx) throw new Error("no 2d canvas");
@@ -210,30 +211,18 @@ for (const theme of THEMES) {
           for (const l of layers.reverse()) b = over(l, b);
           return b;
         };
-        const shadowColor = (shadow: string): [number, number, number, number] => {
-          const m = shadow.match(/(?:rgba?|color|oklab|oklch|lab|lch)\([^)]*\)/);
-          return m ? rgba(m[0]) : [0, 0, 0, 0];
-        };
         const out: { what: string; ratio: number }[] = [];
-        for (const bar of document.querySelectorAll(".account-limit-bar")) {
-          const meter = bar.querySelector(".meter");
-          const fillEl = meter?.firstElementChild;
-          const tick = bar.querySelector(".account-pace-tick");
-          if (!meter || !fillEl || !tick) continue;
-          const tone = meter.getAttribute("data-tone") ?? "unknown";
-          const ground = bgOf(bar);
-          const track = over(rgba(getComputedStyle(meter).backgroundColor), ground);
-          const fill = over(rgba(getComputedStyle(fillEl).backgroundColor), track);
-          const tickStyle = getComputedStyle(tick);
-          const tickColor = rgba(tickStyle.backgroundColor);
-          const ringColor = shadowColor(tickStyle.boxShadow);
-          const overFill = Math.max(ratio(over(tickColor, fill), fill), ratio(over(ringColor, fill), fill));
-          const overTrack = Math.max(
-            ratio(over(tickColor, track), track),
-            ratio(over(ringColor, track), track),
-          );
-          out.push({ what: `tick on ${tone} fill`, ratio: overFill });
-          out.push({ what: `tick on ${tone} track`, ratio: overTrack });
+        for (const tick of document.querySelectorAll(".account-limit .b-bar-tick")) {
+          const ground = bgOf(tick.parentElement);
+          const tickColor = over(rgba(getComputedStyle(tick).backgroundColor), ground);
+          out.push({ what: "tick on the card", ratio: ratio(tickColor, ground) });
+          const clip = tick.parentElement?.querySelector(".b-bar-clip");
+          const fillEl = clip?.querySelector(".b-bar-fill");
+          if (clip && fillEl) {
+            const track = over(rgba(getComputedStyle(clip).backgroundColor), ground);
+            const fill = over(rgba(getComputedStyle(fillEl).backgroundColor), track);
+            out.push({ what: "fill on the track", ratio: ratio(fill, track) });
+          }
         }
         return out;
       });

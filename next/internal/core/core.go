@@ -190,6 +190,7 @@ type Core struct {
 
 	counts       *daycount.Store
 	quotas       *quotastore.Store
+	noQuota      sync.Map
 	pieces       *pieceCache
 	pieceData    pieceData
 	pieceTimeout time.Duration

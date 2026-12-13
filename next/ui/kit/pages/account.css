@@ -130,40 +130,9 @@
     color: var(--px-color-text);
   }
 
-  .account-limit[data-tone="warn"] .account-limit-value {
-    color: var(--px-color-warn);
-  }
-
-  .account-limit[data-tone="danger"] .account-limit-value {
-    color: var(--px-color-danger);
-  }
-
   .account-limit-reset {
     color: var(--px-color-secondary-label);
     font-size: var(--px-font-size-small);
-  }
-
-  .account-limit-bar {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .account-limit-bar .meter[data-mode="left"] {
-    width: 100%;
-    height: calc(var(--s) * 2);
-  }
-
-  .account-pace-tick {
-    position: absolute;
-    top: -2px;
-    bottom: -2px;
-    width: 2px;
-    margin-inline-start: -1px;
-    border-radius: 1px;
-    background: var(--px-color-text);
-    box-shadow: 0 0 0 1px var(--px-color-bg);
-    pointer-events: none;
   }
 
   .account-limit-pace {
@@ -470,7 +439,7 @@
   }
 
   .account-page[data-stale] .account-hero .provider-mark,
-  .account-page[data-stale] .account-limit-bar,
+  .account-page[data-stale] .account-limit .b-bar,
   .account-page[data-stale] .account-bar-track {
     opacity: 0.6;
   }

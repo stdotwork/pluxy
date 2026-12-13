@@ -3,6 +3,8 @@ package route
 import (
 	"context"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type HoldFunc func(ctx context.Context, extension string) (context.Context, func(), bool)
@@ -83,10 +85,11 @@ func (s *State) readingFresh(id string, now time.Time, every time.Duration) bool
 
 func (s *State) resetSince(id string, read, now time.Time) bool {
 	r, ok := s.routable(id)
-	if !ok {
-		return false
-	}
-	for _, l := range r.Quota.Limits {
+	return ok && resetBetween(r.Quota, read, now)
+}
+
+func resetBetween(q *protocol.Quota, read, now time.Time) bool {
+	for _, l := range q.Limits {
 		if l.ResetsAt <= 0 || l.Feature || l.Unlimited {
 			continue
 		}

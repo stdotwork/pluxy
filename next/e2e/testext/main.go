@@ -33,12 +33,19 @@ type settings struct {
 	FiveHourPercent  *float64 `json:"five_hour_percent"`
 	WeeklyPercent    *float64 `json:"weekly_percent"`
 	NoLimits         bool     `json:"no_limits"`
-	HoldPrompt       string   `json:"hold_prompt"`
-	WindowStarts     bool     `json:"window_starts"`
-	Plan             string   `json:"plan"`
-	ReplyQuota       bool     `json:"reply_quota"`
-	QuotaLog         string   `json:"quota_log"`
-	AuthRefusedModel string   `json:"auth_refused_model"`
+	NoQuota          bool     `json:"no_quota"`
+	ModelGroups      []struct {
+		Name     string   `json:"name"`
+		Models   []string `json:"models"`
+		FiveHour float64  `json:"five_hour"`
+		Weekly   float64  `json:"weekly"`
+	} `json:"model_groups"`
+	HoldPrompt       string `json:"hold_prompt"`
+	WindowStarts     bool   `json:"window_starts"`
+	Plan             string `json:"plan"`
+	ReplyQuota       bool   `json:"reply_quota"`
+	QuotaLog         string `json:"quota_log"`
+	AuthRefusedModel string `json:"auth_refused_model"`
 	ModelWindow      *struct {
 		Models   []string `json:"models"`
 		ResetsAt int64    `json:"resets_at"`
@@ -571,6 +578,29 @@ func replyQuota(account string, s settings) *protocol.Quota {
 	}}
 }
 
+func modelGroupQuota(s settings) *protocol.Quota {
+	fiveHourReset, weeklyReset := int64(fiveHourResetsAt), int64(weeklyResetsAt)
+	if s.FiveHourResetsAt != 0 {
+		fiveHourReset = s.FiveHourResetsAt
+	}
+	if s.WeeklyResetsAt != 0 {
+		weeklyReset = s.WeeklyResetsAt
+	}
+	plan := quotaPlan
+	if s.Plan != "" {
+		plan = s.Plan
+	}
+	var limits []protocol.QuotaLimit
+	for _, g := range s.ModelGroups {
+		id := strings.ReplaceAll(strings.ToLower(g.Name), " ", "_")
+		five, weekly := g.FiveHour, g.Weekly
+		limits = append(limits,
+			protocol.QuotaLimit{ID: id + "_five_hour", Label: g.Name + " 5-hour limit", UsedPercent: &five, ResetsAt: fiveHourReset, WindowSeconds: fiveHourWindowSec, Models: g.Models},
+			protocol.QuotaLimit{ID: id + "_weekly", Label: g.Name + " weekly limit", UsedPercent: &weekly, ResetsAt: weeklyReset, WindowSeconds: weeklyWindowSec, Models: g.Models})
+	}
+	return &protocol.Quota{Plan: plan, Limits: limits}
+}
+
 func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	s := readSettings(call.Account.Settings)
 	if s.QuotaLog != "" {
@@ -580,6 +610,12 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		}
 		fmt.Fprintln(f, call.Account.ID, time.Now().UTC().Format(time.RFC3339))
 		f.Close()
+	}
+	if s.NoQuota {
+		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "the test provider has no quota to read for this account", Scope: llm.ScopeCredential}
+	}
+	if len(s.ModelGroups) > 0 {
+		return modelGroupQuota(s), nil
 	}
 	fiveHourReset := int64(fiveHourResetsAt)
 	if s.FiveHourResetsAt != 0 {

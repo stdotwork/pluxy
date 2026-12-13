@@ -218,6 +218,12 @@ describe("api request mapping", () => {
         path: `/accounts/${ENCODED_ID}/quota`,
       },
       {
+        name: "quota with an age",
+        run: (c) => c.quota(ID, 120),
+        method: "GET",
+        path: `/accounts/${ENCODED_ID}/quota?max_age=120s`,
+      },
+      {
         name: "saveChain",
         run: (c) => c.saveChain(ID, [{ model: "gpt-5", provider: "pluxy/codex" }]),
         method: "PUT",
