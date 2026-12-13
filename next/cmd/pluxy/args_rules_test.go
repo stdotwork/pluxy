@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/core"
@@ -254,7 +253,7 @@ func TestVerboseWithJSONWritesJSONOnStderr(t *testing.T) {
 
 func TestVersionJSONFlag(t *testing.T) {
 	wantV, wantC, wantD := buildinfo.Get()
-	neverStart := func(string, bool, bool, time.Duration, string, int, []string) error {
+	neverStart := func(serveOptions) error {
 		t.Fatal("serve tried to start core")
 		return nil
 	}
@@ -386,7 +385,7 @@ func TestNegativeNumericAndDurationFlagsExitUsage(t *testing.T) {
 		t.Errorf("core received %d requests for negative flags, want 0", calls)
 	}
 
-	neverStart := func(string, bool, bool, time.Duration, string, int, []string) error {
+	neverStart := func(serveOptions) error {
 		t.Fatal("serve tried to start core")
 		return nil
 	}

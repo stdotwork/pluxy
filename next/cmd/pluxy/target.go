@@ -97,7 +97,7 @@ func findCore(w where) (target, error) {
 	if t.url != "" {
 		u, err := url.Parse(t.url)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return target{}, usageError{fmt.Sprintf("--url %q must start with http:// or https://, such as http://127.0.0.1:8317", t.url)}
+			return target{}, usageError{fmt.Sprintf("--url %q must start with http:// or https://, such as http://127.0.0.1:7589", t.url)}
 		}
 	}
 	needURL := t.url == "" && !w.local

@@ -38,11 +38,11 @@ It takes link requests for 10 minutes (`--for 30m` for longer, at most 1 hour; `
 close` stops it early). On the device, give the home's address:
 
 ```bash
-pluxy link http://192.168.1.20:8317
+pluxy link http://192.168.1.20:7589
 ```
 
 The address is `http://host:port`, `https://host[:port]`, or a bare `host[:port]`, which means
-`http` on port 8317. The device asks the home, and both show the same **match phrase**, three words
+`http` on port 7589. The device asks the home, and both show the same **match phrase**, three words
 such as `amber-otter-maple`, which the home picks for each request. On the home, check that the
 phrase is the one the device shows, then approve it:
 

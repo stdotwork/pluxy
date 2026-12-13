@@ -238,7 +238,7 @@ export const SETTING_ROWS: SettingWords[] = [
   {
     section: "network",
     title: "Address and port",
-    keywords: ["port", "host", "listen", "bind", "8317", "listening port"],
+    keywords: ["port", "host", "listen", "bind", "7589", "listening port"],
   },
   {
     section: "network",

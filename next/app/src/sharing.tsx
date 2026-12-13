@@ -42,7 +42,7 @@ const t = strings("sharing", {
   noCore: "pluxy is not running on this computer. Start it in Where pluxy runs, then share it.",
   noCoreWanted: "pluxy is not running on this computer. Sharing starts by itself once it runs.",
   unshareable:
-    "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:8317.",
+    "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:7589.",
   needsTailscale: "Sharing needs Tailscale running on this computer.",
   needsMagicDns: "Sharing needs MagicDNS on your tailnet.",
   startsByItself: "Sharing starts by itself once that is fixed.",

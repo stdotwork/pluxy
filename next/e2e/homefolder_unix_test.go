@@ -15,7 +15,7 @@ func TestPluxysHomeOthersCanChangeIsRefused(t *testing.T) {
 	if err := os.Mkdir(open, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(open, 0o770); err != nil {
+	if err := os.Chmod(open, 0o702); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(t.TempDir(), "link")
@@ -23,7 +23,7 @@ func TestPluxysHomeOthersCanChangeIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ dir, want string }{
-		{open, "pluxy: not writing a config in " + open + ": other users can add or replace files in it (mode 0770), " +
+		{open, "pluxy: not writing a config in " + open + ": other users can add or replace files in it (mode 0702), " +
 			"and the config holds your keys. Run chmod go-w " + open + " and try again, or use another folder.\n"},
 		{link, "pluxy: not writing a config in " + link + ": it is a link. Point PLUXY_HOME or -config at the folder itself.\n"},
 	} {

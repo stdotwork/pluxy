@@ -46,7 +46,7 @@ func TestInitRefusesAFolderOthersCanChange(t *testing.T) {
 			t.Errorf("init (terminal %v): %d %q\n%q\nwant\n%q", terminal, code, out.String(), errOut.String(), want)
 		}
 	}
-	err := firstStart(filepath.Join(dir, "config.json"), true, false)
+	_, err := firstStart(filepath.Join(dir, "config.json"), true, false, listenFlag{})
 	if want := line(dir, "'"+dir+"'"); err == nil || "pluxy: "+err.Error()+"\n" != want {
 		t.Errorf("first start: %v\nwant\n%s", err, want)
 	}
@@ -76,7 +76,7 @@ func TestFirstConfigErrorShowsThePathEscaped(t *testing.T) {
 		!strings.Contains(errOut.String(), shown+": permission denied") {
 		t.Errorf("init: %d %q, want exit %d and the path shown as %q", code, errOut.String(), exitFailed, shown)
 	}
-	err := firstStart(filepath.Join(dir, "config.json"), true, false)
+	_, err := firstStart(filepath.Join(dir, "config.json"), true, false, listenFlag{})
 	if shown := escapeTableCell(dir); err == nil || strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), shown+": permission denied") {
 		t.Errorf("first start: %q, want the path shown as %q", err, shown)
 	}

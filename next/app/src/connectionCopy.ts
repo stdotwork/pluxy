@@ -31,11 +31,11 @@ export const FORM = {
   connect: "Connect",
   connected: "Connected",
   waiting: "Waiting for the key…",
-  note: "Next, a small window asks for its management key. pluxy showed it once when it was set up. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
+  note: "Next, a small window asks for its management key. pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
 };
 
 export const HINT = {
-  empty: "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:8317 on this computer.",
+  empty: "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:7589 on this computer.",
   local: "On this computer. It runs on its own; the app only connects to it.",
   remote: "On another computer, over https.",
   remoteWithCertificate: "Over https, trusting that certificate authority file.",

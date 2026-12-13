@@ -734,7 +734,7 @@ test("remote management and listen rows say what they are in plain words, with t
 
   const net = await world().network();
   const listen = row(net.root, "Address and port");
-  expect(listen.textContent).toContain("0.0.0.0:8317 lets any computer that can reach it connect");
+  expect(listen.textContent).toContain("0.0.0.0:7589 lets any computer that can reach it connect");
   expect(withClass(listen, "setting-note")).toHaveLength(0);
   const who = all(net.root, "section").find((s) => attribute(s, "aria-label") === "Who can reach pluxy");
   expect(who?.textContent).toContain("Changes here are used the next time pluxy starts.");
