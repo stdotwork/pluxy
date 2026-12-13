@@ -261,10 +261,32 @@ exits 1. It works on Linux too, though there systemd does this job.
 
 ### `pluxy service remove`
 
-Stops the service, disables it, deletes its unit file and turns lingering off again when `pluxy
-service install` turned it on. The config, accounts, usage and logs stay. With no service installed
+Stops the service, disables it, deletes its unit file (and, on Linux, the folders `~/.config/systemd/user` and `~/.config/systemd` when that leaves them empty) and turns lingering off again when `pluxy
+service install` turned it on. The config, accounts, usage and logs stay ([`pluxy uninstall`](#pluxy-uninstall) takes them out too). With no service installed
 it exits 0 and says so; with `--config` naming another config than the service's it exits 6 and
 changes nothing.
+
+## Uninstalling
+
+### `pluxy uninstall`
+
+Takes pluxy off this computer, the pluxy of one config file (`--config`, else `config.json` in the current folder, else in pluxy's home). It works on this computer's own pluxy, so it takes no `--url` or `--key` and ignores `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`. It lists what it will do, asks `Uninstall pluxy? [y/N]`, then does these in order:
+
+1. **Puts back the coding tools.** Every tool pluxy connected gets its settings back as they were, by [`pluxy client disconnect`](#pluxy-client-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: change the file by hand as the message says, then run it again.
+2. **Removes the extensions**, each with its settings and data, as `pluxy ext remove` does. Accounts stay until step 4.
+3. **Stops pluxy.** When the background service is for this config, it is removed, as [`pluxy service remove`](#pluxy-service-remove) does, which stops it. Otherwise core is asked to stop, as [`pluxy stop`](#pluxy-stop) does. A background service for another config stays and is listed.
+4. **Deletes pluxy's data**: the config file, and the folders `credentials`, `packages`, `state`, `usage` and `logs` beside it, then the folder itself when nothing else is in it. A `credentials_dir` or `packages.dir` that the config puts outside that folder stays and is listed, and so does any other file in the folder. Nothing is deleted when step 3 failed, or when the config cannot be read.
+
+On a terminal it asks a second time before step 4: `Delete pluxy's config and sign-ins in <folder> too? They cannot be brought back. [y/N]`; `n` keeps them, as `--keep-data` does. Without a terminal it asks nothing and exits 2 unless `--yes` is given.
+
+| Flag | What it does |
+| --- | --- |
+| `--yes` | ask nothing: do all four steps, the config and sign-ins included unless `--keep-data` is also given |
+| `--keep-data` | skip step 4: the config, sign-ins, usage and logs stay, so a later install finds them |
+
+It prints each thing it did as it does it, then a `Kept <what>: <why>` line for each thing it left, and a `Could not remove <what>: <error>` line on standard error for each thing it could not remove. It exits 0 when everything it set out to do is done, and 1 when a step failed. When no config and no service for it exist, it says so and exits 0. With `--json` it prints one object when it ends: `config`, `done` (the lines it printed), `kept` and `failed` (each with `what` and `why`, or `error`) and `program`.
+
+It does not remove the `pluxy` program itself, which it names last, or the desktop app and the core the app runs.
 
 ## Status and control
 
@@ -285,6 +307,10 @@ and which built-in strategy routes meanwhile.
 ### `pluxy reload`
 
 Reload the config file now.
+
+### `pluxy stop`
+
+Stops pluxy on this computer. When the background service is for this config and running, it stops the service as [`pluxy service stop`](#pluxy-service-start-pluxy-service-stop-pluxy-service-restart) does, and it starts again at the next boot or sign-in. Otherwise it asks core to finish its requests and stop ([`POST /stop`](management-api.md#core)) and waits up to 30 seconds for it to stop answering; a core started by `pluxy setup --start process` or `pluxy serve` stays stopped until it is started again. Core takes the request only from this computer: from another it answers 403 `local_only`.
 
 ### `pluxy requests`
 
@@ -342,7 +368,7 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 **Starting pluxy.** When no pluxy is running on this computer (no config yet, a config whose core has never started, or nothing answering at its address), the walk says so and asks `Start pluxy now? [Y/n]`, and `--yes` starts it without asking. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
 
 - `service` (the default where a systemd user service manager runs, and on Windows): installs and starts pluxy's [background service](#background-service), which starts at boot (on Windows, when you sign in) and again if it stops.
-- `process` (the default anywhere else, such as a container or macOS): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts, or until it is stopped by its process ID, which setup prints; `pluxy serve` starts it again.
+- `process` (the default anywhere else, such as a container or macOS): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts or [`pluxy stop`](#pluxy-stop) stops it; `pluxy serve` starts it again.
 
 `--start no` starts nothing. Setup never starts a core when `--url` or `PLUXY_URL` names one, and waits up to 30 seconds for the new core to answer. Without a terminal and without `--yes`, a missing core stops `pluxy setup` with exit 5 and names `pluxy setup --yes`.
 
@@ -956,7 +982,7 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files, those of its previous version too, and the settings it kept (`pluxy ext settings`); its accounts stay. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
+Remove a package's files, those of its previous version too, the settings it kept (`pluxy ext settings`) and the data it kept in core's `state/tool-data` folder; its accounts stay. A coding-tool add-on whose tool is still connected keeps that data, which holds the settings that `pluxy client disconnect` puts back: the command then says so and fails; disconnect the tool, then remove the package again. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
 
 ### `pluxy ext update [id...]`
 

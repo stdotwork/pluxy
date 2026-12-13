@@ -838,6 +838,10 @@ type SetupDoneReply struct {
 	FirstRun bool `json:"first_run"`
 }
 
+type StopReply struct {
+	Stopping bool `json:"stopping"`
+}
+
 type ClientPaste struct {
 	Tool    string            `json:"tool"`
 	Name    string            `json:"name"`
