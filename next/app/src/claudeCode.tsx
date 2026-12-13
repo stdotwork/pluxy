@@ -29,6 +29,7 @@ import {
   fileDefault,
   ModelInput,
   NumberInput,
+  ownModelNames,
   SaveButton,
   Section,
   StartSection,
@@ -128,11 +129,12 @@ export function ClaudeCodePage() {
   const start = useStart({ s, client: CLIENT, folder: true });
   const shown = useShown();
   const served = servedNames(s);
+  const own = ownModelNames(s, "pluxy/claude");
   const [preselected, setPreselected] = useState<string>();
-  const servedKey = served ? [...served].join("\n") : "";
+  const servedKey = served ? `${[...served].join("\n")}\0${own.join("\n")}` : "";
   useEffect(() => {
     if (!served || s.settings?.state !== "not-configured") return;
-    const next = withServedModels(form, [...served]);
+    const next = withServedModels(form, [...served], own);
     if (next === form || JSON.stringify(form) !== JSON.stringify(read)) return;
     setForm(next);
     setRead(next);

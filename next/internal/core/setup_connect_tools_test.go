@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type connectCase struct {
@@ -45,6 +47,33 @@ func readAll(t *testing.T, home string, rels []string) string {
 		}
 	}
 	return all.String()
+}
+
+func TestToolConnectInputStartsOnItsOwnProvidersModel(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "claude-opus-5-5"}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "claude-sonnet-5-5"}, Extension: "pluxy/claude"},
+		{Model: protocol.Model{ID: "fake-gpt-1"}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "grok-4.6"}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "grok-code-fast-2"}, Extension: "pluxy/xai"},
+	}
+	preview := toolPreview{Config: json.RawMessage(`{"state":"not-configured"}`), Settings: json.RawMessage(`{"state":"not-configured"}`)}
+	c := &Core{}
+	for id, want := range map[string]string{
+		"grok-build":     "grok-code-fast-2",
+		"claude-desktop": "claude-sonnet-5-5",
+		"opencode":       "claude-opus-5-5",
+		"pi":             "claude-opus-5-5",
+		"omp":            "claude-opus-5-5",
+		"hermes":         "claude-opus-5-5",
+	} {
+		t.Run(id, func(t *testing.T) {
+			_, chosen, err := c.toolConnectInput(id, "", preview, served)
+			if err != nil || chosen != want {
+				t.Errorf("%s starts on %q (%v), want %q", id, chosen, err, want)
+			}
+		})
+	}
 }
 
 func TestConnectDisconnectEveryTool(t *testing.T) {

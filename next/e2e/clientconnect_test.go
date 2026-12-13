@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -221,6 +222,8 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	home := t.TempDir()
 	env := isolatedSetupEnv(home, t.TempDir())
 	srv := oauthtest.New(t)
+	codex := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(codex.Close)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg, _ := json.Marshal(map[string]any{
 		"listen":          "127.0.0.1:0",
@@ -230,21 +233,29 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
-				"id": "walk", "models": []string{"fake-gpt-1", "claude-sonnet-5-5", "gpt-6.1-sol", "gpt-6-luna"},
+				"id": "walk", "models": []string{"fake-gpt-1", "claude-sonnet-5-5", "gpt-6.1-sol"},
 				"settings":   map[string]string{"base_url": srv.URL},
 				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
 			}},
+		},
+		"extensions": map[string]any{
+			"pluxy/codex": map[string]any{"accounts": []any{map[string]any{
+				"id": "codex", "models": []string{"gpt-6-luna"}, "settings": map[string]any{"base_url": codex.URL},
+				"credential": map[string]any{"kind": "api_key", "api_key": "sk-codex-walk-e2e"},
+			}}},
 		},
 	})
 	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base, _, _, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath)
+	base, _, _, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath,
+		"-bundled", bundledRegistry(t, map[string]string{"pluxy/codex": filepath.Join("codex", "codex")}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	client := &mgmt.Client{URL: base, Key: managementKey}
 	ctx := context.Background()
+	installBundled(t, base, "pluxy/codex")
 	installClientAddOns(t, base)
 
 	settings := filepath.Join(home, ".claude", "settings.json")

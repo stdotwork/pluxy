@@ -102,8 +102,8 @@ export function ready(f: Form): boolean {
 
 const NOT_CHAT = /embed|image|tts|whisper|moderation|dall-e|audio|realtime|transcribe/i;
 
-export function bestServed(served: readonly string[]): string | undefined {
-  const chat = served.filter((m) => !NOT_CHAT.test(m));
+function preferred(names: readonly string[]): string | undefined {
+  const chat = names.filter((m) => !NOT_CHAT.test(m));
   for (const word of ["claude-opus", "claude-sonnet", "claude"]) {
     const found = chat.find((m) => m.toLowerCase().includes(word));
     if (found) return found;
@@ -111,11 +111,15 @@ export function bestServed(served: readonly string[]): string | undefined {
   return chat[0];
 }
 
+export function bestServed(served: readonly string[], own: readonly string[] = []): string | undefined {
+  return preferred(own) ?? preferred(served);
+}
+
 const TIERS: readonly Role[] = ["fable", "opus", "sonnet", "haiku"];
 const DEFAULT_MODELS = fresh().models;
 
-export function withServedModels(f: Form, served: readonly string[]): Form {
-  const best = bestServed(served);
+export function withServedModels(f: Form, served: readonly string[], own: readonly string[] = []): Form {
+  const best = bestServed(served, own);
   if (!best) return f;
   const named = TIERS.filter((r) => f.models[r].trim() !== "");
   const live = named.filter((r) => served.includes(bare(f.models[r])));

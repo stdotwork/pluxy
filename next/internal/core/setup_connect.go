@@ -403,7 +403,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 	served := c.ServedModels(ctx)
 	switch id {
 	case "codex":
-		suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
+		suggest := func(slugs, own []string) string { return SuggestClientModel("codex", slugs, own) }
 		models := make([]connectModel, 0, len(served))
 		for _, m := range served {
 			if !m.AnswersChat() {
@@ -432,7 +432,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		for i, m := range served {
 			ids[i] = m.ID
 		}
-		input, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, model)
+		input, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, ownModels("claude-code", served), model)
 		if err != nil {
 			return nil, "", err
 		}

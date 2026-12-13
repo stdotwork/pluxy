@@ -38,10 +38,40 @@ var clientModelPreferences = map[string][]string{
 	"grok-build":     {"grok-code", "grok"},
 }
 
-func SuggestClientModel(tool string, names []string) string {
+var nativeExtensions = map[string]string{
+	"claude-code":    "pluxy/claude",
+	"claude-desktop": "pluxy/claude",
+	"codex":          codexExtension,
+	"grok-build":     "pluxy/xai",
+}
+
+func toolID(tool string) string {
 	if id, ok := clientSnippetID(tool); ok {
-		tool = id
+		return id
 	}
+	return tool
+}
+
+func ownModels(tool string, served []route.ServedModel) []string {
+	ext := nativeExtensions[toolID(tool)]
+	var own []string
+	for _, m := range served {
+		if ext != "" && m.Extension == ext && m.AnswersChat() {
+			own = append(own, m.ID)
+		}
+	}
+	return own
+}
+
+func SuggestClientModel(tool string, names, own []string) string {
+	tool = toolID(tool)
+	if best := suggestFrom(tool, own); best != "" {
+		return best
+	}
+	return suggestFrom(tool, names)
+}
+
+func suggestFrom(tool string, names []string) string {
 	var chat []string
 	for _, n := range names {
 		if !route.NonChatName(n) {
@@ -83,5 +113,5 @@ func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []s
 	if asked != "" {
 		return asked, names, groups
 	}
-	return SuggestClientModel(tool, names), names, groups
+	return SuggestClientModel(tool, names, ownModels(tool, served)), names, groups
 }
