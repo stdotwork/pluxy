@@ -67,13 +67,32 @@ export function fromFile(r: ReadBack): Form {
   };
 }
 
+const CONSERVATIVE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
+
 export const importInput = (served: readonly ServedModel[]) => ({
-  models: served.map((m) => ({
-    slug: m.id,
-    upstream: m.upstream || m.id,
-    display_name: m.display_name ?? "",
-    non_codex: m.extension !== "pluxy/codex",
-  })),
+  models: served
+    .filter((m) => m.chat !== false)
+    .map((m) => {
+      const other = m.extension !== "pluxy/codex";
+      const modalities = m.input_modalities?.map((x) => x.toLowerCase());
+      return {
+        slug: m.id,
+        upstream: m.upstream || m.id,
+        display_name: m.display_name ?? "",
+        non_codex: other,
+        ...(other && m.description ? { description: m.description } : {}),
+        ...(other && m.context_length ? { context_window: m.context_length } : {}),
+        ...(other && m.capabilities?.reasoning_levels?.length
+          ? { reasoning: CONSERVATIVE_EFFORTS.filter((e) => m.capabilities?.reasoning_levels?.includes(e)) }
+          : {}),
+        ...(other && (modalities || m.capabilities)
+          ? {
+              input_modalities:
+                modalities?.includes("image") || m.capabilities?.vision ? ["text", "image"] : ["text"],
+            }
+          : {}),
+      };
+    }),
 });
 
 export const withImported = (form: Form, found: readonly Model[]): Form => ({

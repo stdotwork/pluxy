@@ -550,16 +550,24 @@ type ServedModel struct {
 	Extension       string   `json:"extension"`
 	Accounts        []string `json:"accounts"`
 	Virtual         bool     `json:"virtual,omitempty"`
+	Chat            bool     `json:"chat"`
 	NativeFormat    string   `json:"-"`
 	ListUnread      bool     `json:"-"`
 }
 
 func (r *Router) ServedModels(ctx context.Context) []ServedModel {
-	return r.servedModels(ctx, useModels)
+	return r.servedModels(ctx, useModels, false)
 }
 
-func (r *Router) servedModels(ctx context.Context, use listUse) []ServedModel {
+func (r *Router) ServedModelsWithoutRenewal(ctx context.Context) []ServedModel {
+	return r.servedModels(ctx, useModels, true)
+}
+
+func (r *Router) servedModels(ctx context.Context, use listUse, stored bool) []ServedModel {
 	accounts, creds := r.knownSnapshot()
+	if stored {
+		creds = storedCredentials{creds}
+	}
 	accounts = r.routed(accounts)
 	catalog := r.catalogFunc()
 	catalogue := r.catalogueFunc()
@@ -603,6 +611,9 @@ func (r *Router) servedModels(ctx context.Context, use listUse) []ServedModel {
 	}
 	out = append(out, r.virtualServed(accounts, l.served)...)
 	slices.SortFunc(out, func(a, b ServedModel) int { return strings.Compare(a.ID, b.ID) })
+	for i := range out {
+		out[i].Chat = out[i].AnswersChat()
+	}
 	return out
 }
 

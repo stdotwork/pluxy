@@ -18,6 +18,7 @@ import {
   rowsFrom,
 } from "./claudeDesktopForm";
 import {
+  chatGroups,
   FileChoice,
   FileKeyBackups,
   fileDefault,
@@ -215,6 +216,7 @@ export function ClaudeDesktopPage() {
                     label={t("model")}
                     value={r.model}
                     list={listId}
+                    groups={chatGroups(s)}
                     served={served}
                     onInput={(v) => setRow(i, { model: v })}
                   />

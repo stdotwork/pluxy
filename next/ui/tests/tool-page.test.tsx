@@ -68,6 +68,7 @@ function world(
     address?: string;
     privacy?: boolean;
     models?: string[];
+    groups?: { extension: string; models: string[] }[];
     baseUrl?: string;
     connect?: (call: Call) => Reply<unknown> | undefined;
     test?: (call: Call) => Reply<{ result: ClientTest }> | Reply<unknown> | undefined;
@@ -125,6 +126,7 @@ function world(
           ],
           model: asked,
           models,
+          model_groups: init.groups,
         },
       };
     }
@@ -620,4 +622,19 @@ test("unknown tool id shows the not-found pane with a link back to Tools", async
   expect(m.root.textContent).toContain("No tool called nonexistent.");
   const back = all(m.root, "a").find((a) => a.textContent === "Back to Tools") as FakeNode;
   expect(attribute(back, "href")).toBe("#/tools");
+});
+
+test("the model select groups the pool's chat models by provider", async () => {
+  const w = world({
+    models: ["claude-sonnet-4-5", "grok-4", "gpt-6.1-sol"],
+    groups: [
+      { extension: "pluxy/claude", models: ["claude-sonnet-4-5"] },
+      { extension: "pluxy/codex", models: ["gpt-6.1-sol"] },
+      { extension: "pluxy/xai", models: ["grok-4"] },
+    ],
+  });
+  const m = await open("#/tools/claude-code", w);
+  const groups = descend(m.root).filter((n) => n.localName === "optgroup");
+  expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "Codex", "xAI"]);
+  expect(groups[2]?.textContent).toBe("grok-4");
 });

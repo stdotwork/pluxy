@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 const codexExtension = "pluxy/codex"
@@ -17,6 +20,11 @@ type connectModel struct {
 	Upstream    string `json:"upstream"`
 	DisplayName string `json:"display_name,omitempty"`
 	Extension   string `json:"extension"`
+
+	Description     string   `json:"description,omitempty"`
+	ContextWindow   int      `json:"context_window,omitempty"`
+	Reasoning       []string `json:"reasoning,omitempty"`
+	InputModalities []string `json:"input_modalities,omitempty"`
 }
 
 type codexAgents struct {
@@ -43,12 +51,25 @@ func codexImportInput(served []connectModel) map[string]any {
 		if upstream == "" {
 			upstream = m.ID
 		}
-		models = append(models, map[string]any{
+		entry := map[string]any{
 			"slug":         m.ID,
 			"upstream":     upstream,
 			"display_name": m.DisplayName,
 			"non_codex":    m.Extension != codexExtension,
-		})
+		}
+		if m.Description != "" {
+			entry["description"] = m.Description
+		}
+		if m.ContextWindow > 0 {
+			entry["context_window"] = m.ContextWindow
+		}
+		if len(m.Reasoning) > 0 {
+			entry["reasoning"] = m.Reasoning
+		}
+		if len(m.InputModalities) > 0 {
+			entry["input_modalities"] = m.InputModalities
+		}
+		models = append(models, entry)
 	}
 	return map[string]any{"models": models}
 }
@@ -248,4 +269,17 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served [
 	input["auto_compact_pct"] = pct
 	input["disable_auto_compact"] = rb.DisableAutoCompact
 	return input, nil
+}
+
+func codexConnectModel(m route.ServedModel) connectModel {
+	c := connectModel{ID: m.ID, Upstream: m.Upstream, DisplayName: m.DisplayName, Extension: m.Extension}
+	if m.Extension == codexExtension {
+		return c
+	}
+	c.Description, c.ContextWindow, c.Reasoning = m.Description, m.ContextLength, server.CodexEfforts(m, false)
+	c.InputModalities = []string{"text"}
+	if m.AcceptsImages() {
+		c.InputModalities = append(c.InputModalities, "image")
+	}
+	return c
 }

@@ -597,7 +597,8 @@ account of the same kind would share the work with.
 | `files` | Each file to write: `path` (from the home folder) and `content` |
 | `note` | What the files need besides themselves; left out when empty |
 | `model` | The model the files name for the tool to start with; left out when no model was asked for and core serves none (the files then hold `<model-id>`) |
-| `models` | The model names core serves now, to choose `model` from |
+| `models` | The chat models core serves now, to choose `model` from: embeddings, image, audio and other models that do not answer chat are left out |
+| `model_groups` | `models` by the extension that serves each, as `{"extension","models"}`, sorted by extension |
 
 `{tool}` is the tool's ID (`claude-code`, `codex`, `opencode`, `pi`, `omp`) or another name for it
 (`claude`, `oh-my-pi`, `codex-cli`, or a setup package's ID such as `pluxy/pi-setup`, with the `/`
@@ -644,6 +645,9 @@ back.
   model core serves (422 `refused` when it serves none: "add an account first", or when it does not serve
   the one asked); without it, the tool keeps its model when core serves it or the file's own model catalog
   lists it, else core picks the best match, a model of a Codex account first.
+  The model catalog file lists every chat model core serves, not only Codex's: a model of another provider
+  (Claude, xAI, Antigravity and the rest) has an entry built from what core knows of it (display name,
+  context window, reasoning levels up to `xhigh`, image input), and the models that do not answer chat have none.
 - The tools with a model of their own to choose get one without being asked, from the models core
   serves that answer chat (not embeddings, images or audio): `model` if the body names one, else the
   model the tool's file already names while core serves it, else the best match (`SuggestClientModel`).
@@ -1316,7 +1320,7 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
 
 | Call | What it does |
 | --- | --- |
-| `GET /models` | `{"models": [...]}`: the models `GET /v1/models` lists, in the same order. Each has `id` (the name clients use), what the account, the catalogue and the extension say about it (`owned_by`, `display_name`, `context_length`, `max_output_tokens`, `capabilities`, `from`), `upstream` (its name upstream), `extension` and `accounts` (the IDs of the accounts a request for the name uses, in the order routing takes them: with a fallback chain, each step's in step order). A name whose accounts all wait for a sign-in or are turned off is left out. Under the `weighted` strategy an account of `weight` 0 is in no entry. An account that serves any model because its list is not known adds no name of its own, but is among the `accounts` of the names its provider serves. A fallback chain that only such accounts serve is listed as described by the first of them, with its step's model as `upstream`. A [virtual model](protocol.md#routing-strategies-and-virtual-models) a package adds is listed with `virtual: true`, the package as `extension` and `owned_by`, its title and summary as `display_name` and `description`, `from` `virtual`, and no `upstream` or `accounts`; one whose name a chain or an account's model has is left out |
+| `GET /models` | `{"models": [...]}`: the models `GET /v1/models` lists, in the same order. Each has `id` (the name clients use), what the account, the catalogue and the extension say about it (`owned_by`, `display_name`, `context_length`, `max_output_tokens`, `capabilities`, `from`), `chat` (false for a model that does not answer chat: an embedding, image or audio model, or one whose reply is not text), `upstream` (its name upstream), `extension` and `accounts` (the IDs of the accounts a request for the name uses, in the order routing takes them: with a fallback chain, each step's in step order). A name whose accounts all wait for a sign-in or are turned off is left out. Under the `weighted` strategy an account of `weight` 0 is in no entry. An account that serves any model because its list is not known adds no name of its own, but is among the `accounts` of the names its provider serves. A fallback chain that only such accounts serve is listed as described by the first of them, with its step's model as `upstream`. A [virtual model](protocol.md#routing-strategies-and-virtual-models) a package adds is listed with `virtual: true`, the package as `extension` and `owned_by`, its title and summary as `display_name` and `description`, `from` `virtual`, and no `upstream` or `accounts`; one whose name a chain or an account's model has is left out |
 | `POST /models/refresh` | Asks the providers for their model lists again now. An optional body `{"account": "<id>"}` refreshes one account (404 for an unknown one). Replies `{"models": [...], "accounts": [{"account", "models", "kept", "error"}]}`. A read that fails, times out or comes back empty keeps the last good list, and one that falls back to the extension's built-in list keeps a list read from the provider |
 
 Core also refreshes every known list by itself: about every 30 minutes, plus up to 3 minutes of

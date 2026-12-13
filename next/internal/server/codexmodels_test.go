@@ -91,13 +91,32 @@ func catalogGeneration(t *testing.T, accounts []route.Account) (*Generation, *ro
 	return g, state, &attempts, creds
 }
 
+func catalogSlugs(t *testing.T, body []byte) []string {
+	t.Helper()
+	var got struct{ Models []struct{ Slug string } }
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("catalog body %s: %v", body, err)
+	}
+	slugs := []string{}
+	for _, m := range got.Models {
+		slugs = append(slugs, m.Slug)
+	}
+	return slugs
+}
+
 func TestCatalogWithoutCodexAccounts(t *testing.T) {
-	for _, accounts := range [][]route.Account{nil, {{ID: "other", Extension: "other"}}} {
-		g, _, _, _ := catalogGeneration(t, accounts)
-		w := catalogGET(t, g)
-		if w.Code != 200 || w.Body.String() != `{"models":[]}` {
-			t.Errorf("catalog without Codex: status %d body %s", w.Code, w.Body)
-		}
+	g, _, _, _ := catalogGeneration(t, nil)
+	if w := catalogGET(t, g); w.Code != 200 || w.Body.String() != `{"models":[]}` {
+		t.Errorf("catalog of an empty pool: status %d body %s", w.Code, w.Body)
+	}
+	g, _, _, _ = catalogGeneration(t, []route.Account{{ID: "other", Extension: "other"}})
+	g.Endpoint = func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+		t.Error("the endpoint ran with no Codex account")
+		return &events{evs: bodyReply("application/json", `{"models":[]}`)}
+	}
+	w := catalogGET(t, g)
+	if got := catalogSlugs(t, w.Body.Bytes()); w.Code != 200 || !slices.Equal(got, []string{"gpt-6.1-sol", "gpt-no-entry"}) {
+		t.Errorf("catalog of a pool without Codex: status %d slugs %v, want the pool's models", w.Code, got)
 	}
 }
 
@@ -107,13 +126,12 @@ func TestCatalogWithoutDeclaringExtension(t *testing.T) {
 		t.Error("the endpoint ran with no extension declaring codex.models")
 		return &events{evs: bodyReply("application/json", `{"models":[{"slug":"gpt-6.1-sol"}]}`)}
 	}
-	g.Info = declaresCodexModels()
-	if w := catalogGET(t, g); w.Code != 200 || w.Body.String() != `{"models":[]}` {
-		t.Errorf("catalog with no extension declaring codex.models: status %d body %s", w.Code, w.Body)
-	}
-	g.Info = nil
-	if w := catalogGET(t, g); w.Code != 200 || w.Body.String() != `{"models":[]}` {
-		t.Errorf("catalog with no Info: status %d body %s", w.Code, w.Body)
+	for _, info := range []func(string) protocol.Info{declaresCodexModels(), nil} {
+		g.Info = info
+		w := catalogGET(t, g)
+		if got := catalogSlugs(t, w.Body.Bytes()); w.Code != 200 || !slices.Equal(got, []string{"gpt-6.1-sol"}) {
+			t.Errorf("catalog with no extension declaring codex.models: status %d slugs %v", w.Code, got)
+		}
 	}
 }
 
