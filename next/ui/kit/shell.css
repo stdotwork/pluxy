@@ -412,6 +412,30 @@
     min-width: 0;
   }
 
+  .frame-body > .version-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--s) * 2) calc(var(--s) * 4);
+    margin: 0;
+    border-radius: 0;
+    padding-block: calc(var(--s) * 2);
+    padding-inline: calc(var(--s) * 4);
+  }
+
+  .frame-body > .version-notice > p {
+    margin: 0;
+    flex: 1 1 24rem;
+  }
+
+  .frame-body > .version-notice .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
   .frame-actions {
     display: flex;
     flex-wrap: wrap;

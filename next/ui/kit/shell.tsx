@@ -7,6 +7,7 @@ import { Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { CommandRun } from "./commandRun";
 import { isApple, openKeys, opensMenu, pageCommands } from "./commands";
+import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
 import { createEventHub } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
@@ -40,6 +41,7 @@ import type { CoreStatus, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { type Kit, KitContext, Notice, Button as OldButton } from "./ui";
+import { useMismatch, VersionNotice } from "./versionNotice";
 
 export type { PageDef } from "./destinations";
 export { SETUP_PAGE } from "./nav";
@@ -285,11 +287,11 @@ function extensionLinks(nav: Nav, current?: string): NavLink[] {
   }));
 }
 
-function SetupAgain() {
+function SetupAgain(props: { unavailable?: string }) {
   return (
     <SettingsColumn>
       <SettingGroup title={t("setupGroup")}>
-        <SettingRow name={t("setupAgain")} description={t("setupAgainAbout")}>
+        <SettingRow name={t("setupAgain")} description={t("setupAgainAbout")} disabled={props.unavailable}>
           <OldButton
             onClick={() => {
               location.hash = `#/${SETUP_PAGE}`;
@@ -401,6 +403,8 @@ export function Shell(props: {
   safeAddress?: boolean;
   status?: CoreStatus;
   switcher?: ComponentChildren;
+  surface?: Surface;
+  versionActions?: (mismatch: Mismatch) => ComponentChildren;
 }) {
   const { themes, privacy } = props;
   const privacyOn = usePrivacyOn(privacy);
@@ -464,6 +468,7 @@ export function Shell(props: {
     setHash(location.hash);
   }, []);
   useEffect(() => (signedIn ? themes.connect(unauthorized) : undefined), [signedIn, themes, unauthorized]);
+  const mismatch = useMismatch(host, signedIn);
   const kit = useMemo(
     () => ({
       host,
@@ -475,8 +480,9 @@ export function Shell(props: {
       setupFirstRun,
       toasts,
       events,
+      ...(mismatch ? { mismatch } : {}),
     }),
-    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts, events],
+    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts, events, mismatch],
   );
   const extPages = useExtensionPages(
     signedIn && props.extensionPages === true,
@@ -703,6 +709,15 @@ export function Shell(props: {
         extensions={extensionLinks(nav, shown?.kind === "extension" ? shown.entry.page.id : undefined)}
         extensionsLabel={extensionPagesLabel()}
         status={props.status}
+        notice={
+          mismatch && (
+            <VersionNotice
+              mismatch={mismatch}
+              surface={props.surface ?? "page"}
+              actions={props.versionActions?.(mismatch)}
+            />
+          )
+        }
         settings={
           nav.sections[0]
             ? {
@@ -740,7 +755,15 @@ export function Shell(props: {
               onClose={() => {
                 location.hash = outside.current;
               }}
-              extra={settingsOpen.section.id === "general" && nav.setup ? <SetupAgain /> : undefined}
+              extra={
+                settingsOpen.section.id === "general" ? (
+                  nav.setup ? (
+                    <SetupAgain />
+                  ) : !setupOffered && mismatch?.older === "pluxy" ? (
+                    <SetupAgain unavailable={needsNewerPluxy()} />
+                  ) : undefined
+                ) : undefined
+              }
               end={<NamesHiddenButton privacy={privacy} />}
             >
               <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}/${shownAgain}`}>
