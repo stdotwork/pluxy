@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -43,9 +44,10 @@ func fastCredits(body []byte) bool {
 		(strings.Contains(m, "fast") && (strings.Contains(m, "usage credits") || strings.Contains(m, "credits are required")))
 }
 
-func fastFailure(e *llm.Error) *llm.Error {
-	if e.Code != llm.CodeQuota && e.Code != llm.CodeAccountClosed {
-		e.Scope = llm.ScopeRequest
+func fastRefusal(e *llm.Error) bool {
+	if e.Code != llm.CodePermission || e.Status != http.StatusPaymentRequired && e.Status != http.StatusForbidden {
+		return false
 	}
-	return e
+	m := strings.ToLower(e.Message)
+	return fastCredits(e.Raw) || strings.Contains(m, "fast mode") || strings.Contains(m, "fast-mode") || strings.Contains(m, fastBeta)
 }

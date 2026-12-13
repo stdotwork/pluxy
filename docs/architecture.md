@@ -434,7 +434,7 @@ modalities, or an account that names its `models` itself, gets its images.
 - Session affinity keeps a conversation on one account, per client key and model, for 1 hour after
   the last request; it is on by default in a JSON config. The session key is the first of the
   headers `X-Claude-Code-Session-Id`, `Session-Id`, `Session_id`, `X-Session-Id`,
-  `X-Session-Affinity`, then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
+  `X-Session-Affinity`, `Thread-Id` (Codex), `X-Grok-Conv-Id` (xAI's conversation header), then the body's `prompt_cache_key`, the `session_id` inside Claude Code's
   `metadata.user_id`, `session_id`, `sessionId`, `conversation` and `conversation_id` (`sessionKey`
   in `next/internal/server/route.go`); its parent is the header `X-Parent-Session-Id`, else Claude
   Code's `parent_session_id`. A request with none that carries a reply gets a key derived
@@ -495,8 +495,8 @@ modalities, or an account that names its `models` itself, gets its images.
   they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
-  first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
-  timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
+  first reply byte, each of these ends the attempt retry-safe, and a request moves on after a
+  timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
   body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
   extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
   extension (`next/internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer

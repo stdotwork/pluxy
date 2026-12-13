@@ -27,7 +27,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 69
+const Minor = 70
 
 // LoginAccessMinor is the minor version that adds what kind of access a login method gives
 // (LoginMethod.Access).

@@ -643,7 +643,7 @@ func (c *call) attempts() llm.Event {
 	tried := map[targetKey]bool{}
 	used := map[string]bool{}
 	attempts, rounds := 0, 0
-	timeouts := 0
+	timedOut, timeouts := map[string]int{}, 0
 	rounded := r.cfg.RequestRetry != nil || slices.ContainsFunc(capable, func(t target) bool { return t.a.RequestRetry != nil })
 	limit := func(a *Account) int {
 		if a.RequestRetry != nil {
@@ -671,7 +671,7 @@ func (c *call) attempts() llm.Event {
 		for _, t := range capable {
 			a := t.a
 			st := r.standing(t, now, true)
-			if st.banned {
+			if st.banned || timedOut[a.upstreamKey()] >= maxTimeoutsPerUpstream {
 				continue
 			}
 			if rounded && limit(a) < rounds {
@@ -793,8 +793,8 @@ func (c *call) attempts() llm.Event {
 				continue
 			}
 			if last.IsTimeout() {
-				timeouts++
-				if timeouts > 1 {
+				timedOut[a.upstreamKey()]++
+				if timeouts++; timeouts >= maxTimeoutsPerRequest {
 					return errorEvent(last)
 				}
 			}
@@ -1257,7 +1257,7 @@ func MayHaveRun(e *llm.Error) bool {
 	case llm.CodeExtensionTimeout, llm.CodeExtensionCrashed, llm.CodeExtensionProtocol, llm.CodeInternal:
 		return true
 	}
-	return !e.Retryable
+	return e.Status >= 500 || !e.Retryable
 }
 
 func retrySafe(e *llm.Error) bool {

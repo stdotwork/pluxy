@@ -203,25 +203,23 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 	if list := addBetas(req.Header.Get("Anthropic-Beta"), betas); list != "" {
 		req.Header.Set("Anthropic-Beta", list)
 	}
-	fail := func(e *llm.Error) *llm.Error {
-		if fast && isAnthropicBase(s.BaseURL) {
-			return fastFailure(e)
-		}
-		return e
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fail(&llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)})
+		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
 	}
 	if q := headerQuota(resp.Header); q != nil && hasPlan(call.Account.Credential) {
 		out.Quota(q)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		defer resp.Body.Close()
-		return nil, fail(replyError(resp, call.Request.Model, s.ModelLevelCooling))
+		e := replyError(resp, call.Request.Model, s.ModelLevelCooling)
+		if fast && fastRefusal(e) {
+			e.Scope = llm.ScopeRequest
+		}
+		return nil, e
 	}
 	return resp, nil
 }

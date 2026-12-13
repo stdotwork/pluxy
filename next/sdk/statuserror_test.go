@@ -33,20 +33,14 @@ func TestStatusError(t *testing.T) {
 		want   want
 	}{
 		{
-			name: "claude 529 overloaded, refused", status: 529, header: retryAfter("30"),
+			name: "claude 529 overloaded", status: 529, header: retryAfter("30"),
 			body: `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_123"}`,
-			opts: StatusOptions{RefusedOnOverload: true},
 			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "overloaded_error", message: "Overloaded", status: 529, retryable: true, retryAfterMS: 30000, raw: true},
-		},
-		{
-			name: "529 overloaded, may have run", status: 529, header: retryAfter("30"),
-			body: `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`,
-			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "overloaded_error", message: "Overloaded", status: 529, retryAfterMS: 30000, raw: true},
 		},
 		{
 			name: "503 with an HTTP date", status: 503, header: retryAfter(now.Add(2 * time.Minute).Format(http.TimeFormat)),
 			body: `{"error":{"message":"The model is overloaded","type":"server_error"}}`,
-			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "server_error", message: "The model is overloaded", status: 503, retryAfterMS: 120000, raw: true},
+			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "server_error", message: "The model is overloaded", status: 503, retryable: true, retryAfterMS: 120000, raw: true},
 		},
 		{
 			name: "500 is not unavailable", status: 500, header: retryAfter("30"),
@@ -305,7 +299,7 @@ func TestStatusError(t *testing.T) {
 				"X-Ratelimit-Reset-Tokens":     {"20s"},
 			},
 			body: `{"error":{"message":"overloaded","type":"server_error"}}`,
-			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "server_error", message: "overloaded", status: 503, raw: true},
+			want: want{code: llm.CodeUnavailable, scope: llm.ScopeEndpoint, provider: "server_error", message: "overloaded", status: 503, retryable: true, raw: true},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

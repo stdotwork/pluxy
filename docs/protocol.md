@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.69
+# pluxy extension protocol, version 0.70
 
 This is the contract between the pluxy core and an extension program, and the manifest and
 registry formats of the packages that carry them. The main kind of extension is a **provider**: a
@@ -690,7 +690,7 @@ that blocking should reach your upstream read. This is how a slow client slows t
 instead of filling memory.
 
 Extensions do not retry on their own: report what happened with a structured error and let core
-decide. Three built-in extensions resend once, before any content has been sent to core:
+decide. Two built-in extensions resend once, before any content has been sent to core:
 
 - Codex drops encrypted reasoning items and resends on an upstream HTTP 400 that refuses foreign
   encrypted reasoning (`invalid_encrypted_content`, or a message that the encrypted content could
@@ -700,8 +700,6 @@ decide. Three built-in extensions resend once, before any content has been sent 
   decrypt (`Invalid encrypted_content in search_result block`, `Invalid encrypted_index in text
   block`, `Failed to decrypt web search result content`), unless `drop_policy` is `reject`. A
   `generate` call reports the removed blocks as dropped losses; `count_tokens` resends the same way.
-- Gemini resends a `GenerateContent` request when the upstream reply ends with
-  `MALFORMED_FUNCTION_CALL` before any content is sent.
 
 ### `count_tokens`
 
@@ -1482,14 +1480,19 @@ upstream WebSocket turn). On a request that is not streamed, `total_ms` (default
 the whole upstream request from start to finish, and `header_ms` bounds the wait for headers too.
 Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
 only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
-`header_ms` neither the account nor `routing.timeouts` sets, core sends the resolved `total_ms` as
-`header_ms`: such an upstream sends its headers only after the whole answer, so the default 60
-seconds would end a slow but healthy request.
+`header_ms` neither the account nor `routing.timeouts` sets, core leaves `header_ms` out (since
+0.70; to an extension below 0.70 it sends the resolved `total_ms` as `header_ms`): an upstream
+request that is not streamed sends its headers only after the whole answer, so the default 60
+seconds would end a slow but healthy request, while an upstream request the extension streams
+anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
+request itself (`Accept: text/event-stream`, a `streamGenerateContent` path, or a Connect stream).
 
 A timeout that fires before any upstream response byte arrives (no response headers, or, for
 `idle_ms`, no body byte) is retry-safe so core can move the request to another account, once: core
-recognises a timeout only by the code `extension_timeout`, never by message text, and a second
-timeout ends the request. In Go, `sdk.Retryable` reports it. The SDK also records when the timer of
+recognises a timeout only by the code `extension_timeout`, never by message text, and after a
+second timeout at one upstream (accounts that send to the same upstream, as `routing.pause_provider_after`
+counts them) the request tries no more accounts of that upstream: it moves to the next step of its
+fallback chain, or fails. A fourth timeout in one request, across upstreams, ends it. In Go, `sdk.Retryable` reports it. The SDK also records when the timer of
 any of the three limits cut a call's or session's attempt that way (`total_ms` only before the
 response headers): whatever error the handler then returns (whether or not it is already retryable)
 is sent as code `extension_timeout`, status `504`, scope `endpoint` and retryable, unless the
@@ -1504,7 +1507,9 @@ again, only after an error that shows the upstream did not run them: an upstream
 499; code `invalid_request`, `auth`, `permission`, `account_closed`, `not_found`, `rate_limit`,
 `quota`, `unsupported` or `extension_unavailable`; or an error the extension marks retryable (such
 as a refused connection), as it may only when the upstream certainly did not run the call, unless
-its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`. Any other
+its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`, or its
+upstream status is 500 or above (an overload's 503 or 529 included: a gateway may answer one after
+it made the job). Any other
 error, a timeout included, reaches the client, since none of these providers takes an idempotency
 key on such a call and a second attempt could make the file, batch or job twice. Once a response byte has arrived, a timeout ends the stream or request with an
 error instead; a `total_ms` that fires after the response headers is not retry-safe either.
@@ -1880,7 +1885,7 @@ Codes an extension sends:
 | `unavailable` | The upstream could not be reached. |
 | `cancelled` | The call was cancelled. |
 | `internal` | A bug or unexpected state in the extension. |
-| `extension_timeout` | Since 0.23. The extension's own upstream timer cut an attempt before any response byte arrived: send status 504, scope `endpoint` and retryable. Core knows a timeout only by this code, so its rule that a second timeout ends the request applies only to errors that carry it; the Go SDK sends it itself (see [Timeouts](#timeouts)). |
+| `extension_timeout` | Since 0.23. The extension's own upstream timer cut an attempt before any response byte arrived: send status 504, scope `endpoint` and retryable. Core knows a timeout only by this code, so its rule that a second timeout at one upstream ends the request there applies only to errors that carry it; the Go SDK sends it itself (see [Timeouts](#timeouts)). |
 
 Codes core produces itself: `extension_crashed` (the connection ended without a terminal event),
 `extension_protocol` (the extension broke a rule above), `extension_unavailable` (the extension is
@@ -3134,7 +3139,7 @@ streamed request the longer of the header and idle limits, since nothing reaches
 upstream's headers, and for one that is not streamed the longest of the header, idle and total
 limits. It ends the call or turn with the error code
 `extension_timeout` and logs a line that names it. Before the reply has started this is a
-retry-safe failure, so core can move the request to one more account (once, as with an upstream timeout);
+retry-safe failure, so core can move the request to another account, as with an upstream timeout;
 after, it ends the reply with that error. A limit it waits on that is off (`0`) counts as one hour:
 a healthy extension sends a frame at least every 10 seconds while upstream bytes arrive, so only an
 upstream that sends no byte at all for an hour, or an extension that has stopped working, reaches
@@ -3147,7 +3152,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.69. An extension reports the minor version it
+raise the minor version: this document is version 0.70. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3226,4 +3231,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.67 | A login method's `access` ([Login and refresh](#login-and-refresh)). |
 | 0.68 | `token_prefixes` in `credential` ([`describe`](#describe)). |
 | 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
+| 0.70 | A call that is not streamed carries no `header_ms` unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
 

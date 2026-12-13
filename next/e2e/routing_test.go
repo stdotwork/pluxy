@@ -281,3 +281,23 @@ func TestOtherNotFoundDoesNotRotate(t *testing.T) {
 		t.Errorf("upstream keys = %v, want %v", got, want)
 	}
 }
+
+func TestOverloadedAccountMovesToTheNext(t *testing.T) {
+	for _, status := range []int{http.StatusServiceUnavailable, 529} {
+		u := newUpstream(t)
+		u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+			if keyOf(r) == "sk-a" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":{"message":"The server is overloaded","type":"server_error"}}`)
+				return
+			}
+			okReply(w)
+		}
+		base := startCoreAccounts(t, u, map[string]any{"strategy": "fill-first"}, "sk-a", "sk-b")
+		postOK(t, base, plainBody)
+		if got, want := usedKeys(u), []string{"sk-a", "sk-b"}; !slices.Equal(got, want) {
+			t.Errorf("%d from sk-a: upstream keys = %v, want %v", status, got, want)
+		}
+	}
+}

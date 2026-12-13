@@ -77,6 +77,22 @@ func TestSessionKey(t *testing.T) {
 			wantSess: "codex-thread-1",
 		},
 		{
+			name:     "codex thread-id without session-id",
+			headers:  map[string]string{"thread-id": "codex-thread-2"},
+			wantSess: "codex-thread-2",
+		},
+		{
+			name:     "codex session-id beats thread-id",
+			headers:  map[string]string{"thread-id": "codex-thread-3", "session-id": "codex-session-3"},
+			wantSess: "codex-session-3",
+		},
+		{
+			name:     "xai conversation header",
+			headers:  map[string]string{"x-grok-conv-id": "grok-conv-1"},
+			body:     `{"model":"grok-4"}`,
+			wantSess: "grok-conv-1",
+		},
+		{
 			name:     "codex body only prompt_cache_key",
 			body:     `{"model":"gpt-5.4","prompt_cache_key":"codex-thread-1"}`,
 			wantSess: "codex-thread-1",

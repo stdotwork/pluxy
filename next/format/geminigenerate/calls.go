@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -23,11 +22,6 @@ func malformedCall(message string) *llm.Error {
 		msg += " (" + message + ")"
 	}
 	return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, ProviderCode: MalformedFunctionCall, Message: msg}
-}
-
-func IsMalformedCall(err error) bool {
-	var e *llm.Error
-	return errors.As(err, &e) && e.ProviderCode == MalformedFunctionCall
 }
 
 func callIDPrefix(responseID string) string {

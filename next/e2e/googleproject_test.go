@@ -341,8 +341,8 @@ func TestGoogleProjectOwnerStillSeesIt(t *testing.T) {
 		t.Errorf("the client reply names the project:\n%s", reply)
 	}
 	code, raw := mcall(t, base, managementKey, http.MethodGet, "/accounts/g1/quota", nil)
-	if code != http.StatusOK || !strings.Contains(string(raw), ownerProjectID) {
-		t.Errorf("the owner's quota reading = %d %s, want it to keep the subject project:%s", code, raw, ownerProjectID)
+	if code == http.StatusOK || !strings.Contains(string(raw), ownerProjectNumber) {
+		t.Errorf("the owner's quota reading = %d %s, want Google's refusal of the key, naming project %s", code, raw, ownerProjectNumber)
 	}
 }
 

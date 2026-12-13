@@ -444,27 +444,44 @@ func TestResolveTimeouts(t *testing.T) {
 		own    *protocol.Timeouts
 		global *protocol.Timeouts
 		stream bool
-		header int64
+		header *int64
+		watch  int64
 	}{
-		{"streamed keeps the header default", nil, &protocol.Timeouts{TotalMS: ms(90_000)}, true, defaultHeaderTimeoutMS},
-		{"not streamed with no header limit set waits as long as the total", nil, &protocol.Timeouts{TotalMS: ms(90_000)}, false, 90_000},
-		{"not streamed with the default total", nil, nil, false, defaultTotalTimeoutMS},
-		{"not streamed, header set in routing", nil, &protocol.Timeouts{HeaderMS: ms(7_000)}, false, 7_000},
-		{"not streamed, header set on the account", &protocol.Timeouts{HeaderMS: ms(8_000)}, nil, false, 8_000},
-		{"not streamed, header turned off", &protocol.Timeouts{HeaderMS: ms(0)}, nil, false, 0},
+		{"streamed keeps the header default", nil, &protocol.Timeouts{TotalMS: ms(90_000)}, true, ms(defaultHeaderTimeoutMS), defaultHeaderTimeoutMS},
+		{"not streamed with no header limit set leaves it to the extension", nil, &protocol.Timeouts{TotalMS: ms(90_000)}, false, nil, 90_000},
+		{"not streamed with the default total", nil, nil, false, nil, defaultTotalTimeoutMS},
+		{"not streamed, header set in routing", nil, &protocol.Timeouts{HeaderMS: ms(7_000)}, false, ms(7_000), 7_000},
+		{"not streamed, header set on the account", &protocol.Timeouts{HeaderMS: ms(8_000)}, nil, false, ms(8_000), 8_000},
+		{"not streamed, header turned off", &protocol.Timeouts{HeaderMS: ms(0)}, nil, false, ms(0), 0},
 	} {
 		ext := &Extension{
 			info: protocol.Info{ProtocolMinor: protocol.Minor},
 			opts: Options{Timeouts: func() *protocol.Timeouts { return tc.global }},
 		}
 		a := protocol.Account{ID: "a", Timeouts: tc.own}
-		ext.resolveTimeouts(&a, tc.stream)
-		if *a.Timeouts.HeaderMS != tc.header {
-			t.Errorf("%s: header_ms = %d, want %d", tc.name, *a.Timeouts.HeaderMS, tc.header)
+		watch := ext.resolveTimeouts(&a, tc.stream)
+		switch {
+		case tc.header == nil && a.Timeouts.HeaderMS != nil:
+			t.Errorf("%s: header_ms = %d, want none sent", tc.name, *a.Timeouts.HeaderMS)
+		case tc.header != nil && (a.Timeouts.HeaderMS == nil || *a.Timeouts.HeaderMS != *tc.header):
+			t.Errorf("%s: header_ms = %v, want %d", tc.name, a.Timeouts.HeaderMS, *tc.header)
+		}
+		if watch == nil || watch.HeaderMS == nil || *watch.HeaderMS != tc.watch {
+			t.Errorf("%s: watchdog header = %+v, want %d", tc.name, watch, tc.watch)
 		}
 		if tc.global != nil && tc.global.TotalMS != nil && a.Timeouts.HeaderMS == tc.global.TotalMS {
 			t.Errorf("%s: header_ms shares the routing config's total_ms", tc.name)
 		}
+	}
+
+	before := &Extension{
+		info: protocol.Info{ProtocolMinor: HeaderLeftOutMinor - 1},
+		opts: Options{Timeouts: func() *protocol.Timeouts { return &protocol.Timeouts{TotalMS: ms(90_000)} }},
+	}
+	acctBefore := protocol.Account{ID: "a"}
+	before.resolveTimeouts(&acctBefore, false)
+	if h := acctBefore.Timeouts.HeaderMS; h == nil || *h != 90_000 {
+		t.Errorf("an extension below minor %d got header_ms %v for a request that is not streamed, want total_ms as before", HeaderLeftOutMinor, h)
 	}
 
 	old := &Extension{
