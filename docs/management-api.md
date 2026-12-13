@@ -69,8 +69,11 @@ all is 401 `unauthorized` and does not count. A call from this machine that send
 never counted or blocked. Any other key from this machine is counted on a count of its own, and five
 wrong ones in a row block that caller for 10 seconds (403 `blocked`, with `Retry-After: 10`), before
 the key is checked, so guesses cost no more than one in two seconds; a right management key clears
-that count. A wrong token on a home's link routes counts toward the same count, from this machine too, and a
-right one does not clear it ([link.md](link.md#link-routes)).
+that count. Every caller on this machine shares that one count, whatever loopback address it
+uses. A wrong token on a home's link routes counts toward the per-address count of other-machine
+callers above (30 minutes), from this machine too, and a right one does not clear it
+([link.md](link.md#link-routes)); it does not count toward the 10-second count of this machine's
+management calls.
 Behind a proxy on another machine that is not in `trusted_proxies`, every client has the proxy's
 address, so one client's wrong keys block all of them. A Tailscale address (`fd7a:115c:a1e0::/48`)
 is counted on its own, not by its /64, since each device of a tailnet has one there.
@@ -392,7 +395,7 @@ A placeholder is accepted only while the file still holds that secret and core h
 | `packages.update_check` | `packages.update_check` | `true` or `false`: whether core checks registries once a day for package updates and revocations |
 | `packages.auto_update` | `packages.auto_update` | `true` or `false`: whether core installs verified package updates after the daily check |
 | `token_count_estimate` | `token_count_estimate` | `true` or `false` |
-| `proxy-url` | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password |
+| `proxy-url` | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password. Moving it to another proxy (also by `PUT /config`, or `requests.proxy-url` in a `config.yaml`) is refused (422 `refused`, naming the accounts) while an account without a proxy of its own keeps a key or secret and uses a plain `http://` address, since the new proxy would see them in clear text; an `https://` account only passes through the proxy as a tunnel, so it does not stop the move |
 | `trusted-proxies` | `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `GET` always shows a list (`[]` when none); `[]` removes the key |
 | `model_names` | `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Object keyed by extension ID (`publisher/name`), each `{"model_alias": [...], "excluded_models": [...]}` (`model_alias` entries take `name` and `alias`, with optional `fork`, `display_name` and [`force_mapping`](config.md#force_mapping)). `GET` lists only extensions with either list set. On `PATCH`, a list present replaces it, `[]` removes it, and `null` for an ID removes both |
 | `payload` | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
@@ -1161,7 +1164,7 @@ of its `proxy_url` or of a `base_url` in its `settings` (or any key of its setti
 `base_url`), the secrets the account kept do not follow it. The call is refused with 400
 `invalid_request` unless it carries each of them again: the key as `api_key`, and, for an account that
 holds secret header values or secrets in its settings, `headers` and `settings` with the values
-written out and no redacted placeholder in them (`null` takes one away). An account that signs in with
+written out and no redacted placeholder in them (`null` takes one away). The secrets of `settings` are all of them, whatever their length. An account whose key its provider bound to the address it was added at (a Claude or Codex key) cannot move: the call is refused, saying to remove the account and add it again. An account that signs in with
 OAuth, and an account set in the config (whose key is in the file), has no way to carry its key in a
 `PATCH`: the call is refused, saying to sign in again (remove the account and add it again) or to
 write the key out at the new address in the config (`PUT /config`). Placeholders in `headers` and `settings` go back as they do in the config

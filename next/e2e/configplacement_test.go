@@ -336,6 +336,34 @@ func TestConfigPlacementMovedBaseURL(t *testing.T) {
 	}
 }
 
+func TestConfigPlacementMovedBaseURLByAFoldedKey(t *testing.T) {
+	p := startPlacement(t, false)
+	r := p.config(t)
+	p.putRefused(t, "b's settings holding base_url and, beside it, a key that folds to base_url", editJSON(t, r.Content, func(cfg map[string]any) {
+		configAccount(t, cfg, "b")["settings"] = map[string]any{"base_url": p.b.URL + "/v1", "ba\u017fe_url": p.c.URL + "/v1"}
+	}), r.Hash)
+	testAccount(t, p.base, "b")
+	wantReached(t, p.b, "account b")
+	if got := p.c.requests(); got != 0 {
+		t.Errorf("the refused edit still sent %d requests to the new upstream", got)
+	}
+	wantNotSent(t, p.c, "the new upstream", placeKeyB, "a folded base_url key")
+}
+
+func TestConfigPlacementGlobalProxyMove(t *testing.T) {
+	p := startPlacement(t, false)
+	before := p.snap(t)
+	code, body := p.call(t, http.MethodPatch, "/settings", map[string]any{"proxy-url": "http://proxy.example:3128"})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "a, b") || !strings.Contains(string(body), "plain http://") {
+		t.Errorf("PATCH /settings moving the global proxy over plain-http accounts with keys: %d %s, want 422 naming a and b", code, body)
+	}
+	p.wantSame(t, before, "PATCH /settings with a moved global proxy")
+	r := p.config(t)
+	p.putRefused(t, "the global proxy_url moved over plain-http accounts with keys", editJSON(t, r.Content, func(cfg map[string]any) {
+		cfg["proxy_url"] = "http://proxy.example:3128"
+	}), r.Hash)
+}
+
 func TestConfigPlacementSecretInHeader(t *testing.T) {
 	for _, c := range []struct {
 		name, header, secret string

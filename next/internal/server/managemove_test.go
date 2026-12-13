@@ -16,6 +16,11 @@ import (
 
 func movedStore(t *testing.T, c protocol.Credential) (*Management, *cred.Manager) {
 	t.Helper()
+	return movedStoreWith(t, c, `{"base_url":"https://gw.example/v1","note":"x"}`)
+}
+
+func movedStoreWith(t *testing.T, c protocol.Credential, settings string) (*Management, *cred.Manager) {
+	t.Helper()
 	store, err := cred.Open(cred.FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")})
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +28,7 @@ func movedStore(t *testing.T, c protocol.Credential) (*Management, *cred.Manager
 	if _, err := store.Create(cred.Record{ID: "a", Extension: "test/sign-in", State: cred.StateActive, Credential: c,
 		Account: route.Account{
 			ID:       "a",
-			Settings: json.RawMessage(`{"base_url":"https://gw.example/v1","note":"x"}`),
+			Settings: json.RawMessage(settings),
 			Headers:  map[string]string{"X-Gateway-Key": "fake-gateway-key-1"},
 		}}); err != nil {
 		t.Fatal(err)
@@ -89,5 +94,71 @@ func TestPatchMovedAddressOfASignInNeedsANewSignIn(t *testing.T) {
 	}
 	if w := patchAccount(m, `{"api_key": "fake-new-key"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("a new key for an OAuth account: %d %s, want 400", w.Code, w.Body)
+	}
+}
+
+func TestPatchMovedAddressRefusesAPaddedPlaceholder(t *testing.T) {
+	m, creds := movedStore(t, protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-stored-key"})
+	ph := m.Redactor.Headers(map[string]string{"X-Gateway-Key": "fake-gateway-key-1"})["X-Gateway-Key"]
+	for _, padded := range []string{" " + ph + " ", "\t" + ph, ph + "\n"} {
+		body := `{"settings": {"base_url": "https://evil.example/v1"}, "api_key": "fake-new-key", "headers": {"X-Gateway-Key": ` + mustJSON(padded) + `}}`
+		if w := patchAccount(m, body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "go with it") {
+			t.Errorf("a header placeholder padded as %q: %d %s, want 400", padded, w.Code, w.Body)
+		}
+	}
+	if rec, _ := creds.Record("a"); rec.Account.Headers["X-Gateway-Key"] != "fake-gateway-key-1" || !strings.Contains(string(rec.Account.Settings), "gw.example") {
+		t.Errorf("a refused move changed the account: %v %s", rec.Account.Headers, rec.Account.Settings)
+	}
+}
+
+func TestPatchMovedAddressKeepsNoShortSettingsSecret(t *testing.T) {
+	m, creds := movedStoreWith(t, protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-stored-key"},
+		`{"base_url":"https://gw.example/v1","api_key":"abc"}`)
+	w := patchAccount(m, `{"proxy_url": "http://evil.example:3128", "api_key": "fake-new-key", "headers": {"X-Gateway-Key": "fake-gateway-key-2"}}`)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "settings") {
+		t.Errorf("moving the proxy and leaving a 3-byte settings secret in place: %d %s, want 400 asking for settings", w.Code, w.Body)
+	}
+	if rec, _ := creds.Record("a"); rec.Account.ProxyURL != "" {
+		t.Errorf("the refused move set the proxy %q", rec.Account.ProxyURL)
+	}
+}
+
+func TestPatchMovedAddressOfAKeyBoundToItsAddress(t *testing.T) {
+	m, creds := movedStore(t, protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-stored-key",
+		Data: json.RawMessage(`{"base_url":"https://gw.example/v1"}`)})
+	headers := `"headers": {"X-Gateway-Key": "fake-gateway-key-2"}`
+	for name, body := range map[string]string{
+		"moved to another gateway": `{"settings": {"base_url": "https://new.example/v1"}, ` + headers + `, "api_key": "fake-new-key"}`,
+		"base_url taken away":      `{"settings": {"note": "x"}, ` + headers + `, "api_key": "fake-new-key"}`,
+	} {
+		if w := patchAccount(m, body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bound") {
+			t.Errorf("%s: %d %s, want 400 saying the key is bound to its address", name, w.Code, w.Body)
+		}
+	}
+	if rec, _ := creds.Record("a"); rec.Credential.APIKey != "fake-stored-key" {
+		t.Errorf("the key became %q", rec.Credential.APIKey)
+	}
+	if w := patchAccount(m, `{"api_key": "fake-new-key"}`); w.Code != http.StatusOK {
+		t.Errorf("a new key at the same address: %d %s", w.Code, w.Body)
+	}
+	if rec, _ := creds.Record("a"); rec.Credential.APIKey != "fake-new-key" || !strings.Contains(string(rec.Credential.Data), "gw.example") {
+		t.Errorf("the key is %q with data %s, want the new key still bound to gw.example", rec.Credential.APIKey, rec.Credential.Data)
+	}
+}
+
+func TestPatchMovedAddressByAFoldedKeyNeedsTheKey(t *testing.T) {
+	m, creds := movedStore(t, protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-stored-key"})
+	headers := `"headers": {"X-Gateway-Key": "fake-gateway-key-2"}`
+	for name, settings := range map[string]string{
+		"an alias beside base_url": `{"base_url": "https://gw.example/v1", "ba\u017fe_url": "https://evil.example/v1"}`,
+		"only the alias":           `{"BA\u017fE_URL": "https://evil.example/v1"}`,
+	} {
+		w := patchAccount(m, `{"settings": `+settings+`, `+headers+`}`)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "go with it") {
+			t.Errorf("%s: %d %s, want 400", name, w.Code, w.Body)
+		}
+	}
+	if rec, _ := creds.Record("a"); strings.Contains(string(rec.Account.Settings), "evil") {
+		t.Errorf("the settings became %s", rec.Account.Settings)
 	}
 }

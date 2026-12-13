@@ -571,19 +571,10 @@ func secretParam(name string) bool {
 	return protocol.SecretName(name) || secretName(name)
 }
 
-func (*Redactor) HoldsPlaceholder(b []byte) bool {
-	d, err := Parse(b, false)
-	if err != nil {
-		return false
-	}
-	var holds func(n *yaml.Node) bool
-	holds = func(n *yaml.Node) bool {
-		return n.Kind == yaml.ScalarNode && placeholder.MatchString(n.Value) || slices.ContainsFunc(n.Content, holds)
-	}
-	return holds(d.root)
+func (*Redactor) HoldsSecrets(settings []byte) bool {
+	d, err := Parse(settings, false)
+	return err == nil && len(secrets(d.root, true)) > 0
 }
-
-func (*Redactor) SettingsSecrets(b []byte) []string { return SettingsSecrets(b) }
 
 func SettingsSecrets(b []byte) []string {
 	d, err := Parse(b, false)
@@ -897,27 +888,38 @@ func (r *Redactor) restore(edited, current []byte, isYAML, settings bool) ([]byt
 
 var ErrMoved = errors.New("this item's address (base_url or proxy_url) changed, so its redacted secrets do not go with it; write the value itself there")
 
+func childList(name string) bool {
+	n := upstreamaddr.Folded(name)
+	return n == "keys" || n == "apikeyentries"
+}
+
 func addresses(m *yaml.Node, follow bool, secret func(mark string) (string, bool)) string {
 	var pairs []string
-	var read func(m *yaml.Node, prefix string)
-	read = func(m *yaml.Node, prefix string) {
+	var read func(m *yaml.Node, item bool)
+	read = func(m *yaml.Node, item bool) {
 		pairsRead(m, follow, func(name string, val, _ *yaml.Node) {
 			v := resolved(val)
 			switch {
-			case v.Kind == yaml.MappingNode && joinedName(name) == "settings" && prefix == "":
-				read(v, "settings.")
-			case v.Kind == yaml.ScalarNode && upstreamaddr.Key(name):
+			case v.Kind == yaml.MappingNode && item && joinedName(name) == "settings":
+				read(v, false)
+			case v.Kind == yaml.SequenceNode && item && childList(name):
+				for _, c := range v.Content {
+					if c = resolved(c); c.Kind == yaml.MappingNode {
+						read(c, false)
+					}
+				}
+			case v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str":
 				text := v.Value
 				if s, ok := secret(text); ok && placeholder.MatchString(text) {
 					text = s
 				}
-				if a := upstreamaddr.Of(text); a != "" {
-					pairs = append(pairs, prefix+strings.ToLower(name)+"="+a)
+				if p, ok := upstreamaddr.Pair(name, text); ok {
+					pairs = append(pairs, p)
 				}
 			}
 		})
 	}
-	read(m, "")
+	read(m, true)
 	slices.Sort(pairs)
 	return strings.Join(pairs, "\n")
 }

@@ -133,6 +133,7 @@ function origin(raw: string): string {
   if (s === "") return "";
   try {
     const u = new URL(s);
+    if (u.hostname === "") return s;
     return `${u.protocol}//${u.hostname.toLowerCase()}:${u.port || defaultPorts[u.protocol] || ""}`;
   } catch {
     return s;

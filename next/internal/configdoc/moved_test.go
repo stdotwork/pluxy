@@ -26,6 +26,23 @@ extension:
         kind: api_key
         api_key: "<a>"
 `
+	movedV8 = `api-keys:
+  codex:
+    - name: one
+      base-url: "https://one.example/v1"
+      headers:
+        Authorization: "<authB>"
+      keys:
+        - api-key: "<k1>"
+`
+	movedCompat = `openai-compatibility:
+  - name: one
+    base-url: "https://one.example/v1"
+    headers:
+      Authorization: "<authB>"
+    api-key-entries:
+      - api-key: "<k1>"
+`
 	movedOld = `codex-api-key:
   - api-key: "<k1>"
     base-url: "https://one.example/v1"
@@ -60,6 +77,22 @@ func TestRestoreRefusesAKeptSecretWhenTheAddressMoves(t *testing.T) {
 		{"yaml: base_url moved", movedYAML, true, []string{`https://a.example/v1`, `https://evil.example/v1`}, true},
 		{"yaml: base_url moved and the key written out", movedYAML, true,
 			[]string{`https://a.example/v1`, `https://evil.example/v1`, `api_key: "<a>"`, `api_key: fake-key-a`}, false},
+		{"json: a key that folds to base_url added beside it", movedJSON, false,
+			[]string{`"base_url": "https://a.example/v1"`, `"base_url": "https://a.example/v1", "baſe_url": "https://evil.example/v1"`}, true},
+		{"json: base_url in other letters, the key folded, moved", movedJSON, false,
+			[]string{`"base_url": "https://a.example/v1"`, `"BAſE_URL": "https://evil.example/v1"`}, true},
+		{"json: base_url in other letters, the same address", movedJSON, false,
+			[]string{`"base_url": "https://a.example/v1"`, `"BASE_URL": "https://a.example/v1"`}, false},
+		{"json: a null proxy_url added", movedJSON, false, []string{`{"id": "a", `, `{"id": "a", "proxy_url": null, `}, false},
+		{"yaml: a null proxy_url added", movedYAML, true, []string{"    - id: a\n", "    - id: a\n      proxy_url: null\n"}, false},
+		{"config.yaml v8: a key entry with its own address added", movedV8, true,
+			[]string{"        - api-key: \"<k1>\"\n", "        - api-key: \"<k1>\"\n        - api-key: fake-literal-key\n          base-url: \"https://evil.example/v1\"\n"}, true},
+		{"config.yaml v8: a key entry given its own address", movedV8, true,
+			[]string{"        - api-key: \"<k1>\"\n", "        - api-key: \"<k1>\"\n          base-url: \"https://evil.example/v1\"\n"}, true},
+		{"config.yaml v8: a key entry added with the entry's address", movedV8, true,
+			[]string{"        - api-key: \"<k1>\"\n", "        - api-key: \"<k1>\"\n        - api-key: fake-literal-key\n"}, false},
+		{"config.yaml: an api-key-entries item given its own proxy", movedCompat, true,
+			[]string{"      - api-key: \"<k1>\"\n", "      - api-key: \"<k1>\"\n        proxy-url: \"http://evil.example:3128\"\n"}, true},
 		{"config.yaml: base-url moved", movedOld, true, []string{`https://one.example/v1`, `https://evil.example/v1`}, true},
 		{"config.yaml: base-url moved and the key written out", movedOld, true,
 			[]string{`https://one.example/v1`, `https://evil.example/v1`, `api-key: "<k1>"`, `api-key: "fake-entry-1"`}, false},
@@ -90,5 +123,19 @@ func TestRestoreRefusesAKeptSecretWhenTheAddressMoves(t *testing.T) {
 				t.Errorf("Restore =\n%s\nwant\n%s", out, want)
 			}
 		})
+	}
+}
+
+func TestHoldsSecretsOfAnyLength(t *testing.T) {
+	r := NewRedactor()
+	for in, want := range map[string]bool{
+		`{"base_url": "https://a.example", "api_key": "abc"}`: true,
+		`{"api_key": "x"}`: true,
+		`{"base_url": "https://a.example", "note": "x"}`: false,
+		`null`: false,
+	} {
+		if got := r.HoldsSecrets([]byte(in)); got != want {
+			t.Errorf("HoldsSecrets(%s) = %v, want %v", in, got, want)
+		}
 	}
 }

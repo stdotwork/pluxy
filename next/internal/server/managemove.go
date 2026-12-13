@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
@@ -24,35 +26,65 @@ func holdsSecret(c *protocol.Credential) bool {
 	return c != nil && (c.APIKey != "" || c.AccessToken != "" || c.RefreshToken != "" || len(c.Data) > 0)
 }
 
-func (m *Management) sentAgain(raw json.RawMessage, has bool) bool {
-	return has && !m.Redactor.HoldsPlaceholder(raw)
+func boundToAddress(c *protocol.Credential) bool {
+	var d struct {
+		BaseURL string `json:"base_url"`
+	}
+	return c != nil && len(c.Data) > 0 && json.Unmarshal(c.Data, &d) == nil && d.BaseURL != ""
+}
+
+func headersRestored(raw json.RawMessage, after map[string]string) bool {
+	var sent map[string]string
+	if json.Unmarshal(raw, &sent) != nil {
+		return false
+	}
+	for name, value := range sent {
+		if after[name] != value {
+			return true
+		}
+	}
+	return false
+}
+
+func settingsRestored(raw, after json.RawMessage) bool {
+	if string(raw) == "null" {
+		return false
+	}
+	read := func(b json.RawMessage) (any, bool) {
+		d := json.NewDecoder(bytes.NewReader(b))
+		d.UseNumber()
+		var v any
+		return v, d.Decode(&v) == nil
+	}
+	sent, ok := read(raw)
+	now, ok2 := read(after)
+	return ok && ok2 && !reflect.DeepEqual(sent, now)
 }
 
 func (m *Management) movedSecrets(before, after route.Account, credential *protocol.Credential, home accountHome, req map[string]json.RawMessage) error {
 	if upstreamaddr.Addresses(before.Settings, before.ProxyURL) == upstreamaddr.Addresses(after.Settings, after.ProxyURL) {
 		return nil
 	}
-	var kept []string
 	if holdsSecret(credential) {
 		_, keySent := req["api_key"]
-		if !keySent || home == configAccount || credential.Kind != protocol.CredentialAPIKey {
+		switch {
+		case !keySent || home == configAccount || credential.Kind != protocol.CredentialAPIKey:
 			return fmt.Errorf("%w: %s", cred.ErrInvalid, keyMovedMessage(home, credential))
+		case boundToAddress(credential):
+			return fmt.Errorf("%w: the address (base_url or proxy_url) changed, but the account's key is bound by its provider to the address it was added at: remove the account and add it again at the new address", cred.ErrInvalid)
 		}
 	}
 	if m.Redactor == nil {
 		return nil
 	}
-	if len(upheader.Secrets(before.Headers)) > 0 {
-		raw, has := req["headers"]
-		if !m.sentAgain(raw, has) {
-			kept = append(kept, "headers")
-		}
+	var kept []string
+	headers, sentHeaders := req["headers"]
+	if len(upheader.Secrets(before.Headers)) > 0 && !sentHeaders || sentHeaders && headersRestored(headers, after.Headers) {
+		kept = append(kept, "headers")
 	}
-	if len(m.Redactor.SettingsSecrets(before.Settings)) > 0 {
-		raw, has := req["settings"]
-		if !m.sentAgain(raw, has) {
-			kept = append(kept, "settings")
-		}
+	settings, sentSettings := req["settings"]
+	if m.Redactor.HoldsSecrets(before.Settings) && !sentSettings || sentSettings && settingsRestored(settings, after.Settings) {
+		kept = append(kept, "settings")
 	}
 	if len(kept) == 0 {
 		return nil

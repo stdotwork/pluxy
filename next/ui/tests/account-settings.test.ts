@@ -386,3 +386,15 @@ test("an account that does not keep an API key does not ask for one", () => {
     change: { settings: { base_url: "https://two.example/v1" } },
   });
 });
+
+test("an address with no host is compared as it was written", () => {
+  const a: Account = {
+    ...account(`{"base_url":"https://one.example/v1"}`),
+    kind: "api_key",
+    proxy_url: "unix:/run/a.sock",
+  };
+  expect(accountChange(a, { ...draftOf(a), proxyUrl: "unix:/run/b.sock" })).toEqual({ invalid: "apiKey" });
+  expect(accountChange(a, { ...draftOf(a), proxyUrl: "unix:/run/a.sock", priority: "2" })).toEqual({
+    change: { priority: 2 },
+  });
+});

@@ -206,7 +206,7 @@ func TestManagementLockoutBacksOffThisMachineBriefly(t *testing.T) {
 		if w := lockoutCall(m, from, "wrong"); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s: a right key did not clear the count: %d", from, w.Code)
 		}
-		clock.t = clock.t.Add(time.Hour)
+		clock.t = clock.t.Add(3 * time.Hour)
 	}
 	for range lockoutFailures {
 		lockoutCall(m, "198.51.100.9", "wrong")
@@ -369,5 +369,17 @@ func TestManagementLockoutProxyCountResetsOnARightKey(t *testing.T) {
 		if w := proxiedCall(m, "100.64.0.2", "right-key"); w.Code != http.StatusNoContent {
 			t.Fatalf("round %d: the right key after %d wrong ones answered %d %s, want 204", round, lockoutProxyFailures-1, w.Code, w.Body)
 		}
+	}
+}
+
+func TestManagementLockoutOfThisMachineIsOneBucket(t *testing.T) {
+	m := lockoutManagement()
+	for i := range lockoutFailures {
+		if w := lockoutCall(m, fmt.Sprintf("127.0.0.%d", i+1), "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong key %d answered %d", i+1, w.Code)
+		}
+	}
+	if w := lockoutCall(m, "127.0.0.77", "wrong"); w.Code != http.StatusForbidden {
+		t.Errorf("a wrong key from another loopback address after %d wrong ones from others: %d, want 403", lockoutFailures, w.Code)
 	}
 }
