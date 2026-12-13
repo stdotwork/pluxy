@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.69
+# pluxy extension protocol, version 0.70
 
 This is the contract between the pluxy core and an extension program, and the manifest and
 registry formats of the packages that carry them. The main kind of extension is a **provider**: a
@@ -1478,9 +1478,10 @@ upstream WebSocket turn). On a request that is not streamed, `total_ms` (default
 the whole upstream request from start to finish, and `header_ms` bounds the wait for headers too.
 Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
 only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
-`header_ms` neither the account nor `routing.timeouts` sets, core leaves `header_ms` out: an
-upstream request that is not streamed sends its headers only after the whole answer, so the default
-60 seconds would end a slow but healthy request, while an upstream request the extension streams
+`header_ms` neither the account nor `routing.timeouts` sets, core leaves `header_ms` out (since
+0.70; to an extension below 0.70 it sends the resolved `total_ms` as `header_ms`): an upstream
+request that is not streamed sends its headers only after the whole answer, so the default 60
+seconds would end a slow but healthy request, while an upstream request the extension streams
 anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
 request itself (`Accept: text/event-stream`, a `streamGenerateContent` path, or a Connect stream).
 
@@ -1489,7 +1490,7 @@ A timeout that fires before any upstream response byte arrives (no response head
 recognises a timeout only by the code `extension_timeout`, never by message text, and after a
 second timeout at one upstream (accounts that send to the same upstream, as `routing.pause_provider_after`
 counts them) the request tries no more accounts of that upstream: it moves to the next step of its
-fallback chain, or fails. In Go, `sdk.Retryable` reports it. The SDK also records when the timer of
+fallback chain, or fails. A fourth timeout in one request, across upstreams, ends it. In Go, `sdk.Retryable` reports it. The SDK also records when the timer of
 any of the three limits cut a call's or session's attempt that way (`total_ms` only before the
 response headers): whatever error the handler then returns (whether or not it is already retryable)
 is sent as code `extension_timeout`, status `504`, scope `endpoint` and retryable, unless the
@@ -1504,7 +1505,9 @@ again, only after an error that shows the upstream did not run them: an upstream
 499; code `invalid_request`, `auth`, `permission`, `account_closed`, `not_found`, `rate_limit`,
 `quota`, `unsupported` or `extension_unavailable`; or an error the extension marks retryable (such
 as a refused connection), as it may only when the upstream certainly did not run the call, unless
-its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`. Any other
+its code is `extension_timeout`, `extension_crashed`, `extension_protocol` or `internal`, or its
+upstream status is 500 or above (an overload's 503 or 529 included: a gateway may answer one after
+it made the job). Any other
 error, a timeout included, reaches the client, since none of these providers takes an idempotency
 key on such a call and a second attempt could make the file, batch or job twice. Once a response byte has arrived, a timeout ends the stream or request with an
 error instead; a `total_ms` that fires after the response headers is not retry-safe either.
@@ -3145,7 +3148,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.69. An extension reports the minor version it
+raise the minor version: this document is version 0.70. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3224,4 +3227,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.67 | A login method's `access` ([Login and refresh](#login-and-refresh)). |
 | 0.68 | `token_prefixes` in `credential` ([`describe`](#describe)). |
 | 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
+| 0.70 | A call that is not streamed carries no `header_ms` unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
 

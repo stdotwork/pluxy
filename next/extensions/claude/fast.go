@@ -2,7 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 // fastBeta is the beta Anthropic requires with "speed": "fast" (fast mode); without it Anthropic
@@ -39,4 +42,12 @@ func fastCredits(body []byte) bool {
 	m = strings.ToLower(m)
 	return strings.Contains(m, "fast request rejected") ||
 		(strings.Contains(m, "fast") && (strings.Contains(m, "usage credits") || strings.Contains(m, "credits are required")))
+}
+
+func fastRefusal(e *llm.Error) bool {
+	if e.Code != llm.CodePermission || e.Status != http.StatusPaymentRequired && e.Status != http.StatusForbidden {
+		return false
+	}
+	m := strings.ToLower(e.Message)
+	return fastCredits(e.Raw) || strings.Contains(m, "fast mode") || strings.Contains(m, "fast-mode") || strings.Contains(m, fastBeta)
 }

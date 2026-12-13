@@ -474,6 +474,16 @@ func TestResolveTimeouts(t *testing.T) {
 		}
 	}
 
+	before := &Extension{
+		info: protocol.Info{ProtocolMinor: HeaderLeftOutMinor - 1},
+		opts: Options{Timeouts: func() *protocol.Timeouts { return &protocol.Timeouts{TotalMS: ms(90_000)} }},
+	}
+	acctBefore := protocol.Account{ID: "a"}
+	before.resolveTimeouts(&acctBefore, false)
+	if h := acctBefore.Timeouts.HeaderMS; h == nil || *h != 90_000 {
+		t.Errorf("an extension below minor %d got header_ms %v for a request that is not streamed, want total_ms as before", HeaderLeftOutMinor, h)
+	}
+
 	old := &Extension{
 		info: protocol.Info{ProtocolMinor: timeoutsMinor - 1},
 		opts: Options{Timeouts: func() *protocol.Timeouts { return global }},

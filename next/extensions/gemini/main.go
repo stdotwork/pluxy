@@ -120,7 +120,6 @@ type sender interface{ Send(llm.Event) error }
 
 func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	ctx = withAccountID(ctx, call.Account.ID)
-	defer func() { refusedAccounts.note(call.Account.ID, err) }()
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return err

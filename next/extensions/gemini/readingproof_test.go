@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
@@ -24,6 +26,20 @@ func readQuota(acct protocol.Account) (*protocol.Quota, *llm.Error) {
 func hello() llm.Request {
 	return llm.Request{Model: "gemini-2.5-pro", Native: &llm.Native{Format: llm.FormatGeminiGenerate,
 		Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}}
+}
+
+func served(acct protocol.Account) error {
+	h := masked(func(ctx context.Context, call sdk.Call, _ *sdk.Stream) error {
+		return generateTo(ctx, call, &recorder{})
+	})
+	return h(context.Background(), sdk.Call{Account: acct, Request: hello()}, nil)
+}
+
+func wantNoProof(t *testing.T, acct protocol.Account, when string) {
+	t.Helper()
+	if q, e := readQuota(acct); e == nil || e.Code != llm.CodeUnsupported || q != nil {
+		t.Fatalf("reading %s = %+v, %+v; want unsupported, so core lets one request try the account", when, q, e)
+	}
 }
 
 func TestAReadingOfARevokedKeyAsksGoogle(t *testing.T) {
@@ -47,24 +63,63 @@ func TestAReadingOfARevokedKeyAsksGoogle(t *testing.T) {
 	}
 }
 
-func TestAReadingOfARefusedVertexAccountIsNoProof(t *testing.T) {
+func TestAReadingOfAKeyWithNoModelListNeedsAWorkingRequest(t *testing.T) {
+	srv := geminitest.New(t)
+	key := srv.IssueKey()
+	gateway := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	})
+	front := httptest.NewServer(gateway)
+	t.Cleanup(front.Close)
+	acct := protocol.Account{ID: "reading-no-model-list", Settings: json.RawMessage(`{"base_url":"` + front.URL + `"}`),
+		Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key}}
+	wantNoProof(t, acct, "before any request")
+	if err := served(acct); err != nil {
+		t.Fatalf("generation: %v", err)
+	}
+	if _, e := readQuota(acct); e != nil {
+		t.Fatalf("reading after a request worked = %+v, want a reading", e)
+	}
+	srv.Revoke(key)
+	if err := served(acct); err == nil {
+		t.Fatal("generation with a revoked key worked")
+	}
+	wantNoProof(t, acct, "after the key was refused")
+}
+
+func TestAReadingOfAVertexAccountNeedsAWorkingRequestSinceItsLastRefusal(t *testing.T) {
 	srv := geminitest.New(t)
 	acct := protocol.Account{ID: "reading-refused-sa", Settings: settingsFor(srv, kindVertexSA),
 		Credential: &protocol.Credential{Kind: CredentialServiceAccount, Data: srv.ServiceAccount("p", false)}}
-	err := generateTo(context.Background(), sdk.Call{Account: acct, Request: hello()}, &recorder{})
+	wantNoProof(t, acct, "before any request, as after a restart")
+	err := served(acct)
 	var ge *llm.Error
 	if !errors.As(err, &ge) || ge.Scope != llm.ScopeCredential {
 		t.Fatalf("generation with a refused service account = %v, want a refusal of the credential", err)
 	}
-	if _, e := readQuota(acct); e == nil || e.Code != llm.CodeUnsupported {
-		t.Fatalf("reading after the refusal = %+v, want unsupported so core lets a request try", e)
-	}
+	wantNoProof(t, acct, "after the refusal")
 
 	acct.Credential = &protocol.Credential{Kind: CredentialServiceAccount, Data: srv.ServiceAccount("p", true)}
-	if err := generateTo(context.Background(), sdk.Call{Account: acct, Request: hello()}, &recorder{}); err != nil {
+	if err := served(acct); err != nil {
 		t.Fatalf("generation with a working service account: %v", err)
 	}
 	if _, e := readQuota(acct); e != nil {
 		t.Fatalf("reading after a success = %+v, want a reading", e)
+	}
+}
+
+func TestTheHandlerWrapperRecordsARefusal(t *testing.T) {
+	const id = "refusal-via-wrapper"
+	workingAccounts.accepted(id)
+	refuse := masked(func(context.Context, sdk.Call, *sdk.Stream) error {
+		return &llm.Error{Code: llm.CodeAuth, Scope: llm.ScopeCredential, Message: "API key not valid"}
+	})
+	_ = refuse(context.Background(), sdk.Call{Account: protocol.Account{ID: id}}, nil)
+	if workingAccounts.worked(id) {
+		t.Error("a refusal through the wrapper every Gemini handler runs in left the account counted as working")
 	}
 }

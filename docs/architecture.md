@@ -489,8 +489,8 @@ modalities, or an account that names its `models` itself, gets its images.
   they take no requests until a single request is let through to try it again, and one
   request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 - A silent upstream or extension does not hold a request while another account is free. Before the
-  first reply byte, each of these ends the attempt retry-safe, and a request moves on once after a
-  timeout: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
+  first reply byte, each of these ends the attempt retry-safe, and a request moves on after a
+  timeout, at most twice per upstream (then to its fallback chain's next step) and four times in all: `header_ms` (for a request that is not streamed too, when it is set), `idle_ms` when no
   body byte has arrived yet, `total_ms` when no response headers have arrived yet, and, for an
   extension that reports protocol minor 38, `header_ms` plus 5 seconds without any frame from the
   extension (`next/internal/host/watchdog.go`). The SDK sends the error of an attempt its own timer
