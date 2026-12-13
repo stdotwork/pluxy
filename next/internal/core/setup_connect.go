@@ -404,9 +404,12 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 	switch id {
 	case "codex":
 		suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
-		models := make([]connectModel, len(served))
-		for i, m := range served {
-			models[i] = connectModel{ID: m.ID, Upstream: m.Upstream, DisplayName: m.DisplayName, Extension: m.Extension}
+		models := make([]connectModel, 0, len(served))
+		for _, m := range served {
+			if !m.AnswersChat() {
+				continue
+			}
+			models = append(models, codexConnectModel(m))
 		}
 		raw, err := tool.Call(ctx, "import", codexImportInput(models), nil)
 		if err != nil {

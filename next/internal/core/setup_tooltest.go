@@ -159,7 +159,7 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 		model = checkedFileModel(read.fileModel(id))
 	}
 	if model == "" {
-		model, _ = c.clientModel(ctx, id, "")
+		model, _, _ = c.clientModel(ctx, id, "")
 	}
 	if model == "" {
 		return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",

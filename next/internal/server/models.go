@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -160,26 +161,43 @@ func writeGeminiError(w http.ResponseWriter, e *llm.Error) {
 const codexModelsFormat = "codex.models"
 
 func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
-	var account *protocol.Account
-	var extension string
+	version := r.URL.Query().Get("client_version")
+	served := g.Router.ServedModelsWithoutRenewal(r.Context())
+	var own []catalogEntry
+	if extension, account := codexAccount(g); account != nil {
+		if g.Endpoint == nil {
+			chatFormat.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
+			return
+		}
+		reply := &bufferedReply{header: http.Header{}}
+		writeEndpointReply(reply, r, g.Endpoint(r.Context(), extension, *account, codexCatalogRequest(r.Context(), g, extension, version)), codexModelsFormat, chatFormat, nil, false)
+		if reply.status != http.StatusOK {
+			reply.forward(w)
+			return
+		}
+		entries, ok := parseCatalogEntries(reply.body.Bytes())
+		if !ok {
+			chatFormat.writeError(w, &llm.Error{Code: llm.CodeExtensionProtocol, Message: "the extension's Codex model list is not a list of models"})
+			return
+		}
+		own = entries
+	}
+	writeList(w, http.StatusOK, json.RawMessage(mergeCodexCatalog(own, served, version)))
+}
+
+func codexAccount(g *Generation) (string, *protocol.Account) {
 	for _, a := range g.Router.Accounts() {
 		if slices.Contains(g.info(a.Extension).ModelLists, codexModelsFormat) {
-			account = &protocol.Account{ID: a.ID}
-			extension = a.Extension
-			break
+			return a.Extension, &protocol.Account{ID: a.ID}
 		}
 	}
-	if account == nil {
-		writeList(w, http.StatusOK, map[string]any{"models": []any{}})
-		return
-	}
-	if g.Endpoint == nil {
-		chatFormat.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
-		return
-	}
+	return "", nil
+}
+
+func codexCatalogRequest(ctx context.Context, g *Generation, extension, version string) llm.Request {
 	models := make([]map[string]any, 0)
-	entries := g.Router.NativeEntries(r.Context(), extension, protocol.NativeModelsCodex)
-	for _, n := range g.Router.ModelNames(r.Context(), extension) {
+	entries := g.Router.NativeEntries(ctx, extension, protocol.NativeModelsCodex)
+	for _, n := range g.Router.ModelNames(ctx, extension) {
 		model := map[string]any{"name": n.Public, "upstream": n.Upstream}
 		if entry, ok := entries[n.Upstream]; ok {
 			model["entry"] = entry
@@ -192,10 +210,8 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 		}
 		models = append(models, model)
 	}
-	body, _ := json.Marshal(map[string]any{"client_version": r.URL.Query().Get("client_version"), "models": models})
-	req := llm.Request{Native: &llm.Native{Format: codexModelsFormat, Body: body}}
-	stream := g.Endpoint(r.Context(), extension, *account, req)
-	writeEndpointReply(w, r, stream, codexModelsFormat, chatFormat, nil, false)
+	body, _ := json.Marshal(map[string]any{"client_version": version, "models": models})
+	return llm.Request{Native: &llm.Native{Format: codexModelsFormat, Body: body}}
 }
 
 func anthropicClient(r *http.Request) bool {

@@ -1,10 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { SetupClient } from "../../ui/kit/api";
+import { chatModelGroups, type ModelGroup } from "../../ui/kit/api/system";
 import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { sendTestWord, TestLine, toolStateChip, useToolTest } from "../../ui/kit/pages/tool";
 import { ToolMark } from "../../ui/kit/pages/tools";
+import { providerName } from "../../ui/kit/parts";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { toolState } from "../../ui/kit/parts/toolRow";
 import { strings } from "../../ui/kit/strings";
@@ -962,8 +964,10 @@ export function NumberInput(props: {
 export const servedNames = (s: ToolSetup): Set<string> | undefined =>
   s.served.data?.models ? new Set(s.served.data.models.map((m) => m.id)) : undefined;
 
+export const chatGroups = (s: ToolSetup): ModelGroup[] => chatModelGroups(s.served.data?.models);
+
 export function ModelList(props: { id: string; s: ToolSetup; more?: readonly string[] }) {
-  const names = [...(props.s.served.data?.models.map((m) => m.id) ?? []), ...(props.more ?? [])];
+  const names = [...chatGroups(props.s).flatMap((g) => g.models), ...(props.more ?? [])];
   return (
     <datalist id={props.id}>
       {[...new Set(names)].map((m) => (
@@ -983,6 +987,7 @@ export function ModelInput(props: {
   list?: string;
   served: Set<string> | undefined;
   choices?: readonly string[];
+  groups?: readonly ModelGroup[];
   known?: readonly string[];
   empty?: string;
   placeholder?: string;
@@ -991,8 +996,11 @@ export function ModelInput(props: {
   const inputRef = useRef<HTMLInputElement>(null);
   const [custom, setCustom] = useState(false);
   const model = props.value.trim();
-  const base = props.choices ?? (props.served ? [...props.served] : []);
-  const allChoices = [...new Set([...(props.known ?? []), ...base])];
+  const grouped = (props.groups ?? []).length > 1 ? props.groups : undefined;
+  const base =
+    props.choices ?? props.groups?.flatMap((g) => g.models) ?? (props.served ? [...props.served] : []);
+  const known = props.known ?? [];
+  const allChoices = [...new Set([...known, ...base])];
   const isChoice = model === "" ? props.empty !== undefined : allChoices.includes(model);
   const hasChoices = allChoices.length > 0;
   const showInput = !hasChoices || custom || !isChoice;
@@ -1024,11 +1032,32 @@ export function ModelInput(props: {
           }}
         >
           {props.empty !== undefined && <option value="">{props.empty}</option>}
-          {allChoices.map((m) => (
-            <option key={m} value={m}>
-              {shown.text(m)}
-            </option>
-          ))}
+          {grouped ? (
+            <>
+              {known.map((m) => (
+                <option key={m} value={m}>
+                  {shown.text(m)}
+                </option>
+              ))}
+              {grouped.map((g) => (
+                <optgroup key={g.extension} label={providerName(g.extension)}>
+                  {g.models
+                    .filter((m) => !known.includes(m))
+                    .map((m) => (
+                      <option key={m} value={m}>
+                        {shown.text(m)}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </>
+          ) : (
+            allChoices.map((m) => (
+              <option key={m} value={m}>
+                {shown.text(m)}
+              </option>
+            ))
+          )}
           <option value={OTHER_MODEL}>{t("otherModel")}</option>
         </select>
       )}
@@ -1069,7 +1098,7 @@ export function DefaultModel(props: {
           label={props.name}
           value={props.value}
           onInput={props.onInput}
-          choices={s.served.data?.models.map((m) => m.id)}
+          groups={chatGroups(s)}
           served={props.valid ? servedNames(s) : undefined}
         />
         <Button busy={s.served.loading} disabled={s.served.loading} onClick={s.served.reload}>

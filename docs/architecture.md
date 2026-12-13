@@ -346,6 +346,9 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   ChatGPT-subscription account's own list gives (`codex.models` entries, kept in the saved model
   list and found by `Router.NativeEntries`); the Codex extension renames them, orders them, trims
   reasoning levels and points `upgrade` at a served name (`next/extensions/codex/client_models.go`).
+  Core adds an entry of its own for every other chat model the pool serves (Claude, xAI, Antigravity
+  and the rest), built from the served metadata in `next/internal/server/codexcatalog.go`, so the
+  catalog is the whole pool with or without a Codex account; the Pi adapter reads the same catalog.
   A model with no entry (an API-key account's, or while a list is unread) falls back to the
   hand-refreshed copy (`next/extensions/codex/client_models.json`, from `codex_client_models.json`
   in the router-for-me/models repository). The extension's per-model service tiers, verbosity and

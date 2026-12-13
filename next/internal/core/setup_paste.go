@@ -65,10 +65,14 @@ func prettyJSON(v any) string {
 const ModelPlaceholder = "<model-id>"
 
 func ClientSnippetFor(tool, baseURL, key, model string) (ClientSnippet, bool) {
+	return ClientSnippetForPool(tool, baseURL, key, model, nil)
+}
+
+func ClientSnippetForPool(tool, baseURL, key, model string, pool []string) (ClientSnippet, bool) {
 	if model == "" {
 		model = ModelPlaceholder
 	}
-	return clientSnippet(tool, baseURL, key, model)
+	return clientSnippet(tool, baseURL, key, model, pool)
 }
 
 func clientSnippetID(tool string) (string, bool) {
@@ -76,7 +80,7 @@ func clientSnippetID(tool string) (string, bool) {
 	return id, ok
 }
 
-func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
+func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnippet, bool) {
 	id, ok := clientSnippetID(tool)
 	if !ok {
 		return ClientSnippet{}, false
@@ -119,7 +123,7 @@ func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
 					"npm":     "@ai-sdk/openai-compatible",
 					"name":    "pluxy",
 					"options": map[string]string{"baseURL": base + "/v1", "apiKey": key},
-					"models":  map[string]any{m: map[string]string{"name": m}},
+					"models":  openCodeSnippetModels(m, pool),
 				},
 			},
 			"model": "pluxy/" + m,
@@ -150,4 +154,17 @@ func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
 		}
 	}
 	return s, true
+}
+
+func openCodeSnippetModels(chosen string, pool []string) map[string]any {
+	models := map[string]any{chosen: map[string]string{"name": chosen}}
+	for _, id := range pool {
+		if len(models) >= maxToolModels {
+			break
+		}
+		if _, ok := models[id]; !ok && usableModel("opencode", id) {
+			models[id] = map[string]string{"name": id}
+		}
+	}
+	return models
 }

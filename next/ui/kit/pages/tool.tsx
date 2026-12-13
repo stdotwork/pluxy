@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
 import { StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
-import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
+import { providerName, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { requestHref } from "../parts/requestRow";
 import { usePrivacy } from "../privacy";
 import { shownPath } from "../save";
@@ -228,6 +228,7 @@ function ChangesSection(props: {
   const path = shownPath(data?.files[0]?.path ?? props.client.config, p.on);
   const activeModel = props.model ?? data?.model;
   const models = data?.models ?? [];
+  const groups = data?.model_groups ?? [];
   return (
     <section class="tool-section card" aria-labelledby="tool-changes">
       <h2 id="tool-changes">{heading}</h2>
@@ -266,11 +267,21 @@ function ChangesSection(props: {
                       onChange={(e) => props.onModel(e.currentTarget.value)}
                     >
                       {!models.includes(activeModel) && <option value={activeModel}>{activeModel}</option>}
-                      {models.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
+                      {groups.length > 1
+                        ? groups.map((g) => (
+                            <optgroup key={g.extension} label={providerName(g.extension)}>
+                              {g.models.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))
+                        : models.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
                     </select>
                   </label>
                 )}

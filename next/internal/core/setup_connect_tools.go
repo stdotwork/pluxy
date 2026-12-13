@@ -23,11 +23,6 @@ const (
 
 var grokEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
-var attachmentNames = []string{
-	"claude", "gemini", "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4", "qwen-vl", "qwen2.5-vl", "qwen3-vl",
-	"glm-4v", "glm-4.5v", "pixtral", "llama-4", "kimi-vl", "doubao-vision", "step-1v", "internvl", "phi-4-multimodal",
-}
-
 type toolReadBack struct {
 	State  string            `json:"state"`
 	Reason string            `json:"reason"`
@@ -38,10 +33,9 @@ type toolReadBack struct {
 func chatModels(served []route.ServedModel) []route.ServedModel {
 	var out []route.ServedModel
 	for _, m := range served {
-		if containsAny(strings.ToLower(m.ID), notChat) || !generatesContent(m.GenerationMethods) {
-			continue
+		if m.AnswersChat() {
+			out = append(out, m)
 		}
-		out = append(out, m)
 	}
 	return out
 }
@@ -155,16 +149,6 @@ func noModelToStart(id string) error {
 		"pluxy serves no model %s can start with: add an account first, or name a model with --model", spec.name)}
 }
 
-func attachmentDefault(m route.ServedModel) bool {
-	if len(m.InputModalities) > 0 {
-		return slices.ContainsFunc(m.InputModalities, func(s string) bool { return strings.EqualFold(s, "image") })
-	}
-	if m.Capabilities != nil && m.Capabilities.Vision {
-		return true
-	}
-	return containsAny(strings.ToLower(m.ID), attachmentNames)
-}
-
 func shownName(m route.ServedModel) string {
 	if m.DisplayName == m.ID {
 		return ""
@@ -192,7 +176,7 @@ func openCodeModels(have []json.RawMessage, served []route.ServedModel, chosen s
 			return
 		}
 		seen[m.ID] = true
-		out = append(out, map[string]any{"id": m.ID, "name": shownName(m), "attachment": attachmentDefault(m)})
+		out = append(out, map[string]any{"id": m.ID, "name": shownName(m), "attachment": m.AcceptsImages()})
 	}
 	if !seen[chosen] {
 		i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == chosen })

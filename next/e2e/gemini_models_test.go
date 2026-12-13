@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,7 +92,7 @@ func TestGeminiAPIKeyServesItsPulledModels(t *testing.T) {
 
 	status, raw := managedJSON(t, base, managementKey, http.MethodGet, "/setup/clients/codex/paste", nil)
 	var paste mgmt.ClientPaste
-	if status != http.StatusOK || json.Unmarshal(raw, &paste) != nil || paste.Model != "gemini-pulled-chat" || len(paste.Models) != 3 {
+	if status != http.StatusOK || json.Unmarshal(raw, &paste) != nil || paste.Model != "gemini-pulled-chat" || !slices.Equal(paste.Models, []string{"gemini-pulled-chat"}) {
 		t.Errorf("suggested tool model: status %d: %s", status, raw)
 	}
 
