@@ -25,9 +25,7 @@ permissions:
   contents: read
 
 env:
-  # The platforms the extension archives are packed for: the platforms of every extension's
-  # manifest.
-  PLATFORMS: linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64
+  PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
   # Builds the image and starts it with a temporary config. This is what fails when the image
@@ -119,7 +117,9 @@ jobs:
           fi
           # The first start installed nothing; the bundled registry offers every extension, each
           # with a title, and each installs and runs when asked.
-          expected="$(find next/extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json | wc -l)"
+          extensions="$(find next/extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json | wc -l)"
+          clients="$(jq -s '[.[] | select(.kind == "client")] | length' next/app-tools/*/pluxy-extension.json)"
+          expected=$((extensions + clients))
           api=http://127.0.0.1:8400/v0/management
           auth="Authorization: Bearer $MANAGEMENT_KEY"
           curl -fsS -H "$auth" "$api/packages" | jq -e '.packages | length == 0' > /dev/null
@@ -191,8 +191,71 @@ jobs:
           docker rm --force pluxy-ci pluxy-first || true
           docker volume rm --force pluxy-first-config || true
 
+  build-clients:
+    name: build clients (${{ matrix.platform }})
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"macos-latest","platform":"darwin/arm64,darwin/amd64","target":"aarch64-apple-darwin,x86_64-apple-darwin","artifact":"darwin"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]' || '[{"os":"ubuntu-24.04","platform":"linux/amd64","target":"x86_64-unknown-linux-gnu"},{"os":"ubuntu-24.04-arm","platform":"linux/arm64","target":"aarch64-unknown-linux-gnu"},{"os":"windows-latest","platform":"windows/amd64","target":"x86_64-pc-windows-msvc"}]') }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: next/app-tools
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        shell: bash
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update -t "$RUST_TARGET"
+          rustup default 1.97.0
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - name: Build the coding-tool add-ons this platform's manifests name
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          IFS=, read -ra platforms <<<"$PLATFORM"
+          IFS=, read -ra targets <<<"$TARGET"
+          [ "${#platforms[@]}" -eq "${#targets[@]}" ]
+          for i in "${!platforms[@]}"; do
+            platform="${platforms[$i]}"
+            target="${targets[$i]}"
+            out="$GITHUB_WORKSPACE/client-programs/${platform/\//-}"
+            mkdir -p "$out"
+            programs=()
+            for m in */pluxy-extension.json; do
+              [ "${m%%/*}" = usage-fixture ] && continue
+              program="$(jq -r --arg p "$platform" 'select(.kind == "client") | .app.programs[$p] // empty' "$m")"
+              if [ -n "$program" ]; then programs+=("$(basename "$program")"); fi
+            done
+            [ "${#programs[@]}" -gt 0 ]
+            bins=()
+            for p in "${programs[@]}"; do bins+=(--bin "${p%.exe}"); done
+            cargo build --release --locked --target "$target" "${bins[@]}"
+            for p in "${programs[@]}"; do cp "target/$target/release/$p" "$out/$p"; done
+            ls -l "$out"
+          done
+      - name: Keep the coding-tool add-ons for the pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-programs-${{ matrix.artifact || matrix.target }}
+          path: client-programs
+          if-no-files-found: error
+
   # Packs every extension for every platform, as a tag's release does.
   pack:
+    needs: build-clients
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -207,9 +270,15 @@ jobs:
           # On a tag push the release archives must not be built from the Go cache that Next CI saves on main.
           cache: ${{ github.event_name == 'pull_request' }}
           cache-dependency-path: next/go.mod
-      - name: Pack the extensions
+      - name: Get the coding-tool add-ons
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: client-programs-*
+          path: client-programs
+          merge-multiple: true
+      - name: Pack the extensions and coding-tool add-ons
         working-directory: next
-        run: go run ./cmd/pluxy-pack -out dist -platforms "$PLATFORMS"
+        run: go run ./cmd/pluxy-pack -out dist -platforms "$PLATFORMS" -clients ../client-programs
       - name: Check the index
         working-directory: next/dist/bundled
         run: |
@@ -217,10 +286,11 @@ jobs:
           manifests="$(find ../../extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json)"
           extensions="$(echo "$manifests" | wc -l)"
           data="$(echo "$manifests" | xargs jq -s '[.[] | select(((.programs // {}) | length) == 0 and ((.protocol // []) | length) == 0)] | length')"
+          clients="$(jq -s '[.[] | select(.kind == "client")] | length' ../../app-tools/*/pluxy-extension.json)"
           platforms="$(echo "$PLATFORMS" | tr ',' '\n' | wc -l)"
-          [ "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq $(((extensions - data) * platforms + data)) ]
-          jq -e --argjson n "$platforms" --argjson data "$data" \
-            '(.packages | length) > 0 and ([.packages[] | select(.releases[0].artifacts | has("any"))] | length) == $data
+          [ "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq $(((extensions - data + clients) * platforms + data)) ]
+          jq -e --argjson n "$platforms" --argjson data "$data" --argjson total "$((extensions + clients))" \
+            '(.packages | length) == $total and ([.packages[] | select(.releases[0].artifacts | has("any"))] | length) == $data
               and all(.packages[].releases[]; (.artifacts | length) == (if .artifacts | has("any") then 1 else $n end))' index.json > /dev/null
       - name: Keep the archives for the release
         if: github.event_name == 'push'

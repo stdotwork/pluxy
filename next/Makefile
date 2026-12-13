@@ -2,12 +2,13 @@
 # Each target runs the same commands as AGENTS.md and CI; those stay the reference.
 
 .DEFAULT_GOAL := help
-.PHONY: help panel dev check go-check staticcheck lint rust-fmt comment-check test test-short test-quick ui ui-browser app-check app app-rust app-local tools all hooks
+.PHONY: help panel build dev check go-check staticcheck lint rust-fmt comment-check test test-short test-quick ui ui-browser app-check app app-rust app-local tools all hooks
 
 STATICCHECK_VERSION := v0.8.2
 
 PORT ?= 8330
 BASE ?= origin/main
+OUT ?= dist
 LOCAL ?= app/local-build
 
 help: ## List the targets
@@ -15,6 +16,9 @@ help: ## List the targets
 
 panel: ## Build the web panel core embeds (go generate ./internal/panel)
 	go generate ./internal/panel
+
+build: panel ## Build core with the panel, bundled extensions and coding-tool add-ons (OUT=dist)
+	go run ./cmd/pluxy-pack -out $(OUT) -core
 
 dev: ## Watch next/ui, rebuild the panel and serve it from a demo core (PORT=8330)
 	@cd ui && bun install --frozen-lockfile --silent && exec bun dev.ts --port $(PORT)

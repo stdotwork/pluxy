@@ -8,6 +8,7 @@ corpus
 
 # Installed and built output, which the image builds for itself.
 **/node_modules
+app-tools/target
 internal/panel/dist/*
 !internal/panel/dist/.gitkeep
 pluxy
