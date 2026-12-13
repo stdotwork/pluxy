@@ -30,3 +30,14 @@ fn the_manifest_has_the_setup_tools_standard_shape() {
         },
     );
 }
+
+#[test]
+fn folders_is_a_write_that_names_the_folder_it_makes() {
+    let folders = operation("folders");
+    assert_eq!(folders["effect"], "write");
+    assert!(folders["description"]
+        .as_str()
+        .unwrap()
+        .contains("~/.config/opencode"));
+    assert!(folders["input_schema"]["properties"].is_null());
+}

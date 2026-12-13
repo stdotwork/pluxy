@@ -95,6 +95,24 @@ describe("rows and their add-ons", () => {
     }
   });
 
+  test("a tool core can connect gets the kit's own one-click Connect, whatever the device's add-ons are", () => {
+    for (const view of [
+      {},
+      { catalog: on, offers: [] },
+      { catalog: catalog(["pluxy/claude-code", false]), offers },
+    ])
+      for (const state of ["not-configured", "needs-update"] as const) {
+        const tool = { ...client("opencode", state), can_connect: true };
+        expect(action(tool, view)).toEqual({ kind: "none" });
+        expect(toolAction(agents, view, () => {})(tool)).toBeUndefined();
+      }
+    const byHand = { ...client("opencode", "configured"), can_connect: true };
+    expect(action(byHand, { catalog: catalog(["pluxy/opencode", true]), offers: [] })).toEqual({
+      kind: "disconnect",
+      page: "opencode",
+    });
+  });
+
   test("a row whose settings pluxy refused gives no Connect button from the app", () => {
     expect(action(client("claude-code", "refused"), { catalog: on, offers: [] })).toEqual({
       kind: "none",

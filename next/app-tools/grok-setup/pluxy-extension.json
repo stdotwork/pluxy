@@ -71,6 +71,18 @@
         }
       },
       {
+        "id": "folders",
+        "description": "Create Grok Build's folder (~/.grok) and the folders above it that are missing, private to this user, when it does not exist yet, so the config has a place to go",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object"
+        }
+      },
+      {
         "id": "apply",
         "description": "Point Grok Build at pluxy: write a model entry for each listed model pluxy serves (its address, the client key, the Chat Completions API and its context window) and make one of them the default model in the previewed config, keeping everything else in it. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",

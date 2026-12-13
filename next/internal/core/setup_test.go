@@ -1121,25 +1121,23 @@ func TestScanFindsClaudeDesktopOnWindows(t *testing.T) {
 	}
 }
 
-func TestUnreadToolsAreUnchecked(t *testing.T) {
+func TestToolsWithoutTheirAddOnAreNotConfiguredAndConnectable(t *testing.T) {
 	home := setTestHome(t)
 	writeTestFile(t, filepath.Join(home, ".grok", "config.toml"), "[models]\ndefault = \"x\"\n")
 	writeTestFile(t, filepath.Join(home, ".hermes", "config.yaml"), "model:\n  provider: pluxy\n")
 	kept := management.SetupFound{}
 	for _, id := range []string{"claude-desktop", "grok-build", "hermes"} {
-		spec, ok := clientSpecByID(id)
-		if !ok {
-			t.Fatalf("no spec for %s", id)
-		}
-		cfg, state := spec.inspect(home, "http://127.0.0.1:8317")
-		if cfg == "" || state != management.ClientStateUnchecked {
-			t.Errorf("%s: inspect = %q, %q, want a file and %q", id, cfg, state, management.ClientStateUnchecked)
-		}
-		kept.Clients = append(kept.Clients, management.SetupClient{ID: id, Installed: true, State: management.ClientStateNotConfigured})
+		kept.Clients = append(kept.Clients, management.SetupClient{ID: id, Installed: true, State: management.ClientStateUnchecked})
 	}
+	m := &setupManager{}
 	for _, c := range refreshCoreState(context.Background(), kept, "127.0.0.1:8317", false, inspectNoAddons).Clients {
-		if c.State != management.ClientStateUnchecked {
-			t.Errorf("%s: refreshed state %q, want %q", c.ID, c.State, management.ClientStateUnchecked)
+		if c.Config == "" || c.State != management.ClientStateNotConfigured {
+			t.Errorf("%s: config %q, state %q, want a file and %q", c.ID, c.Config, c.State, management.ClientStateNotConfigured)
+		}
+		list := []management.SetupClient{c}
+		m.markConnect(list)
+		if !list[0].CanConnect {
+			t.Errorf("%s: pluxy cannot connect it", c.ID)
 		}
 	}
 }

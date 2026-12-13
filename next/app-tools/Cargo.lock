@@ -525,6 +525,7 @@ dependencies = [
 name = "pluxy-setup"
 version = "0.1.0"
 dependencies = [
+ "pluxy-files",
  "pluxy-program",
  "pluxy-transactions",
  "serde_json",
