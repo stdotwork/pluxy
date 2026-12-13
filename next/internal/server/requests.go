@@ -23,6 +23,12 @@ type Requests struct {
 
 func NewRequests() *Requests { return &Requests{open: map[string]*running{}} }
 
+func (q *Requests) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.open)
+}
+
 type running struct {
 	id       string
 	seq      uint64

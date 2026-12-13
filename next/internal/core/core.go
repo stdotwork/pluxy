@@ -60,6 +60,8 @@ type Options struct {
 	BundledDigest string
 
 	Events *events.Bus
+
+	Program string
 }
 
 type Revision = management.Revision
@@ -190,6 +192,7 @@ type Core struct {
 
 	described   sync.Map
 	upkeep      *upkeep
+	self        *selfUpdater
 	signedTimes *packages.SignedTimes
 
 	events       *events.Bus
@@ -285,6 +288,7 @@ func Start(opts Options) (*Core, error) {
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
 	c.bindings = openBindings(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
+	c.self = newSelfUpdater(StateDir(opts.ConfigPath), opts.Program)
 	c.signedTimes = newSignedTimes(StateDir(opts.ConfigPath))
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
@@ -313,6 +317,7 @@ func Start(opts Options) (*Core, error) {
 	c.startPieceEvents()
 	c.startAccountEvents()
 	c.startUpkeep()
+	c.startSelfUpdate()
 	c.startFollowingBuild()
 	c.creds.OnChange(c.accountsChanged)
 	snap := c.cur.Load()

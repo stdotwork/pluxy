@@ -436,6 +436,11 @@ var commandExamples = map[string][]example{
 	"stop": {
 		{"pluxy stop", "stop pluxy on this computer: its background service, else its process"},
 	},
+	"update": {
+		{"pluxy update --check", "say whether a newer pluxy is out; install nothing"},
+		{"pluxy update", "install the newest pluxy and restart core once the requests it serves have finished"},
+		{"pluxy update --rollback", "go back to the version the last update replaced"},
+	},
 	"uninstall": {
 		{"pluxy uninstall", "list what it will do and ask, then take pluxy off this computer"},
 		{"pluxy uninstall --yes", "ask nothing: put back the coding tools, remove the service and the extensions, delete pluxy's config and sign-ins"},

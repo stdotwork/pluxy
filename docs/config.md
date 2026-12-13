@@ -205,6 +205,7 @@ a restart, is in [management-api.md](management-api.md#settings).
 | `extensions` | object | none | Settings and accounts of installed packages, by package ID `publisher/name`. See [Extensions](#extensions). |
 | `packages` | object | none | See [`packages`](#packages). |
 | `models` | object | none | See [`models`](#models). |
+| `update` | object | none | See [`update`](#update). |
 | `routing` | object | none | See [`routing`](#routing). |
 | `drop_policy` | string | `report` | When translating a request would drop part of it: `report` sends it and logs the loss; `reject` answers 400. |
 | `token_count_estimate` | bool | `true` | When no account can count tokens for a model: `true` answers with core's own estimate, `false` answers with an error. |
@@ -614,6 +615,12 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
 | --- | --- | --- | --- |
 | `catalogue_refresh` | bool | `true` | Core re-reads the models.dev catalogue (context lengths and output limits it shows for models, and the prices it records each request's cost with) in the background when the saved copy in `state/catalogue.json` is more than a day old, or when an installed extension declares a models.dev provider the saved copy was not fetched with ([protocol.md](protocol.md)). `false`: core never fetches it, and uses the copy built into it and the last saved one, so a model newer than those has no price and a price changed since is not seen. Read live, no restart. Not run in safe mode. |
 | `prices` | object | none | Prices a person enters for models, keyed by a model name a request records (`pluxy usage events` shows the `model` the client asked for, the `upstream_model` its account was asked for and the `served_model` the reply named; case and a leading `models/` do not matter): `{"my-model": {"input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5, "reasoning": 8}}`, in US dollars per million tokens. `input` and `output` are required, the others optional, each between 0 and 1000000; at most 1000 models. A price here wins over the catalogue's, whichever of those names it is entered for (the `upstream_model`'s first, then the `served_model`'s, then the `model`'s), and prices a model of any account, such as one of an OpenAI-compatible account. It applies to requests recorded after it is set; a request already recorded keeps its cost. Read live, no restart. |
+
+### `update`
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `check` | bool | `true` | Core asks once a day which pluxy release is the latest, and logs when it is newer than the one running; `pluxy update --check`, `GET /update` and the panel's Updates page show it. It installs nothing: only `pluxy update`, `POST /update` or the panel's button do ([cli.md](cli.md#pluxy-update)). The check is one request to github.com, at core's start when the last one is more than a day old and then every 24 hours, and runs only when core can update itself (a release that `install.sh` installed, or a folder unpacked from a release archive), never for a source build, the desktop app's core, a container or a package manager's install. Read live, no restart. Not run in safe mode. |
 
 ### `extension_pages`
 

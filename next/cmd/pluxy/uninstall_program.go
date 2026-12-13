@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,61 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/internal/selfupdate"
 )
 
-const installReceiptName = "install.json"
-
-type installReceipt struct {
-	Format   int      `json:"format"`
-	Version  string   `json:"version"`
-	Platform string   `json:"platform"`
-	Dir      string   `json:"dir"`
-	Program  string   `json:"program"`
-	Link     string   `json:"link"`
-	Files    []string `json:"files"`
-}
-
-func readInstallReceipt(program string) (*installReceipt, error) {
-	program, err := filepath.EvalSymlinks(program)
-	if err != nil {
-		return nil, nil
-	}
-	dir := filepath.Dir(program)
-	raw, err := private.ReadFile(filepath.Join(dir, installReceiptName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var r installReceipt
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("%s is not readable: %w", installReceiptName, err)
-	}
-	if r.Format != 1 {
-		return nil, fmt.Errorf("%s has format %d, which this pluxy does not read", installReceiptName, r.Format)
-	}
-	if r.Dir != dir || r.Program != program {
-		return nil, fmt.Errorf("%s was written for %s, not for this program in %s", installReceiptName, r.Program, dir)
-	}
-	if r.Link != "" && !filepath.IsAbs(r.Link) {
-		return nil, fmt.Errorf("%s names the link %q, which is not an absolute path", installReceiptName, r.Link)
-	}
-	for _, name := range r.Files {
-		if name == "" || name != filepath.Base(name) || !filepath.IsLocal(name) {
-			return nil, fmt.Errorf("%s lists %q, which is not a file in %s", installReceiptName, name, dir)
-		}
-	}
-	return &r, nil
-}
+const installReceiptName = selfupdate.ReceiptName
 
 func (u *uninstaller) loadInstall() {
 	program, err := executable()
 	if err != nil {
 		return
 	}
-	u.install, u.installErr = readInstallReceipt(program)
+	u.install, u.installErr = selfupdate.ReadReceipt(program)
 }
 
 func (u *uninstaller) removeProgram() {
@@ -100,7 +55,7 @@ func (u *uninstaller) removeProgram() {
 	}
 }
 
-func (u *uninstaller) removeLink(r *installReceipt) {
+func (u *uninstaller) removeLink(r *selfupdate.Receipt) {
 	info, err := os.Lstat(r.Link)
 	if errors.Is(err, fs.ErrNotExist) {
 		return

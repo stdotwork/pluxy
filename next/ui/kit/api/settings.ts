@@ -92,6 +92,7 @@ export interface CoreSettings {
   usage: { enabled: boolean; max_events: number; max_age_ms: number; keep_days: number };
   models: { catalogue_refresh: boolean; prices: Record<string, ModelPrice> };
   packages: { update_check: boolean; auto_update: boolean };
+  update: { check: boolean };
   drop_policy: "report" | "reject";
   token_count_estimate: boolean;
   proxy_url: string;

@@ -236,6 +236,12 @@
       "about": "Your own prices by model name: input and output, and optionally cache_read, cache_write and reasoning."
     },
     {
+      "name": "update.check",
+      "type": "boolean",
+      "default": true,
+      "about": "Checks once a day whether a newer pluxy release is out, and installs nothing until you ask."
+    },
+    {
       "name": "packages.update_check",
       "type": "boolean",
       "default": false,
