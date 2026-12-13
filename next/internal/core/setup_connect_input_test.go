@@ -5,6 +5,9 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type connectInputCase struct {
@@ -55,7 +58,7 @@ func TestConnectInputMatchesTheApp(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			switch c.Tool {
 			case "codex":
-				suggest := func(slugs []string) string { return SuggestClientModel("codex", slugs) }
+				suggest := func(slugs, own []string) string { return SuggestClientModel("codex", slugs, own) }
 				sameConnectJSON(t, "import input", codexImportInput(c.Served), c.ImportInput)
 				got, err := codexConnectInput(c.Settings, c.CreateFolder, c.Served, c.Imported, c.Model, suggest)
 				if err != nil {
@@ -64,10 +67,12 @@ func TestConnectInputMatchesTheApp(t *testing.T) {
 				sameConnectJSON(t, "input", got, c.Input)
 			case "claude-code":
 				ids := make([]string, len(c.Served))
+				var served []route.ServedModel
 				for i, m := range c.Served {
 					ids[i] = m.ID
+					served = append(served, route.ServedModel{Model: protocol.Model{ID: m.ID}, Extension: m.Extension})
 				}
-				got, err := claudeCodeConnectInput(c.Settings, c.CreateFolder, ids, c.Model)
+				got, err := claudeCodeConnectInput(c.Settings, c.CreateFolder, ids, ownModels("claude-code", served), c.Model)
 				if err != nil {
 					t.Fatal(err)
 				}

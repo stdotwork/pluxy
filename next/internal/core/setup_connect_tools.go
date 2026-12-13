@@ -73,7 +73,7 @@ func modelIDs(models []route.ServedModel) []string {
 	return ids
 }
 
-func chosenModel(tool, asked string, current *string, ids []string) string {
+func chosenModel(tool, asked string, current *string, ids, own []string) string {
 	if asked != "" {
 		return asked
 	}
@@ -84,7 +84,7 @@ func chosenModel(tool, asked string, current *string, ids []string) string {
 	if existing != "" && slices.Contains(ids, existing) {
 		return existing
 	}
-	return cmp.Or(SuggestClientModel(tool, ids), existing)
+	return cmp.Or(SuggestClientModel(tool, ids, own), existing)
 }
 
 func (c *Core) requireModel(ctx context.Context, id, name, asked string) error {
@@ -111,7 +111,8 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 	}
 	usable := usableModels(id, served)
 	ids := modelIDs(usable)
-	chosen := chosenModel(id, model, rb.Model, ids)
+	own := ownModels(id, usable)
+	chosen := chosenModel(id, model, rb.Model, ids, own)
 	input := map[string]any{}
 	switch id {
 	case "opencode", "kilo":
@@ -127,7 +128,7 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 		input["model"] = chosen
 		input["models"] = grokModels(rb.Models, usable, chosen)
 	case "claude-desktop":
-		rows := desktopModels(rb.Models, ids, model)
+		rows := desktopModels(rb.Models, ids, own, model)
 		if len(rows) == 0 {
 			return nil, "", noModelToStart(id)
 		}
@@ -258,7 +259,7 @@ func grokModels(have []json.RawMessage, served []route.ServedModel, chosen strin
 	return out
 }
 
-func desktopModels(have []json.RawMessage, ids []string, asked string) []map[string]any {
+func desktopModels(have []json.RawMessage, ids, own []string, asked string) []map[string]any {
 	var out []map[string]any
 	seen := map[string]bool{}
 	for _, raw := range have {
@@ -294,7 +295,7 @@ func desktopModels(have []json.RawMessage, ids []string, asked string) []map[str
 	if len(out) > 0 {
 		return out
 	}
-	first := SuggestClientModel("claude-desktop", ids)
+	first := SuggestClientModel("claude-desktop", ids, own)
 	rest := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == first })
 	for _, id := range append([]string{first}, rest...) {
 		if id == "" || len(out) >= maxDesktopModels {
