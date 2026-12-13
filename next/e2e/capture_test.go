@@ -238,7 +238,7 @@ func TestUpstreamCapture(t *testing.T) {
 		t.Errorf("with request-log off: %d generate calls, want 3; frames %q", generates, off)
 	}
 
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": true}}`)
 	start = len(frames())
 	bodiesA, bodiesB := len(refusing.received()), len(serving.received())
 	code, trace, reply := send("", plain("gpt-cap-3"))

@@ -9,6 +9,7 @@ import { NetworkPage, programAddresses } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -30,34 +31,31 @@ const status = (more: Partial<Status> = {}): Status => ({
 const SETTINGS: CoreSettings = {
   routing: {
     strategy: "round-robin",
-    "session-affinity": false,
-    "session-affinity-ttl": "1h",
-    "force-model-prefix": false,
-    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
-    cooldown: {
-      "disable-cooling": false,
-      "transient-error-cooldown-seconds": 0,
-      "quota-response-mode": "retryable",
-    },
+    session_affinity: { enabled: false, ttl_ms: 3_600_000 },
+    force_model_prefix: false,
+    max_attempts: 0,
+    max_accounts: 0,
+    max_wait_ms: 0,
+    request_retry: null,
+    disable_cooling: false,
+    transient_error_cooldown_ms: 0,
+    quota_response_mode: "retryable",
     nonstream_keepalive_ms: 15000,
     pause_provider_after: 5,
     max_provider_attempts: 3,
+    quota_refresh_ms: 1_800_000,
+    explain: true,
   },
-  observability: {
-    logs: {
-      "logging-to-file": false,
-      "logs-max-total-size-mb": 0,
-      "request-log": false,
-      "error-logs-max-files": 10,
-    },
-    usage: { "usage-statistics-enabled": true, keep_days: 90 },
-  },
+  logs: { to_file: false, max_total_size_mb: 0, request_log: false, error_logs_max_files: 10 },
+  usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  drop_policy: "report",
   token_count_estimate: true,
-  "proxy-url": "",
-  "trusted-proxies": [],
-  model_names: {},
+  proxy_url: "",
+  trusted_proxies: [],
+  cors: { allowed_origins: [] },
+  extensions: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
   tls: { enable: false, cert: "", key: "" },
@@ -107,6 +105,7 @@ function world(init: Init = {}) {
         return { status: 200, body: { accounts: init.accounts ?? [{ id: "acc_1" }] } };
       const listed = init.accountModels?.[path];
       if (listed) return listed;
+      if (path === "/settings/schema") return { status: 200, body: SETTINGS_SCHEMA };
       if (path === "/settings") return { status: 200, body: SETTINGS };
       if (path === "/config") return { status: 200, body: { format: "json", hash: "h1", content: "{}\n" } };
       return { status: 404 };

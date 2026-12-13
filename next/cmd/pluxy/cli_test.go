@@ -241,7 +241,7 @@ func TestCLIOutput(t *testing.T) {
 	if _, errOut, code := run("config", "show"); code != 1 || !strings.Contains(errOut, "does not parse") {
 		t.Errorf("config show on a config that does not parse: %d %q, want 1 and the reason", code, errOut)
 	}
-	if _, errOut, code := run("settings"); code != 1 || !strings.Contains(errOut, "do not parse") {
+	if _, errOut, code := run("settings", "list"); code != 1 || !strings.Contains(errOut, "do not parse") {
 		t.Errorf("settings on settings that do not parse: %d %q, want 1 and the reason", code, errOut)
 	}
 	for _, args := range [][]string{{"theme", "show", "default"}, {"theme", "remove", "default"}} {

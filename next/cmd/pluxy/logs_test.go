@@ -377,12 +377,12 @@ func TestLogsClear(t *testing.T) {
 	}
 }
 
-const loggingOffHint = "pluxy: core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true\n"
+const loggingOffHint = "pluxy: core is not writing its log to a file. Turn it on with: pluxy settings set logs.to_file=true\n"
 
 func TestLogsWhileLoggingToFileIsOff(t *testing.T) {
 	off := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
-		w.Write([]byte(`{"error":{"code":"logging_off","message":"logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)"}}`))
+		w.Write([]byte(`{"error":{"code":"logging_off","message":"logging to file is off: turn on logs.to_file (pluxy settings set logs.to_file=true)"}}`))
 	}))
 	defer off.Close()
 	for _, c := range []struct {
@@ -589,7 +589,7 @@ func TestLogsRequestSaysLoggingIsOff(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case mgmt + "/settings":
-				w.Write([]byte(`{"observability":{"logs":{"request-log":` + strconv.FormatBool(on) + `}}}`))
+				w.Write([]byte(`{"logs":{"request_log":` + strconv.FormatBool(on) + `}}`))
 			default:
 				w.WriteHeader(http.StatusNotFound)
 				w.Write([]byte(`{"error":{"code":"not_found","message":"no request log has this trace ID"}}`))
@@ -598,7 +598,7 @@ func TestLogsRequestSaysLoggingIsOff(t *testing.T) {
 		_, errOut, code := runLogs(srv, false, "logs", "request", "t1")
 		_, jsonErr, _ := runLogs(srv, false, "logs", "request", "t1", "--json")
 		srv.Close()
-		says := strings.Contains(errOut, "request logging is off") && strings.Contains(errOut, "pluxy reload")
+		says := strings.Contains(errOut, "request logging is off") && strings.Contains(errOut, "pluxy settings set logs.request_log=true")
 		if code != 5 || !strings.HasPrefix(errOut, "pluxy: no request log has this trace ID") || says == on {
 			t.Errorf("request-log=%v: code=%d err=%q", on, code, errOut)
 		}

@@ -28,7 +28,7 @@ Core's own index of its API calls is `GET /v0/management/` ([management-api.md](
 A command that changes the config file takes one more flag, `--if-match <hash>`: `pluxy key add`,
 `key set`, `key remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
 `settings set`. Core saves the change only while the config file still has that version, the `hash`
-that `pluxy config show --json` or `pluxy settings --json` prints (`sha256:<hex>`; `*` matches any); when
+that `pluxy config show --json` or `pluxy settings list --json` prints (`sha256:<hex>`; `*` matches any); when
 the file changed since, core refuses it, nothing is written, and the command exits 6, so an agent
 reads, decides and writes without overwriting another writer's change
 ([management-api.md](management-api.md#changing-the-config)).
@@ -423,13 +423,37 @@ says when the file already is that version and changes nothing. Core refusing th
 Check a config file as a reload would, without saving it; `-` reads standard input. It prints `valid`
 (and core's notices) and exits 0, or the mistake and exits 1. `--json` prints core's reply.
 
-### `pluxy settings`
+### `pluxy settings list [group]`
 
-The basic and routing settings by name.
+Every setting, by its key in `config.json`, in a table of `NAME`, `VALUE`, `DEFAULT`, `TYPE` (with
+its unit, such as `integer, ms`, or the words a text setting takes) and `ABOUT` (one plain line; a
+setting used only after a restart says so). A group, such as `routing` or `logs`, shows only its
+settings. The names are the ones `pluxy settings get` and `pluxy settings set` take, and the panel
+shows under each setting. `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` get a
+row per extension that sets them. With `--json` it prints `{"settings": [...], "hash": "..."}`: each
+setting as [`GET /settings/schema`](management-api.md#settings) describes it, with its `value`, and the
+config's `hash` for `--if-match`. A group that holds no setting exits 2 and names the close ones.
+
+### `pluxy settings get <name>...`
+
+The value of each setting named: one setting prints its value alone (text as it is, a list or an
+object as JSON), several print a table of names and values. With `--json` it prints an object of
+names and values. A name that is not a setting exits 2 and names the settings with close names, or
+the new name of one that was renamed, such as `there is no setting
+"observability.logs.logging-to-file": it is now logs.to_file`.
 
 ### `pluxy settings set <name=value>...`
 
-Change settings by the names `pluxy settings` prints, such as `observability.logs.logging-to-file=true`; a value is read as JSON when it is JSON (`true`, `3`, `null`, `{...}`), else as text. Give at least one pair; a word without `=` exits 2. A name given twice, or also as the start of another (`routing=1` with `routing.strategy=x`), exits 2 and sends nothing. It prints the settings afterwards as `pluxy settings` does; core's refusal of a name or value is exit 2, and of a setting a CLIProxyAPI `config.yaml` has no place for (409 `conflict`) exit 6. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
+Change settings by the names `pluxy settings list` prints, such as `logs.to_file=true` or
+`routing.max_wait_ms=30000`, in the units it shows. A value is read by the setting's type: text as
+it is (`drop_policy=reject`), a list as a JSON list or as items separated by commas
+(`trusted_proxies=127.0.0.1,10.0.0.0/8`; nothing after the `=` empties it), anything else as JSON
+(`true`, `3`, `{...}`). `null` puts a setting back to its default. All change or none. Give at least
+one pair; a word without `=` exits 2. A name given twice, or also as the start of another
+(`routing=1` with `routing.strategy=x`), exits 2 and sends nothing. It prints each setting named
+with its new value. Core's refusal of a name or value is exit 2, with the close names when the name
+is not a setting, and of a setting a CLIProxyAPI `config.yaml` has no place for (409 `conflict`)
+exit 6. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
 
 ## Setup and coding tools
 
@@ -1274,7 +1298,7 @@ skips them.
 
 ### `pluxy log show`
 
-Lines of core's log files. While core is not writing its log to a file it prints `core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true` on standard error and exits 1.
+Lines of core's log files. While core is not writing its log to a file it prints `core is not writing its log to a file. Turn it on with: pluxy settings set logs.to_file=true` on standard error and exits 1.
 
 | Flag | What it does |
 | --- | --- |

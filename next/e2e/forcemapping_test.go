@@ -233,7 +233,7 @@ func TestForceMappingSetWhileRunning(t *testing.T) {
 		wantModels(t, model, c.models(t, base), model)
 	}
 
-	rules := map[string]any{"model_names": map[string]any{"test/other": map[string]any{
+	rules := map[string]any{"extensions": map[string]any{"test/other": map[string]any{
 		"model_alias": []any{map[string]any{"name": "fake-model", "alias": "listed", "force_mapping": true}}}}}
 	if code := manage(t, base, http.MethodPatch, "/settings", rules, nil); code != http.StatusOK {
 		t.Fatalf("PATCH /settings with force_mapping: status %d", code)
@@ -243,11 +243,11 @@ func TestForceMappingSetWhileRunning(t *testing.T) {
 			ModelAlias []struct {
 				ForceMapping bool `json:"force_mapping"`
 			} `json:"model_alias"`
-		} `json:"model_names"`
+		} `json:"extensions"`
 	}
 	manage(t, base, http.MethodGet, "/settings", nil, &settings)
 	if rules := settings.ModelNames["test/other"].ModelAlias; len(rules) != 1 || !rules[0].ForceMapping {
-		t.Errorf("GET /settings model_names: %+v", settings.ModelNames)
+		t.Errorf("GET /settings extensions: %+v", settings.ModelNames)
 	}
 	var login struct {
 		Login struct{ ID, State string } `json:"login"`

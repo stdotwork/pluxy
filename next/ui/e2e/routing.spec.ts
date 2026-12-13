@@ -51,8 +51,9 @@ test.beforeEach(async () => {
   await core.mgmt("PATCH", "/settings", {
     routing: {
       strategy: "round-robin",
-      "session-affinity": false,
-      cooldown: { "disable-cooling": false, "quota-response-mode": "retryable" },
+      session_affinity: { enabled: false },
+      disable_cooling: false,
+      quota_response_mode: "retryable",
     },
   });
   for (const chain of await chains()) await core.mgmt("DELETE", `/chains/${encodeURIComponent(chain.name)}`);
@@ -373,13 +374,11 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
   const rest = page.getByRole("switch", { name: "Rest an account after it fails" });
   await expect(rest).toBeChecked();
   await rest.click();
-  await expect.poll(async () => (await settings()).routing.cooldown["disable-cooling"]).toBe(true);
+  await expect.poll(async () => (await settings()).routing.disable_cooling).toBe(true);
   await rest.click();
-  await expect.poll(async () => (await settings()).routing.cooldown["disable-cooling"]).toBe(false);
+  await expect.poll(async () => (await settings()).routing.disable_cooling).toBe(false);
   await page.getByRole("switch", { name: "Show tools when a limit resets" }).click();
-  await expect
-    .poll(async () => (await settings()).routing.cooldown["quota-response-mode"])
-    .toBe("usage-limit");
+  await expect.poll(async () => (await settings()).routing.quota_response_mode).toBe("usage-limit");
   await page.route("**/v0/management/settings", (route) =>
     route.request().method() === "PATCH"
       ? route.fulfill({
@@ -393,7 +392,7 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
   await affinity.click();
   await expect(page.getByRole("alert").filter({ hasText: "core would not take that" })).toBeVisible();
   await expect(affinity).not.toBeChecked();
-  expect((await settings()).routing["session-affinity"]).toBe(false);
+  expect((await settings()).routing.session_affinity.enabled).toBe(false);
 });
 
 test("a rule's switch shows the rule's name once, so its sentence keeps the row's width", async ({
@@ -430,7 +429,7 @@ test("a number rule checks itself and saves on Enter", async ({ page }) => {
   await expect(perRound).toHaveValue("-3");
   await perRound.fill("2");
   await perRound.press("Enter");
-  await expect.poll(async () => (await settings()).routing.retry["max-retry-credentials"]).toBe(2);
+  await expect.poll(async () => (await settings()).routing.max_accounts).toBe(2);
 });
 
 for (const appearance of ["light", "dark"] as const) {

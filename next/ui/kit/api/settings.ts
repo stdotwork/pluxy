@@ -54,19 +54,15 @@ export interface ModelPrice {
 export interface CoreSettings {
   routing: {
     strategy: string;
-    "session-affinity": boolean;
-    "session-affinity-ttl": string;
-    "force-model-prefix": boolean;
-    retry: {
-      "request-retry": number | null;
-      "max-retry-credentials": number;
-      "max-retry-interval": number;
-    };
-    cooldown: {
-      "disable-cooling": boolean;
-      "transient-error-cooldown-seconds": number;
-      "quota-response-mode": "retryable" | "usage-limit";
-    };
+    session_affinity: { enabled: boolean; ttl_ms: number };
+    force_model_prefix: boolean;
+    max_attempts: number;
+    max_accounts: number;
+    max_wait_ms: number;
+    request_retry: number | null;
+    disable_cooling: boolean;
+    transient_error_cooldown_ms: number;
+    quota_response_mode: "retryable" | "usage-limit";
     timeouts?: {
       header_ms?: number;
       idle_ms?: number;
@@ -75,22 +71,24 @@ export interface CoreSettings {
     nonstream_keepalive_ms: number;
     pause_provider_after: number;
     max_provider_attempts: number;
+    quota_refresh_ms: number;
+    explain: boolean;
   };
-  observability: {
-    logs: {
-      "logging-to-file": boolean;
-      "logs-max-total-size-mb": number;
-      "request-log": boolean;
-      "error-logs-max-files": number;
-    };
-    usage: { "usage-statistics-enabled": boolean; keep_days: number };
+  logs: {
+    to_file: boolean;
+    max_total_size_mb: number;
+    request_log: boolean;
+    error_logs_max_files: number;
   };
+  usage: { enabled: boolean; max_events: number; max_age_ms: number; keep_days: number };
   models: { catalogue_refresh: boolean; prices: Record<string, ModelPrice> };
   packages: { update_check: boolean; auto_update: boolean };
+  drop_policy: "report" | "reject";
   token_count_estimate: boolean;
-  "proxy-url": string;
-  "trusted-proxies": string[];
-  model_names: Record<string, ModelNamesEntry>;
+  proxy_url: string;
+  trusted_proxies: string[];
+  cors: { allowed_origins: string[] };
+  extensions: Record<string, ModelNamesEntry>;
   payload?: PayloadRules;
   management_allow_remote: boolean;
   listen: string;
@@ -99,6 +97,23 @@ export interface CoreSettings {
   tls_after_restart?: { enable: boolean; cert: string; key: string };
   from_this_computer: boolean;
   hash?: string;
+}
+
+export interface SettingInfo {
+  name: string;
+  type: "boolean" | "integer" | "string" | "list" | "object";
+  unit?: string;
+  values?: string[];
+  min?: number;
+  max?: number;
+  default: unknown;
+  restart?: boolean;
+  about: string;
+  yaml?: string;
+}
+
+export interface CoreSettingsSchema {
+  settings: SettingInfo[];
 }
 
 type Change<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? Change<T[K]> : T[K] };
@@ -134,6 +149,7 @@ const seconds = SETTINGS_ANSWER_MS / 1000;
 export const settingsApi = (host: Host) => ({
   coreSettings: () =>
     answerWithin(host.call<CoreSettings>("GET", "/settings"), SETTINGS_ANSWER_MS, t("readLate", { seconds })),
+  settingsSchema: () => host.call<CoreSettingsSchema>("GET", "/settings/schema"),
   routingStrategies: () => host.call<RoutingStrategies>("GET", "/routing/strategies"),
   changeCoreSettings: (change: SettingsChange) =>
     answerWithin(

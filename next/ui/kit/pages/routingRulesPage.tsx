@@ -16,6 +16,7 @@ const t = strings("routing.rulesPage", {
   failing: "When an account fails",
   out: "When every account is out",
   waiting: "While an answer is on its way",
+  replies: "Replies",
   more: "More",
   mix: "Subscriptions and API keys",
   mixAbout:
@@ -39,7 +40,7 @@ export function RoutingRulesPage() {
       <PageHead title={t("title")} />
       <CoreSettingsFrame state={core} search loadingTitle={t("loading")} failedTitle={t("failed")}>
         {(data) => {
-          const affinityOn = settingAt(data, "routing.session-affinity") === true;
+          const affinityOn = settingAt(data, "routing.session_affinity.enabled") === true;
           return (
             <>
               <SettingGroup title={t("choosing")}>
@@ -50,14 +51,14 @@ export function RoutingRulesPage() {
                   reload={core.reload}
                 />
                 <Rule
-                  def={ruleDef("routing.session-affinity")}
+                  def={ruleDef("routing.session_affinity.enabled")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}
                 />
                 {affinityOn && (
                   <Rule
-                    def={ruleDef("routing.session-affinity-ttl")}
+                    def={ruleDef("routing.session_affinity.ttl_ms")}
                     settings={data}
                     format={core.format}
                     reload={core.reload}
@@ -71,19 +72,19 @@ export function RoutingRulesPage() {
               </SettingGroup>
               <SettingGroup title={t("failing")}>
                 <Rule
-                  def={ruleDef("routing.cooldown.disable-cooling")}
+                  def={ruleDef("routing.disable_cooling")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}
                 />
                 <Rule
-                  def={ruleDef("routing.retry.request-retry")}
+                  def={ruleDef("routing.request_retry")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}
                 />
                 <Rule
-                  def={ruleDef("routing.retry.max-retry-interval")}
+                  def={ruleDef("routing.max_wait_ms")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}
@@ -95,13 +96,13 @@ export function RoutingRulesPage() {
                   </summary>
                   <div class="routing-more-list">
                     <Rule
-                      def={ruleDef("routing.retry.max-retry-credentials")}
+                      def={ruleDef("routing.max_accounts")}
                       settings={data}
                       format={core.format}
                       reload={core.reload}
                     />
                     <Rule
-                      def={ruleDef("routing.cooldown.transient-error-cooldown-seconds")}
+                      def={ruleDef("routing.transient_error_cooldown_ms")}
                       settings={data}
                       format={core.format}
                       reload={core.reload}
@@ -118,12 +119,24 @@ export function RoutingRulesPage() {
                       format={core.format}
                       reload={core.reload}
                     />
+                    <Rule
+                      def={ruleDef("routing.max_attempts")}
+                      settings={data}
+                      format={core.format}
+                      reload={core.reload}
+                    />
                   </div>
                 </details>
               </SettingGroup>
               <SettingGroup title={t("out")}>
                 <Rule
-                  def={ruleDef("routing.cooldown.quota-response-mode")}
+                  def={ruleDef("routing.quota_response_mode")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
+                <Rule
+                  def={ruleDef("routing.quota_refresh_ms")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}
@@ -150,6 +163,14 @@ export function RoutingRulesPage() {
                 />
                 <Rule
                   def={ruleDef("routing.timeouts.total_ms")}
+                  settings={data}
+                  format={core.format}
+                  reload={core.reload}
+                />
+              </SettingGroup>
+              <SettingGroup title={t("replies")}>
+                <Rule
+                  def={ruleDef("routing.explain")}
                   settings={data}
                   format={core.format}
                   reload={core.reload}

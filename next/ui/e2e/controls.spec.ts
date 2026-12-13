@@ -61,9 +61,7 @@ for (const [theme, control, main] of [
 
 test("a table wider than its pane fades out on the side with more columns", async ({ page }) => {
   await page.setViewportSize({ width: 380, height: 480 });
-  expect(
-    (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": true } } })).status,
-  ).toBe(200);
+  expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: true } })).status).toBe(200);
   const failed = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },

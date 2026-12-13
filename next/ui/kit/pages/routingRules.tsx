@@ -19,6 +19,7 @@ import {
   switchValue,
   withPackageStrategies,
 } from "./routing.rules";
+import { configKeyOf, onlyInJSON, useSettingInfo } from "./settingsSchema";
 import { changeSettingGuarded, settingsAfterSave } from "./settingsWrite.rules";
 
 const t = strings("routing.rulesPane", {
@@ -84,6 +85,7 @@ export interface RuleProps {
 export function SwitchRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
+  const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const s = useSetting(switchOn(def.key, settingAt(props.settings, def.key)), (on: boolean) =>
     save(def.key, switchValue(def.key, on)),
@@ -93,7 +95,7 @@ export function SwitchRule(props: RuleProps) {
       <SettingRow
         name={words.name}
         description={words.about}
-        configKey={props.format && def.file[props.format]}
+        configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
       >
@@ -109,6 +111,7 @@ export function SwitchRule(props: RuleProps) {
 export function StrategyRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
+  const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const { api } = useKit();
   const listed = useLoad(api.routingStrategies);
@@ -120,7 +123,7 @@ export function StrategyRule(props: RuleProps) {
       <SettingRow
         name={words.name}
         description={options.find((o) => o.value === s.value)?.about}
-        configKey={props.format && def.file[props.format]}
+        configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
       >
@@ -148,6 +151,7 @@ export function StrategyRule(props: RuleProps) {
 export function FieldRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
+  const info = useSettingInfo(def.key);
   const { save, saved } = useSave(props.settings, props.reload);
   const value = settingAt(props.settings, def.key) ?? def.defaultValue;
   const savedText = def.kind === "number" ? numberText(value, def.perShown) : String(value ?? "");
@@ -160,7 +164,7 @@ export function FieldRule(props: RuleProps) {
     },
     { keepOnError: true },
   );
-  const disabled = def.jsonOnly && props.format === "yaml" ? configText("jsonOnly") : undefined;
+  const disabled = onlyInJSON(info, props.format) ? configText("jsonOnly") : undefined;
   const [draft, setDraft] = useState(s.value);
   useEffect(() => setDraft(s.value), [s.value]);
   const commit = () => {
@@ -177,7 +181,7 @@ export function FieldRule(props: RuleProps) {
       <SettingRow
         name={words.name}
         description={words.about}
-        configKey={props.format && def.file[props.format]}
+        configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
         disabled={disabled}

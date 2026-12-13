@@ -29,58 +29,72 @@ const t = strings("logging", {
   keepDays: "Keep history for (days)",
   keepDaysAbout: "Older days are deleted. 0 keeps everything.",
   usageOff: "Turn on Keep a record of requests first.",
+  maxEvents: "Recent requests kept in memory",
+  maxEventsAbout: "Requests and Activity list up to this many of the newest requests, up to 200000.",
+  maxAge: "Keep recent requests for (hours)",
+  maxAgeAbout:
+    "Requests older than this leave Requests and Activity, up to 720 hours (30 days). Daily totals stay for the days above.",
 });
 
 const pluxyLogFields = (): Field[] => [
   {
-    key: "observability.logs.logging-to-file",
+    key: "logs.to_file",
     kind: "switch",
     name: t("logToFile"),
     about: t("logToFileAbout"),
-    file: { json: "logs.to_file", yaml: "observability.logs.logging-to-file" },
   },
   {
-    key: "observability.logs.logs-max-total-size-mb",
+    key: "logs.max_total_size_mb",
     kind: "number",
     name: t("size"),
     about: t("sizeAbout"),
-    file: { json: "logs.max_total_size_mb", yaml: "observability.logs.logs-max-total-size-mb" },
   },
 ];
 
 const requestFields = (): Field[] => [
   {
-    key: "observability.logs.request-log",
+    key: "logs.request_log",
     kind: "switch",
     name: t("requestLog"),
     about: t("requestLogAbout"),
-    file: { json: "logs.request_log", yaml: "observability.logs.request-log" },
     note: t("requestLogNote"),
   },
   {
-    key: "observability.logs.error-logs-max-files",
+    key: "logs.error_logs_max_files",
     kind: "number",
     name: t("kept"),
     about: t("keptAbout"),
-    file: { json: "logs.error_logs_max_files", yaml: "observability.logs.error-logs-max-files" },
   },
 ];
 
 const historyFields = (usageOn: boolean): Field[] => [
   {
-    key: "observability.usage.usage-statistics-enabled",
+    key: "usage.enabled",
     kind: "switch",
     name: t("usage"),
     about: t("usageAbout"),
-    file: { json: "usage.enabled", yaml: "observability.usage.usage-statistics-enabled" },
   },
   {
-    key: "observability.usage.keep_days",
+    key: "usage.keep_days",
     kind: "number",
     name: t("keepDays"),
     about: t("keepDaysAbout"),
-    file: { json: "usage.keep_days" },
-    jsonOnly: true,
+    disabled: usageOn ? undefined : t("usageOff"),
+  },
+  {
+    key: "usage.max_events",
+    kind: "number",
+    name: t("maxEvents"),
+    about: t("maxEventsAbout"),
+    min: 1,
+    disabled: usageOn ? undefined : t("usageOff"),
+  },
+  {
+    key: "usage.max_age_ms",
+    kind: "number",
+    name: t("maxAge"),
+    about: t("maxAgeAbout"),
+    perShown: 3_600_000,
     disabled: usageOn ? undefined : t("usageOff"),
   },
 ];
@@ -113,10 +127,7 @@ export function LoggingPage() {
                 <FieldRows {...rows} fields={requestFields()} />
               </SettingGroup>
               <SettingGroup title={t("history")}>
-                <FieldRows
-                  {...rows}
-                  fields={historyFields(settings.observability.usage["usage-statistics-enabled"] === true)}
-                />
+                <FieldRows {...rows} fields={historyFields(settings.usage.enabled === true)} />
               </SettingGroup>
             </>
           );
