@@ -74,7 +74,7 @@ func codexImportInput(served []connectModel) map[string]any {
 	return map[string]any{"models": models}
 }
 
-func codexConnectInput(settings json.RawMessage, createFolder any, served []connectModel, imported []json.RawMessage, model string, suggest func([]string) string) (map[string]any, error) {
+func codexConnectInput(settings json.RawMessage, createFolder any, served []connectModel, imported []json.RawMessage, model string, suggest func(names, own []string) string) (map[string]any, error) {
 	var rb codexReadBack
 	if err := json.Unmarshal(settings, &rb); err != nil {
 		return nil, fmt.Errorf("reading what Codex's add-on read back: %w", err)
@@ -101,8 +101,12 @@ func codexConnectInput(settings json.RawMessage, createFolder any, served []conn
 		return nil, errors.New("pluxy serves no model: add an account first")
 	}
 	all := make([]string, len(served))
+	var own []string
 	for i, m := range served {
 		all[i] = m.ID
+		if m.Extension == codexExtension {
+			own = append(own, m.ID)
+		}
 	}
 	switch {
 	case model != "":
@@ -112,7 +116,7 @@ func codexConnectInput(settings json.RawMessage, createFolder any, served []conn
 	case rb.Model != nil && (slices.Contains(slugs, strings.TrimSpace(*rb.Model)) || slices.Contains(all, strings.TrimSpace(*rb.Model))):
 		model = strings.TrimSpace(*rb.Model)
 	default:
-		model = cmp.Or(suggest(slugs), suggest(all))
+		model = cmp.Or(suggest(slugs, own), suggest(all, own))
 	}
 	entries := make([]map[string]any, 0, len(models))
 	for _, raw := range models {
@@ -173,8 +177,8 @@ func bareModel(m string) string { return oneMSuffix.ReplaceAllString(strings.Tri
 
 var claudeTiers = []string{"fable", "opus", "sonnet", "haiku"}
 
-func nearestServed(models map[string]string, served []string) {
-	best := SuggestClientModel("claude-code", served)
+func nearestServed(models map[string]string, served, own []string) {
+	best := SuggestClientModel("claude-code", served, own)
 	if best == "" {
 		return
 	}
@@ -209,7 +213,7 @@ func abs(n int) int {
 	return n
 }
 
-func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served []string, model string) (map[string]any, error) {
+func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, own []string, model string) (map[string]any, error) {
 	var rb claudeReadBack
 	if err := json.Unmarshal(settings, &rb); err != nil {
 		return nil, fmt.Errorf("reading what Claude Code's add-on read back: %w", err)
@@ -250,7 +254,7 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served [
 		pct = *rb.AutoCompactPct
 	}
 	if rb.State == "not-configured" {
-		nearestServed(models, served)
+		nearestServed(models, served, own)
 	}
 	if model != "" {
 		startup = model

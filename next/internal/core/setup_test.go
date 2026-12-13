@@ -317,25 +317,82 @@ func TestSuggestClientModel(t *testing.T) {
 		name  string
 		tool  string
 		names []string
+		own   []string
 		want  string
 	}{
-		{"nothing served", "claude-code", nil, ""},
-		{"another service's models", "claude-code", []string{"fake-gpt-1", "fake-gpt-mini"}, "fake-gpt-1"},
-		{"Claude Code takes a Claude model, Opus first", "claude-code", []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "gpt-6.1-sol"}, "claude-opus-5-5"},
-		{"Claude Code with only Sonnet and Haiku", "claude-code", []string{"claude-haiku-5-5", "gpt-6.1-sol", "claude-sonnet-5-5"}, "claude-sonnet-5-5"},
-		{"Codex takes a Codex model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol", "gpt-6.1-codex"}, "gpt-6.1-codex"},
-		{"Codex takes a GPT model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol"}, "gpt-6.1-sol"},
-		{"claude alias takes a Claude model", "claude", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "claude-sonnet-5-5"},
-		{"Claude-Code mixed case takes a Claude model", "Claude-Code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "claude-sonnet-5-5"},
-		{"pluxy/claude-code package ID takes a Claude model", "pluxy/claude-code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "claude-sonnet-5-5"},
-		{"codex-cli alias takes a Codex model", "codex-cli", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "gpt-6.1-codex"},
-		{"pluxy/codex-setup package ID takes a Codex model", "pluxy/codex-setup", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, "gpt-6.1-codex"},
-		{"models that are no chat model are passed over", "opencode", []string{"text-embedding-3", "gpt-image-2", "fake-gpt-1"}, "fake-gpt-1"},
-		{"only models that are no chat model", "codex", []string{"text-embedding-3"}, ""},
+		{"nothing served", "claude-code", nil, nil, ""},
+		{"another service's models", "claude-code", []string{"fake-gpt-1", "fake-gpt-mini"}, nil, "fake-gpt-1"},
+		{"Claude Code takes a Claude model, Opus first", "claude-code", []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "gpt-6.1-sol"}, nil, "claude-opus-5-5"},
+		{"Claude Code with only Sonnet and Haiku", "claude-code", []string{"claude-haiku-5-5", "gpt-6.1-sol", "claude-sonnet-5-5"}, nil, "claude-sonnet-5-5"},
+		{"Codex takes a Codex model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol", "gpt-6.1-codex"}, nil, "gpt-6.1-codex"},
+		{"Codex takes a GPT model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol"}, nil, "gpt-6.1-sol"},
+		{"claude alias takes a Claude model", "claude", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "claude-sonnet-5-5"},
+		{"Claude-Code mixed case takes a Claude model", "Claude-Code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "claude-sonnet-5-5"},
+		{"pluxy/claude-code package ID takes a Claude model", "pluxy/claude-code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "claude-sonnet-5-5"},
+		{"codex-cli alias takes a Codex model", "codex-cli", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "gpt-6.1-codex"},
+		{"pluxy/codex-setup package ID takes a Codex model", "pluxy/codex-setup", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "gpt-6.1-codex"},
+		{"models that are no chat model are passed over", "opencode", []string{"text-embedding-3", "gpt-image-2", "fake-gpt-1"}, nil, "fake-gpt-1"},
+		{"only models that are no chat model", "codex", []string{"text-embedding-3"}, nil, ""},
+		{"Codex takes its own provider's model over an earlier GPT name of another", "codex", []string{"fake-gpt-1", "gpt-6-luna"}, []string{"gpt-6-luna"}, "gpt-6-luna"},
+		{"Codex takes its own provider's first chat model when none is a GPT name", "codex", []string{"alpha-chat", "zeta-chat", "gpt-6.1-sol"}, []string{"zeta-chat"}, "zeta-chat"},
+		{"Claude Code takes its own provider's Sonnet over another provider's Opus", "claude-code", []string{"claude-opus-5-5", "claude-sonnet-5-5"}, []string{"claude-sonnet-5-5"}, "claude-sonnet-5-5"},
+		{"the alias of a tool finds its own provider", "pluxy/codex-setup", []string{"fake-gpt-1", "gpt-6-luna"}, []string{"gpt-6-luna"}, "gpt-6-luna"},
+		{"a tool with no provider of its own takes the pool's first chat model", "opencode", []string{"alpha-chat", "gpt-6-luna"}, nil, "alpha-chat"},
+		{"its own provider serves nothing, so the pool rule decides", "codex", []string{"fake-gpt-1", "gpt-6-luna"}, nil, "fake-gpt-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := SuggestClientModel(c.tool, c.names); got != c.want {
-				t.Errorf("SuggestClientModel(%q, %q) = %q, want %q", c.tool, c.names, got, c.want)
+			if got := SuggestClientModel(c.tool, c.names, c.own); got != c.want {
+				t.Errorf("SuggestClientModel(%q, %q, %q) = %q, want %q", c.tool, c.names, c.own, got, c.want)
+			}
+		})
+	}
+}
+
+func TestOwnModels(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "claude-sonnet-5-5"}, Extension: "pluxy/claude"},
+		{Model: protocol.Model{ID: "text-embedding-3"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "gpt-6-luna"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "gpt-image-2"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "fake-gpt-1"}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "grok-4.6"}, Extension: "pluxy/xai"},
+	}
+	for tool, want := range map[string][]string{
+		"codex":          {"gpt-6-luna"},
+		"codex-cli":      {"gpt-6-luna"},
+		"claude-code":    {"claude-sonnet-5-5"},
+		"claude-desktop": {"claude-sonnet-5-5"},
+		"grok-build":     {"grok-4.6"},
+		"opencode":       nil,
+		"pi":             nil,
+		"omp":            nil,
+		"hermes":         nil,
+	} {
+		if got := ownModels(tool, served); !slices.Equal(got, want) {
+			t.Errorf("ownModels(%q) = %q, want %q", tool, got, want)
+		}
+	}
+}
+
+func TestClientPasteStartsAToolOnItsOwnProvidersModel(t *testing.T) {
+	setTestHome(t)
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{`+
+		`"pluxy/fake":{"accounts":[{"id":"acc-1","models":["claude-opus-5-5","fake-gpt-1","grok-4.6"],"credential":{"kind":"api_key","api_key":"fake-0"}}]},`+
+		`"pluxy/codex":{"accounts":[{"id":"acc-2","models":["gpt-6-luna"],"credential":{"kind":"api_key","api_key":"fake-1"}}]},`+
+		`"pluxy/claude":{"accounts":[{"id":"acc-3","models":["claude-sonnet-5-5"],"credential":{"kind":"api_key","api_key":"fake-2"}}]},`+
+		`"pluxy/xai":{"accounts":[{"id":"acc-4","models":["grok-code-fast-2"],"credential":{"kind":"api_key","api_key":"fake-3"}}]}}}`)
+	for tool, want := range map[string]string{
+		"codex":       "gpt-6-luna",
+		"claude-code": "claude-sonnet-5-5",
+		"opencode":    "claude-opus-5-5",
+		"pi":          "claude-opus-5-5",
+		"omp":         "claude-opus-5-5",
+	} {
+		t.Run(tool, func(t *testing.T) {
+			rec := manageCall(t, h, http.MethodGet, "/setup/clients/"+tool+"/paste", "")
+			var p management.ClientPaste
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &p) != nil || p.Model != want {
+				t.Errorf("paste %s = %d, model %q, want %q: %s", tool, rec.Code, p.Model, want, rec.Body)
 			}
 		})
 	}

@@ -667,7 +667,11 @@ Optional query parameters:
   name holds `claude-opus`, `claude-sonnet` or `claude`; for Codex, `codex` or
   `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
   realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
-  `streamGenerateContent`). When core serves no chat model, `model` is left out and the files hold `<model-id>`.
+  `streamGenerateContent`). A tool with a provider of its own takes the best match among the models that
+  provider's extension serves (Claude Code and Claude Desktop: `pluxy/claude`; Codex: `pluxy/codex`; Grok
+  Build: `pluxy/xai`), and only when that extension serves no chat model does it take the best match among
+  all the models. OpenCode, Pi, Oh My Pi and Hermes have no provider of their own. When core serves no chat
+  model, `model` is left out and the files hold `<model-id>`.
 
 Errors: 400 `invalid_request` for a caller on another machine whose `Host` header core cannot use.
 404 `not_found` for a tool core has no text for, and for a `key_id` core does not hold.
@@ -691,17 +695,18 @@ back.
   not changed by it. Without `model`, the tool keeps the models it has, and a tool not yet pointed at
   pluxy gets Claude Code's own models; for each role whose model core does not serve, it takes the
   nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
-  tie), or the best match among the models core serves when it serves none of Claude Code's. A model
+  tie), or, when it serves none of Claude Code's, the best match (see `model` of the paste call above). A model
   the settings file already names is kept unless `model` asks for another. For Codex, `model` is any
   model core serves (422 `refused` when it serves none: "add an account first", or when it does not serve
   the one asked); without it, the tool keeps its model when core serves it or the file's own model catalog
-  lists it, else core picks the best match, a model of a Codex account first.
+  lists it, else core picks the best match, a model that `pluxy/codex` serves first.
   The model catalog file lists every chat model core serves, not only Codex's: a model of another provider
   (Claude, xAI, Antigravity and the rest) has an entry built from what core knows of it (display name,
   context window, reasoning levels up to `xhigh`, image input), and the models that do not answer chat have none.
 - The tools with a model of their own to choose get one without being asked, from the models core
   serves that answer chat (not embeddings, images or audio): `model` if the body names one, else the
-  model the tool's file already names while core serves it, else the best match (`SuggestClientModel`).
+  model the tool's file already names while core serves it, else the best match, from the models of the
+  tool's own provider first.
   `opencode` and `grok-build` also list the models they already list plus every model core serves,
   at most 256, each with the window and reasoning levels core knows (`grok-build`) or whether it takes
   attachments (`opencode`: by the model's input types, else by its name); `claude-desktop` keeps the
