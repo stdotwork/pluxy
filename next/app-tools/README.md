@@ -3,7 +3,7 @@
 Native programs that pluxy's desktop app runs on demand, and the shared libraries they use. This
 folder is a Cargo workspace of its own (its own `Cargo.lock`) and is never linked into the app.
 
-- Setup tools: `claude-code`, `codex`, `claude-desktop`, `opencode`, `omp-setup`, `grok-setup`, `hermes-setup`, `pi-setup`.
+- Setup tools: `claude-code`, `codex`, `claude-desktop`, `opencode`, `omp-setup`, `grok-setup`, `hermes-setup`, `pi-setup`, `gemini-setup`, `aider-setup`, `crush-setup`, `kilo-setup`.
 - Session, launch, usage and WSL tools: `execution`, `codex-sessions`, `agent-usage` ([README](agent-usage/README.md)), `usage-*`, `wsl`.
 - Shared libraries in `lib/`: `files`, `program`, `transactions`, `usage`, `sqlite-ro`, `pi-sessions`, `secret`, `setup`.
 

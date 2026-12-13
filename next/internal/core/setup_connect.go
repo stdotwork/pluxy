@@ -47,12 +47,20 @@ var clientPackages = map[string]string{
 	"claude-desktop": "pluxy/claude-desktop",
 	"grok-build":     "pluxy/grok-setup",
 	"hermes":         "pluxy/hermes-setup",
+	"gemini-cli":     "pluxy/gemini-setup",
+	"aider":          "pluxy/aider-setup",
+	"crush":          "pluxy/crush-setup",
+	"kilo":           "pluxy/kilo-setup",
 }
 
 var connectNames = map[string]string{
 	"claude-desktop": "claude-desktop", "pluxy/claude-desktop": "claude-desktop",
 	"grok-build": "grok-build", "grok": "grok-build", "pluxy/grok-setup": "grok-build",
 	"hermes": "hermes", "hermes-agent": "hermes", "pluxy/hermes-setup": "hermes",
+	"gemini-cli": "gemini-cli", "gemini": "gemini-cli", "pluxy/gemini-setup": "gemini-cli",
+	"aider": "aider", "pluxy/aider-setup": "aider",
+	"crush": "crush", "pluxy/crush-setup": "crush",
+	"kilo": "kilo", "kilo-cli": "kilo", "kilocode": "kilo", "pluxy/kilo-setup": "kilo",
 }
 
 func connectToolID(tool string) (string, bool) {
@@ -577,9 +585,8 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, fileError(err)
 	}
 	if rec == nil {
-		cfg, _ := ClientSnippetFor(id, "", "", "")
 		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, cfg.Files[0].Path)}
+			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, toolFilePath(id))}
 	}
 	home := userHomeDir()
 	prog, err := c.clientTool(ctx, id, client.Name, home, true)
@@ -641,8 +648,15 @@ func (c *Core) removeAddon(tool string) {
 	}
 }
 
+func toolFilePath(id string) string {
+	if cfg, ok := ClientSnippetFor(id, "", "", ""); ok && len(cfg.Files) > 0 {
+		return cfg.Files[0].Path
+	}
+	spec, _ := clientSpecByID(id)
+	return spec.display
+}
+
 func (c *Core) forgetConnect(id, name string, earlier bool) error {
-	cfg, _ := ClientSnippetFor(id, "", "", "")
 	why := "its add-on keeps no copy of these files as they were before pluxy connected it"
 	if earlier {
 		kept, err := c.setup.setRecordAside(id)
@@ -655,7 +669,7 @@ func (c *Core) forgetConnect(id, name string, earlier bool) error {
 	}
 	log.Printf("setup: %s is no longer counted as connected by pluxy: %s", name, why)
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, cfg.Files[0].Path)}
+		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, toolFilePath(id))}
 }
 
 func (c *Core) keyInRecords(id string) bool {

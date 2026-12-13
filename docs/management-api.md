@@ -548,15 +548,17 @@ shell that system has. On `windows`, core names a file under the user's folder a
 paths of the paste text and of `connect` and `disconnect`, where other systems have `~/...`.
 
 `GET /setup` adds to each client `can_connect` (core can write its settings itself: every one of the
-eight, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
+twelve, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
 was); both are left out when false.
 
-`clients` lists eight coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
-`grok-build` and `hermes`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
+`clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
+`grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
+as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 
-- `not-configured`. For `claude-code`, `codex`, `claude-desktop`, `grok-build` and `hermes` core reads
+- `not-configured`. For `claude-code`, `codex`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`,
+  `aider`, `crush` and `kilo` core reads
   the file through the tool's add-on (the program `connect` runs), so until that add-on is installed
   they read `not-configured`, and `unchecked` while it is turned off, revoked or changed on disk or
   when it fails to run. A tool whose own folder does not exist yet (it has not run on the machine)
@@ -573,7 +575,7 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
   write that tool's config is not suggested.
 - `unchecked`: a tool read through its add-on when the add-on cannot be run (see `not-configured`).
   Core cannot then say whether the tool points at this core. It has no paste text for `claude-desktop`,
-  `grok-build` and `hermes`: only `connect` sets them up.
+  `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`: only `connect` sets them up.
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
@@ -681,10 +683,11 @@ Errors: 400 `invalid_request` for a caller on another machine whose `Host` heade
 `POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core, with core's own
 address, a client key made for the tool and the models the tool starts with, in one call: the panel's
 and the desktop app's Connect buttons and `pluxy client connect` all make it. `{tool}` is one of the
-eight `found.clients` lists. Core does not write the tool's files itself: it runs the tool's add-on,
+twelve `found.clients` lists. Core does not write the tool's files itself: it runs the tool's add-on,
 the same program the desktop app runs to connect it (`pluxy/claude-code` for `claude-code`,
 `pluxy/codex-setup` for `codex`, `pluxy/opencode`, `pluxy/pi-setup`, `pluxy/omp-setup`,
-`pluxy/claude-desktop`, `pluxy/grok-setup` for `grok-build` and `pluxy/hermes-setup` for `hermes`),
+`pluxy/claude-desktop`, `pluxy/grok-setup` for `grok-build`, `pluxy/hermes-setup` for `hermes`,
+`pluxy/gemini-setup` for `gemini-cli`, `pluxy/aider-setup`, `pluxy/crush-setup` and `pluxy/kilo-setup` for `kilo`),
 on core's machine, as the user core runs as. The add-on keeps the files as they were, to put them
 back.
 
@@ -706,19 +709,25 @@ back.
 - The tools with a model of their own to choose get one without being asked, from the models core
   serves that answer chat (not embeddings, images or audio): `model` if the body names one, else the
   model the tool's file already names while core serves it, else the best match (`SuggestClientModel`).
-  `opencode` and `grok-build` also list the models they already list plus every model core serves,
+  `opencode`, `kilo` and `grok-build` also list the models they already list plus every model core serves,
   at most 256, each with the window and reasoning levels core knows (`grok-build`) or whether it takes
-  attachments (`opencode`: by the model's input types, else by its name); `claude-desktop` keeps the
+  attachments (`opencode` and `kilo`: by the model's input types, else by its name); `claude-desktop` keeps the
   rows it has and, with none, lists the Claude models core serves (at most 16), the best match first,
   because it takes only Claude model names (422 `refused` when core serves none and `model` names
-  none: an alias is made in the app's page). `pi`, `omp` and `hermes` start with the one model. For
+  none: an alias is made in the app's page). `pi`, `omp`, `hermes`, `gemini-cli`, `aider` and `crush` start with the one model (`crush` also finds the
+  other models itself, from core's model list, and `gemini-cli` and `aider` take another one with their `-m` or
+  `--model` flag; `gemini-cli` is given a Gemini model first when core serves one, and takes only names its
+  `.env` file can hold: no spaces, quotes, `#`, `$` or `\`). For
   all but `claude-code` and `codex`, a connect when core serves no model and `model` names none is
   422 `refused` ("add an account first"), before anything is written.
 - The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
   `codex` `~/.codex/config.toml` and `~/.codex/auth.json`, `opencode` `~/.config/opencode/opencode.jsonc` (or
   `.json`), `pi` `~/.pi/agent` (`cliproxyapi.json`, `settings.json`, `cliproxyapi-models.json`), `omp`
   `~/.omp/agent` (`models.yml`, `config.yml`), `hermes` `~/.hermes/config.yaml` (the active profile's
-  folder when one is chosen), `grok-build` `~/.grok/config.toml`, `claude-desktop` its
+  folder when one is chosen), `grok-build` `~/.grok/config.toml`, `gemini-cli` `~/.gemini/.env` (its address, key and
+  model as `GOOGLE_GEMINI_BASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL`) and `~/.gemini/settings.json` (the API key sign-in), `aider`
+  `~/.aider.conf.yml` (`openai-api-base`, `openai-api-key` and `model: openai/<model>`), `crush`
+  `~/.config/crush/crush.json` (`%LOCALAPPDATA%\crush` on Windows), `kilo` `~/.config/kilo/kilo.jsonc` (or `.json`), `claude-desktop` its
   `claude_desktop_config.json` and gateway profile in `~/.config/Claude-3p` (the folders of macOS and
   Windows in `found.clients[].config`). When the tool's folder does not exist yet (the tool has not
   run on the machine), its add-on makes it, private to the user. Every other setting in the file stays as written;
@@ -734,7 +743,13 @@ back.
   instead of `~/.claude` or `~/.codex`, as the tool does: `files` and `config` give that folder's paths,
   and the state shown by `GET /setup` and `test` read it. The value must be an absolute path (422 `refused` otherwise);
   a folder that does not exist yet is made, as `~/.codex` is. Core passes only these two variables to
-  an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine.
+  an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine. The add-ons of
+  `gemini-cli`, `aider`, `crush` and `kilo` use the folders named above under the home folder and do not follow
+  `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG` or `XDG_CONFIG_HOME`.
+- Gemini CLI reads `~/.gemini/.env` only in a folder it trusts (it asks the first time it starts in a folder, and
+  `~/.gemini/trustedFolders.json` lists the answers), and ignores the file in any other: there it asks for a sign-in
+  instead of using core. Crush finds the models core serves by itself, from core's `/v1/models`, so its file lists none;
+  a model picked inside Crush later is kept in Crush's own data folder and can take the place of the one connect wrote.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
   revoked, when its files changed since it was installed, or when it cannot run with this core. An
@@ -891,7 +906,7 @@ shown in `GET /requests`. Core never sends the request to the address written in
 settings file, so the client key never leaves core.
 
 - `{tool}` is any coding tool `found.clients` lists (`claude-code`, `codex`, `opencode`, `pi`,
-  `omp`, `claude-desktop`, `grok-build`, `hermes`) or an alias `GET /setup/clients/{tool}/paste`
+  `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush`, `kilo`) or an alias `GET /setup/clients/{tool}/paste`
   takes, in any letter case. Unknown tool: 404 `not_found`.
 - Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
 - **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no
