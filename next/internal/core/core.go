@@ -176,6 +176,7 @@ type Core struct {
 	pkgOps sync.Mutex
 
 	mu         sync.Mutex
+	lateNotes  lateNotices
 	desired    Revision
 	active     Revision
 	draining   []*host.Managed
@@ -301,6 +302,7 @@ func Start(opts Options) (*Core, error) {
 		_ = c.usage.Close()
 		return nil, err
 	}
+	c.noteStartKeyNotices(c.cur.Load())
 	c.writeLocalKey()
 	c.startPackageEvents()
 	c.startPieceEvents()
@@ -609,7 +611,9 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if err != nil {
 		return nil, err
 	}
-	cfg.NoteClientKeysMatchingHashedManagementKey()
+	if prev != nil {
+		cfg.NoteClientKeysMatchingHashedManagementKey()
+	}
 	fileTLS := cfg.TLS
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
@@ -1402,10 +1406,14 @@ func (c *Core) Status() Status {
 		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion, CoreID: c.coreID}
 	draining := append([]*host.Managed(nil), c.draining...)
 	cur := c.cur.Load()
+	var late []string
+	if c.lateNotes.snap == cur {
+		late = c.lateNotes.notices
+	}
 	c.mu.Unlock()
 	if cur != nil {
-		if len(cur.Config.Notices) > 0 {
-			s.Notices = slices.Clone(cur.Config.Notices)
+		if notices := slices.Concat(cur.Config.Notices, late); len(notices) > 0 {
+			s.Notices = notices
 		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {
 			s.Extensions = append(s.Extensions, ExtensionStatus{Status: cur.exts[id].Status(), Current: true})

@@ -22,7 +22,7 @@ func (e *Extension) secretsOf(secrets []string) pieces {
 func (e *Extension) accountPieces(a protocol.Account) pieces {
 	var settings []string
 	if e.opts.SettingsSecrets != nil && len(a.Settings) > 0 {
-		settings = e.opts.SettingsSecrets(a.Settings)
+		settings = e.settingsSecrets(a)
 	}
 	return e.secretsOf(protocol.AccountSecretsWith(a, settings))
 }

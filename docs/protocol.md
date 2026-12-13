@@ -1749,8 +1749,10 @@ are core's, not the body's: `model` (which core may have renamed), `stream`, `op
 parser for its format (the `next/format` packages; for `gemini.generate_content` with the
 request's `model` and `stream`), takes `items`, `tools` and `origin` from the result and keeps
 the call's other fields. The Go SDK does this before the handler runs (`nativeonly.Parse` in `next/protocol/nativeonly`),
-so a handler gets the same request as from a full call. `count_tokens` and `endpoint` calls and
-session turns always carry the full request.
+so a handler gets the same request as from a full call, except that an extension whose
+`sdk.Extension.SendsNative` lists the call's `native.format`, because it sends that body upstream as it
+came, gets no `items`, `tools` or `origin` and the SDK does not parse the body. `count_tokens` and
+`endpoint` calls and session turns always carry the full request.
 
 ## Events
 

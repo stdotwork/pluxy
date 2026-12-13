@@ -80,7 +80,7 @@ func TestShutdownClosesEveryConnection(t *testing.T) {
 	}
 }
 
-func startServe(t *testing.T, ext Extension) (socket string, stdin io.WriteCloser, done <-chan error) {
+func startServe(t testing.TB, ext Extension) (socket string, stdin io.WriteCloser, done <-chan error) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "pluxy-sdk-") // short: unix socket paths are limited
 	if err != nil {
@@ -105,7 +105,7 @@ func startServe(t *testing.T, ext Extension) (socket string, stdin io.WriteClose
 	return socket, inW, errc
 }
 
-func dial(t *testing.T, socket string) net.Conn {
+func dial(t testing.TB, socket string) net.Conn {
 	t.Helper()
 	conn, err := net.Dial("unix", socket)
 	if err != nil {

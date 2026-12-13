@@ -231,6 +231,10 @@ type Extension struct {
 	// EndpointFormats, reported in describe (protocol minor version 59), are the native formats
 	// of the endpoint calls Endpoint serves; empty: core sends it every endpoint call.
 	EndpointFormats []string
+	// SendsNative lists the native formats whose generate requests Generate sends upstream as
+	// they came, reading none of Request.Items, Tools or Origin. For a native-only call in one of
+	// them the SDK leaves those three unparsed, so the handler gets them empty.
+	SendsNative []string
 	// Check, when set, checks an account without generating anything (protocol minor version
 	// 4). Core calls it when it starts, and when a reload or a login adds or changes an account.
 	Check CheckHandler
@@ -553,7 +557,7 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	var err error
 	if h == nil {
 		err = &llm.Error{Code: llm.CodeUnsupported, Message: none, Scope: llm.ScopeRequest}
-	} else if call.NativeOnly {
+	} else if call.NativeOnly && !s.sendsNative(c.Request) {
 		if perr := nativeonly.Parse(&c.Request); perr != nil {
 			err = &llm.Error{Code: llm.CodeInternal, Message: "the request's native body does not parse: " + perr.Error()}
 		} else {
@@ -886,6 +890,10 @@ func runTurn(ctx context.Context, sess Session, c Call, out *Stream) (err error)
 		}
 	}()
 	return sess.Turn(ctx, c, out)
+}
+
+func (s *server) sendsNative(req llm.Request) bool {
+	return req.Native != nil && slices.Contains(s.ext.SendsNative, req.Native.Format)
 }
 
 func (s *server) secretCredential(a *protocol.Account) *protocol.Credential {

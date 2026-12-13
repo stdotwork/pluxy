@@ -35,6 +35,9 @@ type Request struct {
 	// another extension, and not derivable from the key. Empty when the client sent no key. An
 	// extension that keeps state from replies across requests keys it by Caller.
 	Caller string `json:"caller,omitempty"`
+	// StreamUsage is core's own record, never sent: a Chat client asked for a usage chunk at the
+	// end of its stream (stream_options.include_usage), as its parser read from the body.
+	StreamUsage bool `json:"-"`
 }
 
 const (
