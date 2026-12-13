@@ -17,9 +17,8 @@ can serve the others too.
 The goal is a working product that does this whole job well, not a copy of another one.
 CLIProxyAPI, its desktop app EasyCLIProxyAPI, their forks and plugins, and other routers and
 products are references: take what they do well, do it properly (by each provider's own docs, not
-by repeating another tool's workarounds), and leave out what is not worth it. Someone moving from
-CLIProxyAPI should find the features and settings they rely on, and be able to bring their setup
-across.
+by repeating another tool's workarounds), and leave out what is not worth it. pluxy doing its own job well comes
+before making it easy to move a CLIProxyAPI setup across.
 
 It is built the way the Pi coding agent is built: a small core, and everything else an extension a
 person adds when they want it, without a restart. Nothing runs until it is installed, so what runs
