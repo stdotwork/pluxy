@@ -12,7 +12,7 @@ panel for it. All three are in `next/`, and all new work goes there.
 | `next/app/` | The desktop app: the UI kit's second build, in a Tauri 2 window |
 | `next/app-tools/` | Native programs the desktop app runs on demand, and the libraries they share: a cargo workspace of its own |
 | `next/ui/` | The UI kit, and the web panel, its browser build, which core embeds |
-| `next/extensions/` | Provider extensions: separate programs, one per kind of upstream, that core starts |
+| `next/extensions/` | The extensions that come with pluxy: providers (one program per kind of upstream, which core starts) and others, such as quota readers and Secret guard |
 | `next/corpus/` | The differential test corpus: pluxy's replies against replies recorded from CLIProxyAPI |
 | `next/protocol/` | The extension protocol between core and extensions |
 
@@ -145,7 +145,7 @@ A pull request's run is the fast checks only: build, vet (also cross-compiled fo
 comment and docs checks, the UI's and the app's type check, lint and unit tests, the app's Rust
 checks, and the Go tests without `-race`, e2e, corpus and conformance (`make test-quick`). The heavy
 jobs (the `-race` suite, browser tests, bench, the Windows core job, the Linux native shards, the
-Windows and macOS workflows and the app tools pack) run in every merge-queue group whose change
+platform workflows and the app tools pack) run in every merge-queue group whose change
 reaches them. Label a PR `full-ci` to run them on the PR too; adding the label reruns its checks.
 A manual run on the branch of a workflow that has `workflow_dispatch` also works. Label a PR whose
 change is mainly native or platform code, so failures show before it is queued; docs, core-only and

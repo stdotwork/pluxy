@@ -10,9 +10,7 @@ moved to another file or language; *follows* is the same rules or behaviour writ
 
 The web panel formerly in `extensions/panel/`, from
 <https://github.com/router-for-me/Cli-Proxy-API-Management-Center>. It was removed when the web
-panel in `next/ui` replaced it. `next/ui` keeps one thing from it: `niceCeil` and `axisMax` in
-`next/ui/kit/trafficChart.tsx`, adapted from `src/features/dashboard/utils.ts` (the same step ladder
-and rounding, with the comments rewritten). Licence text, as it was in
+panel in `next/ui` replaced it. `next/` keeps no code from it. Licence text, as it was in
 `extensions/panel/LICENSE`:
 
 ~~~text
@@ -50,15 +48,8 @@ removed when the new core in `next/` replaced it. `next/` keeps from it:
 - adapted: the model lists of the antigravity, claude, codex, devin, gemini, kimi, meta and xai
   extensions, made from its model catalog in `internal/registry/` (`models.json` and
   `devin_models.json`);
-- adapted: `next/internal/route/sanitize.go`, from `sdk/cliproxy/auth/selector.go`. Its 17 regular
-  expressions are copied unchanged and the redaction steps, the list of error texts and the
-  256-character cut follow the original step by step, split into two functions. Two patterns the
-  original defines but never uses are left out;
-- copied, into a new test function: the 63 cases of `next/internal/route/sanitize_test.go`, from
-  `TestExtractUpstreamErrorSummary_SanitizationAndTruncation` in
-  `sdk/api/handlers/handlers_error_response_test.go` and
-  `TestExtractUpstreamErrorSummary_AuthPackageDirectSanitization` in
-  `sdk/cliproxy/auth/conductor_selection_cooldown_test.go`;
+- follows: the 256-character cut of an upstream error summary in `next/internal/route/sanitize.go`
+  follows `sdk/cliproxy/auth/selector.go`;
 - adapted: the Codex `apply_patch` parameter schema and instruction text in
   `next/extensions/xai/patch.go` and `next/format/internal/clienttools/clienttools.go` are the
   constants of `internal/client/codex/apply-patch/tool.go` byte for byte, and the description each
