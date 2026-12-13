@@ -33,34 +33,31 @@ afterEach(async () => {
 const SETTINGS: CoreSettings = {
   routing: {
     strategy: "round-robin",
-    "session-affinity": false,
-    "session-affinity-ttl": "1h",
-    "force-model-prefix": false,
-    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
-    cooldown: {
-      "disable-cooling": false,
-      "transient-error-cooldown-seconds": 0,
-      "quota-response-mode": "retryable",
-    },
+    session_affinity: { enabled: false, ttl_ms: 3_600_000 },
+    force_model_prefix: false,
+    max_attempts: 0,
+    max_accounts: 0,
+    max_wait_ms: 0,
+    request_retry: null,
+    disable_cooling: false,
+    transient_error_cooldown_ms: 0,
+    quota_response_mode: "retryable",
     nonstream_keepalive_ms: 15000,
     pause_provider_after: 5,
     max_provider_attempts: 3,
+    quota_refresh_ms: 1_800_000,
+    explain: true,
   },
-  observability: {
-    logs: {
-      "logging-to-file": false,
-      "logs-max-total-size-mb": 0,
-      "request-log": false,
-      "error-logs-max-files": 10,
-    },
-    usage: { "usage-statistics-enabled": true, keep_days: 90 },
-  },
+  logs: { to_file: false, max_total_size_mb: 0, request_log: false, error_logs_max_files: 10 },
+  usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  drop_policy: "report",
   token_count_estimate: true,
-  "proxy-url": "",
-  "trusted-proxies": [],
-  model_names: {},
+  proxy_url: "",
+  trusted_proxies: [],
+  cors: { allowed_origins: [] },
+  extensions: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
   tls: { enable: false, cert: "", key: "" },
@@ -110,8 +107,8 @@ function world(
             error: { code: "conflict", message: "settings changed since you read them" },
           };
         }
-        if (patch.model_names) {
-          current = { ...current, model_names: { ...current.model_names, ...patch.model_names } };
+        if (patch.extensions) {
+          current = { ...current, extensions: { ...current.extensions, ...patch.extensions } };
         }
         if ("payload" in patch) {
           current = { ...current, payload: patch.payload };
@@ -360,7 +357,7 @@ test("Model names: open editor, add rename keeping display_name, save PATCH body
       { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
     ],
     settings: {
-      model_names: {
+      extensions: {
         "pluxy/claude": {
           model_alias: [{ name: "claude-opus-4", alias: "opus", display_name: "Opus" }],
         },
@@ -392,7 +389,7 @@ test("Model names: open editor, add rename keeping display_name, save PATCH body
   await press(buttonByText(dialog, "Save"));
   expect(w.patches()).toEqual([
     {
-      model_names: {
+      extensions: {
         "pluxy/claude": {
           model_alias: [
             { name: "claude-opus-4", alias: "opus", display_name: "Opus" },
@@ -429,7 +426,7 @@ test("Model names: hidden patterns add and save", async () => {
 
   expect(w.patches()).toEqual([
     {
-      model_names: {
+      extensions: {
         "pluxy/gemini": {
           model_alias: [],
           excluded_models: ["gemini-*-preview"],
@@ -788,7 +785,7 @@ test("Model names: save refuses without PATCH when the service changed elsewhere
       { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
     ],
     settings: {
-      model_names: {
+      extensions: {
         "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] },
       },
     },
@@ -804,7 +801,7 @@ test("Model names: save refuses without PATCH when the service changed elsewhere
   const dialog = must(all(root, "dialog")[0], "dialog");
 
   w.setSettings({
-    model_names: {
+    extensions: {
       "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "big" }] },
     },
   });
@@ -1283,7 +1280,7 @@ test("CAS: another client changes the same service's model names between read an
       { id: "claude-sonnet-4-5", upstream: "claude-sonnet-4-5", extension: "pluxy/claude", accounts: ["a1"] },
     ],
     settings: {
-      model_names: {
+      extensions: {
         "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] },
       },
     },
@@ -1291,7 +1288,7 @@ test("CAS: another client changes the same service's model names between read an
       if (c.method === "PATCH" && !raced) {
         raced = true;
         w.setSettings({
-          model_names: {
+          extensions: {
             "pluxy/claude": {
               model_alias: [
                 { name: "claude-opus-4", alias: "big" },
@@ -1312,7 +1309,7 @@ test("CAS: another client changes the same service's model names between read an
   await press(buttonByText(dialog, "Save"));
 
   expect(w.patches()).toHaveLength(1);
-  expect(w.settings().model_names["pluxy/claude"]).toEqual({
+  expect(w.settings().extensions["pluxy/claude"]).toEqual({
     model_alias: [
       { name: "claude-opus-4", alias: "big" },
       { name: "claude-sonnet-4-5", alias: "fast" },
@@ -1617,7 +1614,7 @@ test("Model names: a rename's display name and Show the new name in replies are 
   const w = world({
     models: [{ id: "opus", upstream: "claude-opus-4", extension: "pluxy/claude", accounts: ["a1"] }],
     settings: {
-      model_names: { "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] } },
+      extensions: { "pluxy/claude": { model_alias: [{ name: "claude-opus-4", alias: "opus" }] } },
     },
   });
   const { root } = await w.mount();
@@ -1629,7 +1626,7 @@ test("Model names: a rename's display name and Show the new name in replies are 
   await press(buttonByText(dialog, "Save"));
   expect(w.patches()).toEqual([
     {
-      model_names: {
+      extensions: {
         "pluxy/claude": {
           model_alias: [{ name: "claude-opus-4", alias: "opus", display_name: "Opus", force_mapping: true }],
           excluded_models: [],
@@ -1648,7 +1645,7 @@ test("Model names: hidden patterns say what they match among every model the ser
       { id: "pro", upstream: "gemini-2.5-pro", extension: "pluxy/gemini", accounts: ["g1"] },
       { id: "gpt-4o", upstream: "gpt-4o", extension: "pluxy/openai-compatible", accounts: ["o1"] },
     ],
-    settings: { model_names: { "pluxy/gemini": { excluded_models: ["*-preview"] } } },
+    settings: { extensions: { "pluxy/gemini": { excluded_models: ["*-preview"] } } },
     answer: (call) => {
       if (call.method === "GET" && call.path === "/accounts")
         return {
@@ -1710,7 +1707,7 @@ test("Model names: hidden patterns say what they match among every model the ser
   await press(buttonByText(dialog, "Hide all"));
   await press(buttonByText(dialog, "Save"));
   expect(w.patches()).toEqual([
-    { model_names: { "pluxy/gemini": { model_alias: [], excluded_models: ["*"] } }, base_hash: "sha256:1" },
+    { extensions: { "pluxy/gemini": { model_alias: [], excluded_models: ["*"] } }, base_hash: "sha256:1" },
   ]);
   expect(rowByName(root, "Gemini").textContent).toContain("Every model hidden");
 });
@@ -1767,4 +1764,14 @@ test("a rule saved again after a save that timed out but landed late is listed o
 
   expect(all(root, "dialog")).toHaveLength(0);
   expect(w.settings().payload).toEqual({ default: [rule] });
+});
+
+test("Refuse a request pluxy cannot pass on whole reads and sends drop_policy", async () => {
+  const w = world({ settings: { drop_policy: "reject" } });
+  const { root } = await w.mount();
+  const box = () => must(all(rowByName(root, "Refuse a request pluxy cannot pass on whole"), "input")[0]);
+  expect(box().checked).toBe(true);
+  await flip(box(), false);
+  await settle();
+  expect(w.patches()).toContainEqual(expect.objectContaining({ drop_policy: "report" }));
 });

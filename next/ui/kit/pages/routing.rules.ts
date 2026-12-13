@@ -1,4 +1,3 @@
-import type { ConfigDocument } from "../api/config";
 import type { CoreSettings, RoutingStrategies, SettingsChange } from "../api/settings";
 import { strings } from "../strings";
 
@@ -20,13 +19,15 @@ const t = strings("routing.rules", {
   affinity: "Keep a conversation on one account",
   affinityAbout:
     "Keeps a coding tool's conversation on the account it started on, so the AI service's cache keeps working.",
-  ttl: "Release a quiet conversation after",
-  ttlAbout: "How long after its last request a conversation keeps its account, such as 1h or 30m.",
+  ttl: "Release a quiet conversation after (minutes)",
+  ttlAbout: "How long after its last request a conversation keeps its account.",
   rounds: "Extra rounds when every account fails",
   roundsAbout: "Empty: pluxy decides.",
   roundsPlaceholder: "Automatic",
   perRound: "Accounts to try per round",
   perRoundAbout: "0 tries every account.",
+  attempts: "Most tries per request",
+  attemptsAbout: "Every try at an AI service counts, the first too. 0: no fixed limit.",
   longestWait: "Longest wait for a free account (seconds)",
   longestWaitAbout: "0 never waits; the request fails at once.",
   rest: "Rest an account after it fails",
@@ -34,6 +35,12 @@ const t = strings("routing.rules", {
   providerError: "Rest after an AI service error (seconds)",
   providerErrorAbout: "0 uses pluxy's own wait, from 1 second up to a minute; -1 never rests.",
   limitResets: "Show tools when a limit resets",
+  quotaRefresh: "Read each account's limits again after (minutes)",
+  quotaRefreshAbout:
+    "How old an account's usage reading may get before pluxy asks the AI service again, so Home and the soonest-reset choice stay current. 0 never reads it.",
+  explain: "Say in replies how pluxy routed them",
+  explainAbout:
+    "Adds the X-Pluxy-* headers (the account, provider and tries) and pluxy's part of error replies. Off, replies look as the AI service sent them.",
   limitResetsAbout:
     'When every account is out until a reset, tools such as Codex show the AI service\'s "limit reached" message with its reset time.',
   pauseAfter: "Pause an AI service after this many failures in a row",
@@ -65,124 +72,53 @@ export type RuleKind = "strategy" | "switch" | "text" | "number";
 export interface RuleDef {
   key: string;
   kind: RuleKind;
-  file: Partial<Record<ConfigDocument["format"], string>>;
   min?: number;
   max?: number;
   whole?: boolean;
   nullable?: boolean;
-  jsonOnly?: boolean;
   perShown?: number;
   defaultValue?: number;
 }
 
+const MONTH_SECONDS = 2_592_000;
+
 export const RULES: readonly RuleDef[] = [
-  {
-    key: "routing.strategy",
-    kind: "strategy",
-    file: { json: "routing.strategy", yaml: "routing.strategy" },
-  },
-  {
-    key: "routing.session-affinity",
-    kind: "switch",
-    file: { json: "routing.session_affinity.enabled", yaml: "routing.session-affinity" },
-  },
-  {
-    key: "routing.session-affinity-ttl",
-    kind: "text",
-    file: { json: "routing.session_affinity.ttl_ms", yaml: "routing.session-affinity-ttl" },
-  },
-  {
-    key: "routing.retry.request-retry",
-    kind: "number",
-    file: { json: "routing.request_retry", yaml: "routing.retry.request-retry" },
-    min: 0,
-    whole: true,
-    nullable: true,
-  },
-  {
-    key: "routing.retry.max-retry-credentials",
-    kind: "number",
-    file: { json: "routing.max_accounts", yaml: "routing.retry.max-retry-credentials" },
-    min: 0,
-    whole: true,
-  },
-  {
-    key: "routing.retry.max-retry-interval",
-    kind: "number",
-    file: { json: "routing.max_wait_ms", yaml: "routing.retry.max-retry-interval" },
-    min: 0,
-  },
-  {
-    key: "routing.cooldown.disable-cooling",
-    kind: "switch",
-    file: { json: "routing.disable_cooling", yaml: "routing.cooldown.disable-cooling" },
-  },
-  {
-    key: "routing.cooldown.transient-error-cooldown-seconds",
-    kind: "number",
-    file: {
-      json: "routing.transient_error_cooldown_ms",
-      yaml: "routing.cooldown.transient-error-cooldown-seconds",
-    },
-    min: -1,
-  },
-  {
-    key: "routing.cooldown.quota-response-mode",
-    kind: "switch",
-    file: { json: "routing.quota_response_mode", yaml: "routing.cooldown.quota-response-mode" },
-  },
-  {
-    key: "routing.pause_provider_after",
-    kind: "number",
-    file: { json: "routing.pause_provider_after" },
-    min: 0,
-    whole: true,
-    jsonOnly: true,
-  },
-  {
-    key: "routing.max_provider_attempts",
-    kind: "number",
-    file: { json: "routing.max_provider_attempts" },
-    min: 0,
-    whole: true,
-    jsonOnly: true,
-  },
-  {
-    key: "routing.nonstream_keepalive_ms",
-    kind: "number",
-    file: { json: "routing.nonstream_keepalive_ms" },
-    min: 0,
-    max: 2_592_000,
-    jsonOnly: true,
-    perShown: 1000,
-  },
+  { key: "routing.strategy", kind: "strategy" },
+  { key: "routing.session_affinity.enabled", kind: "switch" },
+  { key: "routing.session_affinity.ttl_ms", kind: "number", min: 1, max: 43_200, perShown: 60_000 },
+  { key: "routing.request_retry", kind: "number", min: 0, max: 1000, whole: true, nullable: true },
+  { key: "routing.max_accounts", kind: "number", min: 0, whole: true },
+  { key: "routing.max_attempts", kind: "number", min: 0, whole: true },
+  { key: "routing.max_wait_ms", kind: "number", min: 0, max: MONTH_SECONDS, perShown: 1000 },
+  { key: "routing.disable_cooling", kind: "switch" },
+  { key: "routing.transient_error_cooldown_ms", kind: "number", min: -1, max: MONTH_SECONDS, perShown: 1000 },
+  { key: "routing.quota_response_mode", kind: "switch" },
+  { key: "routing.pause_provider_after", kind: "number", min: 0, whole: true },
+  { key: "routing.max_provider_attempts", kind: "number", min: 0, whole: true },
+  { key: "routing.quota_refresh_ms", kind: "number", min: 0, max: 43_200, perShown: 60_000 },
+  { key: "routing.explain", kind: "switch" },
+  { key: "routing.nonstream_keepalive_ms", kind: "number", min: 0, max: MONTH_SECONDS, perShown: 1000 },
   {
     key: "routing.timeouts.header_ms",
     kind: "number",
-    file: { json: "routing.timeouts.header_ms" },
     min: 0,
-    max: 2_592_000,
-    jsonOnly: true,
+    max: MONTH_SECONDS,
     perShown: 1000,
     defaultValue: 60_000,
   },
   {
     key: "routing.timeouts.idle_ms",
     kind: "number",
-    file: { json: "routing.timeouts.idle_ms" },
     min: 0,
-    max: 2_592_000,
-    jsonOnly: true,
+    max: MONTH_SECONDS,
     perShown: 1000,
     defaultValue: 300_000,
   },
   {
     key: "routing.timeouts.total_ms",
     kind: "number",
-    file: { json: "routing.timeouts.total_ms" },
     min: 0,
-    max: 2_592_000,
-    jsonOnly: true,
+    max: MONTH_SECONDS,
     perShown: 1000,
     defaultValue: 600_000,
   },
@@ -196,21 +132,24 @@ export interface RuleWords {
 
 const WORDS: Record<string, () => RuleWords> = {
   "routing.strategy": () => ({ name: t("strategy"), about: "" }),
-  "routing.session-affinity": () => ({ name: t("affinity"), about: t("affinityAbout") }),
-  "routing.session-affinity-ttl": () => ({ name: t("ttl"), about: t("ttlAbout") }),
-  "routing.retry.request-retry": () => ({
+  "routing.session_affinity.enabled": () => ({ name: t("affinity"), about: t("affinityAbout") }),
+  "routing.session_affinity.ttl_ms": () => ({ name: t("ttl"), about: t("ttlAbout") }),
+  "routing.request_retry": () => ({
     name: t("rounds"),
     about: t("roundsAbout"),
     placeholder: t("roundsPlaceholder"),
   }),
-  "routing.retry.max-retry-credentials": () => ({ name: t("perRound"), about: t("perRoundAbout") }),
-  "routing.retry.max-retry-interval": () => ({ name: t("longestWait"), about: t("longestWaitAbout") }),
-  "routing.cooldown.disable-cooling": () => ({ name: t("rest"), about: t("restAbout") }),
-  "routing.cooldown.transient-error-cooldown-seconds": () => ({
+  "routing.max_accounts": () => ({ name: t("perRound"), about: t("perRoundAbout") }),
+  "routing.max_attempts": () => ({ name: t("attempts"), about: t("attemptsAbout") }),
+  "routing.max_wait_ms": () => ({ name: t("longestWait"), about: t("longestWaitAbout") }),
+  "routing.disable_cooling": () => ({ name: t("rest"), about: t("restAbout") }),
+  "routing.transient_error_cooldown_ms": () => ({
     name: t("providerError"),
     about: t("providerErrorAbout"),
   }),
-  "routing.cooldown.quota-response-mode": () => ({ name: t("limitResets"), about: t("limitResetsAbout") }),
+  "routing.quota_response_mode": () => ({ name: t("limitResets"), about: t("limitResetsAbout") }),
+  "routing.quota_refresh_ms": () => ({ name: t("quotaRefresh"), about: t("quotaRefreshAbout") }),
+  "routing.explain": () => ({ name: t("explain"), about: t("explainAbout") }),
   "routing.pause_provider_after": () => ({ name: t("pauseAfter"), about: t("pauseAfterAbout") }),
   "routing.max_provider_attempts": () => ({ name: t("providerAttempts"), about: t("providerAttemptsAbout") }),
   "routing.nonstream_keepalive_ms": () => ({ name: t("keepalive"), about: t("keepaliveAbout") }),
@@ -279,22 +218,22 @@ export function nest(key: string, value: unknown): SettingsChange {
 }
 
 export function switchOn(key: string, value: unknown): boolean {
-  if (key === "routing.cooldown.disable-cooling") return value !== true;
-  if (key === "routing.cooldown.quota-response-mode") return value === "usage-limit";
+  if (key === "routing.disable_cooling") return value !== true;
+  if (key === "routing.quota_response_mode") return value === "usage-limit";
   return value === true;
 }
 
 export function switchValue(key: string, on: boolean): boolean | string {
-  if (key === "routing.cooldown.disable-cooling") return !on;
-  if (key === "routing.cooldown.quota-response-mode") return on ? "usage-limit" : "retryable";
+  if (key === "routing.disable_cooling") return !on;
+  if (key === "routing.quota_response_mode") return on ? "usage-limit" : "retryable";
   return on;
 }
 
 export const numberText = (value: unknown, perShown = 1) =>
-  typeof value === "number" ? String(value / perShown) : "";
+  typeof value !== "number" ? "" : value < 0 ? String(value) : String(value / perShown);
 
 export const fromShown = (shown: number | null, perShown = 1) =>
-  shown === null ? null : Math.round(shown * perShown);
+  shown === null ? null : shown < 0 ? shown : Math.round(shown * perShown);
 
 export function parseNumber(
   def: Pick<RuleDef, "min" | "max" | "whole" | "nullable" | "perShown">,

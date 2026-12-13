@@ -40,7 +40,7 @@ func TestVerifyRequestLogLifecycleAcrossConcurrentPaths(t *testing.T) {
 		},
 	})
 	c := &mcore{base: base, path: path}
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": true}}`)
 	cases := []struct {
 		name, path, body string
 		failed           bool

@@ -152,7 +152,7 @@ export function RequestsPage() {
   const settings = useLoad(api.coreSettings);
   const summary = useLoad(() => api.usage("since=30d&bucket=24h"));
   const naming = useNaming(accounts.data?.accounts);
-  const requestLog = settings.data?.observability.logs["request-log"];
+  const requestLog = settings.data?.logs.request_log;
   const [list, setList] = useState<List>();
   const [failure, setFailure] = useState<string>();
   const [reading, setReading] = useState(true);

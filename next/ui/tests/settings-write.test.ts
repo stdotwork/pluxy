@@ -12,7 +12,7 @@ function fakeCore(start: { strategy: string; affinity: boolean }) {
   const view = () =>
     ({
       hash: state.hash,
-      routing: { strategy: state.strategy, "session-affinity": state.affinity },
+      routing: { strategy: state.strategy, session_affinity: { enabled: state.affinity, ttl_ms: 3_600_000 } },
     }) as unknown as CoreSettings;
   const bump = () => {
     state = { ...state, hash: `sha256:${Number(state.hash.slice(7)) + 1}` };
@@ -31,9 +31,12 @@ function fakeCore(start: { strategy: string; affinity: boolean }) {
         if (change.base_hash && change.base_hash !== state.hash) {
           return { status: 409, error: { code: "conflict", message: "the config file changed" } };
         }
-        const routing = (change as { routing?: { strategy?: string; "session-affinity"?: boolean } }).routing;
+        const routing = (
+          change as { routing?: { strategy?: string; session_affinity?: { enabled?: boolean } } }
+        ).routing;
         if (routing?.strategy !== undefined) state.strategy = routing.strategy;
-        if (routing?.["session-affinity"] !== undefined) state.affinity = routing["session-affinity"];
+        if (routing?.session_affinity?.enabled !== undefined)
+          state.affinity = routing.session_affinity.enabled;
         bump();
         return { status: 200, body: view() };
       },
@@ -80,7 +83,7 @@ test("a stale save of another setting goes through on the new version", async ()
   );
   expect(reply.status).toBe(200);
   expect(core.sent.map((c) => c.base_hash)).toEqual(["sha256:1", "sha256:2"]);
-  expect(fresh?.routing).toMatchObject({ "session-affinity": false });
+  expect(fresh?.routing).toMatchObject({ session_affinity: { enabled: false } });
   expect((core.view().routing as { strategy: string }).strategy).toBe("fill-first");
 });
 

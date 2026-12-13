@@ -12,12 +12,12 @@ import (
 func TestCLILogsAndUsageExport(t *testing.T) {
 	c := startManaged(t, false)
 	env := []string{"PLUXY_URL=" + c.base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": true}}`)
 
 	if code, _ := requestWithSecrets(t, c.base, "nobody"); code != http.StatusNotFound {
 		t.Fatalf("pinned to no account: %d", code)
 	}
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": true}}`)
 	code, trace := requestWithSecrets(t, c.base, "")
 	if code != http.StatusOK || trace == "" {
 		t.Fatalf("logged request: %d %q", code, trace)

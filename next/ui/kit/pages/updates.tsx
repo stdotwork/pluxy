@@ -27,14 +27,12 @@ const extensionFields = (checkOn: boolean): Field[] => [
     kind: "switch",
     name: t("updateCheck"),
     about: t("updateCheckAbout"),
-    file: { json: "packages.update_check", yaml: "packages.update_check" },
   },
   {
     key: "packages.auto_update",
     kind: "switch",
     name: t("autoUpdate"),
     about: t("autoUpdateAbout"),
-    file: { json: "packages.auto_update", yaml: "packages.auto_update" },
     disabled: checkOn ? undefined : t("checkOff"),
   },
 ];
@@ -45,8 +43,6 @@ const modelFields = (): Field[] => [
     kind: "switch",
     name: t("catalogueRefresh"),
     about: t("catalogueRefreshAbout"),
-    file: { json: "models.catalogue_refresh" },
-    jsonOnly: true,
   },
 ];
 

@@ -142,7 +142,7 @@ func TestCLIExitCodes(t *testing.T) {
 			t.Errorf("%q: %s; want exit 2", args, r)
 		}
 	}
-	if r := runCLI(t, env, "logs"); r.code != 1 || !strings.Contains(r.stderr, "pluxy settings set observability.logs.logging-to-file=true") {
+	if r := runCLI(t, env, "logs"); r.code != 1 || !strings.Contains(r.stderr, "pluxy settings set logs.to_file=true") {
 		t.Errorf("logs with file logging off: %s; want exit 1 and how to turn it on", r)
 	}
 

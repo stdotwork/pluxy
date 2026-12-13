@@ -391,12 +391,12 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 	if !strings.Contains(accounts, `"proxy_url":"socks5://redacted@`+socks.addr+`"`) {
 		t.Errorf("GET /accounts does not show the account's proxy redacted: %s", accounts)
 	}
-	if !strings.Contains(settings, `"proxy-url":"http://redacted@`+httpProxy.addr+`"`) {
+	if !strings.Contains(settings, `"proxy_url":"http://redacted@`+httpProxy.addr+`"`) {
 		t.Errorf("GET /settings does not show the proxy redacted: %s", settings)
 	}
 
 	var patched json.RawMessage
-	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy-url": "http://redacted@" + httpProxy.addr}, &patched); code != http.StatusOK {
+	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy_url": "http://redacted@" + httpProxy.addr}, &patched); code != http.StatusOK {
 		t.Fatalf("PATCH /settings: status %d", code)
 	}
 	shown["PATCH /settings"] = string(patched)
@@ -414,13 +414,13 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 
 	other := newHTTPProxy(t, false)
 	patched = nil
-	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy-url": "http://redacted@" + other.addr}, &patched); code != http.StatusOK {
+	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy_url": "http://redacted@" + other.addr}, &patched); code != http.StatusOK {
 		t.Fatalf("PATCH /settings to another proxy: status %d", code)
 	}
 	shown["PATCH /settings to another proxy"] = string(patched)
 	settings = read("/settings")
 	shown["GET /settings after"] = settings
-	if !strings.Contains(settings, `"proxy-url":"http://redacted@`+other.addr+`"`) {
+	if !strings.Contains(settings, `"proxy_url":"http://redacted@`+other.addr+`"`) {
 		t.Errorf("GET /settings after the PATCH does not show the other proxy: %s", settings)
 	}
 	var stored struct {

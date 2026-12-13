@@ -40,7 +40,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   const privacy = usePrivacy();
   const files = useLoad(api.errorLogs);
   const settings = useLoad(api.coreSettings);
-  const everyRequest = settings.data?.observability.logs["request-log"] === true;
+  const everyRequest = settings.data?.logs.request_log === true;
   const [field, setField] = useState(props.open?.trace ?? "");
   const [refused, setRefused] = useState(false);
   const [view, setView] = useState<View>();

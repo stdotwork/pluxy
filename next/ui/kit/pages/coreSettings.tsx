@@ -6,10 +6,11 @@ import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
 import { StaleNotice, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import { Button, Notice, useKit } from "../ui";
+import { Button, Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
 import { SettingsColumn, SettingsSearchScope } from "./settingGroup";
+import { SettingsSchemaContext } from "./settingsSchema";
 import { changeSettingGuarded, settingsAfterSave, withSetting } from "./settingsWrite.rules";
 
 export type ChangeSetting = (key: string, value: unknown) => Promise<Reply<CoreSettings>>;
@@ -201,38 +202,42 @@ export function CoreSettingsFrame(props: {
   children: (settings: CoreSettings) => ComponentChildren;
 }) {
   const p = usePrivacy();
+  const { api } = useKit();
+  const schema = useLoad(api.settingsSchema);
   const { settings, fileBroken, notInUse, reload } = props.state;
   return (
-    <SettingsColumn class={props.class}>
-      {fileBroken !== undefined && (
-        <Notice tone="danger">
-          {t("fileBroken", { error: p.text(fileBroken) })} <Button onClick={reload}>{t("tryAgain")}</Button>
-        </Notice>
-      )}
-      {notInUse && (
-        <Notice tone="warn">{t("notInUse", { error: p.text(notInUse.replace(/\.$/, "")) })}</Notice>
-      )}
-      {settings.phase === "loading" ? (
-        <PaneCard kind="loading" title={props.loadingTitle ?? t("loadingSettings")} />
-      ) : !settings.data ? (
-        <PaneCard
-          kind="failed"
-          title={props.failedTitle ?? t("settingsFailed")}
-          details={settings.phase === "failed" ? settings.error : undefined}
-          primary={{ label: t("tryAgain"), onClick: reload }}
-        />
-      ) : (
-        <>
-          {settings.phase === "failed" && (
-            <StaleNotice at={settings.at} error={settings.error} onRetry={reload} />
-          )}
-          {props.search ? (
-            <SettingsSearchScope>{props.children(settings.data)}</SettingsSearchScope>
-          ) : (
-            props.children(settings.data)
-          )}
-        </>
-      )}
-    </SettingsColumn>
+    <SettingsSchemaContext.Provider value={schema.data?.settings}>
+      <SettingsColumn class={props.class}>
+        {fileBroken !== undefined && (
+          <Notice tone="danger">
+            {t("fileBroken", { error: p.text(fileBroken) })} <Button onClick={reload}>{t("tryAgain")}</Button>
+          </Notice>
+        )}
+        {notInUse && (
+          <Notice tone="warn">{t("notInUse", { error: p.text(notInUse.replace(/\.$/, "")) })}</Notice>
+        )}
+        {settings.phase === "loading" ? (
+          <PaneCard kind="loading" title={props.loadingTitle ?? t("loadingSettings")} />
+        ) : !settings.data ? (
+          <PaneCard
+            kind="failed"
+            title={props.failedTitle ?? t("settingsFailed")}
+            details={settings.phase === "failed" ? settings.error : undefined}
+            primary={{ label: t("tryAgain"), onClick: reload }}
+          />
+        ) : (
+          <>
+            {settings.phase === "failed" && (
+              <StaleNotice at={settings.at} error={settings.error} onRetry={reload} />
+            )}
+            {props.search ? (
+              <SettingsSearchScope>{props.children(settings.data)}</SettingsSearchScope>
+            ) : (
+              props.children(settings.data)
+            )}
+          </>
+        )}
+      </SettingsColumn>
+    </SettingsSchemaContext.Provider>
   );
 }

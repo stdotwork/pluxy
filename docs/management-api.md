@@ -287,8 +287,9 @@ to `remote-management.secret-key` when only that is there.
 | `POST /config/validate` | `{"content": "..."}`: checks a document as a reload would, without starting extensions or writing anything, with placeholders put back as `PUT /config` puts them. 200 with `{"valid": true, "notices": [...]}`, the `notices` being what a load logs (a `config.yaml`'s unsupported settings, a JSON config's unknown keys, weak or example client keys), or `{"valid": false, "error": "..."}` for a document core would refuse, including one with a placeholder where its secret is not (see [Placeholders](#placeholders)). A refused document is not a 4xx here; only a placeholder that matches no secret in the file now is 409 `conflict`. 400 `invalid_request` when `content` is missing |
 | `PUT /config` | `{"content": "...", "base_hash": "..."}`: replaces the file with the document and applies it. 200 with the file as `GET /config` shows it. 409 `conflict` when `base_hash` is set and the file has changed since, or a placeholder's secret is no longer in the file; 422 `refused` when core refuses the document, naming the line where it can; a refused document writes nothing |
 | `GET /routing/strategies` | `{"strategies": [...], "selected", "in_use"}`: core's built-in strategies, then those of the packages that are turned on, each with `id` (the value `routing.strategy` takes), `title`, `summary`, `built_in` or `package`, and `selected`. `selected` is the strategy the config names (core's default when it names none); `in_use` is the one routing uses, which is core's default while the selected package strategy is not installed or turned off |
-| `GET /settings` | The basic and routing settings by name (below), `token_count_estimate`, and `hash` (the SHA-256 of the config file as core last loaded it, which the settings shown come from; it differs from `GET /config`'s `hash` while the file holds a change core has not loaded) |
-| `PATCH /settings` | Changes the settings the body names, for example `{"routing": {"strategy": "fill-first"}}`, and replies with all settings as `GET` does. A field left out stays as it is. An optional `base_hash` (a `hash` from `GET /settings`) asks core to save only while the config file still has that hash: 409 `conflict` when it has changed since, including while the file holds a change core has not loaded (the message then says so, with the load's error when it failed), and nothing is written. 400 `invalid_request` for a name or value it does not take |
+| `GET /settings` | Every setting by its name in `config.json` ([below](#settings)), with the value in effect, and `hash` (the SHA-256 of the config file as core last loaded it, which the settings shown come from; it differs from `GET /config`'s `hash` while the file holds a change core has not loaded) |
+| `GET /settings/schema` | `{"settings": [...]}`: each setting `GET` and `PATCH /settings` take, in the order they are listed below, with `name`, `type` (`boolean`, `integer`, `string`, `list` or `object`), `unit` (`ms`, `MB`, `days`, ...), `values` (the words a text setting takes), `min` and `max`, `default` (`null` for none), `restart` (`true` when a change is used only after a restart), `about` (one plain line) and `yaml` (the key in a CLIProxyAPI `config.yaml`; left out when such a file cannot hold it). A name with `<id>` stands for any package ID |
+| `PATCH /settings` | Changes the settings the body names, nested as in `config.json`, for example `{"routing": {"strategy": "fill-first", "max_wait_ms": 30000}}`, and replies with all settings as `GET` does. A setting left out stays as it is; `null` puts it back to its default (`null` for a group, such as `{"routing": {"timeouts": null}}`, puts back every setting in it). An optional `base_hash` (a `hash` from `GET /settings`) asks core to save only while the config file still has that hash: 409 `conflict` when it has changed since, including while the file holds a change core has not loaded (the message then says so, with the load's error when it failed), and nothing is written. 400 `invalid_request` for a value of the wrong type or out of range, and for a name that is not a setting: its message lists the settings with close names, or the new name of one that was renamed |
 
 ### Placeholders
 
@@ -367,56 +368,73 @@ A placeholder is accepted only while the file still holds that secret and core h
 
 ### Settings
 
-`GET /settings` and `PATCH /settings` use these names. A field left out of a `PATCH` stays as it is.
+A setting's name is its key in `config.json`, and its value is in the same unit as there. `GET
+/settings/schema` lists every one, `pluxy settings list` prints them, and the panel's settings pages
+show each name under its row. A `PATCH` takes the settings nested as in the file; a `GET` always
+shows each one, with its default when the file does not set it, except where the table says
+otherwise.
 
-| Setting | JSON config key | Values |
-| --- | --- | --- |
-| `routing.strategy` | `routing.strategy` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset` (a CLIProxyAPI `config.yaml` stores `weighted` as `weighted-round-robin`), or a [package's strategy](protocol.md#routing-strategies-and-virtual-models) as `<package>/<strategy>`, which a `PATCH` takes only while a package that is turned on offers it (`GET /routing/strategies` lists them) |
-| `routing.session-affinity` | `routing.session_affinity.enabled` | `true` or `false` |
-| `routing.session-affinity-ttl` | `routing.session_affinity.ttl_ms` | A duration above zero such as `1h` or `30m`. In a JSON config a `PATCH` of it is refused while session affinity is off |
-| `routing.force-model-prefix` | `routing.force_model_prefix` | `true`: an account with a `prefix` serves its models only under the prefix |
-| `routing.retry.max-retry-credentials` | `routing.max_accounts` | Accounts one request may try in a round; 0 is no limit |
-| `routing.retry.max-retry-interval` | `routing.max_wait_ms` | Seconds one request may wait for a blocked account |
-| `routing.retry.request-retry` | `routing.request_retry` | Rounds a request may run after its first, 0 to 1000. `GET` shows `null` while the config leaves rounds to core's own rules; a `PATCH` cannot set it back to `null` |
-| `routing.cooldown.disable-cooling` | `routing.disable_cooling` | `true`: failures leave no cooldown |
-| `routing.cooldown.transient-error-cooldown-seconds` | `routing.transient_error_cooldown_ms` | Seconds a failing upstream cools down: 0 for core's own backoff, -1 for none, up to 2592000 |
-| `routing.cooldown.quota-response-mode` | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
-| `routing.timeouts` | `routing.timeouts` | Default upstream timeouts of every account in milliseconds: `header_ms`, `idle_ms`, `total_ms`. `0` turns a limit off, a field left out stays, `null` removes them. A request that is not streamed has no `header_ms` limit unless one is set |
-| `routing.nonstream_keepalive_ms` | `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days. `GET` shows the value in effect (default `15000`) |
-| `routing.pause_provider_after` | `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it, a whole number; `0` never pauses. `GET` shows the value in effect (default `5`) |
-| `routing.max_provider_attempts` | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream, a whole number; `0` is no limit. `GET` shows the value in effect (default `3`) |
-| `observability.logs.logging-to-file` | `logs.to_file` | `true` or `false` |
-| `observability.logs.logs-max-total-size-mb` | `logs.max_total_size_mb` | Megabytes the log files may take; 0 is no cap |
-| `observability.logs.request-log` | `logs.request_log` | `true` or `false` |
-| `observability.logs.error-logs-max-files` | `logs.error_logs_max_files` | How many error logs are kept; 0 keeps all |
-| `observability.usage.usage-statistics-enabled` | `usage.enabled` | `true` or `false` |
-| `observability.usage.keep_days` | `usage.keep_days` | UTC days of usage day files kept; `0` keeps everything, up to `1000000` (default `90`) |
-| `models.catalogue_refresh` | `models.catalogue_refresh` | `true` (default) or `false`: whether core refreshes the models.dev catalogue in the background |
-| `models.prices` | `models.prices` | Prices a person enters for models, in US dollars per million tokens: an object keyed by model name, each `{"input", "output"}` with optional `cache_read`, `cache_write` and `reasoning` ([config.md](config.md#models)). A `PATCH` replaces the whole object; `{}` or `null` removes it. A rate below 0 or above 1000000, a name given twice (case and a leading `models/` do not matter), or more than 1000 models is 400 `invalid_request`. `GET` always shows the object |
-| `packages.update_check` | `packages.update_check` | `true` or `false`: whether core checks registries once a day for package updates and revocations |
-| `packages.auto_update` | `packages.auto_update` | `true` or `false`: whether core installs verified package updates after the daily check |
-| `token_count_estimate` | `token_count_estimate` | `true` or `false` |
-| `proxy-url` | `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password. Moving it to another proxy (also by `PUT /config`, or `requests.proxy-url` in a `config.yaml`) is refused (422 `refused`, naming the accounts) while an account without a proxy of its own keeps a key or secret and uses a plain `http://` address, since the new proxy would see them in clear text; an `https://` account only passes through the proxy as a tunnel, so it does not stop the move |
-| `trusted-proxies` | `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `GET` always shows a list (`[]` when none); `[]` removes the key |
-| `model_names` | `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Object keyed by extension ID (`publisher/name`), each `{"model_alias": [...], "excluded_models": [...]}` (`model_alias` entries take `name` and `alias`, with optional `fork`, `display_name` and [`force_mapping`](config.md#force_mapping)). `GET` lists only extensions with either list set. On `PATCH`, a list present replaces it, `[]` removes it, and `null` for an ID removes both |
-| `payload` | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
-| `management_allow_remote` | `management_allow_remote` (`management.allow-remote` in a `config.yaml`) | `true` or `false`: whether the management API also answers computers other than the one core runs on. A change applies at once |
-| `listen` | `listen` (`server.host` and `server.port` in a `config.yaml`) | The address core serves on, as `host:port`; the host may be empty or `0.0.0.0` for every address. A new address must be an address and a port on a host this computer has (else 400); it is written to the file and used the next time core starts. Until then `GET` shows the running address as `listen` (the port core picked, for a config that listens on port 0) and the new one as `listen_after_restart` |
-| `tls` | `tls` (`server.tls` in a `config.yaml`) | HTTPS for `listen`: `{"enable": false, "cert": "", "key": ""}`. When `enable` would be `true`, `cert` and `key` must both be set and load as a certificate and key pair (else 400; relative paths are relative to the config file's folder); turning it off needs no files. A change is written to the file and used the next time core starts; until then `GET` shows the running TLS as `tls` and the new one as `tls_after_restart` |
-| `from_this_computer` | | Read only: `true` when the call came from the computer core runs on |
+| Setting | Values |
+| --- | --- |
+| `routing.strategy` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset` (default; a CLIProxyAPI `config.yaml` stores `weighted` as `weighted-round-robin`), or a [package's strategy](protocol.md#routing-strategies-and-virtual-models) as `<package>/<strategy>`, which a `PATCH` takes only while a package that is turned on offers it (`GET /routing/strategies` lists them) |
+| `routing.session_affinity.enabled` | `true` (default) or `false` |
+| `routing.session_affinity.ttl_ms` | Milliseconds a quiet conversation keeps its account, 1000 to 30 days (default `3600000`). In a JSON config a `PATCH` of it is refused while session affinity is off |
+| `routing.force_model_prefix` | `true`: an account with a `prefix` serves its models only under the prefix |
+| `routing.max_attempts` | Most upstream tries per request, counting the first; `0` (default) is no fixed limit |
+| `routing.max_accounts` | Accounts one request may try in a round; `0` (default) is no limit |
+| `routing.max_wait_ms` | Milliseconds one request may wait for a blocked account, 0 to 30 days (default `0`) |
+| `routing.request_retry` | Rounds a request may run after its first, 0 to 1000. `GET` shows `null` while the config leaves rounds to core's own rules; `null` in a `PATCH` sets that back |
+| `routing.disable_cooling` | `true`: failures leave no cooldown |
+| `routing.transient_error_cooldown_ms` | Milliseconds a failing upstream cools down: `0` (default) for core's own backoff, `-1` for none, up to 30 days |
+| `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
+| `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days (default `15000`) |
+| `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it; `0` never pauses (default `5`) |
+| `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream; `0` is no limit (default `3`) |
+| `routing.quota_refresh_ms` | Milliseconds an account's usage reading may age before core reads it again; `0` never reads it, up to 30 days (default `1800000`) |
+| `routing.explain` | `true` (default): replies carry the `X-Pluxy-*` headers and the `pluxy` member of errors |
+| `routing.timeouts.header_ms`, `routing.timeouts.idle_ms`, `routing.timeouts.total_ms` | Default upstream timeouts of every account in milliseconds, up to 30 days; `0` turns a limit off. `GET` shows only those the config sets (core's own are `60000`, `300000` and `600000`, and a request that is not streamed has no `header_ms` limit unless one is set) |
+| `logs.to_file` | `true` or `false` (default) |
+| `logs.max_total_size_mb` | Megabytes the log files may take; `0` (default) is no cap, up to `1048576` |
+| `logs.request_log` | `true` or `false` (default) |
+| `logs.error_logs_max_files` | How many error logs are kept; `0` keeps all, up to `1000000` (default `10`) |
+| `usage.enabled` | `true` (default) or `false` |
+| `usage.max_events` | Requests the usage record keeps in memory, 1 to `200000` (default `10000`) |
+| `usage.max_age_ms` | Milliseconds the usage record keeps a request in memory, up to 30 days (default `86400000`) |
+| `usage.keep_days` | UTC days of usage day files kept; `0` keeps everything, up to `1000000` (default `90`) |
+| `models.catalogue_refresh` | `true` (default) or `false`: whether core refreshes the models.dev catalogue in the background |
+| `models.prices` | Prices a person enters for models, in US dollars per million tokens: an object keyed by model name, each `{"input", "output"}` with optional `cache_read`, `cache_write` and `reasoning` ([config.md](config.md#models)). A `PATCH` replaces the whole object; `{}` or `null` removes it. A rate below 0 or above 1000000, a name given twice (case and a leading `models/` do not matter), or more than 1000 models is 400 `invalid_request`. `GET` always shows the object |
+| `packages.update_check` | `true` or `false` (default): whether core checks registries once a day for package updates and revocations |
+| `packages.auto_update` | `true` or `false` (default): whether core installs verified package updates after the daily check |
+| `drop_policy` | `report` (default) or `reject`: what happens to a request that would lose part of itself in translation |
+| `token_count_estimate` | `true` (default) or `false` |
+| `proxy_url` | The outbound proxy of every account without its own, shown with `redacted` in place of a user name and password; `""` removes it. Sending the value back as shown keeps the password. Moving it to another proxy (also by `PUT /config`, or `requests.proxy-url` in a `config.yaml`) is refused (422 `refused`, naming the accounts) while an account without a proxy of its own keeps a key or secret and uses a plain `http://` address, since the new proxy would see them in clear text; an `https://` account only passes through the proxy as a tunnel, so it does not stop the move |
+| `trusted_proxies` | IP addresses and CIDR ranges of proxies in front of core. A listed proxy's `X-Forwarded-For` (or `X-Real-IP`) decides where a call comes from, so a proxy that forwards `127.0.0.1` makes its calls count as from this computer (see [Where a call comes from](#where-a-call-comes-from)): list only proxies you run. `[]` removes the key |
+| `cors.allowed_origins` | Origins that may call the client API from a browser, each `scheme://host[:port]` or `"*"` ([config.md](config.md#cors)); `[]` removes the key |
+| `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | Per extension ID (`publisher/name`): `model_alias` entries take `name` and `alias`, with optional `fork`, `display_name` and [`force_mapping`](config.md#force_mapping); `excluded_models` is a list of model name patterns. `GET` lists only extensions with either list set. A list sent replaces it, `[]` removes it, and `null` for an ID removes both |
+| `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
+| `management_allow_remote` | `true` or `false` (default): whether the management API also answers computers other than the one core runs on. A change applies at once |
+| `listen` | The address core serves on, as `host:port`; the host may be empty or `0.0.0.0` for every address. A new address must be an address and a port on a host this computer has (else 400); it is written to the file and used the next time core starts. Until then `GET` shows the running address as `listen` (the port core picked, for a config that listens on port 0) and the new one as `listen_after_restart`. It has no default, so `null` is refused |
+| `tls.enable`, `tls.cert`, `tls.key` | HTTPS for `listen`. When `enable` would be `true`, `cert` and `key` must both be set and load as a certificate and key pair (else 400; relative paths are relative to the config file's folder); turning it off needs no files. A change is written to the file and used the next time core starts; until then `GET` shows the running TLS as `tls` and the new one as `tls_after_restart` |
 
-There is no setting name for `max_attempts`, `quota_refresh_ms` or `explain`: change those in the
-document with `PUT /config`.
+`GET` also shows `from_this_computer` (`true` when the call came from the computer core runs on),
+`hash`, `listen_after_restart` and `tls_after_restart`; a `PATCH` that names one is refused.
 
-In a `config.yaml`, `payload` is at `requests.payload` (or at `payload` when the file has only that),
-`proxy-url` at `requests.proxy-url` (or `proxy-url`), `trusted-proxies` at `server.trusted-proxies`
-(or `trusted-proxies`), `tls` at `server.tls` (or `tls`), and `packages.update_check` and
-`packages.auto_update` under `packages`.
-`routing.timeouts` has no name in a `config.yaml`: a `PATCH` that sets it there is refused with 400
-`invalid_request`, and `null` changes nothing there. `routing.nonstream_keepalive_ms`,
-`routing.pause_provider_after`, `routing.max_provider_attempts`, `models.catalogue_refresh`, `models.prices`, `observability.usage.keep_days` and `model_names` cannot be written to a
-`config.yaml` (`model_names` uses CLIProxyAPI's own key names there): a `PATCH` that sets any of them on a `config.yaml` is
-refused with 409 `conflict`.
+A name that is not a setting is refused with the close names, such as `there is no setting
+"routing.max_wait": did you mean routing.max_wait_ms?`. The names an earlier version took
+(`routing.retry.max-retry-interval`, `observability.logs.logging-to-file`, `proxy-url`,
+`model_names` and the others) are refused with the name that replaced them, and the unit when it
+changed: `routing.max_wait_ms`, `routing.transient_error_cooldown_ms` and
+`routing.session_affinity.ttl_ms` count milliseconds where those counted seconds or took a duration
+such as `1h`.
+
+In a `config.yaml` each setting is written to its CLIProxyAPI key, the `yaml` of `GET
+/settings/schema`: when the file has only the older, top-level spelling of a key (such as
+`max-retry-interval`), that one is changed. `routing.max_wait_ms` and
+`routing.transient_error_cooldown_ms` are written in whole seconds there, so a value that is not a
+whole number of seconds is refused with 409 `conflict`, and `routing.session_affinity.ttl_ms` as a
+duration such as `2h`. A setting with no `yaml` cannot be written to a `config.yaml`: a `PATCH` that
+sets it there is refused with 409 `conflict`, and `null` for it changes nothing there
+(`extensions.<id>` uses CLIProxyAPI's own key names in such a file).
 
 Window ignition moved out of core into the package Keep the prompt cache warm
 (`pluxy/cache-keeper`): a `PATCH` that names `routing.ignition`, with any value and in either kind of
@@ -1528,8 +1546,7 @@ cap may cut them; the client error has no cap. They are recorded whatever `routi
 ## Logs
 
 `GET /logs` and `DELETE /logs` answer 409 `logging_off` while logging to file is off
-(`observability.logs.logging-to-file`, `logs.to_file` in the config file); its `message` names the
-setting. Turn it on with `PATCH /settings`. The error and request log calls read the logs folder
+(`logs.to_file`); its `message` names the setting and the command that turns it on. Turn it on with `PATCH /settings`. The error and request log calls read the logs folder
 either way.
 
 | Call | What it does |

@@ -74,12 +74,17 @@ var commandExamples = map[string][]example{
 		{"pluxy appearance set mode=dark layout.list=cards", "dark, and cards for the lists that have them, in the panel and the app"},
 		{"pluxy appearance set theme=pluxy/paper plans=null", "pick a theme, and let it draw the plan badges again"},
 	},
-	"settings": {
-		{"pluxy settings", "the basic and routing settings with their names and values"},
+	"settings list": {
+		{"pluxy settings list", "every setting with its name, value, default and what it does"},
+		{"pluxy settings list routing", "only the routing settings"},
+	},
+	"settings get": {
+		{"pluxy settings get routing.max_wait_ms", "one setting's value, ready for a script"},
 	},
 	"settings set": {
-		{"pluxy settings set routing.strategy=round-robin", "change one setting, by the name pluxy settings prints"},
-		{"pluxy settings set observability.logs.logging-to-file=true routing.retry.request-retry=3", "change several settings in one go; all change or none"},
+		{"pluxy settings set routing.strategy=round-robin", "change one setting, by the name pluxy settings list prints"},
+		{"pluxy settings set logs.to_file=true routing.request_retry=3", "change several settings in one go; all change or none"},
+		{"pluxy settings set routing.max_wait_ms=null", "put a setting back to its default"},
 	},
 	"key list": {
 		{"pluxy key list", "the client keys that tools use to call pluxy, masked, with their IDs"},

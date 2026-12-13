@@ -318,7 +318,7 @@ func TestUsageStatisticsSwitch(t *testing.T) {
 				t.Fatal("usage statistics are off by default")
 			}
 			chatStatus(t, c.base, clientKey)
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"usage": {"usage-statistics-enabled": false}}}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"usage": {"enabled": false}}`)
 			if c.usageOn(t) {
 				t.Fatal("still on after the change")
 			}
@@ -333,12 +333,12 @@ func TestUsageStatisticsSwitch(t *testing.T) {
 			if p, raw := c.usageEvents(t, ""); p.Enabled || len(p.Events) != 1 {
 				t.Fatalf("while off: %s", raw)
 			}
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"usage": {"usage-statistics-enabled": true}}}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"usage": {"enabled": true}}`)
 			chatStatus(t, c.base, clientKey)
 			if p, raw := c.usageEvents(t, ""); !p.Enabled || len(p.Events) != 2 {
 				t.Fatalf("on again: %s", raw)
 			}
-			if code, b := c.call(t, http.MethodPatch, "/settings", `{"observability": {"usage": {"usage-statistics-enabled": "yes"}}}`); code != http.StatusBadRequest {
+			if code, b := c.call(t, http.MethodPatch, "/settings", `{"usage": {"enabled": "yes"}}`); code != http.StatusBadRequest {
 				t.Fatalf("a non-boolean: status %d: %s", code, b)
 			}
 		})
@@ -348,16 +348,14 @@ func TestUsageStatisticsSwitch(t *testing.T) {
 func (c *mcore) usageOn(t *testing.T) bool {
 	t.Helper()
 	var s struct {
-		Observability struct {
-			Usage struct {
-				Enabled *bool `json:"usage-statistics-enabled"`
-			} `json:"usage"`
-		} `json:"observability"`
+		Usage struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"usage"`
 	}
-	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &s); err != nil || s.Observability.Usage.Enabled == nil {
+	if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &s); err != nil || s.Usage.Enabled == nil {
 		t.Fatalf("settings: %v", err)
 	}
-	return *s.Observability.Usage.Enabled
+	return *s.Usage.Enabled
 }
 
 func TestUsageUpstreamModelAndCancel(t *testing.T) {
