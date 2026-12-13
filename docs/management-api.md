@@ -469,16 +469,22 @@ only on `POST /setup/scan`.
      "address": "127.0.0.1:8317", "running": {"pid": 4242, "unit": "cliproxyapi.service"},
      "last_import": {"at": "2026-11-20T08:30:05Z", "brought": 31, "changed": 3, "not_brought": 6}}
   ],
-  "core": {"listen": "127.0.0.1:8317", "reachable_from_network": false}
+  "core": {"listen": "127.0.0.1:8317", "reachable_from_network": false, "os": "linux"}
 }
 ```
+
+`core.os` is the system core runs on (`linux`, `darwin` or `windows`), so a client can show a command in the
+shell that system has. On `windows`, core names a file under the user's folder as `%USERPROFILE%\...`, in `config` here and in the
+paths of the paste text and of `connect` and `disconnect`, where other systems have `~/...`.
 
 `GET /setup` adds to each client `can_connect` (core can write its settings itself: `claude-code` and
 `codex`, unless `refused`) and `connected_by_pluxy` (core connected it and keeps the file as it was);
 both are left out when false.
 
 `clients` lists eight coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
-`grok-build` and `hermes`. A client's `state` is:
+`grok-build` and `hermes`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
+Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
+`%LOCALAPPDATA%`. A client's `state` is:
 
 - `not-configured`. For `claude-code` and `codex` core reads the file through the tool's add-on (the
   program `connect` runs), so until that add-on is installed they read `not-configured`, and

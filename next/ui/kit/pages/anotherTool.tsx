@@ -39,6 +39,9 @@ const t = strings("anotherTool", {
   claudeApi: "Claude API",
   claudeNote: "Programs built on Anthropic's SDK read these.",
   curl: "Test with curl",
+  shellLabel: "Shell",
+  powershell: "PowerShell",
+  cmd: "Command Prompt",
   noModels: "pluxy serves no models yet.",
   copy: "Copy",
   copied: "Copied",
@@ -87,23 +90,73 @@ function firstModelId(models: readonly ServedModel[] | undefined): string | unde
   return ids[0];
 }
 
-function snippetFor(kind: ExampleId, address: string | undefined, key: string, model: string): string {
-  const origin = address ? baseUrlFor(address, "claude") : ADDRESS_PLACEHOLDER;
-  const openaiBase = address ? baseUrlFor(address, "openai") : `${ADDRESS_PLACEHOLDER}/v1`;
-  switch (kind) {
-    case "gemini":
-      return `export GOOGLE_GEMINI_BASE_URL=${origin}\nexport GEMINI_API_KEY=${key}`;
-    case "openai":
-      return `export OPENAI_BASE_URL=${openaiBase}\nexport OPENAI_API_KEY=${key}`;
-    case "claude":
-      return `export ANTHROPIC_BASE_URL=${origin}\nexport ANTHROPIC_AUTH_TOKEN=${key}`;
-    case "curl":
+type Shell = "posix" | "powershell" | "cmd";
+
+function exportLines(shell: Shell, pairs: readonly [string, string][]): string {
+  switch (shell) {
+    case "posix":
+      return pairs.map(([name, value]) => `export ${name}=${value}`).join("\n");
+    case "powershell":
+      return pairs.map(([name, value]) => `$env:${name} = "${value}"`).join("\n");
+    case "cmd":
+      return pairs.map(([name, value]) => `set "${name}=${value}"`).join("\n");
+  }
+}
+
+function curlLines(shell: Shell, openaiBase: string, key: string, model: string): string {
+  const body = `{"model": "${model}", "messages": [{"role": "user", "content": "Hi"}]}`;
+  switch (shell) {
+    case "posix":
       return [
         `curl ${openaiBase}/chat/completions \\`,
         `  -H "Authorization: Bearer ${key}" \\`,
         `  -H "Content-Type: application/json" \\`,
-        `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hi"}]}'`,
+        `  -d '${body}'`,
       ].join("\n");
+    case "powershell":
+      return [
+        `Invoke-RestMethod -Method Post -Uri "${openaiBase}/chat/completions" \``,
+        `  -Headers @{ Authorization = "Bearer ${key}" } \``,
+        `  -ContentType "application/json" \``,
+        `  -Body '${body}'`,
+      ].join("\n");
+    case "cmd":
+      return [
+        `curl.exe ${openaiBase}/chat/completions ^`,
+        `  -H "Authorization: Bearer ${key}" ^`,
+        `  -H "Content-Type: application/json" ^`,
+        `  -d "${body.replaceAll('"', '\\"')}"`,
+      ].join("\n");
+  }
+}
+
+function snippetFor(
+  kind: ExampleId,
+  address: string | undefined,
+  key: string,
+  model: string,
+  shell: Shell = "posix",
+): string {
+  const origin = address ? baseUrlFor(address, "claude") : ADDRESS_PLACEHOLDER;
+  const openaiBase = address ? baseUrlFor(address, "openai") : `${ADDRESS_PLACEHOLDER}/v1`;
+  switch (kind) {
+    case "gemini":
+      return exportLines(shell, [
+        ["GOOGLE_GEMINI_BASE_URL", origin],
+        ["GEMINI_API_KEY", key],
+      ]);
+    case "openai":
+      return exportLines(shell, [
+        ["OPENAI_BASE_URL", openaiBase],
+        ["OPENAI_API_KEY", key],
+      ]);
+    case "claude":
+      return exportLines(shell, [
+        ["ANTHROPIC_BASE_URL", origin],
+        ["ANTHROPIC_AUTH_TOKEN", key],
+      ]);
+    case "curl":
+      return curlLines(shell, openaiBase, key, model);
   }
 }
 
@@ -137,11 +190,13 @@ export function AnotherToolPage() {
   const [activeKey, setActiveKey] = useState<string>();
   const [speaks, setSpeaks] = useState<Speaks>("openai");
   const [example, setExample] = useState<ExampleId>("openai");
+  const [windowsShell, setWindowsShell] = useState<Exclude<Shell, "posix">>("powershell");
 
   const found = setup.data;
   const address = toolsAddress(host.address, found);
   const network = found?.found.core.reachable_from_network;
   const remote = !onThisMachine(host.address);
+  const shell: Shell = found?.found.core.os === "windows" ? windowsShell : "posix";
 
   const existingKeys = keys.data?.keys ?? [];
   const selectedId =
@@ -153,8 +208,8 @@ export function AnotherToolPage() {
 
   const copyKey = activeKey ?? KEY_PLACEHOLDER;
   const shownKey = activeKey ? (p.on ? p.id(activeKey) : activeKey) : KEY_PLACEHOLDER;
-  const copyText = snippetFor(example, address, copyKey, model);
-  const shownText = snippetFor(example, address, shownKey, model);
+  const copyText = snippetFor(example, address, copyKey, model, shell);
+  const shownText = snippetFor(example, address, shownKey, model, shell);
   const note = exampleNote(example, noModels);
 
   const makeKey = async (e: Event) => {
@@ -303,6 +358,22 @@ export function AnotherToolPage() {
             </label>
           ))}
         </div>
+        {shell !== "posix" && (
+          <div class="another-tool-tabs segments" role="radiogroup" aria-label={t("shellLabel")}>
+            {(["powershell", "cmd"] as const).map((item) => (
+              <label key={item} class="segment">
+                <input
+                  type="radio"
+                  name={`${id}-shell`}
+                  value={item}
+                  checked={windowsShell === item}
+                  onChange={() => setWindowsShell(item)}
+                />
+                <span>{t(item)}</span>
+              </label>
+            ))}
+          </div>
+        )}
         <div class="tool-file" data-part="another-tool-example" data-example={example}>
           <div class="tool-file-head">
             <span>{exampleLabel(example)}</span>

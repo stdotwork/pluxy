@@ -14,6 +14,10 @@ func ownedByMe(_ string, fi fs.FileInfo) bool {
 	return ok && int(st.Uid) == os.Getuid()
 }
 
+func fallbackBase() string { return "/tmp" }
+
+func makeFallbackDir(base string) (string, error) { return os.MkdirTemp(base, extDirPrefix) }
+
 func refused(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }

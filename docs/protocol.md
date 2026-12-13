@@ -501,7 +501,7 @@ Windows) and these variables:
 | Variable | Value |
 | --- | --- |
 | `PLUXY_PROTOCOL_VERSIONS` | Protocol versions core speaks, comma-separated, for example `0`. |
-| `PLUXY_SOCKET` | Path of the Unix socket the extension must listen on. Its folder is private to this extension process. |
+| `PLUXY_SOCKET` | Path of the Unix socket the extension must listen on. Its folder is private to this extension process, and the path is short enough for a Unix socket (at most 107 bytes on Windows and Linux): core makes the folder in the temporary folder, or in `/tmp` (`%PUBLIC%` on Windows) when the temporary folder's path is too long. |
 | `PLUXY_EXTENSION_ID` | The manifest `id`, for logs. |
 | `TZ` | Passed on only when core's own environment holds it, empty too, so the program reads local time in the same time zone as core. |
 | `PLUXY_TEST_LOGIN_HOSTS` | Passed on only when core's own environment holds it; only tests set it. With `1`, an extension may take the address of its provider's login or token endpoint from an account's settings, so a test can point it at a fake provider. Without it the extension must use the provider's own hosts: an account's settings must not decide where a login's codes or a refresh token are sent. The Go SDK's `sdk.TestLoginHost` applies the rule. |
@@ -557,7 +557,9 @@ Core removes the folder of `PLUXY_SOCKET` when the program exits. When core itse
 first, the folder stays. On Unix, the first time core starts an extension, it removes such
 folders from the temporary folder: those named `pluxy-ext-` and digits, owned by the same user,
 last changed more than an hour ago, and with no socket in them or a socket that refuses a
-connection. On Windows it removes none yet: it cannot check a folder's owner there.
+connection. On Windows it removes none yet: it cannot check a folder's owner there. Where core made
+the folder in `/tmp` (`%PUBLIC%` on Windows) because the temporary folder's path was too long for a
+socket, it looks there too.
 
 A program must not count on a long life. Core stops a program that has had no calls for a while
 and starts it again for the next call. When a new version of an extension is installed, core

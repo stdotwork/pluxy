@@ -78,7 +78,7 @@ export interface SetupFound {
   clients: SetupClient[];
   sign_ins: SetupSignIn[];
   imports: SetupImport[];
-  core: { listen: string; reachable_from_network: boolean };
+  core: { listen: string; reachable_from_network: boolean; os?: string };
 }
 
 export interface SetupPick {

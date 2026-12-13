@@ -1,3 +1,4 @@
+use crate::merge::keep_line_endings;
 use crate::{json_leaves, merge_value, Merge};
 use pluxy_program::Error;
 use saphyr::{LoadableYamlNode, Scalar, Yaml};
@@ -114,7 +115,7 @@ pub fn edit(
             "the file cannot be changed here without changing other settings in it; nothing was written",
         ));
     }
-    Ok(out.into_bytes())
+    Ok(keep_line_endings(out.into_bytes(), bytes))
 }
 
 fn finished(mut text: String) -> String {

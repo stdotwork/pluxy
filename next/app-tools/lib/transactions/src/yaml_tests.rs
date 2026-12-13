@@ -226,3 +226,14 @@ fn merge_refuses_a_current_file_that_is_not_the_tools() {
         e.message
     );
 }
+
+#[test]
+fn edit_keeps_a_crlf_file_crlf_and_an_lf_file_lf() {
+    let crlf = ORIGINAL.replace('\n', "\r\n");
+    let want = json!({"name": "mine", "count": 4, "list": ["one", "two"], "section": {"x": 1, "y": "two", "z": 9}, "other": {"future": true}});
+    let out = edited(&crlf, &want).unwrap();
+    assert_eq!(p(&out), want);
+    assert!(!out.replace("\r\n", "").contains('\n'), "{out:?}");
+    let lf = edited(ORIGINAL, &want).unwrap();
+    assert!(!lf.contains('\r'), "{lf:?}");
+}
