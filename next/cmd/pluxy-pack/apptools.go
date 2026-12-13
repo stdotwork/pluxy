@@ -9,8 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -189,6 +191,73 @@ func loadClientTools(root string) ([]extension, error) {
 		return nil, fmt.Errorf("no %s app tool with a %s under %s", kindClient, manifestFile, filepath.Join(root, "app-tools"))
 	}
 	return clients, nil
+}
+
+const clientsFromSource = "build"
+
+func cargoTargetDir() string {
+	if dir := os.Getenv("CARGO_TARGET_DIR"); dir != "" {
+		if abs, err := filepath.Abs(dir); err == nil {
+			return abs
+		}
+		return dir
+	}
+	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
+		if cache := strings.TrimSpace(string(out)); cache != "" {
+			return filepath.Join(cache, "pluxy-apptools-target")
+		}
+	}
+	return filepath.Join(os.TempDir(), "pluxy-apptools-target")
+}
+
+func buildClientPrograms(root, work string, platforms []string, stderr io.Writer) (string, error) {
+	host := runtime.GOOS + "/" + runtime.GOARCH
+	if len(platforms) != 1 || platforms[0] != host {
+		return "", fmt.Errorf("-clients %s builds only for the host platform %s; pass -clients <programs> for %s", clientsFromSource, host, strings.Join(platforms, ","))
+	}
+	clients, err := loadClientTools(root)
+	if err != nil {
+		return "", err
+	}
+	var bins, programs []string
+	for _, tool := range clients {
+		program, ok := tool.manifest.Programs[host]
+		if !ok {
+			continue
+		}
+		name := path.Base(program)
+		bins = append(bins, strings.TrimSuffix(name, ".exe"))
+		programs = append(programs, name)
+	}
+	if len(bins) == 0 {
+		return "", fmt.Errorf("no %s app tool names a program for %s", kindClient, host)
+	}
+	target := cargoTargetDir()
+	args := []string{"build", "--release", "--locked", "--target-dir", target}
+	for _, bin := range bins {
+		args = append(args, "--bin", bin)
+	}
+	cmd := exec.Command("cargo", args...)
+	cmd.Dir = filepath.Join(root, "app-tools")
+	cmd.Stdout, cmd.Stderr = stderr, stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("building the %s add-ons in %s: %w (install Rust/Cargo, or pass -clients <programs>)", kindClient, cmd.Dir, err)
+	}
+	goos, goarch, _ := strings.Cut(host, "/")
+	folder := filepath.Join(work, "programs", goos+"-"+goarch)
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return "", err
+	}
+	for _, name := range programs {
+		body, err := os.ReadFile(filepath.Join(target, "release", name))
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(folder, name), body, 0o755); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(work, "programs"), nil
 }
 
 func packClientTools(root, bundled, programs string, platforms []string, signed bool, ix *registryIndex, stdout io.Writer) (int, error) {

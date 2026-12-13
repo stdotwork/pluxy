@@ -40,7 +40,8 @@ GitHub release ([Ways to install a package](#ways-to-install-a-package)).
 ## Packages that come with pluxy
 
 Besides the providers, pluxy's bundled registry carries packages of its own, in
-`next/extensions/`. With `-clients <programs>`, `pluxy-pack` also packs the coding-tool add-ons
+`next/extensions/`. With `-clients <programs>` (or `-clients build` on the host platform, which
+`-core` enables by default), `pluxy-pack` also packs the coding-tool add-ons
 (`"kind": "client"`) from `next/app-tools/` into the bundled registry beside them; core installs
 those packages through the same pipeline, checks their app program for its platform, and does not
 start them as extension programs. Core installs none of them until you ask; setup offers the ones marked so.

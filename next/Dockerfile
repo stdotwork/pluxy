@@ -9,6 +9,7 @@
 
 ARG BUN_VERSION=1.4.3
 ARG GO_VERSION=1.26.12
+ARG RUST_VERSION=1.97.0
 ARG ALPINE_VERSION=3.23
 
 # The web panel core embeds. It does not depend on the platform, so it is built once, on the
@@ -20,6 +21,28 @@ RUN bun install --frozen-lockfile
 COPY ui ./
 # build.ts writes to ../internal/panel/dist.
 RUN bun run build
+
+FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-alpine AS clients
+ARG TARGETARCH
+RUN apk add --no-cache jq
+WORKDIR /src/app-tools
+COPY app-tools ./
+RUN case "$TARGETARCH" in \
+      amd64) target=x86_64-unknown-linux-musl ;; \
+      arm64) target=aarch64-unknown-linux-musl ;; \
+      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    rustup target add "$target" && \
+    bins="$(jq -r --arg p "linux/$TARGETARCH" 'select(.kind == "client") | .app.programs[$p] // empty | split("/") | last' ./*/pluxy-extension.json)" && \
+    test -n "$bins" && \
+    args="" && \
+    for b in $bins; do args="$args --bin $b"; done && \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+    RUSTFLAGS="-C target-feature=+crt-static" \
+    cargo build --release --locked --target "$target" $args && \
+    mkdir -p "/out/linux-$TARGETARCH" && \
+    for b in $bins; do cp "target/$target/release/$b" "/out/linux-$TARGETARCH/$b"; done
 
 # pluxy and the packed extensions, cross-compiled for the image's platform.
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
@@ -34,17 +57,12 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=panel /src/internal/panel/dist internal/panel/dist
-RUN go run ./cmd/pluxy-pack -out /out -platforms linux/${TARGETARCH}
+COPY --from=clients /out /client-programs
 RUN version="${VERSION:-$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' app/core-release.json)}" && \
     date="${DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
     test -n "$version" && \
-    GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -buildvcs=false \
-    -ldflags "-s -w \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${version} \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Commit=${COMMIT} \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.Date=${date} \
-      -X github.com/stdotwork/pluxy/next/internal/buildinfo.BundledIndex=$(sha256sum /out/bundled/index.json | cut -d' ' -f1)" \
-    -o /out/pluxy ./cmd/pluxy
+    go run ./cmd/pluxy-pack -out /out -platforms "linux/${TARGETARCH}" -clients /client-programs -core \
+    -core-ldflags "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=${version} -X github.com/stdotwork/pluxy/next/internal/buildinfo.Commit=${COMMIT} -X github.com/stdotwork/pluxy/next/internal/buildinfo.Date=${date}"
 RUN mkdir /out/config
 
 FROM alpine:${ALPINE_VERSION}
