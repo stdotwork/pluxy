@@ -6,4 +6,17 @@
 /extensions/claude/claude
 /examples/scripted/scripted
 /extensions/antigravity/antigravity
+/*.exe
+/antigravity
+/cache-keeper
+/claude
+/codex
+/devin
 /gemini
+/kimi
+/meta
+/ollama-quota
+/openai-compatible
+/quota-alerts
+/xai
+/zai-quota

@@ -117,22 +117,13 @@ func TestVerifyDroidResponsesStringInput(t *testing.T) {
 		t.Errorf("upstream path = %q, want /v1/responses", reqs[0].path)
 	}
 	var sent struct {
-		Input []struct {
-			Type    string `json:"type"`
-			Role    string `json:"role"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"input"`
+		Input string `json:"input"`
 	}
 	if err := json.Unmarshal(reqs[0].body, &sent); err != nil {
 		t.Fatalf("upstream body %s: %v", reqs[0].body, err)
 	}
-	if len(sent.Input) != 1 || sent.Input[0].Type != "message" || sent.Input[0].Role != "user" ||
-		len(sent.Input[0].Content) != 1 || sent.Input[0].Content[0].Type != "input_text" ||
-		sent.Input[0].Content[0].Text != "Summarize this Droid session for auto-compress." {
-		t.Errorf("upstream input = %+v, want one user message carrying the string input", sent.Input)
+	if sent.Input != "Summarize this Droid session for auto-compress." {
+		t.Errorf("upstream input = %q, want the string input as sent", sent.Input)
 	}
 }
 

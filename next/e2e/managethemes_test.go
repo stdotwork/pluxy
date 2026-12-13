@@ -75,7 +75,7 @@ func TestManageThemesAPI(t *testing.T) {
 		if err := json.Unmarshal(body, &list); err != nil {
 			t.Fatalf("decode GET /themes: %v (%s)", err, body)
 		}
-		if list.Current != "t3/ocean" || len(list.Themes) != 1 || list.Themes[0].ID != "t3/ocean" || list.Themes[0].Name != "Ocean Blue" {
+		if stored := storedThemes(list); list.Current != "t3/ocean" || len(stored) != 1 || stored[0].ID != "t3/ocean" || stored[0].Name != "Ocean Blue" {
 			t.Fatalf("after restart GET /themes = %+v", list)
 		}
 
@@ -101,7 +101,7 @@ func TestManageThemesAPI(t *testing.T) {
 		}
 		_, body = mcall(t, base, managementKey, http.MethodGet, "/themes", nil)
 		_ = json.Unmarshal(body, &list)
-		if list.Current != "" || len(list.Themes) != 0 {
+		if list.Current != "" || len(storedThemes(list)) != 0 {
 			t.Fatalf("after deleting current theme, GET /themes = %+v, want empty current and themes", list)
 		}
 
@@ -223,8 +223,8 @@ func TestManageThemesAPI(t *testing.T) {
 		if err := json.Unmarshal(body, &list); err != nil || list.Current != "t3/cap-00" {
 			t.Fatalf("GET /themes after the refusal = %s, want current t3/cap-00", body)
 		}
-		if code, body := mcall(t, base, managementKey, http.MethodPut, "/theme", `{"id":"pluxy/from-a-newer-ui"}`); code != http.StatusOK {
-			t.Fatalf("PUT /theme of the built-ins' publisher = %d: %s", code, body)
+		if code, body := mcall(t, base, managementKey, http.MethodPut, "/theme", `{"id":"pluxy/nonexistent"}`); code != http.StatusNotFound {
+			t.Fatalf("PUT /theme of an unknown ID from the built-ins' publisher = %d: %s, want 404", code, body)
 		}
 	})
 }
@@ -319,7 +319,7 @@ func TestCLIThemes(t *testing.T) {
 	}
 	r = runCLI(t, env, "theme", "list", "--json")
 	var listReply mgmt.ThemesReply
-	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listReply) != nil || listReply.Current != "pluxy/paper" || len(listReply.Themes) != 5 {
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listReply) != nil || listReply.Current != "pluxy/paper" || len(storedThemes(listReply)) != 5 {
 		t.Fatalf("theme list --json: %s", r)
 	}
 
@@ -368,4 +368,14 @@ func TestCLIThemes(t *testing.T) {
 			t.Fatalf("theme %s: %s, want exit 0 and the commands on standard output", flag, r)
 		}
 	}
+}
+
+func storedThemes(r mgmt.ThemesReply) []mgmt.ThemeSummary {
+	var stored []mgmt.ThemeSummary
+	for _, th := range r.Themes {
+		if th.Source == "stored" {
+			stored = append(stored, th)
+		}
+	}
+	return stored
 }
