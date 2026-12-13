@@ -629,6 +629,7 @@ export const PARTS = [
   "batch",
   "upload-results",
   "key-notice",
+  "version-notice",
   "key-value",
   "method",
   "flow",
