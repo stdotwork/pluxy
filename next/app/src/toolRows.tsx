@@ -1,8 +1,7 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Reply } from "../../ui/kit/host";
 import { strings } from "../../ui/kit/strings";
-import { Button, Notice } from "../../ui/kit/ui";
+import { Button } from "../../ui/kit/ui";
 import { answeredNo, sentence } from "./clientPage";
 import { type DeviceCatalog, type DeviceTrust, device } from "./device";
 import { plainReply, useShown } from "./toolWords";
@@ -13,8 +12,6 @@ const t = strings("toolRows", {
   answer: "Answer the confirmation window to go on.",
   readyFailed: "Could not get {tool} ready. {reason}",
   checking: "Checking…",
-  settingUp: "Setting up pluxy.",
-  backToSetup: "Back to setup",
 });
 
 export type AddonStep = "install" | "enable";
@@ -155,37 +152,3 @@ export const Checking = () => (
     {t("checking")}
   </span>
 );
-
-let fromSetup = false;
-
-export const openedFromSetup = () => {
-  fromSetup = true;
-};
-
-export const leftSetup = () => {
-  fromSetup = false;
-};
-
-export const cameFromSetup = () => fromSetup;
-
-export function SetupReturn(): ComponentChildren {
-  const [from] = useState(cameFromSetup);
-  useEffect(() => {
-    const onHash = () => {
-      if (location.hash.replace(/^#\/?/, "") === "setup") leftSetup();
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => {
-      window.removeEventListener("hashchange", onHash);
-      leftSetup();
-    };
-  }, []);
-  if (!from) return null;
-  return (
-    <div data-part="setup-return">
-      <Notice tone="muted">
-        {t("settingUp")} <a href="#/setup">{t("backToSetup")}</a>
-      </Notice>
-    </div>
-  );
-}

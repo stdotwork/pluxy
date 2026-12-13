@@ -478,7 +478,17 @@ async function mount(
       if (method === "PATCH") return once.patch ?? ok({});
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
-      return ok({ found: { clients: once.clients ?? [] } });
+      return ok({
+        found: { clients: once.clients ?? [] },
+        picks: ["claude", "codex", "gemini", "openai-compatible", "xai", "antigravity"].map((id) => ({
+          id: `pluxy/${id}`,
+          kind: "provider",
+          title: id,
+          summary: id,
+          installed: false,
+          suggested: false,
+        })),
+      });
     },
     signedIn: () => true,
     prefs: {
@@ -625,8 +635,8 @@ describe("the page", () => {
     expect(kinds.map((k) => attr(k, "href"))).toEqual([
       "#/add-account?provider=pluxy%2Fclaude",
       "#/add-account?provider=pluxy%2Fcodex",
-      "#/add-account?provider=pluxy%2Fgemini",
-      "#/add-account?provider=pluxy%2Fopenai-compatible",
+      "#/add-account?provider=pluxy%2Fantigravity",
+      "#/add-account?provider=pluxy%2Fxai",
       "#/add-account",
     ]);
     expect(text).not.toContain("Point a tool at pluxy");

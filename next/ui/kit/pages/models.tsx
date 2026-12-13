@@ -39,8 +39,7 @@ import { type Field, FieldRows } from "./settingRows";
 const t = strings("models", {
   title: "Models",
   modelNames: "Model names",
-  modelNamesAbout:
-    "Rename models, show the new names in replies, or hide models, for an AI service. This applies to the service's signed-in accounts; an account with an API key keeps its own list in the config file.",
+  modelNamesAbout: "Rename models, show the new names in replies, or hide models, for an AI service.",
   renamedCount: { one: "{count} renamed", other: "{count} renamed" },
   inRepliesCount: { one: "{count} renamed in replies", other: "{count} renamed in replies" },
   hiddenCount: { one: "{count} hidden", other: "{count} hidden" },

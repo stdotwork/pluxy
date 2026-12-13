@@ -33,6 +33,7 @@ export interface Kit {
   unauthorized(): void;
   extensionsChanged(): void;
   setupFirstRun?(first: boolean): void;
+  setupFinished?(): void;
   toasts?: Toasts;
   events?: EventHub;
   mismatch?: Mismatch;

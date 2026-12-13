@@ -746,6 +746,7 @@ export const PARTS = [
   "setup-flow",
   "setup-rail",
   "setup-later",
+  "back-to-setup",
   "setup-step",
   "setup-foot",
   "setup-found-row",
