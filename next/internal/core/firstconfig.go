@@ -81,10 +81,18 @@ func WriteFirstConfigOn(path, host string, port int, pagesListen string) (FirstC
 	return FirstConfig{Path: abs, Listen: listen, ManagementKey: key}, nil
 }
 
+const preferredTries = 64
+
 func pickPort(port, preferred int) (int, error) {
 	if port == -1 {
-		if portFree(preferred) {
-			return preferred, nil
+		for offset := range preferredTries {
+			p := preferred + offset
+			if p > 65535 {
+				break
+			}
+			if portFree(p) {
+				return p, nil
+			}
 		}
 		port = 0
 	}

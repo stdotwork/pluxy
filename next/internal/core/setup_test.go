@@ -356,6 +356,7 @@ func TestOwnModels(t *testing.T) {
 		{Model: protocol.Model{ID: "gpt-image-2"}, Extension: "pluxy/codex"},
 		{Model: protocol.Model{ID: "fake-gpt-1"}, Extension: "pluxy/fake"},
 		{Model: protocol.Model{ID: "grok-4.6"}, Extension: "pluxy/xai"},
+		{Model: protocol.Model{ID: "gemini-3.8-flash"}, Extension: "pluxy/gemini"},
 	}
 	for tool, want := range map[string][]string{
 		"codex":          {"gpt-6-luna"},
@@ -363,7 +364,11 @@ func TestOwnModels(t *testing.T) {
 		"claude-code":    {"claude-sonnet-5-5"},
 		"claude-desktop": {"claude-sonnet-5-5"},
 		"grok-build":     {"grok-4.6"},
+		"gemini-cli":     {"gemini-3.8-flash"},
 		"opencode":       nil,
+		"aider":          nil,
+		"crush":          nil,
+		"kilo":           nil,
 		"pi":             nil,
 		"omp":            nil,
 		"hermes":         nil,
@@ -1123,6 +1128,11 @@ func TestDesktopToolLocations(t *testing.T) {
 	eq("hermes on linux", hermesPaths("linux", home, local), []string{j(home, ".local", "bin", "hermes")})
 	eq("hermes on macOS", hermesPaths("darwin", home, ""), []string{j(home, ".local", "bin", "hermes")})
 	eq("hermes on windows", hermesPaths("windows", home, local), []string{j(local, "hermes", "bin", "hermes.exe")})
+	eq("gemini on linux", homeBinPaths("linux", home, "gemini"), []string{j(home, ".local", "bin", "gemini")})
+	eq("aider on windows", homeBinPaths("windows", home, "aider"), []string{j(home, ".local", "bin", "aider.exe")})
+	eq("no home", homeBinPaths("linux", "", "kilo"), nil)
+	eq("crush config on linux", []string{crushConfigDisplay("linux")}, []string{"~/.config/crush/crush.json"})
+	eq("crush config on windows", []string{crushConfigDisplay("windows")}, []string{`%LOCALAPPDATA%\crush\crush.json`})
 	eq("hermes on windows, blanks around it", hermesPaths("windows", home, " "+local+" "), []string{j(local, "hermes", "bin", "hermes.exe")})
 	for _, bad := range []string{"", "  ", "AppData/Local"} {
 		eq("hermes on windows, LOCALAPPDATA "+bad, hermesPaths("windows", home, bad),
@@ -1191,7 +1201,7 @@ func TestToolsWithoutTheirAddOnAreNotConfiguredAndConnectable(t *testing.T) {
 	writeTestFile(t, filepath.Join(home, ".grok", "config.toml"), "[models]\ndefault = \"x\"\n")
 	writeTestFile(t, filepath.Join(home, ".hermes", "config.yaml"), "model:\n  provider: pluxy\n")
 	kept := management.SetupFound{}
-	for _, id := range []string{"claude-desktop", "grok-build", "hermes"} {
+	for _, id := range []string{"claude-desktop", "grok-build", "hermes", "gemini-cli", "aider", "crush", "kilo"} {
 		kept.Clients = append(kept.Clients, management.SetupClient{ID: id, Installed: true, State: management.ClientStateUnchecked})
 	}
 	m := &setupManager{}

@@ -49,7 +49,7 @@ func clientToolPrograms(t *testing.T) string {
 		if out, err := goEnv.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
 		}
-		cmd := exec.Command("cargo", "build", "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop")
+		cmd := exec.Command("cargo", "build", "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop", "-p", "gemini-setup", "-p", "aider-setup", "-p", "crush-setup", "-p", "kilo-setup")
 		cmd.Dir = filepath.Join("..", "..", "app-tools")
 		cmd.Env = append(clientToolsEnv, "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {

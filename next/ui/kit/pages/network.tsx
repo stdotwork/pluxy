@@ -1,11 +1,11 @@
 import { useState } from "preact/hooks";
-import type { CoreSettings } from "../api/settings";
+import type { CoreSettings, StaleClient } from "../api/settings";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { List, Notice, PageHead, Switch, useKit } from "../ui";
-import { accessWarning, parseListen, type Reach, type Warning } from "./configAccess.rules";
+import { Button, List, Notice, PageHead, Switch, useKit } from "../ui";
+import { accessWarning, movedOrigin, parseListen, type Reach, type Warning } from "./configAccess.rules";
 import { CopyButton } from "./copyButton";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { SettingGroup } from "./settingGroup";
@@ -23,6 +23,17 @@ const t = strings("network", {
   listenPlaceholder: "0.0.0.0:7589",
   https: "HTTPS",
   usedAfterRestart: "Changes here are used the next time pluxy starts.",
+  staleTitle: "These tools are not set up for {address}: {names}.",
+  staleAction: "Update tools",
+  staleUpdating: "Updating…",
+  staleUpdated: "Updated {names}. Start each tool again if it is open.",
+  staleManual: "Update these by hand in {tools}: {names}.",
+  staleFailed: "Could not update {name}: {reason}",
+  outsideReaders:
+    "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address: {address}",
+  copyAddress: "Copy {address}",
+  movedOrigin: "pluxy now answers at {next}. Open it there to carry on.",
+  openNewOrigin: "Open {next}",
   useHttps: "Use HTTPS",
   useHttpsAbout:
     "Tools and browsers connect with https:// instead of http://. Needs a certificate and its key, as files on the computer pluxy runs on.",
@@ -182,9 +193,90 @@ function OpenToOtherComputersRow(props: {
   );
 }
 
+function StaleToolsNotice(props: { stale: readonly StaleClient[]; address: string; onUpdated: () => void }) {
+  const { api } = useKit();
+  const [busy, setBusy] = useState(false);
+  const [updated, setUpdated] = useState<string[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const connectable = props.stale.filter((c) => c.can_connect);
+  const manual = props.stale.filter((c) => !c.can_connect);
+  if (props.stale.length === 0 && updated.length === 0 && errors.length === 0) return null;
+  const updateAll = async () => {
+    setBusy(true);
+    setUpdated([]);
+    setErrors([]);
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const c of connectable) {
+      const r = c.quota_source ? await api.connectQuotaSource(c.id) : await api.connectClient(c.id);
+      if (r.status >= 200 && r.status < 300) {
+        done.push(c.name);
+      } else {
+        failed.push(t("staleFailed", { name: c.name, reason: r.error?.message ?? `HTTP ${r.status}` }));
+      }
+    }
+    setUpdated(done);
+    setErrors(failed);
+    setBusy(false);
+    props.onUpdated();
+  };
+  return (
+    <div class="network-stale">
+      {props.stale.length > 0 && (
+        <Notice tone="warn">
+          <div class="network-stale-body">
+            <span>
+              {t("staleTitle", { address: props.address, names: props.stale.map((c) => c.name).join(", ") })}
+            </span>
+            {connectable.length > 0 && (
+              <Button variant="quiet" disabled={busy} onClick={() => void updateAll()}>
+                {busy ? t("staleUpdating") : t("staleAction")}
+              </Button>
+            )}
+          </div>
+          {manual.length > 0 && (
+            <p class="network-stale-manual">
+              {rich(t("staleManual"), {
+                tools: <a href="#/tools">{t("tools")}</a>,
+                names: manual.map((c) => c.name).join(", "),
+              })}
+            </p>
+          )}
+        </Notice>
+      )}
+      {updated.length > 0 && <Notice tone="muted">{t("staleUpdated", { names: updated.join(", ") })}</Notice>}
+      {errors.map((e) => (
+        <Notice key={e} tone="danger">
+          {e}
+        </Notice>
+      ))}
+    </div>
+  );
+}
+
+function OutsideReadersNotice(props: { address: string }) {
+  return (
+    <Notice tone="muted">
+      <div class="network-stale-body">
+        <span>{t("outsideReaders", { address: props.address })}</span>
+        <CopyButton value={props.address} name={t("copyAddress", { address: props.address })} />
+      </div>
+    </Notice>
+  );
+}
+
 export function NetworkPage() {
   const { host } = useKit();
-  const core = useCoreSettings();
+  const state = useCoreSettings();
+  const [listenChanged, setListenChanged] = useState(false);
+  const core = {
+    ...state,
+    change: async (key: string, value: unknown) => {
+      const reply = await state.change(key, value);
+      if (key === "listen" && reply.status >= 200 && reply.status < 300) setListenChanged(true);
+      return reply;
+    },
+  };
   const { ask, dialog } = useWarningDialog();
   return (
     <>
@@ -197,9 +289,29 @@ export function NetworkPage() {
             followsCore: host.features.has("followsCoreAddress"),
           };
           const warning = (key: string, value: unknown) => accessWarning(key, value, reach);
+          const moved =
+            !host.features.has("followsCoreAddress") && !settings.listen_after_restart
+              ? movedOrigin(host.address, settings.listen)
+              : undefined;
           return (
             <>
-              <SettingGroup title={t("whoCanReach")} about={t("usedAfterRestart")}>
+              {moved && (
+                <Notice tone="warn">
+                  {t("movedOrigin", { next: moved })}{" "}
+                  <a href={`${moved}/panel/#/settings/network`}>{t("openNewOrigin", { next: moved })}</a>
+                </Notice>
+              )}
+              {!moved && (
+                <StaleToolsNotice
+                  stale={settings.stale_clients ?? []}
+                  address={settings.listen ?? ""}
+                  onUpdated={core.reload}
+                />
+              )}
+              {listenChanged && (
+                <OutsideReadersNotice address={settings.listen_after_restart ?? settings.listen ?? ""} />
+              )}
+              <SettingGroup title={t("whoCanReach")}>
                 <OpenToOtherComputersRow
                   settings={settings}
                   disabled={core.disabled}

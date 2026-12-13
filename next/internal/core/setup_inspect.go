@@ -73,7 +73,7 @@ func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, cor
 
 func pointsAtCore(tool, address, coreURL string) bool {
 	switch tool {
-	case "codex", "hermes", "grok-build":
+	case "codex", "hermes", "grok-build", "aider", "crush", "kilo":
 		return atCoreV1(address, coreURL)
 	}
 	return atCore(address, coreURL)

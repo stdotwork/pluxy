@@ -66,7 +66,7 @@ fn the_tray_says_pluxy_in_each_mode() {
     let managed_quit = "Quit (stops pluxy)";
     let mut words = vec![];
     for (v, status, quit) in [
-        (running, "pluxy: Running", managed_quit),
+        (running, "pluxy: Running (127.0.0.1:8317)", managed_quit),
         (managed("stopped", 1), "pluxy: Stopped", managed_quit),
         (managed("recovering", 1), "pluxy: Restarting", managed_quit),
         (
@@ -75,7 +75,11 @@ fn the_tray_says_pluxy_in_each_mode() {
             managed_quit,
         ),
         (managed("missing", 1), "pluxy: Not installed", managed_quit),
-        (in_background("running"), "pluxy: Running", "Quit"),
+        (
+            in_background("running"),
+            "pluxy: Running (127.0.0.1:8317)",
+            "Quit",
+        ),
         (in_background("stopped"), "pluxy: Stopped", "Quit"),
         (
             at(Some(Mode::Local), Some("http://127.0.0.1:8317"), true),

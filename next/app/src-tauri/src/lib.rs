@@ -950,9 +950,35 @@ async fn core_call(
     };
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        caller.call_if_or_retry(&method, &path, body.as_ref(), if_match.as_deref(), || {
-            app.state::<App>().conn.grab().caller()
-        })
+        let reply =
+            caller.call_if_or_retry(&method, &path, body.as_ref(), if_match.as_deref(), || {
+                app.state::<App>().conn.grab().caller()
+            });
+        if reply.status == 200 && method.eq_ignore_ascii_case("PATCH") && path == "/settings" {
+            if let Some(body) = reply.body.as_ref() {
+                let pending = body
+                    .get("listen_after_restart")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty());
+                if !pending {
+                    if let Some(listen) = body.get("listen").and_then(Value::as_str) {
+                        let st = app.state::<App>();
+                        let moved = {
+                            let mut conn = st.conn.grab();
+                            match conn.follow_listen(listen) {
+                                Ok(true) => Some(conn.view()),
+                                _ => None,
+                            }
+                        };
+                        if let Some(v) = moved {
+                            show_status(&app, &v);
+                            let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+                        }
+                    }
+                }
+            }
+        }
+        reply
     })
     .await
     .map_err(|e| e.to_string())

@@ -223,9 +223,10 @@ is the JSON object named in its row; `204` means an empty reply.
 | Call | What it does |
 | --- | --- |
 | `GET /` | The index above |
-| `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `notices`, the active config's notices (left out when there are none; after core starts, the notice for a client key that is also the hashed management key comes once its bcrypt check has run, usually within a second); `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row` (the crashes within the extension's `restart.stable_ms`), `last_error`, `retry_at` (when `state` is `crashed` or `quarantined`: the time core next tries to start it) and `active_requests`; `rules`, one entry per enabled package with [rules](protocol.md#rules): `package`, `budget_ms`, `breaker` (`open` while core has paused the package's request rules after repeated overruns, otherwise `closed`), `breaker_opened` (how often it opened) and `rules`, each with `package`, `rule`, `phase`, `on_error`, `runs`, `matches`, `refused`, `overruns` and `time_ms`, counted since the package was loaded (left out when no package has rules); `hooks`, one entry per enabled package with [hooks](protocol.md#hooks): `package`, its program's open, idle and waiting hook connections (`connections`, `idle`, `waiting`), and `hooks`, each with `hook`, `phase`, `mode`, `on_error`, `budget_ms`, `calls`, `passed`, `replaced`, `refused`, `timeouts`, `overloads` (calls that found no free connection in time), `errors`, `skipped` (not called while its breaker was open), `dropped` (observe calls not made, and reply events not sent, over the limit), `p50_ms` and `p99_ms` over its last 512 calls, `breaker` (`open` or `closed`) and `breaker_opened`, counted since the package was loaded (left out when no package has hooks); `routers`, one entry per enabled package with [routing strategies or virtual models](protocol.md#routing-strategies-and-virtual-models): `package`, `connections`, `idle`, `waiting`, and `routers`, each with `router` (its id), `kind` (`strategy` or `model`), `title`, `budget_ms`, `fallback` (a virtual model's fallback model), `reads_prompt`, `in_use` (a strategy: `routing.strategy` selects it; a virtual model: requests for its name reach it), `shadowed` (why a virtual model is not in use: another package has the name), `calls`, `decided`, `fallbacks` (requests core routed without its answer), `timeouts`, `overloads`, `errors`, `skipped`, `p50_ms`, `p99_ms`, `breaker`, `breaker_opened` and `last_error` (left out when no package has routers); `strategy`, when `routing.strategy` names a package's strategy: `name`, `installed` and `default` (the built-in strategy that routes while it is not installed); `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); `management_api`; and `core_id`, this pluxy's id among a home and its devices ([link.md](link.md)) |
+| `GET /status` | Core's live state: `desired` (the newest config version core has seen, with `error` when it was refused) and `active` (the one serving), each with `revision`, `hash` and `at`; `notices`, the active config's notices (left out when there are none; after core starts, the notice for a client key that is also the hashed management key comes once its bcrypt check has run, usually within a second); `extensions`, one entry per running generation with `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row` (the crashes within the extension's `restart.stable_ms`), `last_error`, `retry_at` (when `state` is `crashed` or `quarantined`: the time core next tries to start it) and `active_requests`; `rules`, one entry per enabled package with [rules](protocol.md#rules): `package`, `budget_ms`, `breaker` (`open` while core has paused the package's request rules after repeated overruns, otherwise `closed`), `breaker_opened` (how often it opened) and `rules`, each with `package`, `rule`, `phase`, `on_error`, `runs`, `matches`, `refused`, `overruns` and `time_ms`, counted since the package was loaded (left out when no package has rules); `hooks`, one entry per enabled package with [hooks](protocol.md#hooks): `package`, its program's open, idle and waiting hook connections (`connections`, `idle`, `waiting`), and `hooks`, each with `hook`, `phase`, `mode`, `on_error`, `budget_ms`, `calls`, `passed`, `replaced`, `refused`, `timeouts`, `overloads` (calls that found no free connection in time), `errors`, `skipped` (not called while its breaker was open), `dropped` (observe calls not made, and reply events not sent, over the limit), `p50_ms` and `p99_ms` over its last 512 calls, `breaker` (`open` or `closed`) and `breaker_opened`, counted since the package was loaded (left out when no package has hooks); `routers`, one entry per enabled package with [routing strategies or virtual models](protocol.md#routing-strategies-and-virtual-models): `package`, `connections`, `idle`, `waiting`, and `routers`, each with `router` (its id), `kind` (`strategy` or `model`), `title`, `budget_ms`, `fallback` (a virtual model's fallback model), `reads_prompt`, `in_use` (a strategy: `routing.strategy` selects it; a virtual model: requests for its name reach it), `shadowed` (why a virtual model is not in use: another package has the name), `calls`, `decided`, `fallbacks` (requests core routed without its answer), `timeouts`, `overloads`, `errors`, `skipped`, `p50_ms`, `p99_ms`, `breaker`, `breaker_opened` and `last_error` (left out when no package has routers); `strategy`, when `routing.strategy` names a package's strategy: `name`, `installed` and `default` (the built-in strategy that routes while it is not installed); `safe_mode`; `first_run`; `version`, `commit` and `built` (the build, as `pluxy -version` prints it); `management_api`; `core_id`, this pluxy's id among a home and its devices ([link.md](link.md)); `listen`, the address core currently answers on; `listen_after_restart`, the address written in the config waiting for a restart (left out when none); and `can_restart` (`true` when `POST /restart` can restart core in place) |
 | `GET /glance` | A one-glance summary for the desktop app's tray menu and status lines: `{"needs_you", "pools": [...]}`. `needs_you` counts accounts that are not turned off and need attention: their `health.state` is `needs_login`, `banned` or `broken`, their `state` is `reauth_required` or `on_hold`, or their `extension` is not running (quota-only accounts count too). `pools` lists each provider that has accounts in its serving pool (matching routing's highest-priority credential kind for that provider, leaving out kept-aside kinds such as API keys beside subscriptions, disabled accounts, quota-only accounts and accounts counted in `needs_you`) with a quota reading that reports at least one limit, sorted by `title` then `extension`: `extension` (the provider's ID), `title` (its manifest title, or the provider's display name when it has none), `accounts` (how many of those accounts it pools) and `limits` (overall limits across those accounts, or the tightest model group per window when all limits name models, leaving out feature limits, sorted by `left_percent` ascending then `id`), each with `id`, `label`, `left_percent` (the rounded mean share left, 0 to 100, with any non-zero remaining share rounding to at least 1%) and `resets_at` (the soonest future reset among accounts that have used part of the limit, in Unix seconds, left out when none) |
 | `POST /stop` | Asks core to finish its requests and stop: 202 `{"stopping": true}`, sent before core stops. Core does not start again by itself; a service manager that is set to start it again does, so a core that runs as a service is stopped through the service manager (`pluxy stop` does that). From another machine 403 `local_only` |
+| `POST /restart` | Asks core to finish its requests and restart itself in place (the same process) to apply a pending address or TLS change: 202 `{"restarting": true, "listen": "..."}`, the address it will answer at, sent before core stops. 409 `conflict` when core runs on a listener another program handed it (`-listen-fd`) and that program must restart it; 422 `refused` when the config file or its TLS does not load or the saved address cannot be opened, and core keeps running as it is |
 | `POST /reload` | Reloads the config file now. 200 with the status when the new revision is active; 422 with the status when it was refused (`desired.error` says why), and the active revision stays |
 | `GET /ui` | `{"pages_origin", "pages_error", "extensions": [...]}`. `extensions` lists each running extension that declares pages or settings, sorted by `id`: `id`, `version`, `permissions` (those its pages declare), `pages` (each `id`, `title`, `short`, `url`) and `config` (true when it declares settings). `pages_origin` is the origin of the separate listener that serves extension pages, and each page `url` is under it. It is `extension_pages.url` when set (refused when its host is on the same site as the call's `Host`); else `http://localhost:<pages port>` for a call made to `127.0.0.1` or `::1`, and `http://127.0.0.1:<pages port>` for a call made to `localhost`. For any other `Host` with no `extension_pages.url`, or a refused one, `pages_origin` is left out, the page `url`s are empty and `pages_error` says why |
 | `GET /extensions/{id}/config` | `{"schema": ..., ...}`: the settings schema the extension's manifest declares, and their stored values. A text setting the schema marks `writeOnly`, or whose name says it is a secret (`api_key`, `client_secret`, `password`, ...) and that has no `enum`, never has its stored value returned: its name is in `set` and the schema served marks it `writeOnly` (a `default` the manifest gives it stays in the schema, as the manifest is public). 404 `not_found` when the extension is not running or declares no settings |
@@ -414,11 +415,14 @@ otherwise.
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | Per extension ID (`publisher/name`): `model_alias` entries take `name` and `alias`, with optional `fork`, `display_name` and [`force_mapping`](config.md#force_mapping); `excluded_models` is a list of model name patterns. `GET` lists only extensions with either list set. A list sent replaces it, `[]` removes it, and `null` for an ID removes both |
 | `payload` | The payload rules, all five lists at once; absent when there are none. `null` or `{}` removes them |
 | `management_allow_remote` | `true` or `false` (default): whether the management API also answers computers other than the one core runs on. A change applies at once |
-| `listen` | The address core serves on, as `host:port`; the host may be empty or `0.0.0.0` for every address. A new address must be an address and a port on a host this computer has (else 400); it is written to the file and used the next time core starts. Until then `GET` shows the running address as `listen` (the port core picked, for a config that listens on port 0) and the new one as `listen_after_restart`. It has no default, so `null` is refused |
+| `listen` | The address core serves on, as `host:port`; the host may be empty or `0.0.0.0` for every address. A new address must be an address and a port on a host this computer has (else 400). When core opened its own listener and the new port is free on this computer, core opens the new address, writes it to the file and closes the old one at once, and the coding tools that were set up for the old address show in `stale_clients` (409 `conflict` when the address cannot be opened). Otherwise (core runs on a listener another program handed it, or the new address is on a port core already answers on) the address is written to the file and used after a restart, which `POST /restart` does when `can_restart` is `true`; until then `GET` shows the running address as `listen` (the port core picked, for a config that listens on port 0) and the new one as `listen_after_restart`. It has no default, so `null` is refused |
 | `tls.enable`, `tls.cert`, `tls.key` | HTTPS for `listen`. When `enable` would be `true`, `cert` and `key` must both be set and load as a certificate and key pair (else 400; relative paths are relative to the config file's folder); turning it off needs no files. A change is written to the file and used the next time core starts; until then `GET` shows the running TLS as `tls` and the new one as `tls_after_restart` |
 
 `GET` also shows `from_this_computer` (`true` when the call came from the computer core runs on),
-`hash`, `listen_after_restart` and `tls_after_restart`; a `PATCH` that names one is refused.
+`hash`, `listen_after_restart`, `tls_after_restart`, `can_restart` (`true` when `POST /restart` can restart
+core in place) and `stale_clients` (coding tools on core's machine that are not set up for the address core answers
+on, each with `id`, `name`, `config`, `can_connect` and `connected_by_pluxy`; left out when none); a `PATCH`
+that names one is refused.
 
 A name that is not a setting is refused with the close names, such as `there is no setting
 "routing.max_wait": did you mean routing.max_wait_ms?`. The names an earlier version took
@@ -544,15 +548,17 @@ shell that system has. On `windows`, core names a file under the user's folder a
 paths of the paste text and of `connect` and `disconnect`, where other systems have `~/...`.
 
 `GET /setup` adds to each client `can_connect` (core can write its settings itself: every one of the
-eight, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
+twelve, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
 was); both are left out when false.
 
-`clients` lists eight coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
-`grok-build` and `hermes`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
+`clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
+`grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
+as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in `~/.local/bin`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 
-- `not-configured`. For `claude-code`, `codex`, `claude-desktop`, `grok-build` and `hermes` core reads
+- `not-configured`. For `claude-code`, `codex`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`,
+  `aider`, `crush` and `kilo` core reads
   the file through the tool's add-on (the program `connect` runs), so until that add-on is installed
   they read `not-configured`, and `unchecked` while it is turned off, revoked or changed on disk or
   when it fails to run. A tool whose own folder does not exist yet (it has not run on the machine)
@@ -569,7 +575,7 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
   write that tool's config is not suggested.
 - `unchecked`: a tool read through its add-on when the add-on cannot be run (see `not-configured`).
   Core cannot then say whether the tool points at this core. It has no paste text for `claude-desktop`,
-  `grok-build` and `hermes`: only `connect` sets them up.
+  `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`: only `connect` sets them up.
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
@@ -669,8 +675,8 @@ Optional query parameters:
   realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
   `streamGenerateContent`). A tool with a provider of its own takes the best match among the models that
   provider's extension serves (Claude Code and Claude Desktop: `pluxy/claude`; Codex: `pluxy/codex`; Grok
-  Build: `pluxy/xai`), and only when that extension serves no chat model does it take the best match among
-  all the models. OpenCode, Pi, Oh My Pi and Hermes have no provider of their own. When core serves no chat
+  Build: `pluxy/xai`; Gemini CLI: `pluxy/gemini`), and only when that extension serves no chat model does it take the best match among
+  all the models. OpenCode, Pi, Oh My Pi, Hermes, Aider, Crush and Kilo CLI have no provider of their own. When core serves no chat
   model, `model` is left out and the files hold `<model-id>`.
 
 Errors: 400 `invalid_request` for a caller on another machine whose `Host` header core cannot use.
@@ -681,10 +687,11 @@ Errors: 400 `invalid_request` for a caller on another machine whose `Host` heade
 `POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core, with core's own
 address, a client key made for the tool and the models the tool starts with, in one call: the panel's
 and the desktop app's Connect buttons and `pluxy client connect` all make it. `{tool}` is one of the
-eight `found.clients` lists. Core does not write the tool's files itself: it runs the tool's add-on,
+twelve `found.clients` lists. Core does not write the tool's files itself: it runs the tool's add-on,
 the same program the desktop app runs to connect it (`pluxy/claude-code` for `claude-code`,
 `pluxy/codex-setup` for `codex`, `pluxy/opencode`, `pluxy/pi-setup`, `pluxy/omp-setup`,
-`pluxy/claude-desktop`, `pluxy/grok-setup` for `grok-build` and `pluxy/hermes-setup` for `hermes`),
+`pluxy/claude-desktop`, `pluxy/grok-setup` for `grok-build`, `pluxy/hermes-setup` for `hermes`,
+`pluxy/gemini-setup` for `gemini-cli`, `pluxy/aider-setup`, `pluxy/crush-setup` and `pluxy/kilo-setup` for `kilo`),
 on core's machine, as the user core runs as. The add-on keeps the files as they were, to put them
 back.
 
@@ -707,19 +714,25 @@ back.
   serves that answer chat (not embeddings, images or audio): `model` if the body names one, else the
   model the tool's file already names while core serves it, else the best match, from the models of the
   tool's own provider first.
-  `opencode` and `grok-build` also list the models they already list plus every model core serves,
+  `opencode`, `kilo` and `grok-build` also list the models they already list plus every model core serves,
   at most 256, each with the window and reasoning levels core knows (`grok-build`) or whether it takes
-  attachments (`opencode`: by the model's input types, else by its name); `claude-desktop` keeps the
+  attachments (`opencode` and `kilo`: by the model's input types, else by its name); `claude-desktop` keeps the
   rows it has and, with none, lists the Claude models core serves (at most 16), the best match first,
   because it takes only Claude model names (422 `refused` when core serves none and `model` names
-  none: an alias is made in the app's page). `pi`, `omp` and `hermes` start with the one model. For
+  none: an alias is made in the app's page). `pi`, `omp`, `hermes`, `gemini-cli`, `aider` and `crush` start with the one model (`crush` also finds the
+  other models itself, from core's model list, and `gemini-cli` and `aider` take another one with their `-m` or
+  `--model` flag; `gemini-cli` is given a Gemini model first when core serves one, and takes only names its
+  `.env` file can hold: no spaces, quotes, `#`, `$` or `\`). For
   all but `claude-code` and `codex`, a connect when core serves no model and `model` names none is
   422 `refused` ("add an account first"), before anything is written.
 - The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
   `codex` `~/.codex/config.toml` and `~/.codex/auth.json`, `opencode` `~/.config/opencode/opencode.jsonc` (or
   `.json`), `pi` `~/.pi/agent` (`cliproxyapi.json`, `settings.json`, `cliproxyapi-models.json`), `omp`
   `~/.omp/agent` (`models.yml`, `config.yml`), `hermes` `~/.hermes/config.yaml` (the active profile's
-  folder when one is chosen), `grok-build` `~/.grok/config.toml`, `claude-desktop` its
+  folder when one is chosen), `grok-build` `~/.grok/config.toml`, `gemini-cli` `~/.gemini/.env` (its address, key and
+  model as `GOOGLE_GEMINI_BASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL`) and `~/.gemini/settings.json` (the API key sign-in), `aider`
+  `~/.aider.conf.yml` (`openai-api-base`, `openai-api-key` and `model: openai/<model>`), `crush`
+  `~/.config/crush/crush.json` (`%LOCALAPPDATA%\crush` on Windows), `kilo` `~/.config/kilo/kilo.jsonc` (or `.json`), `claude-desktop` its
   `claude_desktop_config.json` and gateway profile in `~/.config/Claude-3p` (the folders of macOS and
   Windows in `found.clients[].config`). When the tool's folder does not exist yet (the tool has not
   run on the machine), its add-on makes it, private to the user. Every other setting in the file stays as written;
@@ -735,7 +748,13 @@ back.
   instead of `~/.claude` or `~/.codex`, as the tool does: `files` and `config` give that folder's paths,
   and the state shown by `GET /setup` and `test` read it. The value must be an absolute path (422 `refused` otherwise);
   a folder that does not exist yet is made, as `~/.codex` is. Core passes only these two variables to
-  an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine.
+  an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine. The add-ons of
+  `gemini-cli`, `aider`, `crush` and `kilo` use the folders named above under the home folder and do not follow
+  `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG` or `XDG_CONFIG_HOME`.
+- Gemini CLI reads `~/.gemini/.env` only in a folder it trusts (it asks the first time it starts in a folder, and
+  `~/.gemini/trustedFolders.json` lists the answers), and ignores the file in any other: there it asks for a sign-in
+  instead of using core. Crush finds the models core serves by itself, from core's `/v1/models`, so its file lists none;
+  a model picked inside Crush later is kept in Crush's own data folder and can take the place of the one connect wrote.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
   revoked, when its files changed since it was installed, or when it cannot run with this core. An
@@ -892,7 +911,7 @@ shown in `GET /requests`. Core never sends the request to the address written in
 settings file, so the client key never leaves core.
 
 - `{tool}` is any coding tool `found.clients` lists (`claude-code`, `codex`, `opencode`, `pi`,
-  `omp`, `claude-desktop`, `grok-build`, `hermes`) or an alias `GET /setup/clients/{tool}/paste`
+  `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush`, `kilo`) or an alias `GET /setup/clients/{tool}/paste`
   takes, in any letter case. Unknown tool: 404 `not_found`.
 - Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
 - **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no

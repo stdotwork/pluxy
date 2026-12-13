@@ -33,6 +33,14 @@ var connectCases = []connectCase{
 		original: map[string]string{".hermes/config.yaml": "display:\n  skin: ares\n"}},
 	{tool: "grok-build", crate: "grok-setup", files: []string{".grok/config.toml"},
 		original: map[string]string{".grok/config.toml": "[ui]\ntheme = \"dark\"\n"}},
+	{tool: "gemini-cli", crate: "gemini-setup", files: []string{".gemini/.env", ".gemini/settings.json"},
+		original: map[string]string{".gemini/.env": "# mine\nFOO=bar\n", ".gemini/settings.json": "{\n  // mine\n  \"ui\": {\"theme\": \"Dracula\"}\n}\n"}},
+	{tool: "aider", crate: "aider-setup", files: []string{".aider.conf.yml"},
+		original: map[string]string{".aider.conf.yml": "# mine\ndark-mode: true\nmodel: gpt-4o\n"}},
+	{tool: "crush", crate: "crush-setup", files: []string{".config/crush/crush.json"},
+		original: map[string]string{".config/crush/crush.json": "{\n  \"options\": {\n    \"debug\": true\n  }\n}\n"}},
+	{tool: "kilo", crate: "kilo-setup", files: []string{".config/kilo/kilo.jsonc"},
+		original: map[string]string{".config/kilo/kilo.jsonc": "{\n  // mine\n  \"theme\": \"tokyonight\"\n}\n"}},
 	{tool: "claude-desktop", crate: "claude-desktop", files: []string{".config/Claude-3p/claude_desktop_config.json", ".config/Claude-3p/configLibrary/00000000-0000-4000-8000-000000831700.json", ".config/Claude-3p/configLibrary/_meta.json"},
 		original: map[string]string{".config/Claude-3p/claude_desktop_config.json": "{\n  \"theme\": \"dark\"\n}\n"}},
 }
@@ -56,11 +64,14 @@ func TestToolConnectInputStartsOnItsOwnProvidersModel(t *testing.T) {
 		{Model: protocol.Model{ID: "fake-gpt-1"}, Extension: "pluxy/fake"},
 		{Model: protocol.Model{ID: "grok-4.6"}, Extension: "pluxy/fake"},
 		{Model: protocol.Model{ID: "grok-code-fast-2"}, Extension: "pluxy/xai"},
+		{Model: protocol.Model{ID: "gemini-3-pro"}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "gemini-3.8-flash"}, Extension: "pluxy/gemini"},
 	}
 	preview := toolPreview{Config: json.RawMessage(`{"state":"not-configured"}`), Settings: json.RawMessage(`{"state":"not-configured"}`)}
 	c := &Core{}
 	for id, want := range map[string]string{
 		"grok-build":     "grok-code-fast-2",
+		"gemini-cli":     "gemini-3.8-flash",
 		"claude-desktop": "claude-sonnet-5-5",
 		"opencode":       "claude-opus-5-5",
 		"pi":             "claude-opus-5-5",
@@ -213,6 +224,106 @@ func TestDisconnectRemovesTheAddOnConnectInstalledAndKeepsOneYouInstalled(t *tes
 	for _, id := range []string{"pluxy/claude-code", "pluxy/codex-setup"} {
 		if !strings.Contains(rec.Body.String(), id) {
 			t.Errorf("%s, installed by hand, is gone after disconnect: %s", id, rec.Body)
+		}
+	}
+}
+
+func TestConnectGeminiCLIPrefersAGeminiModelAndRefusesANameItCannotWrite(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, strings.Replace(servingCore, `"fake-gpt-1"`, `"fake-gpt-1","gemini-3-pro","bad#model"`, 1))
+	installClientTools(t, h, "gemini-setup")
+
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/gemini-cli/connect", `{"model":"bad#model"}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("connect with a model name the .env cannot hold = %d %s, want 422", rec.Code, rec.Body)
+	}
+	if got := readAll(t, home, []string{".gemini/.env", ".gemini/settings.json"}); got != "" {
+		t.Errorf("a refused connect wrote files:\n%s", got)
+	}
+	if keys := clientKeys(t, h); len(keys) != 1 {
+		t.Errorf("client keys after a refused connect = %+v, want the one there was", keys)
+	}
+
+	code, reply, body := connectCall(t, h, "connect", "gemini-cli")
+	if code != http.StatusOK || reply.Model != "gemini-3-pro" {
+		t.Fatalf("connect = %d %s, want the Gemini model", code, body)
+	}
+	env := readAll(t, home, []string{".gemini/.env"})
+	for _, want := range []string{"GEMINI_API_KEY=sk-", "GOOGLE_GEMINI_BASE_URL=" + connectURL + "\n", "GEMINI_MODEL=gemini-3-pro\n"} {
+		if !strings.Contains(env, want) {
+			t.Errorf(".env lacks %q:\n%s", want, env)
+		}
+	}
+	if settings := readAll(t, home, []string{".gemini/settings.json"}); !strings.Contains(settings, `"selectedType": "gemini-api-key"`) {
+		t.Errorf("settings.json does not select the API key sign-in:\n%s", settings)
+	}
+}
+
+func TestConnectCrushSelectsTheModelAndLeavesTheListToCrush(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h, "crush-setup")
+	code, reply, body := connectCall(t, h, "connect", "crush")
+	if code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	var cfg struct {
+		Providers map[string]struct {
+			BaseURL        string `json:"base_url"`
+			Type           string `json:"type"`
+			DiscoverModels bool   `json:"discover_models"`
+			Models         []any  `json:"models"`
+		} `json:"providers"`
+		Models map[string]struct {
+			Provider string `json:"provider"`
+			Model    string `json:"model"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal([]byte(readAll(t, home, []string{".config/crush/crush.json"})), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.Providers["pluxy"]
+	if p.BaseURL != connectURL+"/v1" || p.Type != "openai-compat" || !p.DiscoverModels || len(p.Models) != 0 ||
+		cfg.Models["large"].Model != reply.Model || cfg.Models["large"].Provider != "pluxy" || cfg.Models["small"].Model != reply.Model {
+		t.Errorf("crush.json = %+v, want pluxy's /v1 address, discovery and %q as large and small", cfg, reply.Model)
+	}
+}
+
+func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
+	connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	for _, tc := range connectCases {
+		spec, _ := clientSpecByID(tc.tool)
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/disconnect", "")
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "keeps nothing to put back") {
+			t.Errorf("disconnect %s that pluxy never connected = %d %s, want 409 conflict", tc.tool, rec.Code, rec.Body)
+		}
+		if shown := toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
+			t.Errorf("toolFilePath(%s) = %q", tc.tool, shown)
+		}
+	}
+}
+
+func TestUsableModelsFollowWhatEachToolCanHold(t *testing.T) {
+	for _, tc := range []struct {
+		tool, id string
+		want     bool
+	}{
+		{"gemini-cli", "gpt-6.1-sol", true},
+		{"gemini-cli", "anthropic/claude-opus-5-5", true},
+		{"gemini-cli", "qwen3:8b", true},
+		{"gemini-cli", "a#b", false},
+		{"gemini-cli", "a\"b", false},
+		{"gemini-cli", "a$b", false},
+		{"gemini-cli", "a b", false},
+		{"kilo", "a#b", false},
+		{"kilo", "a$b", true},
+		{"aider", "a#b", true},
+		{"crush", "a#b", true},
+		{"crush", "", false},
+	} {
+		if got := usableModel(tc.tool, tc.id); got != tc.want {
+			t.Errorf("usableModel(%q, %q) = %v, want %v", tc.tool, tc.id, got, tc.want)
 		}
 	}
 }
