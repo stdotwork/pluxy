@@ -168,8 +168,8 @@ func TestQuotaReadsUsage(t *testing.T) {
 		}
 	}
 	c := q.Limits[len(wants)]
-	if c.ID != "credits" || c.Label != "Credit balance" || c.Remaining == nil || *c.Remaining != 12.5 || c.Unit != "credits" || c.Unlimited || c.Feature {
-		t.Errorf("credit limit = %+v, want a balance of 12.5 credits", c)
+	if c.ID != "credits" || c.Label != "Credit balance" || c.Remaining == nil || *c.Remaining != 12.5 || c.Unit != "credits" || c.Unlimited || c.Feature || !c.Paid {
+		t.Errorf("credit limit = %+v, want a paid balance of 12.5 credits", c)
 	}
 	var raw struct {
 		Usage struct {
@@ -283,8 +283,8 @@ func TestQuotaWindows(t *testing.T) {
 	if l := got["code_review_weekly"]; l.UsedPercent == nil || *l.UsedPercent != 5 {
 		t.Errorf("code_review_weekly = %+v, want 5%% used", l)
 	}
-	if l := got["credits"]; !l.Unlimited || l.Remaining != nil {
-		t.Errorf("credits = %+v, want unlimited", l)
+	if l := got["credits"]; !l.Unlimited || l.Remaining != nil || !l.Paid {
+		t.Errorf("credits = %+v, want unlimited and paid", l)
 	}
 	if q.Plan != "team" {
 		t.Errorf("plan = %q, want team", q.Plan)
@@ -398,7 +398,7 @@ func TestQuotaSpendLimit(t *testing.T) {
 		l := limitByID(quotaOf(t, body(c.unit, `"reset_after_seconds":60,"reset_at":1796789337`), ""), "spend_limit")
 		if l == nil || l.Label != "Spend limit" || l.Unit != c.want || l.Feature || l.ResetsAt != 1796789337 ||
 			l.Used == nil || *l.Used != 120.5 || l.Limit == nil || *l.Limit != 500 || l.Remaining == nil || *l.Remaining != 379.5 ||
-			l.UsedPercent == nil || *l.UsedPercent != 24 {
+			l.UsedPercent == nil || *l.UsedPercent != 24 || !l.Paid {
 			t.Errorf("%s: spend limit = %+v", c.name, l)
 		}
 	}

@@ -96,6 +96,8 @@ func healthFix(id, action string) string {
 		return "wait, or: pluxy account clear " + id
 	case management.ActionCheckHome:
 		return "check that your home is online: pluxy link status"
+	case management.ActionAllowPaid:
+		return "wait for the plan to reset, or let it spend paid usage: pluxy account set " + id + " spend_paid_usage=true"
 	}
 	return "-"
 }

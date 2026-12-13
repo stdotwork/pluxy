@@ -99,7 +99,7 @@ func (r *Router) leftOut(targets []target, skip func(target) bool, named bool, n
 		if hb := r.state.heldBack(a, t.model, now); hb.Paused && state != HealthBanned && state != HealthNeedsLogin {
 			back := hb.Until.UTC()
 			state, until = LeftPaused, &back
-		} else if state == HealthOK {
+		} else if state == HealthOK || h.Action == ActionAllowPaid {
 			blockedUntil, _, busy := r.state.availability(a, t.model, now)
 			switch {
 			case !blockedUntil.IsZero():
@@ -635,7 +635,7 @@ func (s *State) quotaLeft(id, model string, now time.Time) *PlanQuota {
 	var out *PlanQuota
 	for i := range limits {
 		l := &limits[i]
-		if l.Feature || l.Unlimited || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
+		if l.Paid || l.Feature || l.Unlimited || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
 			continue
 		}
 		left, ok := percentLeft(l)

@@ -45,7 +45,7 @@ func rankOf(limits []protocol.QuotaLimit, model string, now time.Time) Rank {
 	var fullUntil int64
 	for i := range limits {
 		l := &limits[i]
-		if l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
+		if !planLimit(*l, model, now) {
 			continue
 		}
 		if l.UsedPercent != nil && *l.UsedPercent >= 100 || l.Remaining != nil && *l.Remaining <= 0 {

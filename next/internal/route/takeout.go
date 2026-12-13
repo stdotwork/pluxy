@@ -25,6 +25,7 @@ const (
 	ActionWait          = "wait"
 	ActionTurnOn        = "turn_on"
 	ActionCheckHome     = "check_home"
+	ActionAllowPaid     = "allow_paid_usage"
 )
 
 type Failures struct {
