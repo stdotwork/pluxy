@@ -200,7 +200,7 @@ func TestManageAccountSettings(t *testing.T) {
 		"extension":       map[string]any{"manifest": filepath.Join(pkg, "pluxy-extension.json"), "accounts": []any{}},
 	})
 	const secret = "sk-account-settings-e2e"
-	hidden := []string{secret, "sk-nested-object-e2e", "sk-nested-list-e2e", "sk-other-e2e", "sk-first-e2e", "sk-second-e2e", "e2e-proxy-pass", "sk-header-e2e"}
+	hidden := []string{secret, "sk-nested-object-e2e", "sk-nested-list-e2e", "sk-other-e2e", "sk-first-e2e", "sk-second-e2e", "e2e-proxy-pass", "sk-header-e2e", "sk-moved-e2e"}
 	var l loginReply
 	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "keyed", "method": "settings",
 		"input": map[string]string{"settings": `{"base_url":"https://one.example/v1","api_key":"` + secret +
@@ -261,11 +261,15 @@ func TestManageAccountSettings(t *testing.T) {
 		}
 		return s
 	}
-	patch := func(settings any) (int, []byte) {
+	patchBody := func(body map[string]any) (int, []byte) {
 		t.Helper()
 		var raw json.RawMessage
-		code := manage(t, base, "PATCH", "/accounts/keyed", map[string]any{"settings": settings}, &raw)
+		code := manage(t, base, "PATCH", "/accounts/keyed", body, &raw)
 		return code, raw
+	}
+	patch := func(settings any) (int, []byte) {
+		t.Helper()
+		return patchBody(map[string]any{"settings": settings})
 	}
 	cooldowns := func() int { t.Helper(); return len(getAccount(t, base, "keyed").Cooldowns) }
 
@@ -326,12 +330,33 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("the extension received %v, want client_keys reordered", got)
 	}
 
-	if code, reply := patch(map[string]any{"base_url": "https://two.example/v1", "api_key": key, "websockets": true}); code != http.StatusOK {
-		t.Fatalf("PATCH with new settings: %d %s", code, reply)
-	} else if got := listed(reply); got["base_url"] != "https://two.example/v1" || got["api_key"] != key || got["websockets"] != true {
+	const movedKey = "sk-moved-e2e"
+	const two = "https://two.example/v1"
+	address := map[string]any{"base_url": two, "websockets": true}
+	withSecret := func(secret string) map[string]any {
+		return map[string]any{"base_url": two, "api_key": secret, "websockets": true}
+	}
+	for name, body := range map[string]map[string]any{
+		"the listed settings, no key":    {"settings": withSecret(key)},
+		"the listed settings, a new key": {"settings": withSecret(key), "api_key": movedKey},
+		"the secret written out, no key": {"settings": withSecret(secret)},
+		"no secret, no key":              {"settings": address},
+	} {
+		var raw json.RawMessage
+		if code := manage(t, base, "PATCH", "/accounts/keyed", body, &raw); code != http.StatusBadRequest || !strings.Contains(string(raw), "go with it") {
+			t.Errorf("a move to another address with %s: %d %s, want 400 saying the secrets do not go with it", name, code, raw)
+		}
+	}
+	if got := received(); got["api_key"] != secret || got["base_url"] != "https://one.example/v1" {
+		t.Fatalf("a refused move changed the account: %v", got)
+	}
+
+	if code, reply := patchBody(map[string]any{"settings": withSecret(secret), "api_key": movedKey}); code != http.StatusOK {
+		t.Fatalf("PATCH with new settings, the secret written out and a new key: %d %s", code, reply)
+	} else if got := listed(reply); got["base_url"] != two || got["api_key"] != key || got["websockets"] != true {
 		t.Fatalf("after PATCH: %v", got)
 	}
-	if got := received(); got["api_key"] != secret || got["base_url"] != "https://two.example/v1" {
+	if got := received(); got["api_key"] != secret || got["base_url"] != two {
 		t.Fatalf("the extension received %v, want the new base_url and the kept secret", got)
 	}
 	if n := cooldowns(); n != 0 {
@@ -345,7 +370,7 @@ func TestManageAccountSettings(t *testing.T) {
 		{"0.10000000000000001", true}, {"1e-400", true}, {"1e400", true}, {"9007199254740993", true},
 		{"0.5", false}, {"0.1", false}, {"1.0", false}, {"-0", false}, {"2e3", false}, {"9007199254740994", false}, {"1e300", false},
 	} {
-		if code, reply := patch(map[string]any{"api_key": key, "n": json.RawMessage(c.n), "password": json.RawMessage("2e-400")}); code != http.StatusOK {
+		if code, reply := patch(map[string]any{"base_url": two, "api_key": key, "n": json.RawMessage(c.n), "password": json.RawMessage("2e-400")}); code != http.StatusOK {
 			t.Fatalf("PATCH with n %s: %d %s", c.n, code, reply)
 		}
 		if a := getAccount(t, base, "keyed"); len(a.Settings) == 0 || a.SettingsInexact != c.inexact {
@@ -362,23 +387,23 @@ func TestManageAccountSettings(t *testing.T) {
 		listed(raw)
 		return getAccount(t, base, "keyed")
 	}
-	a := both(map[string]any{"settings": map[string]any{"api_key": key, "proxied": true}, "proxy_url": "http://e2e-user:e2e-proxy-pass@127.0.0.1:9"})
+	a := both(map[string]any{"settings": map[string]any{"base_url": two, "api_key": secret, "proxied": true}, "api_key": movedKey, "proxy_url": "http://e2e-user:e2e-proxy-pass@127.0.0.1:9"})
 	if !strings.Contains(a.ProxyURL, "redacted") || !strings.Contains(string(a.Settings), `"proxied":true`) {
 		t.Fatalf("after PATCH of settings and proxy_url: proxy_url %q, settings %s", a.ProxyURL, a.Settings)
 	}
 	shown := a.ProxyURL
-	a = both(map[string]any{"settings": map[string]any{"api_key": key, "proxied": false}, "proxy_url": shown})
+	a = both(map[string]any{"settings": map[string]any{"base_url": two, "api_key": key, "proxied": false}, "proxy_url": shown})
 	if a.ProxyURL != shown || !strings.Contains(string(a.Settings), `"proxied":false`) || !strings.Contains(string(a.Settings), key) {
 		t.Fatalf("after PATCH with the shown proxy_url and placeholder: proxy_url %q, settings %s", a.ProxyURL, a.Settings)
 	}
-	if a = both(map[string]any{"proxy_url": nil}); a.ProxyURL != "" {
+	if a = both(map[string]any{"settings": map[string]any{"base_url": two, "api_key": secret, "proxied": false}, "api_key": movedKey, "proxy_url": nil}); a.ProxyURL != "" {
 		t.Fatalf("proxy_url after null: %q", a.ProxyURL)
 	}
 	if got := received(); got["api_key"] != secret || got["proxied"] != false {
 		t.Fatalf("the extension received %v, want the kept secret and proxied false", got)
 	}
 
-	a = both(map[string]any{"settings": map[string]any{"api_key": key, "proxied": true}, "headers": map[string]string{"X-Api-Key": "sk-header-e2e", "X-Plain": "one"}})
+	a = both(map[string]any{"settings": map[string]any{"base_url": two, "api_key": key, "proxied": true}, "headers": map[string]string{"X-Api-Key": "sk-header-e2e", "X-Plain": "one"}})
 	hk := a.Headers["X-Api-Key"]
 	if !placeholder.MatchString(hk) || a.Headers["X-Plain"] != "one" || !strings.Contains(string(a.Settings), `"proxied":true`) {
 		t.Fatalf("after PATCH of headers and settings: headers %v, settings %s", a.Headers, a.Settings)
@@ -388,8 +413,8 @@ func TestManageAccountSettings(t *testing.T) {
 		body map[string]any
 		code int
 	}{
-		{map[string]any{"settings": map[string]any{"api_key": stale}, "headers": map[string]string{"X-Api-Key": hk, "X-Plain": "two"}}, http.StatusConflict},
-		{map[string]any{"settings": map[string]any{"api_key": key, "proxied": false}, "headers": map[string]string{"X-Api-Key": stale}}, http.StatusBadRequest},
+		{map[string]any{"settings": map[string]any{"base_url": two, "api_key": stale}, "headers": map[string]string{"X-Api-Key": hk, "X-Plain": "two"}}, http.StatusConflict},
+		{map[string]any{"settings": map[string]any{"base_url": two, "api_key": key, "proxied": false}, "headers": map[string]string{"X-Api-Key": stale}}, http.StatusBadRequest},
 	} {
 		var raw json.RawMessage
 		if code := manage(t, base, "PATCH", "/accounts/keyed", bad.body, &raw); code != bad.code {
@@ -399,7 +424,7 @@ func TestManageAccountSettings(t *testing.T) {
 	if now := getAccount(t, base, "keyed"); now.Headers["X-Plain"] != "one" || !strings.Contains(string(now.Settings), `"proxied":true`) {
 		t.Fatalf("a refused PATCH changed the account: headers %v, settings %s", now.Headers, now.Settings)
 	}
-	a = both(map[string]any{"settings": map[string]any{"api_key": key, "proxied": false}, "headers": a.Headers})
+	a = both(map[string]any{"settings": map[string]any{"base_url": two, "api_key": key, "proxied": false}, "headers": a.Headers})
 	if a.Headers["X-Api-Key"] != hk || a.Headers["X-Plain"] != "one" || !strings.Contains(string(a.Settings), `"proxied":false`) {
 		t.Fatalf("after PATCH with the shown headers and settings: headers %v, settings %s", a.Headers, a.Settings)
 	}
@@ -410,7 +435,7 @@ func TestManageAccountSettings(t *testing.T) {
 		t.Fatalf("the extension received %v, want the kept secret", got)
 	}
 
-	if code, reply := patch(map[string]any{"api_key": "sk-new"}); code != http.StatusOK || strings.Contains(string(reply), "sk-new") {
+	if code, reply := patchBody(map[string]any{"settings": map[string]any{"api_key": "sk-new"}, "api_key": movedKey}); code != http.StatusOK || strings.Contains(string(reply), "sk-new") {
 		t.Fatalf("PATCH with a new secret: %d %s", code, reply)
 	}
 	if got := received(); got["api_key"] != "sk-new" || got["base_url"] != nil {

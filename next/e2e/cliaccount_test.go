@@ -80,7 +80,7 @@ func TestCLIAccountCommands(t *testing.T) {
 	}
 
 	r = runCLI(t, env, "account", "quota", id)
-	if r.code != 0 || !strings.Contains(r.stdout, "42%") || !strings.Contains(r.stdout, "Test plan") ||
+	if r.code != 0 || !strings.Contains(r.stdout, "58% left") || !strings.Contains(r.stdout, "Test plan") ||
 		strings.Contains(r.stdout, "used_percent") {
 		t.Fatalf("account quota: %s", r)
 	}

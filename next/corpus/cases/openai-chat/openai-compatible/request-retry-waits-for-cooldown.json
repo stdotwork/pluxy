@@ -80,27 +80,5 @@
         "path": "/v1/chat/completions"
       }
     ]
-  },
-  "exceptions": [
-    {
-      "path": "client.status",
-      "kind": "intended",
-      "reason": "The new core retries only a failure its extension reports as retry-safe (the upstream certainly did not run the request), in a round as within one; the OpenAI-compatible extension does not report a 503 so, so no round starts. Today's core starts a round after any 500, 502, 503 or 504.",
-      "want": 503
-    },
-    {
-      "path": "client.body",
-      "kind": "intended",
-      "reason": "Follows from the status: the new core answers with the upstream's 503 (in an error body it builds itself) instead of retrying.",
-      "want": {
-        "error": {"code":"server_error","message":"upstream overloaded","type":"server_error", "pluxy": "(volatile)"}
-      }
-    },
-    {
-      "path": "upstream[1]",
-      "kind": "intended",
-      "reason": "Follows from the status: no second attempt.",
-      "absent": true
-    }
-  ]
+  }
 }

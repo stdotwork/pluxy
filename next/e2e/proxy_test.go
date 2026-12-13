@@ -414,35 +414,27 @@ func TestOutboundProxyPasswordStaysSecret(t *testing.T) {
 
 	other := newHTTPProxy(t, false)
 	patched = nil
-	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy_url": "http://redacted@" + other.addr}, &patched); code != http.StatusOK {
-		t.Fatalf("PATCH /settings to another proxy: status %d", code)
+	if code := manage(t, base, "PATCH", "/settings", map[string]any{"proxy_url": "http://redacted@" + other.addr}, &patched); code != http.StatusUnprocessableEntity ||
+		!strings.Contains(string(patched), "inherits") || !strings.Contains(string(patched), "plain http://") {
+		t.Fatalf("PATCH /settings to another proxy: status %d %s, want 422 naming the account with a key that would pass through it in clear text", code, patched)
 	}
 	shown["PATCH /settings to another proxy"] = string(patched)
 	settings = read("/settings")
 	shown["GET /settings after"] = settings
-	if !strings.Contains(settings, `"proxy_url":"http://redacted@`+other.addr+`"`) {
-		t.Errorf("GET /settings after the PATCH does not show the other proxy: %s", settings)
+	if !strings.Contains(settings, `"proxy_url":"http://redacted@`+httpProxy.addr+`"`) {
+		t.Errorf("GET /settings after the refused PATCH does not show the first proxy: %s", settings)
 	}
-	var stored struct {
-		ProxyURL string `json:"proxy_url"`
-	}
-	if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &stored) != nil || stored.ProxyURL != "http://redacted@"+other.addr {
-		t.Errorf("the config file's proxy_url after the PATCH is %q, want the address that was sent without the first proxy's credentials (%v)", stored.ProxyURL, err)
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), httpProxy.URL("http")) || strings.Contains(string(b), other.addr) {
+		t.Errorf("the refused PATCH changed the config file: %s (%v)", b, err)
 	}
 	first, _ := httpProxy.seen()
 	status, body = ask("inherits")
 	bodies = append(bodies, body)
-	requests, creds = other.seen()
-	if !strings.Contains(body, "fake upstream") || len(requests) == 0 {
-		t.Errorf("a request through the other proxy got status %d, %q; the proxy saw %d requests", status, body, len(requests))
+	if again, creds := httpProxy.seen(); !strings.Contains(body, "fake upstream") || len(again) <= len(first) || creds[len(creds)-1] != proxyUser+":"+proxyPassword {
+		t.Errorf("after the refused PATCH a request got status %d, %q; the first proxy saw %d new requests", status, body, len(again)-len(first))
 	}
-	for _, c := range creds {
-		if strings.Contains(c, proxyUser) || strings.Contains(c, proxyPassword) {
-			t.Errorf("the other proxy got the first proxy's credentials: %q", c)
-		}
-	}
-	if again, _ := httpProxy.seen(); len(again) != len(first) {
-		t.Errorf("the first proxy still got %d requests after the setting named another", len(again)-len(first))
+	if requests, _ := other.seen(); len(requests) != 0 {
+		t.Errorf("the proxy the refused PATCH named got %d requests: %v", len(requests), requests)
 	}
 
 	shown["GET /config after"] = read("/config")
