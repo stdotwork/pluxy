@@ -254,6 +254,8 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	}
 }
 
+const codexServingCore = `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":["fake-gpt-1","claude-sonnet-5-5","gpt-6.1-sol"],"credential":{"kind":"api_key","api_key":"fake-0"}}]},"pluxy/codex":{"accounts":[{"id":"acc-2","models":["gpt-6-luna"],"credential":{"kind":"api_key","api_key":"fake-1"}}]}}}`
+
 const claudeServingCore = `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5","gpt-6-luna"],"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`
 
 func TestConnectClaudeCodeStartsOnTheModelAskedAndKeepsEachTierItsOwnModel(t *testing.T) {
@@ -315,7 +317,7 @@ func TestConnectClaudeCodeStartsOnTheModelAskedAndKeepsEachTierItsOwnModel(t *te
 
 func TestConnectDisconnectCodex(t *testing.T) {
 	home := connectHome(t)
-	h, _ := startManagementCore(t, servingCore)
+	h, _ := startManagementCore(t, codexServingCore)
 	installClientTools(t, h)
 	if rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"label":"fake-client-key-1"}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("connect with a key as the label = %d %s, want 400", rec.Code, rec.Body)

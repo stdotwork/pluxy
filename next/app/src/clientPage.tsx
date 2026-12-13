@@ -964,6 +964,9 @@ export function NumberInput(props: {
 export const servedNames = (s: ToolSetup): Set<string> | undefined =>
   s.served.data?.models ? new Set(s.served.data.models.map((m) => m.id)) : undefined;
 
+export const ownModelNames = (s: ToolSetup, extension: string): string[] =>
+  (s.served.data?.models ?? []).filter((m) => m.extension === extension && m.chat !== false).map((m) => m.id);
+
 export const chatGroups = (s: ToolSetup): ModelGroup[] => chatModelGroups(s.served.data?.models);
 
 export function ModelList(props: { id: string; s: ToolSetup; more?: readonly string[] }) {

@@ -120,6 +120,15 @@ describe("models pluxy serves", () => {
     expect(bestServed(["gpt-6.1-sol", "claude-haiku-5-5", "claude-sonnet-5-5"])).toBe("claude-sonnet-5-5");
   });
 
+  test("a model of Claude Code's own provider comes before a better match of another provider", () => {
+    expect(bestServed(["claude-opus-5-5", "claude-sonnet-5-5"], ["claude-sonnet-5-5"])).toBe(
+      "claude-sonnet-5-5",
+    );
+    expect(bestServed(["alpha-chat", "claude-opus-5-5"], ["zeta-chat"])).toBe("zeta-chat");
+    expect(bestServed(["claude-opus-5-5", "fake-gpt-1"], [])).toBe("claude-opus-5-5");
+    expect(bestServed(["claude-opus-5-5"], ["text-embedding-3"])).toBe("claude-opus-5-5");
+  });
+
   test("Claude Code's own names that no account serves are replaced by the best served model", () => {
     const next = withServedModels(fresh(), ["fake-gpt-1", "fake-gpt-mini"]);
     expect(next.models).toEqual({ opus: "fake-gpt-1", sonnet: "fake-gpt-1", haiku: "fake-gpt-1", fable: "" });

@@ -26,6 +26,7 @@ export function connectInputFor(c: Case): { input: unknown; import_input?: unkno
     f = claude.withServedModels(
       f,
       c.served.map((m) => m.id),
+      c.served.filter((m) => m.extension === "pluxy/claude").map((m) => m.id),
     );
   }
   if (c.model) f = { ...f, startup: c.model };
