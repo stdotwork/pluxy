@@ -14,6 +14,7 @@ import (
 func masked(h sdk.Handler) sdk.Handler {
 	return func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		err := h(ctx, call, out)
+		workingAccounts.note(call.Account.ID, err)
 		if err == nil {
 			return nil
 		}

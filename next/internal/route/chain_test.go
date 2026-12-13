@@ -749,3 +749,33 @@ func TestCodexNamesFollowRoutingProvider(t *testing.T) {
 		t.Errorf("Codex names = %+v, want none: routing keeps m on Claude", got)
 	}
 }
+
+func TestChainMovesOnAfterTimeoutsOnOneProvider(t *testing.T) {
+	timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream response header timeout"})
+	accounts := append(chainAccounts(), Account{ID: "c3", Extension: claudeExt, Models: []ModelEntry{{Name: "opus"}}})
+	h := newChainHarness(t, noBlocks(Config{Chains: opusChain(), Strategy: StrategyFillFirst}), accounts...)
+	for _, id := range []string{"c1", "c2", "c3"} {
+		h.on(id, timedOut)
+	}
+	if a := h.served("opus", ""); a.Account != "x1" || a.Step != 2 {
+		t.Errorf("served by %+v, want x1 at step 2 once Claude timed out twice", a)
+	}
+	h.wantAttempts("c1", "c2", "x1")
+}
+
+func TestTimeoutsEndTheRequestAfterFourAcrossUpstreams(t *testing.T) {
+	timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream response header timeout"})
+	ids := []string{"u1", "u2", "u3", "u4", "u5", "u6"}
+	var accounts []Account
+	for _, id := range ids {
+		accounts = append(accounts, Account{ID: id, ProxyURL: "http://proxy-" + id})
+	}
+	h := newHarness(t, noBlocks(Config{Strategy: StrategyFillFirst}), accounts...)
+	for _, id := range ids {
+		h.on(id, timedOut)
+	}
+	if last := lastEvent(h.run(h.req("m"))); last.Error == nil || last.Error.Code != llm.CodeExtensionTimeout {
+		t.Errorf("got %+v, want the last timeout", last)
+	}
+	h.wantAttempts("u1", "u2", "u3", "u4")
+}

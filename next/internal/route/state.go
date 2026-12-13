@@ -738,7 +738,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		case seq == 0 || ban.probe != seq:
 			return
 		case accepted(e):
-			s.autoUnban(a.ID, ban, "the provider answered a request it was let try with a usage limit", now)
+			s.autoUnban(a.ID, ban, "the provider answered a request it was let try with a usage or rate limit", now)
 		default:
 			s.rearmBan(a.ID, ban, ban.level, now)
 			return

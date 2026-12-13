@@ -221,10 +221,7 @@ func strconvQuote(s string) string {
 	return string(b)
 }
 
-func TestOverloadRetriedOnceOnTheSameAccount(t *testing.T) {
-	old := overloadPause
-	overloadPause = 0
-	t.Cleanup(func() { overloadPause = old })
+func TestOverloadIsLeftToCoreToMoveOn(t *testing.T) {
 	overloaded := func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -238,9 +235,8 @@ func TestOverloadRetriedOnceOnTheSameAccount(t *testing.T) {
 		calls   int
 		code    string
 	}{
-		{"503 then an answer", []func(http.ResponseWriter){overloaded, answerHello}, 2, ""},
-		{"503 twice", []func(http.ResponseWriter){overloaded, overloaded, answerHello}, 2, llm.CodeUnavailable},
-		{"503 frame first, then an answer", []func(http.ResponseWriter){sse(overloadFrame), answerHello}, 2, ""},
+		{"503", []func(http.ResponseWriter){overloaded, answerHello}, 1, llm.CodeUnavailable},
+		{"503 frame first", []func(http.ResponseWriter){sse(overloadFrame), answerHello}, 1, llm.CodeUnavailable},
 		{"503 frame after output", []func(http.ResponseWriter){sse(text + overloadFrame), answerHello}, 1, llm.CodeUnavailable},
 		{"503 asking for a long wait", []func(http.ResponseWriter){func(w http.ResponseWriter) { w.Header().Set("Retry-After", "30"); overloaded(w) }, answerHello}, 1, llm.CodeUnavailable},
 		{"429", []func(http.ResponseWriter){func(w http.ResponseWriter) {
@@ -271,14 +267,17 @@ func TestOverloadRetriedOnceOnTheSameAccount(t *testing.T) {
 			Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}}
 		var got collect
 		err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &got)
-		code := ""
+		code, retryable := "", false
 		if e := asLLMError(err); e != nil {
-			code = e.Code
+			code, retryable = e.Code, e.Retryable
 		} else if err != nil {
 			code = err.Error()
 		}
 		if calls != c.calls || code != c.code {
 			t.Errorf("%s: %d upstream calls ending in %q, want %d ending in %q", c.name, calls, code, c.calls, c.code)
+		}
+		if code == llm.CodeUnavailable && len(got.events) == 0 && !retryable {
+			t.Errorf("%s: not retryable; an overload before any output is core's to move to another account", c.name)
 		}
 	}
 }
@@ -289,52 +288,6 @@ func sse(body string) func(http.ResponseWriter) {
 	return func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, body)
-	}
-}
-
-func TestOverloadRetryWaitsAsAsked(t *testing.T) {
-	oldPause, oldMax := overloadPause, maxOverloadPause
-	t.Cleanup(func() { overloadPause, maxOverloadPause = oldPause, oldMax })
-	srv := agtest.New(t)
-	var calls []time.Time
-	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
-		calls = append(calls, time.Now())
-		if len(calls) == 1 {
-			w.Header().Set("Retry-After", "1")
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			io.WriteString(w, `{"error":{"code":503,"message":"No capacity available","status":"UNAVAILABLE"}}`)
-			return
-		}
-		answerHello(w)
-	}
-	access, refresh := srv.Grant()
-	account := protocol.Account{ID: "wait", Settings: srv.Settings(), Credential: signedIn(access, refresh)}
-	req := llm.Request{Model: "gemini-2.5-flash", Stream: true,
-		Native: &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)}}
-
-	overloadPause, maxOverloadPause = 0, 2*time.Second
-	if err := generateTo(context.Background(), sdk.Call{Account: account, Request: req}, &collect{}); err != nil || len(calls) != 2 {
-		t.Fatalf("err %v after %d calls, want an answer after 2", err, len(calls))
-	}
-	if gap := calls[1].Sub(calls[0]); gap < 900*time.Millisecond {
-		t.Errorf("retried after %s, want the 1 s Retry-After", gap)
-	}
-
-	calls = nil
-	overloadPause, maxOverloadPause = 10*time.Second, 10*time.Second
-	srv.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
-		calls = append(calls, time.Now())
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		io.WriteString(w, `{"error":{"code":503,"message":"No capacity available","status":"UNAVAILABLE"}}`)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	err := generateTo(ctx, sdk.Call{Account: account, Request: req}, &collect{})
-	if !errors.Is(err, context.DeadlineExceeded) || len(calls) != 1 || time.Since(start) > 5*time.Second {
-		t.Errorf("cancelled during the pause: err %v after %d calls in %s, want the context's error after 1", err, len(calls), time.Since(start))
 	}
 }
 

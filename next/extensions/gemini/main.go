@@ -147,88 +147,38 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	}
 	model := accountModel(call.Account.ID, s, call.Request.Model)
 	body = capOutputTokens(body, model.OutputTokenLimit, tr)
-	for first := true; ; first = false {
-		resp, err := postBody(ctx, t, body, call.Request.Stream, call.Request.Model)
-		if err != nil {
-			return generateNotFound(resourceMiss(err, body), model)
-		}
-		again, err := relayReply(ctx, resp, send, first, &call.Request)
-		if again {
-			continue
-		}
-		var e *llm.Error
-		if !first && geminigenerate.IsMalformedCall(err) && errors.As(err, &e) {
-			e.Message += "; it was asked for again once, and that reply ended the same way"
-		}
-		if err != nil && errors.As(err, &e) && len(e.Raw) > 0 &&
-			(e.Status == http.StatusTooManyRequests || e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota) {
-			observeRateLimit(ctx, nil, e.Raw, nil, false, call.Request.Model, t.token, time.Now())
-		}
-		return err
+	resp, err := postBody(ctx, t, body, call.Request.Stream, call.Request.Model)
+	if err != nil {
+		return generateNotFound(resourceMiss(err, body), model)
 	}
+	err = relayReply(ctx, resp, send, &call.Request)
+	var e *llm.Error
+	if err != nil && errors.As(err, &e) && len(e.Raw) > 0 &&
+		(e.Status == http.StatusTooManyRequests || e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota) {
+		observeRateLimit(ctx, nil, e.Raw, nil, false, call.Request.Model, t.token, time.Now())
+	}
+	return err
 }
 
-func relayReply(ctx context.Context, resp *http.Response, send sender, mayRetry bool, req *llm.Request) (again bool, err error) {
+func relayReply(ctx context.Context, resp *http.Response, send sender, req *llm.Request) error {
 	defer resp.Body.Close()
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		losses := sdk.ReportLosses(req.BodyReachesClient(llm.FormatGeminiGenerate, true))
-		if !mayRetry {
-			return false, sdk.RelayStream(ctx, resp.Body, send, geminigenerate.NewStreamDecoder(), losses)
-		}
-		h := &holding{out: send}
-		err := sdk.RelayStream(ctx, resp.Body, h, geminigenerate.NewStreamDecoder(), losses)
-		if !h.open {
-			if geminigenerate.IsMalformedCall(err) {
-				return true, nil
-			}
-			if ferr := h.flush(); ferr != nil {
-				return false, ferr
-			}
-		}
-		return false, err
+		return sdk.RelayStream(ctx, resp.Body, send, geminigenerate.NewStreamDecoder(), losses)
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
-		return false, err
+		return err
 	}
 	events, losses, err := geminigenerate.DecodeResponseLosses(raw)
 	for _, l := range llm.ReplyLosses(losses, req.BodyReachesClient(llm.FormatGeminiGenerate, false)) {
 		fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 	}
 	if err != nil {
-		return mayRetry && geminigenerate.IsMalformedCall(err), llm.MarkContextOverflow(err)
+		return llm.MarkContextOverflow(err)
 	}
 	for _, ev := range events {
 		if err := send.Send(ev); err != nil {
-			return false, err
-		}
-	}
-	return false, nil
-}
-
-type holding struct {
-	out  sender
-	held []llm.Event
-	open bool
-}
-
-func (h *holding) Send(ev llm.Event) error {
-	if h.open {
-		return h.out.Send(ev)
-	}
-	h.held = append(h.held, ev)
-	if ev.Type == llm.EventResponseStart || ev.Type == llm.EventNative {
-		return nil
-	}
-	return h.flush()
-}
-
-func (h *holding) flush() error {
-	h.open = true
-	held := h.held
-	h.held = nil
-	for _, ev := range held {
-		if err := h.out.Send(ev); err != nil {
 			return err
 		}
 	}

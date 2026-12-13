@@ -189,7 +189,7 @@ func TestErrorMapping(t *testing.T) {
 		{"free usage used up", 429, none, `{"code":"subscription:free-usage-exhausted","error":"included free usage used"}`, llm.CodeQuota, llm.ScopeModel, true, 24 * 60 * 60 * 1000},
 		{"rate limit with Retry-After", 429, http.Header{"Retry-After": {"20"}}, `{"code":"Too many requests","error":"Rate limit reached"}`, llm.CodeRateLimit, llm.ScopeModel, true, 20000},
 		{"model not found", 404, none, `{"error":{"message":"The model grok-4.6 does not exist"}}`, llm.CodeNotFound, llm.ScopeModel, true, 0},
-		{"unavailable", 503, http.Header{"Retry-After": {"5"}}, `{"error":"overloaded"}`, llm.CodeUnavailable, llm.ScopeEndpoint, false, 5000},
+		{"unavailable", 503, http.Header{"Retry-After": {"5"}}, `{"error":"overloaded"}`, llm.CodeUnavailable, llm.ScopeEndpoint, true, 5000},
 		{"server error", 500, none, `oops`, llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 		{"bad request", 400, none, `{"error":{"message":"bad input"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
 		{"content refused", 403, none, `{"code":"The caller does not have permission to execute the specified operation","error":"Content violates usage guidelines. Failed check: SAFETY_CHECK_TYPE_DATA_LEAKAGE"}`, llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},

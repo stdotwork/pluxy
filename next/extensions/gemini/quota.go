@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -13,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
@@ -310,6 +312,59 @@ func observeRateLimit(ctx context.Context, header http.Header, raw []byte, parse
 		obs.ResetsAt = obs.ObservedAt.Unix() + (delayMS+999)/1000
 	}
 	lastRateLimits.set(acctID, obs)
+	workingAccounts.accepted(acctID)
+}
+
+func confirmAccount(ctx context.Context, acct protocol.Account, s settings) error {
+	cred := acct.Credential
+	if s.Vertex == nil && cred != nil && cred.Kind == protocol.CredentialAPIKey {
+		_, err := check(ctx, sdk.CheckCall{Account: acct})
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeUnsupported {
+			return err
+		}
+	}
+	if !workingAccounts.worked(acct.ID) {
+		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential,
+			Message: "Google offers no check of this account without a generation, and no request has worked on it since it was last refused or since the extension started"}
+	}
+	return nil
+}
+
+type workStore struct {
+	mu sync.Mutex
+	by map[string]bool
+}
+
+var workingAccounts = &workStore{by: map[string]bool{}}
+
+func (s *workStore) note(accountID string, err error) {
+	if accountID == "" {
+		return
+	}
+	var e *llm.Error
+	refused := errors.As(err, &e) && (e.Code == llm.CodeAccountClosed ||
+		e.Scope == llm.ScopeCredential && (e.Code == llm.CodeAuth || e.Code == llm.CodePermission))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case refused:
+		delete(s.by, accountID)
+	case err == nil || e != nil && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota):
+		s.by[accountID] = true
+	}
+}
+
+func (s *workStore) accepted(accountID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.by[accountID] = true
+}
+
+func (s *workStore) worked(accountID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.by[accountID]
 }
 
 func truncateString(s string, max int) string {
@@ -322,8 +377,12 @@ func truncateString(s string, max int) string {
 // quota returns what is known about the account's limits from its most recent HTTP 429 reply in
 // extension memory: Google offers no quota reading endpoint or rate-limit headers for Gemini API
 // keys or Vertex AI accounts.
-func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
-	if _, err := readSettings(call.Account.Settings); err != nil {
+func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
+	s, err := readSettings(call.Account.Settings)
+	if err != nil {
+		return nil, err
+	}
+	if err := confirmAccount(ctx, call.Account, s); err != nil {
 		return nil, err
 	}
 	obs, ok := lastRateLimits.get(call.Account.ID)

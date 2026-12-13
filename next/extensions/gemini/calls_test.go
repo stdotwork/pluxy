@@ -123,7 +123,7 @@ func malformedReply(w http.ResponseWriter, stream, thoughtFirst bool, text strin
 	io.WriteString(w, "data: "+finish+"\n\n")
 }
 
-func TestMalformedFunctionCallRetriedOnce(t *testing.T) {
+func TestMalformedFunctionCallGoesToTheClientUnasked(t *testing.T) {
 	native := &llm.Native{Format: llm.FormatGeminiGenerate, Body: json.RawMessage(`{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]}]}`)}
 	items := []llm.Item{{Type: llm.ItemTypeMessage, Role: llm.RoleUser, Content: []llm.Part{{Type: llm.PartText, Text: "Weather in Oslo?"}}}}
 	translated := map[string]llm.Request{
@@ -140,19 +140,14 @@ func TestMalformedFunctionCallRetriedOnce(t *testing.T) {
 		requests     int
 		wantText     string
 		wantThoughts int
-		wantError    bool
 	}{
-		{name: "non-stream, retry succeeds", malformed: 1, requests: 2, wantText: "Hello"},
-		{name: "stream, retry succeeds", stream: true, malformed: 1, requests: 2, wantText: "Hello"},
-		{name: "chat stream, retry succeeds", stream: true, from: "chat", malformed: 1, requests: 2, wantText: "Hello"},
-		{name: "messages stream, retry succeeds", stream: true, from: "messages", malformed: 1, requests: 2, wantText: "Hello"},
-		{name: "non-stream, retry fails", malformed: 2, requests: 2, wantError: true},
-		{name: "stream, retry fails", stream: true, malformed: 2, requests: 2, wantError: true},
-		{name: "chat stream, retry fails", stream: true, from: "chat", malformed: 2, requests: 2, wantError: true},
-		{name: "messages, retry fails", from: "messages", malformed: 2, requests: 2, wantError: true},
-		{name: "stream after answer text", stream: true, malformed: 1, text: "Let me check. ", requests: 1, wantText: "Let me check. ", wantError: true},
-		{name: "stream after a thought", stream: true, malformed: 1, thought: true, requests: 1, wantThoughts: 1, wantError: true},
-		{name: "chat stream after a thought", stream: true, from: "chat", malformed: 1, thought: true, requests: 1, wantThoughts: 1, wantError: true},
+		{name: "non-stream", malformed: 1, requests: 1},
+		{name: "stream", stream: true, malformed: 1, requests: 1},
+		{name: "chat stream", stream: true, from: "chat", malformed: 1, requests: 1},
+		{name: "messages", from: "messages", malformed: 1, requests: 1},
+		{name: "stream after answer text", stream: true, malformed: 1, text: "Let me check. ", requests: 1, wantText: "Let me check. "},
+		{name: "stream after a thought", stream: true, malformed: 1, thought: true, requests: 1, wantThoughts: 1},
+		{name: "chat stream after a thought", stream: true, from: "chat", malformed: 1, thought: true, requests: 1, wantThoughts: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv := geminitest.New(t)
@@ -192,17 +187,6 @@ func TestMalformedFunctionCallRetriedOnce(t *testing.T) {
 			}
 			if n := rec.count(llm.EventReasoningDelta); n != c.wantThoughts {
 				t.Errorf("the client got %d reasoning deltas, want %d", n, c.wantThoughts)
-			}
-			for _, ev := range rec.events {
-				if c.wantText == "Hello" && (ev.Opaque != nil && ev.Opaque.Data == "CiQbadAttempt" || strings.Contains(string(ev.Raw), "CiQbadAttempt")) {
-					t.Errorf("the client got the dropped reply's thought signature: %+v", ev)
-				}
-			}
-			if !c.wantError {
-				if err != nil || rec.count(llm.EventFinish) != 1 {
-					t.Errorf("err = %v, finish events %d; want the retry's reply, finished", err, rec.count(llm.EventFinish))
-				}
-				return
 			}
 			var e *llm.Error
 			if !errors.As(err, &e) || e.ProviderCode != "MALFORMED_FUNCTION_CALL" || !strings.Contains(e.Message, "MALFORMED_FUNCTION_CALL") {
