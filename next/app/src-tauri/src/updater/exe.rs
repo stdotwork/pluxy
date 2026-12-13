@@ -143,6 +143,7 @@ pub(super) fn remove(path: &Path) {
 pub(super) struct Staged {
     digest: String,
     staging: Stage,
+    with_uninstaller: bool,
 }
 
 impl Staged {
@@ -151,11 +152,11 @@ impl Staged {
     }
 
     pub(super) fn moves(&self) -> set::Moves {
-        set::Moves::new(&self.staging.name(), &program_name())
+        set::Moves::new(&self.staging.name(), &program_name(), self.with_uninstaller)
     }
 }
 
-fn is_program(b: &[u8]) -> bool {
+fn is_pe_executable(b: &[u8], machine: u16, optional_magic: u16) -> bool {
     let u16_at = |i: usize| b.get(i..i + 2).map(|s| u16::from_le_bytes([s[0], s[1]]));
     let u32_at = |i: usize| {
         b.get(i..i + 4)
@@ -169,13 +170,20 @@ fn is_program(b: &[u8]) -> bool {
     };
     let optional = pe + 24;
     b.get(pe..pe + 4) == Some(b"PE\0\0")
-        && u16_at(pe + 4) == Some(MACHINE)
+        && u16_at(pe + 4) == Some(machine)
         // IMAGE_FILE_EXECUTABLE_IMAGE set, IMAGE_FILE_DLL not.
         && u16_at(pe + 22).is_some_and(|c| c & 0x0002 != 0 && c & 0x2000 == 0)
-        // PE32+.
-        && u16_at(optional) == Some(0x20b)
+        && u16_at(optional) == Some(optional_magic)
         // IMAGE_SUBSYSTEM_WINDOWS_GUI or _CUI.
         && matches!(u16_at(optional + 68), Some(2 | 3))
+}
+
+fn is_program(b: &[u8]) -> bool {
+    is_pe_executable(b, MACHINE, 0x20b)
+}
+
+fn is_uninstaller(b: &[u8]) -> bool {
+    is_program(b) || is_pe_executable(b, 0x014c, 0x10b)
 }
 
 fn check_program(staging: &Path) -> Result<(), String> {
@@ -194,6 +202,22 @@ fn check_program(staging: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn check_uninstaller(staging: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let uninst = staging.join(set::UNINSTALLER);
+    let mut head = Vec::new();
+    fs::File::open(&uninst)
+        .and_then(|f| f.take(4096).read_to_end(&mut head))
+        .map_err(|e| format!("{}: {e}", uninst.display()))?;
+    if !is_uninstaller(&head) {
+        return Err(format!(
+            "The update's {} is not a Windows program.",
+            set::UNINSTALLER
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn stage(
     installed: &Path,
     downloaded: &Path,
@@ -201,15 +225,28 @@ pub(super) fn stage(
     _version: &str,
     dir: &Path,
 ) -> Result<Staged, String> {
+    let with_uninstaller = set::has_uninstaller(installed);
     let file = fs::File::open(downloaded).map_err(|e| format!("{}: {e}", downloaded.display()))?;
     let mut reader = super::HashingReader::new(file);
     let staging = Stage::new(dir, installed)?;
-    set::unpack(&mut reader, staging.path(), &program_name())?;
+    set::unpack(
+        &mut reader,
+        staging.path(),
+        &program_name(),
+        with_uninstaller,
+    )?;
     reader.finish(downloaded, digest)?;
+    if !with_uninstaller {
+        let _ = fs::remove_file(staging.path().join(set::UNINSTALLER));
+    }
     check_program(staging.path())?;
+    if with_uninstaller {
+        check_uninstaller(staging.path())?;
+    }
     Ok(Staged {
         digest: set::digest(staging.path(), &program_name())?,
         staging,
+        with_uninstaller,
     })
 }
 
@@ -219,17 +256,26 @@ pub(super) fn stage_kept(
     pin: &Pinned,
     dir: &Path,
 ) -> Result<Staged, String> {
+    let with_uninstaller = set::has_uninstaller(kept);
+    if with_uninstaller != set::has_uninstaller(installed) {
+        return Err(format!(
+            "the kept copy {} does not match this install",
+            kept.display()
+        ));
+    }
     let staging = Stage::new(dir, installed)?;
     set::copy(kept, staging.path(), &program_name())
         .map_err(|e| format!("the kept copy {}: {e}", kept.display()))?;
     if set::digest(staging.path(), &program_name()).ok().as_deref() != Some(pin.sha256.as_str())
         || check_program(staging.path()).is_err()
+        || (with_uninstaller && check_uninstaller(staging.path()).is_err())
     {
         return Err(format!("the kept copy {} changed", kept.display()));
     }
     Ok(Staged {
         digest: pin.sha256.clone(),
         staging,
+        with_uninstaller,
     })
 }
 
@@ -510,7 +556,9 @@ fn while_busy(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::set::tests::{payload, write_set, EXE};
+    use super::super::set::tests::{
+        payload, payload_with_uninstaller, write_set, write_set_with_uninstaller, EXE,
+    };
     use super::*;
     use std::sync::Mutex;
 
@@ -578,10 +626,30 @@ pub(super) mod tests {
         b
     }
 
+    fn uninstaller_bytes(v: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 0x200];
+        b[..2].copy_from_slice(b"MZ");
+        b[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        b[0x80..0x84].copy_from_slice(b"PE\0\0");
+        b[0x84..0x86].copy_from_slice(&0x014cu16.to_le_bytes());
+        b[0x96..0x98].copy_from_slice(&0x010fu16.to_le_bytes());
+        b[0x98..0x9a].copy_from_slice(&0x10bu16.to_le_bytes());
+        b[0x98 + 68..0x98 + 70].copy_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(v.as_bytes());
+        b
+    }
+
     pub(crate) fn fixture(tmp: &Path, v: &str) -> PathBuf {
         let folder = tmp.join("pluxy Test");
         fs::create_dir_all(&folder).unwrap();
         write_set(&folder, v, &program_bytes(v));
+        folder
+    }
+
+    fn nsis_fixture(tmp: &Path, v: &str) -> PathBuf {
+        let folder = tmp.join("pluxy Test");
+        fs::create_dir_all(&folder).unwrap();
+        write_set_with_uninstaller(&folder, v, &program_bytes(v), Some(&uninstaller_bytes(v)));
         folder
     }
 
@@ -602,7 +670,13 @@ pub(super) mod tests {
     }
 
     fn set_names() -> Vec<String> {
-        let mut v: Vec<String> = set::parts(EXE).iter().map(|s| s.to_string()).collect();
+        let mut v: Vec<String> = set::base_parts(EXE).iter().map(|s| s.to_string()).collect();
+        v.sort();
+        v
+    }
+
+    fn nsis_set_names() -> Vec<String> {
+        let mut v: Vec<String> = set::nsis_parts(EXE).iter().map(|s| s.to_string()).collect();
         v.sort();
         v
     }
@@ -658,6 +732,7 @@ pub(super) mod tests {
         let no_core = set::tests::targz(&[
             (EXE.as_bytes(), b'0', 0o755, &program_bytes("new"), ""),
             (b"bundled/", b'5', 0o755, b"", ""),
+            (b"app-tools/", b'5', 0o755, b"", ""),
         ]);
         let (dl, dl_sha) = write_download(&tmp, &no_core);
         let e = stage(&folder, &dl, &dl_sha, "0.2.0", &dir).err().unwrap();
@@ -679,7 +754,7 @@ pub(super) mod tests {
         let tmp = super::super::tests::temp("exe-replace");
         let dir = tmp.join("updates");
         let folder = fixture(&tmp, "old");
-        fs::write(folder.join("uninstall.exe"), b"not ours").unwrap();
+        fs::write(folder.join("notes.txt"), b"not ours").unwrap();
         fs::write(
             folder.join(".pluxy-old-0123456789abcdef-pluxy.exe"),
             b"not ours either",
@@ -688,18 +763,109 @@ pub(super) mod tests {
         let (staged, p) = ready(&folder, &dir, "new");
         swap_in(&folder, staged, &dir).unwrap();
         assert_eq!(digest(&folder).unwrap(), p.to.sha256);
-        assert_eq!(names(&folder).len(), 9, "{:?}", names(&folder));
+        assert_eq!(names(&folder).len(), 11, "{:?}", names(&folder));
         fs::remove_file(dir.join("pending.json")).unwrap();
         leftovers::forget_mine(&tmp);
         cleanup(&dir);
         let mut want = set_names();
         want.extend([
             ".pluxy-old-0123456789abcdef-pluxy.exe".to_string(),
-            "uninstall.exe".to_string(),
+            "notes.txt".to_string(),
         ]);
         want.sort();
         assert_eq!(names(&folder), want, "only what the replace recorded goes");
         assert_eq!(digest(&folder).unwrap(), p.to.sha256);
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn nsis_update_replaces_app_tools_and_uninstaller_and_portable_skips_uninstaller() {
+        let tmp = super::super::tests::temp("exe-nsis-uninst");
+        let dir = tmp.join("updates");
+        let folder = nsis_fixture(&tmp, "old");
+        let old_digest = digest(&folder).unwrap();
+        let old_uninst = fs::read(folder.join(set::UNINSTALLER)).unwrap();
+
+        let (dl_missing, dl_missing_sha) = write_download(&tmp, &payload(&program_bytes("new")));
+        let e = stage(&folder, &dl_missing, &dl_missing_sha, "0.2.0", &dir)
+            .err()
+            .unwrap();
+        assert!(e.contains("holds no uninstall.exe"), "{e}");
+
+        let (dl_bad, dl_bad_sha) = write_download(
+            &tmp,
+            &payload_with_uninstaller(&program_bytes("new"), Some(b"not a pe")),
+        );
+        let e = stage(&folder, &dl_bad, &dl_bad_sha, "0.2.0", &dir)
+            .err()
+            .unwrap();
+        assert!(e.contains("not a Windows program"), "{e}");
+
+        let new_uninst = uninstaller_bytes("new");
+        let (dl, dl_sha) = write_download(
+            &tmp,
+            &payload_with_uninstaller(&program_bytes("new"), Some(&new_uninst)),
+        );
+        let staged = stage(&folder, &dl, &dl_sha, "0.2.0", &dir).unwrap();
+        let from = super::super::keep(&dir, &folder, "0.1.0", &old_digest).unwrap();
+        let to = Pinned {
+            version: "0.2.0".into(),
+            sha256: staged.digest().into(),
+        };
+        let p = super::super::pending(
+            &dir,
+            "update",
+            from,
+            to.clone(),
+            &folder,
+            Some(staged.moves()),
+        )
+        .unwrap();
+        swap_in(&folder, staged, &dir).unwrap();
+        assert_eq!(digest(&folder).unwrap(), to.sha256);
+        assert_eq!(fs::read(folder.join(set::UNINSTALLER)).unwrap(), new_uninst);
+        assert_eq!(
+            fs::read(folder.join("app-tools/index.json")).unwrap(),
+            b"tools 0.2.0"
+        );
+        fs::remove_file(dir.join("pending.json")).unwrap();
+        leftovers::forget_mine(&tmp);
+        cleanup(&dir);
+        assert_eq!(names(&folder), nsis_set_names());
+
+        super::super::restore(&dir, &p).unwrap();
+        assert_eq!(digest(&folder).unwrap(), old_digest);
+        assert_eq!(fs::read(folder.join(set::UNINSTALLER)).unwrap(), old_uninst);
+        assert_eq!(
+            fs::read(folder.join("app-tools/index.json")).unwrap(),
+            b"tools old"
+        );
+
+        let portable = fixture(&tmp.join("p"), "old");
+        let p_dir = tmp.join("p-updates");
+        let p_staged = stage(&portable, &dl, &dl_sha, "0.2.0", &p_dir).unwrap();
+        let p_from =
+            super::super::keep(&p_dir, &portable, "0.1.0", &digest(&portable).unwrap()).unwrap();
+        let p_to = Pinned {
+            version: "0.2.0".into(),
+            sha256: p_staged.digest().into(),
+        };
+        super::super::pending(
+            &p_dir,
+            "update",
+            p_from,
+            p_to.clone(),
+            &portable,
+            Some(p_staged.moves()),
+        )
+        .unwrap();
+        swap_in(&portable, p_staged, &p_dir).unwrap();
+        assert_eq!(digest(&portable).unwrap(), p_to.sha256);
+        assert!(!portable.join(set::UNINSTALLER).exists());
+        assert_eq!(
+            fs::read(portable.join("app-tools/index.json")).unwrap(),
+            b"tools 0.2.0"
+        );
         fs::remove_dir_all(&tmp).unwrap();
     }
 
