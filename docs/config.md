@@ -62,18 +62,20 @@ write this file as JSON, mode 0600:
 
 ```json
 {
-  "listen": "127.0.0.1:8317",
+  "listen": "127.0.0.1:7589",
   "client_keys": ["<a new random key>"],
   "management_key": "<a bcrypt hash of a new random key>"
 }
 ```
 
 The management key itself is written nowhere. `pluxy init` shows it once when its standard output is
-a terminal, and otherwise names `pluxy key rotate-management --show-key`, which makes a new key and
-shows it once; `pluxy serve`, whose output goes to logs, never shows it. The `pluxy` commands on this
+a terminal, and `pluxy serve` shows it once, with the panel's address, when it writes the first config
+and its standard error is a terminal; the log never holds it. Otherwise (the app, a service, a pipe)
+nothing shows it and the log names `pluxy key rotate-management --show-key`, which makes a new key and
+shows it once. The `pluxy` commands on this
 computer need no key while core runs: they use core's local key.
 
-The port is 8317, or a free port when 8317 is taken; `-port 0` always picks a free port. A free port
+The port is 7589, or a free port when 7589 is taken; `-port 0` always picks a free port, and `pluxy serve -port <n>` or `-listen <address>` writes the first config with that port or address. A free port
 is one from 20000 to 32767 outside the range the system gives outgoing connections, so no connection
 on this computer holds it when core starts again later; only when none there is free is it any free
 port. `PLUXY_INIT_PORT` sets the port of the file `pluxy serve`, `pluxy setup` and `pluxy service install` write (`PLUXY_INIT_LISTEN` its address and
@@ -82,8 +84,9 @@ A `.yaml` or `.yml` path is refused.
 
 Before it writes, pluxy checks the folder the file goes into. A missing folder is made with mode
 0700 (Windows: private access list). A folder that exists is refused, with exit 1 and nothing
-written, when it is a link, is owned by another user, or (Linux and macOS) is writable by group or
-others. Only that folder is checked, not its parents. Windows gives a folder that other accounts can
+written, when it is a link, is owned by another user, or (Linux and macOS) is writable by others, or by a
+group that is not one of your own: a folder made under umask 0002 (group-writable, group yours)
+is accepted. Only that folder is checked, not its parents. Windows gives a folder that other accounts can
 open the private access list instead of refusing it. A config that already exists is used without
 the check.
 
@@ -144,7 +147,7 @@ Minimal config with one API-key account:
 
 ```json
 {
-  "listen": "127.0.0.1:8317",
+  "listen": "127.0.0.1:7589",
   "client_keys": ["choose-a-client-key"],
   "management_key": "choose-a-management-key",
   "extensions": {
@@ -624,7 +627,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file and the current folder has none. Absolute path. |
 | `PLUXY_URL` | read from the config file | Core's base URL for the client commands; `--url` overrides it. |
 | `PLUXY_MANAGEMENT_KEY` | for a core on this computer, the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
-| `PLUXY_INIT_PORT` | unset: 8317, or a free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |
+| `PLUXY_INIT_PORT` | unset: 7589, or a free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |
 | `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
 | `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |

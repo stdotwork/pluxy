@@ -292,9 +292,9 @@ func TestRequestsNeedLinkingOpen(t *testing.T) {
 
 func TestNormalizeAddress(t *testing.T) {
 	for in, want := range map[string]string{
-		"server-x":                 "http://server-x:8317",
+		"server-x":                 "http://server-x:7589",
 		"192.168.1.2:9000":         "http://192.168.1.2:9000",
-		"http://[::1]":             "http://[::1]:8317",
+		"http://[::1]":             "http://[::1]:7589",
 		"https://home.example.net": "https://home.example.net",
 		"https://h.ts.net/":        "https://h.ts.net",
 	} {
@@ -318,7 +318,7 @@ func TestPlainHTTPStaysOffTheInternet(t *testing.T) {
 			t.Errorf("plainAllowed(%s) = %v, want %v", addr, got, want)
 		}
 	}
-	err := call(context.Background(), http.MethodGet, "http://8.8.8.8:8317"+WellKnown, "", nil, nil)
+	err := call(context.Background(), http.MethodGet, "http://8.8.8.8:7589"+WellKnown, "", nil, nil)
 	var he *HomeError
 	if !errors.As(err, &he) || he.Code != "invalid_request" {
 		t.Fatalf("plain http to a public address: %v, want it refused before connecting", err)

@@ -358,7 +358,7 @@ func fixedPortConfig(x *invocation, path string, src configSource) error {
 		return core.ScrubConfigError(path, err)
 	}
 	if _, port, err := net.SplitHostPort(cfg.Listen); err != nil || port == "0" {
-		return fmt.Errorf("%s listens on %q: pluxy in the background needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:8317", path, cfg.Listen)
+		return fmt.Errorf("%s listens on %q: pluxy in the background needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:7589", path, cfg.Listen)
 	}
 	return nil
 }

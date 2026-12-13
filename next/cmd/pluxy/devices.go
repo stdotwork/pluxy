@@ -29,8 +29,8 @@ func init() {
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
-		{"pluxy link http://192.168.1.20:8317", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
-		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 8317, print the request as JSON and stop"},
+		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
+		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
@@ -64,7 +64,7 @@ func deviceCommands() []command {
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
 		{words: "link", args: []string{"home"}, routes: []string{"POST /link", "GET /link", "DELETE /link"},
-			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 8317): prints a match phrase to approve on the home, then waits until it is answered",
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589): prints a match phrase to approve on the home, then waits until it is answered",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")

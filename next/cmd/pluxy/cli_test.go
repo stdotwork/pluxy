@@ -877,7 +877,7 @@ func TestSetupStartLine(t *testing.T) {
 		{false, "http://127.0.0.1:8317", "/tmp/my files/config.json", "127.0.0.1:8317",
 			`first-run setup is not finished. Next: run pluxy setup --config "/tmp/my files/config.json"`},
 	} {
-		if got := setupStartLine(c.panel, c.url, c.configPath, c.listen); got != c.want {
+		if got := setupStartLine(c.panel, c.url, c.configPath, c.listen, false); got != c.want {
 			t.Errorf("setupStartLine(%v, %q, %q, %q) =\n%q, want\n%q", c.panel, c.url, c.configPath, c.listen, got, c.want)
 		}
 	}
@@ -1564,7 +1564,7 @@ func TestListeningAndOpenLines(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: LocalURL(%q): %v", c.name, c.bound, err)
 			}
-			got := setupStartLine(true, local, "", c.configured)
+			got := setupStartLine(true, local, "", c.configured, false)
 			want := "first-run setup is not finished. Next: open " + c.wantURL + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key makes one), or run pluxy setup"
 			if got != want {
 				t.Errorf("%s: setupStartLine =\n%q, want\n%q", c.name, got, want)

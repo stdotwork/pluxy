@@ -26,11 +26,11 @@ function part(root: FakeNode, name: string): FakeNode | undefined {
   return undefined;
 }
 
-test("the sign-in screen says the key was shown once at setup and the command that makes a new one", async () => {
+test("the sign-in screen says the key is shown once in the first start's terminal and the command that makes a new one", async () => {
   const m = await mountIn(<SignIn host={host} onDone={() => {}} />);
   const text = m.text();
   expect(text).toContain("The management key is the password for this page.");
-  expect(text).toContain("pluxy showed it once when it was set up.");
+  expect(text).toContain("pluxy shows it once, in the terminal where it first starts.");
   expect(text).not.toContain("when it was installed");
   expect(text).toContain("on the computer pluxy runs on");
   expect(text).toContain("pluxy key rotate-management --show-key");

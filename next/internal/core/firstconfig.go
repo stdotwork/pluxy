@@ -14,12 +14,13 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/home"
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 )
 
-const DefaultPort = 8317
+const DefaultPort = link.DefaultPort
 
 type FirstConfig struct {
 	Path          string

@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	DefaultPort     = 7589
 	Prefix          = "/v0/link/"
 	WellKnown       = "/.well-known/pluxy"
 	requestsPath    = Prefix + "requests"

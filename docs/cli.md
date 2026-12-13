@@ -18,7 +18,7 @@ Core's own index of its API calls is `GET /v0/management/` ([management-api.md](
 
 | Flag | What it does |
 | --- | --- |
-| `--url <address>` | Core's address, such as `http://127.0.0.1:8317`. It must start with `http://` or `https://` (an empty `--url ""` exits 2 instead of falling back to `PLUXY_URL` or the config). |
+| `--url <address>` | Core's address, such as `http://127.0.0.1:7589`. It must start with `http://` or `https://` (an empty `--url ""` exits 2 instead of falling back to `PLUXY_URL` or the config). |
 | `--key <key>` | The management key (an empty `--key ""` exits 2 instead of falling back to `PLUXY_MANAGEMENT_KEY` or the config). |
 | `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
@@ -138,8 +138,15 @@ lists them, or an extension command's (`extension_crashed`, `extension_timeout` 
 
 ### `pluxy serve`
 
-Runs core. `pluxy` with no command, or with a flag first, does the same. On a first start with no
-config it writes one, as `pluxy init` does. `SIGHUP` reloads the config; Ctrl-C or `SIGTERM` stops
+Runs core. `pluxy` with a flag first does the same, and so does `pluxy` with nothing after it when
+standard input or output is not a terminal (a script, a service manager, a container). On a terminal,
+`pluxy` alone starts nothing: it says to run `pluxy serve` or `pluxy setup`, and that `pluxy help` lists
+every command. On a first start with no
+config it writes one, as `pluxy init` does. When standard error is a terminal, that first start also
+prints the panel's address and the management key, once, after the listening lines: the key is not
+written to the log or to any file, and pluxy keeps only its hash. When it is not a terminal (the app, a
+service, a pipe), nothing shows the key, and the log names `pluxy key rotate-management --show-key`,
+which makes a new one and shows it once. `SIGHUP` reloads the config; Ctrl-C or `SIGTERM` stops
 core after running requests finish (at most 10 seconds). It runs in the foreground: to keep pluxy
 running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
 [`pluxy service install`](#pluxy-service-install) makes it a service.
@@ -150,6 +157,8 @@ running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
 | `-safe-mode` | Start no extensions: client requests fail, the management API works. |
 | `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch; a negative duration exits 2). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
+| `-listen <address>` | Serve on this IP address and port, such as `127.0.0.1:7600` or `0.0.0.0:7600`, for this run instead of the config's `listen`; the config file is not changed (the `listen` setting, or Settings in the panel, changes it for good). On a first start the new config is written with it. Not with `-port` or `-listen-fd`. |
+| `-port <n>` | Serve on this port, at the config's address, for this run instead of the config's port (`0`: a free port); the config file is not changed, and a first start writes the new config with it. Not with `-listen` or `-listen-fd`. |
 | `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket (must be non-negative). |
 | `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
 | `-version` | Print the build's version, commit and build date, then exit (`pluxy version` does the same). |
@@ -179,7 +188,7 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 | Flag | What it does |
 | --- | --- |
 | `-config <file>` | Where to write the config (default: `config.json` in pluxy's home; when the current folder has a `config.json`, that one). |
-| `-port <n>` | The port core listens on (default: `8317`, or a free port when 8317 is taken; `0`: a free port). |
+| `-port <n>` | The port core listens on (default: `7589`, or a free port when 7589 is taken; `0`: a free port). |
 | `-json` | Print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as `{"error":{"code","message"}}`. |
 
 ### `pluxy version`
@@ -765,7 +774,7 @@ at once.
 ### `pluxy link <home>`
 
 Link this pluxy to your home, the pluxy at the address given (`http://host:port`, `https://host`, or
-`host[:port]` for http on port 8317): prints a match phrase to approve on the home on standard error,
+`host[:port]` for http on port 7589): prints a match phrase to approve on the home on standard error,
 then waits until it is answered. It exits 0 once linked, 6 when the home declines, and 1 when the
 request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 

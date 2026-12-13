@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -642,7 +643,7 @@ func NormalizeAddress(s string) (string, error) {
 	}
 	host := u.Host
 	if u.Port() == "" && u.Scheme == "http" {
-		host = net.JoinHostPort(strings.Trim(u.Hostname(), "[]"), "8317")
+		host = net.JoinHostPort(strings.Trim(u.Hostname(), "[]"), strconv.Itoa(DefaultPort))
 	}
 	return u.Scheme + "://" + host, nil
 }

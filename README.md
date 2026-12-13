@@ -49,8 +49,9 @@ go run ./cmd/pluxy-pack -out ~/pluxy -core
 
 Start it. The first start writes `config.json` in pluxy's home (`~/.local/share/pluxy` on Linux,
 `~/Library/Application Support/pluxy` on macOS, `%LOCALAPPDATA%\pluxy` on Windows; `PLUXY_HOME` names another), listening on
-`127.0.0.1:8317`, or a free port when 8317 is taken. The file holds a new client key and the
-management key. Leave it running and use a second terminal for the rest.
+`127.0.0.1:7589`, or a free port when 7589 is taken. The file holds a new client key and the
+management key, shown once on the terminal with the address of the web panel, which you sign in to with it. `./pluxy serve -port <n>`
+picks another port. Leave it running and use a second terminal for the rest.
 
 ```bash
 cd ~/pluxy
@@ -79,7 +80,7 @@ Send a request with the client key from `config.json`, and see it counted:
 
 ```bash
 ./pluxy model list
-curl http://127.0.0.1:8317/v1/chat/completions \
+curl http://127.0.0.1:7589/v1/chat/completions \
   -H "Authorization: Bearer <client-key>" \
   -H "Content-Type: application/json" \
   -d '{"model": "<model-id>", "messages": [{"role": "user", "content": "Say hello"}]}'

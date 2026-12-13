@@ -19,8 +19,8 @@ const t = strings("network", {
     "On: other computers on your network can send requests to pluxy, with a key from Tools. Off: only this computer can.",
   listen: "Address and port",
   listenAbout:
-    "Where pluxy waits for connections: an address and a port. 127.0.0.1:8317 lets only the computer pluxy runs on connect; 0.0.0.0:8317 lets any computer that can reach it connect.",
-  listenPlaceholder: "0.0.0.0:8317",
+    "Where pluxy waits for connections: an address and a port. 127.0.0.1:7589 lets only the computer pluxy runs on connect; 0.0.0.0:7589 lets any computer that can reach it connect.",
+  listenPlaceholder: "0.0.0.0:7589",
   https: "HTTPS",
   usedAfterRestart: "Changes here are used the next time pluxy starts.",
   useHttps: "Use HTTPS",
@@ -151,7 +151,7 @@ function OpenToOtherComputersRow(props: {
   const saved = props.settings.listen_after_restart ?? props.settings.listen ?? "";
   const parsed = parseListen(saved);
   const open = parsed ? !isLoopbackHost(parsed.host) : false;
-  const port = parsed?.port ?? 8317;
+  const port = parsed?.port ?? 7589;
   const s = useSetting(open, (on: boolean) =>
     props.change("listen", `${on ? "0.0.0.0" : "127.0.0.1"}:${port}`),
   );
