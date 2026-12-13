@@ -104,7 +104,7 @@ var chatFormat = clientFormat{
 	format: llm.FormatOpenAIChat,
 	parse:  bodyOnly(openaichat.ParseRequest),
 	stream: func(w io.Writer, req llm.Request) eventWriter {
-		return openaichat.NewStreamWriter(w, openaichat.WantsStreamUsage(req))
+		return openaichat.NewStreamWriter(w, req.StreamUsage)
 	},
 	aggregate: func(llm.Request) aggregator { return openaichat.NewAggregator() },
 	headers:   openaichat.Headers,
@@ -116,7 +116,7 @@ var completionsFormat = clientFormat{
 	format: llm.FormatOpenAIChat,
 	parse:  bodyOnly(openaichat.ParseCompletionsRequest),
 	stream: func(w io.Writer, req llm.Request) eventWriter {
-		return openaichat.NewCompletionsStreamWriter(w, openaichat.WantsStreamUsage(req))
+		return openaichat.NewCompletionsStreamWriter(w, req.StreamUsage)
 	},
 	aggregate: func(llm.Request) aggregator { return openaichat.NewCompletionsAggregator() },
 	headers:   openaichat.Headers,
