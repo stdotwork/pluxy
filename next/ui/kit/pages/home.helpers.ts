@@ -12,7 +12,6 @@ import {
   backWhen,
   type Condition,
   conditionUnchecked,
-  conditionWord,
   type Group,
   keyName,
   leftPercent,
@@ -22,8 +21,10 @@ import {
 } from "../parts/account";
 import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
+import { keptAside, statusWord } from "../parts/status";
 import { failureGroupOf, failureWord } from "../states";
 import { strings } from "../strings";
+import { succeededPercent } from "./activity";
 import { servingKind } from "./routing.helpers";
 
 const t = strings("home.logic", {
@@ -59,6 +60,7 @@ const t = strings("home.logic", {
   needs: "{count} needs you",
   needsMany: "{count} need you",
   notChecked: "{count} not checked",
+  keptAside: "{count} kept aside",
   quotaOnlyCount: "{count} quota only",
   turnedOff: "{count} turned off",
   lastRequest: "last request {when}",
@@ -82,6 +84,7 @@ export interface Counts {
   waiting: number;
   serving: number;
   off: number;
+  aside?: number;
   unchecked?: number;
   quotaOnly?: number;
   allQuotaOnly?: boolean;
@@ -92,6 +95,7 @@ export const noAccountsTitle = () => t("noAccounts");
 
 export interface Grouped {
   groups: Record<Group, Account[]>;
+  aside: Account[];
   unchecked: Account[];
   quotaOnly: Account[];
   counts: Counts;
@@ -106,8 +110,16 @@ export function groupAccounts(
   statusFailed = false,
 ): Grouped {
   const groups: Record<Group, Account[]> = { needs: [], waiting: [], serving: [], off: [] };
+  const aside: Account[] = [];
   const unchecked: Account[] = [];
   const quotaOnly: Account[] = [];
+  const byExt = new Map<string, Account[]>();
+  for (const a of list) {
+    const ext = a.extension ?? "";
+    byExt.set(ext, [...(byExt.get(ext) ?? []), a]);
+  }
+  const servingByExt = new Map<string, string | null | undefined>();
+  for (const [ext, accounts] of byExt) servingByExt.set(ext, servingKind(accounts));
   let firstBack: number | undefined;
   const order = new Map<string, number>();
   for (const [i, a] of list.entries()) {
@@ -121,6 +133,10 @@ export function groupAccounts(
       quotaOnly.push(a);
       continue;
     }
+    if (c.group === "serving" && keptAside(a, servingByExt.get(a.extension ?? ""))) {
+      aside.push(a);
+      continue;
+    }
     groups[c.group].push(a);
     if (c.group === "waiting" && c.until !== undefined && c.until > now)
       firstBack = firstBack === undefined ? c.until : Math.min(firstBack, c.until);
@@ -130,12 +146,13 @@ export function groupAccounts(
     waiting: groups.waiting.length,
     serving: groups.serving.length,
     off: groups.off.length,
+    ...(aside.length > 0 ? { aside: aside.length } : {}),
     ...(unchecked.length > 0 ? { unchecked: unchecked.length } : {}),
     ...(quotaOnly.length > 0 ? { quotaOnly: quotaOnly.length } : {}),
     ...(list.length > 0 && list.every(isQuotaOnly) ? { allQuotaOnly: true } : {}),
     total: list.length,
   };
-  return { groups, unchecked, quotaOnly, counts, firstBack, order };
+  return { groups, aside, unchecked, quotaOnly, counts, firstBack, order };
 }
 
 export type Access = "subscription" | "key" | "other";
@@ -273,7 +290,7 @@ function poolMember(m: Member, seconds: number, now: number): PoolMember {
     member.windowMs = seconds * 1000;
   }
   if (out || (m.condition.group === "waiting" && left === undefined))
-    member.note = conditionWord(m.condition);
+    member.note = statusWord(m.account, m.condition);
   if (
     m.condition.group === "waiting" &&
     limit !== undefined &&
@@ -464,6 +481,7 @@ export function countsLine(input: {
   if (counts.needs > 0 && verdict !== "needs-you")
     parts.push(t(counts.needs === 1 ? "needs" : "needsMany", { count: counts.needs }));
   if (counts.unchecked && counts.unchecked > 0) parts.push(t("notChecked", { count: counts.unchecked }));
+  if (counts.aside && counts.aside > 0) parts.push(t("keptAside", { count: counts.aside }));
   if (counts.quotaOnly && counts.quotaOnly > 0 && verdict !== "quota-only")
     parts.push(t("quotaOnlyCount", { count: counts.quotaOnly }));
   if (counts.off > 0) parts.push(t("turnedOff", { count: counts.off }));
@@ -620,17 +638,13 @@ export function failureGroups(events: UsageEvent[]): FailureGroup[] {
 
 export const DAYS = 7;
 
-export function localMidnight(now: Date, daysBack: number): Date {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack);
-}
+export const weekStart = (_now?: Date) => `${DAYS}d`;
 
-export const weekStart = (now: Date) => localMidnight(now, DAYS - 1).toISOString();
-
-export const usageQuery = (now: Date) => `since=${encodeURIComponent(weekStart(now))}&bucket=1h`;
+export const usageQuery = (_now?: Date) => `since=${weekStart()}&bucket=1h`;
 
 export function successPercent(success: number, total: number): string | undefined {
   if (total <= 0) return undefined;
-  return `${Math.floor((success * 1000) / total) / 10}%`;
+  return succeededPercent(success, total);
 }
 
 export interface ToolLine {

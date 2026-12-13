@@ -18,6 +18,8 @@ const t = strings("home.activity", {
   tokens: "tokens",
   byTool: "Requests by tool",
   byAccount: "Requests by account",
+  noKey: "Not from a tool (extensions)",
+  noAccount: "No account took them",
   shareFailed: "{n} failed",
   others: { one: "1 other", other: "{n} others" },
   failed: "Why requests failed",
@@ -178,10 +180,37 @@ export function Activity(props: {
     );
   }
   const tools = byTool(week.keys, props.keys, (l) => p.text(l) ?? l);
+  const keyRest = week.total_requests - week.keys.reduce((n, g) => n + g.total_requests, 0);
+  const keyRestFailed = Math.max(0, week.failure_count - week.keys.reduce((n, g) => n + g.failure_count, 0));
+  const toolShares =
+    keyRest > 0
+      ? [
+          ...tools.shares,
+          { id: "", name: t("noKey"), requests: keyRest, failed: keyRestFailed, href: "#/usage" },
+        ]
+      : tools.shares;
   const accounts = byAccount(week.accounts, props.accounts).map((s) => ({
     ...s,
     name: naming.byId(s.id, s.name),
   }));
+  const accountRest = week.total_requests - week.accounts.reduce((n, g) => n + g.total_requests, 0);
+  const accountRestFailed = Math.max(
+    0,
+    week.failure_count - week.accounts.reduce((n, g) => n + g.failure_count, 0),
+  );
+  const accountShares =
+    accountRest > 0
+      ? [
+          ...accounts,
+          {
+            id: "",
+            name: t("noAccount"),
+            requests: accountRest,
+            failed: accountRestFailed,
+            href: "#/requests?failed=1",
+          },
+        ]
+      : accounts;
   const kept = props.failed ?? [];
   const failures = failureGroups(kept).slice(0, FAILURES_SHOWN);
   const partial = kept.length > 0 && kept.length < week.failure_count;
@@ -209,7 +238,7 @@ export function Activity(props: {
       <div class="ha-cols">
         <Column title={t("byTool")}>
           {tools.named ? (
-            <Shares shares={tools.shares} othersHref="#/usage" />
+            <Shares shares={toolShares} othersHref="#/usage" />
           ) : (
             <p class="ha-quiet">
               {t("unnamedTools")} <a href="#/tools">{t("tools")}</a>
@@ -217,7 +246,7 @@ export function Activity(props: {
           )}
         </Column>
         <Column title={t("byAccount")}>
-          <Shares shares={accounts} marks othersHref="#/accounts" />
+          <Shares shares={accountShares} marks othersHref="#/accounts" />
         </Column>
         <Column title={t("failed")}>
           {failures.length === 0 && week.failure_count > 0 ? (

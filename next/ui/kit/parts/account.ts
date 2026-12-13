@@ -162,6 +162,7 @@ const PROVIDERS: Record<string, string> = {
   claude: "Claude",
   codex: "Codex",
   gemini: "Gemini",
+  antigravity: "Antigravity",
   devin: "Devin",
   kimi: "Kimi",
   xai: "xAI",

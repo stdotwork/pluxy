@@ -43,7 +43,14 @@ func runAccountShow(x *invocation) error {
 func runGlance(x *invocation) error {
 	var r management.GlanceReply
 	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
-		x.printf("%d accounts need you\n", r.NeedsYou)
+		switch r.NeedsYou {
+		case 0:
+			x.printf("Nothing needs you\n")
+		case 1:
+			x.printf("1 account needs you\n")
+		default:
+			x.printf("%d accounts need you\n", r.NeedsYou)
+		}
 		if len(r.Pools) == 0 {
 			return
 		}
@@ -54,7 +61,7 @@ func runGlance(x *invocation) error {
 				if l.ResetsAt > 0 {
 					resets = time.Unix(l.ResetsAt, 0).Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{p.Title, strconv.Itoa(p.Accounts), l.Label, fmt.Sprintf("%d%%", l.LeftPercent), resets})
+				rows = append(rows, []string{p.Title, strconv.Itoa(p.Accounts), l.Label, fmt.Sprintf("%d%% left", l.LeftPercent), resets})
 			}
 		}
 		x.table(rows)

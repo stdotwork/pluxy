@@ -47,13 +47,13 @@ func runUsage(x *invocation) error {
 		switch u.By {
 		case "account":
 			header = "ACCOUNT"
-			groups = u.Breakdown
+			groups = withRemainder(u, noAccount)
 		case "key":
 			header = "KEY"
-			groups = withoutKey(u)
+			groups = withRemainder(u, noClientKey)
 		case "provider":
 			header = "PROVIDER"
-			groups = u.Breakdown
+			groups = withRemainder(u, noProvider)
 		case "model":
 			header = "MODEL"
 			groups = u.Breakdown
@@ -83,14 +83,18 @@ func runUsage(x *invocation) error {
 	})
 }
 
-const noClientKey = "(no client key)"
+const (
+	noClientKey = "(no client key)"
+	noAccount   = "(no account)"
+	noProvider  = "(no provider)"
+)
 
-func withoutKey(u management.UsageReply) []usage.Group {
+func withRemainder(u management.UsageReply, name string) []usage.Group {
 	groups := slices.Clone(u.Breakdown)
 	var rest usage.Totals
 	rest.Requests, rest.Failure, rest.Success = u.Requests, u.Failure, u.Success
 	rest.Tokens = u.Tokens
-	rest.CostUSD, rest.SubscriptionCostUSD = u.CostUSD, u.SubscriptionCostUSD
+	rest.CostUSD, rest.SubscriptionCostUSD, rest.Unpriced = u.CostUSD, u.SubscriptionCostUSD, u.Unpriced
 	for _, g := range groups {
 		rest.Requests -= g.Requests
 		rest.Failure -= g.Failure
@@ -99,12 +103,16 @@ func withoutKey(u management.UsageReply) []usage.Group {
 		rest.Tokens.Output -= g.Tokens.Output
 		rest.CostUSD -= g.CostUSD
 		rest.SubscriptionCostUSD -= g.SubscriptionCostUSD
+		rest.Unpriced -= g.Unpriced
 	}
 	if rest.Requests <= 0 {
 		return groups
 	}
+	rest.Failure, rest.Success = max(rest.Failure, 0), max(rest.Success, 0)
+	rest.Tokens.Input, rest.Tokens.Output = max(rest.Tokens.Input, 0), max(rest.Tokens.Output, 0)
 	rest.CostUSD, rest.SubscriptionCostUSD = max(rest.CostUSD, 0), max(rest.SubscriptionCostUSD, 0)
-	return append(groups, usage.Group{Name: noClientKey, Totals: rest})
+	rest.Unpriced = max(rest.Unpriced, 0)
+	return append(groups, usage.Group{Name: name, Totals: rest})
 }
 
 func runUsageEvents(x *invocation) error {

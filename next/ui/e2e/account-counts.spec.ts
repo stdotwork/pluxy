@@ -33,7 +33,7 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect(page.locator('[data-part="account-row"][data-group="needs"]')).toHaveCount(2);
   const ghost = accountRow(page, "ghost-1");
   await expect(ghost).toHaveAttribute("data-status", "service_stopped");
-  await expect(ghost.locator('[data-part="state-chip"]')).toHaveText("Service stopped");
+  await expect(ghost.locator('[data-part="state-chip"]')).toHaveText("Provider stopped");
   await expect(ghost).toContainText("The Gone AI service isn't running, so nothing reaches it.");
   await expect(ghost.getByRole("link", { name: "Open Extensions: ghost-1", exact: true })).toHaveAttribute(
     "href",

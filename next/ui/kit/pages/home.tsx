@@ -115,12 +115,11 @@ function useRound() {
   const run = useCallback((): Promise<void> => {
     if (inflight.current) return inflight.current;
     const p = (async () => {
-      const now = new Date();
       const [a, s, w, f, l] = await Promise.all([
         api.accounts().catch(unreachable),
         api.status().catch(unreachable),
-        api.usage(usageQuery(now)).catch(unreachable),
-        api.usageEventsBefore({ failed: "true", since: weekStart(now) }, 0, FAILED_READ).catch(unreachable),
+        api.usage(usageQuery()).catch(unreachable),
+        api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ).catch(unreachable),
         api.usageEventsBefore({}, 0, 1).catch(unreachable),
       ]);
       if (!live.current) return;
@@ -378,6 +377,7 @@ export function HomePage() {
     grouped && [
       ...grouped.groups.waiting,
       ...grouped.groups.serving,
+      ...grouped.aside,
       ...grouped.quotaOnly,
       ...grouped.unchecked,
     ],

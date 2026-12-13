@@ -204,11 +204,16 @@ func limitMeter(l protocol.QuotaLimit) (protocol.Meter, bool) {
 }
 
 func usedPercent(l protocol.QuotaLimit) (float64, bool) {
+	if l.Unlimited {
+		return 0, false
+	}
 	switch {
 	case l.UsedPercent != nil && finite(*l.UsedPercent):
 		return *l.UsedPercent, true
 	case l.Used != nil && l.Limit != nil && finite(*l.Used) && finite(*l.Limit) && *l.Limit > 0:
 		return *l.Used / *l.Limit * 100, true
+	case l.Remaining != nil && l.Limit != nil && finite(*l.Remaining) && finite(*l.Limit) && *l.Limit > 0:
+		return (*l.Limit - *l.Remaining) / *l.Limit * 100, true
 	}
 	return 0, false
 }
@@ -246,7 +251,11 @@ func (c *Core) poolMeters(s *snapshot, now time.Time) protocol.Meters {
 	}
 	providers := map[string]*provider{}
 	var ids []string
+	serving := routedServingKinds(c.routed(s, now))
 	for _, a := range c.poolAccounts(s) {
+		if want, ok := serving[a.Extension]; ok && routeAccountKind(a) != want {
+			continue
+		}
 		r, ok := c.state.LastQuota(a.ID)
 		if !ok || r.Quota == nil {
 			continue
@@ -290,8 +299,42 @@ func (c *Core) poolMeters(s *snapshot, now time.Time) protocol.Meters {
 	return m
 }
 
+func routeAccountKind(a route.Account) string {
+	if a.Kind == "" && a.Credential != nil {
+		return a.Credential.Kind
+	}
+	return a.Kind
+}
+
+func routedServingKinds(accounts []route.Account) map[string]string {
+	type best struct {
+		priority int
+		kind     string
+	}
+	picked := map[string]best{}
+	for _, a := range accounts {
+		if a.QuotaOnly {
+			continue
+		}
+		k := routeAccountKind(a)
+		cur, ok := picked[a.Extension]
+		if !ok || a.Priority > cur.priority || (a.Priority == cur.priority && kindRank(k) > kindRank(cur.kind)) {
+			picked[a.Extension] = best{priority: a.Priority, kind: k}
+		}
+	}
+	kinds := make(map[string]string, len(picked))
+	for ext, b := range picked {
+		kinds[ext] = b.kind
+	}
+	return kinds
+}
+
 func leftPercent(used float64) float64 {
-	return math.Round(100 - math.Min(100, math.Max(0, used)))
+	left := 100 - math.Min(100, math.Max(0, used))
+	if left <= 0 {
+		return 0
+	}
+	return math.Max(1, math.Round(left))
 }
 
 func pooled(members []poolMember, now time.Time) (left float64, resetsAt int64) {
@@ -313,13 +356,48 @@ func (c *Core) poolAccounts(s *snapshot) []route.Account {
 	return slices.DeleteFunc(c.routed(s, time.Now()), func(a route.Account) bool { return a.Held == route.HealthDisabled || a.QuotaOnly })
 }
 
+var providerDisplayNames = map[string]string{
+	"claude":            "Claude",
+	"codex":             "Codex",
+	"gemini":            "Gemini",
+	"antigravity":       "Antigravity",
+	"devin":             "Devin",
+	"kimi":              "Kimi",
+	"xai":               "xAI",
+	"meta":              "Muse (Meta)",
+	"vertex":            "Vertex AI",
+	"ai-studio":         "AI Studio",
+	"aistudio":          "AI Studio",
+	"openai-compatible": "OpenAI Compatible",
+	"ollama-quota":      "Ollama Cloud",
+	"zai-quota":         "Z.ai",
+}
+
+func providerDisplayName(ext string) string {
+	own := ext
+	if i := strings.LastIndexByte(ext, '/'); i >= 0 {
+		own = ext[i+1:]
+	}
+	if name, ok := providerDisplayNames[own]; ok {
+		return name
+	}
+	words := strings.Join(strings.FieldsFunc(own, func(r rune) bool { return r == '-' || r == '_' }), " ")
+	if words == "" {
+		return ext
+	}
+	r, size := utf8.DecodeRuneInString(words)
+	return string(unicode.ToUpper(r)) + words[size:]
+}
+
 func (c *Core) providerTitle(s *snapshot, ext string) string {
-	if g := s.exts[ext]; g != nil {
-		if m := g.Manifest(); m != nil && m.Title != "" {
-			return m.Title
+	if s != nil {
+		if g := s.exts[ext]; g != nil {
+			if m := g.Manifest(); m != nil && m.Title != "" {
+				return m.Title
+			}
 		}
 	}
-	return ext
+	return providerDisplayName(ext)
 }
 
 type pieceKey struct {

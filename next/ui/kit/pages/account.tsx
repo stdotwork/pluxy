@@ -62,6 +62,7 @@ import { AccountEdit, AccountSettings } from "./accountSettings";
 import { ACCOUNTS_POLL_MS, type Reads, RoundNotice, useRound } from "./accounts";
 import { nameProblem, orderWord, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
+import { succeededPercent } from "./activity";
 import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
@@ -118,8 +119,8 @@ const t = strings("account", {
   knownAs: "Known to tools as",
   week: "This week",
   weekLine: {
-    one: "{count} request · {percent}% succeeded",
-    other: "{count} requests · {percent}% succeeded",
+    one: "{count} request · {percent} succeeded",
+    other: "{count} requests · {percent} succeeded",
   },
   byModel: "Requests by model",
   seeRequests: "See its requests",
@@ -977,7 +978,7 @@ function LimitList(props: {
 function Week(props: { total: number; succeeded: number; models: UsageGroup[]; ids: readonly string[] }) {
   const p = usePrivacy();
   if (props.total === 0) return <p class="muted">{t("noWeek")}</p>;
-  const percent = Math.floor((props.succeeded / props.total) * 100);
+  const percent = succeededPercent(props.succeeded, props.total);
   const top = props.models
     .filter((m) => m.total_requests > 0)
     .sort((x, y) => y.total_requests - x.total_requests)

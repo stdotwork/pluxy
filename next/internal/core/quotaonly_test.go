@@ -48,7 +48,7 @@ func TestThePooledQuotaLeavesOutQuotaOnlyAccounts(t *testing.T) {
 	r.core.state.NoteQuota("q", &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", Label: "5 hours", UsedPercent: num(90)}}}, time.Now(), time.Now())
 
 	pool := corePieceData[protocol.Meters](t, readPiecesReply(t, r.core, "slot=home.card").Pieces[0])
-	want := []protocol.Meter{{Label: echoFakeID + " · 5 hours", UsedPercent: num(10)}}
+	want := []protocol.Meter{{Label: "Echo · 5 hours", UsedPercent: num(10)}}
 	if !reflect.DeepEqual(pool.Items, want) {
 		t.Errorf("the pool = %s, want %s", mustJSON(t, pool.Items), mustJSON(t, want))
 	}

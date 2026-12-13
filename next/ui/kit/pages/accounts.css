@@ -320,6 +320,8 @@
   }
 
   .al-body {
+    display: grid;
+    gap: calc(var(--b-s) * 1.5);
     min-width: 0;
   }
 

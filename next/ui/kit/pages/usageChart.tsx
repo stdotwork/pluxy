@@ -75,7 +75,7 @@ export function barLabel(bar: Bar, index: number, count: number, unit: "hour" | 
   const fromEnd = count - 1 - index;
   if (unit === "hour") return bar.start.getHours() % 6 === 0 ? formatTime(bar.start, "clock") : undefined;
   if (fromEnd === 0) return t("today");
-  if (count <= 7) return formatTime(bar.start, "weekday");
+  if (count <= 8) return fromEnd === 7 ? formatTime(bar.start, "date") : formatTime(bar.start, "weekday");
   return fromEnd % 7 === 0 ? formatTime(bar.start, "date") : undefined;
 }
 

@@ -220,13 +220,13 @@ test("Usage adds the requests up, by range and by name; a name filters, and its 
   await goTo(page, "Usage");
   await expect(page.locator(".usage-figures")).toContainText(/\d+ requests · \d+(\.\d)?% succeeded/);
   const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
-  await expect(bars).toHaveCount(7);
+  await expect(bars).toHaveCount(8);
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
-  await expect(bars).toHaveCount(30);
+  await expect(bars).toHaveCount(31);
   await page.getByRole("radio", { name: "24 hours", exact: true }).check();
   await expect.poll(async () => bars.count()).toBeGreaterThanOrEqual(24);
   await page.getByRole("radio", { name: "7 days", exact: true }).check();
-  await expect(bars).toHaveCount(7);
+  await expect(bars).toHaveCount(8);
   await expect(bars.last()).toHaveAttribute(
     "aria-label",
     /^\w{3},? (\w{3} \d+|\d+ \w{3}): \d+ requests?, \d+ failed$/,
@@ -260,7 +260,7 @@ test("the Usage tiles are the chart's tabs: the chart shows the figure that is c
   await page.goto(`${core.base}/panel/#/usage`);
   const tiles = page.locator('[data-part="usage-tiles"]');
   const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
-  await expect(bars).toHaveCount(7);
+  await expect(bars).toHaveCount(8);
   await expect(tiles.getByRole("radio", { name: /^Requests/ })).toBeChecked();
   await expect(bars.last()).toHaveAttribute("aria-label", /: \d+ requests?, \d+ failed$/);
   await tiles.getByRole("radio", { name: /^Went through/ }).check();
@@ -425,7 +425,7 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
   const tabbable = page.locator('[data-part="usage-chart"] svg g[role="img"][tabindex="0"]');
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
-  await expect(bars).toHaveCount(30);
+  await expect(bars).toHaveCount(31);
   await expect(tabbable).toHaveCount(1);
   await tabbable.focus();
   await page.keyboard.press("End");
@@ -434,7 +434,7 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   expect(await bars.last().evaluate((el) => (el as SVGElement).tabIndex)).toBe(0);
 
   await page.getByRole("radio", { name: "7 days", exact: true }).check();
-  await expect(bars).toHaveCount(7);
+  await expect(bars).toHaveCount(8);
   await expect(tabbable).toHaveCount(1);
   await expect(bars.last()).toHaveAttribute("tabindex", "0");
   expect(await bars.last().evaluate((el) => (el as SVGElement).tabIndex)).toBe(0);
@@ -445,7 +445,7 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   await page.keyboard.press("Tab");
   await expect(bars.last()).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(bars.nth(5)).toBeFocused();
+  await expect(bars.nth(6)).toBeFocused();
 });
 
 test("a narrow Requests list keeps the detour chip visible and shrinks the account name", async ({

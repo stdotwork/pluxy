@@ -261,6 +261,8 @@ function AccountCard(props: {
   const s = listStatus(line.status);
   const ids = [...accountIdentities(a), a.id];
   const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
+  const hasReading = line.windows.some((w) => w.member?.usedPercent !== undefined);
+  const waitingBars = s.group === "waiting" && hasReading;
   const bars = (quiet || s.kind === "quota_only") && line.windows.length > 0;
   const select = props.select;
   const head = (
@@ -309,7 +311,16 @@ function AccountCard(props: {
           {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: line.windowsState })}
         </p>
       ) : (
-        <StatusLine status={s} ids={ids} chip={s.kind !== "serving"} />
+        <>
+          <StatusLine status={s} ids={ids} chip={s.kind !== "serving"} />
+          {waitingBars && (
+            <div class="ac-card-windows">
+              {line.windows.map((w) => (
+                <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
+              ))}
+            </div>
+          )}
+        </>
       )}
       {s.fix && (
         <div class="ac-card-fix">

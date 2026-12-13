@@ -243,10 +243,16 @@ func percentLeft(l protocol.QuotaLimit) (float64, bool) {
 		used = *l.UsedPercent
 	case l.Used != nil && l.Limit != nil && *l.Limit > 0:
 		used = *l.Used / *l.Limit * 100
+	case l.Remaining != nil && l.Limit != nil && *l.Limit > 0:
+		used = (*l.Limit - *l.Remaining) / *l.Limit * 100
 	default:
 		return 0, false
 	}
-	return math.Min(100, math.Max(0, math.Round(100-used))), true
+	left := 100 - math.Min(100, math.Max(0, used))
+	if left <= 0 {
+		return 0, true
+	}
+	return math.Max(1, math.Round(left)), true
 }
 
 func levelFor(left float64, low int) string {
