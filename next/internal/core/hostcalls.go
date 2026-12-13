@@ -145,6 +145,9 @@ func withoutAccountNames(ev protocol.Event) protocol.Event {
 	}
 	delete(fields, "name")
 	delete(fields, "account_name")
+	if ev.Type == management.EventAccountChanged {
+		delete(fields, "reason")
+	}
 	ev.Data, _ = json.Marshal(fields)
 	return ev
 }
@@ -350,7 +353,7 @@ func (h *hostCalls) accountsList(pkg string, params json.RawMessage) (any, *llm.
 			continue
 		}
 		out.Accounts = append(out.Accounts, protocol.HostAccount{ID: v.ID, PublicID: v.PublicID, Label: v.Label, Provider: v.Extension, Kind: v.Kind,
-			State: v.Health.State, Until: v.Health.Until, Reason: v.Health.Why, Disabled: v.Disabled, Priority: v.Priority, QuotaOnly: v.QuotaOnly})
+			State: v.Health.State, Until: v.Health.Until, Reason: v.Health.Action, Disabled: v.Disabled, Priority: v.Priority, QuotaOnly: v.QuotaOnly})
 	}
 	return out, nil
 }

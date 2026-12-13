@@ -269,8 +269,8 @@ func TestRestorePlacesEachSecretInItsOwnSlot(t *testing.T) {
 		{"yaml: an account removed, its key in the other", placeYAML, true,
 			[]string{"    - id: a\n      credential:\n        kind: api_key\n        api_key: \"<a>\"\n", "",
 				`api_key: "<b>"`, `api_key: "<a>"`}, 0},
-		{"config.yaml: keys swapped between named openai-compatibility entries", placeCompat, true,
-			[]string{`api-key: "<k1>"`, `api-key: "<x>"`, `api-key: "<k2>"`, `api-key: "<k1>"`, `api-key: "<x>"`, `api-key: "<k2>"`}, 0},
+		{"config.yaml: keys swapped between named openai-compatibility entries with other addresses", placeCompat, true,
+			[]string{`api-key: "<k1>"`, `api-key: "<x>"`, `api-key: "<k2>"`, `api-key: "<k1>"`, `api-key: "<x>"`, `api-key: "<k2>"`}, 5},
 
 		{"yaml: another account's key, by an alias", placeYAML, true,
 			[]string{`api_key: "<a>"`, `api_key: &ka "<a>"`, `api_key: "<b>"`, `api_key: *ka`}, 12},

@@ -37,6 +37,7 @@ export interface SettingsDraft {
   headers: string;
   aliases: AliasDraft[];
   settings: string;
+  apiKey: string;
 }
 
 export type InvalidField =
@@ -51,7 +52,8 @@ export type InvalidField =
   | "headersObject"
   | "headersValue"
   | "settings"
-  | "settingsNumber";
+  | "settingsNumber"
+  | "apiKey";
 
 export function modelRow(m: string | AccountModelEntry): ModelDraft {
   return typeof m === "string"
@@ -115,8 +117,51 @@ export function draftOf(a: Account): SettingsDraft {
       force_mapping: r.force_mapping ?? false,
     })),
     settings: a.settings ? JSON.stringify(a.settings, null, 2) : "",
+    apiKey: "",
   };
 }
+
+const defaultPorts: Record<string, string> = {
+  "http:": "80",
+  "https:": "443",
+  "socks5:": "1080",
+  "socks5h:": "1080",
+};
+
+function origin(raw: string): string {
+  const s = raw.trim();
+  if (s === "") return "";
+  try {
+    const u = new URL(s);
+    if (u.hostname === "") return s;
+    return `${u.protocol}//${u.hostname.toLowerCase()}:${u.port || defaultPorts[u.protocol] || ""}`;
+  } catch {
+    return s;
+  }
+}
+
+const addressKey = (name: string) => {
+  const n = name.toLowerCase().replace(/[_\-. ]/g, "");
+  return n === "proxyurl" || n.endsWith("baseurl");
+};
+
+function addresses(proxy: string | undefined, settings: Record<string, unknown> | null | undefined): string {
+  const pairs: string[] = [];
+  if (origin(proxy ?? "") !== "") pairs.push(`proxy_url=${origin(proxy ?? "")}`);
+  for (const [name, value] of Object.entries(settings ?? {})) {
+    if (addressKey(name) && typeof value === "string" && origin(value) !== "")
+      pairs.push(`${name.toLowerCase()}=${origin(value)}`);
+  }
+  return pairs.sort().join("\n");
+}
+
+export function addressMoved(a: Account, d: SettingsDraft): boolean {
+  const settings = settingsObject(d.settings);
+  if (settings === undefined) return false;
+  return addresses(d.proxyUrl, settings) !== addresses(a.proxy_url, a.settings);
+}
+
+export const asksForKeyAgain = (a: Account) => a.source === "login" && a.kind === "api_key";
 
 export function draftChanged(a: Account, d: SettingsDraft): boolean {
   return JSON.stringify(d) !== JSON.stringify(draftOf(a));
@@ -305,6 +350,12 @@ export function accountChange(
     if (settings === undefined) return { invalid: "settings" };
     if (!exactNumbers(d.settings) || a.settings_inexact) return { invalid: "settingsNumber" };
     if (differs(settings, a.settings)) change.settings = settings;
+  }
+
+  if (addressMoved(a, d) && asksForKeyAgain(a)) {
+    const key = d.apiKey.trim();
+    if (key === "") return { invalid: "apiKey" };
+    change.api_key = key;
   }
   return { change };
 }

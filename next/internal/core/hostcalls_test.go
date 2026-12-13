@@ -242,6 +242,16 @@ func TestHostAccountsAndQuotaShowWhatCoreHolds(t *testing.T) {
 	if len(list.Accounts) != 1 || !reflect.DeepEqual(list.Accounts[0], want) {
 		t.Fatalf("accounts = %+v, want %+v", list.Accounts, want)
 	}
+	if err := c.setConfigAccountOff("a", true); err != nil {
+		t.Fatal(err)
+	}
+	off := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, nil)
+	if len(off.Accounts) != 1 || off.Accounts[0].State != "disabled" || off.Accounts[0].Reason != "turn_on" {
+		t.Errorf("a turned-off account in accounts.list = %+v, want state disabled and the reason code turn_on, not its health's text", off.Accounts)
+	}
+	if err := c.setConfigAccountOff("a", false); err != nil {
+		t.Fatal(err)
+	}
 	if got := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, protocol.AccountsQuery{Provider: "other/provider"}); len(got.Accounts) != 0 {
 		t.Errorf("accounts of another provider: %+v", got.Accounts)
 	}
@@ -601,7 +611,7 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 	}
 
 	for _, ev := range []protocol.Event{
-		{Type: management.EventAccountChanged, Data: json.RawMessage(`{"id":"a","name":"jane@example.com","label":"Work"}`)},
+		{Type: management.EventAccountChanged, Data: json.RawMessage(`{"id":"a","name":"jane@example.com","label":"Work","reason":"jane@example.com is over its limit"}`)},
 		{Type: management.EventQuotaUpdated, Data: json.RawMessage(`{"account":"a","name":"jane@example.com"}`)},
 	} {
 		if got := withoutAccountNames(ev); strings.Contains(string(got.Data), "jane@example.com") || !strings.Contains(string(got.Data), `"a"`) {

@@ -21,7 +21,6 @@ var unredactedEventFields = []struct {
 	{"Type", "a closed protocol enum that llm.Sequence validates"},
 	{"Delta", "generated content, the reply itself"},
 	{"Item.Kind", "a closed enum that llm.Sequence validates"},
-	{"Item.Name", "a tool name, generated content the reply itself (the redactor's doc says so)"},
 }
 
 func secretAt(path string) string { return path + "=" + walkSecret + "!" }

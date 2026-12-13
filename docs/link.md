@@ -198,12 +198,13 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
 
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
-as a wrong management key ([management-api.md](management-api.md#where-a-call-comes-from)): five in
-a row block the address for 30 minutes, for link calls and management calls alike. Unlike a
-management call, a link call from this machine is counted too, and a right secret or link token
-does not clear the count (anyone can get a request secret, so it must not undo wrong management
-keys). A call with no token is 401 and does not count. An unknown request ID is 404 and does not
-count.
+as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):
+five in a row block the address for 30 minutes, for link calls and for management calls from
+other machines alike. Unlike a management call, a link call from this machine is counted too, on
+that same per-address count, and a right secret or link token does not clear it (anyone can get a
+request secret, so it must not undo wrong management keys). This machine's own management calls
+have a separate, 10-second count that link calls do not touch. A call with no token is 401 and
+does not count. An unknown request ID is 404 and does not count.
 
 The management API's [Devices and home link](management-api.md#devices-and-home-link) calls are how
 `pluxy`, the panel and the app drive all of this.

@@ -144,24 +144,47 @@ test("settings show a placeholder for a secret, and saving keeps the secret", as
   const form = page.getByRole("dialog");
   const text = form.getByLabel("Settings (settings)");
   await expect(text).toHaveValue(new RegExp(String(placeholder)));
-  await text.fill(JSON.stringify({ base_url: "https://two.example/v1", api_key: placeholder }, null, 2));
+  await text.fill(JSON.stringify({ base_url: "https://one.example/v2", api_key: placeholder }, null, 2));
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form).toHaveCount(0);
   expect(await page.content()).not.toContain(secret);
 
   const after = await listed("settings-secret");
-  expect(after?.settings).toEqual({ base_url: "https://two.example/v1", api_key: placeholder });
-  const r = await fetch(`${core.base}/v1/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "account-settings", messages: [{ role: "user", content: "Hi" }] }),
+  expect(after?.settings).toEqual({ base_url: "https://one.example/v2", api_key: placeholder });
+  const echoed = async () => {
+    const r = await fetch(`${core.base}/v1/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "account-settings", messages: [{ role: "user", content: "Hi" }] }),
+    });
+    expect(r.status).toBe(200);
+    const reply = (await r.json()) as { choices: { message: { content: string } }[] };
+    return JSON.parse((reply.choices[0]?.message.content ?? "").replace(/ done$/, ""));
+  };
+  expect(await echoed()).toEqual({ base_url: "https://one.example/v2", api_key: secret });
+
+  await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
+  await text.fill(JSON.stringify({ base_url: "https://two.example/v1", api_key: placeholder }, null, 2));
+  const key = form.getByLabel("API key, again (api_key)");
+  await expect(key).toBeVisible();
+  const save = form.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(form.getByRole("alert")).toContainText("Enter the account's API key again");
+  await key.fill("account-settings-new-key");
+  await save.click();
+  await expect(form.getByRole("alert")).toContainText("do not go with it");
+  await expect(form.getByRole("alert")).not.toContainText(secret);
+  expect((await listed("settings-secret"))?.settings).toEqual({
+    base_url: "https://one.example/v2",
+    api_key: placeholder,
   });
-  expect(r.status).toBe(200);
-  const reply = (await r.json()) as { choices: { message: { content: string } }[] };
-  expect(JSON.parse((reply.choices[0]?.message.content ?? "").replace(/ done$/, ""))).toEqual({
-    base_url: "https://two.example/v1",
-    api_key: secret,
-  });
+  expect(await echoed()).toEqual({ base_url: "https://one.example/v2", api_key: secret });
+
+  await text.fill(JSON.stringify({ base_url: "https://two.example/v1", api_key: secret }, null, 2));
+  await save.click();
+  await expect(form).toHaveCount(0);
+  expect(await page.content()).not.toContain(secret);
+  expect(await echoed()).toEqual({ base_url: "https://two.example/v1", api_key: secret });
 });
 
 test("a config account's settings are edited on its page and saved into the settings file", async ({
@@ -205,7 +228,11 @@ test("Proxy URL shows without its password, and saving another field keeps the p
   const proxy = form.getByLabel("Proxy URL (proxy_url)");
   await expect(proxy).toHaveValue("");
 
+  const key = form.getByLabel("API key, again (api_key)");
+  await expect(key).toHaveCount(0);
   await proxy.fill("ftp://proxy.example:21");
+  await expect(key).toBeVisible();
+  await key.fill("account-settings-new-key");
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form.getByRole("alert")).toContainText("proxy_url: value");
   await expect(form.getByRole("alert")).toContainText("must use http://, https://, socks5:// or socks5h://");
@@ -258,6 +285,7 @@ test("Proxy URL shows without its password, and saving another field keeps the p
 
   await detail.getByRole("button", { name: "Edit settings", exact: true }).click();
   await proxy.fill("");
+  await form.getByLabel("API key, again (api_key)").fill("account-settings-new-key");
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form).toHaveCount(0);
   expect(await shown()).toBeUndefined();

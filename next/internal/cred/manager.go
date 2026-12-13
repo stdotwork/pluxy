@@ -952,6 +952,14 @@ func (m *Manager) SetDisabled(id string, disabled bool) (Record, error) {
 }
 
 func (m *Manager) SetAccount(id string, change func(*route.Account) error, disabled *bool, label *string) (Record, error) {
+	var with func(*route.Account, Record) error
+	if change != nil {
+		with = func(a *route.Account, _ Record) error { return change(a) }
+	}
+	return m.SetAccountWith(id, with, disabled, label)
+}
+
+func (m *Manager) SetAccountWith(id string, change func(*route.Account, Record) error, disabled *bool, label *string) (Record, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
@@ -961,9 +969,16 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 			return cur, leasedError(id)
 		}
 		a := cur.Account
+		newKey := ""
 		if change != nil {
-			if err := change(&a); err != nil {
+			if err := change(&a, cur); err != nil {
 				return Record{}, err
+			}
+			if a.Credential != nil {
+				if cur.Credential.Kind != protocol.CredentialAPIKey {
+					return Record{}, fmt.Errorf("%w: account %q does not sign in with an API key", ErrInvalid, id)
+				}
+				newKey = a.Credential.APIKey
 			}
 			a.ID, a.Credential = cur.Account.ID, nil
 			if err := a.Check(); err != nil {
@@ -972,6 +987,9 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Account = a
+			if newKey != "" {
+				r.Credential.APIKey = newKey
+			}
 			if disabled != nil {
 				r.Disabled = *disabled
 			}
@@ -984,6 +1002,12 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 		}
 		if err == nil {
 			m.changed()
+			if newKey != "" {
+				m.mu.Lock()
+				delete(m.renewals, id)
+				m.mu.Unlock()
+				m.credentialChanged(id)
+			}
 		}
 		return next, err
 	}

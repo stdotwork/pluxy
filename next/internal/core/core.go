@@ -500,6 +500,11 @@ func (c *Core) transactAs(who string, force bool, why string, change func(packag
 	if err == nil {
 		next, err = c.prepare(rev, hash, b, prev, pkgs, strict)
 	}
+	if err == nil && edit != nil {
+		if err = c.checkGlobalProxyMove(prev, next); err != nil {
+			c.discard(next, prev)
+		}
+	}
 	if err == nil && change != nil {
 		if err = packages.SaveState(c.pkgDir, pkgs); err != nil {
 			err = fmt.Errorf("saving the package record: %w", err)
