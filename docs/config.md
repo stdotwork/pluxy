@@ -621,7 +621,7 @@ The pages listener stays plain HTTP whatever `tls` says.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `env` | object of strings | none: core's own environment | Environment variables that move where a coding tool keeps its settings, and the values to use, for a core that does not see the shell the tools run in (a service, or a program that started it): `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME` (OpenCode), `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE`, `HERMES_HOME`, `GROK_HOME` and `T3CODE_HOME`. Each is an absolute path, except `PI_CONFIG_DIR` (a folder name in the home folder) and the two profile names. A value here wins over the environment. See [the management API](management-api.md#connect-and-disconnect-a-coding-tool) for what each moves. Only a JSON config holds it. |
+| `env` | object of strings | none: core's own environment | Environment variables that move where a coding tool keeps its settings, and the values to use, for a core that does not see the shell the tools run in (a service, or a program that started it): `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME` (OpenCode, Crush and Kilo CLI), `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG` and `T3CODE_HOME`. Each is an absolute path, except `PI_CONFIG_DIR` (a folder name in the home folder) and the two profile names. A value here wins over the environment. See [the management API](management-api.md#connect-and-disconnect-a-coding-tool) for what each moves. Only a JSON config holds it. |
 
 ### `tls`
 

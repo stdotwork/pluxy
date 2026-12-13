@@ -1013,6 +1013,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "gemini",
 		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "gemini") },
 		display: displayPath("~/.gemini/.env"),
+		file:    ".env",
 	},
 	{
 		id:      "aider",
@@ -1026,7 +1027,8 @@ var clientSpecs = []clientProbeSpec{
 		name:    "Crush",
 		program: "crush",
 		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "crush") },
-		display: crushConfigDisplay(runtime.GOOS),
+		display: displayPath("~/.config/crush/crush.json"),
+		file:    "crush.json",
 	},
 	{
 		id:      "kilo",
@@ -1034,6 +1036,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "kilo",
 		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "kilo") },
 		display: displayPath("~/.config/kilo/kilo.jsonc"),
+		file:    "kilo.jsonc",
 	},
 }
 
@@ -1045,13 +1048,6 @@ func homeBinPaths(goos, home, name string) []string {
 		name += ".exe"
 	}
 	return []string{filepath.Join(home, ".local", "bin", name)}
-}
-
-func crushConfigDisplay(goos string) string {
-	if goos == "windows" {
-		return `%LOCALAPPDATA%\crush\crush.json`
-	}
-	return "~/.config/crush/crush.json"
 }
 
 func claudeDesktopApps(goos, home, localAppData string) []string {

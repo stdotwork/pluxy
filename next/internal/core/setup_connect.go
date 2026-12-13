@@ -587,7 +587,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	}
 	if rec == nil {
 		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, toolFilePath(id))}
+			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, c.toolFilePath(id))}
 	}
 	home := userHomeDir()
 	prog, err := c.clientTool(ctx, id, client.Name, home, true)
@@ -649,11 +649,19 @@ func (c *Core) removeAddon(tool string) {
 	}
 }
 
-func toolFilePath(id string) string {
+func (c *Core) toolFilePath(id string) string {
+	spec, _ := clientSpecByID(id)
+	env, home := c.toolEnv(), userHomeDir()
+	switch {
+	case spec.inspect != nil:
+		cfg, _ := spec.inspect(env, home, "")
+		return cfg
+	case spec.file != "":
+		return spec.shown(env, home)
+	}
 	if cfg, ok := ClientSnippetFor(id, "", "", ""); ok && len(cfg.Files) > 0 {
 		return cfg.Files[0].Path
 	}
-	spec, _ := clientSpecByID(id)
 	return spec.display
 }
 
@@ -670,7 +678,7 @@ func (c *Core) forgetConnect(id, name string, earlier bool) error {
 	}
 	log.Printf("setup: %s is no longer counted as connected by pluxy: %s", name, why)
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, toolFilePath(id))}
+		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, c.toolFilePath(id))}
 }
 
 func (c *Core) keyInRecords(id string) bool {
