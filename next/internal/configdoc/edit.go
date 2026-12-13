@@ -513,7 +513,7 @@ func CheckListen(s string) (host string, port uint16, err error) {
 	s = strings.TrimSpace(s)
 	host, portText, err := net.SplitHostPort(s)
 	if err != nil {
-		return "", 0, fmt.Errorf("%w: listen %q must be an address and a port, such as 127.0.0.1:8317 or 0.0.0.0:8317", ErrInvalid, s)
+		return "", 0, fmt.Errorf("%w: listen %q must be an address and a port, such as 127.0.0.1:7589 or 0.0.0.0:7589", ErrInvalid, s)
 	}
 	n, err := strconv.ParseUint(portText, 10, 16)
 	if err != nil {

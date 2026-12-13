@@ -94,7 +94,7 @@ test("a core this app reaches at an address that is not loopback http says shari
   const m = await open({ state: "unshareable", wanted: false });
   expect(shareBox(m).disabled).toBe(true);
   expect(why(m)).toBe(
-    "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:8317.",
+    "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:7589.",
   );
   expect(m.text()).not.toContain("another computer");
 });
@@ -111,7 +111,7 @@ test("a wish to share stays on and can be turned off while there is no pluxy her
     ],
     [
       { state: "unshareable", wanted: true },
-      "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:8317. Sharing starts by itself once that is fixed.",
+      "Sharing needs this app to reach pluxy at a loopback http:// address, such as http://127.0.0.1:7589. Sharing starts by itself once that is fixed.",
     ],
   ] as const) {
     const m = await open(view, { share_set: { ...view, wanted: false } });
