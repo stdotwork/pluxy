@@ -48,6 +48,14 @@ func TestFolderIsWhereEachToolReadsItsSettings(t *testing.T) {
 		{"omp legacy profile", "omp", map[string]string{PiProfile: "old"}, nil, "linux", in(".omp", "profiles", "old", "agent")},
 		{"omp empty profile is the default one", "omp", map[string]string{OMPProfile: "", PiProfile: "old"}, nil, "linux", in(".omp", "agent")},
 		{"omp default profile named", "omp", map[string]string{OMPProfile: "default"}, nil, "linux", in(".omp", "agent")},
+		{"gemini default", "gemini-cli", nil, nil, "linux", in(".gemini")},
+		{"gemini home moved", "gemini-cli", map[string]string{GeminiCLIHome: moved}, nil, "windows", filepath.Join(moved, ".gemini")},
+		{"crush default", "crush", nil, nil, "linux", in(".config", "crush")},
+		{"crush default on windows", "crush", nil, nil, "windows", in(".config", "crush")},
+		{"crush xdg", "crush", map[string]string{XDGConfigHome: moved}, nil, "linux", filepath.Join(moved, "crush")},
+		{"crush global config beats xdg", "crush", map[string]string{XDGConfigHome: "/x", CrushGlobalConfig: moved}, nil, "linux", moved},
+		{"kilo default", "kilo", nil, nil, "linux", in(".config", "kilo")},
+		{"kilo xdg", "kilo", map[string]string{XDGConfigHome: moved}, nil, "linux", filepath.Join(moved, "kilo")},
 		{"hermes default", "hermes", nil, nil, "linux", in(".hermes")},
 		{"hermes default on windows", "hermes", map[string]string{"LOCALAPPDATA": filepath.Join(home, "AppData", "Local")}, nil, "windows", in("AppData", "Local", "hermes")},
 		{"hermes moved", "hermes", map[string]string{HermesHome: moved}, nil, "windows", moved},
@@ -72,6 +80,9 @@ func TestFolderRefusesAValueNoToolWouldTakeAsItIs(t *testing.T) {
 		"omp":         {PiCodingAgentDir: "rel"},
 		"hermes":      {HermesHome: "rel"},
 		"grok-build":  {GrokHome: "rel"},
+		"gemini-cli":  {GeminiCLIHome: "rel"},
+		"crush":       {CrushGlobalConfig: "rel"},
+		"kilo":        {XDGConfigHome: "rel"},
 	} {
 		_, err := Folder(tool, With(nil, lookup(env)), home, "linux")
 		var moved *Moved

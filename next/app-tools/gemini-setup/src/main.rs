@@ -4,7 +4,7 @@ mod settings;
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{
-    check_base_url, check_key_with, make_folder, pinned_read, require_folder, targets,
+    check_base_url, check_key_with, make_folder, pinned_read, require_folder, targets, Base,
 };
 use pluxy_transactions::{backup_call, data_dir, Merge, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
@@ -27,10 +27,15 @@ fn env(name: &str) -> Option<OsString> {
 }
 
 fn gemini_folder(var: Var) -> Result<PathBuf, Error> {
-    var("HOME")
-        .filter(|h| !h.is_empty())
-        .map(|h| PathBuf::from(h).join(".gemini"))
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
+    let base = Base {
+        home: var("HOME"),
+        folder: var("GEMINI_CLI_HOME"),
+    };
+    let root = match base.explicit("GEMINI_CLI_HOME", false)? {
+        Some(root) => root,
+        None => base.home()?,
+    };
+    Ok(root.join(".gemini"))
 }
 
 fn selections(input: &Value) -> Result<[Selection; 2], Error> {

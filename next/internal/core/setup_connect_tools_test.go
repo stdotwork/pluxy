@@ -294,14 +294,14 @@ func TestConnectCrushSelectsTheModelAndLeavesTheListToCrush(t *testing.T) {
 
 func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
 	connectHome(t)
-	h, _ := startManagementCore(t, servingCore)
+	c, h := startConnectCore(t, servingCore)
 	for _, tc := range connectCases {
 		spec, _ := clientSpecByID(tc.tool)
 		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/disconnect", "")
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "keeps nothing to put back") {
 			t.Errorf("disconnect %s that pluxy never connected = %d %s, want 409 conflict", tc.tool, rec.Code, rec.Body)
 		}
-		if shown := toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
+		if shown := c.toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
 			t.Errorf("toolFilePath(%s) = %q", tc.tool, shown)
 		}
 	}
@@ -356,6 +356,14 @@ func movedFolders(root, home string) []movedFolder {
 			folder: filepath.Join(root, "hermes"), main: "config.yaml"},
 		{tool: "grok-build", crate: "grok-setup", vars: map[string]string{"GROK_HOME": filepath.Join(root, "grok")},
 			folder: filepath.Join(root, "grok"), main: "config.toml"},
+		{tool: "gemini-cli", crate: "gemini-setup", vars: map[string]string{"GEMINI_CLI_HOME": filepath.Join(root, "gemini-home")},
+			folder: filepath.Join(root, "gemini-home", ".gemini"), main: ".env"},
+		{tool: "crush", crate: "crush-setup", vars: map[string]string{"CRUSH_GLOBAL_CONFIG": filepath.Join(root, "crush-global")},
+			folder: filepath.Join(root, "crush-global"), main: "crush.json"},
+		{tool: "crush", crate: "crush-setup", vars: map[string]string{"XDG_CONFIG_HOME": filepath.Join(root, "xdg")},
+			folder: filepath.Join(root, "xdg", "crush"), main: "crush.json"},
+		{tool: "kilo", crate: "kilo-setup", vars: map[string]string{"XDG_CONFIG_HOME": filepath.Join(root, "xdg")},
+			folder: filepath.Join(root, "xdg", "kilo"), main: "kilo.jsonc"},
 	}
 }
 
@@ -412,7 +420,7 @@ func TestConnectFollowsTheFolderEachToolReads(t *testing.T) {
 			if got := homeExpanded(home, reply.Client.Config); filepath.Dir(got) != tc.folder {
 				t.Errorf("client.config = %q, want a file in %s", reply.Client.Config, tc.folder)
 			}
-			for _, rel := range []string{".config/opencode", ".pi", ".omp/agent", ".hermes", ".grok"} {
+			for _, rel := range []string{".config/opencode", ".pi", ".omp/agent", ".hermes", ".grok", ".gemini", ".config/crush", ".config/kilo"} {
 				if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(rel))); !os.IsNotExist(err) {
 					t.Errorf("~/%s exists although %v moved the folder: %v", rel, tc.vars, err)
 				}

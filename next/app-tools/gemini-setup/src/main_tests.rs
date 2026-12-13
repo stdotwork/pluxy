@@ -125,6 +125,29 @@ fn the_folder_is_dot_gemini_in_the_home_folder() {
 }
 
 #[test]
+fn gemini_cli_home_holds_the_dot_gemini_folder_as_gemini_cli_reads_it() {
+    let (home, moved) = if cfg!(windows) {
+        (Path::new(r"C:\h"), Path::new(r"C:\moved"))
+    } else {
+        (Path::new("/h"), Path::new("/moved"))
+    };
+    assert_eq!(
+        gemini_folder(&env(&[("HOME", home), ("GEMINI_CLI_HOME", moved)])).unwrap(),
+        moved.join(".gemini")
+    );
+    let e = gemini_folder(&env(&[
+        ("HOME", home),
+        ("GEMINI_CLI_HOME", Path::new("rel")),
+    ]))
+    .unwrap_err();
+    assert!(
+        e.message
+            .contains("GEMINI_CLI_HOME must be an absolute path"),
+        "{e}"
+    );
+}
+
+#[test]
 fn a_backup_diff_reads_both_files_by_name() {
     let env_names: Vec<String> = leaves(0, b"A=1\nB=2\n")
         .unwrap()

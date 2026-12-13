@@ -9,21 +9,23 @@ import (
 )
 
 const (
-	ClaudeConfigDir  = "CLAUDE_CONFIG_DIR"
-	CodexHome        = "CODEX_HOME"
-	XDGConfigHome    = "XDG_CONFIG_HOME"
-	PiCodingAgentDir = "PI_CODING_AGENT_DIR"
-	PiConfigDir      = "PI_CONFIG_DIR"
-	OMPProfile       = "OMP_PROFILE"
-	PiProfile        = "PI_PROFILE"
-	HermesHome       = "HERMES_HOME"
-	GrokHome         = "GROK_HOME"
-	T3CodeHome       = "T3CODE_HOME"
+	ClaudeConfigDir   = "CLAUDE_CONFIG_DIR"
+	CodexHome         = "CODEX_HOME"
+	XDGConfigHome     = "XDG_CONFIG_HOME"
+	PiCodingAgentDir  = "PI_CODING_AGENT_DIR"
+	PiConfigDir       = "PI_CONFIG_DIR"
+	OMPProfile        = "OMP_PROFILE"
+	PiProfile         = "PI_PROFILE"
+	HermesHome        = "HERMES_HOME"
+	GrokHome          = "GROK_HOME"
+	GeminiCLIHome     = "GEMINI_CLI_HOME"
+	CrushGlobalConfig = "CRUSH_GLOBAL_CONFIG"
+	T3CodeHome        = "T3CODE_HOME"
 )
 
 var Names = []string{
 	ClaudeConfigDir, CodexHome, XDGConfigHome, PiCodingAgentDir, PiConfigDir,
-	OMPProfile, PiProfile, HermesHome, GrokHome, T3CodeHome,
+	OMPProfile, PiProfile, HermesHome, GrokHome, GeminiCLIHome, CrushGlobalConfig, T3CodeHome,
 }
 
 type Env struct {
@@ -139,7 +141,21 @@ func Folder(tool string, e Env, home, goos string) (string, error) {
 		return orDefault(absolute(e, CodexHome))(filepath.Join(home, ".codex"))
 	case "grok-build":
 		return orDefault(absolute(e, GrokHome))(filepath.Join(home, ".grok"))
-	case "opencode":
+	case "gemini-cli":
+		root, err := absolute(e, GeminiCLIHome)
+		if err != nil {
+			return "", err
+		}
+		if root == "" {
+			root = home
+		}
+		return filepath.Join(root, ".gemini"), nil
+	case "opencode", "kilo", "crush":
+		if tool == "crush" {
+			if dir, err := absolute(e, CrushGlobalConfig); err != nil || dir != "" {
+				return dir, err
+			}
+		}
 		xdg, err := absolute(e, XDGConfigHome)
 		if err != nil {
 			return "", err
@@ -147,7 +163,7 @@ func Folder(tool string, e Env, home, goos string) (string, error) {
 		if xdg == "" {
 			xdg = filepath.Join(home, ".config")
 		}
-		return filepath.Join(xdg, "opencode"), nil
+		return filepath.Join(xdg, map[string]string{"opencode": "opencode", "kilo": "kilo", "crush": "crush"}[tool]), nil
 	case "pi":
 		return orDefault(agentDir(e, PiCodingAgentDir, home))(filepath.Join(home, ".pi", "agent"))
 	case "omp":

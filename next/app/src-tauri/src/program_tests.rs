@@ -2204,6 +2204,8 @@ fn the_folder_variables_come_from_the_apps_own_environment_when_they_are_set() {
     assert_eq!(
         var(&[
             ("GROK_HOME", "/g"),
+            ("GEMINI_CLI_HOME", "/gem"),
+            ("CRUSH_GLOBAL_CONFIG", "/cr"),
             ("HERMES_HOME", "/h"),
             ("PI_CODING_AGENT_DIR", "/p"),
             ("XDG_CONFIG_HOME", "/xdg"),
@@ -2217,6 +2219,8 @@ fn the_folder_variables_come_from_the_apps_own_environment_when_they_are_set() {
             ("OMP_PROFILE", PathBuf::new()),
             ("HERMES_HOME", PathBuf::from("/h")),
             ("GROK_HOME", PathBuf::from("/g")),
+            ("GEMINI_CLI_HOME", PathBuf::from("/gem")),
+            ("CRUSH_GLOBAL_CONFIG", PathBuf::from("/cr")),
         ]
     );
 }

@@ -140,7 +140,7 @@ pub struct ToolEnv {
     pub folders: Vec<(&'static str, PathBuf)>,
 }
 
-const FOLDER_VARS: [&str; 9] = [
+const FOLDER_VARS: [&str; 11] = [
     "CODEX_HOME",
     "CLAUDE_CONFIG_DIR",
     "XDG_CONFIG_HOME",
@@ -150,6 +150,8 @@ const FOLDER_VARS: [&str; 9] = [
     "PI_PROFILE",
     "HERMES_HOME",
     "GROK_HOME",
+    "GEMINI_CLI_HOME",
+    "CRUSH_GLOBAL_CONFIG",
 ];
 
 impl ToolEnv {
