@@ -149,6 +149,9 @@ func setCLIIdentity(req *http.Request, clientVersion string) {
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	if handled, err := sdk.CompactionTurn(ctx, call, out, compactionTurn); handled {
+		return err
+	}
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {
 		return err

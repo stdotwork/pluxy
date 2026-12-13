@@ -141,13 +141,17 @@ Once any part of a reply has reached the client, nothing is retried.
 
 A Responses request whose last input item is `compaction_trigger` (the Codex CLI's remote
 compaction v2) is a compaction in the same call as a turn. Accounts whose upstream takes it as it
-came (Codex, xAI, an OpenAI-compatible account on the Responses wire) get it unchanged. For the
-others, the OpenAI-compatible (Chat wire), Claude and Gemini extensions call `sdk.CompactionTurn`
-(`next/sdk/compaction.go`) first: it runs the extension's own `/v1/responses/compact` handler on the
-request without the trigger and writes that reply as a Response whose one output item is a
-`compaction` item (`next/format/openairesponses/compaction.go`). The item carries the summary after
-the `pluxy.compaction.v1:` prefix, and `ParseRequest` gives it back as a user message when the
-client sends it in a later request, to any account.
+came (Codex, an OpenAI-compatible account on the Responses wire) get it unchanged. For the others,
+the OpenAI-compatible (Chat wire), Claude, Gemini, Antigravity and xAI extensions call
+`sdk.CompactionTurn` (`next/sdk/compaction.go`) first: it runs the extension's own
+`/v1/responses/compact` handler on the request without the trigger and writes that reply as a
+Response whose one output item is a `compaction` item (`next/format/openairesponses/compaction.go`).
+xAI does not take the trigger on `/v1/responses`, so its handler posts the request to xAI's
+`/v1/responses/compact`, and xAI's own compaction item goes to the client as it came. The other
+handlers ask the model for a summary (Antigravity through its normal generate call, with the
+Codex CLI's summarizing prompt added), and their item carries the summary after the
+`pluxy.compaction.v1:` prefix; `ParseRequest` gives it back as a user message when the client sends
+it in a later request, to any account.
 
 ## Extensions
 
