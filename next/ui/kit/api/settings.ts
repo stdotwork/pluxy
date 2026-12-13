@@ -51,6 +51,15 @@ export interface ModelPrice {
   reasoning?: number;
 }
 
+export interface StaleClient {
+  id: string;
+  name: string;
+  config?: string;
+  can_connect?: boolean;
+  connected_by_pluxy?: boolean;
+  quota_source?: boolean;
+}
+
 export interface CoreSettings {
   routing: {
     strategy: string;
@@ -96,6 +105,8 @@ export interface CoreSettings {
   tls: { enable: boolean; cert: string; key: string };
   tls_after_restart?: { enable: boolean; cert: string; key: string };
   from_this_computer: boolean;
+  can_restart?: boolean;
+  stale_clients?: StaleClient[];
   hash?: string;
 }
 

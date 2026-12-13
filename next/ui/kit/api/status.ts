@@ -29,8 +29,17 @@ export interface Status {
   commit: string;
   built: string;
   management_api?: number;
+  listen?: string;
+  listen_after_restart?: string;
+  can_restart?: boolean;
+}
+
+export interface RestartReply {
+  restarting: boolean;
+  listen?: string;
 }
 
 export const statusApi = (host: Host) => ({
   status: () => host.call<Status>("GET", "/status"),
+  restartCore: () => host.call<RestartReply>("POST", "/restart"),
 });
