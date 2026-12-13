@@ -631,21 +631,15 @@ back.
 - An optional JSON body takes `label` (names the key made for the tool, as `POST /client-keys` does;
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
   valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
-  model of its Opus, Sonnet and Haiku; without it, the tool keeps the models it has, and a tool not yet
-  pointed at pluxy gets Claude Code's own models; for each of them core does not serve, it takes the
+  model it starts with (its `model` setting); the models of its Opus, Sonnet, Haiku and Fable roles are
+  not changed by it. Without `model`, the tool keeps the models it has, and a tool not yet pointed at
+  pluxy gets Claude Code's own models; for each role whose model core does not serve, it takes the
   nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
   tie), or the best match among the models core serves when it serves none of Claude Code's. A model
-  the settings file already names is kept. Codex gets its model list in one of two ways, by the version
-  `codex --version` reports on core's machine. From 0.166.0, the connect puts `model_catalog_url` (core's
-  own `/v1/models`) in the `[model_providers.pluxy]` table, and Codex reads the catalog from core with
-  the tool's key each time it starts: no model list file is written, and an existing
-  `pluxy-model-catalog.json` is left as it is. For `model`, core then takes any model it serves
-  (422 `refused` when it serves none: "add an account first"); without it, the tool keeps its model when
-  core serves it, else core picks the best match, a model of a Codex account first. Before 0.166.0, and
-  when the version cannot be read, Codex gets a model catalog file, `~/.codex/pluxy-model-catalog.json`,
-  listing the models core serves that Codex has a template for, and `model` must be one of them (422
-  `refused` when there is none); without it, the tool keeps its model when its model catalog or the
-  models core serves list it, else core picks the best match.
+  the settings file already names is kept unless `model` asks for another. For Codex, `model` is any
+  model core serves (422 `refused` when it serves none: "add an account first", or when it does not serve
+  the one asked); without it, the tool keeps its model when core serves it or the file's own model catalog
+  lists it, else core picks the best match, a model of a Codex account first.
 - The tools with a model of their own to choose get one without being asked, from the models core
   serves that answer chat (not embeddings, images or audio): `model` if the body names one, else the
   model the tool's file already names while core serves it, else the best match (`SuggestClientModel`).
@@ -658,7 +652,7 @@ back.
   all but `claude-code` and `codex`, a connect when core serves no model and `model` names none is
   422 `refused` ("add an account first"), before anything is written.
 - The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
-  `codex` `~/.codex/config.toml` and the catalog, `opencode` `~/.config/opencode/opencode.jsonc` (or
+  `codex` `~/.codex/config.toml` and `~/.codex/auth.json`, `opencode` `~/.config/opencode/opencode.jsonc` (or
   `.json`), `pi` `~/.pi/agent` (`cliproxyapi.json`, `settings.json`, `cliproxyapi-models.json`), `omp`
   `~/.omp/agent` (`models.yml`, `config.yml`), `hermes` `~/.hermes/config.yaml` (the active profile's
   folder when one is chosen), `grok-build` `~/.grok/config.toml`, `claude-desktop` its
@@ -666,6 +660,13 @@ back.
   Windows in `found.clients[].config`). When the tool's folder does not exist yet (the tool has not
   run on the machine), its add-on makes it, private to the user. Every other setting in the file stays as written;
   settings that would send another credential are taken out.
+- Codex keeps its built-in provider, so its earlier conversations stay listed and can be resumed:
+  the connect sets `openai_base_url` to core's address and the model in `config.toml`, and turns
+  `auth.json` to API-key mode with the tool's client key, keeping the ChatGPT sign-in it holds there
+  (Codex then sends only the key). It refuses a `config.toml` that sets `cli_auth_credentials_store`
+  to `keyring` (422 `refused`), which makes Codex ignore `auth.json`. A `[model_providers.pluxy]`
+  table and `model_provider = "pluxy"` written by an earlier pluxy are taken out, and a disconnect
+  puts both files back as they were.
 - When core runs with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set, the tool's folder is the one it names
   instead of `~/.claude` or `~/.codex`, as the tool does: `files` and `config` give that folder's paths,
   and the state shown by `GET /setup` and `test` read it. The value must be an absolute path (422 `refused` otherwise);
@@ -722,20 +723,20 @@ tool keeps on core's machine into pluxy, so only one program renews it: two prog
 single-use refresh token sign each other out. In order, core:
 
 1. reads the file (`~/.codex/auth.json`: a regular file, not a link, of at most 1 MiB; 409 `conflict`
-   otherwise, 404 `not_found` when it is gone);
+   otherwise, 404 `not_found` when it is gone, or when it is the one a connect turned to API-key mode,
+   which holds a sign-in pluxy already took);
 2. adds its account through the login method of an installed extension that takes the file (the
    Codex provider's `codex_cli`), as `POST /codex/import` does, and fails as that route does. When
    pluxy already has an account by that ID, the newer sign-in wins: pluxy's is kept when the account
    is active and turned on and pluxy got its credential after the file was last written; otherwise the file's replaces it;
 3. reads the file again; when the tool renewed it meanwhile, core takes the renewed one too (once);
-4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core;
-5. reads the file once more and removes it if it is still the one core took.
+4. [connects](#connect-and-disconnect-a-coding-tool) the tool to core, which leaves the file's
+   ChatGPT sign-in in it but unused: the tool sends pluxy's key, and a disconnect puts the file back.
 
-It replies 200 with `{"account", "removed", "connected", "problem"}` once the account is in pluxy:
-`removed` is the file core removed, `connected` is what `connect` replies, and `problem`, when a later
-step failed, says which, that the file stays, and what to do (press again, or sign out of the tool).
-404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for `claude-code`, and
-500 `internal` when core's home folder is not known.
+It replies 200 with `{"account", "connected", "problem"}` once the account is in pluxy: `connected` is
+what `connect` replies, and `problem`, when a later step failed, says which and what to do (press
+again). 404 `not_found` when core looks for no sign-in from `from`, 409 `unsupported` for
+`claude-code`, and 500 `internal` when core's home folder is not known.
 
 ### Test a coding tool
 

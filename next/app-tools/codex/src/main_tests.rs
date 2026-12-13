@@ -1,9 +1,10 @@
 use crate::{
-    apply, catalog, default_selections, is_unmade, preview, settings_of, Checked, Default,
+    apply, auth, catalog, clear, default_selections, is_unmade, preview, restore, settings_of,
+    Checked, Default, AUTH_SET, SET,
 };
 use pluxy_program::Error;
-use pluxy_setup::{pinned_read, Base};
-use pluxy_transactions::{sha256_of, Merge, Selection, Vault};
+use pluxy_setup::{pinned_read, targets, Base};
+use pluxy_transactions::{sha256_of, Merge, Pin, Selection, Transactions, Vault};
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -79,7 +80,6 @@ fn connect(preview: &Value) -> (Value, Map<String, Value>) {
         "key": "secret-1",
         "model": "gpt-6.1-sol",
         "approval_model": "",
-        "remote_compaction": false,
         "agents": {
             "enabled": true,
             "max_threads": null,
@@ -137,11 +137,12 @@ fn a_home_where_codex_never_ran_reads_as_not_set_up_and_nothing_is_made() {
     assert_eq!(v["settings"]["models"], json!([]));
     assert_eq!(
         (v["applied"].clone(), v["edited"].clone()),
-        (json!(false), json!([false, false]))
+        (json!(false), json!([false, false, false]))
     );
     assert_eq!(v["create_folder"], json!(folder));
     let config = folder.join("config.toml");
     let cat = folder.join(catalog::FILE);
+    let sign = folder.join(auth::FILE);
     let real = std::fs::canonicalize(&home).unwrap().join(".codex");
     assert_eq!(
         v["targets"],
@@ -160,13 +161,27 @@ fn a_home_where_codex_never_ran_reads_as_not_set_up_and_nothing_is_made() {
                 "identity": {"link": null, "parent": null, "file": null},
                 "sha256": null,
             },
+            {
+                "selected": sign,
+                "link": null,
+                "target": real.join(auth::FILE),
+                "identity": {"link": null, "parent": null, "file": null},
+                "sha256": null,
+            },
         ])
     );
     assert!(is_unmade(&json!({"targets": v["targets"]})));
     assert!(!folder.exists(), "a folder was made");
     std::fs::create_dir(&folder).unwrap();
     match default_selections(&Base::from(Some(home.clone().into()))).unwrap() {
-        Default::Files(s) => assert_eq!(s, [Selection::File(config), Selection::File(cat)]),
+        Default::Files(s) => assert_eq!(
+            s,
+            [
+                Selection::File(config),
+                Selection::File(cat),
+                Selection::File(sign)
+            ]
+        ),
         Default::Unmade { .. } => panic!("the folder is there"),
     }
     let v = preview(&Mem::default(), data, &json!({}), Some(home.clone().into())).unwrap();
@@ -177,7 +192,7 @@ fn a_home_where_codex_never_ran_reads_as_not_set_up_and_nothing_is_made() {
 }
 
 #[test]
-fn connect_makes_codexs_folder_as_codex_would_and_writes_both_files() {
+fn connect_makes_codexs_folder_as_codex_would_and_writes_the_three_files() {
     let (home, data) = (tmp(), tmp_named("-data"));
     let folder = home.join(".codex");
     let vault = Mem::default();
@@ -186,9 +201,21 @@ fn connect_makes_codexs_folder_as_codex_would_and_writes_both_files() {
     let (input, secrets) = connect(&v);
     apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
     let config = std::fs::read_to_string(folder.join("config.toml")).unwrap();
-    assert!(config.contains("http://127.0.0.1:41999/v1"), "{config}");
-    assert!(config.contains("k-test"), "{config}");
+    assert!(
+        config.contains("openai_base_url = \"http://127.0.0.1:41999/v1\""),
+        "{config}"
+    );
+    assert!(
+        !config.contains("k-test") && !config.contains("model_provider"),
+        "{config}"
+    );
     assert!(config.contains(catalog::FILE), "{config}");
+    let sign: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join(auth::FILE)).unwrap()).unwrap();
+    assert_eq!(
+        sign,
+        json!({"auth_mode": "apikey", "OPENAI_API_KEY": "k-test"})
+    );
     let cat: Value =
         serde_json::from_str(&std::fs::read_to_string(folder.join(catalog::FILE)).unwrap())
             .unwrap();
@@ -200,6 +227,7 @@ fn connect_makes_codexs_folder_as_codex_would_and_writes_both_files() {
         assert_eq!(mode(&folder), default_mode(&home));
         assert_eq!(mode(&folder.join("config.toml")), 0o600);
         assert_eq!(mode(&folder.join(catalog::FILE)), 0o600);
+        assert_eq!(mode(&folder.join(auth::FILE)), 0o600);
     }
     let v = preview(
         &vault,
@@ -211,77 +239,6 @@ fn connect_makes_codexs_folder_as_codex_would_and_writes_both_files() {
     assert_eq!(v["settings"]["state"], "configured", "{v}");
     assert_eq!(v["applied"], true);
     assert!(v.get("create_folder").is_none());
-    std::fs::remove_dir_all(home).unwrap();
-}
-
-fn connect_by_url(preview: &Value) -> (Value, Map<String, Value>) {
-    let (mut input, secrets) = connect(preview);
-    let o = input.as_object_mut().unwrap();
-    o.remove("models");
-    o.insert("catalog".into(), json!("url"));
-    (input, secrets)
-}
-
-#[test]
-fn connect_by_url_writes_the_cores_catalog_url_and_leaves_the_catalog_file_as_it_is() {
-    let (home, data) = (tmp(), tmp_named("-data"));
-    let folder = home.join(".codex");
-    std::fs::create_dir_all(&folder).unwrap();
-    let cat = folder.join(catalog::FILE);
-    let earlier = br#"{"models": [{"slug": "gpt-6.1-sol"}]}"#;
-    std::fs::write(&cat, earlier).unwrap();
-    let vault = Mem::default();
-    let h = || Some(home.clone().into());
-    let ask = json!({"base_url": "http://127.0.0.1:41999", "codex_version": "0.170.0"});
-    let v = preview(&vault, data.clone(), &ask, h()).unwrap();
-    assert_eq!(v["settings"]["catalog_by"], "url", "{v}");
-    let (input, secrets) = connect_by_url(&v);
-    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
-    let config = std::fs::read_to_string(folder.join("config.toml")).unwrap();
-    assert!(
-        config.contains("model_catalog_url = \"http://127.0.0.1:41999/v1/models\""),
-        "{config}"
-    );
-    assert!(!config.contains("model_catalog_json"), "{config}");
-    assert_eq!(std::fs::read(&cat).unwrap(), earlier);
-    let v = preview(&vault, data, &ask, h()).unwrap();
-    assert_eq!(v["settings"]["state"], "configured", "{v}");
-    assert_eq!(v["applied"], true);
-    std::fs::remove_dir_all(home).unwrap();
-}
-
-#[test]
-fn connect_by_url_makes_codexs_folder_and_no_catalog_file() {
-    let (home, data) = (tmp(), tmp_named("-data"));
-    let vault = Mem::default();
-    let h = || Some(home.clone().into());
-    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
-    let (input, secrets) = connect_by_url(&v);
-    apply(&vault, data, &input, &secrets, h()).unwrap();
-    let folder = home.join(".codex");
-    assert!(folder.join("config.toml").is_file());
-    assert!(!folder.join(catalog::FILE).exists());
-    std::fs::remove_dir_all(home).unwrap();
-}
-
-#[test]
-fn connect_by_url_refuses_what_only_the_catalog_file_can_hold() {
-    let (home, data) = (tmp(), tmp_named("-data"));
-    let vault = Mem::default();
-    let h = || Some(home.clone().into());
-    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
-    let (mut input, secrets) = connect_by_url(&v);
-    input["approval_model"] = json!("gpt-6.1-sol");
-    let e = apply(&vault, data.clone(), &input, &secrets, h()).unwrap_err();
-    assert!(e.message.contains("approval_model"), "{e}");
-    input["approval_model"] = json!("");
-    input["catalog"] = json!("both");
-    let e = apply(&vault, data.clone(), &input, &secrets, h()).unwrap_err();
-    assert!(e.message.contains("file or url"), "{e}");
-    input["catalog"] = json!("url");
-    input["model"] = json!("");
-    assert!(apply(&vault, data, &input, &secrets, h()).is_err());
-    assert!(!home.join(".codex").exists());
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -297,7 +254,9 @@ fn connect_makes_only_codexs_own_folder_for_the_preview_it_names() {
     moved_config["targets"][0]["target"] = json!(home.join("other").join("config.toml"));
     let mut moved_catalog = input.clone();
     moved_catalog["targets"][1]["target"] = json!(home.join("other").join(catalog::FILE));
-    for bad in [elsewhere, moved_config, moved_catalog] {
+    let mut moved_auth = input.clone();
+    moved_auth["targets"][2]["target"] = json!(home.join("other").join(auth::FILE));
+    for bad in [elsewhere, moved_config, moved_catalog, moved_auth] {
         let e = apply(&Mem::default(), data.clone(), &bad, &secrets, h()).unwrap_err();
         assert!(e.message.contains("create_folder is Codex's folder"), "{e}");
     }
@@ -340,9 +299,18 @@ fn a_folder_made_since_the_preview_is_written_in_but_a_file_made_since_is_not() 
         "{\"models\": []}\n"
     );
     std::fs::remove_file(folder.join(catalog::FILE)).unwrap();
+    std::fs::write(folder.join(auth::FILE), "{}\n").unwrap();
+    let e = apply(&Mem::default(), data.clone(), &input, &secrets, h()).unwrap_err();
+    assert!(e.message.contains("changed since it was read"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        "{}\n"
+    );
+    std::fs::remove_file(folder.join(auth::FILE)).unwrap();
     apply(&Mem::default(), data, &input, &secrets, h()).unwrap();
     assert!(folder.join("config.toml").is_file());
     assert!(folder.join(catalog::FILE).is_file());
+    assert!(folder.join(auth::FILE).is_file());
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -510,9 +478,9 @@ fn files_codex_would_not_take_are_reported_not_failed() {
     for (config, catalog, says) in [
         (&b"model = \n"[..], &catalog[..], "not TOML"),
         (
-            b"[model_providers.pluxy]\nwire_api = \"chat\"\n",
+            b"cli_auth_credentials_store = \"keyring\"\n",
             catalog,
-            "wire_api",
+            "ignores auth.json",
         ),
         (
             b"model = \"gpt-6.1-sol\"\n",
@@ -524,6 +492,17 @@ fn files_codex_would_not_take_are_reported_not_failed() {
         assert_eq!(v["state"], "refused", "{v}");
         assert!(v["reason"].as_str().unwrap().contains(says), "{v}");
     }
+    let v = settings_of(
+        Some(b"model = \"gpt-6.1-sol\"\n"),
+        Some(catalog),
+        Some(b"[1]"),
+        None,
+    );
+    assert_eq!(v["state"], "refused", "{v}");
+    assert!(
+        v["reason"].as_str().unwrap().contains("not a JSON object"),
+        "{v}"
+    );
     let v = settings_of(None, Some(catalog), None, None);
     assert_eq!(
         (v["state"].clone(), v["models"][0]["slug"].clone()),
@@ -533,7 +512,7 @@ fn files_codex_would_not_take_are_reported_not_failed() {
 
 const APPLIED_CATALOG: &[u8] = br#"{"models": [{"slug": "gpt-6.1-sol"}]}"#;
 
-fn clear(
+fn cleared(
     target: usize,
     original: Option<&[u8]>,
     applied: &[u8],
@@ -547,7 +526,7 @@ fn clear(
 #[test]
 fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
     let current = br#"{"models": [{"slug": "gpt-6.1-sol"}], "mine": 1}"#;
-    let out = clear(1, Some(b""), APPLIED_CATALOG, current).unwrap();
+    let out = cleared(1, Some(b""), APPLIED_CATALOG, current).unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&out).unwrap(),
         json!({"mine": 1})
@@ -556,12 +535,12 @@ fn clear_of_a_catalog_that_was_empty_keeps_the_persons_keys() {
 
 #[test]
 fn clear_of_a_file_the_person_emptied_removes_it() {
-    assert_eq!(clear(1, None, APPLIED_CATALOG, b"\n"), None);
+    assert_eq!(cleared(1, None, APPLIED_CATALOG, b"\n"), None);
     let original = b"model = \"gpt-6.1-sol\"\n";
     let applied = b"model = \"gpt-6.1-sol\"\nmodel_provider = \"pluxy\"\n";
-    assert_eq!(clear(0, Some(original), applied, b"  \n"), None);
+    assert_eq!(cleared(0, Some(original), applied, b"  \n"), None);
     assert_eq!(
-        clear(0, Some(b" \n"), applied, applied),
+        cleared(0, Some(b" \n"), applied, applied),
         Some(b" \n".to_vec())
     );
 }
@@ -571,6 +550,12 @@ fn backup_leaves_follow_the_target_not_the_first_byte() {
     assert!(crate::leaves(0, b"{\"a\": 1}").is_none());
     assert_eq!(crate::leaves(1, b"[1]").unwrap().len(), 1);
     assert!(crate::leaves(1, b"model = \"x\"").is_none());
+    assert_eq!(
+        crate::leaves(2, b"{\"auth_mode\": \"chatgpt\"}")
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(
         crate::leaves(0, b"model = \"x\"").unwrap(),
         vec![(vec!["model".to_string()], json!("x"))]
@@ -614,6 +599,7 @@ fn codex_home_moves_both_files_and_connect_makes_the_folder_it_names() {
         v["targets"][1]["selected"],
         json!(folder.join(catalog::FILE))
     );
+    assert_eq!(v["targets"][2]["selected"], json!(folder.join(auth::FILE)));
     assert!(v.get("create_folder").is_none(), "{v}");
     assert!(!home.join(".codex").exists());
     let e = preview(
@@ -628,4 +614,289 @@ fn codex_home_moves_both_files_and_connect_makes_the_folder_it_names() {
         "{}",
         e.message
     );
+}
+
+const CHATGPT_AUTH: &str = r#"{
+  "auth_mode": "chatgpt",
+  "OPENAI_API_KEY": null,
+  "tokens": {
+    "id_token": "i",
+    "access_token": "a",
+    "refresh_token": "r",
+    "account_id": "acct-1"
+  },
+  "last_refresh": "2026-12-13T00:00:00Z"
+}
+"#;
+
+const MY_CONFIG: &str = "# mine\nmodel = \"gpt-6.1-sol\" # default\napproval_policy = \"on-request\"\n\n[features]\nfuture_flag = true\n";
+
+fn pins_of(v: &Value) -> [Pin; 3] {
+    targets::<_, 3>(&json!({"targets": v["targets"]}), "three", Pin::from_json).unwrap()
+}
+
+fn codex_folder(home: &Path) -> PathBuf {
+    let folder = home.join(".codex");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("config.toml"), MY_CONFIG).unwrap();
+    std::fs::write(folder.join(auth::FILE), CHATGPT_AUTH).unwrap();
+    folder
+}
+
+#[test]
+fn connecting_keeps_the_chatgpt_sign_in_and_disconnecting_gives_every_file_back_exactly() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    assert_eq!(v["settings"]["state"], "not-configured", "{v}");
+    assert_eq!(v["settings"]["key_set"], false, "{v}");
+    let (input, secrets) = connect(&v);
+    let out = apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    assert_eq!(out["outcome"], "applied");
+    assert_eq!(out["changed"].as_array().unwrap().len(), 3, "{out}");
+    let sign: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join(auth::FILE)).unwrap()).unwrap();
+    assert_eq!(sign["auth_mode"], "apikey");
+    assert_eq!(sign["OPENAI_API_KEY"], "k-test");
+    assert_eq!(sign["tokens"]["refresh_token"], "r");
+    let config = std::fs::read_to_string(folder.join("config.toml")).unwrap();
+    assert!(
+        !config.contains("model_provider") && config.contains("# mine"),
+        "{config}"
+    );
+    let at = json!({"base_url": "http://127.0.0.1:41999"});
+    let v = preview(&vault, data.clone(), &at, h()).unwrap();
+    assert_eq!(v["settings"]["state"], "configured", "{v}");
+    assert_eq!(v["applied"], true);
+    assert_eq!(v["settings"]["provider"], Value::Null);
+    assert!(!v.to_string().contains("k-test"), "{v}");
+    let mut input = input;
+    input["targets"] = v["targets"].clone();
+    let again = apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    assert_eq!(again["outcome"], "unchanged", "{again}");
+    let tx = Transactions::new(&vault, data.clone());
+    let gone = clear(&tx, &pins_of(&v)).unwrap();
+    assert_eq!(gone["changed"].as_array().unwrap().len(), 3, "{gone}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("config.toml")).unwrap(),
+        MY_CONFIG
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        CHATGPT_AUTH
+    );
+    assert!(!folder.join(catalog::FILE).exists());
+    let v = preview(&vault, data, &at, h()).unwrap();
+    assert_eq!(v["applied"], false, "{v}");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn restore_puts_the_original_sign_in_back_too() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, secrets) = connect(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let tx = Transactions::new(&vault, data);
+    restore(&tx, &pins_of(&v)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("config.toml")).unwrap(),
+        MY_CONFIG
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        CHATGPT_AUTH
+    );
+    assert!(!folder.join(catalog::FILE).exists());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_sign_in_made_while_connected_stays_and_a_connection_made_without_one_leaves_no_file() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, secrets) = connect(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    let relogin = CHATGPT_AUTH.replace("\"r\"", "\"renewed\"");
+    std::fs::write(folder.join(auth::FILE), &relogin).unwrap();
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    assert_eq!(v["edited"], json!([false, false, true]), "{v}");
+    clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        relogin
+    );
+    std::fs::remove_dir_all(&home).unwrap();
+
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = home.join(".codex");
+    std::fs::create_dir_all(&folder).unwrap();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, secrets) = connect(&v);
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    assert!(folder.join(auth::FILE).is_file());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+    assert!(!folder.join(auth::FILE).exists() && !folder.join("config.toml").exists());
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+const EARLIER_CONNECTED: &str = r#"model_provider = "pluxy"
+model = "gpt-6.1-sol"
+model_catalog_json = "pluxy-model-catalog.json"
+# mine
+approval_policy = "on-request"
+
+[model_providers.pluxy]
+name = "pluxy"
+base_url = "http://127.0.0.1:41999/v1"
+wire_api = "responses"
+experimental_bearer_token = "k-earlier"
+
+[features]
+future_flag = true
+"#;
+
+#[test]
+fn a_connection_the_two_file_add_on_made_is_taken_over_and_still_disconnects_to_the_original() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, secrets) = connect(&v);
+    let pins = pins_of(&v);
+    let models = crate::listed_models(&input).unwrap();
+    Transactions::new(&vault, data.clone())
+        .apply(
+            SET,
+            &pins[..2],
+            &|i, _, before| match i {
+                0 => Ok(Some(EARLIER_CONNECTED.as_bytes().to_vec())),
+                _ => catalog::apply(before, &models, "").map(Some),
+            },
+            &Checked,
+            &mut |_| {},
+        )
+        .unwrap();
+    let earlier = preview(
+        &vault,
+        data.clone(),
+        &json!({"base_url": "http://127.0.0.1:41999"}),
+        h(),
+    )
+    .unwrap();
+    assert_eq!(earlier["applied"], true, "{earlier}");
+    assert_eq!(earlier["settings"]["state"], "needs-update", "{earlier}");
+    assert_eq!(earlier["settings"]["provider"], "pluxy");
+
+    let mut input = input;
+    input["targets"] = earlier["targets"].clone();
+    apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    let config = std::fs::read_to_string(folder.join("config.toml")).unwrap();
+    assert!(
+        !config.contains("pluxy]") && !config.contains("k-earlier"),
+        "{config}"
+    );
+    assert!(!config.contains("model_provider"), "{config}");
+    let v = preview(
+        &vault,
+        data.clone(),
+        &json!({"base_url": "http://127.0.0.1:41999"}),
+        h(),
+    )
+    .unwrap();
+    assert_eq!(v["settings"]["state"], "configured", "{v}");
+    clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("config.toml")).unwrap(),
+        MY_CONFIG
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        CHATGPT_AUTH
+    );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn disconnecting_a_connection_only_the_two_file_add_on_made_leaves_the_sign_in_alone() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (input, _) = connect(&v);
+    let pins = pins_of(&v);
+    let models = crate::listed_models(&input).unwrap();
+    Transactions::new(&vault, data.clone())
+        .apply(
+            SET,
+            &pins[..2],
+            &|i, _, before| match i {
+                0 => Ok(Some(EARLIER_CONNECTED.as_bytes().to_vec())),
+                _ => catalog::apply(before, &models, "").map(Some),
+            },
+            &Checked,
+            &mut |_| {},
+        )
+        .unwrap();
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let tx = Transactions::new(&vault, data.clone());
+    let out = clear(&tx, &pins_of(&v)).unwrap();
+    assert_eq!(out["changed"].as_array().unwrap().len(), 2, "{out}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("config.toml")).unwrap(),
+        MY_CONFIG
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        CHATGPT_AUTH
+    );
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let e = clear(&tx, &pins_of(&v)).unwrap_err();
+    assert!(e.message.contains("is not applied to these targets"), "{e}");
+    assert!(AUTH_SET != SET);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_model_pluxy_has_no_catalog_entry_for_is_chosen_without_a_catalog() {
+    let (home, data) = (tmp(), tmp_named("-data"));
+    let folder = codex_folder(&home);
+    let vault = Mem::default();
+    let h = || Some(home.clone().into());
+    let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+    let (mut input, secrets) = connect(&v);
+    input["models"] = json!([]);
+    input["model"] = json!("claude-opus-5-5");
+    let out = apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+    assert_eq!(out["changed"].as_array().unwrap().len(), 2, "{out}");
+    let config = std::fs::read_to_string(folder.join("config.toml")).unwrap();
+    assert!(config.contains("model = \"claude-opus-5-5\""), "{config}");
+    assert!(!config.contains("model_catalog_json"), "{config}");
+    assert!(!folder.join(catalog::FILE).exists());
+    let at = json!({"base_url": "http://127.0.0.1:41999"});
+    let v = preview(&vault, data.clone(), &at, h()).unwrap();
+    assert_eq!(v["settings"]["state"], "configured", "{v}");
+    clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(folder.join("config.toml")).unwrap(),
+        MY_CONFIG
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join(auth::FILE)).unwrap(),
+        CHATGPT_AUTH
+    );
+    std::fs::remove_dir_all(home).unwrap();
 }

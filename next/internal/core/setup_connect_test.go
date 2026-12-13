@@ -116,7 +116,7 @@ func installClientTools(t *testing.T, h http.Handler, more ...string) {
 
 var inspectNoAddons clientInspector = (&setupManager{}).inspectClient
 
-var tokenInFile = regexp.MustCompile(`(?:ANTHROPIC_AUTH_TOKEN"\s*:\s*"|experimental_bearer_token\s*=\s*")([^"]+)"`)
+var tokenInFile = regexp.MustCompile(`(?:ANTHROPIC_AUTH_TOKEN"\s*:\s*"|"OPENAI_API_KEY"\s*:\s*")([^"]+)"`)
 
 func writtenToken(b []byte) string {
 	if m := tokenInFile.FindSubmatch(b); m != nil {
@@ -254,6 +254,65 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	}
 }
 
+const claudeServingCore = `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5","gpt-6-luna"],"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`
+
+func TestConnectClaudeCodeStartsOnTheModelAskedAndKeepsEachTierItsOwnModel(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, claudeServingCore)
+	installClientTools(t, h)
+	path := filepath.Join(home, ".claude", "settings.json")
+	original := "{\n  \"model\": \"opus\"\n}\n"
+	writeTestFile(t, path, original)
+	settings := func() (model string, env map[string]string) {
+		var got struct {
+			Model string            `json:"model"`
+			Env   map[string]string `json:"env"`
+		}
+		b, _ := os.ReadFile(path)
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatalf("settings.json: %v\n%s", err, b)
+		}
+		return got.Model, got.Env
+	}
+
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", `{"model":"claude-sonnet-5-5"}`)
+	var reply management.ClientConnection
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil || reply.Model != "claude-sonnet-5-5" {
+		t.Fatalf("connect with a model asked = %d %s", rec.Code, rec.Body)
+	}
+	model, env := settings()
+	if model != "claude-sonnet-5-5" {
+		t.Errorf("the model Claude Code starts with = %q, want the one asked although the file named another", model)
+	}
+	for tier, want := range map[string]string{"OPUS": "claude-opus-5-5", "SONNET": "claude-sonnet-5-5", "HAIKU": "claude-haiku-5-5"} {
+		if got := env["ANTHROPIC_DEFAULT_"+tier+"_MODEL"]; got != want {
+			t.Errorf("the %s tier = %q, want %q: asking for a model must not collapse the tiers", tier, got, want)
+		}
+	}
+
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", `{"model":"claude-haiku-5-5"}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil || reply.Model != "claude-haiku-5-5" {
+		t.Fatalf("connect again with another model = %d %s", rec.Code, rec.Body)
+	}
+	model, env = settings()
+	if model != "claude-haiku-5-5" || env["ANTHROPIC_DEFAULT_OPUS_MODEL"] != "claude-opus-5-5" || env["ANTHROPIC_DEFAULT_SONNET_MODEL"] != "claude-sonnet-5-5" {
+		t.Errorf("after connecting again: model %q, tiers %v", model, env)
+	}
+
+	rec = manageCall(t, h, http.MethodGet, "/setup/clients/claude-code/paste", "")
+	var paste management.ClientPaste
+	if err := json.Unmarshal(rec.Body.Bytes(), &paste); rec.Code != http.StatusOK || err != nil || paste.Model != "claude-haiku-5-5" {
+		t.Errorf("the preview of a connected tool = %d %s, want the model it starts with, claude-haiku-5-5", rec.Code, rec.Body)
+	}
+
+	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("disconnect = %d %s", code, body)
+	}
+	if b, _ := os.ReadFile(path); string(b) != original {
+		t.Errorf("settings.json after disconnect = %q, want it as it was: %q", b, original)
+	}
+}
+
 func TestConnectDisconnectCodex(t *testing.T) {
 	home := connectHome(t)
 	h, _ := startManagementCore(t, servingCore)
@@ -268,7 +327,8 @@ func TestConnectDisconnectCodex(t *testing.T) {
 	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"label":"Codex"}`)
 	var reply management.ClientConnection
 	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil ||
-		len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileCreated}) ||
+		len(reply.Files) != 3 || reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileCreated}) ||
+		reply.Files[2] != (management.ClientConnectionFile{Path: displayPath("~/.codex/auth.json"), Change: management.ClientFileCreated}) ||
 		reply.Key == nil || reply.Key.Label != "Codex" || reply.Model != "gpt-6-luna" {
 		t.Fatalf("connect = %d %+v %s", rec.Code, reply, rec.Body)
 	}
@@ -276,8 +336,12 @@ func TestConnectDisconnectCodex(t *testing.T) {
 		t.Errorf("config after connect reads %q", reply.Client.State)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "config.toml"))
-	if !strings.Contains(string(b), `model = "gpt-6-luna"`) || writtenToken(b) == "" {
+	if !strings.Contains(string(b), `model = "gpt-6-luna"`) || !strings.Contains(string(b), `openai_base_url = "`+connectURL+`/v1"`) ||
+		strings.Contains(string(b), "model_provider") || strings.Contains(string(b), "experimental_bearer_token") {
 		t.Errorf("config after connect:\n%s", b)
+	}
+	if sign, _ := os.ReadFile(filepath.Join(dir, "auth.json")); !strings.HasPrefix(writtenToken(sign), "sk-") || !strings.Contains(string(sign), `"auth_mode": "apikey"`) {
+		t.Errorf("auth.json after connect:\n%s", sign)
 	}
 	if code, again, body := connectCall(t, h, "connect", "codex"); code != http.StatusOK || again.KeyMade || again.Files[0].Change != management.ClientFileUnchanged {
 		t.Errorf("connect again = %d %+v %s", code, again, body)
@@ -293,46 +357,93 @@ func TestConnectDisconnectCodex(t *testing.T) {
 	if code != http.StatusOK || off.Files[0].Change != management.ClientFileRemoved || !off.KeyRemoved {
 		t.Errorf("disconnect = %d %+v %s", code, off, body)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "config.toml")); !os.IsNotExist(err) {
-		t.Errorf("config.toml is still there after disconnect: %v", err)
+	for _, name := range []string{"config.toml", "auth.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Errorf("%s is still there after disconnect: %v", name, err)
+		}
 	}
 }
 
-func TestConnectCodexByTheCatalogURLWhenItsVersionReadsOne(t *testing.T) {
+const chatGPTSignIn = `{
+  "auth_mode": "chatgpt",
+  "OPENAI_API_KEY": null,
+  "tokens": {
+    "id_token": "i",
+    "access_token": "a",
+    "refresh_token": "r",
+    "account_id": "acct-1"
+  },
+  "last_refresh": "2026-12-13T00:00:00Z"
+}
+`
+
+func TestConnectCodexKeepsItsBuiltInProviderAndItsSignInAndDisconnectGivesBackEveryFile(t *testing.T) {
 	home := connectHome(t)
-	fakeCodex(t, "0.170.0")
 	h, _ := startManagementCore(t, servingCore)
 	installClientTools(t, h)
 	dir := filepath.Join(home, ".codex")
-	original := "model = \"gpt-5.5\"\nmodel_catalog_json = \"mine.json\"\n"
+	original := "# mine\nmodel = \"gpt-5.5\" # default\nmodel_provider = \"ollama\"\n\n[model_providers.ollama]\nname = \"Ollama\"\nbase_url = \"http://localhost:11434/v1\"\n"
 	writeTestFile(t, filepath.Join(dir, "config.toml"), original)
+	writeTestFile(t, filepath.Join(dir, "auth.json"), chatGPTSignIn)
 
 	code, reply, body := connectCall(t, h, "connect", "codex")
-	if code != http.StatusOK || reply.Model != "fake-gpt-1" || len(reply.Files) != 2 ||
-		reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileChanged}) ||
-		reply.Files[1] != (management.ClientConnectionFile{Path: displayPath("~/.codex/pluxy-model-catalog.json"), Change: management.ClientFileUnchanged}) ||
-		!reply.Client.ConnectedByPluxy ||
+	if code != http.StatusOK || len(reply.Files) != 3 ||
+		reply.Files[0].Change != management.ClientFileChanged || reply.Files[1].Change != management.ClientFileCreated ||
+		reply.Files[2] != (management.ClientConnectionFile{Path: displayPath("~/.codex/auth.json"), Change: management.ClientFileChanged}) ||
 		reply.Client.State != stateConfigured {
 		t.Fatalf("connect = %d %s", code, body)
 	}
-	b, _ := os.ReadFile(filepath.Join(dir, "config.toml"))
-	if !strings.Contains(string(b), `model_catalog_url = "`+connectURL+`/v1/models"`) || strings.Contains(string(b), "model_catalog_json") || writtenToken(b) == "" {
-		t.Errorf("config after connect:\n%s", b)
+	cfg, _ := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if !strings.Contains(string(cfg), `model_provider = "openai"`) || !strings.Contains(string(cfg), "[model_providers.ollama]") || !strings.Contains(string(cfg), "# mine") {
+		t.Errorf("config after connect:\n%s", cfg)
+	}
+	var sign struct {
+		AuthMode string `json:"auth_mode"`
+		Key      string `json:"OPENAI_API_KEY"`
+		Tokens   struct {
+			Refresh string `json:"refresh_token"`
+		} `json:"tokens"`
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "auth.json"))
+	if err := json.Unmarshal(raw, &sign); err != nil || sign.AuthMode != "apikey" || !strings.HasPrefix(sign.Key, "sk-") || sign.Tokens.Refresh != "r" {
+		t.Errorf("auth.json after connect: %v\n%s", err, raw)
+	}
+
+	code, off, body := connectCall(t, h, "disconnect", "codex")
+	if code != http.StatusOK || len(off.Files) != 3 || off.Files[0].Change != management.ClientFileRestored ||
+		off.Files[1].Change != management.ClientFileRemoved || off.Files[2].Change != management.ClientFileRestored || !off.KeyRemoved {
+		t.Fatalf("disconnect = %d %+v %s", code, off, body)
+	}
+	for name, want := range map[string]string{"config.toml": original, "auth.json": chatGPTSignIn} {
+		if got, _ := os.ReadFile(filepath.Join(dir, name)); string(got) != want {
+			t.Errorf("%s after disconnect = %q, want it as it was: %q", name, got, want)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pluxy-model-catalog.json")); !os.IsNotExist(err) {
-		t.Errorf("a model list file was written: %v", err)
-	}
-	if code, off, body := connectCall(t, h, "disconnect", "codex"); code != http.StatusOK || off.Files[0].Change != management.ClientFileRestored {
-		t.Errorf("disconnect = %d %+v %s", code, off, body)
-	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "config.toml")); string(b) != original {
-		t.Errorf("config after disconnect = %q, want %q", b, original)
+		t.Errorf("the model list file after disconnect: %v", err)
 	}
 }
 
-func TestConnectCodexByTheCatalogURLKeepsTheModelsAskedAndRefusesOthers(t *testing.T) {
+func TestConnectCodexRefusesWhereCodexKeepsItsSignInInTheKeychain(t *testing.T) {
 	home := connectHome(t)
-	fakeCodex(t, "0.170.0")
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	config := "cli_auth_credentials_store = \"keyring\"\n"
+	writeTestFile(t, filepath.Join(home, ".codex", "config.toml"), config)
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", "")
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "ignores auth.json") {
+		t.Errorf("connect with the keychain store = %d %s, want 422 saying auth.json is ignored", rec.Code, rec.Body)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml")); string(b) != config {
+		t.Errorf("config.toml changed: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "auth.json")); !os.IsNotExist(err) {
+		t.Errorf("auth.json was made: %v", err)
+	}
+}
+
+func TestConnectCodexKeepsTheModelsAskedAndRefusesOthers(t *testing.T) {
+	home := connectHome(t)
 	h, _ := startManagementCore(t, servingCore)
 	installClientTools(t, h)
 	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
@@ -442,7 +553,7 @@ func TestConnectRefusedFileLeavesNoKey(t *testing.T) {
 	}
 	refused := map[string]string{
 		"claude-code": `{"env": `,
-		"codex":       "[model_providers.pluxy]\nwire_api = \"chat\"\n",
+		"codex":       "cli_auth_credentials_store = \"keyring\"\n",
 	}
 	for tool, p := range files {
 		writeTestFile(t, p, refused[tool])
@@ -696,19 +807,20 @@ func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
 	h, _ := startManagementCore(t, servingCore)
 	installClientTools(t, h)
 	code, reply, body := connectCall(t, h, "connect", "codex")
-	if code != http.StatusOK || len(reply.Files) != 2 ||
+	if code != http.StatusOK || len(reply.Files) != 3 ||
 		reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.codex/config.toml"), Change: management.ClientFileCreated}) ||
-		reply.Files[1] != (management.ClientConnectionFile{Path: displayPath("~/.codex/pluxy-model-catalog.json"), Change: management.ClientFileCreated}) {
+		reply.Files[1] != (management.ClientConnectionFile{Path: displayPath("~/.codex/pluxy-model-catalog.json"), Change: management.ClientFileCreated}) ||
+		reply.Files[2] != (management.ClientConnectionFile{Path: displayPath("~/.codex/auth.json"), Change: management.ClientFileCreated}) {
 		t.Fatalf("connect with no ~/.codex = %d %s", code, body)
 	}
 	if reply.Client.State != stateConfigured {
 		t.Errorf("config after connect reads %q", reply.Client.State)
 	}
 	code, off, body := connectCall(t, h, "disconnect", "codex")
-	if code != http.StatusOK || len(off.Files) != 2 || off.Files[0].Change != management.ClientFileRemoved || off.Files[1].Change != management.ClientFileRemoved {
+	if code != http.StatusOK || len(off.Files) != 3 || off.Files[0].Change != management.ClientFileRemoved || off.Files[1].Change != management.ClientFileRemoved || off.Files[2].Change != management.ClientFileRemoved {
 		t.Fatalf("disconnect = %d %s", code, body)
 	}
-	for _, name := range []string{"config.toml", "pluxy-model-catalog.json"} {
+	for _, name := range []string{"config.toml", "pluxy-model-catalog.json", "auth.json"} {
 		if _, err := os.Stat(filepath.Join(home, ".codex", name)); !os.IsNotExist(err) {
 			t.Errorf("%s after disconnect: %v", name, err)
 		}
@@ -762,14 +874,21 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 	}
 
 	codex := filepath.Join(home, ".codex", "config.toml")
-	const provider = "model_provider = \"pluxy\"\n[model_providers.pluxy]\nname = \"pluxy\"\nbase_url = \"http://127.0.0.1:8317/v1\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"sk-client\"\n"
+	codexAuth := filepath.Join(home, ".codex", "auth.json")
+	const pointed = "openai_base_url = \"http://127.0.0.1:8317/v1\"\nmodel_catalog_json = \"pluxy-model-catalog.json\"\n"
+	const earlier = "model_provider = \"pluxy\"\n[model_providers.pluxy]\nname = \"pluxy\"\nbase_url = \"http://127.0.0.1:8317/v1\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"sk-client\"\n"
+	writeTestFile(t, codexAuth, `{"auth_mode": "apikey", "OPENAI_API_KEY": "sk-client"}`)
 	for _, step := range []struct {
 		name, file, want string
 	}{
 		{"no file", "", stateNotConfigured},
-		{"no pluxy provider", "model = \"x\"\n", stateNotConfigured},
-		{"no model catalog", provider, stateNeedsUpdate},
-		{"another address", strings.Replace(provider, "8317", "9999", 1), stateNeedsUpdate},
+		{"not pointed at pluxy", "model = \"x\"\n", stateNotConfigured},
+		{"pointed at pluxy", pointed, stateConfigured},
+		{"pointed with no model list", "openai_base_url = \"http://127.0.0.1:8317/v1\"\n", stateConfigured},
+		{"another address", strings.Replace(pointed, "8317", "9999", 1), stateNeedsUpdate},
+		{"another provider chosen", "model_provider = \"ollama\"\n" + pointed, stateNeedsUpdate},
+		{"the provider an earlier pluxy wrote", earlier, stateNeedsUpdate},
+		{"the keychain", "cli_auth_credentials_store = \"keyring\"\n" + pointed, stateRefused},
 		{"not TOML", "model = \n", stateRefused},
 	} {
 		if step.file == "" {
@@ -782,7 +901,13 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 		}
 	}
 
+	writeTestFile(t, codex, pointed)
+	writeTestFile(t, codexAuth, chatGPTSignIn)
+	if got := state("codex"); got != stateNeedsUpdate {
+		t.Errorf("codex pointed at pluxy but signed in with ChatGPT reads %q, want %q", got, stateNeedsUpdate)
+	}
 	os.Remove(codex)
+	os.Remove(codexAuth)
 	code, reply, body := connectCall(t, h, "connect", "codex")
 	if code != http.StatusOK || reply.Client.State != stateConfigured || state("codex") != stateConfigured {
 		t.Fatalf("connect codex = %d %s, state %q", code, body, state("codex"))
@@ -832,7 +957,8 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 
 	code, reply, body = connectCall(t, h, "connect", "codex")
 	wantCodex := filepath.Join(codexDir, "config.toml")
-	if code != http.StatusOK || len(reply.Files) != 2 || reply.Files[0] != (management.ClientConnectionFile{Path: wantCodex, Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
+	if code != http.StatusOK || len(reply.Files) != 3 || reply.Files[0] != (management.ClientConnectionFile{Path: wantCodex, Change: management.ClientFileCreated}) ||
+		reply.Files[2] != (management.ClientConnectionFile{Path: filepath.Join(codexDir, "auth.json"), Change: management.ClientFileCreated}) || reply.Client.State != stateConfigured {
 		t.Fatalf("connect codex = %d %s", code, body)
 	}
 	if reply.Client.Config != wantCodex {
@@ -847,7 +973,7 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 			t.Fatalf("disconnect %s = %d %s", tool, code, body)
 		}
 	}
-	for _, p := range []string{filepath.Join(claudeDir, "settings.json"), filepath.Join(codexDir, "config.toml")} {
+	for _, p := range []string{filepath.Join(claudeDir, "settings.json"), filepath.Join(codexDir, "config.toml"), filepath.Join(codexDir, "auth.json")} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("%s after disconnect: %v", p, err)
 		}

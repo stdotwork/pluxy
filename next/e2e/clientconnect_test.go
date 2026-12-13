@@ -324,21 +324,24 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": changed\n") || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": created\n") ||
+		!strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": created\n") ||
 		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") {
 		t.Fatalf("pluxy client connect codex --model gpt-6.1-sol: %s", r)
 	}
 	tb, _ = os.ReadFile(codexPath)
-	if !strings.Contains(string(tb), `model = "gpt-6.1-sol"`) || !strings.Contains(string(tb), "base_url = \""+base+"/v1\"") {
+	if !strings.Contains(string(tb), `model = "gpt-6.1-sol"`) || !strings.Contains(string(tb), "openai_base_url = \""+base+"/v1\"") ||
+		strings.Contains(string(tb), "model_provider") {
 		t.Errorf("codex config after --model gpt-6.1-sol:\n%s", tb)
 	}
-	var codexKey string
-	for _, line := range strings.Split(string(tb), "\n") {
-		if v, ok := strings.CutPrefix(line, "experimental_bearer_token = "); ok {
-			codexKey = strings.Trim(v, `"`)
-		}
+	signIn, _ := os.ReadFile(filepath.Join(home, ".codex", "auth.json"))
+	var codexKeyFile struct {
+		Mode string `json:"auth_mode"`
+		Key  string `json:"OPENAI_API_KEY"`
 	}
-	if codexKey == "" || strings.Contains(r.stdout+r.stderr, codexKey) {
-		t.Errorf("Codex's key is missing from its config, or the CLI printed it: %s", r)
+	_ = json.Unmarshal(signIn, &codexKeyFile)
+	codexKey := codexKeyFile.Key
+	if codexKey == "" || codexKeyFile.Mode != "apikey" || strings.Contains(r.stdout+r.stderr, codexKey) {
+		t.Errorf("Codex's key is missing from its auth.json, or the CLI printed it: %s\n%s", r, signIn)
 	}
 	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models", nil)
 	req.Header.Set("Authorization", "Bearer "+codexKey)

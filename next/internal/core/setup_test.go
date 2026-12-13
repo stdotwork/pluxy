@@ -261,23 +261,32 @@ func TestClientSnippetsNameTheModel(t *testing.T) {
 	}
 }
 
-func TestCodexSnippetPutsTopLevelKeysBeforeTables(t *testing.T) {
+func TestCodexSnippetKeepsTheBuiltInProviderAndPutsTopLevelKeysBeforeTables(t *testing.T) {
 	const coreURL = "http://127.0.0.1:8317"
 	snip, _ := ClientSnippetFor("codex", coreURL, "k", "fake-gpt-1")
-	text := snip.Files[0].Content
-	head, _, found := strings.Cut(text, "\n[")
-	if !found || !strings.Contains(head, "model_provider = ") || !strings.Contains(head, "model = ") {
-		t.Errorf("the top-level keys do not come before the first table:\n%s", text)
+	if len(snip.Files) != 2 || !strings.HasSuffix(snip.Files[0].Path, "config.toml") || !strings.HasSuffix(snip.Files[1].Path, "auth.json") {
+		t.Fatalf("the snippet is not config.toml and auth.json: %+v", snip.Files)
 	}
-	if !strings.Contains(snip.Note, "above the first table") || !strings.Contains(snip.Note, "belongs to that table") {
-		t.Errorf("the note does not say where the keys go in a file with tables: %q", snip.Note)
+	text := snip.Files[0].Content
+	if strings.Contains(text, "model_provider") || strings.Contains(text, "[") ||
+		!strings.Contains(text, `openai_base_url = "http://127.0.0.1:8317/v1"`) || !strings.Contains(text, `model = "fake-gpt-1"`) {
+		t.Errorf("config.toml does not point the built-in provider at pluxy with top-level keys only:\n%s", text)
+	}
+	var sign map[string]string
+	if err := json.Unmarshal([]byte(snip.Files[1].Content), &sign); err != nil || sign["auth_mode"] != "apikey" || sign["OPENAI_API_KEY"] != "k" {
+		t.Errorf("auth.json is not an API key sign-in with the key: %v %s", err, snip.Files[1].Content)
+	}
+	for _, want := range []string{"above the first table", "belongs to that table", "model_provider", "auth_mode"} {
+		if !strings.Contains(snip.Note, want) {
+			t.Errorf("the note does not mention %q: %q", want, snip.Note)
+		}
 	}
 
 	const existing = "[projects.\"/work\"]\ntrust_level = \"trusted\"\n"
 	home := connectHome(t)
 	c, h := startConnectCore(t, servingCore)
 	installClientTools(t, h)
-	provider := func(config string) string {
+	pointed := func(config string) string {
 		writeTestFile(t, filepath.Join(home, ".codex", "config.toml"), config)
 		prog, err := c.clientTool(context.Background(), "codex", "Codex CLI", home, false)
 		if err != nil {
@@ -288,19 +297,18 @@ func TestCodexSnippetPutsTopLevelKeysBeforeTables(t *testing.T) {
 			t.Fatal(err)
 		}
 		var read struct {
-			Provider string `json:"provider"`
+			BaseURL string `json:"base_url"`
 		}
 		if err := json.Unmarshal(p.Settings, &read); err != nil {
 			t.Fatal(err)
 		}
-		return read.Provider
+		return read.BaseURL
 	}
-	keys, table, _ := strings.Cut(text, "\n\n")
-	if got := provider(keys + "\n\n" + existing + "\n" + table + "\n"); got != "pluxy" {
-		t.Errorf("a config that follows the note selects the provider %q, want pluxy", got)
+	if got := pointed(text + "\n" + existing); got != coreURL+"/v1" {
+		t.Errorf("a config that follows the note points Codex at %q, want %s/v1", got, coreURL)
 	}
-	if got := provider(existing + "\n" + text + "\n"); got == "pluxy" {
-		t.Errorf("the text appended after a table selects the provider, but its keys are in that table")
+	if got := pointed(existing + "\n" + text + "\n"); got != "" {
+		t.Errorf("the text appended after a table points Codex at %q, but its keys are in that table", got)
 	}
 }
 

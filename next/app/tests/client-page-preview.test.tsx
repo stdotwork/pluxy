@@ -52,7 +52,6 @@ const codexRead = {
   provider: null,
   model: null,
   profile: null,
-  remote_compaction: false,
   agents: { enabled: false, max_threads: null, model: "", effort: "", interrupt: false },
   models: [
     {
@@ -71,7 +70,6 @@ const codexRead = {
     },
   ],
   approval_model: "",
-  catalog_by: "file",
 };
 
 const pages: PageCase[] = [
@@ -102,7 +100,7 @@ const pages: PageCase[] = [
   },
   {
     name: "Codex",
-    targets: folderTargets("config.toml", "pluxy-model-catalog.json"),
+    targets: folderTargets("config.toml", "pluxy-model-catalog.json", "auth.json"),
     page: () => <CodexPage />,
     pick: "In a folder",
     field: "Folder",

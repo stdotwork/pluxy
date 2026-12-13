@@ -399,18 +399,6 @@ func evalOr(p string) string {
 	return p
 }
 
-func (c *Core) connectPreviewInput(ctx context.Context, id, home, baseURL string) map[string]any {
-	in := map[string]any{"base_url": baseURL}
-	if spec, ok := clientSpecByID(id); ok && id == "codex" {
-		if prog := findProgram(spec.program, spec.paths(home)); prog != "" {
-			if v := probeVersion(ctx, prog, filepath.Dir(c.setup.statePath), c.setup.timeout); v != "" {
-				in["codex_version"] = v
-			}
-		}
-	}
-	return in
-}
-
 func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview) (map[string]any, string, error) {
 	served := c.ServedModels(ctx)
 	switch id {
@@ -419,14 +407,6 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		models := make([]connectModel, len(served))
 		for i, m := range served {
 			models[i] = connectModel{ID: m.ID, Upstream: m.Upstream, DisplayName: m.DisplayName, Extension: m.Extension}
-		}
-		if codexByURL(p.Settings) {
-			input, err := codexURLConnectInput(p.Settings, p.CreateFolder, models, model, suggest)
-			if err != nil {
-				return nil, "", err
-			}
-			chosen, _ := input["model"].(string)
-			return input, chosen, nil
 		}
 		raw, err := tool.Call(ctx, "import", codexImportInput(models), nil)
 		if err != nil {
@@ -438,7 +418,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		if err := json.Unmarshal(raw, &found); err != nil {
 			return nil, "", fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
-		input, err := codexConnectInput(p.Settings, p.CreateFolder, found.Models, model, suggest)
+		input, err := codexConnectInput(p.Settings, p.CreateFolder, models, found.Models, model, suggest)
 		if err != nil {
 			return nil, "", err
 		}
@@ -495,7 +475,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 			c.removeAddon(id)
 		}
 	}()
-	p, err := previewMaking(ctx, prog, c.connectPreviewInput(ctx, id, home, baseURL))
+	p, err := previewMaking(ctx, prog, map[string]any{"base_url": baseURL})
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
