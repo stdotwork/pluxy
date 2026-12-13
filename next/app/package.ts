@@ -33,7 +33,17 @@ const tauriCommand: string[] =
   process.platform === "linux"
     ? [tauri]
     : [process.execPath, join(app, "node_modules", "@tauri-apps", "cli", "tauri.js")];
-const version: string = JSON.parse(readFileSync(join(tauriDir, "tauri.conf.json"), "utf8")).version;
+const baseConfig = JSON.parse(readFileSync(join(tauriDir, "tauri.conf.json"), "utf8")) as {
+  version: string;
+  identifier: string;
+  productName: string;
+};
+const version = baseConfig.version;
+const APP_IDENTITY = {
+  identifier: baseConfig.identifier,
+  productName: baseConfig.productName,
+  mainBinaryName: "pluxy-app",
+};
 
 function run(cmd: string, args: string[], cwd: string, env?: Record<string, string>) {
   const r = spawnSync(cmd, args, { cwd, env: env ?? process.env, stdio: ["ignore", "inherit", "inherit"] });
@@ -201,7 +211,7 @@ const NSIS_TOOLS: { zip: Pin; plugin: Pin } = {
 const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
 async function placeNsisTools(work: string) {
-  const tools = join(targetDir, ".tauri");
+  const tools = join(resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target"), ".tauri");
   const nsis = join(tools, "NSIS");
   rmSync(nsis, { recursive: true, force: true });
   rmSync(join(tools, "nsis-3.13"), { recursive: true, force: true });
@@ -405,12 +415,8 @@ async function bundleTestPackage(outDir: string) {
             ? installer
               ? {
                   active: true,
-                  targets: ["nsis"],
                   useLocalToolsDir: true,
                   ...bundledConfig(core, work, triple),
-                  windows: {
-                    nsis: { installMode: "currentUser", installerHooks: join(tauriDir, "nsis", "hooks.nsh") },
-                  },
                 }
               : { active: false }
             : {
@@ -575,24 +581,31 @@ async function localTools(
   work: string,
   dest: string,
   run: Runner,
+  platform: "linux/amd64" | "windows/amd64" = process.platform === "win32" ? "windows/amd64" : "linux/amd64",
 ): Promise<{ packages: string[]; programs: string }> {
   const tools = join(next, "app-tools");
-  const names: string[] = [];
+  const files: string[] = [];
+  const bins: string[] = [];
   for (const folder of readdirSync(tools).sort()) {
     const manifest = join(tools, folder, "pluxy-extension.json");
     if (folder === "usage-fixture" || !existsSync(manifest)) continue;
-    const program = JSON.parse(readFileSync(manifest, "utf8")).app?.programs?.["linux/amd64"];
-    if (typeof program === "string") names.push(basename(program));
+    const program = JSON.parse(readFileSync(manifest, "utf8")).app?.programs?.[platform];
+    if (typeof program === "string") {
+      const file = basename(program);
+      files.push(file);
+      bins.push(file.replace(/\.exe$/i, ""));
+    }
   }
-  await run("cargo", ["build", "--release", "--locked", ...names.flatMap((n) => ["--bin", n])], tools);
+  await run("cargo", ["build", "--release", "--locked", ...bins.flatMap((n) => ["--bin", n])], tools);
   const built = join(resolve(tools, process.env.CARGO_TARGET_DIR || "target"), "release");
   const programs = join(work, "programs");
-  mkdirSync(join(programs, "linux-amd64"), { recursive: true });
-  for (const n of names) copyFileSync(join(built, n), join(programs, "linux-amd64", n));
+  const platformDir = platform.replace("/", "-");
+  mkdirSync(join(programs, platformDir), { recursive: true });
+  for (const file of files) copyFileSync(join(built, file), join(programs, platformDir, file));
   const packed = join(work, "tools");
   await run(
     "go",
-    ["run", "./cmd/pluxy-pack", "-out", packed, "-app-tools", programs, "-platforms", "linux/amd64"],
+    ["run", "./cmd/pluxy-pack", "-out", packed, "-app-tools", programs, "-platforms", platform],
     next,
   );
   return { ...copyAppTools(packed, dest), programs };
@@ -602,8 +615,15 @@ export function localVersion(): string {
   return `${CORE_VERSION}+local.${randomBytes(6).toString("hex")}`;
 }
 
+function samePath(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 function inside(dir: string, path: string): boolean {
-  const r = relative(dir, path);
+  const r = relative(
+    process.platform === "win32" ? dir.toLowerCase() : dir,
+    process.platform === "win32" ? path.toLowerCase() : path,
+  );
   return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
 }
 
@@ -618,33 +638,89 @@ function isLocalBuild(dir: string, named = dir): boolean {
     if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
     const r = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown> | null;
     const core = r?.bundled_core as Record<string, unknown> | null | undefined;
+    const windows = process.platform === "win32";
+    const expectedId = windows ? APP_IDENTITY.identifier : LOCAL.identifier;
+    const expectedProduct = windows ? APP_IDENTITY.productName : LOCAL.productName;
+    const expectedProgram = windows
+      ? join(named, "app", `${APP_IDENTITY.mainBinaryName}.exe`)
+      : join(named, "bin", LOCAL.mainBinaryName);
     if (
-      r?.identifier !== LOCAL.identifier ||
-      r.product_name !== LOCAL.productName ||
-      r.program !== join(named, "bin", LOCAL.mainBinaryName) ||
+      r?.identifier !== expectedId ||
+      r.product_name !== expectedProduct ||
+      typeof r.program !== "string" ||
+      !samePath(r.program, expectedProgram) ||
       typeof core?.version !== "string"
     ) {
       return false;
     }
+    if (windows && (typeof r.setup !== "string" || !inside(named, r.setup))) {
+      return false;
+    }
     const real = realpathSync(dir);
-    const parts = [
-      ["bin", LOCAL.mainBinaryName],
-      ["bin", coreProgram],
-      ["lib", LOCAL.productName, "core", "bundled", "index.json"],
-    ];
+    const parts = windows
+      ? [
+          ["app", `${APP_IDENTITY.mainBinaryName}.exe`],
+          ["app", coreProgram],
+          ["app", "bundled", "index.json"],
+          ["app", "app-tools", "index.json"],
+        ]
+      : [
+          ["bin", LOCAL.mainBinaryName],
+          ["bin", coreProgram],
+          ["lib", LOCAL.productName, "core", "bundled", "index.json"],
+        ];
     return parts.every(
       (p) =>
         lstatSync(join(dir, ...p), { throwIfNoEntry: false })?.isFile() === true &&
-        realpathSync(join(dir, ...p)) === join(real, ...p),
+        samePath(realpathSync(join(dir, ...p)), join(real, ...p)),
     );
   } catch {
     return false;
   }
 }
 
+export type ProcessEntry = { pid: string; exe: string };
+
+function windowsProcesses(): ProcessEntry[] {
+  const r = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      'Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { "$($_.ProcessId)`t$($_.ExecutablePath)" }',
+    ],
+    { encoding: "utf8" },
+  );
+  if (r.status !== 0) {
+    throw new Error(
+      `cannot tell whether ${APP_IDENTITY.productName} is running: listing processes exited with ${r.status}`,
+    );
+  }
+  const out: ProcessEntry[] = [];
+  for (const line of (r.stdout ?? "").split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab > 0) out.push({ pid: line.slice(0, tab), exe: line.slice(tab + 1) });
+  }
+  return out;
+}
+
 /** A process with no program (ended since, a zombie, a kernel thread) is skipped. */
-function runningFrom(outDir: string, proc: string): string | undefined {
+function runningFrom(outDir: string, proc: string | (() => ProcessEntry[])): string | undefined {
   const real = realpathSync(outDir);
+  if (process.platform === "win32") {
+    const list = typeof proc === "function" ? proc() : windowsProcesses();
+    for (const p of list) {
+      if (inside(real, p.exe) || inside(outDir, p.exe)) return p.pid;
+    }
+    return undefined;
+  }
+  if (typeof proc === "function") {
+    for (const p of proc()) {
+      if (inside(real, p.exe) || inside(outDir, p.exe)) return p.pid;
+    }
+    return undefined;
+  }
   const unsure = (what: string, e: unknown) =>
     new Error(
       `cannot tell whether ${LOCAL_NAME} is running: ${what} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`,
@@ -681,17 +757,20 @@ function plain(entry: string): boolean {
   }
 }
 
-export function checkOutDir(outDir: string, proc = "/proc") {
-  const elsewhere = "make app-local LOCAL=<folder>";
+export function checkOutDir(outDir: string, proc: string | (() => ProcessEntry[]) = "/proc") {
+  const windows = process.platform === "win32";
+  const elsewhere = windows ? "bun run package:local <folder>" : "make app-local LOCAL=<folder>";
   let above = dirname(outDir);
-  while (!present(above)) above = dirname(above);
+  while (!present(above) && dirname(above) !== above) above = dirname(above);
   let real = "";
   try {
     real = realpathSync(above);
   } catch {}
-  if (real !== above) {
+  if (!samePath(real, above)) {
+    const suggested = real ? join(real, relative(above, outDir)) : "<folder>";
+    const cmd = windows ? `bun run package:local ${suggested}` : `make app-local LOCAL=${suggested}`;
     throw new Error(
-      `not building into ${outDir}: ${above} is a link or inside one. Name the folder by its own path: make app-local LOCAL=${real ? join(real, relative(above, outDir)) : "<folder>"}`,
+      `not building into ${outDir}: ${above} is a link or inside one. Name the folder by its own path: ${cmd}`,
     );
   }
   if (present(`${outDir}.old`)) {
@@ -716,7 +795,8 @@ export function checkOutDir(outDir: string, proc = "/proc") {
     );
   }
   if (runningFrom(outDir, proc) !== undefined) {
-    throw new Error(`${LOCAL_NAME} is running from ${outDir}: quit it from its tray menu, then build again`);
+    const label = windows ? APP_IDENTITY.productName : LOCAL_NAME;
+    throw new Error(`${label} is running from ${outDir}: quit it from its tray menu, then build again`);
   }
 }
 
@@ -793,7 +873,11 @@ class Stoppable {
     const pid = this.child?.pid;
     if (pid === undefined) return;
     try {
-      process.kill(-pid, again ? "SIGKILL" : signal);
+      if (process.platform === "win32") {
+        spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+      } else {
+        process.kill(-pid, again ? "SIGKILL" : signal);
+      }
     } catch {}
   };
   constructor() {
@@ -814,7 +898,7 @@ class Stoppable {
         cwd,
         env: env ?? process.env,
         stdio: ["ignore", "inherit", "inherit"],
-        detached: true,
+        detached: process.platform !== "win32",
       });
       this.child = child;
       child.on("error", (e) => {
@@ -839,11 +923,19 @@ const settle = () => new Promise<void>((done) => setImmediate(done));
 
 export async function localBuild(
   outDir: string,
-  stand: { build?: typeof buildStage; move?: (from: string, to: string) => void; proc?: string } = {},
+  stand: {
+    build?: typeof buildStage;
+    move?: (from: string, to: string) => void;
+    proc?: string | (() => ProcessEntry[]);
+  } = {},
 ) {
   const { build = buildStage, move = renameSync, proc = "/proc" } = stand;
-  if (process.platform !== "linux" || process.arch !== "x64") {
-    throw new Error(`the local build is made on x86_64 Linux; this is ${process.platform} ${process.arch}`);
+  const linux = process.platform === "linux" && process.arch === "x64";
+  const windows = process.platform === "win32" && process.arch === "x64";
+  if (!linux && !windows) {
+    throw new Error(
+      `the local build is made on x86_64 Linux or x64 Windows; this is ${process.platform} ${process.arch}`,
+    );
   }
   checkOutDir(outDir, proc);
   mkdirSync(dirname(outDir), { recursive: true });
@@ -851,8 +943,10 @@ export async function localBuild(
   const stop = new Stoppable();
   try {
     const version = localVersion();
-    const program = join(outDir, "bin", LOCAL.mainBinaryName);
-    let core: BundledCore & { addOns: string[] };
+    const program = windows
+      ? join(outDir, "app", `${APP_IDENTITY.mainBinaryName}.exe`)
+      : join(outDir, "bin", LOCAL.mainBinaryName);
+    let core: BundledCore & { addOns: string[]; setup?: string };
     try {
       core = await build(stage, version, program, stop);
       stop.check();
@@ -879,12 +973,17 @@ export async function localBuild(
       `local build: pluxy ${version} with ${core.packages.length} providers: ${core.packages.join(", ")}`,
     );
     console.log(`local build: ${core.addOns.length} coding-tool add-ons: ${core.addOns.join(", ")}`);
-    console.log(
-      `local build: start it with ${join(outDir, "start")}; its accounts and settings stay in ${join(outDir, "home")} when you build again`,
-    );
-    console.log(
-      `local build: ${join(outDir, "start")} --real-home runs it on your own home folder and coding tools instead`,
-    );
+    if (windows) {
+      console.log(`local build: unsigned per-user installer: ${core.setup}`);
+      console.log(`local build: runnable folder: ${program}`);
+    } else {
+      console.log(
+        `local build: start it with ${join(outDir, "start")}; its accounts and settings stay in ${join(outDir, "home")} when you build again`,
+      );
+      console.log(
+        `local build: ${join(outDir, "start")} --real-home runs it on your own home folder and coding tools instead`,
+      );
+    }
   } finally {
     stop.end();
     rmSync(stage, { recursive: true, force: true });
@@ -896,11 +995,98 @@ export async function buildStage(
   version: string,
   program: string,
   stop: { run: Runner },
-): Promise<BundledCore & { addOns: string[] }> {
+  hooks: { prepareNsis?: (work: string) => Promise<void>; triple?: () => string } = {},
+): Promise<BundledCore & { addOns: string[]; setup?: string }> {
+  const windows = process.platform === "win32";
   const work = join(stage, "work");
   mkdirSync(work);
+  const appTarget = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
+  if (windows) {
+    const appDir = join(stage, "app");
+    const toolsDir = join(appDir, "app-tools");
+    const tools = await localTools(work, toolsDir, stop.run, "windows/amd64");
+    const packs = join(work, "packs");
+    await stop.run(
+      "go",
+      ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs, "-platforms", "windows/amd64"],
+      next,
+    );
+    const cores = await signedCores(
+      work,
+      [version],
+      "local-build",
+      (bundled) => {
+        cpSync(join(packs, "bundled"), bundled, { recursive: true });
+      },
+      stop.run,
+    );
+    const core = cores[version] as BundledCore;
+    await (hooks.prepareNsis ?? placeNsisTools)(work);
+    const triple = (hooks.triple ?? hostTriple)();
+    const sidecarAndBundled = bundledConfig(core, work, triple);
+    const overlay = join(work, "tauri.local.conf.json");
+    writeFileSync(
+      overlay,
+      JSON.stringify({
+        version,
+        bundle: {
+          active: true,
+          useLocalToolsDir: true,
+          externalBin: sidecarAndBundled.externalBin,
+          resources: {
+            ...sidecarAndBundled.resources,
+            [toolsDir]: "app-tools",
+          },
+        },
+      }),
+    );
+    await stop.run(
+      tauriCommand[0] as string,
+      [...tauriCommand.slice(1), "build", "--ci", "--config", overlay, "--", "--locked"],
+      app,
+      {
+        ...(process.env as Record<string, string>),
+        PLUXY_BUNDLED_CORE: core.manifest,
+        PLUXY_BUNDLED_APP_TOOLS: join(toolsDir, "index.json"),
+      },
+    );
+    rmSync(join(appTarget, "release", coreProgram), { force: true });
+    rmSync(join(appTarget, "release", "bundled"), { recursive: true, force: true });
+    rmSync(join(appTarget, "release", "app-tools"), { recursive: true, force: true });
+    const exe = `${APP_IDENTITY.mainBinaryName}.exe`;
+    copyFileSync(join(appTarget, "release", exe), join(appDir, exe));
+    copyFileSync(join(core.dir, coreProgram), join(appDir, coreProgram));
+    cpSync(join(core.dir, "bundled"), join(appDir, "bundled"), { recursive: true });
+    const setupName = `${APP_IDENTITY.productName}_${version}_x64-setup.exe`;
+    const builtSetup = join(appTarget, "release", "bundle", "nsis", setupName);
+    copyFileSync(builtSetup, join(stage, setupName));
+    const kept = { version: core.version, packages: core.packages };
+    rmSync(work, { recursive: true, force: true });
+    const outDir = dirname(dirname(program));
+    const setup = join(outDir, setupName);
+    writeFileSync(
+      join(stage, LOCAL_RECORD),
+      `${JSON.stringify(
+        {
+          program,
+          setup,
+          identifier: APP_IDENTITY.identifier,
+          product_name: APP_IDENTITY.productName,
+          signed: false,
+          bundled_core: kept,
+          app_tools: {
+            index: join(outDir, "app", "app-tools", "index.json"),
+            packages: tools.packages,
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return { ...core, addOns: tools.packages, setup };
+  }
   const lib = join(stage, "lib", LOCAL.productName);
-  const tools = await localTools(work, join(lib, "app-tools"), stop.run);
+  const tools = await localTools(work, join(lib, "app-tools"), stop.run, "linux/amd64");
   const packs = join(work, "packs");
   await stop.run("go", ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs], next);
   const cores = await signedCores(
@@ -928,7 +1114,6 @@ export async function buildStage(
   const bin = join(stage, "bin");
   mkdirSync(bin);
   mkdirSync(join(lib, "core"), { recursive: true });
-  const appTarget = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
   copyFileSync(join(appTarget, "release", LOCAL.mainBinaryName), join(bin, LOCAL.mainBinaryName));
   copyFileSync(join(core.dir, coreProgram), join(bin, coreProgram));
   cpSync(join(core.dir, "bundled"), join(lib, "core", "bundled"), { recursive: true });
@@ -1010,13 +1195,13 @@ if (import.meta.main) {
   try {
     if (command === "test" && args.length === 1) {
       await testPackage(resolve(args[0] as string));
-    } else if (command === "local" && args.length === 1) {
-      await localBuild(resolve(args[0] as string));
+    } else if (command === "local" && args.length <= 1) {
+      await localBuild(resolve(args[0] ?? join(app, "local-build")));
     } else if (command === "release") {
       process.exitCode = releasePackage(args) ? 0 : 1;
     } else {
       console.error(
-        "usage: bun package.ts test <out-dir> | bun package.ts local <out-dir> | bun package.ts release [artifact...]",
+        "usage: bun package.ts test <out-dir> | bun package.ts local [out-dir] | bun package.ts release [artifact...]",
       );
       process.exitCode = 2;
     }
