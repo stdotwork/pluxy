@@ -1,6 +1,7 @@
 package xaitest
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -30,6 +31,7 @@ type Server struct {
 
 	Generate         func(w http.ResponseWriter, r *http.Request, req Request)
 	Media            func(w http.ResponseWriter, r *http.Request, req Request)
+	Compact          func(w http.ResponseWriter, r *http.Request, req Request)
 	DenyDevice       bool
 	TokenDown        bool
 	Billing          func(w http.ResponseWriter, r *http.Request)
@@ -204,7 +206,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	billing := r.Method == http.MethodGet && (r.URL.Path == "/v1/billing" || r.URL.Path == "/v1/user" || r.URL.Path == "/v1/settings" || r.URL.Path == "/v1/me")
 	video := strings.HasPrefix(r.URL.Path, "/v1/videos/")
 	media := r.Method == http.MethodPost && mediaPaths[r.URL.Path]
-	if !billing && !video && !media && (r.URL.Path != "/v1/responses" || r.Method != http.MethodPost) {
+	responses := r.Method == http.MethodPost && (r.URL.Path == "/v1/responses" || r.URL.Path == "/v1/responses/compact")
+	if !billing && !video && !media && !responses {
 		http.NotFound(w, r)
 		return
 	}
@@ -259,6 +262,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		mediaReply(w, r, req)
 		return
 	}
+	if r.URL.Path == "/v1/responses/compact" {
+		s.compact(w, r, req)
+		return
+	}
+	if bytes.Contains(req.Body, []byte(`"compaction_trigger"`)) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "Client specified an invalid argument", "error": "unsupported input item type: compaction_trigger"})
+		return
+	}
 	if s.Generate != nil {
 		s.Generate(w, r, req)
 		return
@@ -272,6 +283,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSONText(w, "Hello")
+}
+
+const CompactionContent = "xaitest-opaque-compaction"
+
+func (s *Server) compact(w http.ResponseWriter, r *http.Request, req Request) {
+	if s.Compact != nil {
+		s.Compact(w, r, req)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": "cmp_xaitest", "object": "response.compaction", "created_at": 1700000000, "model": "grok-test",
+		"output": []any{map[string]any{"id": "cmp_xaitest_1", "type": "compaction", "encrypted_content": CompactionContent}},
+		"usage":  map[string]any{"input_tokens": 144, "output_tokens": 12, "total_tokens": 156}})
 }
 
 func (s *Server) video(w http.ResponseWriter, r *http.Request, key string, req Request) {

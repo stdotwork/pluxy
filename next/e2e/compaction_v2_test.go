@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/next/extensions/antigravity/agtest"
 	"github.com/stdotwork/pluxy/next/extensions/claude/claudetest"
 	"github.com/stdotwork/pluxy/next/extensions/gemini/geminitest"
 )
@@ -202,6 +203,31 @@ func compactionAccounts(t *testing.T) []compactionAccount {
 			var out [][]byte
 			for _, r := range gemini.Requests() {
 				out = append(out, r.Body)
+			}
+			return out
+		},
+	})
+
+	ag := agtest.New(t)
+	ag.Generate = func(w http.ResponseWriter, r *http.Request, req agtest.Request) {
+		text := compactionSummary
+		if !strings.Contains(string(req.Body), "CONTEXT CHECKPOINT COMPACTION") {
+			text = "Carrying on."
+		}
+		agtest.JSONText(w, text)
+	}
+	agAccess, agRefresh := ag.Grant()
+	accounts = append(accounts, compactionAccount{
+		name: "antigravity", marker: "CONTEXT CHECKPOINT COMPACTION", model: "gemini-3.8-flash-high", manifest: filepath.Join(binDir, "antigravity", "pluxy-extension.json"),
+		account: map[string]any{"id": "ag", "settings": ag.Settings(), "models": []string{"gemini-3.8-flash-high"},
+			"credential": map[string]any{"kind": "oauth", "access_token": agAccess, "refresh_token": agRefresh,
+				"data": map[string]any{"project_id": agtest.Project}}},
+		upstream: func() [][]byte {
+			var out [][]byte
+			for _, r := range ag.Requests() {
+				if strings.HasPrefix(r.Path, "/v1internal:generateContent") || strings.HasPrefix(r.Path, "/v1internal:streamGenerateContent") {
+					out = append(out, r.Body)
+				}
 			}
 			return out
 		},
