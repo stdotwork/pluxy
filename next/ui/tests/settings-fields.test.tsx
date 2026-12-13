@@ -13,6 +13,7 @@ import { UpdatesPage } from "../kit/pages/updates";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -23,34 +24,31 @@ afterEach(async () => {
 const SETTINGS: CoreSettings = {
   routing: {
     strategy: "round-robin",
-    "session-affinity": false,
-    "session-affinity-ttl": "1h",
-    "force-model-prefix": false,
-    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
-    cooldown: {
-      "disable-cooling": false,
-      "transient-error-cooldown-seconds": 0,
-      "quota-response-mode": "retryable",
-    },
+    session_affinity: { enabled: false, ttl_ms: 3_600_000 },
+    force_model_prefix: false,
+    max_attempts: 0,
+    max_accounts: 0,
+    max_wait_ms: 0,
+    request_retry: null,
+    disable_cooling: false,
+    transient_error_cooldown_ms: 0,
+    quota_response_mode: "retryable",
     nonstream_keepalive_ms: 15000,
     pause_provider_after: 5,
     max_provider_attempts: 3,
+    quota_refresh_ms: 1_800_000,
+    explain: true,
   },
-  observability: {
-    logs: {
-      "logging-to-file": false,
-      "logs-max-total-size-mb": 0,
-      "request-log": false,
-      "error-logs-max-files": 10,
-    },
-    usage: { "usage-statistics-enabled": true, keep_days: 90 },
-  },
+  logs: { to_file: false, max_total_size_mb: 0, request_log: false, error_logs_max_files: 10 },
+  usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  drop_policy: "report",
   token_count_estimate: true,
-  "proxy-url": "",
-  "trusted-proxies": [],
-  model_names: {},
+  proxy_url: "",
+  trusted_proxies: [],
+  cors: { allowed_origins: [] },
+  extensions: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
   tls: { enable: false, cert: "", key: "" },
@@ -84,6 +82,7 @@ function world(
       calls.push(call);
       const own = await opts.answer?.(call);
       if (own) return own;
+      if (method === "GET" && path === "/settings/schema") return { status: 200, body: SETTINGS_SCHEMA };
       if (method === "GET" && path === "/settings") return { status: 200, body: base() };
       if (method === "PATCH" && path === "/settings") return { status: 200, body: base() };
       if (method === "GET" && path === "/config")
@@ -196,14 +195,11 @@ test("Logging: Keep history for (days) reads, saves, disables when usage is off,
   expect(days.value).toBe("90");
   await typeIn(days, "30");
   await blur(days);
-  expect(w.patches()).toEqual([{ observability: { usage: { keep_days: 30 } } }]);
+  expect(w.patches()).toEqual([{ usage: { keep_days: 30 } }]);
 
   const off = world({
     settings: {
-      observability: {
-        ...SETTINGS.observability,
-        usage: { "usage-statistics-enabled": false, keep_days: 90 },
-      },
+      usage: { ...SETTINGS.usage, enabled: false },
     },
   });
   const { root: offRoot } = await off.logging();
@@ -228,10 +224,7 @@ test("Logging: Keep history for (days) keeps the typed text on refusal and updat
           status: 200,
           body: {
             ...structuredClone(SETTINGS),
-            observability: {
-              ...structuredClone(SETTINGS.observability),
-              usage: { "usage-statistics-enabled": true, keep_days: savedDays },
-            },
+            usage: { ...SETTINGS.usage, keep_days: savedDays },
           },
         };
       }
@@ -242,17 +235,13 @@ test("Logging: Keep history for (days) keeps the typed text on refusal and updat
             error: { code: "invalid_request", message: "keep_days must be at most 365" },
           };
         }
-        const next = (c.body as { observability?: { usage?: { keep_days?: number } } }).observability?.usage
-          ?.keep_days;
+        const next = (c.body as { usage?: { keep_days?: number } }).usage?.keep_days;
         if (typeof next === "number") savedDays = next;
         return {
           status: 200,
           body: {
             ...structuredClone(SETTINGS),
-            observability: {
-              ...structuredClone(SETTINGS.observability),
-              usage: { "usage-statistics-enabled": true, keep_days: savedDays },
-            },
+            usage: { ...SETTINGS.usage, keep_days: savedDays },
           },
         };
       }
@@ -453,12 +442,12 @@ test("Network HTTPS: warns on scheme change, skips warning when scheme matches, 
 
 test("Network Trusted proxies: textarea drops empty lines, Save button tracks dirty state, and refusal keeps text", async () => {
   const w = world({
-    settings: { "trusted-proxies": ["10.0.0.0/8"] },
+    settings: { trusted_proxies: ["10.0.0.0/8"] },
     answer: (c) =>
       c.method === "PATCH"
         ? {
             status: 200,
-            body: { ...SETTINGS, "trusted-proxies": (c.body as Record<string, string[]>)["trusted-proxies"] },
+            body: { ...SETTINGS, trusted_proxies: (c.body as Record<string, string[]>).trusted_proxies },
           }
         : undefined,
   });
@@ -472,7 +461,7 @@ test("Network Trusted proxies: textarea drops empty lines, Save button tracks di
   await typeIn(area, "10.0.0.0/8\n\n  192.168.0.0/16  \n");
   expect(isDisabled(save)).toBe(false);
   await press(save);
-  expect(w.patches()).toEqual([{ "trusted-proxies": ["10.0.0.0/8", "192.168.0.0/16"] }]);
+  expect(w.patches()).toEqual([{ trusted_proxies: ["10.0.0.0/8", "192.168.0.0/16"] }]);
   expect(area.value).toBe("10.0.0.0/8\n192.168.0.0/16");
   expect(isDisabled(save)).toBe(true);
 
@@ -486,7 +475,7 @@ test("Network Trusted proxies: textarea drops empty lines, Save button tracks di
   const refArea = textareaOf(refRoot, "Trusted proxies");
   await typeIn(refArea, "not-an-ip");
   await blur(refArea);
-  expect(refused.patches()).toEqual([{ "trusted-proxies": ["not-an-ip"] }]);
+  expect(refused.patches()).toEqual([{ trusted_proxies: ["not-an-ip"] }]);
   expect(row(refRoot, "Trusted proxies").textContent).toContain("not a valid IP or CIDR");
   expect(refArea.value).toBe("not-an-ip");
 
@@ -558,5 +547,5 @@ test("Models: How tools name models group reads and saves force-model-prefix and
   expect(tokens.checked).toBe(true);
   await flip(prefix, true);
   await flip(tokens, false);
-  expect(w.patches()).toEqual([{ routing: { "force-model-prefix": true } }, { token_count_estimate: false }]);
+  expect(w.patches()).toEqual([{ routing: { force_model_prefix: true } }, { token_count_estimate: false }]);
 });

@@ -694,20 +694,18 @@ func TestManageManagementKeyRotate(t *testing.T) {
 
 type settingsReply struct {
 	Routing struct {
-		Strategy           string `json:"strategy"`
-		SessionAffinity    bool   `json:"session-affinity"`
-		SessionAffinityTTL string `json:"session-affinity-ttl"`
-		ForceModelPrefix   bool   `json:"force-model-prefix"`
-		Retry              struct {
-			RequestRetry        *int    `json:"request-retry"`
-			MaxRetryCredentials int     `json:"max-retry-credentials"`
-			MaxRetryInterval    float64 `json:"max-retry-interval"`
-		} `json:"retry"`
-		Cooldown struct {
-			DisableCooling                bool    `json:"disable-cooling"`
-			TransientErrorCooldownSeconds float64 `json:"transient-error-cooldown-seconds"`
-			QuotaResponseMode             string  `json:"quota-response-mode"`
-		} `json:"cooldown"`
+		Strategy        string `json:"strategy"`
+		SessionAffinity struct {
+			Enabled bool  `json:"enabled"`
+			TTLMS   int64 `json:"ttl_ms"`
+		} `json:"session_affinity"`
+		ForceModelPrefix         bool   `json:"force_model_prefix"`
+		RequestRetry             *int   `json:"request_retry"`
+		MaxAccounts              int    `json:"max_accounts"`
+		MaxWaitMS                int64  `json:"max_wait_ms"`
+		DisableCooling           bool   `json:"disable_cooling"`
+		TransientErrorCooldownMS int64  `json:"transient_error_cooldown_ms"`
+		QuotaResponseMode        string `json:"quota_response_mode"`
 	} `json:"routing"`
 	TokenCountEstimate    *bool  `json:"token_count_estimate"`
 	ManagementAllowRemote bool   `json:"management_allow_remote"`
@@ -727,18 +725,18 @@ func (c *mcore) settings(t *testing.T) settingsReply {
 
 func TestManageSettings(t *testing.T) {
 	t.Parallel()
-	const patch = `{"routing": {"strategy": "fill-first", "session-affinity": true, "session-affinity-ttl": "2h", "force-model-prefix": true, "retry": {"request-retry": 2, "max-retry-credentials": 2, "max-retry-interval": 5}, "cooldown": {"disable-cooling": true, "transient-error-cooldown-seconds": 20, "quota-response-mode": "Retryable"}}, "token_count_estimate": false}`
+	const patch = `{"routing": {"strategy": "fill-first", "session_affinity": {"enabled": true, "ttl_ms": 7200000}, "force_model_prefix": true, "request_retry": 2, "max_accounts": 2, "max_wait_ms": 5000, "disable_cooling": true, "transient_error_cooldown_ms": 20000, "quota_response_mode": "Retryable"}, "token_count_estimate": false}`
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
 			c := startManaged(t, f.yaml)
 			s := c.settings(t)
-			wantRounds := s.Routing.Retry.RequestRetry == nil
+			wantRounds := s.Routing.RequestRetry == nil
 			if f.yaml {
-				wantRounds = s.Routing.Retry.RequestRetry != nil && *s.Routing.Retry.RequestRetry == 0
+				wantRounds = s.Routing.RequestRetry != nil && *s.Routing.RequestRetry == 0
 			}
-			if s.Routing.Strategy != "round-robin" || s.Routing.SessionAffinity == f.yaml || s.Routing.SessionAffinityTTL != "1h" || !wantRounds ||
-				s.Routing.Retry.MaxRetryCredentials != 0 || s.Routing.Retry.MaxRetryInterval != 0 || s.Routing.Cooldown.DisableCooling || s.Routing.Cooldown.TransientErrorCooldownSeconds != 0 ||
-				s.Routing.Cooldown.QuotaResponseMode != "usage-limit" || s.TokenCountEstimate == nil || !*s.TokenCountEstimate {
+			if s.Routing.Strategy != "round-robin" || s.Routing.SessionAffinity.Enabled == f.yaml || s.Routing.SessionAffinity.TTLMS != 3600000 || !wantRounds ||
+				s.Routing.MaxAccounts != 0 || s.Routing.MaxWaitMS != 0 || s.Routing.DisableCooling || s.Routing.TransientErrorCooldownMS != 0 ||
+				s.Routing.QuotaResponseMode != "usage-limit" || s.TokenCountEstimate == nil || !*s.TokenCountEstimate {
 				t.Errorf("settings = %+v", s)
 			}
 
@@ -749,9 +747,9 @@ func TestManageSettings(t *testing.T) {
 			}
 			for name, got := range map[string]settingsReply{"reply": reply, "a following GET": c.settings(t)} {
 				r := got.Routing
-				if r.Strategy != "fill-first" || !r.SessionAffinity || r.SessionAffinityTTL != "2h" || !r.ForceModelPrefix || r.Retry.MaxRetryCredentials != 2 || r.Retry.MaxRetryInterval != 5 ||
-					r.Retry.RequestRetry == nil || *r.Retry.RequestRetry != 2 || !r.Cooldown.DisableCooling || r.Cooldown.TransientErrorCooldownSeconds != 20 ||
-					r.Cooldown.QuotaResponseMode != "retryable" || got.TokenCountEstimate == nil || *got.TokenCountEstimate {
+				if r.Strategy != "fill-first" || !r.SessionAffinity.Enabled || r.SessionAffinity.TTLMS != 7200000 || !r.ForceModelPrefix || r.MaxAccounts != 2 || r.MaxWaitMS != 5000 ||
+					r.RequestRetry == nil || *r.RequestRetry != 2 || !r.DisableCooling || r.TransientErrorCooldownMS != 20000 ||
+					r.QuotaResponseMode != "retryable" || got.TokenCountEstimate == nil || *got.TokenCountEstimate {
 					t.Errorf("%s = %+v", name, got)
 				}
 			}
@@ -826,8 +824,8 @@ func TestManageSettings(t *testing.T) {
 				t.Errorf("file lacks %q:\n%s", wantInFile, c.file(t))
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session-affinity": false}}`)
-			if c.settings(t).Routing.SessionAffinity {
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session_affinity": {"enabled": false}}}`)
+			if c.settings(t).Routing.SessionAffinity.Enabled {
 				t.Error("session affinity is still on")
 			}
 			if !f.yaml && !strings.Contains(c.file(t), `"enabled": false`) {
@@ -839,13 +837,11 @@ func TestManageSettings(t *testing.T) {
 
 func TestManageTransientErrorCooldownRoundTrip(t *testing.T) {
 	t.Parallel()
-	patchBody := func(v float64) string {
+	patchBody := func(v int64) string {
 		t.Helper()
 		b, err := json.Marshal(map[string]any{
 			"routing": map[string]any{
-				"cooldown": map[string]any{
-					"transient-error-cooldown-seconds": v,
-				},
+				"transient_error_cooldown_ms": v,
 			},
 		})
 		if err != nil {
@@ -858,21 +854,21 @@ func TestManageTransientErrorCooldownRoundTrip(t *testing.T) {
 			c := startManaged(t, f.yaml)
 			for _, tc := range []struct {
 				name string
-				want float64
+				want int64
 			}{
 				{"disabled", -1},
 				{"core backoff", 0},
-				{"seconds", 20},
+				{"milliseconds", 20000},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					var reply settingsReply
 					if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodPatch, "/settings", patchBody(tc.want)), &reply); err != nil {
 						t.Fatal(err)
 					}
-					if got := reply.Routing.Cooldown.TransientErrorCooldownSeconds; got != tc.want {
+					if got := reply.Routing.TransientErrorCooldownMS; got != tc.want {
 						t.Errorf("PATCH reply = %v, want %v", got, tc.want)
 					}
-					first := c.settings(t).Routing.Cooldown.TransientErrorCooldownSeconds
+					first := c.settings(t).Routing.TransientErrorCooldownMS
 					if first != tc.want {
 						t.Errorf("GET /settings = %v, want %v", first, tc.want)
 					}
@@ -880,7 +876,7 @@ func TestManageTransientErrorCooldownRoundTrip(t *testing.T) {
 					if code != http.StatusOK {
 						t.Fatalf("write-back PATCH (%v) = %d: %s", first, code, b)
 					}
-					if second := c.settings(t).Routing.Cooldown.TransientErrorCooldownSeconds; second != tc.want {
+					if second := c.settings(t).Routing.TransientErrorCooldownMS; second != tc.want {
 						t.Errorf("GET /settings after write-back = %v, want %v", second, tc.want)
 					}
 				})
@@ -897,21 +893,20 @@ func TestManageSettingsRefusals(t *testing.T) {
 			for name, body := range map[string]string{
 				"an unknown field":            `{"nope": 1}`,
 				"an unknown routing field":    `{"routing": {"nope": 1}}`,
-				"an unknown retry field":      `{"routing": {"retry": {"nope": 1}}}`,
+				"an old group name":           `{"routing": {"retry": {"max-retry-credentials": 1}}}`,
 				"a value of the wrong type":   `{"routing": {"strategy": 5}}`,
 				"not JSON":                    `{"routing": `,
 				"an unknown strategy":         `{"routing": {"strategy": "random"}}`,
-				"negative credentials":        `{"routing": {"retry": {"max-retry-credentials": -1}}}`,
-				"a negative interval":         `{"routing": {"retry": {"max-retry-interval": -5}}}`,
-				"an interval over 30 days":    `{"routing": {"retry": {"max-retry-interval": 2592001}}}`,
-				"negative rounds":             `{"routing": {"retry": {"request-retry": -1}}}`,
-				"an unknown cooldown field":   `{"routing": {"cooldown": {"nope": 1}}}`,
-				"a transient below -1":        `{"routing": {"cooldown": {"transient-error-cooldown-seconds": -2}}}`,
-				"an unknown quota mode":       `{"routing": {"cooldown": {"quota-response-mode": "stop"}}}`,
+				"negative accounts":           `{"routing": {"max_accounts": -1}}`,
+				"a negative wait":             `{"routing": {"max_wait_ms": -5}}`,
+				"a wait over 30 days":         `{"routing": {"max_wait_ms": 2592000001}}`,
+				"negative rounds":             `{"routing": {"request_retry": -1}}`,
+				"a transient below -1":        `{"routing": {"transient_error_cooldown_ms": -2}}`,
+				"an unknown quota mode":       `{"routing": {"quota_response_mode": "stop"}}`,
 				"a non-boolean estimate":      `{"token_count_estimate": "no"}`,
-				"a bad duration":              `{"routing": {"session-affinity": true, "session-affinity-ttl": "soon"}}`,
-				"a duration of zero":          `{"routing": {"session-affinity": true, "session-affinity-ttl": "0s"}}`,
-				"a valid field next to a bad": `{"routing": {"strategy": "fill-first", "retry": {"max-retry-credentials": -1}}}`,
+				"a ttl as text":               `{"routing": {"session_affinity": {"enabled": true, "ttl_ms": "1h"}}}`,
+				"a ttl of zero":               `{"routing": {"session_affinity": {"enabled": true, "ttl_ms": 0}}}`,
+				"a valid field next to a bad": `{"routing": {"strategy": "fill-first", "max_accounts": -1}}`,
 			} {
 				code, b := c.call(t, http.MethodPatch, "/settings", body)
 				if code != http.StatusBadRequest || errorCode(t, b) != "invalid_request" {
@@ -920,10 +915,10 @@ func TestManageSettingsRefusals(t *testing.T) {
 				c.wantSame(t, before, name)
 			}
 			if !f.yaml {
-				c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session-affinity-ttl": "2h"}}`)
-				c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session-affinity": false}}`)
+				c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session_affinity": {"ttl_ms": 7200000}}}`)
+				c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"routing": {"session_affinity": {"enabled": false}}}`)
 				before = c.snap(t)
-				code, b := c.call(t, http.MethodPatch, "/settings", `{"routing": {"session-affinity-ttl": "3h"}}`)
+				code, b := c.call(t, http.MethodPatch, "/settings", `{"routing": {"session_affinity": {"ttl_ms": 10800000}}}`)
 				if code != http.StatusBadRequest {
 					t.Errorf("ttl with affinity off: status %d: %s", code, b)
 				}
@@ -1245,13 +1240,11 @@ func TestManageSettingsExtended(t *testing.T) {
 			UpdateCheck bool `json:"update_check"`
 			AutoUpdate  bool `json:"auto_update"`
 		} `json:"packages"`
-		Observability struct {
-			Usage struct {
-				KeepDays int `json:"keep_days"`
-			} `json:"usage"`
-		} `json:"observability"`
-		TrustedProxies []string `json:"trusted-proxies"`
-		ModelNames     map[string]struct {
+		Usage struct {
+			KeepDays int `json:"keep_days"`
+		} `json:"usage"`
+		TrustedProxies []string `json:"trusted_proxies"`
+		Extensions     map[string]struct {
 			ModelAlias []struct {
 				Name        string `json:"name"`
 				Alias       string `json:"alias"`
@@ -1259,7 +1252,7 @@ func TestManageSettingsExtended(t *testing.T) {
 				DisplayName string `json:"display_name"`
 			} `json:"model_alias"`
 			ExcludedModels []string `json:"excluded_models"`
-		} `json:"model_names"`
+		} `json:"extensions"`
 	}
 	for _, f := range formats() {
 		t.Run(f.name, func(t *testing.T) {
@@ -1274,33 +1267,33 @@ func TestManageSettingsExtended(t *testing.T) {
 			}
 
 			got := read()
-			if !got.Models.CatalogueRefresh || got.Packages.UpdateCheck || got.Packages.AutoUpdate || got.Observability.Usage.KeepDays != 90 || got.TrustedProxies == nil || len(got.TrustedProxies) != 0 || got.ModelNames == nil || len(got.ModelNames) != 0 {
+			if !got.Models.CatalogueRefresh || got.Packages.UpdateCheck || got.Packages.AutoUpdate || got.Usage.KeepDays != 90 || got.TrustedProxies == nil || len(got.TrustedProxies) != 0 || got.Extensions == nil || len(got.Extensions) != 0 {
 				t.Fatalf("defaults = %+v", got)
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"packages": {"update_check": true, "auto_update": true}, "trusted-proxies": ["127.0.0.1", "10.0.0.0/8"]}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"packages": {"update_check": true, "auto_update": true}, "trusted_proxies": ["127.0.0.1", "10.0.0.0/8"]}`)
 			got = read()
 			if !got.Packages.UpdateCheck || !got.Packages.AutoUpdate || len(got.TrustedProxies) != 2 || got.TrustedProxies[0] != "127.0.0.1" || got.TrustedProxies[1] != "10.0.0.0/8" {
-				t.Fatalf("after packages + trusted-proxies = %+v", got)
+				t.Fatalf("after packages + trusted_proxies = %+v", got)
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"trusted-proxies": []}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"trusted_proxies": []}`)
 			got = read()
 			if got.TrustedProxies == nil || len(got.TrustedProxies) != 0 {
-				t.Fatalf("after clearing trusted-proxies = %#v", got.TrustedProxies)
+				t.Fatalf("after clearing trusted_proxies = %#v", got.TrustedProxies)
 			}
 
 			before := c.snap(t)
-			if code, b := c.call(t, http.MethodPatch, "/settings", `{"trusted-proxies": ["not-an-ip"]}`); code != http.StatusBadRequest || errorCode(t, b) != "invalid_request" || !strings.Contains(string(b), "not-an-ip") {
-				t.Errorf("bad trusted-proxies: %d %s", code, b)
+			if code, b := c.call(t, http.MethodPatch, "/settings", `{"trusted_proxies": ["not-an-ip"]}`); code != http.StatusBadRequest || errorCode(t, b) != "invalid_request" || !strings.Contains(string(b), "not-an-ip") {
+				t.Errorf("bad trusted_proxies: %d %s", code, b)
 			}
-			c.wantSame(t, before, "bad trusted-proxies")
+			c.wantSame(t, before, "bad trusted_proxies")
 
 			if f.yaml {
 				for name, body := range map[string]string{
-					"models.catalogue_refresh":      `{"models": {"catalogue_refresh": false}}`,
-					"observability.usage.keep_days": `{"observability": {"usage": {"keep_days": 30}}}`,
-					"model_names":                   `{"model_names": {"pluxy/claude": {"excluded_models": ["claude-3-*"]}}}`,
+					"models.catalogue_refresh": `{"models": {"catalogue_refresh": false}}`,
+					"usage.keep_days":          `{"usage": {"keep_days": 30}}`,
+					"extensions":               `{"extensions": {"pluxy/claude": {"excluded_models": ["claude-3-*"]}}}`,
 				} {
 					code, b := c.call(t, http.MethodPatch, "/settings", body)
 					if code != http.StatusConflict || errorCode(t, b) != "conflict" {
@@ -1311,11 +1304,11 @@ func TestManageSettingsExtended(t *testing.T) {
 				return
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"usage": {"keep_days": 30}}, "model_names": {"pluxy/claude": {"model_alias": [{"name": "claude-sonnet-4-5", "alias": "sonnet", "fork": true, "display_name": "Sonnet"}], "excluded_models": ["claude-3-*"]}}}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"usage": {"keep_days": 30}, "extensions": {"pluxy/claude": {"model_alias": [{"name": "claude-sonnet-4-5", "alias": "sonnet", "fork": true, "display_name": "Sonnet"}], "excluded_models": ["claude-3-*"]}}}`)
 			got = read()
-			rule := got.ModelNames["pluxy/claude"]
-			if got.Observability.Usage.KeepDays != 30 || len(rule.ModelAlias) != 1 || rule.ModelAlias[0].Alias != "sonnet" || !rule.ModelAlias[0].Fork || rule.ModelAlias[0].DisplayName != "Sonnet" || len(rule.ExcludedModels) != 1 || rule.ExcludedModels[0] != "claude-3-*" {
-				t.Fatalf("after keep_days + model_names = %+v", got)
+			rule := got.Extensions["pluxy/claude"]
+			if got.Usage.KeepDays != 30 || len(rule.ModelAlias) != 1 || rule.ModelAlias[0].Alias != "sonnet" || !rule.ModelAlias[0].Fork || rule.ModelAlias[0].DisplayName != "Sonnet" || len(rule.ExcludedModels) != 1 || rule.ExcludedModels[0] != "claude-3-*" {
+				t.Fatalf("after keep_days + extensions = %+v", got)
 			}
 
 			env := []string{"PLUXY_URL=" + c.base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
@@ -1328,10 +1321,10 @@ func TestManageSettingsExtended(t *testing.T) {
 				t.Fatalf("models.catalogue_refresh still true after CLI settings set")
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"model_names": {"pluxy/claude": null}}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"extensions": {"pluxy/claude": null}}`)
 			got = read()
-			if len(got.ModelNames) != 0 {
-				t.Fatalf("model_names after null = %+v", got.ModelNames)
+			if len(got.Extensions) != 0 {
+				t.Fatalf("extensions after null = %+v", got.Extensions)
 			}
 		})
 	}

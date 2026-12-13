@@ -29,8 +29,7 @@ const OFF: Reply<unknown> = {
   status: 409,
   error: {
     code: "logging_off",
-    message:
-      "logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)",
+    message: "logging to file is off: turn on logs.to_file (pluxy settings set logs.to_file=true)",
   },
 };
 
@@ -257,7 +256,7 @@ test("a log that is not written to a file says so, and one press turns that on",
   await press(buttonIn(m.root, "Turn on file logging"));
   const patches = calledWith(w.calls, "PATCH", "/settings");
   expect(patches).toHaveLength(1);
-  expect(patches[0]?.body).toEqual({ observability: { logs: { "logging-to-file": true } } });
+  expect(patches[0]?.body).toEqual({ logs: { to_file: true } });
   expect(m.text()).toContain("Nothing logged yet.");
   expect(m.text()).not.toContain("not writing its log");
 });
@@ -284,7 +283,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
     "Log every request is on, so failed requests are not listed here. Open a request's log by its trace ID.";
   const settings = (requestLog: boolean): Reply<unknown> => ({
     status: 200,
-    body: { observability: { logs: { "request-log": requestLog } } },
+    body: { logs: { request_log: requestLog } },
   });
   const on = world((c) => (c.path === "/settings" ? settings(true) : undefined));
   const a = await on.mount();

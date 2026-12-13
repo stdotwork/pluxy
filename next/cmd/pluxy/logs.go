@@ -61,11 +61,11 @@ func (x *invocation) explainNoRequestLog(err error) error {
 		return err
 	}
 	var s management.Settings
-	if _, serr := x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &s); serr != nil || s.Observability.Logs.RequestLog {
+	if _, serr := x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &s); serr != nil || s.Logs.RequestLog {
 		return withNextStep{err, "pluxy request list shows the trace IDs of the requests being served, and pluxy usage export those of finished ones"}
 	}
 	named := *ae
-	named.Message += `; request logging is off, so only requests that failed are logged. Set "logs": {"request_log": true} in core's config file, run pluxy reload, then send the request again`
+	named.Message += `; request logging is off, so only requests that failed are logged. Turn it on with pluxy settings set logs.request_log=true, then send the request again`
 	return &named
 }
 

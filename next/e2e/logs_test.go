@@ -56,22 +56,20 @@ func TestLogFiles(t *testing.T) {
 				t.Fatalf("logs folder exists with logging to file off: %v", err)
 			}
 			for _, m := range []string{http.MethodGet, http.MethodDelete} {
-				if code, b := c.call(t, m, "/logs", nil); code != http.StatusConflict || !strings.Contains(string(b), `"code":"logging_off"`) || !strings.Contains(string(b), "observability.logs.logging-to-file") {
+				if code, b := c.call(t, m, "/logs", nil); code != http.StatusConflict || !strings.Contains(string(b), `"code":"logging_off"`) || !strings.Contains(string(b), "pluxy settings set logs.to_file=true") {
 					t.Fatalf("%s /logs while off: %d %s", m, code, b)
 				}
 			}
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": true, "logs-max-total-size-mb": 50}}}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": true, "max_total_size_mb": 50}}`)
 			var s struct {
-				Observability struct {
-					Logs struct {
-						ToFile bool `json:"logging-to-file"`
-						MaxMB  int  `json:"logs-max-total-size-mb"`
-					} `json:"logs"`
-				} `json:"observability"`
+				Logs struct {
+					ToFile bool `json:"to_file"`
+					MaxMB  int  `json:"max_total_size_mb"`
+				} `json:"logs"`
 			}
 			json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &s)
-			if !s.Observability.Logs.ToFile || s.Observability.Logs.MaxMB != 50 {
+			if !s.Logs.ToFile || s.Logs.MaxMB != 50 {
 				t.Fatalf("settings: %+v", s)
 			}
 			want := `"to_file": true`
@@ -127,11 +125,11 @@ func TestLogFiles(t *testing.T) {
 			chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "third")
 			waitLog(t, c, "", "third")
 
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": false}}}`)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": false}}`)
 			if code, _ := c.call(t, http.MethodGet, "/logs", nil); code != http.StatusConflict {
 				t.Fatalf("GET /logs after turning off: %d", code)
 			}
-			if code, b := c.call(t, http.MethodPatch, "/settings", `{"observability": {"logs": {"logs-max-total-size-mb": -1}}}`); code != http.StatusBadRequest {
+			if code, b := c.call(t, http.MethodPatch, "/settings", `{"logs": {"max_total_size_mb": -1}}`); code != http.StatusBadRequest {
 				t.Fatalf("negative cap: %d %s", code, b)
 			}
 		})
@@ -165,7 +163,7 @@ func waitLog(t *testing.T, c *mcore, query, s string) logLines {
 func TestBrokenReloadWritesErrorLine(t *testing.T) {
 	t.Parallel()
 	c := startManaged(t, false)
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": true}}`)
 	if err := os.WriteFile(c.path, []byte("{ this is not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +200,7 @@ func TestLogFileRotationAndCap(t *testing.T) {
 	os.WriteFile(old, []byte("an old request log\n"), 0o600)
 	os.Chtimes(old, time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour))
 
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logging-to-file": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": true}}`)
 	chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody")
 	waitLog(t, c, "", "does not serve model")
 	var rotated []string
@@ -223,7 +221,7 @@ func TestLogFileRotationAndCap(t *testing.T) {
 		t.Fatalf("across files: %d lines, first %q", l.Count, l.Lines[0])
 	}
 
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"logs-max-total-size-mb": 1}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"max_total_size_mb": 1}}`)
 	entries, _ = os.ReadDir(dir)
 	var left []string
 	for _, e := range entries {

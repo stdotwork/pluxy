@@ -1,0 +1,347 @@
+{
+  "settings": [
+    {
+      "name": "routing.strategy",
+      "type": "string",
+      "values": ["round-robin", "weighted", "fill-first", "least-active", "soonest-reset"],
+      "default": "soonest-reset",
+      "about": "How the accounts of a model share requests; a package's strategy is named \u003cpackage\u003e/\u003cstrategy\u003e (pluxy strategy list).",
+      "yaml": "routing.strategy"
+    },
+    {
+      "name": "routing.session_affinity.enabled",
+      "type": "boolean",
+      "default": true,
+      "about": "Keeps each conversation on the account it started on, so the provider's prompt cache keeps working.",
+      "yaml": "routing.session-affinity"
+    },
+    {
+      "name": "routing.session_affinity.ttl_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 1000,
+      "max": 2592000000,
+      "default": 3600000,
+      "about": "How long a quiet conversation keeps its account.",
+      "yaml": "routing.session-affinity-ttl"
+    },
+    {
+      "name": "routing.force_model_prefix",
+      "type": "boolean",
+      "default": false,
+      "about": "An account with a prefix serves its models only as \u003cprefix\u003e/\u003cmodel\u003e.",
+      "yaml": "routing.force-model-prefix"
+    },
+    {
+      "name": "routing.max_attempts",
+      "type": "integer",
+      "min": 0,
+      "default": 0,
+      "about": "Most upstream tries per request, counting the first; 0 is no fixed limit."
+    },
+    {
+      "name": "routing.max_accounts",
+      "type": "integer",
+      "min": 0,
+      "default": 0,
+      "about": "Most accounts one request tries in a round; 0 is no limit.",
+      "yaml": "routing.retry.max-retry-credentials"
+    },
+    {
+      "name": "routing.max_wait_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 0,
+      "max": 2592000000,
+      "default": 0,
+      "about": "Longest one request waits for a blocked account; 0 fails at once.",
+      "yaml": "routing.retry.max-retry-interval"
+    },
+    {
+      "name": "routing.request_retry",
+      "type": "integer",
+      "min": 0,
+      "max": 1000,
+      "default": null,
+      "about": "Extra rounds over every account when all of them fail; unset leaves it to pluxy.",
+      "yaml": "routing.retry.request-retry"
+    },
+    {
+      "name": "routing.disable_cooling",
+      "type": "boolean",
+      "default": false,
+      "about": "Gives a failed account no rest time; it is tried again at once.",
+      "yaml": "routing.cooldown.disable-cooling"
+    },
+    {
+      "name": "routing.transient_error_cooldown_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": -1,
+      "max": 2592000000,
+      "default": 0,
+      "about": "Rest time after a server error or timeout that names none; 0 backs off from 1 second to 1 minute, -1 never rests.",
+      "yaml": "routing.cooldown.transient-error-cooldown-seconds"
+    },
+    {
+      "name": "routing.quota_response_mode",
+      "type": "string",
+      "values": ["usage-limit", "retryable"],
+      "default": "usage-limit",
+      "about": "When every account is out until a reset: usage-limit tells the tool when it resets, retryable sends a plain 429.",
+      "yaml": "routing.cooldown.quota-response-mode"
+    },
+    {
+      "name": "routing.nonstream_keepalive_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 0,
+      "max": 2592000000,
+      "default": 15000,
+      "about": "How often a reply that is not streamed gets a blank line while the provider works; 0 sends none."
+    },
+    {
+      "name": "routing.pause_provider_after",
+      "type": "integer",
+      "min": 0,
+      "default": 5,
+      "about": "Failures in a row at one provider after which pluxy pauses sending to it; 0 never pauses."
+    },
+    {
+      "name": "routing.max_provider_attempts",
+      "type": "integer",
+      "min": 0,
+      "default": 3,
+      "about": "Failed tries at one provider in a round before a request moves on; 0 is no limit."
+    },
+    {
+      "name": "routing.quota_refresh_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 0,
+      "max": 2592000000,
+      "default": 1800000,
+      "about": "How old an account's quota reading may get before pluxy reads it again; 0 never reads it."
+    },
+    {
+      "name": "routing.explain",
+      "type": "boolean",
+      "default": true,
+      "about": "Adds the X-Pluxy-* routing headers and the pluxy part of errors to replies."
+    },
+    {
+      "name": "routing.timeouts.header_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 0,
+      "max": 2592000000,
+      "default": 60000,
+      "about": "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none until it is set."
+    },
+    {
+      "name": "routing.timeouts.idle_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 0,
+      "max": 2592000000,
+      "default": 300000,
+      "about": "Default longest pause while an answer comes in; 0 is no limit."
+    },
+    {
+      "name": "routing.timeouts.total_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 0,
+      "max": 2592000000,
+      "default": 600000,
+      "about": "Default longest time for a whole answer; 0 is no limit."
+    },
+    {
+      "name": "logs.to_file",
+      "type": "boolean",
+      "default": false,
+      "about": "Also writes core's log to logs/main.log.",
+      "yaml": "observability.logs.logging-to-file"
+    },
+    {
+      "name": "logs.max_total_size_mb",
+      "type": "integer",
+      "unit": "MB",
+      "min": 0,
+      "max": 1048576,
+      "default": 0,
+      "about": "Most space the log files may take; 0 is no cap.",
+      "yaml": "observability.logs.logs-max-total-size-mb"
+    },
+    {
+      "name": "logs.request_log",
+      "type": "boolean",
+      "default": false,
+      "about": "Writes every request and its reply to a file, not only the failed ones.",
+      "yaml": "observability.logs.request-log"
+    },
+    {
+      "name": "logs.error_logs_max_files",
+      "type": "integer",
+      "min": 0,
+      "max": 1000000,
+      "default": 10,
+      "about": "How many error logs are kept; 0 keeps all.",
+      "yaml": "observability.logs.error-logs-max-files"
+    },
+    {
+      "name": "usage.enabled",
+      "type": "boolean",
+      "default": true,
+      "about": "Keeps the usage record: requests, tokens and cost.",
+      "yaml": "observability.usage.usage-statistics-enabled"
+    },
+    {
+      "name": "usage.max_events",
+      "type": "integer",
+      "min": 1,
+      "max": 200000,
+      "default": 10000,
+      "about": "Most requests the usage record keeps in memory."
+    },
+    {
+      "name": "usage.max_age_ms",
+      "type": "integer",
+      "unit": "ms",
+      "min": 1,
+      "max": 2592000000,
+      "default": 86400000,
+      "about": "How long the usage record keeps a request in memory."
+    },
+    {
+      "name": "usage.keep_days",
+      "type": "integer",
+      "unit": "days",
+      "min": 0,
+      "max": 1000000,
+      "default": 90,
+      "about": "Days of usage history kept on disk; 0 keeps everything."
+    },
+    {
+      "name": "models.catalogue_refresh",
+      "type": "boolean",
+      "default": true,
+      "about": "Refreshes the models.dev catalogue of context sizes and prices once a day."
+    },
+    {
+      "name": "models.prices",
+      "type": "object",
+      "unit": "USD per million tokens",
+      "default": {},
+      "about": "Your own prices by model name: input and output, and optionally cache_read, cache_write and reasoning."
+    },
+    {
+      "name": "packages.update_check",
+      "type": "boolean",
+      "default": false,
+      "about": "Checks registries once a day for package updates and revoked packages.",
+      "yaml": "packages.update_check"
+    },
+    {
+      "name": "packages.auto_update",
+      "type": "boolean",
+      "default": false,
+      "about": "Installs verified package updates after the daily check.",
+      "yaml": "packages.auto_update"
+    },
+    {
+      "name": "drop_policy",
+      "type": "string",
+      "values": ["report", "reject"],
+      "default": "report",
+      "about": "When translating a request would drop part of it: report sends it and logs the loss, reject refuses it.",
+      "yaml": "drop_policy"
+    },
+    {
+      "name": "token_count_estimate",
+      "type": "boolean",
+      "default": true,
+      "about": "Answers a token count with pluxy's own estimate when no account can count tokens for the model.",
+      "yaml": "token_count_estimate"
+    },
+    {
+      "name": "proxy_url",
+      "type": "string",
+      "default": "",
+      "about": "Outbound proxy of every account without its own: an http, https, socks5 or socks5h URL, or direct.",
+      "yaml": "requests.proxy-url"
+    },
+    {
+      "name": "trusted_proxies",
+      "type": "list",
+      "default": [],
+      "about": "IP addresses and CIDR ranges of proxies in front of pluxy, whose forwarded client address it believes.",
+      "yaml": "server.trusted-proxies"
+    },
+    {
+      "name": "cors.allowed_origins",
+      "type": "list",
+      "default": [],
+      "about": "Web page origins (scheme://host[:port], or *) that may call the client API from a browser.",
+      "yaml": "cors.allowed_origins"
+    },
+    {
+      "name": "extensions.\u003cid\u003e.model_alias",
+      "type": "list",
+      "default": [],
+      "about": "Other names for an extension's models, for each of its sign-in accounts: name, alias, and optionally fork, display_name and force_mapping."
+    },
+    {
+      "name": "extensions.\u003cid\u003e.excluded_models",
+      "type": "list",
+      "default": [],
+      "about": "Model name patterns no sign-in account of the extension serves."
+    },
+    {
+      "name": "payload",
+      "type": "object",
+      "default": null,
+      "about": "Rules that set, fill in or remove fields of request bodies sent upstream: default, default-raw, override, override-raw and filter.",
+      "yaml": "requests.payload"
+    },
+    {
+      "name": "management_allow_remote",
+      "type": "boolean",
+      "default": false,
+      "about": "Lets other computers use the management API and the web panel.",
+      "yaml": "management.allow-remote"
+    },
+    {
+      "name": "listen",
+      "type": "string",
+      "default": null,
+      "restart": true,
+      "about": "The address pluxy serves on, as host:port; 0.0.0.0 or an empty host serves every address.",
+      "yaml": "server.host and server.port"
+    },
+    {
+      "name": "tls.enable",
+      "type": "boolean",
+      "default": false,
+      "restart": true,
+      "about": "Serves listen over HTTPS; needs tls.cert and tls.key.",
+      "yaml": "server.tls.enable"
+    },
+    {
+      "name": "tls.cert",
+      "type": "string",
+      "default": "",
+      "restart": true,
+      "about": "Certificate file for HTTPS (PEM), relative to the config file's folder.",
+      "yaml": "server.tls.cert"
+    },
+    {
+      "name": "tls.key",
+      "type": "string",
+      "default": "",
+      "restart": true,
+      "about": "Private key file for HTTPS (PEM), relative to the config file's folder.",
+      "yaml": "server.tls.key"
+    }
+  ]
+}

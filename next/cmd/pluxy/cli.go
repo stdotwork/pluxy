@@ -110,10 +110,14 @@ var commands = []command{
 		run: runConfigRestore},
 	{words: "config validate", args: []string{"file"}, routes: []string{"POST /config/validate"}, summary: "check a config file without saving it; - reads standard input",
 		run: runConfigValidate},
-	{words: "settings", routes: []string{"GET /settings"}, summary: "the basic and routing settings by name",
-		run: runSettings},
-	{words: "settings set", ifMatch: true, args: []string{"name=value"}, more: true, routes: []string{"PATCH /settings"},
-		summary: "change settings by the names pluxy settings prints, such as observability.logs.logging-to-file=true; a value is read as JSON when it is JSON (true, 3, null, {...}), else as text",
+	{words: "settings list", args: []string{"group"}, optional: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
+		summary: "every setting by its config.json name, with its value, default, type and what it does; a group such as routing shows only its settings",
+		run:     runSettings},
+	{words: "settings get", args: []string{"name"}, more: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
+		summary: "the value of each setting named, such as routing.max_wait_ms",
+		run:     runSettingsGet},
+	{words: "settings set", ifMatch: true, args: []string{"name=value"}, more: true, routes: []string{"GET /settings/schema", "PATCH /settings"},
+		summary: "change settings by the names pluxy settings list prints, such as logs.to_file=true; null puts a setting back to its default",
 		run:     runSettingsSet},
 	{words: "key list", routes: []string{"GET /client-keys"}, summary: "the client keys, masked",
 		run: runKeyList},
@@ -383,7 +387,7 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 		fs.StringVar(&o.fields, "fields", "", "with --json: keep only these names of the reply, separated by commas and dotted into objects (id,health.state); a name in an array applies to each item")
 	}
 	if cmd.ifMatch {
-		fs.StringVar(&o.ifMatch, "if-match", "", "change the config only while its version is this `hash` (the hash that pluxy config show --json or pluxy settings --json prints); refused with exit 6 when the config changed since")
+		fs.StringVar(&o.ifMatch, "if-match", "", "change the config only while its version is this `hash` (the hash that pluxy config show --json or pluxy settings list --json prints); refused with exit 6 when the config changed since")
 	}
 	if cmd.flags != nil {
 		cmd.flags(fs, o)

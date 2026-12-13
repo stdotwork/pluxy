@@ -21,9 +21,7 @@ test.beforeAll(async () => {
       )
       .toBe("done");
   }
-  expect(
-    (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": true } } })).status,
-  ).toBe(200);
+  expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: true } })).status).toBe(200);
   for (const model of ["fake-model", "server-error"]) {
     const r = await fetch(`${core.base}/v1/chat/completions`, {
       method: "POST",

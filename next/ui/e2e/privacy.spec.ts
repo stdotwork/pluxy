@@ -41,9 +41,7 @@ async function addAccount(id: string, label: string, priority?: number) {
 }
 
 test.beforeAll(async () => {
-  expect(
-    (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": true } } })).status,
-  ).toBe(200);
+  expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: true } })).status).toBe(200);
   await addAccount("privacy-amp", AMP);
   await addAccount("privacy-at", AT);
   await addAccount(EMAIL_ID, EMAIL);

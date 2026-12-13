@@ -20,7 +20,7 @@ test.beforeEach(async () => {
   expect(
     (
       await core.mgmt("PATCH", "/settings", {
-        observability: { logs: { "logging-to-file": true, "request-log": false } },
+        logs: { to_file: true, request_log: false },
       })
     ).status,
   ).toBe(200);
@@ -137,9 +137,7 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
 test("a log that is not written to a file leads to the setting, or turns it on", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  expect(
-    (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": false } } })).status,
-  ).toBe(200);
+  expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
   await goTo(page, "Logs");
   await expect(page.getByText("pluxy is not writing its log to a file", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Logging settings", exact: true })).toHaveAttribute(
@@ -156,11 +154,8 @@ test("a log that is not written to a file leads to the setting, or turns it on",
   await expect(
     page.getByText("Nothing logged yet.").or(pluxyLog(page).locator('[data-part="log-line"]').first()),
   ).toBeVisible();
-  const settings = await core.mgmt<{ observability: { logs: { "logging-to-file": boolean } } }>(
-    "GET",
-    "/settings",
-  );
-  expect(settings.body.observability.logs["logging-to-file"]).toBe(true);
+  const settings = await core.mgmt<{ logs: { to_file: boolean } }>("GET", "/settings");
+  expect(settings.body.logs.to_file).toBe(true);
 });
 
 test("failed requests: the list, a request's log, and the log of a trace ID", async ({ page }) => {
@@ -197,9 +192,7 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
 });
 
 test("a trace ID in the address opens that request's log, with file logging off", async ({ page }) => {
-  expect(
-    (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": false } } })).status,
-  ).toBe(200);
+  expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
   await openPanel(page, core, `/panel/#/settings/logging/log/${trace}`);
   await signIn(page, core);
   await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
@@ -233,9 +226,7 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
 });
 
 test("a request log with long lines scrolls inside its frame", async ({ page }) => {
-  expect(
-    (await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": true } } })).status,
-  ).toBe(200);
+  expect((await core.mgmt("PATCH", "/settings", { logs: { request_log: true } })).status).toBe(200);
   const answered = await fetch(`${core.base}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
@@ -337,10 +328,7 @@ for (const theme of THEMES) {
       });
 
       test(`Logs, file logging off, fits: ${where}`, async ({ page }) => {
-        expect(
-          (await core.mgmt("PATCH", "/settings", { observability: { logs: { "logging-to-file": false } } }))
-            .status,
-        ).toBe(200);
+        expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
         await open(page);
         await goTo(page, "Logs");
         await expect(page.getByRole("button", { name: "Turn on file logging", exact: true })).toBeVisible();

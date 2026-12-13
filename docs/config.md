@@ -169,6 +169,12 @@ Minimal config with one API-key account:
 
 ## Keys
 
+The keys below that you are likely to change while pluxy runs are also settings with the same
+dotted name and unit, such as `routing.max_wait_ms` or `logs.to_file`: `pluxy settings list` prints
+each with its value, default and what it does, `pluxy settings set routing.max_wait_ms=30000` changes
+it, and the panel's settings pages show the name under each row. The full list, with which ones need
+a restart, is in [management-api.md](management-api.md#settings).
+
 ### Top level
 
 | Key | Type | Default | What it does |

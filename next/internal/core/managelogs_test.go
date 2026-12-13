@@ -74,7 +74,7 @@ func TestLogsOffAnswers409LoggingOff(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatalf("body %q: %v", rec.Body, err)
 		}
-		if want := "logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)"; body.Error.Message != want {
+		if want := "logging to file is off: turn on logs.to_file (pluxy settings set logs.to_file=true)"; body.Error.Message != want {
 			t.Errorf("%s /logs message = %q, want %q", method, body.Error.Message, want)
 		}
 	}

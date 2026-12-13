@@ -353,7 +353,7 @@ func TestConfigPlacementMovedBaseURLByAFoldedKey(t *testing.T) {
 func TestConfigPlacementGlobalProxyMove(t *testing.T) {
 	p := startPlacement(t, false)
 	before := p.snap(t)
-	code, body := p.call(t, http.MethodPatch, "/settings", map[string]any{"proxy-url": "http://proxy.example:3128"})
+	code, body := p.call(t, http.MethodPatch, "/settings", map[string]any{"proxy_url": "http://proxy.example:3128"})
 	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "a, b") || !strings.Contains(string(body), "plain http://") {
 		t.Errorf("PATCH /settings moving the global proxy over plain-http accounts with keys: %d %s, want 422 naming a and b", code, body)
 	}

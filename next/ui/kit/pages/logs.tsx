@@ -91,7 +91,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
 
   const turnOn = async () => {
     setTurnOnError(undefined);
-    const r = await api.changeCoreSettings({ observability: { logs: { "logging-to-file": true } } });
+    const r = await api.changeCoreSettings({ logs: { to_file: true } });
     if (!mounted.current) return;
     if (r.status === 401) return unauthorized();
     const failure = problem(r);

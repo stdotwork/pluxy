@@ -65,7 +65,7 @@ const unparsed = (route: Route) =>
     : route.continue();
 
 test("a Logging switch saves the moment it changes and is still on after a reload", async ({ page }) => {
-  await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": false } } });
+  await core.mgmt("PATCH", "/settings", { logs: { request_log: false } });
   const versions: unknown[] = [];
   const sent = patches(page, versions);
   await openPanel(page, core, "/panel/#/settings/logging");
@@ -73,21 +73,21 @@ test("a Logging switch saves the moment it changes and is still on after a reloa
   const logEvery = page.getByRole("switch", { name: "Log every request", exact: true });
   await expect(logEvery).not.toBeChecked();
   await logEvery.check();
-  await expect.poll(async () => (await settings()).observability.logs["request-log"]).toBe(true);
-  expect(sent).toEqual([{ observability: { logs: { "request-log": true } } }]);
+  await expect.poll(async () => (await settings()).logs.request_log).toBe(true);
+  expect(sent).toEqual([{ logs: { request_log: true } }]);
   expect(versions).toEqual([expect.stringMatching(/^sha256:[0-9a-f]{64}$/)]);
   await expect(row(page, "Log every request")).not.toContainText("Saving…");
   await page.reload();
   await expect(logEvery).toBeChecked();
   await logEvery.uncheck();
-  await expect.poll(async () => (await settings()).observability.logs["request-log"]).toBe(false);
+  await expect.poll(async () => (await settings()).logs.request_log).toBe(false);
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
 });
 
 test("the settings file: edit, check, review and save; a save over a newer file keeps the edits", async ({
   page,
 }) => {
-  await core.mgmt("PATCH", "/settings", { observability: { logs: { "error-logs-max-files": 10 } } });
+  await core.mgmt("PATCH", "/settings", { logs: { error_logs_max_files: 10 } });
   await prettyFile();
   await openPanel(page, core);
   await signIn(page, core);
@@ -186,9 +186,9 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
 test("the outbound proxy saves on Enter, keeps its password while its address stays, refuses a new address without one, and clears", async ({
   page,
 }) => {
-  await core.mgmt("PATCH", "/settings", { observability: { logs: { "error-logs-max-files": 10 } } });
+  await core.mgmt("PATCH", "/settings", { logs: { error_logs_max_files: 10 } });
   await prettyFile();
-  expect((await settings())["proxy-url"]).toBe("");
+  expect((await settings()).proxy_url).toBe("");
   const sent = patches(page);
   await openPanel(page, core);
   await signIn(page, core);
@@ -201,7 +201,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await proxy.press("Enter");
   await expect(proxy).toHaveValue("socks5://127.0.0.1:1080");
   await expect(row(page, "Outbound proxy")).toContainText("Saved with a password.");
-  expect(sent).toEqual([{ "proxy-url": "socks5://alice:s3cretpass@127.0.0.1:1080/" }]);
+  expect(sent).toEqual([{ proxy_url: "socks5://alice:s3cretpass@127.0.0.1:1080/" }]);
   const held = await storedProxy();
   expect(held).toMatch(/^pluxy-redacted-/);
 
@@ -211,18 +211,14 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   const usage = page.getByRole("switch", { name: "Keep a record of requests", exact: true });
   const usageOn = await usage.isChecked();
   await usage.setChecked(!usageOn);
-  await expect
-    .poll(async () => (await settings()).observability.usage["usage-statistics-enabled"])
-    .toBe(!usageOn);
+  await expect.poll(async () => (await settings()).usage.enabled).toBe(!usageOn);
   expect(sent).toEqual([
-    { "proxy-url": "socks5://alice:s3cretpass@127.0.0.1:1080/" },
-    { observability: { usage: { "usage-statistics-enabled": !usageOn } } },
+    { proxy_url: "socks5://alice:s3cretpass@127.0.0.1:1080/" },
+    { usage: { enabled: !usageOn } },
   ]);
   expect(await storedProxy()).toBe(held);
   await usage.setChecked(usageOn);
-  await expect
-    .poll(async () => (await settings()).observability.usage["usage-statistics-enabled"])
-    .toBe(usageOn);
+  await expect.poll(async () => (await settings()).usage.enabled).toBe(usageOn);
 
   await goTo(page, "Config file");
   const text = await editor(page).inputValue();
@@ -245,7 +241,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await proxy.press("Enter");
   expect(sent.length).toBe(sentBefore);
   expect(await storedProxy()).toBe(held);
-  expect((await settings())["proxy-url"]).toBe("socks5://redacted@127.0.0.1:1080");
+  expect((await settings()).proxy_url).toBe("socks5://redacted@127.0.0.1:1080");
   await proxy.fill("socks5://127.0.0.1:1080");
   await proxy.blur();
   expect(sent.length).toBe(sentBefore);
@@ -273,13 +269,13 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
 
   await proxy.fill("");
   await proxy.blur();
-  await expect.poll(async () => (await settings())["proxy-url"]).toBe("");
-  expect(sent.at(-1)).toEqual({ "proxy-url": "" });
+  await expect.poll(async () => (await settings()).proxy_url).toBe("");
+  expect(sent.at(-1)).toEqual({ proxy_url: "" });
   expect(await storedProxy()).toBeUndefined();
 });
 
 test("leaving a field before its Enter save is answered does not save it again", async ({ page }) => {
-  await core.mgmt("PATCH", "/settings", { "proxy-url": "" });
+  await core.mgmt("PATCH", "/settings", { proxy_url: "" });
   const sent = patches(page);
   let answered = 0;
   await page.route("**/v0/management/settings", async (route) => {
@@ -297,9 +293,9 @@ test("leaving a field before its Enter save is answered does not save it again",
   await proxy.blur();
   await expect(proxy).toHaveValue("socks5://127.0.0.1:1080");
   await expect.poll(() => answered).toBe(sent.length);
-  expect(sent).toEqual([{ "proxy-url": "socks5://alice:s3cretpass@127.0.0.1:1080/" }]);
+  expect(sent).toEqual([{ proxy_url: "socks5://alice:s3cretpass@127.0.0.1:1080/" }]);
   await page.unroute("**/v0/management/settings");
-  await core.mgmt("PATCH", "/settings", { "proxy-url": "" });
+  await core.mgmt("PATCH", "/settings", { proxy_url: "" });
 });
 
 test("a settings file that does not parse turns every setting off, says so in every section, and Try again reads it again", async ({

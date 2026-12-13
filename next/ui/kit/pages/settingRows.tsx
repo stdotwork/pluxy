@@ -10,18 +10,20 @@ import { parseListen, type Warning } from "./configAccess.rules";
 import { ConfigDialog } from "./configDialog";
 import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
-import { parseNumber, settingAt } from "./routing.rules";
+import { fromShown, numberText, parseNumber, settingAt } from "./routing.rules";
+import { configKeyOf, onlyInJSON, useSettingInfo } from "./settingsSchema";
 
 export interface Field {
   key: string;
   kind: "switch" | "number" | "text" | "list";
   name: string;
   about: string;
-  file: Partial<Record<ConfigDocument["format"], string>>;
   placeholder?: string;
   note?: string;
-  jsonOnly?: boolean;
   disabled?: string;
+  switchValues?: { on: unknown; off: unknown };
+  perShown?: number;
+  min?: number;
 }
 
 export interface RowProps {
@@ -35,7 +37,7 @@ export interface RowProps {
   ask?: (warning: Warning) => Promise<boolean>;
 }
 
-const PROXY = "proxy-url";
+const PROXY = "proxy_url";
 const LISTEN = "listen";
 const TLS_ENABLE = "tls.enable";
 
@@ -115,16 +117,17 @@ function Row(
   },
 ) {
   const f = props.field;
+  const info = useSettingInfo(f.key);
   const note = props.note ?? f.note;
   const disabled =
-    props.disabled ?? (f.jsonOnly && props.format === "yaml" ? t("jsonOnly") : undefined) ?? f.disabled;
+    props.disabled ?? (onlyInJSON(info, props.format) ? t("jsonOnly") : undefined) ?? f.disabled;
   return (
     <SettingRow
       name={f.name}
       description={f.about}
       note={note}
       noteAction={props.restartPending ? <RestartCoreButton reload={props.reload} /> : undefined}
-      configKey={props.format && f.file[props.format]}
+      configKey={configKeyOf(f.key, info, props.format)}
       saving={props.saving}
       saved={props.saved}
       error={props.error}
@@ -142,12 +145,16 @@ export function tlsNote(settings: CoreSettings): string | undefined {
 
 export function SwitchRow(props: RowProps) {
   const f = props.field;
-  const s = useSetting(savedValue(props.settings, f.key) === true, (on: boolean) => props.change(f.key, on));
+  const on = f.switchValues?.on ?? true;
+  const off = f.switchValues?.off ?? false;
+  const s = useSetting(savedValue(props.settings, f.key) === on, (checked: boolean) =>
+    props.change(f.key, checked ? on : off),
+  );
   const [, redraw] = useState(0);
-  const change = async (on: boolean) => {
-    const warning = props.warning?.(f.key, on);
+  const change = async (checked: boolean) => {
+    const warning = props.warning?.(f.key, checked ? on : off);
     if (warning && props.ask && !(await props.ask(warning))) return redraw((n) => n + 1);
-    void s.set(on);
+    void s.set(checked);
   };
   return (
     <Row
@@ -175,7 +182,8 @@ export function listenNote(settings: CoreSettings): string | undefined {
 
 export function FieldRow(props: RowProps) {
   const f = props.field;
-  const saved = String(savedValue(props.settings, f.key) ?? "");
+  const raw = savedValue(props.settings, f.key);
+  const saved = f.kind === "number" ? numberText(raw, f.perShown) : String(raw ?? "");
   const proxy = f.key === PROXY ? proxyShown(saved) : undefined;
   const shownValue = proxy ? proxy.address : saved;
   const lostReply = useRef(false);
@@ -185,8 +193,8 @@ export function FieldRow(props: RowProps) {
       let reply: Reply<CoreSettings> | string;
       if (f.kind === "text") reply = await props.change(f.key, text.trim());
       else {
-        const n = parseNumber({ min: 0, whole: true }, text);
-        reply = "error" in n ? n.error : await props.change(f.key, n.value);
+        const n = parseNumber({ min: f.min ?? 0, whole: !f.perShown, perShown: f.perShown }, text);
+        reply = "error" in n ? n.error : await props.change(f.key, fromShown(n.value, f.perShown));
       }
       lostReply.current = typeof reply !== "string" && reply.status === 0;
       return reply;
@@ -278,7 +286,14 @@ export function FieldRow(props: RowProps) {
       error={refused ?? (lost ? t("noAnswerRow") : s.error)}
     >
       {f.kind === "number" ? (
-        <input type="number" min={0} data-slot="input" class="config-number" {...input} />
+        <input
+          type="number"
+          min={f.min ?? 0}
+          step={f.perShown ? "any" : undefined}
+          data-slot="input"
+          class="config-number"
+          {...input}
+        />
       ) : (
         <input type="text" data-slot="input" class="config-text" spellcheck={false} {...input} />
       )}

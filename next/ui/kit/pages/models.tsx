@@ -73,6 +73,9 @@ const t = strings("models", {
   tokenCount: "Estimate token counts",
   tokenCountAbout:
     "When a tool asks how many tokens a prompt has and no account can count them, pluxy estimates instead of failing.",
+  dropReject: "Refuse a request pluxy cannot pass on whole",
+  dropRejectAbout:
+    "When a request uses something the AI service's format has no place for, pluxy refuses it with an error. Off: pluxy sends the rest and notes what it left out in the log.",
   models: "Models your tools can ask for",
   modelCount: { one: "{count} model", other: "{count} models" },
   loadingModels: "Loading models…",
@@ -158,18 +161,23 @@ function payloadKindTitle(kind: PayloadKind): string {
 
 const namingFields = (): Field[] => [
   {
-    key: "routing.force-model-prefix",
+    key: "routing.force_model_prefix",
     kind: "switch",
     name: t("prefixed"),
     about: t("prefixedAbout"),
-    file: { json: "routing.force_model_prefix", yaml: "routing.force-model-prefix" },
   },
   {
     key: "token_count_estimate",
     kind: "switch",
     name: t("tokenCount"),
     about: t("tokenCountAbout"),
-    file: { json: "token_count_estimate", yaml: "token_count_estimate" },
+  },
+  {
+    key: "drop_policy",
+    kind: "switch",
+    name: t("dropReject"),
+    about: t("dropRejectAbout"),
+    switchValues: { on: "reject", off: "report" },
   },
 ];
 
@@ -230,7 +238,7 @@ export function ModelsPage() {
       />
       <CoreSettingsFrame state={core} search>
         {(settings) => {
-          const services = modelServices(models.data?.models, settings.model_names, packages.data?.packages);
+          const services = modelServices(models.data?.models, settings.extensions, packages.data?.packages);
           const rules = flattenPayloadRules(settings.payload);
           const serviceLabel = (channel: string) => {
             const match = services.find((id) => channelOf(id).toLowerCase() === channel.toLowerCase());
@@ -296,7 +304,7 @@ export function ModelsPage() {
                 ) : (
                   services.map((id) => {
                     const name = providerName(id);
-                    const description = modelNamesSummary(settings.model_names?.[id], {
+                    const description = modelNamesSummary(settings.extensions?.[id], {
                       renamed: (count) => t("renamedCount", { count }),
                       inReplies: (count) => t("inRepliesCount", { count }),
                       hidden: (count) => t("hiddenCount", { count }),
@@ -440,18 +448,18 @@ export function ModelsPage() {
               {editingService && (
                 <ModelNamesDialog
                   extension={editingService}
-                  entry={settings.model_names?.[editingService]}
+                  entry={settings.extensions?.[editingService]}
                   suggestions={serviceModelIds(models.data?.models, editingService)}
                   served={serviceUpstreams(models.data?.models, editingService)}
                   onClose={() => setEditingService(undefined)}
                   onSaved={(body) => {
                     setEditingService(undefined);
-                    if (body) core.applied(body, "model_names");
+                    if (body) core.applied(body, "extensions");
                     else core.reload();
                     models.reload();
                   }}
                   onFresh={(body) => {
-                    if (body) core.applied(body, "model_names");
+                    if (body) core.applied(body, "extensions");
                     else core.reload();
                     models.reload();
                   }}
