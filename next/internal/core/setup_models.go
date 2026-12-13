@@ -29,8 +29,10 @@ func checkClientModel(model string) (string, error) {
 var notChat = []string{"embed", "image", "tts", "whisper", "moderation", "dall-e", "audio", "realtime", "transcribe"}
 
 var clientModelPreferences = map[string][]string{
-	"claude-code": {"claude-opus", "claude-sonnet", "claude"},
-	"codex":       {"codex", "gpt-"},
+	"claude-code":    {"claude-opus", "claude-sonnet", "claude"},
+	"codex":          {"codex", "gpt-"},
+	"claude-desktop": {"claude-opus", "claude-sonnet", "claude"},
+	"grok-build":     {"grok-code", "grok"},
 }
 
 func SuggestClientModel(tool string, names []string) string {

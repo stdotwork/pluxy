@@ -139,3 +139,31 @@ fn a_key_is_one_word_of_at_most_4096_bytes() {
     assert!(check_key_with("!cmd", |k| !k.starts_with('!')).is_err());
     assert!(check_key_with("cmd", |k| !k.starts_with('!')).is_ok());
 }
+
+#[test]
+fn a_missing_folder_is_made_private_with_the_folders_above_it_and_left_alone_once_there() {
+    let base = std::env::temp_dir().join(format!("setup-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let folder = base.join(".config").join("tool");
+    assert!(make_folder(&folder).unwrap());
+    assert!(pluxy_files::is_private(&folder).unwrap());
+    #[cfg(unix)]
+    assert!(pluxy_files::is_private(folder.parent().unwrap()).unwrap());
+    assert!(!make_folder(&folder).unwrap());
+    std::fs::remove_dir(&folder).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    assert!(make_folder(&folder).is_err());
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn a_missing_folder_is_not_found_and_a_present_one_is_not() {
+    let base = std::env::temp_dir().join(format!("setup-require-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let e = require_folder(&base, "The tool's folder").unwrap_err();
+    assert_eq!(e.code, "not_found");
+    assert!(e.message.contains("folders operation"), "{e}");
+    std::fs::create_dir_all(&base).unwrap();
+    require_folder(&base, "The tool's folder").unwrap();
+    std::fs::remove_dir_all(base).unwrap();
+}

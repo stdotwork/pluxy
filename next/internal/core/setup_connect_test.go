@@ -49,7 +49,7 @@ func clientToolPrograms(t *testing.T) string {
 		if out, err := goEnv.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
 		}
-		cmd := exec.Command("cargo", "build", "--locked", "-p", "codex-setup", "-p", "claude-code")
+		cmd := exec.Command("cargo", "build", "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop")
 		cmd.Dir = filepath.Join("..", "..", "app-tools")
 		cmd.Env = append(clientToolsEnv, "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -100,9 +100,9 @@ func clientToolPackage(t *testing.T, crate string) string {
 	return dir
 }
 
-func installClientTools(t *testing.T, h http.Handler) {
+func installClientTools(t *testing.T, h http.Handler, more ...string) {
 	t.Helper()
-	for _, crate := range []string{"claude-code", "codex"} {
+	for _, crate := range append([]string{"claude-code", "codex"}, more...) {
 		body, _ := json.Marshal(map[string]any{
 			"source":           map[string]string{"kind": "folder", "path": clientToolPackage(t, crate)},
 			"allow_unverified": true,
@@ -381,8 +381,11 @@ func TestConnectWithoutItsAddOn(t *testing.T) {
 	if keys := clientKeys(t, h); len(keys) != 1 {
 		t.Errorf("client keys after a refused connect = %+v, want the one there was", keys)
 	}
-	if rec := manageCall(t, h, http.MethodPost, "/setup/clients/opencode/connect", ""); rec.Code != http.StatusNotFound {
-		t.Errorf("connect opencode = %d %s, want 404: core does not write its settings", rec.Code, rec.Body)
+	if rec := manageCall(t, h, http.MethodPost, "/setup/clients/opencode/connect", ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "pluxy ext install pluxy/opencode") {
+		t.Errorf("connect opencode with no add-on = %d %s, want 409 naming the install", rec.Code, rec.Body)
+	}
+	if rec := manageCall(t, h, http.MethodPost, "/setup/clients/vim/connect", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("connect vim = %d %s, want 404: pluxy has no add-on for it", rec.Code, rec.Body)
 	}
 }
 
