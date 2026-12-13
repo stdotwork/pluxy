@@ -135,6 +135,16 @@ func (s *State) LastQuota(id string) (QuotaReading, bool) {
 	return r.QuotaReading, ok
 }
 
+func (s *State) FreshQuota(id string, now time.Time, maxAge time.Duration) (QuotaReading, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.readings[id]
+	if !ok || r.Quota == nil || now.Sub(r.At) >= maxAge || resetBetween(r.Quota, r.At, now) {
+		return QuotaReading{}, false
+	}
+	return r.QuotaReading, true
+}
+
 func (s *State) RestoreReadings(readings map[string]QuotaReading) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -105,6 +105,10 @@
     --mark: var(--px-color-provider-gemini);
   }
 
+  .provider-mark[data-provider="antigravity"] {
+    --mark: var(--px-color-provider-antigravity);
+  }
+
   .provider-mark[data-provider="kimi"] {
     --mark: var(--px-color-provider-kimi);
   }

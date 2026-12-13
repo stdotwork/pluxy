@@ -1442,7 +1442,7 @@ test("the end card names the plan in a plan pill when the account carries one or
       account({
         label: "studio-max",
         quota: {
-          quota: { plan: "Ultra", limits: [] },
+          quota: { plan: "Max 20x", limits: [] },
           fetched_at: new Date().toISOString(),
         },
       }),
@@ -1451,10 +1451,10 @@ test("the end card names the plan in a plan pill when the account carries one or
   });
   const first = await carried.mount(<AddAccountPage />);
   await begin(first.root, "Claude subscription");
-  const max = "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage";
-  expect(first.text()).toContain(`Added studio-max (Claude, Ultra${max})`);
+  const max = "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage";
+  expect(first.text()).toContain(`Added studio-max (Claude, Max 20x${max})`);
   const pill = must(withAttr(first.root, "data-part", "plan-pill")[0], "plan pill");
-  expect(pill.childNodes.map((n) => n.textContent)).toEqual(["Ultra", max]);
+  expect(pill.childNodes.map((n) => n.textContent)).toEqual(["Max 20x", max]);
   expect(attr(pill, "title")).toBe(max);
   expect(attr(pill, "data-tier")).toBe("200");
   forgetWindows();
@@ -1464,7 +1464,7 @@ test("the end card names the plan in a plan pill when the account carries one or
   const fetched = world({
     accounts: [account({ label: "work-pro" })],
     reply: (c) => {
-      if (c.method === "GET" && c.path === "/accounts/acc_1a2b3c4d/quota") {
+      if (c.method === "GET" && c.path.startsWith("/accounts/acc_1a2b3c4d/quota")) {
         return ok({ quota: { plan: "Pro", limits: [] }, fetched_at: new Date().toISOString() });
       }
       return loginDone(c);
@@ -1473,9 +1473,9 @@ test("the end card names the plan in a plan pill when the account carries one or
   const second = await fetched.mount(<AddAccountPage />);
   await begin(second.root, "Claude subscription");
   await advance(50);
-  expect(fetched.calls.some((c) => c.method === "GET" && c.path === "/accounts/acc_1a2b3c4d/quota")).toBe(
-    true,
-  );
+  expect(
+    fetched.calls.some((c) => c.method === "GET" && c.path.startsWith("/accounts/acc_1a2b3c4d/quota")),
+  ).toBe(true);
   const pro = "Claude Pro: a subscription of about US$20 a month";
   expect(second.text()).toContain(`Added work-pro (Claude, Pro${pro})`);
   const proPill = must(withAttr(second.root, "data-part", "plan-pill")[0], "plan pill");
@@ -1508,7 +1508,7 @@ test("the end card's plan pill takes core's tier, from the account and from a qu
   const fetched = world({
     accounts: [account({ label: "work-pro" })],
     reply: (c) => {
-      if (c.method === "GET" && c.path === "/accounts/acc_1a2b3c4d/quota") {
+      if (c.method === "GET" && c.path.startsWith("/accounts/acc_1a2b3c4d/quota")) {
         return ok({
           quota: { plan: "Pro", plan_tier: "80", limits: [] },
           fetched_at: new Date().toISOString(),

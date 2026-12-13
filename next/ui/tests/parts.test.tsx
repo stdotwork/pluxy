@@ -326,13 +326,13 @@ test("an account's name is its label, else its ID, never shown twice, and masked
 test("an account that needs the person or is turned off shows no limits, even when some were read, but keeps its plan pill", () => {
   const windows: Windows = {
     state: "read",
-    plan: "Ultra",
+    plan: "Max 20x",
     limits: [{ id: "five", window_seconds: 18000, used_percent: 10 }],
   };
   const banned = row(account({ health: { state: "banned" } }), { windows });
   expect(banned).not.toContain('data-part="limits"');
   expect(banned).toContain('data-part="plan-pill"');
-  expect(banned).toContain("Ultra");
+  expect(banned).toContain("Max 20x");
   expect(banned).toContain('data-tier="200"');
   const stored = row(
     account({

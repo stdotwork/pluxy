@@ -121,7 +121,7 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   await row.getByRole("link", { name: "alpha-1", exact: true }).click();
   const limits = page.getByRole("region", { name: "Quota" });
   await expect(limits.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(limits).toContainText(/\d+% left/);
+  await expect(limits).toContainText(/\d+%\s*left/);
   await expect(limits.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
 
   await openAccount(page, "limits-oauth");
@@ -271,7 +271,7 @@ test("the account page shows mark, plan pill, full-width limits with reset times
     for (const a of body.accounts) if (a.id === "alpha-1") a.quota = quota;
     await route.fulfill({ response: reply, json: body });
   });
-  await page.route("**/v0/management/accounts/alpha-1/quota", (route) => route.fulfill({ json: quota }));
+  await page.route("**/v0/management/accounts/alpha-1/quota*", (route) => route.fulfill({ json: quota }));
   await openPanel(page, core);
   await signIn(page, core);
   await openAccount(page, "alpha-1");
@@ -286,14 +286,14 @@ test("the account page shows mark, plan pill, full-width limits with reset times
   await expect(pill).toHaveAttribute("data-tier", "200");
 
   const limits = page.getByRole("region", { name: "Quota" });
-  await expect(limits).toContainText("18% left");
-  await expect(limits).toContainText("82% left");
-  await expect(limits).toContainText(/Resets \w{3} \d{1,2}:\d\d(?:\s?[AP]M)? · in /);
+  await expect(limits).toContainText(/18%\s*left/);
+  await expect(limits).toContainText(/82%\s*left/);
+  await expect(limits).toContainText(/resets in 2h · \d{1,2}:\d\d(?:\s?[AP]M)?/);
   await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
   await expect(limits).not.toContainText("At this pace it lasts until reset.");
   await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
   await expect(limits).toContainText("$42.10 left");
-  await expect(limits.locator(".account-pace-tick")).toHaveCount(2);
+  await expect(limits.locator(".b-bar-tick")).toHaveCount(2);
 
   for (const width of [1440, 820, 560]) {
     await page.setViewportSize({ width, height: 900 });

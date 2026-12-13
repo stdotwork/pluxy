@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func (c *Core) handleGlance(m *server.Management) {
@@ -54,6 +56,57 @@ func accountNeedsYou(a management.Account, installed map[string]bool) bool {
 	return a.Extension != "" && !installed[a.Extension]
 }
 
+func glanceLimits(limits []protocol.QuotaLimit) []protocol.QuotaLimit {
+	var plain, grouped []protocol.QuotaLimit
+	for _, l := range limits {
+		switch {
+		case l.ID == "" || l.Feature:
+		case len(l.Models) > 0:
+			if l.WindowSeconds > 0 {
+				grouped = append(grouped, l)
+			}
+		default:
+			plain = append(plain, l)
+		}
+	}
+	if len(plain) > 0 {
+		return plain
+	}
+	tightest := map[int64]protocol.QuotaLimit{}
+	for _, l := range grouped {
+		pct, ok := usedPercent(l)
+		if !ok {
+			continue
+		}
+		if had, ok := tightest[l.WindowSeconds]; ok {
+			if hadPct, _ := usedPercent(had); hadPct >= pct {
+				continue
+			}
+		}
+		tightest[l.WindowSeconds] = l
+	}
+	out := make([]protocol.QuotaLimit, 0, len(tightest))
+	for seconds, l := range tightest {
+		l.ID, l.Label = "window_"+strconv.FormatInt(seconds, 10), windowLabel(seconds, l.Label)
+		out = append(out, l)
+	}
+	return out
+}
+
+func windowLabel(seconds int64, fallback string) string {
+	switch {
+	case seconds == 5*3600:
+		return "5-hour limit"
+	case seconds == 86400:
+		return "Daily limit"
+	case seconds == 7*86400:
+		return "Weekly limit"
+	case seconds >= 28*86400 && seconds <= 31*86400:
+		return "Monthly limit"
+	}
+	return fallback
+}
+
 func buildGlance(views []management.Account, installed map[string]bool, title func(string) string, now time.Time) management.GlanceReply {
 	type provider struct {
 		title    string
@@ -76,10 +129,7 @@ func buildGlance(views []management.Account, installed map[string]bool, title fu
 			providers[a.Extension] = p
 		}
 		p.accounts++
-		for _, l := range a.Quota.Quota.Limits {
-			if l.ID == "" || len(l.Models) > 0 || l.Feature {
-				continue
-			}
+		for _, l := range glanceLimits(a.Quota.Quota.Limits) {
 			pct, ok := usedPercent(l)
 			if !ok {
 				continue

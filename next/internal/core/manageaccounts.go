@@ -74,7 +74,11 @@ func (c *Core) handleAccounts(m *server.Management) {
 	m.Handle("GET /accounts/{id}/quota", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
 		defer release()
-		reply, err := c.accountQuota(r.Context(), s, r.PathValue("id"))
+		maxAge, ok := quotaMaxAge(w, r)
+		if !ok {
+			return
+		}
+		reply, err := c.accountQuota(r.Context(), s, r.PathValue("id"), maxAge)
 		if err != nil {
 			writeAccountError(w, err)
 			return
@@ -262,10 +266,31 @@ func (c *Core) listModels(ctx context.Context, s *snapshot, a route.Account) (*p
 	return list, nil
 }
 
-func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*management.QuotaReply, error) {
+func quotaMaxAge(w http.ResponseWriter, r *http.Request) (time.Duration, bool) {
+	v := r.URL.Query().Get("max_age")
+	if v == "" {
+		return 0, true
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "max_age must be a duration such as 90s or 5m")
+		return 0, false
+	}
+	return d, true
+}
+
+func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string, maxAge time.Duration) (*management.QuotaReply, error) {
 	a, ok := c.account(s, id)
 	if !ok {
 		return nil, fmt.Errorf("%w %q", errNoAccount, id)
+	}
+	if maxAge > 0 {
+		if r, ok := c.state.FreshQuota(a.ID, time.Now(), maxAge); ok {
+			return &management.QuotaReply{FetchedAt: r.At.UTC(), Source: r.Source, Quota: r.Quota}, nil
+		}
+		if e := c.noQuotaFor(a.ID); e != nil {
+			return nil, e
+		}
 	}
 	g := s.exts[a.Extension]
 	if g == nil {
@@ -279,6 +304,7 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 		asked := time.Now().UTC()
 		q, e := g.Quota(ctx, protocol.Account{ID: a.ID, Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})
 		if e == nil {
+			c.noQuota.Delete(a.ID)
 			at := time.Now().UTC()
 			c.state.NoteQuota(a.ID, q, asked, at)
 			r := route.QuotaReading{At: at, Checked: at, Quota: q, Source: route.SourceCheck}
@@ -288,6 +314,9 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string) (*manag
 		}
 		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {
 			continue
+		}
+		if e.Code == llm.CodeUnsupported {
+			c.noteNoQuota(a.ID, e)
 		}
 		return nil, e
 	}
@@ -357,7 +386,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 	reply := management.UseResetReply{Outcome: res.Outcome, Message: res.Message, RequestID: req.RequestID}
 	if res.Outcome == protocol.ResetUsed || res.Outcome == protocol.ResetAlreadyUsed {
 		c.state.Reset(a, time.Now())
-		if q, err := c.accountQuota(ctx, s, id); err == nil {
+		if q, err := c.accountQuota(ctx, s, id, 0); err == nil {
 			reply.Quota = q
 		}
 	}

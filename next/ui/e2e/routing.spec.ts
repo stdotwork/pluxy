@@ -447,7 +447,7 @@ for (const appearance of ["light", "dark"] as const) {
         { id: "wk", window_seconds: 7 * 86400, used_percent: 90, resets_at: reset + 86400 },
       ],
     };
-    await page.route("**/v0/management/accounts/stale-warn/quota", (route) =>
+    await page.route("**/v0/management/accounts/stale-warn/quota*", (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -698,7 +698,7 @@ test.describe("in a pool with accounts out", () => {
     expect(
       await routeRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute("data-account"))),
     ).toEqual(["work-max", "home-max"]);
-    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Ultra");
+    await expect(routeRows(page).first().locator('[data-part="plan-pill"]')).toContainText("Max 20x");
     await expect(routeRows(page).first().locator('[data-part="account-window"]')).toContainText(
       "5-hour limit",
     );
@@ -710,7 +710,7 @@ test.describe("in a pool with accounts out", () => {
     await expect(group("disabled")).toContainText("Team seat");
     await expect(group("other_pool")).toContainText("Claude subscriptions serve this model");
     await expect(group("not_offered")).not.toHaveAttribute("open", "");
-    await expect(group("not_offered").locator("summary")).toHaveText("5 accounts don't offer this model");
+    await expect(group("not_offered").locator("summary")).toHaveText("9 accounts don't offer this model");
     await expect(routePreview(page)).toContainText("A conversation already under way stays on its account");
 
     for (const size of [

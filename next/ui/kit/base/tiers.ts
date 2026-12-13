@@ -10,7 +10,6 @@ const t = strings("tiers", {
   free: "{plan}: a free plan",
   freeOf: "{service} {plan}: a free plan",
   usage: "{about}, with {times} times Pro's usage",
-  weeklyUsage: "{about}, with {times} times Pro's weekly usage",
 });
 
 export const TIER_STEPS = ["500", "200", "api", "100", "80", "50", "30", "20", "10", "3", "free"] as const;
@@ -51,7 +50,6 @@ export type PlanPrice = number | "api";
 
 interface ProUsage {
   times: number;
-  weekly?: boolean;
 }
 
 interface KnownPlan {
@@ -74,17 +72,25 @@ const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
     { match: /^(claude\s+)?pro$/, name: "Pro", price: 20 },
     { match: /^(claude\s+)?max$/, name: "Max", price: 100, pro: { times: 5 } },
     { match: /^(claude\s+)?max\s*5x$/, name: "Max 5x", price: 100, pro: { times: 5 } },
-    { match: /^(claude\s+)?(ultra|max\s*20x)$/, name: "Ultra", price: 200, pro: { times: 10, weekly: true } },
+    { match: /^(claude\s+)?(ultra|max\s*20x)$/, name: "Max 20x", price: 200, pro: { times: 20 } },
     { match: /^(claude\s+)?team$/, name: "Team", price: 30 },
     { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
   chatgpt: [
-    { match: /^(chatgpt\s+)?free$/, name: "Free", price: 0 },
-    { match: /^(chatgpt\s+)?plus$/, name: "Plus", price: 20 },
-    { match: /^(chatgpt\s+)?pro\s*100$/, name: "Pro", price: 100 },
-    { match: /^(chatgpt\s+)?pro\s*500$/, name: "Pro", price: 500 },
-    { match: /^(chatgpt\s+)?pro(\s*200)?$/, name: "Pro", price: 200 },
-    { match: /^(chatgpt\s+)?team$/, name: "Team", price: 30 },
+    { match: /^(chatgpt[\s_]+)?(free|guest|free[\s_]workspace)$/, name: "Free", price: 0 },
+    { match: /^(chatgpt[\s_]+)?go$/, name: "Go", price: 8 },
+    { match: /^(chatgpt[\s_]+)?plus$/, name: "Plus", price: 20 },
+    { match: /^(chatgpt[\s_]+)?pro[\s_]*100$/, name: "Pro", price: 100 },
+    { match: /^(chatgpt[\s_]+)?pro[\s_]*lite$/, name: "Pro Lite", price: 100 },
+    { match: /^(chatgpt[\s_]+)?pro[\s_]*500$/, name: "Pro", price: 500 },
+    { match: /^(chatgpt[\s_]+)?pro[\s_]*max$/, name: "Pro Max", price: 500 },
+    { match: /^(chatgpt[\s_]+)?pro([\s_]*200)?$/, name: "Pro", price: 200 },
+    { match: /^(chatgpt[\s_]+)?team$/, name: "Team", price: 30 },
+    {
+      match: /^(chatgpt[\s_]+)?(self[\s_]serve[\s_])?business([\s_]usage[\s_]based)?$/,
+      name: "Business",
+      price: 30,
+    },
     { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
   gemini: [
@@ -161,7 +167,7 @@ function looked(args: {
   if (step === undefined) return { name };
   const shown = price !== undefined && guessed === step ? price : step;
   const plain = planAbout({ service: own && SERVICE[own], plan: name, price: shown });
-  const about = pro ? t(pro.weekly ? "weeklyUsage" : "usage", { about: plain, times: pro.times }) : plain;
+  const about = pro ? t("usage", { about: plain, times: pro.times }) : plain;
   return { name, step, about };
 }
 

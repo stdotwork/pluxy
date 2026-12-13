@@ -85,7 +85,7 @@ const pool = () => {
     account("old", { label: "Old", extension: codex, kind: "oauth", state: "reauth_required" }),
   ];
   const windows = new Map<string, Windows>([
-    ["work", read("Ultra", 38, 22)],
+    ["work", read("Max 20x", 38, 22)],
     ["home", read("Max 5x", 81, 64)],
     ["side", read("Pro", 100, 7, HOUR)],
     ["claude-key", { state: "none", limits: [], plan: "API" }],
@@ -144,7 +144,7 @@ describe("pools by provider and kind of access", () => {
     const [c] = providersOf({ accounts, windows, running, now: NOW });
     const plans = c?.pools.flatMap((p) => p.members.map((m) => [m.account.id, m.plan?.name, m.plan?.step]));
     expect(plans).toEqual([
-      ["work", "Ultra", "200"],
+      ["work", "Max 20x", "200"],
       ["home", "Max 5x", "100"],
       ["side", "Pro", "20"],
       ["team", undefined, undefined],
@@ -449,6 +449,7 @@ async function mount(
     prefs?: Map<string, string>;
     patch?: Reply<unknown>;
     slot?: Reply<unknown>;
+    quota?: Reply<unknown>;
   } = {},
 ) {
   let round = -1;
@@ -463,7 +464,7 @@ async function mount(
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
-      if (path.endsWith("/quota")) return { status: 422 };
+      if (/\/quota(\?|$)/.test(path)) return once.quota ?? { status: 422 };
       if (method === "GET" && path.startsWith("/pieces?"))
         return (
           once.slot ??
@@ -579,6 +580,35 @@ describe("the page", () => {
     expect(count(page.text(), "Could not refresh.")).toBe(1);
     expect(page.text()).toContain("work-1");
     expect(page.text()).toContain("Everything is serving.");
+  });
+
+  test("Refresh asks for each account's quota with an age core can serve from, and never re-asks an account that has none", async () => {
+    forgetWindows();
+    const accounts = list(
+      account("work-1", { extension: claude, kind: "oauth" }),
+      account("claude-key", { extension: claude, kind: "api_key" }),
+    );
+    const none = await mount([{ ...good, accounts }]);
+    const reads = (calls: string[]) => calls.filter((c) => /\/quota(\?|$)/.test(c));
+    expect(reads(none.calls).sort()).toEqual([
+      "GET /accounts/claude-key/quota?max_age=120s",
+      "GET /accounts/work-1/quota?max_age=120s",
+    ]);
+    await none.click(button(none.root, "Refresh"));
+    expect(reads(none.calls)).toHaveLength(2);
+    forgetWindows();
+
+    const read = await mount([{ ...good, accounts }], {
+      quota: ok({
+        fetched_at: new Date(NOW).toISOString(),
+        quota: { plan: "Pro", limits: [{ id: "five_hour", window_seconds: 18000, used_percent: 10 }] },
+      }),
+    });
+    expect(reads(read.calls)).toHaveLength(2);
+    await read.click(button(read.root, "Refresh"));
+    expect(reads(read.calls)).toHaveLength(4);
+    expect(reads(read.calls).every((c) => c.endsWith("?max_age=120s"))).toBe(true);
+    forgetWindows();
   });
 
   test("with no accounts it asks one question and offers the kinds of account and guided setup, nothing else", async () => {
