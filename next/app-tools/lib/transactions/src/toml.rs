@@ -1,5 +1,6 @@
 pub use toml_edit;
 
+use crate::merge::keep_line_endings;
 use pluxy_program::Error;
 use serde_json::{json, Map, Value as Json};
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
@@ -154,7 +155,7 @@ pub fn merge(
     if original.is_none() && text.trim().is_empty() {
         return Ok(None);
     }
-    Ok(Some(text.into_bytes()))
+    Ok(Some(keep_line_endings(text.into_bytes(), Some(current))))
 }
 
 pub fn leaves(parse: Parse, bytes: &[u8]) -> Option<Vec<(Vec<String>, Json)>> {

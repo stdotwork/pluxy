@@ -277,8 +277,10 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	sweepOnce(os.TempDir())
-	dir, err := os.MkdirTemp("", extDirPrefix)
+	for _, base := range socketBases() {
+		sweepOnce(base)
+	}
+	dir, err := makeSocketDir()
 	if err != nil {
 		return nil, err
 	}

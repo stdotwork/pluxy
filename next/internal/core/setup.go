@@ -779,6 +779,7 @@ func setupCoreInfo(listen string) management.SetupCore {
 	return management.SetupCore{
 		Listen:               listen,
 		ReachableFromNetwork: isReachableFromNetwork(listen),
+		OS:                   runtime.GOOS,
 	}
 }
 
@@ -865,7 +866,7 @@ var clientSpecs = []clientProbeSpec{
 				filepath.Join(home, ".claude", "local", exe),
 			}
 		},
-		display: "~/.claude/settings.json",
+		display: displayPath("~/.claude/settings.json"),
 	},
 	{
 		id:      "codex",
@@ -874,7 +875,7 @@ var clientSpecs = []clientProbeSpec{
 		paths: func(home string) []string {
 			return []string{filepath.Join(home, ".local", "bin", exeName("codex"))}
 		},
-		display: "~/.codex/config.toml",
+		display: displayPath("~/.codex/config.toml"),
 	},
 	{
 		id:      "opencode",
@@ -921,7 +922,7 @@ var clientSpecs = []clientProbeSpec{
 		name:      "Claude Desktop",
 		program:   "claude-desktop",
 		paths:     func(string) []string { return nil },
-		apps:      func(home string) []string { return claudeDesktopApps(runtime.GOOS, home) },
+		apps:      func(home string) []string { return claudeDesktopApps(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")) },
 		noVersion: true,
 		inspect:   unreadConfig(claudeDesktopConfigDisplay(runtime.GOOS)),
 	},
@@ -930,7 +931,7 @@ var clientSpecs = []clientProbeSpec{
 		name:    "Grok Build",
 		program: "grok",
 		paths:   func(home string) []string { return grokPaths(runtime.GOOS, home) },
-		inspect: unreadConfig("~/.grok/config.toml"),
+		inspect: unreadConfig(displayPath("~/.grok/config.toml")),
 	},
 	{
 		id:      "hermes",
@@ -941,14 +942,31 @@ var clientSpecs = []clientProbeSpec{
 	},
 }
 
-func claudeDesktopApps(goos, home string) []string {
-	if goos != "darwin" || home == "" {
-		return nil
+func claudeDesktopApps(goos, home, localAppData string) []string {
+	switch goos {
+	case "darwin":
+		if home == "" {
+			return nil
+		}
+		return []string{
+			filepath.Join("/Applications", "Claude.app"),
+			filepath.Join(home, "Applications", "Claude.app"),
+		}
+	case "windows":
+		local := strings.TrimSpace(localAppData)
+		if !filepath.IsAbs(local) {
+			if home == "" {
+				return nil
+			}
+			local = filepath.Join(home, "AppData", "Local")
+		}
+		return []string{
+			filepath.Join(local, "Claude-3p"),
+			filepath.Join(local, "Packages", "Claude_pzs8sxrjxfjjc"),
+			filepath.Join(local, "AnthropicClaude"),
+		}
 	}
-	return []string{
-		filepath.Join("/Applications", "Claude.app"),
-		filepath.Join(home, "Applications", "Claude.app"),
-	}
+	return nil
 }
 
 func claudeDesktopConfigDisplay(goos string) string {
