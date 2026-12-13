@@ -115,9 +115,8 @@ describe("start", () => {
         "and, only when you confirm Connect, Disconnect or Restore backup on a tool's page, that tool's own",
         "settings, such as ~/.claude/settings.json or ~/.codex/config.toml. Connect points that tool at",
         "this build's pluxy, away from any other pluxy it used.",
-        "To remove it: press Disconnect on each tool page you connected (its backups are in the app's data),",
-        "quit the app, then:",
-        `  rm -rf '${config}' '${data}'`,
+        "To remove it: open Settings > General > Remove pluxy from this computer. It disconnects the tools you",
+        "connected, removes the background service and the keys the app kept, and deletes the two folders above.",
         "",
       ].join("\n"),
     );
@@ -322,9 +321,8 @@ describe("start", () => {
       });
       expect(r.status).toBe(0);
       const config = join(home, ".config", "dev.pluxy.desktop.local");
-      const data = join(home, ".local", "share", "dev.pluxy.desktop.local");
       expect(r.stderr).toContain(`  ${config}/\n`);
-      expect(r.stderr).toContain(`  rm -rf '${config}' '${data}'\n`);
+      expect(r.stderr).toContain("Remove pluxy from this computer");
     },
   );
 });

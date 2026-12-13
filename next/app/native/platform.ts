@@ -1871,12 +1871,12 @@ function runSetup(setup: string) {
 /** As NSIS runs it itself: a copy outside the folder, told the folder with `_?=` (the last argument,
  * unquoted). The folder's own uninstall.exe started there would copy itself to a temporary folder, start
  * that copy and exit at once. */
-function runUninstaller(folder: string) {
+function runUninstaller(folder: string, more: string[] = []) {
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-un-"));
   try {
     const copy = join(dir, "uninstall.exe");
     copyFileSync(join(folder, "uninstall.exe"), copy);
-    const r = spawnSync(copy, ["/S", `_?=${folder}`], {
+    const r = spawnSync(copy, ["/S", ...more, `_?=${folder}`], {
       encoding: "utf8",
       timeout: 300_000,
       windowsVerbatimArguments: true,
@@ -1920,7 +1920,7 @@ function shortcuts(): { user: string[]; machine: string[]; expected: string[] } 
   return {
     user: found(dirs.user),
     machine: found(dirs.machine),
-    expected: dirs.user.map((d) => join(d, `${TEST_PRODUCT}.lnk`)),
+    expected: [join(dirs.user[1] as string, `${TEST_PRODUCT}.lnk`)],
   };
 }
 
@@ -2155,55 +2155,17 @@ async function install() {
     check(up, `the installed app never came up: ${running.dump()}`);
     const pinned = pinOf(folder);
     const again = runSetup(setup);
-    say(`setup /S while the app runs: exit ${again.status}: ${again.out}`);
-    check(
-      again.status === 2,
-      `the setup run while the app runs exited with ${again.status}, not 2 (aborted)`,
-    );
-    check(
-      /is running from/.test(again.out),
-      `the setup did not say the app is running: ${JSON.stringify(again.out)}`,
-    );
-    check(alive(running.pid), "the setup ended the running app");
-    check(
-      (await running.command("state"))?.exists === true,
-      "the running app no longer answers after the setup",
-    );
-    check(pinOf(folder) === pinned, "the refused setup changed the program set");
+    say(`setup /S while the app runs: exit ${again.status}${again.out ? `: ${again.out}` : ""}`);
+    check(again.status === 0, `the setup run while the app runs exited with ${again.status}, not 0`);
+    const closedBySetup = await running.exitWithin(60_000);
+    check(closedBySetup === 0, `the setup closed the running app with exit ${closedBySetup}, not 0 (a quit)`);
+    running = undefined;
+    check(pinOf(folder) === pinned, "the setup that closed the app changed the program set");
     check(
       regValue(UNINSTALL_KEY, "DisplayVersion") === V1,
-      "the refused setup changed the uninstall entry's version",
+      "the setup that closed the app changed the uninstall entry's version",
     );
 
-    const refusedUninstall = runUninstaller(folder);
-    say(`uninstall /S while the app runs: exit ${refusedUninstall.status}: ${refusedUninstall.out}`);
-    check(
-      refusedUninstall.status === 2,
-      `the uninstaller run while the app runs exited with ${refusedUninstall.status}, not 2 (aborted)`,
-    );
-    check(
-      /is running from/.test(refusedUninstall.out),
-      `the uninstaller did not say the app is running: ${JSON.stringify(refusedUninstall.out)}`,
-    );
-    check(alive(running.pid), "the uninstaller ended the running app");
-    check(
-      (await running.command("state"))?.exists === true,
-      "the running app no longer answers after the uninstaller",
-    );
-    check(
-      pinOf(folder) === pinned && existsSync(join(folder, "uninstall.exe")),
-      "the refused uninstaller removed files of the install",
-    );
-    check(
-      regValue(RUN_KEY, TEST_ID)?.toLowerCase() === runCommand.toLowerCase(),
-      "the refused uninstaller removed the login item",
-    );
-    check(regKeyExists(UNINSTALL_KEY), "the refused uninstaller removed the uninstall entry");
-
-    running.send("quit");
-    const quit = await running.exitWithin(60_000);
-    check(quit === 0, `quit exited with ${quit}: ${running.dump()}`);
-    running = undefined;
     const ping = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "PING.EXE");
     const core0 = readFileSync(join(folder, "pluxy.exe"));
     for (const name of ["pluxy.exe", ".pluxy-old-0123456789abcdef-pluxy-app-test.exe"]) {
@@ -2253,9 +2215,18 @@ async function install() {
     ]);
     check(mark.status === 0, `writing Task Manager's mark: ${mark.out}`);
     await Bun.sleep(1000);
+    running = new Launch(program, "running", { ...p.env, PLUXY_APP_TEST_INSTANCES: "1" });
+    launches.push(running);
+    check(await running.next("up", UP_MS), `the installed app never came up: ${running.dump()}`);
     const removed = runUninstaller(folder);
-    say(`uninstall /S: exit ${removed.status}${removed.out ? `: ${removed.out}` : ""}`);
+    say(`uninstall /S while the app runs: exit ${removed.status}${removed.out ? `: ${removed.out}` : ""}`);
     check(removed.status === 0, `the uninstaller exited with ${removed.status}: ${removed.out}`);
+    const closedByUninstaller = await running.exitWithin(60_000);
+    check(
+      closedByUninstaller === 0,
+      `the uninstaller closed the running app with exit ${closedByUninstaller}, not 0 (a quit)`,
+    );
+    running = undefined;
     check(
       !existsSync(folder),
       `the install folder is still there, holding ${existsSync(folder) ? readdirSync(folder).join(", ") : ""}`,
@@ -2274,9 +2245,10 @@ async function install() {
       `shortcuts after the uninstall: ${JSON.stringify(after)}`,
     );
     check(
-      existsSync(p.dir) && existsSync(local),
-      `the app's data was removed: ${p.dir} ${existsSync(p.dir)}, ${local} ${existsSync(local)}`,
+      !existsSync(p.dir) && !existsSync(local),
+      `the app's data is still there: ${p.dir} ${existsSync(p.dir)}, ${local} ${existsSync(local)}`,
     );
+    check(!regKeyExists(SETUP_RECORD), "the uninstaller left the setup's record of the install folder");
 
     const reinstalled = runSetup(setup);
     check(reinstalled.status === 0, `the second setup exited with ${reinstalled.status}: ${reinstalled.out}`);
@@ -2294,12 +2266,24 @@ async function install() {
         `making the junction ${junction}: ${made8.out}`,
       );
     }
-    const removed8 = runUninstaller(folder);
+    mkdirSync(join(local, "core"), { recursive: true });
+    writeFileSync(join(local, "core", "accounts.json"), "{}");
+    writeFileSync(
+      join(local, "connection.json"),
+      JSON.stringify({ mode: "local", url: "http://127.0.0.1:1" }),
+    );
+    writeFileSync(join(local, "cache.txt"), "the app's");
+    const removed8 = runUninstaller(folder, ["/KEEPDATA"]);
     say(
       `uninstall /S with junctions in bundled\\ and .pluxy-update-*: exit ${removed8.status}${removed8.out ? `: ${removed8.out}` : ""}; ${kept} ${existsSync(kept) ? "kept" : "removed"}`,
     );
     check(removed8.status === 0, `the uninstaller exited with ${removed8.status}: ${removed8.out}`);
     check(existsSync(kept), `the uninstaller followed a junction and removed ${kept}`);
+    check(
+      existsSync(join(local, "core", "accounts.json")) && existsSync(join(local, "connection.json")),
+      "the uninstaller given /KEEPDATA removed the sign-ins and settings",
+    );
+    check(!existsSync(join(local, "cache.txt")), "the uninstaller given /KEEPDATA kept the app's other data");
     const pending8 = restartDeletes(folder);
     check(!pending8, `the uninstall queued a delete at restart: ${pending8}`);
     check(

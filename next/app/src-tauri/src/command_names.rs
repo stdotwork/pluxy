@@ -83,4 +83,7 @@ pub const COMMANDS: &[&str] = &[
     "tailscale_action_run",
     "share_get",
     "share_set",
+    "removal_plan",
+    "removal_run",
+    "removal_finish",
 ];

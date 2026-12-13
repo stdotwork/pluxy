@@ -119,6 +119,22 @@ impl Store {
             sign_in: true,
         })
     }
+    pub fn remove_registration(&self) -> Result<bool, String> {
+        if !self.sign_in {
+            return Ok(false);
+        }
+        let entry = self.registration()?;
+        if !entry.exists {
+            return Ok(false);
+        }
+        if !entry.owned {
+            return Err(
+                "The sign-in entry belongs to you or another application; pluxy leaves it".into(),
+            );
+        }
+        self.uninstall()?;
+        Ok(true)
+    }
     #[cfg(not(windows))]
     fn registration(&self) -> Result<Registration, String> {
         let path = self.entry();
