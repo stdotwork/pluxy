@@ -96,6 +96,7 @@ type Manager struct {
 	lapsing            map[string]chan struct{}
 	spent              map[string]spentToken
 	stopping           bool
+	adding             sync.Mutex
 }
 
 type spentToken struct {

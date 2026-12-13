@@ -85,6 +85,12 @@ func (k *checks) result(id string) *server.AccountCheck {
 	return nil
 }
 
+func (k *checks) forget(id string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.entries, id)
+}
+
 func (k *checks) stop() {
 	k.mu.Lock()
 	k.stopped = true

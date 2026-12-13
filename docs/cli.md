@@ -668,7 +668,7 @@ needs nothing beyond the `--input` values reads nothing from standard input.
 | `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
 | `--update-existing` | when the sign-in is for an account pluxy already has, put it on that account instead of adding none |
 
-A sign-in for an account pluxy already has (the same upstream account, or the same key) adds no second
+A sign-in for an account pluxy already has (the same upstream account, or the same key for the same `base_url` and `proxy_url`) adds no second
 account: without `--update-existing` the command exits 6 with the error code `same_account`, names
 that account, and prints the `pluxy account finish <sign-in> --update-existing` command that puts the
 new sign-in on it, which works while core keeps the sign-in (10 minutes after it ended). With

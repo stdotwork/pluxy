@@ -220,8 +220,6 @@ func (s *Server) DropRefreshReplies(n int) {
 	s.dropReplies = n
 }
 
-// SlowRefreshReplies makes each refresh spend its refresh token and issue a new pair at once, as a
-// rotating provider does, then wait d before it answers, whether or not the caller still waits.
 func (s *Server) SlowRefreshReplies(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
