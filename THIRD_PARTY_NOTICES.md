@@ -48,8 +48,16 @@ removed when the new core in `next/` replaced it. `next/` keeps from it:
 - adapted: the model lists of the antigravity, claude, codex, devin, gemini, kimi, meta and xai
   extensions, made from its model catalog in `internal/registry/` (`models.json` and
   `devin_models.json`);
-- follows: the 256-character cut of an upstream error summary in `next/internal/route/sanitize.go`
-  follows `sdk/cliproxy/auth/selector.go`;
+- adapted: in `next/internal/scrub/scrub.go`, the patterns for a user and password in a URL, secret
+  query parameters, cookie and authorization lines, bearer and basic values and `sk-` and `ghp_`
+  keys, from the regular expressions of `sdk/cliproxy/auth/selector.go`, changed and extended; the
+  256-character cut of an upstream error summary in `next/internal/route/sanitize.go` follows the
+  same file;
+- adapted: inputs of test cases in `next/internal/scrub/scrub_test.go`, with expected results of
+  their own, from `TestExtractUpstreamErrorSummary_SanitizationAndTruncation` in
+  `sdk/api/handlers/handlers_error_response_test.go` and
+  `TestExtractUpstreamErrorSummary_AuthPackageDirectSanitization` in
+  `sdk/cliproxy/auth/conductor_selection_cooldown_test.go`;
 - adapted: the Codex `apply_patch` parameter schema and instruction text in
   `next/extensions/xai/patch.go` and `next/format/internal/clienttools/clienttools.go` are the
   constants of `internal/client/codex/apply-patch/tool.go` byte for byte, and the description each
