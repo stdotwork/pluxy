@@ -190,6 +190,26 @@ func (c *Core) t3CodeState() management.QuotaSourceTool {
 	return tool
 }
 
+func (c *Core) staleQuotaSource() *management.StaleClient {
+	if !t3CodeInstalled() {
+		return nil
+	}
+	rec, err := c.quotaSourceRecord()
+	if err != nil || rec == nil {
+		return nil
+	}
+	entry, err := readT3CodeSource(t3CodeSettingsPath())
+	if err != nil || entry == nil || entry.Kind != "http" {
+		return nil
+	}
+	u, err := c.quotaSourceURL(nil)
+	if err != nil || entry.URL == u {
+		return nil
+	}
+	return &management.StaleClient{ID: t3CodeTool, Name: t3CodeName, Config: homePath(userHomeDir(), t3CodeSettingsPath()),
+		CanConnect: true, ConnectedByPluxy: true, QuotaSource: true}
+}
+
 func (c *Core) ConnectT3Code() (management.QuotaSourceConnection, error) {
 	c.setup.toolsMu.Lock()
 	defer c.setup.toolsMu.Unlock()

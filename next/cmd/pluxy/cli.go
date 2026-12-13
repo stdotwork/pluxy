@@ -42,7 +42,7 @@ type opts struct {
 	since, until, by, account, provider, clientKey string
 	after, before, failed                          string
 	limit                                          int
-	yes, keepData                                  bool
+	yes, keepData, all                             bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string
@@ -95,6 +95,8 @@ var commands = []command{
 		run: runStatus},
 	{words: "reload", routes: []string{"POST /reload"}, summary: "reload the config file now",
 		run: runReload},
+	{words: "restart", routes: []string{"POST /restart"}, summary: "restart core in place to apply a pending address or TLS change",
+		run: runRestart},
 	{words: "request list", aliases: []string{"requests"}, routes: []string{"GET /requests"}, summary: "the requests core is serving now, oldest first",
 		run: runRequests},
 	eventsCommand,

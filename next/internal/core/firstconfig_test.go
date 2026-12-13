@@ -62,10 +62,14 @@ func TestPickPortFallsBackWhenTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	taken := held.Addr().(*net.TCPAddr).Port
+	nextFree := taken < 65535 && portFree(taken+1)
 	got, err := pickPort(-1, taken)
 	held.Close()
 	if err != nil || got == taken || got <= 0 {
 		t.Errorf("preferred port %d held: picked %d, %v; want another free port", taken, got, err)
+	}
+	if nextFree && got != taken+1 {
+		t.Errorf("preferred port %d held with %d free: picked %d, want %d", taken, taken+1, got, taken+1)
 	}
 	free, err := freePort()
 	if err != nil {

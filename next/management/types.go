@@ -45,21 +45,24 @@ type ExtensionStatus struct {
 }
 
 type Status struct {
-	SafeMode      bool                    `json:"safe_mode"`
-	FirstRun      bool                    `json:"first_run"`
-	Desired       Revision                `json:"desired"`
-	Active        Revision                `json:"active"`
-	Notices       []string                `json:"notices,omitempty"`
-	Extensions    []ExtensionStatus       `json:"extensions"`
-	Rules         []rules.SetStatus       `json:"rules,omitempty"`
-	Hooks         []hooks.PackageStatus   `json:"hooks,omitempty"`
-	Routers       []routers.PackageStatus `json:"routers,omitempty"`
-	Strategy      *StrategyStatus         `json:"strategy,omitempty"`
-	Version       string                  `json:"version"`
-	Commit        string                  `json:"commit"`
-	Built         string                  `json:"built"`
-	ManagementAPI int                     `json:"management_api"`
-	CoreID        string                  `json:"core_id"`
+	SafeMode           bool                    `json:"safe_mode"`
+	FirstRun           bool                    `json:"first_run"`
+	Desired            Revision                `json:"desired"`
+	Active             Revision                `json:"active"`
+	Notices            []string                `json:"notices,omitempty"`
+	Extensions         []ExtensionStatus       `json:"extensions"`
+	Rules              []rules.SetStatus       `json:"rules,omitempty"`
+	Hooks              []hooks.PackageStatus   `json:"hooks,omitempty"`
+	Routers            []routers.PackageStatus `json:"routers,omitempty"`
+	Strategy           *StrategyStatus         `json:"strategy,omitempty"`
+	Version            string                  `json:"version"`
+	Commit             string                  `json:"commit"`
+	Built              string                  `json:"built"`
+	ManagementAPI      int                     `json:"management_api"`
+	CoreID             string                  `json:"core_id"`
+	Listen             string                  `json:"listen,omitempty"`
+	ListenAfterRestart string                  `json:"listen_after_restart,omitempty"`
+	CanRestart         bool                    `json:"can_restart,omitempty"`
 }
 
 type StrategyStatus struct {
@@ -542,6 +545,17 @@ type Settings struct {
 	TLS                   TLSSettings               `json:"tls"`
 	TLSAfterRestart       *TLSSettings              `json:"tls_after_restart,omitempty"`
 	FromThisComputer      bool                      `json:"from_this_computer"`
+	CanRestart            bool                      `json:"can_restart,omitempty"`
+	StaleClients          []StaleClient             `json:"stale_clients,omitempty"`
+}
+
+type StaleClient struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Config           string `json:"config,omitempty"`
+	CanConnect       bool   `json:"can_connect,omitempty"`
+	ConnectedByPluxy bool   `json:"connected_by_pluxy,omitempty"`
+	QuotaSource      bool   `json:"quota_source,omitempty"`
 }
 
 type TLSSettings struct {
@@ -918,6 +932,11 @@ type SetupDoneReply struct {
 
 type StopReply struct {
 	Stopping bool `json:"stopping"`
+}
+
+type RestartReply struct {
+	Restarting bool   `json:"restarting"`
+	Listen     string `json:"listen,omitempty"`
 }
 
 type ClientPaste struct {

@@ -1,0 +1,301 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+type listenEnv struct {
+	c    *Core
+	h    http.Handler
+	ln   *fakeListeners
+	path string
+	addr string
+}
+
+func startListenEnv(t *testing.T, configure func(addr string) string) *listenEnv {
+	t.Helper()
+	addr := freeLoopbackAddr(t)
+	cfg := fmt.Sprintf(`{"listen":%q,"client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, addr)
+	if configure != nil {
+		cfg = configure(addr)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, cfg)
+	c, err := Start(Options{ConfigPath: path, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	e := &listenEnv{c: c, h: c.Management(), ln: newFakeListeners(t, addr), path: path, addr: addr}
+	c.SetListeners(e.ln)
+	c.SetCanRestart(true)
+	c.SetListenAddr(addr)
+	return e
+}
+
+func (e *listenEnv) settings(t *testing.T) management.Settings {
+	t.Helper()
+	rec := manageCall(t, e.h, http.MethodGet, "/settings", "")
+	var s management.Settings
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+		t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
+	}
+	return s
+}
+
+func (e *listenEnv) status(t *testing.T) management.Status {
+	t.Helper()
+	rec := manageCall(t, e.h, http.MethodGet, "/status", "")
+	var s management.Status
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
+		t.Fatalf("GET /status = %d %s", rec.Code, rec.Body)
+	}
+	return s
+}
+
+func (e *listenEnv) setListen(t *testing.T, addr string) (int, string) {
+	t.Helper()
+	rec := manageCall(t, e.h, http.MethodPatch, "/settings", fmt.Sprintf(`{"listen":%q}`, addr))
+	return rec.Code, rec.Body.String()
+}
+
+func TestListenChangeAppliesWithoutARestartWhereCoreOwnsItsListener(t *testing.T) {
+	e := startListenEnv(t, nil)
+	next := freeLoopbackAddr(t)
+
+	if code, body := e.setListen(t, next); code != http.StatusOK {
+		t.Fatalf("PATCH listen = %d %s", code, body)
+	}
+	s := e.settings(t)
+	if s.Listen != next || s.ListenAfterRestart != "" {
+		t.Errorf("settings: listen %q, after restart %q; want %q now and nothing waiting", s.Listen, s.ListenAfterRestart, next)
+	}
+	if st := e.status(t); st.Listen != next || st.ListenAfterRestart != "" || !st.CanRestart {
+		t.Errorf("status: listen %q, after restart %q, can restart %v", st.Listen, st.ListenAfterRestart, st.CanRestart)
+	}
+	if got := e.ln.Addrs(); !slices.Equal(got, []string{next}) {
+		t.Errorf("core answers on %v, want only %s", got, next)
+	}
+	if b, _ := os.ReadFile(e.path); !strings.Contains(string(b), `"listen":"`+next+`"`) && !strings.Contains(string(b), `"listen": "`+next+`"`) {
+		t.Errorf("the file does not hold the new address:\n%s", b)
+	}
+	resp, err := http.Get("http://" + next)
+	if err != nil {
+		t.Fatalf("nothing answers on the new address: %v", err)
+	}
+	resp.Body.Close()
+
+	again := freeLoopbackAddr(t)
+	if code, body := e.setListen(t, again); code != http.StatusOK {
+		t.Fatalf("second PATCH listen = %d %s", code, body)
+	}
+	if got := e.ln.Addrs(); !slices.Equal(got, []string{again}) {
+		t.Errorf("after a second change core answers on %v, want only %s", got, again)
+	}
+}
+
+func TestListenChangeWaitsForARestartWhereCoreCannotRebind(t *testing.T) {
+	t.Run("same port, other host", func(t *testing.T) {
+		port := strings.TrimPrefix(freeLoopbackAddr(t), "127.0.0.1:")
+		e := startListenEnv(t, func(string) string {
+			return fmt.Sprintf(`{"listen":"0.0.0.0:%s","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, port)
+		})
+		e.ln.mu.Lock()
+		e.ln.addrs = []string{"[::]:" + port}
+		e.ln.mu.Unlock()
+		e.c.SetListenAddr("[::]:" + port)
+		if code, body := e.setListen(t, "127.0.0.1:"+port); code != http.StatusOK {
+			t.Fatalf("PATCH listen = %d %s", code, body)
+		}
+		s := e.settings(t)
+		if s.Listen != "0.0.0.0:"+port || s.ListenAfterRestart != "127.0.0.1:"+port || !s.CanRestart {
+			t.Errorf("settings: listen %q, after restart %q, can restart %v", s.Listen, s.ListenAfterRestart, s.CanRestart)
+		}
+		if len(e.ln.listened()) != 0 {
+			t.Errorf("core opened %v for a change it cannot apply live", e.ln.listened())
+		}
+	})
+	t.Run("a listener another program handed over", func(t *testing.T) {
+		e := startListenEnv(t, nil)
+		e.c.SetInheritedListen(true)
+		next := freeLoopbackAddr(t)
+		if code, body := e.setListen(t, next); code != http.StatusOK {
+			t.Fatalf("PATCH listen = %d %s", code, body)
+		}
+		s := e.settings(t)
+		if s.Listen != e.addr || s.ListenAfterRestart != next {
+			t.Errorf("settings: listen %q, after restart %q; want %q and %q", s.Listen, s.ListenAfterRestart, e.addr, next)
+		}
+		if len(e.ln.listened()) != 0 {
+			t.Errorf("core opened %v on an inherited listener", e.ln.listened())
+		}
+	})
+}
+
+func TestListenChangeToAPortAnotherProgramHoldsIsRefusedAndChangesNothing(t *testing.T) {
+	e := startListenEnv(t, nil)
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	before, _ := os.ReadFile(e.path)
+	code, body := e.setListen(t, held.Addr().String())
+	if code != http.StatusConflict || !strings.Contains(body, "cannot listen on") {
+		t.Fatalf("PATCH listen on a held port = %d %s, want 409 conflict", code, body)
+	}
+	after, _ := os.ReadFile(e.path)
+	if string(before) != string(after) {
+		t.Errorf("the file changed:\n%s", after)
+	}
+	if s := e.settings(t); s.Listen != e.addr || s.ListenAfterRestart != "" {
+		t.Errorf("settings: listen %q, after restart %q", s.Listen, s.ListenAfterRestart)
+	}
+}
+
+func TestListenChangeThatTheFileWriteRefusesLeavesNothingOpen(t *testing.T) {
+	e := startListenEnv(t, nil)
+	next := freeLoopbackAddr(t)
+	rec := manageCall(t, e.h, http.MethodPatch, "/settings", fmt.Sprintf(`{"listen":%q,"base_hash":"not-the-file"}`, next))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("PATCH with a stale hash = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if got := e.ln.Addrs(); !slices.Equal(got, []string{e.addr}) {
+		t.Errorf("core answers on %v, want only %s", got, e.addr)
+	}
+	if e.c.takenAddress(next) {
+		t.Errorf("%s is still marked as taken", next)
+	}
+	if s := e.settings(t); s.Listen != e.addr || s.ListenAfterRestart != "" {
+		t.Errorf("settings: listen %q, after restart %q", s.Listen, s.ListenAfterRestart)
+	}
+}
+
+func TestListenChangeReportsToolsThatStillPointAtTheOldAddress(t *testing.T) {
+	home := setTestHome(t)
+	t.Setenv("PATH", t.TempDir())
+	addr := freeLoopbackAddr(t)
+	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
+		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://`+addr+`/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, fmt.Sprintf(`{"listen":%q,"client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`, addr))
+	writeTestFile(t, filepath.Join(StateDir(path), setupFileName), `{"format": 0, "first_run": false, "scanned_at": "2026-11-20T00:00:00Z", "found": {"clients": [{"id": "opencode", "name": "OpenCode", "installed": true, "config": "~/.config/opencode/opencode.jsonc", "state": "`+management.ClientStateConfigured+`"}], "sign_ins": [], "imports": [], "core": {"listen": "`+addr+`", "reachable_from_network": false}}}`)
+	c, err := Start(Options{ConfigPath: path, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	e := &listenEnv{c: c, h: c.Management(), ln: newFakeListeners(t, addr), path: path, addr: addr}
+	c.SetListeners(e.ln)
+	c.SetListenAddr(addr)
+
+	if s := e.settings(t); len(s.StaleClients) != 0 {
+		t.Fatalf("before the change %v point at an old address", s.StaleClients)
+	}
+	next := freeLoopbackAddr(t)
+	if code, body := e.setListen(t, next); code != http.StatusOK {
+		t.Fatalf("PATCH listen = %d %s", code, body)
+	}
+	var stale []string
+	for _, c := range e.settings(t).StaleClients {
+		stale = append(stale, c.ID)
+	}
+	if !slices.Equal(stale, []string{"opencode"}) {
+		t.Errorf("tools still pointing at the old address: %v, want [opencode]", stale)
+	}
+}
+
+func TestRestartAsksForARestartOnlyWhereCoreCanBeRestarted(t *testing.T) {
+	e := startListenEnv(t, nil)
+	e.c.SetCanRestart(false)
+	if rec := manageCall(t, e.h, http.MethodPost, "/restart", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("POST /restart on a core another program runs = %d %s, want 409", rec.Code, rec.Body)
+	}
+	select {
+	case <-e.c.RestartAsked():
+		t.Fatal("a refused restart was still asked for")
+	default:
+	}
+
+	e.c.SetCanRestart(true)
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	e.c.SetInheritedListen(true)
+	if code, _ := e.setListen(t, held.Addr().String()); code != http.StatusOK {
+		t.Fatalf("PATCH listen = %d", code)
+	}
+	if rec := manageCall(t, e.h, http.MethodPost, "/restart", ""); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "cannot listen on") {
+		t.Fatalf("POST /restart onto a held port = %d %s, want 422 refused", rec.Code, rec.Body)
+	}
+
+	free := freeLoopbackAddr(t)
+	if code, _ := e.setListen(t, free); code != http.StatusOK {
+		t.Fatalf("PATCH listen = %d", code)
+	}
+	rec := manageCall(t, e.h, http.MethodPost, "/restart", "")
+	var reply management.RestartReply
+	if rec.Code != http.StatusAccepted || json.Unmarshal(rec.Body.Bytes(), &reply) != nil || !reply.Restarting || reply.Listen != free {
+		t.Fatalf("POST /restart = %d %s, want 202 restarting on %s", rec.Code, rec.Body, free)
+	}
+	select {
+	case <-e.c.RestartAsked():
+	case <-time.After(time.Second):
+		t.Fatal("core did not ask for a restart")
+	}
+}
+
+func TestListenChangeReportsT3CodeAndConnectingAgainFollowsTheAddress(t *testing.T) {
+	home := setTestHome(t)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("T3CODE_HOME", filepath.Join(home, "t3"))
+	if err := os.MkdirAll(filepath.Join(home, "t3", "userdata"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := startListenEnv(t, nil)
+	if _, err := e.c.ConnectT3Code(); err != nil {
+		t.Fatal(err)
+	}
+	stale := func() []management.StaleClient { return e.settings(t).StaleClients }
+	if got := stale(); len(got) != 0 {
+		t.Fatalf("right after connecting, stale = %+v", got)
+	}
+
+	next := freeLoopbackAddr(t)
+	if code, body := e.setListen(t, next); code != http.StatusOK {
+		t.Fatalf("PATCH listen = %d %s", code, body)
+	}
+	got := stale()
+	if len(got) != 1 || got[0].ID != t3CodeTool || !got[0].QuotaSource || !got[0].CanConnect {
+		t.Fatalf("after the change stale = %+v, want T3 Code as a quota source that can be connected", got)
+	}
+	read, err := readT3CodeSource(t3CodeSettingsPath())
+	if err != nil || read == nil || strings.Contains(read.URL, next) {
+		t.Fatalf("T3 Code's source = %+v, %v; want the old address", read, err)
+	}
+
+	rec := manageCall(t, e.h, http.MethodPost, "/setup/quota-source/t3code/connect", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect T3 Code = %d %s", rec.Code, rec.Body)
+	}
+	read, err = readT3CodeSource(t3CodeSettingsPath())
+	if err != nil || read == nil || !strings.Contains(read.URL, next) {
+		t.Fatalf("T3 Code's source = %+v, %v; want the new address %s", read, err, next)
+	}
+	if got := stale(); len(got) != 0 {
+		t.Errorf("after connecting again stale = %+v", got)
+	}
+}

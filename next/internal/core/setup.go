@@ -412,6 +412,31 @@ func (c *Core) setupCoreTarget() (string, bool) {
 	return listen, cfg.TLS.Enable
 }
 
+func (c *Core) staleClients() []management.StaleClient {
+	if c.setup == nil {
+		return nil
+	}
+	_, _, _, found := c.setup.snapshot()
+	c.setup.markConnect(found.Clients)
+	var stale []management.StaleClient
+	if t3 := c.staleQuotaSource(); t3 != nil {
+		stale = append(stale, *t3)
+	}
+	for _, cl := range found.Clients {
+		if cl.State != management.ClientStateNeedsUpdate {
+			continue
+		}
+		stale = append(stale, management.StaleClient{
+			ID:               cl.ID,
+			Name:             cl.Name,
+			Config:           cl.Config,
+			CanConnect:       cl.CanConnect,
+			ConnectedByPluxy: cl.ConnectedByPluxy,
+		})
+	}
+	return stale
+}
+
 func (c *Core) Setup(ctx context.Context) management.Setup {
 	firstRun, scanning, scannedAt, found := c.setup.snapshot()
 	c.liveImports(found.Imports)

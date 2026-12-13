@@ -10,4 +10,17 @@
     white-space: nowrap;
     vertical-align: bottom;
   }
+  .network-stale {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+  .network-stale-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+  .network-stale-manual {
+    margin: calc(var(--s) * 1.5) 0 0;
+  }
 }

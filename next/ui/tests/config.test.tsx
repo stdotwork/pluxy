@@ -739,7 +739,7 @@ test("remote management and listen rows say what they are in plain words, with t
   expect(listen.textContent).toContain("0.0.0.0:7589 lets any computer that can reach it connect");
   expect(withClass(listen, "setting-note")).toHaveLength(0);
   const who = all(net.root, "section").find((s) => attribute(s, "aria-label") === "Who can reach pluxy");
-  expect(who?.textContent).toContain("Changes here are used the next time pluxy starts.");
+  expect(who?.textContent).toContain("Address and port");
   expect(withClass(listen, "setting-key")[0]?.textContent).toBe("listen");
   expect(listenField(net.root).value).toBe("127.0.0.1:8317");
 });
@@ -861,6 +861,20 @@ test("a listen address is sent alone on Enter, and a new one says it waits for a
   const r = row(root, "Address and port");
   expect(listenField(root).value).toBe("0.0.0.0:8317");
   expect(r.textContent).toContain("Saved. Until pluxy restarts, it answers at 127.0.0.1:8317.");
+});
+
+test("a listen address that applied at once names what else needs the new address", async () => {
+  const applied = { ...SETTINGS, listen: "127.0.0.1:9001" };
+  const w = world((c) => (c.method === "PATCH" ? { status: 200, body: applied } : undefined));
+  const { root } = await w.network();
+  expect(root.textContent).not.toContain("T3 Code");
+  await type(listenField(root), "127.0.0.1:9001");
+  await enter(listenField(root));
+  expect(patchesIn(w.calls)).toEqual([{ listen: "127.0.0.1:9001" }]);
+  expect(row(root, "Address and port").textContent).not.toContain("Until pluxy restarts");
+  expect(root.textContent).toContain(
+    "Programs pluxy cannot update itself, such as T3 Code on another computer, need the new address: 127.0.0.1:9001",
+  );
 });
 
 test("text that is not an address and a port is not sent, and says what to type", async () => {

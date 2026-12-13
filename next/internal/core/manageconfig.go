@@ -336,21 +336,30 @@ func tlsView(t server.TLSFiles) management.TLSSettings {
 	return management.TLSSettings{Enable: t.Enable, Cert: t.Cert, Key: t.Key}
 }
 
+func pendingListen(snap *snapshot, running string) string {
+	file := snap.fileListen
+	if file == "" || file == running || sameAddress(file, running) {
+		return ""
+	}
+	if portOf(file) == "0" && file == snap.Config.Listen {
+		return ""
+	}
+	return file
+}
+
 func (c *Core) settingsFor(r *http.Request) settingsView {
 	snap := c.cur.Load()
 	v := settings(snap.Config)
 	v.Hash = snap.hash
 	v.FromThisComputer = server.FromThisMachine(r)
 	v.Listen, _ = c.setupCoreTarget()
+	v.CanRestart = c.canRestart.Load()
+	v.StaleClients = c.staleClients()
 	if snap.fileTLS != snap.Config.TLS {
 		t := tlsView(snap.fileTLS)
 		v.TLSAfterRestart = &t
 	}
-	if b, err := private.ReadFile(c.opts.ConfigPath); err == nil {
-		if file, err := server.ParseConfig(b, c.opts.ConfigPath); err == nil && file.Listen != snap.Config.Listen && file.Listen != v.Listen {
-			v.ListenAfterRestart = file.Listen
-		}
-	}
+	v.ListenAfterRestart = pendingListen(snap, v.Listen)
 	return v
 }
 
@@ -796,6 +805,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
 			return
 		}
+		want := ""
 		for i, ch := range changes {
 			switch ch.Setting.Name {
 			case "proxy_url":
@@ -805,10 +815,13 @@ func (c *Core) handleConfig(m *server.Management) {
 				}
 			case "listen":
 				var sent string
-				if ch.Value != nil && json.Unmarshal(ch.Value, &sent) == nil && strings.TrimSpace(sent) != c.Config().Listen {
-					if err := checkListenAddress(sent); err != nil {
-						respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
-						return
+				if ch.Value != nil && json.Unmarshal(ch.Value, &sent) == nil {
+					want = strings.TrimSpace(sent)
+					if want != c.Config().Listen {
+						if err := checkListenAddress(sent); err != nil {
+							respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
+							return
+						}
 					}
 				}
 			case "routing.strategy":
@@ -823,6 +836,15 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		changes = slices.DeleteFunc(changes, func(ch configdoc.Change) bool { return ch.Setting == nil })
+		var move *listenMove
+		if want != "" {
+			c.switchMu.Lock()
+			defer c.switchMu.Unlock()
+			if move, err = c.prepareListen(want); err != nil {
+				c.writeChangeError(w, err)
+				return
+			}
+		}
 		tlsChange := slices.ContainsFunc(changes, func(ch configdoc.Change) bool { return strings.HasPrefix(ch.Setting.Name, "tls.") })
 		err = c.writeConfigFor(r, "management API: settings", func(cur []byte) ([]byte, error) {
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
@@ -856,9 +878,11 @@ func (c *Core) handleConfig(m *server.Management) {
 			return out, nil
 		})
 		if err != nil {
+			c.abandonListen(move)
 			c.writeChangeError(w, err)
 			return
 		}
+		c.finishListen(move)
 		v := c.settingsFor(r)
 		w.Header().Set("ETag", etag(v.Hash))
 		respond.JSON(w, http.StatusOK, v)
