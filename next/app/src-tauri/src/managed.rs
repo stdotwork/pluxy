@@ -325,7 +325,7 @@ pub fn run_core(
 
 fn init_config(program: &File, name: &Path, path: &Path) -> Result<(), String> {
     let mut cmd = core_command(program, name)?;
-    cmd.args(["init", "-port", "0", "-config"].map(std::ffi::OsStr::new))
+    cmd.args(["init", "-config"].map(std::ffi::OsStr::new))
         .args([path.as_os_str()]);
     #[cfg(unix)]
     let (status, said) = {
@@ -753,6 +753,10 @@ impl ManagedCore {
 
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    pub fn set_base(&mut self, base: String) {
+        self.base = base;
     }
 
     pub fn pid(&self) -> u32 {
@@ -1300,7 +1304,7 @@ mod tests {
         let core = script(
             &dir,
             &format!(
-                "echo \"$@\" >> '{}'\n[ \"$1\" = init ] || exit 2\nprintf '{{\"listen\":\"127.0.0.1:1\",\"management_key\":\"from-init\"}}' > \"$5\"",
+                "echo \"$@\" >> '{}'\n[ \"$1\" = init ] || exit 2\nprintf '{{\"listen\":\"127.0.0.1:1\",\"management_key\":\"from-init\"}}' > \"$3\"",
                 args.display()
             ),
         );
@@ -1313,7 +1317,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(&args).unwrap(),
-            format!("init -port 0 -config {}\n", path.display())
+            format!("init -config {}\n", path.display())
         );
         fs::write(
             &path,
