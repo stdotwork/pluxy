@@ -436,6 +436,14 @@
     gap: calc(var(--s) * 2);
   }
 
+  .back-to-setup {
+    padding: calc(var(--s) * 3) calc(var(--s) * 7) 0;
+  }
+
+  .shell[data-frame="rail"] .back-to-setup {
+    padding-inline: calc(var(--s) * 4);
+  }
+
   .frame-actions {
     display: flex;
     flex-wrap: wrap;

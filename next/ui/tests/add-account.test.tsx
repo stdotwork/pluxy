@@ -303,7 +303,7 @@ test("the four main kinds are tiles and the other providers sit under More", asy
   const page = await w.mount(<AddAccountPage />);
   const titles = () =>
     withAttr(page.root, "data-part", "provider-tile").map((n) => attr(n, "data-extension"));
-  expect(titles()).toEqual(["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/openai-compatible"]);
+  expect(titles()).toEqual(["pluxy/claude", "pluxy/codex", "pluxy/xai", "pluxy/gemini"]);
   const more = must(
     buttons(page.root).find((b) => b.textContent.includes("More AI services")),
     "More AI services",
@@ -314,10 +314,10 @@ test("the four main kinds are tiles and the other providers sit under More", asy
   expect(titles()).toEqual([
     "pluxy/claude",
     "pluxy/codex",
-    "pluxy/gemini",
-    "pluxy/openai-compatible",
     "pluxy/xai",
+    "pluxy/gemini",
     "pluxy/kimi",
+    "pluxy/openai-compatible",
     "pluxy/devin",
   ]);
   await click(must(tile(page.root, "Kimi Code"), "Kimi Code tile"));

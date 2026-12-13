@@ -41,8 +41,10 @@ import {
 } from "./home.helpers";
 import { Activity } from "./homeActivity";
 import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
-import { MAIN_KINDS } from "./setup.helpers";
+import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+
+const HOME_KINDS = 4;
 
 const t = strings("home", {
   title: "Home",
@@ -325,6 +327,8 @@ function NoAccounts(props: { setup?: Setup }) {
   const reminded = laterPending(host);
   const tools = props.setup?.found.clients.filter((c) => c.installed && c.state !== "unchecked") ?? [];
   const where = (id: string) => `#/add-account?provider=${encodeURIComponent(id)}`;
+  const offered = props.setup ? installOrder(props.setup) : undefined;
+  const kinds = offered ? [...offered.main, ...offered.more].slice(0, HOME_KINDS) : [];
   return (
     <div class="home-empty">
       <Empty
@@ -333,11 +337,11 @@ function NoAccounts(props: { setup?: Setup }) {
         actions={reminded ? undefined : <LinkButton href="#/setup">{t("guidedSetup")}</LinkButton>}
       />
       <ul class="home-kinds" aria-label={noAccountsTitle()}>
-        {MAIN_KINDS.map((k) => (
+        {kinds.map((k) => (
           <li key={k.id}>
             <a class="home-kind" href={where(k.id)}>
               <ProviderMark extension={k.id} />
-              <span>{k.title}</span>
+              <span>{kindTitle(k)}</span>
             </a>
           </li>
         ))}

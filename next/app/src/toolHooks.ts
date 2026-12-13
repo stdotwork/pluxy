@@ -50,7 +50,7 @@ export function toolHooks(input: ToolHooksInput): {
     setup: {
       ...common,
       before: [FIRST.rail[0] ?? ""],
-      toolAction: remote ? undefined : toolAction(agents, view, input.loadDevice, true),
+      toolAction: remote ? undefined : toolAction(agents, view, input.loadDevice),
     },
     tool: {
       localPage: (id) => (remote ? undefined : localToolPage(id, agents)),
