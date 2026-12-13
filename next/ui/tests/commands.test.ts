@@ -127,7 +127,7 @@ describe("what it lists", () => {
   test("an account is listed by the name pages show, opens its page, and says its provider and condition", () => {
     expect(accounts.map((c) => [c.label, c.hint, c.href])).toEqual([
       ["Studio Max", "Claude · Serving", "#/accounts/studio-max"],
-      ["pro-main", "Codex · Turned off", "#/accounts/pro-main"],
+      ["pro-main", "ChatGPT (Codex) · Turned off", "#/accounts/pro-main"],
       ["wo***@e***.com", "Claude · Serving", "#/accounts/work%40example.com"],
     ]);
   });

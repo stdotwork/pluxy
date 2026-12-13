@@ -635,6 +635,6 @@ test("the model select groups the pool's chat models by provider", async () => {
   });
   const m = await open("#/tools/claude-code", w);
   const groups = descend(m.root).filter((n) => n.localName === "optgroup");
-  expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "Codex", "xAI"]);
+  expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
   expect(groups[2]?.textContent).toBe("grok-4");
 });

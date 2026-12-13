@@ -1,6 +1,16 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api";
-import { accountCondition, conditionWord, ProviderMark, providerId, providerName, useNaming } from "../parts";
+import {
+  accountCondition,
+  conditionWord,
+  knownProvider,
+  ProviderMark,
+  providerAccount,
+  providerId,
+  providerName,
+  providerPools,
+  useNaming,
+} from "../parts";
 import { strings } from "../strings";
 import { Button, Notice, useKit } from "../ui";
 import { AddAccountPage } from "./addAccount";
@@ -25,7 +35,8 @@ const t = strings("setupAccounts", {
   using: "Taking the sign-in…",
   useFailed: "pluxy could not take the sign-in: {error}",
   moved: "pluxy took the sign-in and Codex now goes through pluxy.",
-  one: "Add another {provider} account and pluxy pools them: it shares the work and moves on when one runs out.",
+  one: "Add another {account} and pluxy pools them: it shares the work and moves on when one runs out.",
+  addKey: "Add",
   pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
   poolCount: { one: "{count} account", other: "{count} accounts, pooled" },
   asideCount: "{count} kept aside",
@@ -99,6 +110,7 @@ function Provider(props: {
   const naming = useNaming(s.accounts);
   const { id } = props.kind;
   const provider = props.kind.title ?? providerName(id);
+  const pooling = providerPools(id);
   const pools = poolsOf(id, s);
   const count = pools.reduce((n, p) => n + p.accounts.length, 0);
   const first = pools[0];
@@ -152,7 +164,7 @@ function Provider(props: {
           </Button>
         ) : (
           <Button variant={count === 0 ? "primary" : "quiet"} onClick={() => props.onOpen(true)}>
-            {count === 0 ? t("signIn") : t("addAnother")}
+            {count === 0 ? t(knownProvider(id)?.keyOnly ? "addKey" : "signIn") : t("addAnother")}
           </Button>
         )}
       </div>
@@ -174,7 +186,7 @@ function Provider(props: {
             <p class="setup-provider-label">{t(pool.kind === "api_key" ? "apiKey" : "subscription")}</p>
           )}
           <PoolBar accounts={pool.accounts} running={s.running} />
-          {i === 0 && serving.length >= 2 && (
+          {i === 0 && pooling && serving.length >= 2 && (
             <p class="setup-provider-note" data-part="setup-pooled">
               {t("pooled", {
                 provider,
@@ -182,8 +194,10 @@ function Provider(props: {
               })}
             </p>
           )}
-          {i === 0 && serving.length === 1 && pool.accounts.length === 1 && (
-            <p class="setup-provider-note">{t("one", { provider })}</p>
+          {i === 0 && pooling && serving.length === 1 && pool.accounts.length === 1 && (
+            <p class="setup-provider-note">
+              {t("one", { account: props.kind.account ?? providerAccount(id) })}
+            </p>
           )}
           {i === 0 && serving.length === 0 && <p class="setup-provider-note">{t("servingNone")}</p>}
           {i > 0 && (

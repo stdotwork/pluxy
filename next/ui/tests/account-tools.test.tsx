@@ -674,7 +674,7 @@ test("when a provider reports no limits, the limits card names the provider and 
     reply: (c) => (c.method === "GET" && isQuotaRead(c.path) ? { status: 422 } : undefined),
   });
   await painted();
-  expect(page.text()).toContain("xAI doesn't report quota for it.");
+  expect(page.text()).toContain("Grok (xAI) doesn't report quota for it.");
   expect(
     all(page.root, "div").filter((n) => n.attributes.some((a) => a.name === "role" && a.value === "meter")),
   ).toHaveLength(0);

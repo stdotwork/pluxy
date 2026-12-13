@@ -17,7 +17,7 @@ test("a known provider has its mark, any other its initial in a colour that stay
   expect(other).toContain(`data-series="${seriesOf("aurora")}"`);
   expect(seriesOf("aurora")).toBe(seriesOf("aurora"));
   expect(renderToString(<ProviderMark extension="pluxy/codex" named />)).toContain(
-    'role="img" aria-label="Codex"',
+    'role="img" aria-label="ChatGPT (Codex)"',
   );
 });
 
