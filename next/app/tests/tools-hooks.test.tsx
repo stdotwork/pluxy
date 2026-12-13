@@ -5,14 +5,13 @@ import { agentPages, toolAction } from "../src/agentPages";
 import type { DeviceCatalog, DevicePackage } from "../src/device";
 import { ownersOf } from "../src/keyOwners";
 import { toolHooks } from "../src/toolHooks";
-import { AddonAction, addonStatus, cameFromSetup, leftSetup, runAddon, SetupReturn } from "../src/toolRows";
+import { AddonAction, addonStatus, runAddon } from "../src/toolRows";
 import { restoreDom } from "./fakeDom";
 import { mount, never } from "./pageMount";
 
 afterEach(() => {
   restoreDom();
   Reflect.deleteProperty(globalThis, "location");
-  leftSetup();
 });
 
 const catalog = (...packages: [string, boolean][]): DeviceCatalog => ({
@@ -200,17 +199,13 @@ describe("Connect with add-on install and turn-on", () => {
     expect(opened).toBe(1);
   });
 
-  test("turned on from setup's step 2, Connect opens #/tools/<id>?do=connect with the way back to setup", async () => {
+  test("turned on from setup's step 2, Connect opens #/tools/<id>?do=connect", async () => {
     const off = catalog(["pluxy/claude-code", false]);
-    const m = await mount(
-      toolAction(agents, { catalog: off, offers: [] }, () => {}, true)(client("claude-code")),
-      {
-        device_enable: () => catalog(["pluxy/claude-code", true]),
-      },
-    );
+    const m = await mount(toolAction(agents, { catalog: off, offers: [] }, () => {})(client("claude-code")), {
+      device_enable: () => catalog(["pluxy/claude-code", true]),
+    });
     await m.click("Connect");
     expect(location.hash).toBe("#/tools/claude-code?do=connect");
-    expect(cameFromSetup()).toBe(true);
   });
 
   test("Disconnect button on a configured row navigates to #/tools/<id>?do=disconnect", async () => {
@@ -241,39 +236,6 @@ describe("Connect with add-on install and turn-on", () => {
     reply.done({ status: 200 });
     await first;
     expect(addonStatus("t/once")).toEqual({});
-  });
-});
-
-describe("Back to setup", () => {
-  const pressed = async (fromSetup: boolean) => {
-    const on = catalog(["pluxy/claude-code", true]);
-    const m = await mount(
-      toolAction(agents, { catalog: on, offers: [] }, () => {}, fromSetup)(client("claude-code")),
-    );
-    await m.click("Connect");
-    await m.show(<SetupReturn />);
-    return m;
-  };
-
-  test("a tool's page opened by Connect from step 2 shows the strip, and links back to setup", async () => {
-    const m = await pressed(true);
-    expect(location.hash).toBe("#/tools/claude-code?do=connect");
-    expect(m.text()).toContain("Setting up pluxy.");
-    expect(m.text()).toContain("Back to setup");
-  });
-
-  test("a page opened from Tools shows none", async () => {
-    const m = await pressed(false);
-    expect(m.text()).not.toContain("Back to setup");
-    expect(cameFromSetup()).toBe(false);
-  });
-
-  test("it goes when the person leaves the tool's page", async () => {
-    const m = await pressed(true);
-    await m.show(<p>another page</p>);
-    expect(cameFromSetup()).toBe(false);
-    await m.show(<SetupReturn />);
-    expect(m.text()).not.toContain("Back to setup");
   });
 });
 

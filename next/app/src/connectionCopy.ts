@@ -23,6 +23,12 @@ export const FIRST = {
 
 export const FORM = {
   address: "Address",
+  lookTailscale: "Look on my Tailscale network",
+  lookingTailscale: "Looking…",
+  foundTailscale: "Found on your Tailscale network. Choose one to fill in its address:",
+  foundNone: "No pluxy you can manage was found on your Tailscale network.",
+  lookFailed: "Could not look on the Tailscale network.",
+  useWay: "{name}, {url}",
   certificate: "It uses a certificate I made myself",
   certificateFile: "Certificate authority file",
   certificateHint:

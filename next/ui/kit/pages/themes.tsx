@@ -120,7 +120,7 @@ const t = strings("themes", {
   tooLarge: "The file is over {limit} KiB.",
   customCss: "Custom CSS",
   customCssAbout:
-    "Turn it off if CSS hides a control. If this switch is hidden, add ?safe to the end of the page's address.",
+    "Turn it off if a custom style hides a control. If this switch is hidden too, add ?safe to the end of the address in your browser's address bar and press Enter.",
   ownCssOn: "{name} adds its own CSS.",
   ownCssOff: "{name} adds its own CSS, turned off with custom CSS.",
   yourCss: "Your CSS",

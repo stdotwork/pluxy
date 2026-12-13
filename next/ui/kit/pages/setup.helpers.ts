@@ -22,7 +22,14 @@ export type Results = Record<
   { status: "done" | "error" | "unverified"; error?: string; gate?: Gate }
 >;
 
-const MAIN_IDS = ["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/openai-compatible"] as const;
+const MAIN_IDS = [
+  "pluxy/claude",
+  "pluxy/codex",
+  "pluxy/antigravity",
+  "pluxy/xai",
+  "pluxy/gemini",
+  "pluxy/openai-compatible",
+] as const;
 
 export const MAIN_KINDS: readonly { id: string; title: string; phrase: string; account: string }[] =
   MAIN_IDS.map((id) => ({
@@ -45,20 +52,9 @@ export function providerPicks(setup: Setup): SetupPick[] {
   return setup.picks.filter((pick) => pick.kind === "provider");
 }
 
-export function kindGroups(setup: Setup): { found: SetupPick[]; main: SetupPick[]; more: SetupPick[] } {
-  const picks = providerPicks(setup);
-  const found = picks.filter((pick) => pick.suggested);
-  const shown = new Set(found.map((pick) => pick.id));
-  const main = MAIN_KINDS.flatMap((kind) =>
-    picks.filter((pick) => pick.id === kind.id && !shown.has(pick.id)),
-  );
-  for (const pick of main) shown.add(pick.id);
-  return { found, main, more: picks.filter((pick) => !shown.has(pick.id)) };
-}
-
 export function orderedKinds(setup: Setup): SetupPick[] {
-  const { found, main, more } = kindGroups(setup);
-  return [...found, ...main, ...more];
+  const { main, more } = installOrder(setup);
+  return [...main, ...more];
 }
 
 export function isInstalled(pick: SetupPick, results: Results): boolean {
@@ -300,25 +296,14 @@ export function resumeStep(facts: SetupFacts): StepId {
   return steps.find((s) => !stepDone(s, facts) && !stepSkipped(s, facts.setup)) ?? "done";
 }
 
-const INSTALL_ORDER = [
-  "pluxy/claude",
-  "pluxy/codex",
-  "pluxy/gemini",
-  "pluxy/openai-compatible",
-  "pluxy/xai",
-  "pluxy/antigravity",
-];
+const INSTALL_ORDER = MAIN_KINDS.map((kind) => kind.id);
 
 export function installOrder(setup: Setup): { main: SetupPick[]; more: SetupPick[]; extras: SetupPick[] } {
   const offered = setup.picks.filter((p) => p.kind !== "client");
   const providers = offered.filter((p) => p.kind === "provider");
-  const rank = (p: SetupPick) => {
-    const at = INSTALL_ORDER.indexOf(p.id);
-    return at < 0 ? INSTALL_ORDER.length : at;
-  };
-  const found = providers.filter((p) => p.installed || p.suggested).sort((a, b) => rank(a) - rank(b));
-  const ranked = INSTALL_ORDER.flatMap((id) => providers.filter((p) => p.id === id && !found.includes(p)));
-  const main = [...found, ...ranked];
+  const ranked = INSTALL_ORDER.flatMap((id) => providers.filter((p) => p.id === id));
+  const found = providers.filter((p) => (p.installed || p.suggested) && !ranked.includes(p));
+  const main = [...ranked, ...found];
   return {
     main,
     more: providers.filter((p) => !main.includes(p)),

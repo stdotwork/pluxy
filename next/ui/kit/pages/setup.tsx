@@ -238,6 +238,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
     if (open) rememberLater(host);
     else forgetLater(host);
     options?.onFinish?.();
+    kit.setupFinished?.();
     location.hash = "#/";
     kit.setupFirstRun?.(false);
   };
