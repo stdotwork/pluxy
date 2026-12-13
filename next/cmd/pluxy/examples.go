@@ -38,6 +38,9 @@ var commandExamples = map[string][]example{
 	"reload": {
 		{"pluxy reload", "read the config file again after you edited it"},
 	},
+	"restart": {
+		{"pluxy restart", "restart core in place to apply a new address or TLS change that waits for a restart"},
+	},
 	"request list": {
 		{"pluxy request list", "the requests core is serving now, with the trace ID that pluxy request cancel takes"},
 	},
@@ -368,6 +371,7 @@ var commandExamples = map[string][]example{
 	"client connect": {
 		{"pluxy client connect claude-code", "point Claude Code on this computer at pluxy; the old settings are kept"},
 		{"pluxy client connect codex --model gpt-6.1", "connect Codex, starting with this model"},
+		{"pluxy client connect --all", "point every connected tool that still has pluxy's old address at the current one"},
 	},
 	"client disconnect": {
 		{"pluxy client disconnect claude-code", "put Claude Code's settings back as they were"},

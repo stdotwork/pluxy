@@ -188,7 +188,7 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 | Flag | What it does |
 | --- | --- |
 | `-config <file>` | Where to write the config (default: `config.json` in pluxy's home; when the current folder has a `config.json`, that one). |
-| `-port <n>` | The port core listens on (default: `7589`, or a free port when 7589 is taken; `0`: a free port). |
+| `-port <n>` | The port core listens on (default: `7589`, or the next free port when 7589 is taken; `0`: a free port). |
 | `-json` | Print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as `{"error":{"code","message"}}`. |
 
 ### `pluxy version`
@@ -352,11 +352,15 @@ asked, decided, fell back to core's own routing, ran past its budget, found no f
 time and failed, how often core did not ask it while its breaker was open (those requests fell back
 too), its p50 and p99 time, whether its breaker is open, and its last failure. When
 `routing.strategy` names a package's strategy that no package that is turned on offers, it says so
-and which built-in strategy routes meanwhile.
+and which built-in strategy routes meanwhile. The line `answers at <address>` says where core answers now; when the config holds another address that waits for a restart, it adds `<address> is saved for the next restart` (and, when core can restart itself, that running `pluxy restart` applies it).
 
 ### `pluxy reload`
 
 Reload the config file now.
+
+### `pluxy restart`
+
+Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core finishes the requests it is serving, stops, reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. It prints the address core will answer at, and when that address is a change, that `pluxy client connect --all` points the tools connected with it at the new address. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
 
 ### `pluxy stop`
 
@@ -454,6 +458,8 @@ one pair; a word without `=` exits 2. A name given twice, or also as the start o
 with its new value. Core's refusal of a name or value is exit 2, with the close names when the name
 is not a setting, and of a setting a CLIProxyAPI `config.yaml` has no place for (409 `conflict`)
 exit 6. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
+
+After a change of `listen`, standard error carries notes on what the new address leaves behind: that the address applied at once or waits for a restart (`pluxy restart` applies it), the coding tools that are not set up for it (`pluxy client connect --all` updates them, T3 Code on this computer included), and that programs pluxy cannot update itself, such as T3 Code on another computer, need the new address.
 
 ## Setup and coding tools
 
@@ -616,12 +622,13 @@ Print what to paste into a client tool's config to point it at core. A tool plux
 | `--key-id <value>` | client key ID from pluxy key list to reference |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
-### `pluxy client connect <tool>`
+### `pluxy client connect [tool]`
 
-Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build` and `hermes` (`grok` and `hermes-agent` name the last two too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first. `pluxy client disconnect <tool>` puts the files back and removes what connect added.
+Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build` and `hermes` (`grok` and `hermes-agent` name the last two too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy client disconnect <tool>` puts the files back and removes what connect added.
 
 | Flag | What it does |
 | --- | --- |
+| `--all` | update every tool that is not set up for the address core answers at now |
 | `--label <value>` | a name for the client key made for the tool (default: the tool's name) |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
