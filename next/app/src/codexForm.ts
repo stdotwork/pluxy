@@ -38,19 +38,14 @@ export type ReadBack =
       provider: string | null;
       model: string | null;
       profile: string | null;
-      remote_compaction: boolean;
       agents: Agents;
       models: Model[];
       approval_model: string;
-      catalog_by: "url" | "file";
     };
-
-export const byUrl = (r: ReadBack | undefined): boolean => r?.state !== "refused" && r?.catalog_by === "url";
 
 export interface Form {
   model: string;
   approval: string;
-  compaction: boolean;
   agents: Agents;
   models: Model[];
 }
@@ -58,7 +53,6 @@ export interface Form {
 export const fresh = (): Form => ({
   model: "",
   approval: "",
-  compaction: false,
   agents: { enabled: true, max_threads: null, model: "", effort: "", interrupt: true },
   models: [],
 });
@@ -68,7 +62,6 @@ export function fromFile(r: ReadBack): Form {
   return {
     model: r.model ?? "",
     approval: r.approval_model,
-    compaction: r.remote_compaction,
     agents: r.agents,
     models: r.models,
   };
@@ -88,19 +81,10 @@ export const withImported = (form: Form, found: readonly Model[]): Form => ({
   models: [...form.models, ...found.filter((f) => !form.models.some((h) => h.slug === f.slug))],
 });
 
-export const connectInputByUrl = (form: Form, createFolder?: unknown) => ({
-  ...(createFolder ? { create_folder: createFolder } : {}),
-  catalog: "url",
-  model: form.model.trim(),
-  remote_compaction: form.compaction,
-  agents: form.agents,
-});
-
 export const connectInput = (form: Form, createFolder?: unknown) => ({
   ...(createFolder ? { create_folder: createFolder } : {}),
   model: form.model.trim(),
   approval_model: form.approval,
-  remote_compaction: form.compaction,
   agents: form.agents,
   models: form.models.map(({ system_prompt_chars: _, system_prompt, ...m }) => ({
     ...m,

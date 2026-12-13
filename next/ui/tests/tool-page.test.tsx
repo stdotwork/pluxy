@@ -318,6 +318,35 @@ test("changes list names base_url, path and model from paste, and model select c
   expect(w.calls.some((c) => c.path === "/setup/clients/claude-code/test")).toBe(false);
 });
 
+test("a connected tool still offers the model picker, and Connect again sends the model picked", async () => {
+  const connected = { ...CLAUDE, state: "configured" as const, connected_by_pluxy: true };
+  const w = world({
+    clients: [connected],
+    models: ["claude-sonnet-4-5", "claude-opus-4-5"],
+    connect: (call) => ({
+      status: 200,
+      body: {
+        client: connected,
+        files: [{ path: "~/.claude/settings.json", change: "changed" }],
+        model: (call.body as { model?: string } | undefined)?.model,
+      },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  const select = all(m.root, "select")[0] as FakeNode;
+  expect(select).toBeDefined();
+  expect(buttons(m.root).map((b) => b.textContent.trim())).not.toContain("Connect again");
+  select.value = "claude-opus-4-5";
+  await act(async () => {
+    select.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(m.root.textContent).toContain("Starts Claude Code with claude-opus-4-5.");
+  await click(button(m.root, "Connect again"));
+  const connectCall = w.calls.find((c) => c.path === "/setup/clients/claude-code/connect");
+  expect(connectCall?.body).toEqual({ label: "Claude Code", model: "claude-opus-4-5" });
+});
+
 test("changes list shows the no-models sentence when paste has no model", async () => {
   const w = world({ models: [] });
   const m = await open("#/tools/claude-code", w);

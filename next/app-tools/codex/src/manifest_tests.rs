@@ -33,7 +33,7 @@ fn the_manifest_has_the_setup_tools_standard_shape() {
         MANIFEST,
         &Shape {
             id: "pluxy/codex-setup",
-            targets: 2,
+            targets: 3,
             writes: &["apply", "clear", "restore"],
             pinned: &["apply", "clear", "restore"],
             reads: &["preview", "import", "status", "recipe"],

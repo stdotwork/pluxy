@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
 import { Button, ConfirmButton, Notice, PageHead, Switch, useAction, useKit } from "../../ui/kit/ui";
@@ -20,10 +20,8 @@ import {
 } from "./clientPage";
 import {
   type Agents,
-  byUrl,
   CLIENT,
   connectInput,
-  connectInputByUrl,
   type Form,
   fresh,
   fromFile,
@@ -42,11 +40,10 @@ const t = strings("codex", {
   fileRoot: "In a folder",
   configPath: "config.toml",
   catalogPath: "Model list file",
+  authPath: "Sign-in file (auth.json)",
   pathHint: "A full path; a link (as stow makes) is followed and kept.",
   root: "Folder",
   rootHint: "A full path, such as your CODEX_HOME; the folder may be a link (as chezmoi can make).",
-  providerChange:
-    'Codex 0.167 and later lists conversations from every provider when you resume, so past conversations stay listed after Connect. Older Codex, "codex fork" and "codex exec resume" list only the provider in use, so conversations started with {provider} are not listed there. A past conversation keeps the provider it started with when resumed. The app does not change past conversations.',
   profile: "The Codex profile {profile} is in use and may override these settings.",
   models: "Models",
   model: "Default model",
@@ -56,8 +53,6 @@ const t = strings("codex", {
   approvalNote: "Answers Codex's automatic approval requests.",
   approvalDefault: "Codex's default",
   approvalMissing: "This model is no longer in the model list. pluxy keeps the setting.",
-  compaction: "Remote compaction",
-  compactionNote: "Off unless you turn it on. Compacts on the server; turn it off if compacting fails.",
   subagents: "Subagents",
   subEnabled: "Use subagents",
   subEnabledNote: "Lets Codex start subagents with its multi-agent tools.",
@@ -71,8 +66,6 @@ const t = strings("codex", {
   subInterruptNote: "Adds a message the model sees when a subagent is interrupted.",
   catalog: "Model list",
   catalogNote: "The models Codex lists. Only models Codex has a template for are imported.",
-  catalogByUrl: "Codex reads its models from pluxy each time it starts. Add or change them in pluxy.",
-  heldNoServed: "pluxy serves no model yet. Add an account in pluxy, then choose a default model.",
   count: { one: "{count} model", other: "{count} models" },
   importModels: "Import models from pluxy",
   noTemplate: "Codex has no template for: {models}",
@@ -261,6 +254,7 @@ export function CodexPage() {
   const [where, setWhere] = useState<"default" | "files" | "root">("default");
   const [configPath, setConfigPath] = useState("");
   const [catalogPath, setCatalogPath] = useState("");
+  const [authPath, setAuthPath] = useState("");
   const [root, setRoot] = useState("");
   const [form, setForm] = useState<Form>(fresh);
   const [read, setRead] = useState<Form>(fresh);
@@ -268,12 +262,13 @@ export function CodexPage() {
   const [appPath, setAppPath] = useState("");
   const selection =
     where === "files"
-      ? { targets: [{ file: configPath.trim() }, { file: catalogPath.trim() }] }
+      ? { targets: [{ file: configPath.trim() }, { file: catalogPath.trim() }, { file: authPath.trim() }] }
       : where === "root"
         ? {
             targets: [
               { root: root.trim(), path: "config.toml" },
               { root: root.trim(), path: "pluxy-model-catalog.json" },
+              { root: root.trim(), path: "auth.json" },
             ],
           }
         : {};
@@ -282,11 +277,12 @@ export function CodexPage() {
     name: t("title"),
     scan: "codex",
     selection,
-    previewWith: (found) => (found?.version ? { codex_version: found.version } : {}),
     isDefault: where === "default",
     canRead:
       where === "default" ||
-      (where === "files" ? configPath.trim() !== "" && catalogPath.trim() !== "" : root.trim() !== ""),
+      (where === "files"
+        ? configPath.trim() !== "" && catalogPath.trim() !== "" && authPath.trim() !== ""
+        : root.trim() !== ""),
     settings: (p) => p.settings,
     onRead: (p) => {
       const f = fromFile(p.settings);
@@ -318,22 +314,10 @@ export function CodexPage() {
       return r;
     });
   const unmade = s.preview?.create_folder;
-  const url = byUrl(s.settings as ReadBack | undefined);
-  const served = s.served.data?.models ?? [];
-  const input = () => (url ? connectInputByUrl(form, unmade) : connectInput(form, unmade));
-  const slugs = url ? served.map((m) => m.id) : form.models.map((m) => m.slug);
-  const first = (served.find((m) => m.extension === "pluxy/codex") ?? served[0])?.id ?? "";
-  useEffect(() => {
-    if (!url || form.model.trim() !== "" || first === "") return;
-    setForm((f) => ({ ...f, model: first }));
-    setRead((f) => ({ ...f, model: first }));
-  }, [url, form.model, first]);
+  const input = () => connectInput(form, unmade);
+  const slugs = form.models.map((m) => m.slug);
   const held =
-    slugs.length === 0
-      ? [t(url ? "heldNoServed" : "heldNoModels")]
-      : slugs.includes(form.model.trim())
-        ? []
-        : [t("heldModel")];
+    slugs.length === 0 ? [t("heldNoModels")] : slugs.includes(form.model.trim()) ? [] : [t("heldModel")];
   const dirty = JSON.stringify(form) !== JSON.stringify(read);
   const st =
     s.settings?.state === "refused"
@@ -347,9 +331,6 @@ export function CodexPage() {
   const lines = st && (
     <>
       {unmade && !s.stale && <p>{t("firstRun")}</p>}
-      {!unmade && st.provider !== "pluxy" && st.state !== "configured" && (
-        <p class="muted">{t("providerChange", { provider: st.provider ?? "openai" })}</p>
-      )}
       {st.profile && <Notice tone="warn">{t("profile", { profile: st.profile })}</Notice>}
     </>
   );
@@ -384,33 +365,24 @@ export function CodexPage() {
               ))}
             </select>
           </SettingRow>
-          {!url && (
-            <SettingRow name={t("approval")} description={t("approvalNote")}>
-              <select
-                aria-label={t("approval")}
-                value={form.approval}
-                onChange={(e) => edit({ approval: e.currentTarget.value })}
-              >
-                <option value="">{t("approvalDefault")}</option>
-                {[...slugs, ...(form.approval && !slugs.includes(form.approval) ? [form.approval] : [])].map(
-                  (m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ),
-                )}
-              </select>
-              {form.approval && !slugs.includes(form.approval) && (
-                <small class="tool-unserved">{t("approvalMissing")}</small>
+          <SettingRow name={t("approval")} description={t("approvalNote")}>
+            <select
+              aria-label={t("approval")}
+              value={form.approval}
+              onChange={(e) => edit({ approval: e.currentTarget.value })}
+            >
+              <option value="">{t("approvalDefault")}</option>
+              {[...slugs, ...(form.approval && !slugs.includes(form.approval) ? [form.approval] : [])].map(
+                (m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ),
               )}
-            </SettingRow>
-          )}
-          <SettingRow name={t("compaction")} description={t("compactionNote")}>
-            <Switch
-              label={t("compaction")}
-              checked={form.compaction}
-              onChange={(on) => edit({ compaction: on })}
-            />
+            </select>
+            {form.approval && !slugs.includes(form.approval) && (
+              <small class="tool-unserved">{t("approvalMissing")}</small>
+            )}
           </SettingRow>
           <details class="tool-more tool-more-inner">
             <summary>{t("subagents")}</summary>
@@ -469,36 +441,28 @@ export function CodexPage() {
               />
             </SettingRow>
           </details>
-          {url ? (
-            <SettingRow name={t("catalog")} description={t("catalogByUrl")}>
-              <span class="muted">{t("count", { count: slugs.length })}</span>
-            </SettingRow>
-          ) : (
-            <>
-              <SettingRow name={t("catalog")} description={t("catalogNote")}>
-                <span class="tool-inline">
-                  <span class="muted">{t("count", { count: form.models.length })}</span>
-                  <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-                    {t("importModels")}
-                  </Button>
-                </span>
-              </SettingRow>
-              {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
-              {missing.length > 0 && (
-                <Notice tone="warn">{t("noTemplate", { models: missing.join(", ") })}</Notice>
-              )}
-              <div class="tool-models">
-                {form.models.map((m, i) => (
-                  <ModelEditor
-                    key={m.slug}
-                    m={m}
-                    onChange={(n) => edit({ models: form.models.map((x, j) => (j === i ? n : x)) })}
-                    onRemove={() => edit({ models: form.models.filter((_, j) => j !== i) })}
-                  />
-                ))}
-              </div>
-            </>
+          <SettingRow name={t("catalog")} description={t("catalogNote")}>
+            <span class="tool-inline">
+              <span class="muted">{t("count", { count: form.models.length })}</span>
+              <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
+                {t("importModels")}
+              </Button>
+            </span>
+          </SettingRow>
+          {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
+          {missing.length > 0 && (
+            <Notice tone="warn">{t("noTemplate", { models: missing.join(", ") })}</Notice>
           )}
+          <div class="tool-models">
+            {form.models.map((m, i) => (
+              <ModelEditor
+                key={m.slug}
+                m={m}
+                onChange={(n) => edit({ models: form.models.map((x, j) => (j === i ? n : x)) })}
+                onRemove={() => edit({ models: form.models.filter((_, j) => j !== i) })}
+              />
+            ))}
+          </div>
         </Section>
       )}
       {s.addon === "on" && (
@@ -558,6 +522,13 @@ export function CodexPage() {
                     hint={t("pathHint")}
                     value={catalogPath}
                     onInput={setCatalogPath}
+                    disabled={s.locked}
+                  />
+                  <Text
+                    label={t("authPath")}
+                    hint={t("pathHint")}
+                    value={authPath}
+                    onInput={setAuthPath}
                     disabled={s.locked}
                   />
                 </>

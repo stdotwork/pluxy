@@ -101,16 +101,14 @@ func clientSnippet(tool, baseURL, key, model string) (ClientSnippet, bool) {
 		}
 		s.Files = []ClientSnippetFile{{displayPath("~/.claude/settings.json"), prettyJSON(doc)}}
 	case "codex":
-		head := "model_provider = \"pluxy\"\n"
+		head := ""
 		if model != "" {
-			head += fmt.Sprintf("model = %q\n", model)
+			head = fmt.Sprintf("model = %q\n", model)
 		}
-		s.Files = []ClientSnippetFile{{displayPath("~/.codex/config.toml"), fmt.Sprintf(`%s
-[model_providers.pluxy]
-name = "pluxy"
-base_url = %q
-wire_api = "responses"
-experimental_bearer_token = %q`, head, codexBaseURL(base), key)}}
+		s.Files = []ClientSnippetFile{
+			{displayPath("~/.codex/config.toml"), fmt.Sprintf("%sopenai_base_url = %q", head, codexBaseURL(base))},
+			{displayPath("~/.codex/auth.json"), prettyJSON(map[string]string{"auth_mode": "apikey", "OPENAI_API_KEY": key})},
+		}
 		s.Note = codexTOMLNote
 	case "opencode":
 		m := cmp.Or(model, ModelPlaceholder)

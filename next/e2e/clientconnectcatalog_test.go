@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/next/extensions/codex/codextest"
 )
 
-func TestClientConnectCodexByTheCatalogURL(t *testing.T) {
+func TestClientConnectCodexKeepsItsProviderAndListsTheModelsFromAFile(t *testing.T) {
 	home := t.TempDir()
 	fakeBin := t.TempDir()
 	writeFakeTool(t, fakeBin, "codex", "codex-cli 0.170.0")
@@ -51,7 +50,7 @@ func TestClientConnectCodexByTheCatalogURL(t *testing.T) {
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
 	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
-	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": created\n") {
+	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": created\n") || !strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": created\n") {
 		t.Fatalf("pluxy client connect codex: %s", r)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
@@ -59,35 +58,49 @@ func TestClientConnectCodexByTheCatalogURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := string(b)
-	if !strings.Contains(config, "model_catalog_url = \""+base+"/v1/models\"") || strings.Contains(config, "model_catalog_json") {
+	if !strings.Contains(config, "openai_base_url = \""+base+"/v1\"") || !strings.Contains(config, `model_catalog_json = "pluxy-model-catalog.json"`) ||
+		strings.Contains(config, "model_provider") || strings.Contains(config, "model_catalog_url") {
 		t.Fatalf("codex config:\n%s", config)
 	}
-	if _, err := os.Stat(filepath.Join(home, ".codex", "pluxy-model-catalog.json")); !os.IsNotExist(err) {
-		t.Errorf("a model list file was written: %v", err)
+	var listed struct {
+		Models []struct {
+			Slug string `json:"slug"`
+		} `json:"models"`
 	}
-	key := regexp.MustCompile(`experimental_bearer_token = "([^"]+)"`).FindStringSubmatch(config)
-	if key == nil {
-		t.Fatalf("no key in the codex config:\n%s", config)
+	catalog, err := os.ReadFile(filepath.Join(home, ".codex", "pluxy-model-catalog.json"))
+	if err != nil || json.Unmarshal(catalog, &listed) != nil {
+		t.Fatalf("the model list file: %v\n%s", err, catalog)
+	}
+	var slugs []string
+	for _, m := range listed.Models {
+		slugs = append(slugs, m.Slug)
+	}
+	if !slices.Contains(slugs, "gpt-6.1-sol") || !slices.Contains(slugs, "gpt-6-luna") {
+		t.Errorf("the model list file lists %v, want the models pluxy serves", slugs)
+	}
+	var sign struct {
+		Mode string `json:"auth_mode"`
+		Key  string `json:"OPENAI_API_KEY"`
+	}
+	signIn, _ := os.ReadFile(filepath.Join(home, ".codex", "auth.json"))
+	if json.Unmarshal(signIn, &sign) != nil || sign.Mode != "apikey" || sign.Key == "" {
+		t.Fatalf("auth.json:\n%s", signIn)
 	}
 
-	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models?client_version=0.170.0", nil)
-	req.Header.Set("Authorization", "Bearer "+key[1])
+	req, _ := http.NewRequest(http.MethodGet, base+"/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+sign.Key)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	var got struct{ Models []map[string]any }
-	if err := json.Unmarshal(body, &got); err != nil || resp.StatusCode != http.StatusOK || len(got.Models) != 2 {
-		t.Fatalf("the catalog at the URL written for Codex: %d %s", resp.StatusCode, body)
-	}
-	if got.Models[0]["slug"] != "gpt-6.1-sol" || got.Models[1]["slug"] != "gpt-6-luna" || got.Models[0]["base_instructions"] != "Instructions of gpt-6.1-sol" {
-		t.Errorf("the catalog served for Codex: %s", body)
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("core refuses the key written for Codex: %d %s", resp.StatusCode, body)
 	}
 
 	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
-	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": removed\n") {
+	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": removed\n") || !strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": removed\n") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
 	}
 }

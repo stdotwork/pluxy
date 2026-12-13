@@ -1,3 +1,4 @@
+mod auth;
 mod catalog;
 mod config;
 
@@ -12,16 +13,18 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const SET: &str = "codex";
+const AUTH_SET: &str = "codex-auth";
 
 const CATALOG: usize = 1;
+const AUTH: usize = 2;
 
-const FILES: [&str; 2] = ["config.toml", catalog::FILE];
+const FILES: [&str; 3] = ["config.toml", catalog::FILE, auth::FILE];
 
 struct Codex;
 
 const FOLDER_VAR: &str = "CODEX_HOME";
 
-fn default_files(base: &Base) -> Result<(PathBuf, [PathBuf; 2]), Error> {
+fn default_files(base: &Base) -> Result<(PathBuf, [PathBuf; 3]), Error> {
     let folder = base.folder(FOLDER_VAR, ".codex")?;
     let files = FILES.map(|name| folder.join(name));
     Ok((folder, files))
@@ -31,7 +34,7 @@ fn absent(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
-fn unmade(folder: &Path, files: &[PathBuf; 2]) -> Result<Value, Error> {
+fn unmade(folder: &Path, files: &[PathBuf; 3]) -> Result<Value, Error> {
     let parent = folder.parent().unwrap_or(folder);
     let real = std::fs::canonicalize(parent)
         .map_err(|e| Error::unavailable(format!("{}: {e}", parent.display())))?;
@@ -54,7 +57,7 @@ fn unmade(folder: &Path, files: &[PathBuf; 2]) -> Result<Value, Error> {
 }
 
 enum Default {
-    Files([Selection; 2]),
+    Files([Selection; 3]),
     Unmade { folder: PathBuf, targets: Value },
 }
 
@@ -95,12 +98,12 @@ fn is_unmade(input: &Value) -> bool {
 
 const CHANGED: &str = "a configuration file";
 
-const TARGETS: &str = "targets holds config.toml and the model catalog";
+const TARGETS: &str = "targets holds config.toml, the model catalog and auth.json";
 
 fn selections(input: &Value, base: &Base) -> Result<Default, Error> {
     match input.get("targets") {
         None => default_selections(base),
-        Some(_) => targets::<_, 2>(input, TARGETS, Selection::from_json).map(Default::Files),
+        Some(_) => targets::<_, 3>(input, TARGETS, Selection::from_json).map(Default::Files),
     }
 }
 
@@ -157,11 +160,12 @@ impl Merge for Checked {
 fn settings_of(
     config: Option<&[u8]>,
     catalog: Option<&[u8]>,
+    auth: Option<&[u8]>,
     base_url: Option<&str>,
-    codex_version: Option<&str>,
 ) -> Value {
     let read = || -> Result<Value, Error> {
-        let mut read = config::read_back(config, base_url, codex_version)?;
+        let sign = auth::read(auth)?;
+        let mut read = config::read_back(config, &sign, base_url)?;
         let cat = catalog::read_back(catalog)?;
         read["models"] = cat["models"].clone();
         read["approval_model"] = cat["approval_model"].clone();
@@ -171,20 +175,20 @@ fn settings_of(
 }
 
 fn leaves(target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
-    if target == CATALOG {
+    if target == CATALOG || target == AUTH {
         json_leaves(bytes)
     } else {
         config::leaves(bytes)
     }
 }
 
-fn listed_models(input: &Value, model: &str) -> Result<Vec<catalog::Model>, Error> {
+fn listed_models(input: &Value) -> Result<Vec<catalog::Model>, Error> {
     let list = input["models"]
         .as_array()
-        .filter(|l| (1..=catalog::MODELS_MAX).contains(&l.len()))
+        .filter(|l| l.len() <= catalog::MODELS_MAX)
         .ok_or_else(|| {
             Error::invalid_request(format!(
-                "models lists 1 to {} catalog models: import them from the core first",
+                "models lists at most {} catalog models",
                 catalog::MODELS_MAX
             ))
         })?;
@@ -200,31 +204,20 @@ fn listed_models(input: &Value, model: &str) -> Result<Vec<catalog::Model>, Erro
             )));
         }
     }
-    if !models.iter().any(|m| m.slug == model) {
-        return Err(Error::invalid_request(format!(
-            "the model {model} is not in the catalog"
-        )));
-    }
     Ok(models)
 }
 
-fn settings(
-    input: &Value,
-    key: &str,
-    sels: &[Selection; 2],
-) -> Result<(config::Settings, Vec<catalog::Model>, String), Error> {
+struct Connection {
+    settings: config::Settings,
+    key: Secret,
+    models: Vec<catalog::Model>,
+    approval: String,
+}
+
+fn settings(input: &Value, key: &str, sels: &[Selection; 3]) -> Result<Connection, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
     check_base_url(base)?;
     check_key(key)?;
-    let by_url = match input["catalog"].as_str() {
-        None | Some("file") => false,
-        Some("url") => true,
-        Some(c) => {
-            return Err(Error::invalid_request(format!(
-                "catalog is file or url, not {c:?}"
-            )))
-        }
-    };
     let short = |field: &str, may_be_empty: bool| -> Result<String, Error> {
         let s = input[field].as_str().unwrap_or_default().trim().to_string();
         if (s.is_empty() && !may_be_empty)
@@ -239,16 +232,7 @@ fn settings(
     };
     let model = short("model", false)?;
     let approval = short("approval_model", true)?;
-    if by_url && !approval.is_empty() {
-        return Err(Error::invalid_request(
-            "approval_model is part of the model list file: with catalog url, Codex reads the models from pluxy",
-        ));
-    }
-    let models = if by_url {
-        Vec::new()
-    } else {
-        listed_models(input, &model)?
-    };
+    let models = listed_models(input)?;
     let a = &input["agents"];
     let agents = config::Agents {
         enabled: a["enabled"].as_bool().unwrap_or(true),
@@ -283,22 +267,36 @@ fn settings(
         },
         interrupt: a["interrupt"].as_bool().unwrap_or(true),
     };
-    Ok((
-        config::Settings {
+    Ok(Connection {
+        settings: config::Settings {
             base_url: config::base_url_of(base),
-            key: Secret::new(key),
             model,
-            catalog: if by_url {
-                config::Catalog::Url(config::catalog_url_of(base))
-            } else {
-                config::Catalog::File(catalog_setting(&sels[0], &sels[1]))
-            },
-            remote_compaction: input["remote_compaction"].as_bool().unwrap_or(false),
+            catalog: (!models.is_empty()).then(|| catalog_setting(&sels[0], &sels[1])),
             agents,
         },
+        key: Secret::new(key),
         models,
         approval,
-    ))
+    })
+}
+
+fn applied_in(tx: &Transactions, set: &str, pins: &[Pin]) -> Result<bool, Error> {
+    let sels: Vec<Selection> = pins.iter().map(|p| p.selection.clone()).collect();
+    Ok(tx.preview(set, &sels)?["applied"].as_bool() == Some(true))
+}
+
+fn joined(first: Value, second: Value, field: &str) -> Value {
+    let mut all = first[field].as_array().cloned().unwrap_or_default();
+    all.extend(second[field].as_array().cloned().unwrap_or_default());
+    Value::Array(all)
+}
+
+fn preview_sets(tx: &Transactions, sels: &[Selection; 3]) -> Result<Value, Error> {
+    let mut v = tx.preview(SET, &sels[..AUTH])?;
+    let auth = tx.preview(AUTH_SET, &sels[AUTH..])?;
+    v["targets"] = joined(v.clone(), auth.clone(), "targets");
+    v["edited"] = joined(v.clone(), auth, "edited");
+    Ok(v)
 }
 
 fn preview(
@@ -308,7 +306,6 @@ fn preview(
     base: impl Into<Base>,
 ) -> Result<Value, Error> {
     let base_url = input["base_url"].as_str();
-    let version = input["codex_version"].as_str();
     let sels = match selections(input, &base.into())? {
         Default::Files(sels) => sels,
         Default::Unmade { folder, targets } => {
@@ -316,20 +313,27 @@ fn preview(
                 "set": SET,
                 "targets": targets,
                 "applied": false,
-                "edited": [false, false],
-                "settings": settings_of(None, None, base_url, version),
+                "edited": [false, false, false],
+                "settings": settings_of(None, None, None, base_url),
                 "create_folder": folder,
             }))
         }
     };
     let tx = Transactions::new(vault, data);
-    let (mut v, [config, catalog]) = pinned_read(CHANGED, || {
-        let v = tx.preview(SET, &sels)?;
-        let (_, a) = Target::resolve(&sels[0])?.read_now()?;
-        let (_, b) = Target::resolve(&sels[1])?.read_now()?;
-        Ok((v, [a, b]))
+    let (mut v, [config, catalog, auth]) = pinned_read(CHANGED, || {
+        let v = preview_sets(&tx, &sels)?;
+        let mut images = [None, None, None];
+        for (image, sel) in images.iter_mut().zip(&sels) {
+            *image = Target::resolve(sel)?.read_now()?.1;
+        }
+        Ok((v, images))
     })?;
-    v["settings"] = settings_of(config.as_deref(), catalog.as_deref(), base_url, version);
+    v["settings"] = settings_of(
+        config.as_deref(),
+        catalog.as_deref(),
+        auth.as_deref(),
+        base_url,
+    );
     Ok(v)
 }
 
@@ -346,14 +350,18 @@ fn apply(
         .and_then(Value::as_str)
         .ok_or_else(|| Error::invalid_request("key names no secret the app delivered"))?;
     let Some(asked) = input.get("create_folder") else {
-        let pins = targets::<_, 2>(input, TARGETS, Pin::from_json)?;
-        let sels = [pins[0].selection.clone(), pins[1].selection.clone()];
-        let (s, models, approval) = settings(input, key, &sels)?;
-        return write(vault, data, &pins, &s, &models, &approval);
+        let pins = targets::<_, 3>(input, TARGETS, Pin::from_json)?;
+        let sels = [
+            pins[0].selection.clone(),
+            pins[1].selection.clone(),
+            pins[2].selection.clone(),
+        ];
+        let c = settings(input, key, &sels)?;
+        return write(vault, data, &pins, &c);
     };
     let (folder, files) = default_files(&base.into())?;
     let sels = files.clone().map(Selection::File);
-    let (s, models, approval) = settings(input, key, &sels)?;
+    let c = settings(input, key, &sels)?;
     let expected = unmade(&folder, &files)?;
     if *asked != json!(folder) || input["targets"] != expected {
         return Err(Error::invalid_request(
@@ -362,7 +370,7 @@ fn apply(
     }
     let made = make_folder(&folder)?;
     let r = (|| {
-        let mut pins = Vec::with_capacity(2);
+        let mut pins = Vec::with_capacity(3);
         for (i, sel) in sels.iter().enumerate() {
             let p = Target::resolve(sel)?.pin;
             if json!(p.target) != expected[i]["target"] || p.link.is_some() || p.sha256.is_some() {
@@ -373,8 +381,8 @@ fn apply(
             }
             pins.push(p);
         }
-        let pins: [Pin; 2] = pins.try_into().expect("two files");
-        write(vault, data, &pins, &s, &models, &approval)
+        let pins: [Pin; 3] = pins.try_into().expect("three files");
+        write(vault, data, &pins, &c)
     })();
     if r.is_err() && made {
         let _ = std::fs::remove_dir(&folder);
@@ -385,22 +393,65 @@ fn apply(
 fn write(
     vault: &dyn Vault,
     data: PathBuf,
-    pins: &[Pin; 2],
-    s: &config::Settings,
-    models: &[catalog::Model],
-    approval: &str,
+    pins: &[Pin; 3],
+    c: &Connection,
 ) -> Result<Value, Error> {
-    Transactions::new(vault, data).apply(
+    let tx = Transactions::new(vault, data);
+    let files = tx.apply(
         SET,
-        pins,
-        &|i, _, before| match (i, &s.catalog) {
-            (0, _) => config::apply(before, s).map(Some),
-            (_, config::Catalog::Url(_)) => Ok(before.map(<[u8]>::to_vec)),
-            _ => catalog::apply(before, models, approval).map(Some),
+        &pins[..AUTH],
+        &|i, _, before| match i {
+            0 => config::apply(before, &c.settings).map(Some),
+            _ if c.models.is_empty() => Ok(before.map(<[u8]>::to_vec)),
+            _ => catalog::apply(before, &c.models, &c.approval).map(Some),
         },
         &Checked,
         &mut |_| {},
-    )
+    )?;
+    let sign = tx.apply(
+        AUTH_SET,
+        &pins[AUTH..],
+        &|_, _, before| auth::apply(before, &c.key).map(Some),
+        &auth::Checked,
+        &mut |_| {},
+    )?;
+    Ok(json!({
+        "outcome": if files["outcome"] == "applied" || sign["outcome"] == "applied" {
+            "applied"
+        } else {
+            "unchanged"
+        },
+        "changed": joined(files, sign, "changed"),
+    }))
+}
+
+fn undo(
+    tx: &Transactions,
+    pins: &[Pin; 3],
+    run: impl Fn(&str, &[Pin], &dyn Merge) -> Result<Value, Error>,
+) -> Result<Value, Error> {
+    let sign = applied_in(tx, AUTH_SET, &pins[AUTH..])?;
+    let files = applied_in(tx, SET, &pins[..AUTH])?;
+    let mut out = json!({"changed": []});
+    if sign {
+        out = run(AUTH_SET, &pins[AUTH..], &auth::Checked)?;
+    }
+    if files || !sign {
+        let r = run(SET, &pins[..AUTH], &Checked)?;
+        out["changed"] = joined(out.clone(), r.clone(), "changed");
+        out["outcome"] = r["outcome"].clone();
+    }
+    Ok(out)
+}
+
+fn clear(tx: &Transactions, pins: &[Pin; 3]) -> Result<Value, Error> {
+    undo(tx, pins, |set, pins, merge| {
+        tx.clear(set, pins, merge, &mut |_| {})
+    })
+}
+
+fn restore(tx: &Transactions, pins: &[Pin; 3]) -> Result<Value, Error> {
+    undo(tx, pins, |set, pins, _| tx.restore(set, pins, &mut |_| {}))
 }
 
 fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
@@ -443,16 +494,13 @@ impl Handler for Codex {
             "preview" => preview(call, data_dir()?, input, base()),
             "import" => catalog::import(&input["models"]),
             "apply" => apply(call, data_dir()?, input, &call.secrets, base()),
-            "clear" => Transactions::new(call, data_dir()?).clear(
-                SET,
-                &targets::<_, 2>(input, TARGETS, Pin::from_json)?,
-                &Checked,
-                &mut |_| {},
+            "clear" => clear(
+                &Transactions::new(call, data_dir()?),
+                &targets::<_, 3>(input, TARGETS, Pin::from_json)?,
             ),
-            "restore" => Transactions::new(call, data_dir()?).restore(
-                SET,
-                &targets::<_, 2>(input, TARGETS, Pin::from_json)?,
-                &mut |_| {},
+            "restore" => restore(
+                &Transactions::new(call, data_dir()?),
+                &targets::<_, 3>(input, TARGETS, Pin::from_json)?,
             ),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => recipe(

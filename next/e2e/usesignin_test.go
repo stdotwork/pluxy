@@ -122,15 +122,23 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	}
 
 	code, out := c.use(t, "codex")
-	if code != http.StatusOK || out["account"] != usedSignInAccount || out["removed"] != c.authPath() || out["connected"] == nil || out["problem"] != nil {
+	if code != http.StatusOK || out["account"] != usedSignInAccount || out["connected"] == nil || out["problem"] != nil {
 		t.Fatalf("use = %d %v", code, out)
 	}
-	if _, err := os.Stat(c.authPath()); !os.IsNotExist(err) {
-		t.Errorf("auth.json is still there: %v", err)
+	kept, err := os.ReadFile(c.authPath())
+	var sign struct {
+		AuthMode string `json:"auth_mode"`
+		Key      string `json:"OPENAI_API_KEY"`
+		Tokens   struct {
+			Refresh string `json:"refresh_token"`
+		} `json:"tokens"`
+	}
+	if err != nil || json.Unmarshal(kept, &sign) != nil || sign.AuthMode != "apikey" || !strings.HasPrefix(sign.Key, "sk-") || sign.Tokens.Refresh != "rt-first" {
+		t.Errorf("auth.json = %q, %v; want pluxy's key in it and Codex's tokens kept beside it", kept, err)
 	}
 	toml, err := os.ReadFile(filepath.Join(c.home, ".codex", "config.toml"))
-	if err != nil || !strings.Contains(string(toml), `model_provider = "pluxy"`) || !strings.Contains(string(toml), c.base) {
-		t.Errorf("config.toml = %q, %v; want Codex pointed at %s", toml, err, c.base)
+	if err != nil || !strings.Contains(string(toml), `openai_base_url = "`+c.base+`/v1"`) || strings.Contains(string(toml), "model_provider") {
+		t.Errorf("config.toml = %q, %v; want Codex's own provider pointed at %s", toml, err, c.base)
 	}
 	var list struct {
 		Accounts []struct{ ID, Extension, State string }
@@ -150,7 +158,7 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	newer := codexAuthJSON("second")
 	c.writeAuth(t, newer)
-	if code, out := c.use(t, "codex"); code != http.StatusOK || out["account"] != usedSignInAccount || out["removed"] != c.authPath() {
+	if code, out := c.use(t, "codex"); code != http.StatusOK || out["account"] != usedSignInAccount || out["problem"] != nil {
 		t.Fatalf("press with a newer sign-in than pluxy's = %d %v", code, out)
 	}
 	if got := c.storedAccess(t, usedSignInAccount); got != accessOf(t, newer) {
@@ -162,7 +170,7 @@ func TestUseCodexSignInMovesItIntoPluxy(t *testing.T) {
 	if err := os.Chtimes(c.authPath(), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := c.use(t, "codex"); code != http.StatusOK || out["removed"] != c.authPath() {
+	if code, out := c.use(t, "codex"); code != http.StatusOK || out["problem"] != nil {
 		t.Fatalf("press with an older sign-in than pluxy's = %d %v", code, out)
 	}
 	if got := c.storedAccess(t, usedSignInAccount); got != accessOf(t, newer) {
@@ -219,7 +227,7 @@ func TestUseCodexSignInLeavesTheFileWhenItCannot(t *testing.T) {
 	}
 	c.writeAuth(t, file)
 	code, out := c.use(t, "codex")
-	if problem, _ := out["problem"].(string); code != http.StatusOK || out["account"] != usedSignInAccount || out["removed"] != nil || out["connected"] != nil ||
+	if problem, _ := out["problem"].(string); code != http.StatusOK || out["account"] != usedSignInAccount || out["connected"] != nil ||
 		!strings.Contains(problem, "could not point codex at pluxy") || !strings.Contains(problem, "stays") {
 		t.Errorf("a press whose connect fails (no Codex add-on) = %d %v, want the account added, a problem, and the file left", code, out)
 	}

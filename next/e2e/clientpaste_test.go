@@ -51,8 +51,12 @@ func TestClientPaste(t *testing.T) {
 				t.Errorf("%s: empty file %+v", tool, f)
 			}
 		}
-		if !strings.Contains(p.Files[0].Content, base) || !strings.Contains(p.Files[0].Content, "<client-key>") {
-			t.Errorf("%s: first file does not point at core with the placeholder:\n%s", tool, p.Files[0].Content)
+		var all strings.Builder
+		for _, f := range p.Files {
+			all.WriteString(f.Content)
+		}
+		if !strings.Contains(p.Files[0].Content, base) || !strings.Contains(all.String(), "<client-key>") {
+			t.Errorf("%s: files do not point at core with the placeholder:\n%s", tool, all.String())
 		}
 	}
 
