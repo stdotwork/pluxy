@@ -25,13 +25,6 @@ plain() {
   [ "$(printf '%s' "$1" | tr -d '\001-\037\177')" = "$1" ]
 }
 
-# A path as one word in single quotes, for the commands start prints for a person to run: the shell
-# reads nothing in it, not `$`, a backquote or a space. Only for paths plain() let through (no
-# newline, which $() would drop).
-quoted() {
-  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
-}
-
 build_path() {
   refuse "not starting: the build's path ($here) holds a quote, backslash or control character: build it into another folder with make app-local LOCAL=<folder>"
 }
@@ -86,9 +79,8 @@ It writes:
 and, only when you confirm Connect, Disconnect or Restore backup on a tool's page, that tool's own
 settings, such as ~/.claude/settings.json or ~/.codex/config.toml. Connect points that tool at
 this build's pluxy, away from any other pluxy it used.
-To remove it: press Disconnect on each tool page you connected (its backups are in the app's data),
-quit the app, then:
-  rm -rf $(quoted "$config") $(quoted "$data")
+To remove it: open Settings > General > Remove pluxy from this computer. It disconnects the tools you
+connected, removes the background service and the keys the app kept, and deletes the two folders above.
 EOF
 fi
 

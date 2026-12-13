@@ -314,6 +314,14 @@ pub enum CoreChange {
     },
 }
 
+const INSTALL_CHOICES: &str = "install-choices.json";
+
+#[derive(Default, Deserialize)]
+struct InstallChoices {
+    #[serde(default)]
+    keep_running: bool,
+}
+
 const MISSING: &str =
     "No core is installed yet: install one from the core source, or adopt a core program.";
 
@@ -1700,6 +1708,85 @@ impl Connection {
         self.background = true;
         self.connect();
         self.error.clone().map_or(Ok(()), Err)
+    }
+
+    pub fn dirs(&self) -> &Dirs {
+        &self.dirs
+    }
+
+    pub fn apply_install_choices(&mut self) -> Result<bool, String> {
+        let path = self.dirs.config.join(INSTALL_CHOICES);
+        let Ok(bytes) = fs::read(&path) else {
+            return Ok(false);
+        };
+        let choices: InstallChoices = serde_json::from_slice(&bytes).unwrap_or_default();
+        if choices.keep_running && (self.settings.mode != Some(Mode::Managed) || !self.runs_core())
+        {
+            return Ok(false);
+        }
+        let applied = if choices.keep_running {
+            self.set_background(true).map(|()| true)
+        } else {
+            Ok(false)
+        };
+        if applied.is_ok() || applied.as_ref().err().map(String::as_str) != Some(BUSY) {
+            let _ = fs::remove_file(&path);
+        }
+        applied
+    }
+
+    pub fn uninstall_core(&mut self) -> Result<Option<background::Uninstalled>, String> {
+        self.ensure_idle()?;
+        if self.settings.mode != Some(Mode::Managed) || !self.dirs.core.exists() {
+            return Ok(None);
+        }
+        let store = self.store()?;
+        let Some(id) = store.state()?.selected else {
+            return Ok(None);
+        };
+        let program = store.program(&id)?;
+        let name = store.folder(&id).join(cores::PROGRAM);
+        let held = self
+            .managed
+            .as_ref()
+            .and_then(ManagedCore::hold)
+            .map(|h| Arc::downgrade(&h));
+        self.stop_core();
+        released(held);
+        let report =
+            background::uninstall_call(&self.service, &program, &name, &self.config_path())
+                .map_err(|f| f.message)?;
+        self.background = false;
+        self.client = None;
+        self.key = None;
+        Ok(Some(report))
+    }
+
+    pub fn erase_kept_keys(&mut self) -> Result<usize, String> {
+        self.ensure_idle()?;
+        let mut accounts: Vec<String> = Vec::new();
+        if self.settings.keyring {
+            accounts.extend(self.settings.keyring_account());
+        }
+        accounts.extend(
+            self.settings
+                .keyring_removals
+                .iter()
+                .map(|r| r.account.clone()),
+        );
+        accounts.sort();
+        accounts.dedup();
+        let mut failed = Vec::new();
+        for account in &accounts {
+            if let Err(refusal) = self.keyring.erase_key(account) {
+                failed.push(format!("{account}: {}", refusal.reason()));
+            }
+        }
+        if failed.is_empty() {
+            Ok(accounts.len())
+        } else {
+            Err(failed.join("; "))
+        }
     }
 
     pub fn stop_core(&mut self) {

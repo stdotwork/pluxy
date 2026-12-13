@@ -18,6 +18,8 @@ const SUCCESSOR_FRESH: Duration = Duration::from_secs(300);
 #[cfg(windows)]
 pub const SUCCESSOR_WAIT: Duration = Duration::from_secs(120);
 const ADDRESS: &str = "address";
+const QUIT_REQUEST: &str = "quit-request";
+const QUIT_REQUEST_FRESH: Duration = Duration::from_secs(120);
 const MESSAGE: &[u8] = b"pluxy-activate 1\n";
 const OK: &[u8] = b"ok\n";
 const MAX_MESSAGE: usize = 64;
@@ -74,6 +76,42 @@ fn socket_name(key: &str) -> String {
 
 pub fn start(dir: &Path, wait: Duration) -> Result<Start, String> {
     start_by(dir, Instant::now() + wait)
+}
+
+pub fn ask_to_quit(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(QUIT_REQUEST), b"")
+}
+
+pub fn withdraw_quit_request(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(QUIT_REQUEST));
+}
+
+pub fn take_quit_request(dir: &Path) -> bool {
+    let path = dir.join(QUIT_REQUEST);
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < QUIT_REQUEST_FRESH));
+    std::fs::remove_file(&path).is_ok() && fresh
+}
+
+pub fn wait_until_gone(dir: &Path, wait: Duration) -> bool {
+    let Ok(d) = fsx::open_dir(dir) else {
+        return true;
+    };
+    let Ok(lock) = fsx::open_lock(&d) else {
+        return false;
+    };
+    let until = Instant::now() + wait;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return true,
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return false,
+        }
+    }
 }
 
 fn start_by(dir: &Path, deadline: Instant) -> Result<Start, String> {
@@ -265,6 +303,11 @@ impl Instance {
 
     pub fn socket(&self) -> Option<&Path> {
         self.listening.get().map(|l| l.socket.as_path())
+    }
+
+    pub fn give_up(&self) {
+        self.release();
+        *self.lock.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     pub fn release(&self) {
@@ -1548,5 +1591,87 @@ mod tests {
             !moved.join(&name).exists(),
             "the socket stayed in its folder"
         );
+    }
+}
+
+#[cfg(test)]
+mod quit_tests {
+    use super::*;
+    use crate::test_dir::TestDir;
+
+    fn first(dir: &Path) -> Instance {
+        match start(dir, Duration::from_secs(5)).unwrap() {
+            Start::First(i) => i,
+            Start::Raised => panic!("another app holds the profile"),
+        }
+    }
+
+    #[test]
+    fn a_quit_request_is_taken_once() {
+        let t = TestDir::new("quit-request");
+        let dir = t.join("instance");
+        assert!(!take_quit_request(&dir));
+        ask_to_quit(&dir).unwrap();
+        assert!(take_quit_request(&dir));
+        assert!(
+            !take_quit_request(&dir),
+            "a second activation must only raise"
+        );
+    }
+
+    #[test]
+    fn a_withdrawn_quit_request_is_not_taken() {
+        let t = TestDir::new("quit-withdrawn");
+        let dir = t.join("instance");
+        ask_to_quit(&dir).unwrap();
+        withdraw_quit_request(&dir);
+        assert!(!take_quit_request(&dir));
+    }
+
+    #[test]
+    fn an_old_quit_request_is_not_taken() {
+        let t = TestDir::new("quit-stale");
+        let dir = t.join("instance");
+        ask_to_quit(&dir).unwrap();
+        let old = std::time::SystemTime::now() - QUIT_REQUEST_FRESH - Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(dir.join(QUIT_REQUEST))
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(!take_quit_request(&dir));
+        assert!(
+            !dir.join(QUIT_REQUEST).exists(),
+            "a stale request is cleared"
+        );
+    }
+
+    #[test]
+    fn waiting_ends_when_the_running_app_lets_go_of_the_profile() {
+        let t = TestDir::new("quit-wait");
+        let dir = t.join("instance");
+        let running = first(&dir);
+        assert!(!wait_until_gone(&dir, Duration::from_millis(300)));
+        let waiter = {
+            let dir = dir.clone();
+            std::thread::spawn(move || wait_until_gone(&dir, Duration::from_secs(10)))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        running.give_up();
+        assert!(waiter.join().unwrap());
+        assert!(matches!(
+            start(&dir, Duration::from_secs(2)),
+            Ok(Start::First(_))
+        ));
+    }
+
+    #[test]
+    fn no_app_running_counts_as_gone() {
+        let t = TestDir::new("quit-none");
+        assert!(wait_until_gone(
+            &t.join("instance"),
+            Duration::from_millis(100)
+        ));
     }
 }

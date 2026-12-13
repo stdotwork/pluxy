@@ -158,7 +158,77 @@ pub fn service_reply(verb: Verb, ran: Ran) -> Result<Status, Failure> {
     }
 }
 
-fn said(verb: Verb, code: Option<i32>, stderr: &[u8]) -> String {
+const UNINSTALL_LIMIT: Duration = Duration::from_secs(300);
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Uninstalled {
+    #[serde(default)]
+    pub done: Vec<String>,
+    #[serde(default)]
+    pub failed: Vec<Undone>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Undone {
+    pub what: String,
+    pub error: String,
+}
+
+pub fn uninstall_call(
+    run: &Runner,
+    program: &File,
+    name: &Path,
+    config: &Path,
+) -> Result<Uninstalled, Failure> {
+    let args = [
+        OsStr::new("uninstall"),
+        OsStr::new("--yes"),
+        OsStr::new("--keep-data"),
+        OsStr::new("--config"),
+        config.as_os_str(),
+        OsStr::new("--json"),
+    ];
+    let ran = run(program, name, &args, UNINSTALL_LIMIT).map_err(|stopped| Failure {
+        code: None,
+        message: match stopped {
+            Stopped::Failed(message) => message,
+            Stopped::TimedOut => format!(
+                "pluxy uninstall did not finish within {} seconds, so the app stopped waiting. It may still be working: run pluxy uninstall in a terminal to see where it is.",
+                UNINSTALL_LIMIT.as_secs()
+            ),
+        },
+    })?;
+    uninstall_reply(ran)
+}
+
+pub fn uninstall_reply(ran: Ran) -> Result<Uninstalled, Failure> {
+    let report = serde_json::from_slice::<Uninstalled>(&ran.stdout).ok();
+    match (ran.code, report) {
+        (Some(0), Some(r)) => Ok(r),
+        (_, Some(r)) if !r.failed.is_empty() => Ok(r),
+        (code, _) => {
+            let text = String::from_utf8_lossy(&ran.stderr);
+            let text = text.trim();
+            let first = text.lines().next().unwrap_or("").trim();
+            let first = first.strip_prefix("pluxy: ").unwrap_or(first);
+            let message = if let Some(m) = json_error(&ran.stderr) {
+                m
+            } else if code == Some(2) && text.contains("unknown command") {
+                "This version of pluxy cannot take itself off the computer: switch to a newer one first.".into()
+            } else if !first.is_empty() {
+                first.to_string()
+            } else {
+                match code {
+                    Some(c) => format!("pluxy uninstall ended with exit code {c}"),
+                    None => "pluxy uninstall was stopped by a signal".into(),
+                }
+            };
+            Err(Failure { code, message })
+        }
+    }
+}
+
+fn json_error(stderr: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
     struct Said {
         error: Message,
@@ -167,8 +237,14 @@ fn said(verb: Verb, code: Option<i32>, stderr: &[u8]) -> String {
     struct Message {
         message: String,
     }
-    if let Ok(s) = serde_json::from_slice::<Said>(stderr) {
-        return s.error.message;
+    serde_json::from_slice::<Said>(stderr)
+        .ok()
+        .map(|s| s.error.message)
+}
+
+fn said(verb: Verb, code: Option<i32>, stderr: &[u8]) -> String {
+    if let Some(message) = json_error(stderr) {
+        return message;
     }
     let text = String::from_utf8_lossy(stderr);
     let text = text.trim();
@@ -256,6 +332,33 @@ mod tests {
 
     const RUNNING: &str = r#"{"installed":true,"unit":"/home/a/.config/systemd/user/pluxy.service","program":"/home/a/.local/share/pluxy/cores/versions/0.4.0/pluxy","config":"/home/a/.config/pluxy/core/config.json","state":"active","detail":"running","pid":4321,"since":"2026-11-30T10:00:00.123456789+01:00","restarts":2,"enabled":true,"starts_at_boot":true,"url":"http://127.0.0.1:8400","answering":true,"logs":"journalctl --user -u pluxy.service"}
 "#;
+
+    #[test]
+    fn what_pluxy_uninstall_prints_is_read_even_when_a_step_failed() {
+        let good = r#"{"config":"c","done":["Put back the settings of Claude Code: s restored"],"program":"p"}"#;
+        let r = uninstall_reply(ran(0, good, "")).unwrap();
+        assert_eq!(r.done, ["Put back the settings of Claude Code: s restored"]);
+        assert!(r.failed.is_empty());
+
+        let partial = r#"{"config":"c","done":["a"],"failed":[{"what":"the background service","error":"denied"}]}"#;
+        let r = uninstall_reply(ran(1, partial, "")).unwrap();
+        assert_eq!(r.done, ["a"]);
+        assert_eq!(r.failed[0].what, "the background service");
+        assert_eq!(r.failed[0].error, "denied");
+    }
+
+    #[test]
+    fn a_pluxy_uninstall_that_printed_nothing_usable_is_a_failure_with_its_reason() {
+        let said = r#"{"error":{"message":"pluxy could not put back the settings of Codex"}}"#;
+        let f = uninstall_reply(ran(1, "", said)).unwrap_err();
+        assert_eq!(f.message, "pluxy could not put back the settings of Codex");
+        let f = uninstall_reply(ran(2, "", "pluxy: unknown command \"uninstall\"\n")).unwrap_err();
+        assert!(f.message.contains("switch to a newer one"), "{}", f.message);
+        let f = uninstall_reply(ran(3, "", "")).unwrap_err();
+        assert_eq!(f.message, "pluxy uninstall ended with exit code 3");
+        let f = uninstall_reply(ran(1, "not json", "pluxy: it broke\n")).unwrap_err();
+        assert_eq!(f.message, "it broke");
+    }
 
     #[test]
     fn the_status_object_pluxy_prints_is_read() {
