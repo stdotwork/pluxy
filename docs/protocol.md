@@ -1036,7 +1036,7 @@ require a new protocol minor version (as with `codex.alpha_search`, `gemini.inte
   carrying only its `account.id` (no settings or credential), with `request.model` empty. No
   routing reservation, cooldown, concurrency limit, credential renewal, result, rotation or usage
   event is involved. Catalog errors are returned without updating routing state, and are never
-  retried. Without such an account core returns 200 `{"models":[]}` itself.
+  retried. Core then adds an entry of its own, built from the model's served metadata (display name, context length, reasoning levels, image input), for every other chat model it serves that the reply has no `slug` for, after the extension's entries; models that do not answer chat (embeddings, images, audio) get none. Without such an account the catalog is those entries alone, and `{"models":[]}` when core serves no chat model.
 - The extension returns one JSON object in the Codex catalog shape, `{"models":[...]}`: each
   model's `entry` (for a model without one, the extension's built-in template for `upstream`, and
   none when it has no template either) with its `slug` replaced by `name` and its `display_name`

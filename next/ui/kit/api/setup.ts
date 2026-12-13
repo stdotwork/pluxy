@@ -135,6 +135,7 @@ export interface ClientPaste {
   note?: string;
   model?: string;
   models?: string[];
+  model_groups?: { extension: string; models: string[] }[];
 }
 
 export interface ClientTest {

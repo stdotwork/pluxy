@@ -45,7 +45,7 @@ export interface ToolGroups {
 export function groupTools(scanned: SetupClient[], extra: SetupClient[] = []): ToolGroups {
   const own = new Set(extra.map((c) => c.id));
   const all = [...scanned.filter((c) => !own.has(c.id)), ...extra];
-  const found = (c: SetupClient) => c.installed && !isUnchecked(c);
+  const found = (c: SetupClient) => c.installed;
   return {
     connected: all.filter((c) => found(c) && c.state === "configured"),
     installed: all.filter((c) => found(c) && c.state !== "configured"),

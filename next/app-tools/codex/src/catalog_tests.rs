@@ -289,3 +289,42 @@ fn model_input_is_checked() {
         assert!(Model::from_input(&bad).is_err(), "{k}");
     }
 }
+
+#[test]
+fn a_model_of_another_provider_with_no_template_gets_a_generic_entry_from_what_core_knows() {
+    let v = import(&json!([{
+        "slug": "claude-opus-5-5", "upstream": "claude-opus-5-5", "display_name": "Claude Opus 5.5",
+        "non_codex": true, "description": "Anthropic's model", "context_window": 500000,
+        "reasoning": ["low", "high"], "input_modalities": ["text", "image"],
+    }]))
+    .unwrap();
+    assert_eq!(v["missing"], json!([]));
+    let m = &v["models"][0];
+    assert_eq!(m["display_name"], "Claude Opus 5.5");
+    assert_eq!(m["context_window"], 500000);
+    assert_eq!(m["reasoning"], json!(["low", "high"]));
+    assert_eq!(m["default_reasoning"], "low");
+    assert_eq!(m["input_modalities"], json!(["text", "image"]));
+    assert_eq!(m["non_codex"], true);
+    assert!(m["system_prompt_chars"].as_u64().unwrap() > 50);
+
+    let listed = Model::from_input(m).unwrap();
+    let bytes = apply(None, &[listed], "").unwrap();
+    let file: Value = serde_json::from_slice(&bytes).unwrap();
+    let e = &file["models"][0];
+    assert_eq!(e["slug"], "claude-opus-5-5");
+    assert_eq!(e["tool_mode"], "direct");
+    assert_eq!(e["shell_type"], "shell_command");
+    assert_eq!(e["supported_reasoning_levels"][1]["effort"], "high");
+    assert_eq!(e["apply_patch_tool_type"], "freeform");
+    assert!(e["model_messages"]["instructions_template"]
+        .as_str()
+        .unwrap()
+        .contains("Codex"));
+}
+
+#[test]
+fn a_model_with_no_template_and_not_marked_other_is_still_missing() {
+    let v = import(&json!([{"slug": "gpt-unknown", "upstream": "gpt-unknown"}])).unwrap();
+    assert_eq!(v["missing"], json!(["gpt-unknown"]));
+}

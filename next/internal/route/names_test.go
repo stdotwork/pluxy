@@ -479,7 +479,7 @@ func TestModelNamesMatchInAnyCase(t *testing.T) {
 		Account{ID: "a", Extension: claudeExt, Models: []ModelEntry{{Name: "Sonnet"}}},
 		Account{ID: "b", Extension: claudeExt, Models: []ModelEntry{{Name: "sonnet"}}})
 	var ids []string
-	for _, m := range h.r.servedModels(context.Background(), useView) {
+	for _, m := range h.r.servedModels(context.Background(), useView, false) {
 		ids = append(ids, m.ID)
 	}
 	if len(ids) != 1 {

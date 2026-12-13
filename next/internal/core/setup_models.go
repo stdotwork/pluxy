@@ -7,6 +7,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 const maxClientModel = 240
@@ -28,8 +31,6 @@ func checkClientModel(model string) (string, error) {
 	return model, nil
 }
 
-var notChat = []string{"embed", "image", "tts", "whisper", "moderation", "dall-e", "audio", "realtime", "transcribe"}
-
 var clientModelPreferences = map[string][]string{
 	"claude-code":    {"claude-opus", "claude-sonnet", "claude"},
 	"codex":          {"codex", "gpt-"},
@@ -43,7 +44,7 @@ func SuggestClientModel(tool string, names []string) string {
 	}
 	var chat []string
 	for _, n := range names {
-		if !containsAny(strings.ToLower(n), notChat) {
+		if !route.NonChatName(n) {
 			chat = append(chat, n)
 		}
 	}
@@ -60,33 +61,27 @@ func SuggestClientModel(tool string, names []string) string {
 	return ""
 }
 
-func generatesContent(methods []string) bool {
-	return len(methods) == 0 || slices.Contains(methods, "generateContent") || slices.Contains(methods, "streamGenerateContent")
-}
-
-func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []string) {
+func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []string, []management.ClientModelGroup) {
 	s, release := c.acquire()
 	served := s.Router.ServedModels(ctx)
 	release()
-	names := make([]string, len(served))
-	var generating []string
-	for i, m := range served {
-		names[i] = m.ID
-		if generatesContent(m.GenerationMethods) {
-			generating = append(generating, m.ID)
+	var names []string
+	var groups []management.ClientModelGroup
+	for _, m := range served {
+		if !m.AnswersChat() {
+			continue
 		}
+		names = append(names, m.ID)
+		i := slices.IndexFunc(groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })
+		if i < 0 {
+			groups = append(groups, management.ClientModelGroup{Extension: m.Extension})
+			i = len(groups) - 1
+		}
+		groups[i].Models = append(groups[i].Models, m.ID)
 	}
+	slices.SortStableFunc(groups, func(a, b management.ClientModelGroup) int { return strings.Compare(a.Extension, b.Extension) })
 	if asked != "" {
-		return asked, names
+		return asked, names, groups
 	}
-	return SuggestClientModel(tool, generating), names
-}
-
-func containsAny(s string, words []string) bool {
-	for _, w := range words {
-		if strings.Contains(s, w) {
-			return true
-		}
-	}
-	return false
+	return SuggestClientModel(tool, names), names, groups
 }

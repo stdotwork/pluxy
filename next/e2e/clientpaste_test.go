@@ -123,7 +123,7 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
-				"id": "walk", "models": []string{"fake-gpt-1", "fake-gpt-mini"},
+				"id": "walk", "models": []string{"fake-gpt-1", "fake-gpt-mini", "gpt-image-fake"},
 				"settings":   map[string]string{"base_url": srv.URL},
 				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
 			}},
@@ -139,6 +139,9 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 	if p.Model != "fake-gpt-1" || !slices.Equal(p.Models, []string{"fake-gpt-1", "fake-gpt-mini"}) {
 		t.Errorf("model %q of %q, want fake-gpt-1 of both", p.Model, p.Models)
 	}
+	if len(p.ModelGroups) != 1 || !slices.Equal(p.ModelGroups[0].Models, p.Models) {
+		t.Errorf("model groups %+v, want the chat models under their one provider", p.ModelGroups)
+	}
 	text := p.Files[0].Content
 	for _, want := range []string{`"model": "fake-gpt-1"`, `"ANTHROPIC_DEFAULT_OPUS_MODEL": "fake-gpt-1"`, `"ANTHROPIC_DEFAULT_HAIKU_MODEL": "fake-gpt-1"`} {
 		if !strings.Contains(text, want) {
@@ -147,6 +150,19 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 	}
 	if strings.Contains(text, "<model-id>") {
 		t.Errorf("the Claude Code settings still hold the placeholder:\n%s", text)
+	}
+
+	p, err = client.ClientPaste(ctx, "opencode", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"fake-gpt-1": {`, `"fake-gpt-mini": {`} {
+		if !strings.Contains(p.Files[0].Content, want) {
+			t.Errorf("the OpenCode config lacks %s:\n%s", want, p.Files[0].Content)
+		}
+	}
+	if strings.Contains(p.Files[0].Content, "gpt-image-fake") {
+		t.Errorf("the OpenCode config lists an image model:\n%s", p.Files[0].Content)
 	}
 
 	p, err = client.ClientPaste(ctx, "codex", "", "fake-gpt-mini")
@@ -166,7 +182,7 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 		Error struct{ Message string }
 	}
 	_ = json.Unmarshal(raw, &refused)
-	const wantMessage = `no account serves model "claude-opus-5-5". pluxy serves: fake-gpt-1, fake-gpt-mini. Set the tool's model to one of them, or add a model alias to an account so that "claude-opus-5-5" goes to one of them.`
+	const wantMessage = `no account serves model "claude-opus-5-5". pluxy serves: fake-gpt-1, fake-gpt-mini, gpt-image-fake. Set the tool's model to one of them, or add a model alias to an account so that "claude-opus-5-5" goes to one of them.`
 	if resp.StatusCode != http.StatusNotFound || refused.Error.Message != wantMessage {
 		t.Errorf("a request for the tool's own default: %d %s", resp.StatusCode, raw)
 	}

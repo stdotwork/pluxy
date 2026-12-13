@@ -212,8 +212,87 @@ impl Model {
     }
 }
 
+const GENERIC_PROMPT: &str = "You are Codex, a coding agent running in the Codex CLI on the user's computer. You work in the user's workspace: read files, run commands and edit code with the tools you are given, prefer apply_patch for edits, and say plainly what you did and what you found.";
+
+fn generic(slug: &str) -> Map<String, Value> {
+    let Value::Object(m) = json!({
+        "slug": slug,
+        "display_name": slug,
+        "description": "",
+        "supported_reasoning_levels": [],
+        "shell_type": "shell_command",
+        "visibility": "list",
+        "supported_in_api": true,
+        "priority": 0,
+        "support_verbosity": false,
+        "apply_patch_tool_type": "freeform",
+        "truncation_policy": {"mode": "tokens", "limit": 10000},
+        "context_window": 200000,
+        "input_modalities": ["text"],
+        "experimental_supported_tools": [],
+        "supports_parallel_tool_calls": true,
+        "tool_mode": "direct",
+        "supports_search_tool": false,
+        "model_messages": {"instructions_template": GENERIC_PROMPT},
+    }) else {
+        unreachable!()
+    };
+    m
+}
+
+fn overlay(e: &mut Map<String, Value>, served: &Value) {
+    if let Some(d) = served["description"]
+        .as_str()
+        .filter(|d| !d.trim().is_empty())
+    {
+        e.insert("description".into(), json!(d.trim()));
+    }
+    if let Some(n) = served["context_window"]
+        .as_i64()
+        .filter(|n| *n > 0 && *n <= 1 << 53)
+    {
+        e.insert("context_window".into(), json!(n));
+    }
+    let known = |v: &&str| EFFORTS.iter().any(|(e, _)| e == v) && !matches!(*v, "max" | "ultra");
+    let levels: Vec<&str> = served["reasoning"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(known)
+        .collect();
+    if !levels.is_empty() {
+        let list: Vec<Value> = levels
+            .iter()
+            .map(|r| {
+                let d = EFFORTS.iter().find(|(x, _)| x == r).map_or("", |(_, d)| *d);
+                json!({"effort": r, "description": d})
+            })
+            .collect();
+        e.insert("supported_reasoning_levels".into(), Value::Array(list));
+        let default = if levels.contains(&"medium") {
+            "medium"
+        } else {
+            levels[0]
+        };
+        e.insert("default_reasoning_level".into(), json!(default));
+    }
+    let modalities: Vec<&str> = served["input_modalities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|m| MODALITIES.contains(m))
+        .collect();
+    if !modalities.is_empty() {
+        e.insert("input_modalities".into(), json!(modalities));
+    }
+}
+
 fn from_template(slug: &str, upstream: &str, non_codex_model: bool) -> Option<Map<String, Value>> {
-    let t = templates().get(upstream)?;
+    let Some(t) = templates().get(upstream) else {
+        return non_codex_model.then(|| generic(slug));
+    };
     let mut m = Map::new();
     for k in FROM_TEMPLATE {
         if let Some(v) = t.get(k) {
@@ -288,8 +367,12 @@ pub fn import(served: &Value) -> Result<Value, Error> {
     for s in list {
         let slug = text(s, "slug", 240, false)?;
         let upstream = s["upstream"].as_str().unwrap_or(&slug).to_string();
-        match from_template(&slug, &upstream, s["non_codex"].as_bool().unwrap_or(false)) {
+        let non_codex = s["non_codex"].as_bool().unwrap_or(false);
+        match from_template(&slug, &upstream, non_codex) {
             Some(mut e) => {
+                if non_codex && !templates().contains_key(&upstream) {
+                    overlay(&mut e, s);
+                }
                 if let Some(d) = s["display_name"].as_str().filter(|d| !d.trim().is_empty()) {
                     e.insert("display_name".into(), json!(d.trim()));
                 }
