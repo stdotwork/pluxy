@@ -25,12 +25,11 @@
 ;   box on the confirm page is not ticked; a silent or passive uninstall deletes them unless it is
 ;   given `/KEEPDATA`. `/APPREMOVED` says the app did the first part itself already.
 ; - Then, once that check passed and before the template's own deletes: what the app itself leaves
-;   in the install folder is removed, which the uninstaller does not know (it is written once, by
-;   the first version installed, and an update replaces the app's files, never the uninstaller):
-;   every `.pluxy-*` entry (an update's staging folder and the parts it set aside), `bundled\` and
-;   `pluxy.exe`. Removed first, so the template's removal of the folders it knows finds them gone
-;   and never asks Windows to delete one at the next restart (its `RMDir /REBOOTOK` of a folder
-;   that still holds a file would). Nothing is removed through a link: each entry's attributes
+;   in the install folder is removed, which the uninstaller does not know:
+;   every `.pluxy-*` entry (an update's staging folder and the parts it set aside), `bundled\`,
+;   `app-tools\` and `pluxy.exe`. Removed first, so the template's removal of the folders it knows
+;   finds them gone and never asks Windows to delete one at the next restart (its
+;   `RMDir /REBOOTOK` of a folder that still holds a file would). Nothing is removed through a link: each entry's attributes
 ;   are read before it is removed, and a link or junction is removed itself and never entered
 ;   (NSIS's own `RMDir /r` enters a junction and empties what it points to). The walk enters real
 ;   folders at most 32 deep (PLUXY_DEEPEST) and leaves anything deeper where it is. The app's own
@@ -41,6 +40,8 @@
 ;   `HKCU\Software\<publisher>\<product>`, which the template keeps unless the data box is ticked.
 
 !include nsDialogs.nsh
+
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 
 !define /ifndef ERROR_MORE_DATA 234
 !define /ifndef PLUXY_RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -53,6 +54,7 @@ Var PluxyBackground
 Var PluxyStartMenuBox
 Var PluxySignInBox
 Var PluxyBackgroundBox
+Var PluxyWasRunning
 
 Page custom PluxyChoicesPage PluxyChoicesLeave
 
@@ -177,7 +179,19 @@ FunctionEnd
     ${If} $R4 = 1
       DetailPrint "Closing ${PRODUCTNAME}"
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --quit-running' $R4
-      !insertmacro PLUXY_FIND_RUNNING
+      StrCpy $R3 0
+      ${Do}
+        !insertmacro PLUXY_FIND_RUNNING
+        ${If} $R9 == ""
+        ${OrIf} $R3 >= 20
+          ${Break}
+        ${EndIf}
+        Sleep 250
+        IntOp $R3 $R3 + 1
+      ${Loop}
+      ${If} $R9 == ""
+        StrCpy $PluxyWasRunning 1
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   ${If} $R9 != ""
@@ -193,7 +207,8 @@ Var PluxyDepth
 ; Removes the path on the stack: a link or junction itself, a folder with what is in it (each
 ; entry the same way, so no link inside is entered either), or a file. Nothing when the path does
 ; not exist. Below PLUXY_DEEPEST real folders it stops descending; what is left there stays.
-Function un.PluxyRemove
+!macro PLUXY_DEFINE_REMOVE prefix
+Function ${prefix}PluxyRemove
   Exch $R0
   Push $R1
   Push $R2
@@ -223,7 +238,7 @@ Function un.PluxyRemove
           ${If} $R2 != "."
           ${AndIf} $R2 != ".."
             Push "$R0\$R2"
-            Call un.PluxyRemove
+            Call ${prefix}PluxyRemove
           ${EndIf}
           FindNext $R1 $R2
         ${Loop}
@@ -242,6 +257,25 @@ Function un.PluxyRemove
   Pop $R1
   Pop $R0
 FunctionEnd
+!macroend
+
+!insertmacro PLUXY_DEFINE_REMOVE ""
+!insertmacro PLUXY_DEFINE_REMOVE "un."
+
+!macro PLUXY_CLEAR_BEFORE_INSTALL
+  StrCpy $PluxyDepth 0
+  FindFirst $R7 $R6 "$INSTDIR\.pluxy-*"
+  ${DoWhile} $R6 != ""
+    Push "$INSTDIR\$R6"
+    Call PluxyRemove
+    FindNext $R7 $R6
+  ${Loop}
+  FindClose $R7
+  Push "$INSTDIR\bundled"
+  Call PluxyRemove
+  Push "$INSTDIR\app-tools"
+  Call PluxyRemove
+!macroend
 
 ; What the app leaves in $INSTDIR, and its login item (see the top of this file). The template
 ; removes the folder once it has removed its own files.
@@ -257,6 +291,8 @@ FunctionEnd
   ${Loop}
   FindClose $R7
   Push "$INSTDIR\bundled"
+  Call un.PluxyRemove
+  Push "$INSTDIR\app-tools"
   Call un.PluxyRemove
   Push "$INSTDIR\pluxy.exe"
   Call un.PluxyRemove
@@ -344,11 +380,28 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  StrCpy $PluxyWasRunning 0
   !insertmacro PLUXY_CLOSE_APP_OR_REFUSE "the setup"
+  !insertmacro PLUXY_CLEAR_BEFORE_INSTALL
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro PLUXY_APPLY_CHOICES
+  ${If} $PluxyWasRunning = 1
+    ${If} ${Silent}
+    ${OrIf} $PassiveMode = 1
+      ${GetOptions} $CMDLINE "/R" $R0
+      ${If} ${Errors}
+        ${GetOptions} $CMDLINE "/NORESTART" $R0
+        ${If} ${Errors}
+          nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  !ifdef PLUXY_UNINSTALLER_COPY
+    !uninstfinalize 'cmd.exe /d /c copy /y "%1" "${PLUXY_UNINSTALLER_COPY}" >nul'
+  !endif
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

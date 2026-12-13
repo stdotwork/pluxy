@@ -5,22 +5,48 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
+pub(super) const APP_TOOLS: &str = "app-tools";
 pub(super) const CORE: &str = "pluxy.exe";
 pub(super) const BUNDLED: &str = "bundled";
+pub(super) const UNINSTALLER: &str = "uninstall.exe";
 const STAGING: &str = ".pluxy-update-";
 const ASIDE: &str = ".pluxy-old-";
 
-pub(super) fn parts(exe: &str) -> [&str; 3] {
-    [BUNDLED, CORE, exe]
+fn is_dir_part(name: &str) -> bool {
+    name == BUNDLED || name == APP_TOOLS
+}
+
+pub(super) fn has_uninstaller(folder: &Path) -> bool {
+    there(&folder.join(UNINSTALLER))
+}
+
+pub(super) fn base_parts(exe: &str) -> [&str; 4] {
+    [BUNDLED, APP_TOOLS, CORE, exe]
+}
+
+pub(super) fn nsis_parts(exe: &str) -> [&str; 5] {
+    [BUNDLED, APP_TOOLS, CORE, UNINSTALLER, exe]
+}
+
+pub(super) fn parts(exe: &str, with_uninstaller: bool) -> Vec<&str> {
+    if with_uninstaller {
+        nsis_parts(exe).to_vec()
+    } else {
+        base_parts(exe).to_vec()
+    }
+}
+
+pub(super) fn parts_in<'a>(folder: &Path, exe: &'a str) -> Vec<&'a str> {
+    parts(exe, has_uninstaller(folder))
 }
 
 fn part_lines(path: &Path, name: &str, out: &mut Vec<(Vec<u8>, String)>) -> Result<(), String> {
     let m = plain(path)?;
-    if (name == BUNDLED) != m.is_dir() {
+    if is_dir_part(name) != m.is_dir() {
         return Err(format!(
             "{} is not a {}",
             path.display(),
-            if name == BUNDLED { "folder" } else { "file" }
+            if is_dir_part(name) { "folder" } else { "file" }
         ));
     }
     lines(path, name, out)
@@ -91,7 +117,7 @@ fn hashed(head: &str, mut lines: Vec<(Vec<u8>, String)>) -> String {
 
 pub(super) fn digest(folder: &Path, exe: &str) -> Result<String, String> {
     let mut out = Vec::new();
-    for part in parts(exe) {
+    for part in parts_in(folder, exe) {
         part_lines(&folder.join(part), part, &mut out)?;
     }
     Ok(hashed("pluxy-set-v1\n", out))
@@ -123,9 +149,9 @@ pub(super) fn copy(from: &Path, to: &Path, exe: &str) -> Result<(), String> {
         io::copy(&mut r, &mut w).map_err(|e| format!("{}: {e}", to.display()))?;
         w.sync_all().map_err(|e| format!("{}: {e}", to.display()))
     }
-    for part in parts(exe) {
+    for part in parts_in(from, exe) {
         let m = plain(&from.join(part))?;
-        if (part == BUNDLED) != m.is_dir() {
+        if is_dir_part(part) != m.is_dir() {
             return Err(format!(
                 "{} is not a part of a set",
                 from.join(part).display()
@@ -136,7 +162,12 @@ pub(super) fn copy(from: &Path, to: &Path, exe: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn unpack(gz: impl Read, into: &Path, exe: &str) -> Result<(), String> {
+pub(super) fn unpack(
+    gz: impl Read,
+    into: &Path,
+    exe: &str,
+    require_uninstaller: bool,
+) -> Result<(), String> {
     let policy = crate::archive::Policy {
         subject: "the update's archive",
         max_entries: MAX_ENTRIES,
@@ -148,20 +179,20 @@ pub(super) fn unpack(gz: impl Read, into: &Path, exe: &str) -> Result<(), String
     crate::archive::unpack(gz, into, &policy, |names, dir| {
         let at_top = names.len() == 1;
         let allowed = match names[0].as_str() {
-            BUNDLED => dir || !at_top,
-            t if t == CORE || t == exe => at_top && !dir,
+            BUNDLED | APP_TOOLS => dir || !at_top,
+            t if t == CORE || t == exe || t == UNINSTALLER => at_top && !dir,
             _ => false,
         };
         if allowed {
             Ok(())
         } else {
             Err(format!(
-                "{} is not part of a program set ({exe}, {CORE} and the folder {BUNDLED})",
+                "{} is not part of a program set ({exe}, {CORE}, {UNINSTALLER}, and the folders {BUNDLED} and {APP_TOOLS})",
                 names.join("/")
             ))
         }
     })?;
-    for part in parts(exe) {
+    for part in parts(exe, require_uninstaller) {
         if fs::symlink_metadata(into.join(part)).is_err() {
             return Err(format!(
                 "the update's archive is refused: it holds no {part}"
@@ -178,10 +209,13 @@ pub struct Moves {
 }
 
 impl Moves {
-    pub(super) fn new(staging: &str, exe: &str) -> Moves {
+    pub(super) fn new(staging: &str, exe: &str, with_uninstaller: bool) -> Moves {
         Moves {
             staging: staging.into(),
-            parts: parts(exe).iter().map(|p| p.to_string()).collect(),
+            parts: parts(exe, with_uninstaller)
+                .into_iter()
+                .map(|p| p.to_string())
+                .collect(),
         }
     }
 
@@ -197,9 +231,11 @@ impl Moves {
                 self.staging
             ));
         }
-        if self.parts != parts(exe) {
+        let base = base_parts(exe);
+        let nsis = nsis_parts(exe);
+        if self.parts.as_slice() != base && self.parts.as_slice() != nsis {
             return Err(format!(
-                "its parts {:?} are not this program set's ({BUNDLED}, {CORE}, {exe})",
+                "its parts {:?} are not this program set's ({BUNDLED}, {APP_TOOLS}, {CORE}, optional {UNINSTALLER}, {exe})",
                 self.parts
             ));
         }
@@ -403,8 +439,13 @@ pub(super) mod tests {
 
     pub(crate) const EXE: &str = "pluxy-app-test.exe";
 
-    pub(crate) fn write_set(folder: &Path, v: &str, program: &[u8]) {
-        for part in parts(EXE) {
+    pub(crate) fn write_set_with_uninstaller(
+        folder: &Path,
+        v: &str,
+        program: &[u8],
+        uninstaller: Option<&[u8]>,
+    ) {
+        for part in nsis_parts(EXE) {
             let p = folder.join(part);
             match fs::symlink_metadata(&p) {
                 Ok(m) if m.is_dir() => fs::remove_dir_all(&p).unwrap(),
@@ -413,10 +454,20 @@ pub(super) mod tests {
             }
         }
         fs::create_dir_all(folder.join("bundled/packages")).unwrap();
+        fs::create_dir_all(folder.join("app-tools")).unwrap();
         fs::write(folder.join(EXE), program).unwrap();
         fs::write(folder.join(CORE), format!("core {v}")).unwrap();
         fs::write(folder.join("bundled/index.json"), format!("index {v}")).unwrap();
         fs::write(folder.join(format!("bundled/packages/p-{v}.tar.gz")), v).unwrap();
+        fs::write(folder.join("app-tools/index.json"), format!("tools {v}")).unwrap();
+        fs::write(folder.join(format!("app-tools/t-{v}.tar.gz")), v).unwrap();
+        if let Some(u) = uninstaller {
+            fs::write(folder.join(UNINSTALLER), u).unwrap();
+        }
+    }
+
+    pub(crate) fn write_set(folder: &Path, v: &str, program: &[u8]) {
+        write_set_with_uninstaller(folder, v, program, None);
     }
 
     fn set(folder: &Path, v: &str) {
@@ -447,13 +498,23 @@ pub(super) mod tests {
         out
     }
 
-    pub(crate) fn payload(program: &[u8]) -> Vec<u8> {
-        targz(&[
+    pub(crate) fn payload_with_uninstaller(program: &[u8], uninstaller: Option<&[u8]>) -> Vec<u8> {
+        let mut entries: Vec<Entry> = vec![
             (EXE.as_bytes(), b'0', 0o755, program, ""),
             (b"pluxy.exe", b'0', 0o755, b"core 0.2.0", ""),
             (b"bundled/", b'5', 0o755, b"", ""),
             (b"bundled/index.json", b'0', 0o644, b"index 0.2.0", ""),
-        ])
+            (b"app-tools/", b'5', 0o755, b"", ""),
+            (b"app-tools/index.json", b'0', 0o644, b"tools 0.2.0", ""),
+        ];
+        if let Some(u) = uninstaller {
+            entries.push((UNINSTALLER.as_bytes(), b'0', 0o755, u, ""));
+        }
+        targz(&entries)
+    }
+
+    pub(crate) fn payload(program: &[u8]) -> Vec<u8> {
+        payload_with_uninstaller(program, None)
     }
 
     #[test]
@@ -465,7 +526,9 @@ pub(super) mod tests {
             format!("f {} {} {rel}\n", b.len(), sha256(&b))
         };
         let text = format!(
-            "pluxy-set-v1\nd bundled\n{}d bundled/packages\n{}{}{}",
+            "pluxy-set-v1\nd app-tools\n{}{}d bundled\n{}d bundled/packages\n{}{}{}",
+            file("app-tools/index.json"),
+            file("app-tools/t-0.1.0.tar.gz"),
             file("bundled/index.json"),
             file("bundled/packages/p-0.1.0.tar.gz"),
             file(EXE),
@@ -473,14 +536,25 @@ pub(super) mod tests {
         );
         let d = digest(&tmp, EXE).unwrap();
         assert_eq!(d, sha256(text.as_bytes()));
-        fs::write(tmp.join("uninstall.exe"), b"x").unwrap();
+        fs::write(tmp.join("notes.txt"), b"x").unwrap();
         fs::create_dir(tmp.join(".pluxy-update-0123456789abcdef")).unwrap();
         assert_eq!(digest(&tmp, EXE).unwrap(), d);
+        fs::write(tmp.join(UNINSTALLER), b"uninst").unwrap();
+        let with_uninst = digest(&tmp, EXE).unwrap();
+        assert_ne!(with_uninst, d);
+        assert_eq!(
+            with_uninst,
+            sha256(format!("{text}{}", file(UNINSTALLER)).as_bytes())
+        );
+        fs::remove_file(tmp.join(UNINSTALLER)).unwrap();
         let part = format!("pluxy-part-v1\n{}", file(CORE));
         assert_eq!(
             part_digest(&tmp.join(CORE), CORE).unwrap(),
             sha256(part.as_bytes())
         );
+        fs::write(tmp.join("app-tools/new"), b"").unwrap();
+        assert_ne!(digest(&tmp, EXE).unwrap(), d);
+        fs::remove_file(tmp.join("app-tools/new")).unwrap();
         fs::write(tmp.join("bundled/new"), b"").unwrap();
         assert_ne!(digest(&tmp, EXE).unwrap(), d);
         fs::remove_file(tmp.join(CORE)).unwrap();
@@ -568,12 +642,28 @@ pub(super) mod tests {
     #[test]
     fn an_archive_of_the_set_unpacks() {
         let tmp = temp("set-unpack");
-        unpack(&payload(b"new program")[..], &tmp, EXE).unwrap();
+        unpack(&payload(b"new program")[..], &tmp, EXE, false).unwrap();
         assert_eq!(fs::read(tmp.join(EXE)).unwrap(), b"new program");
         assert_eq!(
             fs::read(tmp.join("bundled/index.json")).unwrap(),
             b"index 0.2.0"
         );
+        assert_eq!(
+            fs::read(tmp.join("app-tools/index.json")).unwrap(),
+            b"tools 0.2.0"
+        );
+        digest(&tmp, EXE).unwrap();
+        fs::remove_dir_all(&tmp).unwrap();
+
+        let tmp = temp("set-unpack-uninst");
+        unpack(
+            &payload_with_uninstaller(b"new program", Some(b"new uninst"))[..],
+            &tmp,
+            EXE,
+            true,
+        )
+        .unwrap();
+        assert_eq!(fs::read(tmp.join(UNINSTALLER)).unwrap(), b"new uninst");
         digest(&tmp, EXE).unwrap();
         fs::remove_dir_all(&tmp).unwrap();
     }
@@ -583,106 +673,164 @@ pub(super) mod tests {
         let program: Entry<'static> = (EXE.as_bytes(), b'0', 0o755, b"p", "");
         let core: Entry<'static> = (b"pluxy.exe", b'0', 0o755, b"c", "");
         let bundled: Entry<'static> = (b"bundled/", b'5', 0o755, b"", "");
-        let set = [program, core, bundled];
+        let tools: Entry<'static> = (b"app-tools/", b'5', 0o755, b"", "");
+        let set = [program, core, bundled, tools];
         let with = |more: &[Entry<'static>]| -> Vec<Entry<'static>> {
             set.iter().chain(more).cloned().collect()
         };
-        let cases: Vec<(&str, Vec<Entry<'static>>, &str)> = vec![
-            ("no core", vec![program, bundled], "holds no pluxy.exe"),
+        let cases: Vec<(&str, Vec<Entry<'static>>, bool, &str)> = vec![
+            (
+                "no core",
+                vec![program, bundled, tools],
+                false,
+                "holds no pluxy.exe",
+            ),
             (
                 "no program",
-                vec![core, bundled],
+                vec![core, bundled, tools],
+                false,
                 "holds no pluxy-app-test.exe",
             ),
-            ("no bundled", vec![program, core], "holds no bundled"),
+            (
+                "no bundled",
+                vec![program, core, tools],
+                false,
+                "holds no bundled",
+            ),
+            (
+                "no app-tools",
+                vec![program, core, bundled],
+                false,
+                "holds no app-tools",
+            ),
+            (
+                "no uninstaller when required",
+                set.to_vec(),
+                true,
+                "holds no uninstall.exe",
+            ),
             (
                 "another program",
                 with(&[(b"other.exe", b'0', 0o755, b"o", "")]),
+                false,
                 "not part of a program set",
             ),
             (
-                "uninstall.exe",
-                with(&[(b"uninstall.exe", b'0', 0o755, b"o", "")]),
+                "uninstaller as a folder",
+                with(&[(b"uninstall.exe/", b'5', 0o755, b"", "")]),
+                false,
                 "not part of a program set",
             ),
             (
                 "a top folder",
                 vec![(b"pluxy Test/pluxy.exe", b'0', 0o755, b"c", "")],
+                false,
                 "not part of a program set",
             ),
             (
                 "the core as a folder",
-                vec![program, (b"pluxy.exe/", b'5', 0o755, b"", ""), bundled],
+                vec![
+                    program,
+                    (b"pluxy.exe/", b'5', 0o755, b"", ""),
+                    bundled,
+                    tools,
+                ],
+                false,
                 "not part of a program set",
             ),
             (
                 "bundled as a file",
-                vec![program, core, (b"bundled", b'0', 0o644, b"x", "")],
+                vec![program, core, (b"bundled", b'0', 0o644, b"x", ""), tools],
+                false,
+                "not part of a program set",
+            ),
+            (
+                "app-tools as a file",
+                vec![
+                    program,
+                    core,
+                    bundled,
+                    (b"app-tools", b'0', 0o644, b"x", ""),
+                ],
+                false,
                 "not part of a program set",
             ),
             (
                 "a link",
                 with(&[(b"bundled/l", b'2', 0o777, b"", "/etc/passwd")]),
+                false,
                 "a link",
             ),
             (
                 "a hard link",
                 with(&[(b"bundled/h", b'1', 0o644, b"", "pluxy.exe")]),
+                false,
                 "a link",
             ),
             (
                 "a device",
                 with(&[(b"bundled/d", b'3', 0o644, b"", "")]),
+                false,
                 "a link",
             ),
             (
                 "dot-dot",
                 with(&[(b"bundled/../../evil", b'0', 0o644, b"e", "")]),
+                false,
                 "plain relative path",
             ),
             (
                 "absolute",
                 vec![(b"/tmp/evil", b'0', 0o644, b"e", "")],
+                false,
                 "plain relative path",
             ),
             (
                 "setuid",
                 with(&[(b"bundled/s", b'0', 0o4755, b"e", "")]),
+                false,
                 "setuid",
             ),
             (
                 "setgid",
                 with(&[(b"bundled/s", b'0', 0o2755, b"e", "")]),
+                false,
                 "setgid",
             ),
             (
                 "sticky",
                 with(&[(b"bundled/s/", b'5', 0o1755, b"", "")]),
+                false,
                 "sticky",
             ),
             (
                 "an 8.3 name",
                 with(&[(b"bundled/PACKAG~1/x", b'0', 0o644, b"e", "")]),
+                false,
                 "short (8.3) name",
             ),
             (
                 "a device name",
                 with(&[(b"bundled/CON.txt", b'0', 0o644, b"e", "")]),
+                false,
                 "Windows cannot hold",
             ),
             (
                 "a stream",
                 with(&[(b"bundled/a:b", b'0', 0o644, b"e", "")]),
+                false,
                 "Windows cannot hold",
             ),
             (
                 "a trailing dot",
                 with(&[(b"bundled/a.", b'0', 0o644, b"e", "")]),
+                false,
                 "Windows cannot hold",
             ),
             (
                 "a backslash",
                 with(&[(b"bundled/a\\b", b'0', 0o644, b"e", "")]),
+                false,
                 "backslash",
             ),
             (
@@ -691,6 +839,7 @@ pub(super) mod tests {
                     (b"bundled/a.txt", b'0', 0o644, b"1", ""),
                     (b"bundled/A.txt", b'0', 0o644, b"2", ""),
                 ]),
+                false,
                 "differs only in case",
             ),
             (
@@ -699,6 +848,7 @@ pub(super) mod tests {
                     (b"bundled/x/a", b'0', 0o644, b"1", ""),
                     (b"bundled/X/b", b'0', 0o644, b"2", ""),
                 ]),
+                false,
                 "differs only in case",
             ),
             (
@@ -707,14 +857,15 @@ pub(super) mod tests {
                     ("bundled/\u{3c3}".as_bytes(), b'0', 0o644, b"1", ""),
                     ("bundled/\u{3c2}".as_bytes(), b'0', 0o644, b"2", ""),
                 ]),
+                false,
                 "differs only in case",
             ),
-            ("twice", with(&[core]), "there twice"),
-            ("empty", vec![], "holds no"),
+            ("twice", with(&[core]), false, "there twice"),
+            ("empty", vec![], false, "holds no"),
         ];
-        for (what, entries, want) in cases {
+        for (what, entries, req_uninst, want) in cases {
             let tmp = temp(&format!("set-refuse-{}", what.replace(' ', "-")));
-            let e = unpack(&targz(&entries)[..], &tmp, EXE).unwrap_err();
+            let e = unpack(&targz(&entries)[..], &tmp, EXE, req_uninst).unwrap_err();
             assert!(e.contains(want), "{what}: {e}");
             assert!(!Path::new("/tmp/evil").exists(), "{what}");
             assert!(!tmp.parent().unwrap().join("evil").exists(), "{what}");
@@ -722,10 +873,10 @@ pub(super) mod tests {
         }
         let tmp = temp("set-refuse-many");
         let many: Vec<Entry> = (0..MAX_ENTRIES).map(|_| bundled).chain(set).collect();
-        assert!(unpack(&targz(&many)[..], &tmp, EXE)
+        assert!(unpack(&targz(&many)[..], &tmp, EXE, false)
             .unwrap_err()
             .contains("more than"));
-        assert!(unpack(&b"not gzip"[..], &tmp, EXE).is_err());
+        assert!(unpack(&b"not gzip"[..], &tmp, EXE, false).is_err());
         fs::remove_dir_all(&tmp).unwrap();
     }
 
@@ -740,8 +891,9 @@ pub(super) mod tests {
             (EXE.as_bytes(), b'0', 0o755, b"program", ""),
             (b"pluxy.exe", b'0', 0o755, b"core", ""),
             (b"bundled/index.json", b'0', 0o644, b"index", ""),
+            (b"app-tools/index.json", b'0', 0o644, b"tools", ""),
         ]);
-        assert!(unpack(&gz[..], &tmp, EXE).is_err());
+        assert!(unpack(&gz[..], &tmp, EXE, false).is_err());
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         fs::remove_dir_all(&tmp).unwrap();
         fs::remove_dir_all(&outside).unwrap();
@@ -749,24 +901,36 @@ pub(super) mod tests {
 
     #[test]
     fn a_move_list_naming_anything_but_the_set_is_refused() {
-        let ok = Moves::new(".pluxy-update-0123456789abcdef", EXE);
+        let ok = Moves::new(".pluxy-update-0123456789abcdef", EXE, false);
         ok.check(EXE).unwrap();
+        let ok_nsis = Moves::new(".pluxy-update-0123456789abcdef", EXE, true);
+        ok_nsis.check(EXE).unwrap();
         assert_eq!(ok.aside(CORE), ".pluxy-old-0123456789abcdef-pluxy.exe");
         let bad = [
             Moves {
-                parts: vec![BUNDLED.into(), CORE.into(), "uninstall.exe".into()],
+                parts: vec![
+                    BUNDLED.into(),
+                    APP_TOOLS.into(),
+                    CORE.into(),
+                    "other.exe".into(),
+                ],
                 ..ok.clone()
             },
             Moves {
-                parts: vec![BUNDLED.into(), CORE.into(), "..\\..\\x".into()],
+                parts: vec![
+                    BUNDLED.into(),
+                    APP_TOOLS.into(),
+                    CORE.into(),
+                    "..\\..\\x".into(),
+                ],
                 ..ok.clone()
             },
             Moves {
-                parts: vec![EXE.into(), CORE.into(), BUNDLED.into()],
+                parts: vec![EXE.into(), CORE.into(), APP_TOOLS.into(), BUNDLED.into()],
                 ..ok.clone()
             },
             Moves {
-                parts: vec![BUNDLED.into(), CORE.into()],
+                parts: vec![BUNDLED.into(), CORE.into(), EXE.into()],
                 ..ok.clone()
             },
             Moves {
@@ -864,7 +1028,7 @@ pub(super) mod tests {
         let kept = super::super::kept_path(&dir, &from);
         fs::create_dir_all(&kept).unwrap();
         copy(&folder, &kept, EXE).unwrap();
-        let m = Moves::new(".pluxy-update-00112233aabbccdd", EXE);
+        let m = Moves::new(".pluxy-update-00112233aabbccdd", EXE, false);
         set(&folder.join(&m.staging), "new");
         let to = Pinned {
             version: "0.2.0".into(),
@@ -892,7 +1056,7 @@ pub(super) mod tests {
             None,
         )
         .unwrap();
-        let m = Moves::new(&format!("{STAGING}{hex}"), EXE);
+        let m = Moves::new(&format!("{STAGING}{hex}"), EXE, false);
         let kept = super::super::kept_path(&dir, &update.from);
         fs::create_dir(folder.join(&m.staging)).unwrap();
         copy(&kept, &folder.join(&m.staging), EXE).unwrap();
@@ -924,7 +1088,10 @@ pub(super) mod tests {
         let ops = Stop::never();
         apply(&ops, &folder, m, None).unwrap();
         assert_eq!(digest(&folder, EXE).unwrap(), p.to.sha256);
-        let asides: Vec<PathBuf> = parts(EXE).iter().map(|x| folder.join(m.aside(x))).collect();
+        let asides: Vec<PathBuf> = base_parts(EXE)
+            .iter()
+            .map(|x| folder.join(m.aside(x)))
+            .collect();
         assert_eq!(*ops.recorded.borrow(), asides);
         assert!(names(&folder.join(&m.staging)).is_empty());
         assert!(unresolved(&folder, m));
@@ -933,7 +1100,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_crash_part_way_is_undone_at_the_next_start() {
-        for n in 0..=4 {
+        for n in 0..=6 {
             let tmp = temp(&format!("set-crash-{n}"));
             let (folder, dir, p) = staged(&tmp, "update");
             let m = p.moves.as_ref().unwrap();
@@ -968,11 +1135,11 @@ pub(super) mod tests {
 
     #[test]
     fn a_crash_while_undoing_is_undone_at_the_start_after() {
-        for n in 0..=3 {
+        for n in 0..=5 {
             let tmp = temp(&format!("set-crash-undo-{n}"));
             let (folder, dir, p) = staged(&tmp, "update");
             let m = p.moves.as_ref().unwrap();
-            let _ = apply(&Stop::after(4), &folder, m, None);
+            let _ = apply(&Stop::after(6), &folder, m, None);
             let r = recover(
                 &Stop::after(n),
                 &dir,
@@ -1001,7 +1168,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_part_that_cannot_be_moved_undoes_the_others() {
-        for n in 0..=5 {
+        for n in 0..=7 {
             let tmp = temp(&format!("set-busy-{n}"));
             let (folder, dir, p) = staged(&tmp, "update");
             let m = p.moves.as_ref().unwrap();
@@ -1047,7 +1214,7 @@ pub(super) mod tests {
         let tmp = temp("set-crash-changed");
         let (folder, dir, p) = staged(&tmp, "update");
         let m = p.moves.as_ref().unwrap();
-        let _ = apply(&Stop::after(4), &folder, m, None);
+        let _ = apply(&Stop::after(6), &folder, m, None);
         let aside = folder.join(m.aside(CORE));
         fs::write(&aside, b"someone else's").unwrap();
         let r = recover(
@@ -1090,7 +1257,12 @@ pub(super) mod tests {
         assert_eq!(r, Recovery::Nothing);
         for bad in [
             Moves {
-                parts: vec![BUNDLED.into(), CORE.into(), "uninstall.exe".into()],
+                parts: vec![
+                    BUNDLED.into(),
+                    APP_TOOLS.into(),
+                    CORE.into(),
+                    "other.exe".into(),
+                ],
                 ..m.clone()
             },
             Moves {
@@ -1137,18 +1309,18 @@ pub(super) mod tests {
 
     #[test]
     fn a_put_back_that_stops_part_way_is_finished() {
-        for n in 0..=6 {
+        for n in 0..=8 {
             let tmp = temp(&format!("set-putback-{n}"));
             let (folder, dir, update, p) = putting_back(&tmp, "44556677eeff0011");
             let m = p.moves.clone().unwrap();
             let r = apply(&Stop::after(n), &folder, &m, None);
-            assert_eq!(r.is_ok(), n == 6, "{n}");
-            if n == 5 {
+            assert_eq!(r.is_ok(), n == 8, "{n}");
+            if n == 7 {
                 assert!(!folder.join(EXE).exists());
                 fs::remove_dir_all(&tmp).unwrap();
                 continue;
             }
-            let running = if n < 5 { "0.2.0" } else { "0.1.0" };
+            let running = if n < 7 { "0.2.0" } else { "0.1.0" };
             let r = recover(
                 &Stop::never(),
                 &dir,
@@ -1196,7 +1368,7 @@ pub(super) mod tests {
         let m = p.moves.as_ref().unwrap();
         let v = in_use(&p);
         assert_eq!(v[0], folder.join(&m.staging));
-        for part in parts(EXE) {
+        for part in base_parts(EXE) {
             assert!(v.contains(&folder.join(m.aside(part))), "{part}");
         }
         fs::remove_dir_all(&tmp).unwrap();
