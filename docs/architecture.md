@@ -584,6 +584,9 @@ closed" setting runs the same service commands (`background.rs` in `next/app/src
 `pluxy uninstall` (`next/cmd/pluxy/uninstall.go`) puts the coding tools back through `POST /setup/clients/{id}/disconnect`, removes the
 extensions through `DELETE /packages/{id}`, then removes the service or asks core to stop through `POST /stop`, and deletes the config's
 own folders last; it runs in the `pluxy` program, not in core, since core cannot remove the folder it runs from.
+The desktop app's "Remove pluxy from this computer" (`removal.rs` in `next/app/src-tauri/src`, also run by the
+Windows uninstaller as `pluxy-app.exe --remove-pluxy`) runs `pluxy uninstall --yes --keep-data` on the pluxy the app
+runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders.
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
 through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with the management key;

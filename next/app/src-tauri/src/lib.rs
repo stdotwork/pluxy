@@ -66,6 +66,7 @@ pub mod release;
 pub mod release_config;
 #[cfg(feature = "native-test")]
 mod release_native;
+mod removal;
 #[cfg(native_stack)]
 pub mod route;
 #[cfg(target_os = "linux")]
@@ -706,7 +707,14 @@ async fn connection_set(webview: Webview, change: Change) -> Result<View, String
         return Err("finish native key entry first".into());
     }
     app.state::<App>().held_key.drop_key();
-    with_conn(&webview, move |c| c.change(change)).await
+    with_conn(&webview, move |c| {
+        c.change(change)?;
+        if let Err(e) = c.apply_install_choices() {
+            eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}");
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -772,6 +780,33 @@ async fn share_set(webview: Webview, on: bool) -> Result<share::View, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn removal_plan(webview: Webview) -> Result<removal::Plan, String> {
+    trusted(&webview)?;
+    Ok(removal::plan())
+}
+
+#[tauri::command]
+async fn removal_run(webview: Webview) -> Result<removal::Report, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle().clone();
+    if app.state::<App>().quitting.load(Ordering::SeqCst) {
+        return Err("the app is quitting".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || removal::integrations(&app))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn removal_finish(webview: Webview, keep_sign_ins: bool) -> Result<removal::Report, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || removal::finish(&app, keep_sign_ins))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -3123,6 +3158,9 @@ pub fn run() {
             tailscale_action_run,
             share_get,
             share_set,
+            removal_plan,
+            removal_run,
+            removal_finish,
             updater::app_update_get,
             updater::app_update_start,
             updater::app_update_cancel,
@@ -3132,22 +3170,32 @@ pub fn run() {
         .register_uri_scheme_protocol(notes::SCHEME, updates::notes_scheme)
         .register_asynchronous_uri_scheme_protocol(device::ASSET_SCHEME, asset_scheme)
         .setup(move |app| {
-            let instance =
-                match instance::start(&app.path().app_data_dir()?.join("instance"), instance::WAIT)
-                {
-                    Ok(instance::Start::First(i)) => i,
-                    Ok(instance::Start::Raised) => {
-                        eprintln!("pluxy-app: already running; its window is shown");
-                        std::process::exit(0);
-                    }
-                    Err(e) => {
-                        eprintln!("pluxy-app: {e}");
-                        std::process::exit(1);
-                    }
-                };
+            let removal_request = removal::request(std::env::args_os());
+            let instance_dir = app.path().app_data_dir()?.join("instance");
+            let instance = match removal::start_instance(removal_request, &instance_dir) {
+                Ok(instance::Start::First(i)) => i,
+                Ok(instance::Start::Raised) => {
+                    eprintln!("pluxy-app: already running; its window is shown");
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    eprintln!("pluxy-app: {e}");
+                    std::process::exit(1);
+                }
+            };
+            if removal_request == Some(removal::Request::Quit) {
+                drop(instance);
+                std::process::exit(0);
+            }
             let raise = app.handle().clone();
-            if let Err(e) = instance.listen(&instance::socket_dirs(), move || raise_window(&raise))
-            {
+            let quit_dir = instance_dir.clone();
+            if let Err(e) = instance.listen(&instance::socket_dirs(), move || {
+                if instance::take_quit_request(&quit_dir) {
+                    quit(&raise);
+                    return true;
+                }
+                raise_window(&raise)
+            }) {
                 eprintln!("pluxy-app: no way to raise this window from a later launch: {e}");
             }
             app.manage(instance);
@@ -3274,7 +3322,7 @@ pub fn run() {
                     cores,
                 },
                 Some(on_exit),
-                preferences.start_core_on_launch,
+                preferences.start_core_on_launch && removal_request.is_none(),
                 bundled,
                 background::runner(),
                 kept_key::system_keyring(&app.config().identifier),
@@ -3390,6 +3438,30 @@ pub fn run() {
             {
                 confirmation::ui_notice(&handle, message);
             }
+            if let Some(removal::Request::Remove {
+                keep_sign_ins,
+                data_only,
+            }) = removal_request
+            {
+                removal::run_headless(handle, keep_sign_ins, data_only);
+                return Ok(());
+            }
+            let choices = handle.clone();
+            std::thread::spawn(move || {
+                let Ok((applied, v)) = long_conn_viewed(&choices, |c| c.apply_install_choices())
+                else {
+                    return;
+                };
+                match applied {
+                    Ok(false) => return,
+                    Ok(true) => {}
+                    Err(e) => {
+                        eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
+                    }
+                }
+                show_status(&choices, &v);
+                let _ = choices.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+            });
             tray::build(&handle);
             let (plan, v) = {
                 let st = handle.state::<App>();
