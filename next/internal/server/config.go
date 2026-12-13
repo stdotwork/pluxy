@@ -460,19 +460,25 @@ func sameAsManagementKey(pos int) string {
 }
 
 func (c *Config) NoteClientKeysMatchingHashedManagementKey() {
+	c.Notices = append(c.Notices, c.SharedKeyNoticesWithHashedManagementKey()...)
+}
+
+func (c *Config) SharedKeyNoticesWithHashedManagementKey() []string {
 	if !IsKeyHash(c.ManagementKey) {
-		return
+		return nil
 	}
+	var notices []string
 	for i, k := range c.ClientKeys {
 		if labelIsManagementKey(c.ManagementKey, k) {
-			c.Notices = append(c.Notices, sameAsManagementKey(i+1))
+			notices = append(notices, sameAsManagementKey(i+1))
 		}
 	}
 	for i, k := range c.QuotaKeys {
 		if labelIsManagementKey(c.ManagementKey, k) {
-			c.Notices = append(c.Notices, quotaKeySameAsManagementKey(i+1))
+			notices = append(notices, quotaKeySameAsManagementKey(i+1))
 		}
 	}
+	return notices
 }
 
 func quotaKeySameAsManagementKey(pos int) string {

@@ -1031,6 +1031,20 @@ func TestStatusIncludesConfigNotices(t *testing.T) {
 	}
 }
 
+func waitForNotice(t *testing.T, c *Core, want string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, n := range c.Status().Notices {
+			if strings.Contains(n, want) {
+				return
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("status notices = %q, never held %q", c.Status().Notices, want)
+}
+
 func TestCoreWarnsOfAClientKeyThatIsTheHashedManagementKey(t *testing.T) {
 	hash, err := cheapHash("fake-shared-key-000001")
 	if err != nil {
@@ -1039,8 +1053,15 @@ func TestCoreWarnsOfAClientKeyThatIsTheHashedManagementKey(t *testing.T) {
 	content := fmt.Sprintf(`{"listen":"127.0.0.1:0","client_keys":["fake-client-key-00001","fake-shared-key-000001"],"management_key":%q}`, hash)
 	const want = "client_keys entry 2 is the same as management_key"
 	loaded, _ := safeCore(t, content+"\n")
+	waitForNotice(t, loaded, want)
 	if got := loaded.Status().Notices; len(got) != 1 || !strings.Contains(got[0], want) {
 		t.Errorf("status notices = %q, want one %q", got, want)
+	}
+	if err := loaded.WriteConfig("test", func(cur []byte) ([]byte, error) { return append(cur, ' '), nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Status().Notices; len(got) != 1 || !strings.Contains(got[0], want) {
+		t.Errorf("status notices right after a reload = %q, want one %q", got, want)
 	}
 	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
 	body, _ := json.Marshal(map[string]string{"content": content})

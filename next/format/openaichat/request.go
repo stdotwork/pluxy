@@ -121,9 +121,10 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	}
 	top := rawjson.Object(body)
 	req := llm.Request{
-		Model:  in.Model,
-		Stream: in.Stream,
-		Native: &llm.Native{Format: format, Body: append(json.RawMessage(nil), body...)},
+		Model:       in.Model,
+		Stream:      in.Stream,
+		StreamUsage: in.StreamOptions != nil && in.StreamOptions.IncludeUsage,
+		Native:      &llm.Native{Format: format, Body: append(json.RawMessage(nil), body...)},
 		Options: llm.Options{
 			MaxOutputTokens:   in.MaxCompletionTokens,
 			Temperature:       in.Temperature,

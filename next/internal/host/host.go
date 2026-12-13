@@ -80,6 +80,8 @@ type Extension struct {
 	failure  atomic.Pointer[string]
 
 	startTook time.Duration
+
+	secretsMemo settingsSecretsMemo
 }
 
 type held struct {
@@ -192,9 +194,39 @@ func (e *Extension) holdSettings(a protocol.Account) *protocol.Credential {
 	if e.opts.SettingsSecrets == nil || len(a.Settings) == 0 {
 		return nil
 	}
-	c := secretsCredential(e.opts.SettingsSecrets(a.Settings))
+	c := secretsCredential(e.settingsSecrets(a))
 	e.held.addSettings(a.ID, c)
 	return c
+}
+
+type settingsSecretsMemo struct {
+	mu sync.Mutex
+	by map[string]memoSettingsSecrets
+}
+
+type memoSettingsSecrets struct {
+	settings []byte
+	secrets  []string
+}
+
+func (e *Extension) settingsSecrets(a protocol.Account) []string {
+	if a.ID == "" {
+		return e.opts.SettingsSecrets(a.Settings)
+	}
+	e.secretsMemo.mu.Lock()
+	m, ok := e.secretsMemo.by[a.ID]
+	e.secretsMemo.mu.Unlock()
+	if ok && bytes.Equal(m.settings, a.Settings) {
+		return m.secrets
+	}
+	m = memoSettingsSecrets{settings: slices.Clone(a.Settings), secrets: e.opts.SettingsSecrets(a.Settings)}
+	e.secretsMemo.mu.Lock()
+	if e.secretsMemo.by == nil {
+		e.secretsMemo.by = map[string]memoSettingsSecrets{}
+	}
+	e.secretsMemo.by[a.ID] = m
+	e.secretsMemo.mu.Unlock()
+	return m.secrets
 }
 
 type redactors struct {
