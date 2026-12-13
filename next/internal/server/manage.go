@@ -108,8 +108,7 @@ type AccountRedactor interface {
 	RestoreHeaders(sent, cur map[string]string) (map[string]string, error)
 	RedactSettings(settings []byte) ([]byte, error)
 	RestoreSettings(sent, current []byte) ([]byte, error)
-	SettingsSecrets(settings []byte) []string
-	HoldsPlaceholder(b []byte) bool
+	HoldsSecrets(settings []byte) bool
 }
 
 var ErrStaleSecret = errors.New("a redacted value matches no secret the account's settings hold now")
@@ -164,7 +163,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	g := m.throttle.gateFor(r)
 	if here {
-		g = m.throttle.localGate(r)
+		g = m.throttle.localGate()
 	}
 	if left := g.blocked(); left > 0 {
 		writeBlocked(w, left, "management keys")
@@ -804,13 +803,9 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			"quota_only: account %q belongs to %s, which only reads quota, so it can only show its quota", id, recs[i].Extension))
 		return
 	}
-	var change func(*route.Account) error
+	var change func(*route.Account, cred.Record) error
 	if len(changes) > 0 || settings != nil || apiKey != "" {
-		var held *protocol.Credential
-		if i >= 0 {
-			held = &recs[i].Credential
-		}
-		change = func(a *route.Account) error {
+		change = func(a *route.Account, rec cred.Record) error {
 			before := cloneAccount(*a)
 			for _, c := range changes {
 				if err := c(a); err != nil {
@@ -822,7 +817,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
-			if err := m.movedSecrets(before, *a, held, storedAccount, req); err != nil {
+			if err := m.movedSecrets(before, *a, &rec.Credential, storedAccount, req); err != nil {
 				return err
 			}
 			if apiKey != "" {
@@ -831,7 +826,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
-	rec, err := m.creds.SetAccount(id, change, disabled, label)
+	rec, err := m.creds.SetAccountWith(id, change, disabled, label)
 	if err != nil {
 		writeCredError(w, err)
 		return

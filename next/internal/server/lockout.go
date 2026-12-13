@@ -176,8 +176,10 @@ func (t *throttle) gateFor(r *http.Request) gate {
 	return g
 }
 
-func (t *throttle) localGate(r *http.Request) gate {
-	return gate{name: t.name, client: ClientIP(r), counts: t.local}
+var thisMachine = netip.MustParseAddr("127.0.0.1")
+
+func (t *throttle) localGate() gate {
+	return gate{name: t.name, client: thisMachine, counts: t.local}
 }
 
 func (g gate) blocked() time.Duration {

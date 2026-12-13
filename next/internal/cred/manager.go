@@ -952,6 +952,14 @@ func (m *Manager) SetDisabled(id string, disabled bool) (Record, error) {
 }
 
 func (m *Manager) SetAccount(id string, change func(*route.Account) error, disabled *bool, label *string) (Record, error) {
+	var with func(*route.Account, Record) error
+	if change != nil {
+		with = func(a *route.Account, _ Record) error { return change(a) }
+	}
+	return m.SetAccountWith(id, with, disabled, label)
+}
+
+func (m *Manager) SetAccountWith(id string, change func(*route.Account, Record) error, disabled *bool, label *string) (Record, error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
@@ -963,7 +971,7 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 		a := cur.Account
 		newKey := ""
 		if change != nil {
-			if err := change(&a); err != nil {
+			if err := change(&a, cur); err != nil {
 				return Record{}, err
 			}
 			if a.Credential != nil {
@@ -994,6 +1002,12 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 		}
 		if err == nil {
 			m.changed()
+			if newKey != "" {
+				m.mu.Lock()
+				delete(m.renewals, id)
+				m.mu.Unlock()
+				m.credentialChanged(id)
+			}
 		}
 		return next, err
 	}
