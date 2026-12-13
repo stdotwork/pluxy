@@ -313,9 +313,9 @@ describe("the last seven days", () => {
     else process.env.TZ = zone;
   });
 
-  test("the query starts at local midnight six days ago, in hourly steps", () => {
+  test("the query asks for a rolling 7 days in hourly steps", () => {
     const query = new URLSearchParams(usageQuery(new Date("2026-11-25T03:30:00Z")));
-    expect(query.get("since")).toBe("2026-11-18T13:00:00.000Z");
+    expect(query.get("since")).toBe("7d");
     expect(query.get("bucket")).toBe("1h");
   });
 
@@ -878,10 +878,50 @@ describe("the page", () => {
     expect(aside?.textContent).toContain(
       "Kept aside: Claude requests use your subscriptions, never these keys.",
     );
+    expect(page.text()).toContain("1 serving · 2 kept aside");
     expect(all(aside as FakeNode, "a").map((a) => attr(a, "href"))).toEqual(["#/settings/routing"]);
     await page.unmount();
     const byAccount = await mount([{ ...good, accounts }], { prefs: new Map([["home-view", "account"]]) });
     expect(byAccount.text()).toContain("Kept aside: requests use your subscriptions.");
+  });
+
+  test("by account, an exhausted account still shows its other quota windows alongside its state", async () => {
+    const accounts = list(
+      account("side-pro", {
+        label: "Side project",
+        extension: claude,
+        kind: "oauth",
+        priority: 10,
+        health: { state: "exhausted", until: new Date(Date.now() + HOUR).toISOString() },
+      }),
+    );
+    const quota = ok({
+      fetched_at: new Date().toISOString(),
+      quota: {
+        plan: "Pro",
+        limits: [
+          {
+            id: "five_hour",
+            label: "5-hour limit",
+            used_percent: 100,
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor(Date.now() / 1000) + 3600,
+          },
+          {
+            id: "weekly",
+            label: "Weekly limit",
+            used_percent: 7,
+            window_seconds: 7 * 86400,
+            resets_at: Math.floor(Date.now() / 1000) + 3 * 86400,
+          },
+        ],
+      },
+    });
+    const page = await mount([{ ...good, accounts }], { quota, prefs: new Map([["home-view", "account"]]) });
+    const text = page.text();
+    expect(text).toContain("Limit used up");
+    expect(text).toContain("0% left");
+    expect(text).toContain("93% left");
   });
 
   test("with the record off it says so, with a link to the setting", async () => {

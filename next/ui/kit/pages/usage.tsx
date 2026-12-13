@@ -19,6 +19,7 @@ import {
   queryOf,
   type Range,
   rangeDays,
+  rangeStart,
   shortCount,
   succeededPercent,
   usageSince,
@@ -301,7 +302,7 @@ export function UsagePage() {
   const bars: Bar[] = u ? (range === "24h" ? hourBars(u.series) : localDays(u.series, rangeDays(range))) : [];
   const figures = u?.enabled ? figuresOf(u, timeTaken) : "";
   const oldest = u?.oldest ? new Date(u.oldest) : undefined;
-  const starts = new Date(range === "24h" ? Date.now() - 24 * 3_600_000 : usageSince(range));
+  const starts = rangeStart(range);
   const record =
     oldest && !Number.isNaN(oldest.getTime()) && oldest.getTime() > starts.getTime()
       ? formatTime(oldest, "longDay")

@@ -5,12 +5,12 @@ import { Icon } from "../icons";
 import {
   accountHref,
   accountReason,
-  conditionWord,
   type Group,
   ProviderMark,
   providerId,
   QuotaOnlyChip,
   quotaOnlyWord,
+  statusWord,
 } from "../parts";
 import { strings } from "../strings";
 import { daysFrom, formatTime, shortDuration } from "../time";
@@ -63,6 +63,7 @@ const t = strings("home.quota", {
   noResetTimes: "No account has said when its quota resets.",
   noReadings: "No account reports its quota, so pluxy cannot say when it comes back.",
   nowLeft: "{n}% left",
+  left: "left",
   allOut: "All out",
   plansMore: "+{count}",
   resetsAt: "resets",
@@ -171,7 +172,7 @@ function MainPool(props: {
                 <a href={accountHref(m.account.id)}>{m.name}</a>
                 {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} about={m.plan.about} />}
                 {m.condition.group !== "serving" && (
-                  <span class="hq-quiet">{conditionWord(m.condition)}</span>
+                  <span class="hq-quiet">{statusWord(m.account, m.condition)}</span>
                 )}
               </li>
             ))}
@@ -274,12 +275,15 @@ function MiniBar(props: { member: PoolMember; label: string; now: number }) {
   const { member, now } = props;
   const left = member.usedPercent === undefined ? undefined : Math.round(100 - member.usedPercent);
   return (
-    <div class="hq-mini">
+    <div class="hq-mini" data-low={left !== undefined && left <= 20 ? "" : undefined}>
       <span class="hq-mini-label">{props.label}</span>
       <span class="hq-mini-track" aria-hidden="true">
         {left !== undefined && left > 0 && <span class="hq-mini-fill" style={{ width: `${left}%` }} />}
       </span>
-      <span class="hq-mini-left num">{left === undefined ? "—" : `${left}%`}</span>
+      <span class="hq-mini-left num">
+        {left === undefined ? "—" : `${left}%`}
+        {left !== undefined && <span class="hq-mini-word"> {t("left")}</span>}
+      </span>
       {member.resetsAt !== undefined && member.resetsAt > now ? (
         <span class="hq-mini-reset" title={t("resetsTitle", { when: resetText(member.resetsAt, now) })}>
           <Icon name="refresh" size={11} />
@@ -320,6 +324,12 @@ function AccountCard(props: {
       : accountReason(m.account, m.condition, now);
   const tone = group === "needs" ? "bad" : group === "waiting" ? "warn" : "muted";
   const bars = group === "serving" && !m.unchecked;
+  const memberBars = pool.windows.flatMap((w) => {
+    const pm = w.members.find((x) => x.id === m.account.id);
+    return pm ? [{ window: w, member: pm }] : [];
+  });
+  const waitingBars =
+    group === "waiting" && !m.unchecked && memberBars.some(({ member }) => member.usedPercent !== undefined);
   const used = props.requests.get(m.account.id) ?? 0;
   const balances =
     bars && m.windows?.state === "read"
@@ -338,20 +348,25 @@ function AccountCard(props: {
         {m.plan && <PlanPill name={m.plan.name} step={m.plan.step} about={m.plan.about} />}
         {pool.quotaOnly && <QuotaOnlyChip />}
       </a>
-      {bars && pool.windows.length > 0 ? (
-        pool.windows.map((w) => {
-          const pm = w.members.find((x) => x.id === m.account.id);
-          return pm ? <MiniBar key={w.seconds} member={pm} label={w.label} now={now} /> : null;
-        })
+      {bars && memberBars.length > 0 ? (
+        memberBars.map(({ window: w, member: pm }) => (
+          <MiniBar key={w.seconds} member={pm} label={w.label} now={now} />
+        ))
       ) : bars && pool.quotaOnly ? null : bars ? (
         <p class="hq-quiet">
           {used === 0 ? t("noRequestsWeek") : t("requestsWeek", { count: used, n: used.toLocaleString() })}
         </p>
       ) : (
-        <div class="hq-card-state">
-          <StateChip tone={tone}>{conditionWord(m.condition)}</StateChip>
-          {reason && <p class="hq-quiet">{reason}</p>}
-        </div>
+        <>
+          <div class="hq-card-state">
+            <StateChip tone={tone}>{statusWord(m.account, m.condition)}</StateChip>
+            {reason && <p class="hq-quiet">{reason}</p>}
+          </div>
+          {waitingBars &&
+            memberBars.map(({ window: w, member: pm }) => (
+              <MiniBar key={w.seconds} member={pm} label={w.label} now={now} />
+            ))}
+        </>
       )}
       {balances.map((b) => (
         <div key={b.id} class="hq-balance" data-part="home-balance">

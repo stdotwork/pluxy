@@ -543,18 +543,18 @@ test("30 days in Sydney add hourly steps into local days, not UTC days", () => {
     hourly("2026-10-27T13:00:00Z", 7, 0),
   ];
   const days = localDays(series, 30, now);
-  expect(days).toHaveLength(30);
+  expect(days).toHaveLength(31);
   const day = (i: number) => days[i];
-  expect(day(29)?.start.getDate()).toBe(26);
-  expect(day(29)).toMatchObject({ requests: 5, failed: 2, tokens: 50 });
-  expect(day(28)?.start.getDate()).toBe(25);
-  expect(day(28)).toMatchObject({ requests: 7, failed: 1 });
-  expect(day(27)?.requests).toBe(0);
-  expect(day(0)?.start.getDate()).toBe(28);
-  expect(day(0)?.requests).toBe(7);
+  expect(day(30)?.start.getDate()).toBe(26);
+  expect(day(30)).toMatchObject({ requests: 5, failed: 2, tokens: 50 });
+  expect(day(29)?.start.getDate()).toBe(25);
+  expect(day(29)).toMatchObject({ requests: 7, failed: 1 });
+  expect(day(28)?.requests).toBe(0);
+  expect(day(1)?.start.getDate()).toBe(28);
+  expect(day(1)?.requests).toBe(7);
   expect(days.reduce((n, d) => n + d.requests, 0)).toBe(19);
-  expect(usageSince("30d", now)).toBe("2026-10-27T13:00:00.000Z");
-  expect(usageSince("7d", now)).toBe("2026-11-19T13:00:00.000Z");
+  expect(usageSince("30d", now)).toBe("30d");
+  expect(usageSince("7d", now)).toBe("7d");
   expect(usageSince("24h", now)).toBe("24h");
 });
 

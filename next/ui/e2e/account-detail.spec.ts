@@ -167,7 +167,7 @@ test("an account from the settings file leads to it; a signed-in one renews and 
     await route.fulfill({ response, json: body });
   });
   await page.reload();
-  await expect(hero(page).getByText("Signed out", { exact: true })).toBeVisible();
+  await expect(hero(page).getByText("Needs sign-in", { exact: true })).toBeVisible();
   await expect(callout(page)).toContainText("Alpha ended its sign-in.");
   await expect(page.getByRole("link", { name: /^Sign in again/ })).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Sign in again/ })).toHaveCount(0);
