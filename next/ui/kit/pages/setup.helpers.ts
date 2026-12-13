@@ -13,7 +13,7 @@ import type {
 } from "../api";
 import type { Attempt } from "../extensions/consent";
 import type { Reply } from "../host";
-import { accountCondition, isQuotaOnly } from "../parts";
+import { accountCondition, isQuotaOnly, providerAccount, providerPhrase, providerTitle } from "../parts";
 
 export type Choices = Record<string, boolean>;
 
@@ -22,29 +22,24 @@ export type Results = Record<
   { status: "done" | "error" | "unverified"; error?: string; gate?: Gate }
 >;
 
-export const MAIN_KINDS: readonly { id: string; title: string; phrase?: string; account?: string }[] = [
-  { id: "pluxy/claude", title: "Claude" },
-  { id: "pluxy/codex", title: "ChatGPT (Codex)" },
-  { id: "pluxy/gemini", title: "Gemini" },
-  {
-    id: "pluxy/openai-compatible",
-    title: "Another service with an API key",
-    phrase: "another service",
-    account: "account for another service",
-  },
-];
+const MAIN_IDS = ["pluxy/claude", "pluxy/codex", "pluxy/gemini", "pluxy/openai-compatible"] as const;
 
-export function kindTitle(pick: Pick<SetupPick, "id" | "title">): string {
-  return MAIN_KINDS.find((kind) => kind.id === pick.id)?.title ?? (pick.title || pick.id);
-}
+export const MAIN_KINDS: readonly { id: string; title: string; phrase: string; account: string }[] =
+  MAIN_IDS.map((id) => ({
+    id,
+    title: providerTitle(id),
+    phrase: providerPhrase(id),
+    account: providerAccount(id),
+  }));
 
-export function kindPhrase(pick: Pick<SetupPick, "id" | "title">): string {
-  return MAIN_KINDS.find((kind) => kind.id === pick.id)?.phrase ?? kindTitle(pick);
-}
+export const kindTitle = (pick: Pick<SetupPick, "id" | "title">): string =>
+  providerTitle(pick.id, pick.title);
 
-export function kindAccount(pick: Pick<SetupPick, "id" | "title">): string {
-  return MAIN_KINDS.find((kind) => kind.id === pick.id)?.account ?? `${kindTitle(pick)} account`;
-}
+export const kindPhrase = (pick: Pick<SetupPick, "id" | "title">): string =>
+  providerPhrase(pick.id, pick.title);
+
+export const kindAccount = (pick: Pick<SetupPick, "id" | "title">): string =>
+  providerAccount(pick.id, pick.title);
 
 export function providerPicks(setup: Setup): SetupPick[] {
   return setup.picks.filter((pick) => pick.kind === "provider");

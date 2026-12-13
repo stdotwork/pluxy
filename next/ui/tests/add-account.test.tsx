@@ -200,7 +200,7 @@ test("a provider is named as AccountRow names it, never by its package ID, and g
   const all3 = groupMethods(EXTENSIONS);
   expect(all3.map((g) => [g.extension, g.title, g.rows.map((r) => r.id)])).toEqual([
     ["pluxy/claude", "Claude", ["pluxy/claude/browser", "pluxy/claude/api_key"]],
-    ["pluxy/codex", "Codex", ["pluxy/codex/device"]],
+    ["pluxy/codex", "ChatGPT (Codex)", ["pluxy/codex/device"]],
     ["pluxy/gemini", "Gemini", ["pluxy/gemini/api_key"]],
   ]);
   const two = groupMethods(EXTENSIONS, [
@@ -320,11 +320,12 @@ test("the four main kinds are tiles and the other providers sit under More", asy
     "pluxy/kimi",
     "pluxy/devin",
   ]);
-  await click(must(tile(page.root, "Kimi"), "Kimi tile"));
-  expect(page.text()).toContain("Choose how to add it.");
+  await click(must(tile(page.root, "Kimi Code"), "Kimi Code tile"));
+  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(labelled(page.root, "Start")).toBeUndefined();
   expect(
     withAttr(page.root, "data-part", "method-group").flatMap((g) => all(g, "h2").map((h) => h.textContent)),
-  ).toEqual(["Kimi"]);
+  ).toEqual(["Kimi Code"]);
 });
 
 test("one provider with ways has no tile step, and a provider with none is not offered", async () => {
@@ -894,7 +895,9 @@ test("embedded: no page title, no Open account and no CLIProxyAPI import; provid
   expect(page.text()).toContain("Gemini");
   expect(page.text()).not.toContain("Claude");
   expect(page.text()).not.toContain("Codex");
-  await begin(page.root, "API key");
+  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(buttons(page.root).some((b) => b.textContent === "Start")).toBe(false);
+  expect(buttons(page.root).filter((b) => b.textContent === "Cancel")).toHaveLength(0);
   await type(field(page.root, "API key"), "k");
   await submit(must(all(page.root, "form")[0], "form"));
   expect(page.text()).toContain("Added");
@@ -1311,6 +1314,88 @@ test("another failure reads Sign-in did not finish, with core's reason", async (
   expect(page.text()).toContain("Sign-in did not finish: the provider refused this sign-in");
 });
 
+test("a failed sign-in with a form brings the form back with what was typed and the reason above it", async () => {
+  let attempts = 0;
+  const w = world({
+    reply: (c) => {
+      if (c.method !== "POST" || c.path !== "/accounts") return undefined;
+      attempts++;
+      return attempts === 1
+        ? ok({
+            login: login("failed", {
+              error: { code: "invalid_request", message: "this service needs an API key" },
+            }),
+          })
+        : ok({ login: login("done") });
+    },
+  });
+  const page = await flow(w, { method: apiKey, extension: "pluxy/claude" }).mount();
+  await type(field(page.root, "API key"), "sk-typed");
+  await type(field(page.root, "Base URL"), "https://api.example.com/v1");
+  await submit(must(all(page.root, "form")[0], "form"));
+  expect(page.text()).toContain("Sign-in did not finish: this service needs an API key");
+  expect(page.text()).not.toContain("Try again");
+  expect(field(page.root, "API key").value).toBe("sk-typed");
+  expect(field(page.root, "Base URL").value).toBe("https://api.example.com/v1");
+  await submit(must(all(page.root, "form")[0], "form"));
+  expect(attempts).toBe(2);
+  expect(w.calls.filter((c) => c.method === "POST" && c.path === "/accounts").at(-1)?.body).toMatchObject({
+    input: { api_key: "sk-typed", base_url: "https://api.example.com/v1" },
+  });
+});
+
+test("a key the service may not need is still shown, not hidden under More options", async () => {
+  const optionalKey: LoginMethod = {
+    method: "api_key",
+    kind: "api_key",
+    label: "Key for any service",
+    inputs: [
+      { name: "base_url", label: "Service address" },
+      { name: "api_key", label: "API key", secret: true, optional: true },
+      { name: "wire_api", label: "How pluxy talks to it", optional: true },
+    ],
+  };
+  const w = world({
+    methods: [ok({ extensions: [{ extension: "pluxy/openai-compatible", methods: [optionalKey] }] })],
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const more = must(all(page.root, "details")[0], "More options");
+  expect(more.textContent).toContain("How pluxy talks to it");
+  expect(more.textContent).not.toContain("API key");
+  expect(all(more, "input").includes(field(page.root, "API key"))).toBe(false);
+  expect(attr(field(page.root, "API key"), "type")).toBe("password");
+  expect(attr(field(page.root, "API key"), "required")).toBeUndefined();
+  expect(attr(field(page.root, "Service address"), "required")).toBeDefined();
+});
+
+test("a provider with one way and a form opens it at once: no list, no Start, one way back", async () => {
+  const only: LoginMethod = {
+    method: "api_key",
+    kind: "api_key",
+    label: "Key",
+    inputs: [{ name: "api_key", label: "API key", secret: true }],
+  };
+  const w = world({
+    methods: [
+      ok({
+        extensions: [
+          { extension: "pluxy/claude", methods: [browser, apiKey] },
+          { extension: "pluxy/gemini", methods: [only] },
+        ],
+      }),
+    ],
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await click(must(tile(page.root, "Gemini"), "Gemini tile"));
+  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(buttons(page.root).some((b) => b.textContent === "Start")).toBe(false);
+  expect(field(page.root, "API key")).toBeDefined();
+  expect(buttons(page.root).filter((b) => b.textContent === "Cancel")).toHaveLength(0);
+  await click(must(labelled(page.root, "Back"), "Back"));
+  expect(tile(page.root, "Gemini")).toBeDefined();
+  expect(tile(page.root, "Claude")).toBeDefined();
+});
+
 test("a sign-in already running for the account is said in plain words", async () => {
   const w = world({
     reply: (c) =>
@@ -1441,7 +1526,7 @@ test("a new account whose check failed says why, and one still being checked say
   expect(later.text()).not.toContain("Checking it with the service…");
 });
 
-test("an account with an address and no name is offered the address as its name, which Save name saves", async () => {
+test("an account with an address and no name starts with an empty name field, so the name shown is the name saved", async () => {
   const w = world({
     accounts: [
       account({ extension: "pluxy/openai-compatible", settings: { base_url: "http://127.0.0.1:18500/v1" } }),
@@ -1451,11 +1536,13 @@ test("an account with an address and no name is offered the address as its name,
   const page = await w.mount(<AddAccountPage />);
   await begin(page.root, "Claude subscription");
   const name = field(page.root, "Name");
-  expect(name.value).toBe("127.0.0.1:18500");
+  expect(name.value).toBe("");
+  expect(labelled(page.root, "Save name")?.disabled).toBe(true);
+  await type(name, "Work gateway");
   expect(labelled(page.root, "Save name")?.disabled).toBe(false);
   expect(w.changes()).toEqual(["POST /accounts"]);
   await submit(must(all(page.root, "form")[0], "form"));
-  expect(w.calls.find((c) => c.method === "PATCH")?.body).toEqual({ label: "127.0.0.1:18500" });
+  expect(w.calls.find((c) => c.method === "PATCH")?.body).toEqual({ label: "Work gateway" });
 });
 
 test("the sentence for an unnamed account in a long-named kind reads as English: Added your account for another service", async () => {
@@ -1478,7 +1565,6 @@ test("the sentence for an unnamed account in a long-named kind reads as English:
       ]}
     />,
   );
-  await begin(page.root, "API key");
   await type(field(page.root, "API key"), "k");
   await submit(must(all(page.root, "form")[0], "form"));
   expect(page.text()).toContain("Added your account for another service.");

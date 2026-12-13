@@ -202,6 +202,7 @@ export function Slot(props: {
   offerTitle?: string;
   layout?: SlotLayout;
   suggest?: boolean;
+  fits?: (packageId: string) => boolean;
   head?: ComponentChildren;
 }) {
   const loaded = useSlot(props.slot, props.context);
@@ -221,8 +222,9 @@ export function Slot(props: {
   usePoll(() => setNow(Date.now()), 30_000);
   const reply = loaded.data;
   const pieces = reply?.pieces ?? [];
-  const { offers, more, offline } =
-    shown && props.suggest !== false ? offersOf(props.slot, reply) : NO_OFFERS;
+  const all = shown && props.suggest !== false ? offersOf(props.slot, reply) : NO_OFFERS;
+  const { more, offline } = all;
+  const offers = props.fits ? all.offers.filter((o) => props.fits?.(o.suggestion.id)) : all.offers;
   const hiddenNote = justHidden && !shown;
   if (pieces.length === 0 && offers.length === 0 && !hiddenNote) return null;
   const hasCards = pieces.length > 0 || offers.length > 0;

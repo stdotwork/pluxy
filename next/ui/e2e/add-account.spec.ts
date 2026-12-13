@@ -158,7 +158,7 @@ test("an API-key account is added with no ID, named with Save name, and the name
   await expect(accountRow(page, added?.id ?? "")).toContainText("My work key");
 });
 
-test("a key the provider refuses is said, and Try again goes back to the ways", async ({ page }) => {
+test("a key the provider refuses is said, and the form stays with what was typed", async ({ page }) => {
   await openAlpha(page);
   await start(page, "Test API key").click();
   await page.getByLabel("API key", { exact: true }).fill("bad");
@@ -166,9 +166,9 @@ test("a key the provider refuses is said, and Try again goes back to the ways", 
   await expect(page.getByRole("alert")).toContainText(
     "Sign-in did not finish: the test provider refused this key",
   );
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByText("Choose how to add it.")).toBeVisible();
-  await expect(start(page, "Test API key")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByLabel("API key", { exact: true })).toHaveValue("bad");
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
 });
 
 test("a browser sign-in takes the address and says why the provider refused it", async ({ page }) => {
@@ -468,7 +468,8 @@ test("signing in again while a sign-in for that account runs says so in plain wo
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("A sign-in for this account is already running.");
     await expect(page.getByRole("alert")).not.toContainText("conflict");
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(page.getByLabel("API key", { exact: true })).toHaveValue("ak-again-running-2");
+    await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeEnabled();
   } finally {
     await core.mgmt("DELETE", `/logins/${running.body.login.id}`);
   }

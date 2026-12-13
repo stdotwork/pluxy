@@ -11,7 +11,7 @@ import { clockText } from "../time";
 import { useKit } from "../ui";
 import { accountHref } from "./account";
 import { keepWindow, type Outcome, useOutcome } from "./hooks";
-import { providerId } from "./providerMark";
+import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
 const t = strings("parts.accountLine", {
