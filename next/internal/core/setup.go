@@ -651,6 +651,12 @@ func (c *Core) handleSetup(m *server.Management) {
 				return
 			}
 		}
+		if model == "" && connectable(id) && c.setup.hasRecord(id) {
+			spec, _ := clientSpecByID(id)
+			if _, read, err := c.readTool(r.Context(), id, spec.name, userHomeDir()); err == nil {
+				model = checkedFileModel(read.fileModel(id))
+			}
+		}
 		model, names := c.clientModel(r.Context(), id, model)
 		snip, _ := ClientSnippetFor(id, baseURL, key, model)
 		reply := management.ClientPaste{Tool: snip.Tool, Name: snip.Name, BaseURL: baseURL, Key: key, Note: snip.Note,
