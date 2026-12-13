@@ -39,6 +39,7 @@ type Config struct {
 	Listen                string                     `json:"listen"`
 	ClientKeys            []string                   `json:"client_keys"`
 	ClientKeyLabels       map[string]string          `json:"client_key_labels,omitempty"`
+	QuotaKeys             []string                   `json:"quota_keys,omitempty"`
 	Extension             ExtensionConfig            `json:"extension"`
 	Extensions            map[string]ExtensionConfig `json:"extensions,omitempty"`
 	Packages              PackagesConfig             `json:"packages"`
@@ -57,6 +58,7 @@ type Config struct {
 	ProxyURL              string         `json:"proxy_url,omitempty"`
 	Payload               *payload.Rules `json:"payload,omitempty"`
 	keyDigests            [][sha256.Size]byte
+	quotaDigests          [][sha256.Size]byte
 	keyHash               func([]byte) [sha256.Size]byte
 	managementDigest      *[sha256.Size]byte
 	Usage                 UsageConfig `json:"usage"`
@@ -72,6 +74,13 @@ func (c *Config) prepareClientKeys() {
 	c.keyDigests = make([][sha256.Size]byte, len(c.ClientKeys))
 	for i, k := range c.ClientKeys {
 		c.keyDigests[i] = c.digest([]byte(k))
+	}
+}
+
+func (c *Config) prepareQuotaKeys() {
+	c.quotaDigests = make([][sha256.Size]byte, len(c.QuotaKeys))
+	for i, k := range c.QuotaKeys {
+		c.quotaDigests[i] = c.digest([]byte(k))
 	}
 }
 
@@ -100,6 +109,17 @@ func (c *Config) clientKeyDigests() [][sha256.Size]byte {
 	}
 	out := make([][sha256.Size]byte, len(c.ClientKeys))
 	for i, k := range c.ClientKeys {
+		out[i] = c.digest([]byte(k))
+	}
+	return out
+}
+
+func (c *Config) quotaKeyDigests() [][sha256.Size]byte {
+	if len(c.quotaDigests) == len(c.QuotaKeys) {
+		return c.quotaDigests
+	}
+	out := make([][sha256.Size]byte, len(c.QuotaKeys))
+	for i, k := range c.QuotaKeys {
 		out[i] = c.digest([]byte(k))
 	}
 	return out
@@ -448,6 +468,51 @@ func (c *Config) NoteClientKeysMatchingHashedManagementKey() {
 			c.Notices = append(c.Notices, sameAsManagementKey(i+1))
 		}
 	}
+	for i, k := range c.QuotaKeys {
+		if labelIsManagementKey(c.ManagementKey, k) {
+			c.Notices = append(c.Notices, quotaKeySameAsManagementKey(i+1))
+		}
+	}
+}
+
+func quotaKeySameAsManagementKey(pos int) string {
+	return fmt.Sprintf("quota_keys entry %d is the same as management_key: anyone with this quota key also holds the management key and full control of core; replace it with a separate key", pos)
+}
+
+func (c *Config) checkQuotaKeys() error {
+	positions := map[string][]int{}
+	var order []string
+	for i, k := range c.QuotaKeys {
+		pos := i + 1
+		if _, seen := positions[k]; !seen {
+			order = append(order, k)
+		}
+		positions[k] = append(positions[k], pos)
+		switch {
+		case strings.TrimSpace(k) == "":
+			return fmt.Errorf("quota_keys entry %d is empty: remove it, or put a key there (pluxy key quota add makes one)", pos)
+		case strings.TrimSpace(k) != k:
+			return fmt.Errorf("quota_keys entry %d has leading or trailing whitespace, which no tool can send: remove the whitespace", pos)
+		case slices.Contains(c.ClientKeys, k):
+			return fmt.Errorf("quota_keys entry %d is also a client key, which can do everything a client key does: replace it with a separate key", pos)
+		}
+		if utf8.RuneCountInString(k) < minClientKeyRunes {
+			c.Notices = append(c.Notices, fmt.Sprintf("quota_keys entry %d is shorter than %d characters: a short key is easier to guess; replace it with a random key (pluxy key quota add makes one)", pos, minClientKeyRunes))
+		}
+		if !IsKeyHash(c.ManagementKey) && k == c.ManagementKey {
+			c.Notices = append(c.Notices, quotaKeySameAsManagementKey(pos))
+		}
+	}
+	for _, k := range order {
+		if ps := positions[k]; len(ps) > 1 {
+			nums := make([]string, len(ps))
+			for i, p := range ps {
+				nums[i] = strconv.Itoa(p)
+			}
+			c.Notices = append(c.Notices, fmt.Sprintf("quota_keys entry %d is listed more than once (entries %s): removing one copy does not revoke the key; remove the duplicates", ps[0], strings.Join(nums, ", ")))
+		}
+	}
+	return nil
 }
 
 func IsYAML(path string) bool {
@@ -455,10 +520,10 @@ func IsYAML(path string) bool {
 	return ext == ".yaml" || ext == ".yml"
 }
 
-var ErrLabelIsKey = errors.New("a label must not be the same as a client key or the management key")
+var ErrLabelIsKey = errors.New("a label must not be the same as a client key, a quota key or the management key")
 
 func (c *Config) LabelIsKey(label string) bool {
-	return label != "" && (slices.Contains(c.ClientKeys, label) || labelIsManagementKey(c.ManagementKey, label))
+	return label != "" && (slices.Contains(c.ClientKeys, label) || slices.Contains(c.QuotaKeys, label) || labelIsManagementKey(c.ManagementKey, label))
 }
 
 const labelChecksKept = 256
@@ -539,6 +604,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 	}
 	if err := checkKeyHash(c.ManagementKey, path); err != nil {
 		return nil, err
+	}
+	if err := c.checkQuotaKeys(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	for id, label := range c.ClientKeyLabels {
 		if c.LabelIsKey(label) {
@@ -667,6 +735,7 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	c.prepareClientKeys()
+	c.prepareQuotaKeys()
 	c.prepareManagementKey()
 	return &c, nil
 }

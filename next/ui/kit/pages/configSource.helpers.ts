@@ -29,7 +29,7 @@ export function findAccount(content: string, id: string): { start: number; end: 
 
 export const HIDDEN = "••••••••";
 
-const SECRET_NAMES = new Set(["apikeys", "managementkey", "clientkeys"]);
+const SECRET_NAMES = new Set(["apikeys", "managementkey", "clientkeys", "quotakeys"]);
 const SECRET_ENDINGS = [
   "token",
   "secret",

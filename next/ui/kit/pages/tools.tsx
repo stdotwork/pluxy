@@ -38,6 +38,7 @@ import {
   useLoad,
   usePoll,
 } from "../ui";
+import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
 import {
@@ -1582,6 +1583,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
           primaryAction={!hasConnectPrimary}
           onChanged={changed}
         />
+        <OutsideTools />
         <Slot slot="tools.connection" title={t("fromExtensions")} layout="stack" />
       </div>
     </>

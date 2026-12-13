@@ -43,13 +43,35 @@ func (d *Doc) clientKeys() []string {
 	return d.place("client_keys", "access.api-keys", "")
 }
 
-func (d *Doc) ClientKeys() ([]string, error) {
-	n := d.Get(d.clientKeys()...)
+func (d *Doc) ClientKeys() ([]string, error) { return d.keysAt(d.clientKeys()) }
+
+func (d *Doc) AddClientKey(key string) error { return d.addKeyAt(d.clientKeys(), key) }
+
+func (d *Doc) RemoveClientKeys(drop func(key string) bool) (int, error) {
+	return d.removeKeysAt(d.clientKeys(), drop)
+}
+
+var quotaKeys = []string{"quota_keys"}
+
+func (d *Doc) QuotaKeys() ([]string, error) { return d.keysAt(quotaKeys) }
+
+func (d *Doc) AddQuotaKey(key string) error { return d.addKeyAt(quotaKeys, key) }
+
+func (d *Doc) RemoveQuotaKeys(drop func(key string) bool) (int, error) {
+	left, err := d.removeKeysAt(quotaKeys, drop)
+	if err == nil && left == 0 && d.Get(quotaKeys...) != nil {
+		d.Delete(quotaKeys...)
+	}
+	return left, err
+}
+
+func (d *Doc) keysAt(path []string) ([]string, error) {
+	n := d.Get(path...)
 	if isNull(n) {
 		return nil, nil
 	}
 	if n.Kind != yaml.SequenceNode {
-		return nil, fmt.Errorf("%w: %s is not a list", ErrInvalid, strings.Join(d.clientKeys(), "."))
+		return nil, fmt.Errorf("%w: %s is not a list", ErrInvalid, strings.Join(path, "."))
 	}
 	var keys []string
 	for _, c := range n.Content {
@@ -57,20 +79,19 @@ func (d *Doc) ClientKeys() ([]string, error) {
 			c = c.Alias
 		}
 		if c.Kind != yaml.ScalarNode {
-			return nil, fmt.Errorf("%w: %s holds something other than keys", ErrInvalid, strings.Join(d.clientKeys(), "."))
+			return nil, fmt.Errorf("%w: %s holds something other than keys", ErrInvalid, strings.Join(path, "."))
 		}
 		keys = append(keys, c.Value)
 	}
 	return keys, nil
 }
 
-func (d *Doc) AddClientKey(key string) error {
-	path := d.clientKeys()
+func (d *Doc) addKeyAt(path []string, key string) error {
 	n := d.Get(path...)
 	if isNull(n) {
 		return d.Set(&yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Content: []*yaml.Node{String(key)}}, path...)
 	}
-	if _, err := d.ClientKeys(); err != nil {
+	if _, err := d.keysAt(path); err != nil {
 		return err
 	}
 	k := String(key)
@@ -82,11 +103,11 @@ func (d *Doc) AddClientKey(key string) error {
 	return nil
 }
 
-func (d *Doc) RemoveClientKeys(drop func(key string) bool) (int, error) {
-	if _, err := d.ClientKeys(); err != nil {
+func (d *Doc) removeKeysAt(path []string, drop func(key string) bool) (int, error) {
+	if _, err := d.keysAt(path); err != nil {
 		return 0, err
 	}
-	n := d.Get(d.clientKeys()...)
+	n := d.Get(path...)
 	if isNull(n) {
 		return 0, nil
 	}

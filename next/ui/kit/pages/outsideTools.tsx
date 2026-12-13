@@ -1,0 +1,369 @@
+import { useId, useRef, useState } from "preact/hooks";
+import { type ClientKey, problem, type QuotaSourceTool } from "../api";
+import { Icon } from "../icons";
+import { Phases } from "../parts";
+import { usePrivacy } from "../privacy";
+import { strings } from "../strings";
+import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
+import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
+
+const t = strings("outsideTools", {
+  title: "Outside tools",
+  hint: "Tools that show pluxy's quota, such as T3 Code. Their keys read the quota and nothing else.",
+  connected: "Shows pluxy's quota",
+  installed: "Installed on the computer pluxy runs on",
+  missing: "Not found on the computer pluxy runs on",
+  connect: "Connect",
+  connectAgain: "Connect again",
+  disconnect: "Disconnect",
+  connectedNote:
+    "Connected. {tool} picks up the change by itself: its Usage page shows pluxy's quota under Limits.",
+  disconnectedNote: "Disconnected. {tool} no longer reads pluxy's quota.",
+  keyRemoved: "Its quota key is removed.",
+  connectFailed: "Could not connect {tool}. {reason}",
+  disconnectFailed: "Could not disconnect {tool}. {reason}",
+  other: "Any other tool",
+  otherHint:
+    "Give a tool this address and a quota key, sent as a bearer token. In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
+  address: "Address",
+  copy: "Copy",
+  copied: "Copied",
+  copyFailed: "Could not copy. Select the text and copy it yourself.",
+  newKey: "New quota key",
+  name: "Name",
+  namePlaceholder: "e.g. T3 Code on my laptop",
+  makeKey: "Make key",
+  cancel: "Cancel",
+  makeFailed: "Could not make the key. {reason}",
+  keys: "Quota keys",
+  loadingKeys: "Loading quota keys…",
+  keysFailed: "Could not read the quota keys.",
+  noKeys: "No quota keys yet.",
+  unnamed: "Quota key",
+  show: "Show key",
+  showFailed: "Could not show the key. {reason}",
+  delete: "Delete",
+  confirmDelete: "Yes, delete",
+  ask: "{name} stops reading pluxy's quota.",
+  deleteFailed: "Could not delete the key. {reason}",
+  sourceFailed: "Could not read the address outside tools use.",
+});
+
+function toolStatus(tool: QuotaSourceTool): { text: string; tone: string } {
+  if (tool.connected) return { text: t("connected"), tone: "ok" };
+  if (tool.installed) return { text: t("installed"), tone: "muted" };
+  return { text: t("missing"), tone: "muted" };
+}
+
+function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void }) {
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
+  const statusId = useId();
+  const tool = props.tool;
+  const [busy, setBusy] = useState<"connect" | "disconnect">();
+  const [note, setNote] = useState<RowNote>();
+  const status = toolStatus(tool);
+  const run = async (verb: "connect" | "disconnect") => {
+    if (busy) return;
+    setBusy(verb);
+    setNote(undefined);
+    const reply =
+      verb === "connect" ? await api.connectQuotaSource(tool.id) : await api.disconnectQuotaSource(tool.id);
+    const keyRemoved = reply.body?.key_removed === true;
+    setBusy(undefined);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why) {
+      const reason = p.text(why);
+      setNote({
+        tone: "danger",
+        text: t(verb === "connect" ? "connectFailed" : "disconnectFailed", { tool: tool.name, reason }),
+        reason,
+        verb,
+      });
+    } else {
+      setNote({
+        tone: "ok",
+        text:
+          verb === "connect"
+            ? t("connectedNote", { tool: tool.name })
+            : [t("disconnectedNote", { tool: tool.name }), keyRemoved ? t("keyRemoved") : ""]
+                .join(" ")
+                .trim(),
+        verb,
+      });
+    }
+    props.onChanged();
+  };
+  return (
+    <div
+      class="tool-row"
+      data-part="tool-row"
+      data-tool={tool.id}
+      data-open={note || tool.problem ? "" : undefined}
+    >
+      <div class="tools-row-line">
+        <div class="tools-row-link" data-static="" aria-describedby={statusId}>
+          <ToolMark id={tool.id} name={tool.name} />
+          <div class="tools-row-main">
+            <div class="tools-row-top">
+              <span class="tool-name">{tool.name}</span>
+            </div>
+            <div id={statusId} class="tools-row-status">
+              <span class="tools-status-dot" data-tone={status.tone} aria-hidden="true" />
+              <span>{status.text}</span>
+              {tool.connected && tool.settings && <span class="mono">{p.text(tool.settings)}</span>}
+            </div>
+          </div>
+        </div>
+        <span class="tool-action">
+          {tool.installed && !tool.connected && (
+            <Button variant="primary" busy={busy === "connect"} onClick={() => run("connect")}>
+              {t("connect")}
+            </Button>
+          )}
+          {tool.connected && (
+            <Button busy={busy === "connect"} onClick={() => run("connect")}>
+              {t("connectAgain")}
+            </Button>
+          )}
+          {(tool.connected || tool.key) && (
+            <Button busy={busy === "disconnect"} onClick={() => run("disconnect")}>
+              {t("disconnect")}
+            </Button>
+          )}
+        </span>
+      </div>
+      {note && (
+        <div class="tool-more">
+          <NoteLine note={note} />
+        </div>
+      )}
+      {!note && tool.problem && (
+        <div class="tool-more">
+          <Notice tone="warn">{p.text(tool.problem)}</Notice>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Address(props: { url: string }) {
+  const { state, copy } = useCopy(props.url);
+  return (
+    <div class="tools-outside-address">
+      <span class="label">{t("address")}</span>
+      <span class="tools-fresh-key">
+        <code class="mono" data-part="quota-url">
+          {props.url}
+        </code>
+        <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+      </span>
+      {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
+    </div>
+  );
+}
+
+function NewQuotaKey(props: { onMade: (key: MadeKey) => void; onCancel: () => void }) {
+  const { api, unauthorized } = useKit();
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    const reply = await api.addQuotaKey(name.trim());
+    setBusy(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why) return setError(t("makeFailed", { reason: why }));
+    if (reply.body)
+      props.onMade({ id: reply.body.key.id, value: reply.body.value, label: reply.body.key.label });
+  };
+  return (
+    <form class="tools-new" onSubmit={submit}>
+      <label class="tools-new-name">
+        <span class="label">{t("name")}</span>
+        <input
+          type="text"
+          value={name}
+          maxLength={64}
+          placeholder={t("namePlaceholder")}
+          onInput={(e) => setName(e.currentTarget.value)}
+        />
+      </label>
+      <div class="actions">
+        <Button variant="primary" type="submit" busy={busy}>
+          {t("makeKey")}
+        </Button>
+        <Button onClick={props.onCancel}>{t("cancel")}</Button>
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </form>
+  );
+}
+
+function QuotaKeyRow(props: {
+  item: ClientKey;
+  onShown: (key: MadeKey) => void;
+  onDeleted: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
+  const questionId = useId();
+  const key = props.item;
+  const name = key.label ? p.id(key.label) : t("unnamed");
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string>();
+  const show = async () => {
+    setError(undefined);
+    const reply = await api.revealQuotaKey(key.id);
+    if (reply.status === 401) return unauthorized();
+    if (reply.status === 404) return props.onChanged();
+    const why = problem(reply);
+    if (why) return setError(t("showFailed", { reason: why }));
+    if (reply.body)
+      props.onShown({ id: reply.body.key.id, value: reply.body.value, label: reply.body.key.label });
+  };
+  const remove = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    setError(undefined);
+    const reply = await api.deleteQuotaKey(key.id);
+    setDeleting(false);
+    setConfirming(false);
+    if (reply.status === 401) return unauthorized();
+    const why = reply.status === 404 ? undefined : problem(reply);
+    if (why) return setError(t("deleteFailed", { reason: why }));
+    props.onDeleted(key.id);
+  };
+  return (
+    <li class="tool-key" data-part="quota-key">
+      <span class="tool-key-icon" aria-hidden="true">
+        <Icon name="key" size={14} />
+      </span>
+      <span class="tool-key-name">
+        <span class="tool-key-label">{name}</span>
+        <span class="mono muted tool-key-masked">{key.masked}</span>
+      </span>
+      {!confirming && (
+        <div class="tool-key-actions">
+          <Button onClick={show}>{t("show")}</Button>
+          <Button onClick={() => setConfirming(true)}>{t("delete")}</Button>
+        </div>
+      )}
+      {confirming && (
+        <div class="tool-key-confirm confirm">
+          <span class="confirm-question" id={questionId}>
+            {t("ask", { name })}
+          </span>
+          <Button variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
+            {t("confirmDelete")}
+          </Button>
+          <Button describedBy={questionId} onClick={() => setConfirming(false)}>
+            {t("cancel")}
+          </Button>
+        </div>
+      )}
+      {error && <Notice tone="danger">{error}</Notice>}
+    </li>
+  );
+}
+
+export function OutsideTools() {
+  const { api } = useKit();
+  const p = usePrivacy();
+  const status = useRef(0);
+  const source = useLoad(async () => {
+    const reply = await api.quotaSource();
+    status.current = reply.status;
+    return reply;
+  });
+  const keys = useLoad(api.quotaKeys);
+  const [adding, setAdding] = useState(false);
+  const [made, setMade] = useState<MadeKey[]>([]);
+  const changed = () => {
+    source.reload();
+    keys.reload();
+  };
+  if (!source.data && (source.phase !== "failed" || status.current === 404)) return null;
+  const addMade = (key: MadeKey) => setMade((list) => [...list.filter((k) => k.id !== key.id), key]);
+  return (
+    <section class="tools-list tools-outside" aria-labelledby="tools-outside" data-part="outside-tools">
+      <header class="tools-card-head">
+        <div class="tools-card-title">
+          <h2 id="tools-outside" class="tools-heading">
+            {t("title")}
+          </h2>
+          <p class="tools-subtitle muted">{t("hint")}</p>
+        </div>
+      </header>
+      <div class="tool-rows">
+        {source.data?.tools.map((tool) => (
+          <OutsideToolRow key={tool.id} tool={tool} onChanged={changed} />
+        ))}
+      </div>
+      <div class="tools-card-body">
+        <div class="tools-card-title">
+          <h3 class="tools-heading">{t("other")}</h3>
+          <p class="tools-subtitle muted">{t("otherHint")}</p>
+        </div>
+        {source.data && <Address url={source.data.url} />}
+        {source.phase === "failed" && !source.data && <Notice tone="danger">{t("sourceFailed")}</Notice>}
+        {made.map((key) => (
+          <FreshKey
+            key={key.id}
+            value={key.value}
+            name={key.label ? p.id(key.label) : undefined}
+            onClose={() => setMade((all) => all.filter((k) => k.id !== key.id))}
+          />
+        ))}
+        {adding ? (
+          <NewQuotaKey
+            onCancel={() => setAdding(false)}
+            onMade={(key) => {
+              addMade(key);
+              setAdding(false);
+              keys.reload();
+            }}
+          />
+        ) : (
+          <div class="actions">
+            <Button onClick={() => setAdding(true)}>
+              <Icon name="plus" size={14} />
+              {t("newKey")}
+            </Button>
+          </div>
+        )}
+      </div>
+      <Phases
+        load={keys}
+        loading={t("loadingKeys")}
+        failed={{ title: t("keysFailed") }}
+        isEmpty={(data) => data.keys.length === 0}
+        empty={<p class="tools-none">{t("noKeys")}</p>}
+      >
+        {(data) => (
+          <ul class="tool-keys" aria-label={t("keys")}>
+            {data.keys.map((item) => (
+              <QuotaKeyRow
+                key={item.id}
+                item={item}
+                onShown={addMade}
+                onDeleted={(id) => {
+                  setMade((all) => all.filter((k) => k.id !== id));
+                  changed();
+                }}
+                onChanged={changed}
+              />
+            ))}
+          </ul>
+        )}
+      </Phases>
+    </section>
+  );
+}

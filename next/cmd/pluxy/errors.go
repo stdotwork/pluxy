@@ -116,18 +116,20 @@ type listingStep struct {
 const installSourceNext = "pluxy ext available shows what the registries offer, or give a source such as github:owner/repo or a folder"
 
 var listingSteps = map[string]listingStep{
-	"key show":        {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
-	"key remove":      {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
-	"route":           {status: http.StatusNotFound, next: "pluxy account list shows the accounts"},
-	"request cancel":  {status: http.StatusNotFound, next: "pluxy request list shows the requests being served"},
-	"log errors":      {status: http.StatusBadRequest, next: "pluxy log errors shows the error logs"},
-	"ext keys remove": {status: http.StatusNotFound, next: "pluxy ext keys shows the trusted keys"},
-	"ext settings":    {status: http.StatusNotFound, next: "pluxy ext list shows the packages"},
-	"ext install":     {status: http.StatusNotFound, next: installSourceNext},
-	"ext try":         {status: http.StatusNotFound, next: installSourceNext},
-	"theme show":      {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
-	"theme remove":    {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
-	"chain remove":    {status: http.StatusNotFound, next: "pluxy chain list shows the chains"},
+	"key show":         {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
+	"key remove":       {status: http.StatusNotFound, next: "pluxy key list shows the client keys"},
+	"key quota show":   {status: http.StatusNotFound, next: "pluxy key quota list shows the quota keys"},
+	"key quota remove": {status: http.StatusNotFound, next: "pluxy key quota list shows the quota keys"},
+	"route":            {status: http.StatusNotFound, next: "pluxy account list shows the accounts"},
+	"request cancel":   {status: http.StatusNotFound, next: "pluxy request list shows the requests being served"},
+	"log errors":       {status: http.StatusBadRequest, next: "pluxy log errors shows the error logs"},
+	"ext keys remove":  {status: http.StatusNotFound, next: "pluxy ext keys shows the trusted keys"},
+	"ext settings":     {status: http.StatusNotFound, next: "pluxy ext list shows the packages"},
+	"ext install":      {status: http.StatusNotFound, next: installSourceNext},
+	"ext try":          {status: http.StatusNotFound, next: installSourceNext},
+	"theme show":       {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"theme remove":     {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"chain remove":     {status: http.StatusNotFound, next: "pluxy chain list shows the chains"},
 }
 
 func init() {
