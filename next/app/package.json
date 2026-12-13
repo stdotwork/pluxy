@@ -13,6 +13,7 @@
     "package:test": "bun package.ts test",
     "package:local": "bun package.ts local",
     "package:release": "bun package.ts release",
+    "package:linux": "bun package.ts linux",
     "verify": "bun run check && bun run lint && bun run test && bun run build"
   },
   "dependencies": {

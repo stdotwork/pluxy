@@ -123,6 +123,22 @@ func signIndexFile(indexPath, keyPath string, stdout io.Writer) error {
 	return nil
 }
 
+func signFile(path, keyPath string, stdout io.Writer) error {
+	secret, id, err := readSecretKey(keyPath)
+	if err != nil {
+		return err
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := writeSignature(path, secret, body); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "signed %s with key %s and wrote %s\n", path, id, path+packages.SignatureSuffix)
+	return nil
+}
+
 func writeAtomic(path string, body []byte, mode fs.FileMode, accessFrom string) error {
 	dir, name := filepath.Split(path)
 	dir = filepath.Clean(dir)
