@@ -252,3 +252,75 @@ func runKeySet(x *invocation) error {
 		x.printf("client key %s labelled %s\n", x.cell(r.ID), x.cell(dash(r.Label)))
 	})
 }
+
+func runQuotaKeyList(x *invocation) error {
+	var r management.ClientKeysReply
+	return x.call(http.MethodGet, "/quota-keys", nil, nil, &r, func() {
+		rows := [][]string{{"ID", "KEY", "LABEL"}}
+		for _, k := range r.Keys {
+			rows = append(rows, []string{k.ID, k.Masked, dash(k.Label)})
+		}
+		x.table(rows)
+	})
+}
+
+func runQuotaKeyAdd(x *invocation) error {
+	var body any
+	if x.opts.label != "" {
+		body = map[string]string{"label": x.opts.label}
+	}
+	var r management.NewClientKeyReply
+	return x.call(http.MethodPost, "/quota-keys", nil, body, &r, func() {
+		x.printf("%s\n", r.Value)
+		x.eprintf("It reads pluxy's quota and nothing else. pluxy key quota show %s prints it again; pluxy quota-source shows the address to give with it.\n", r.Key.ID)
+	})
+}
+
+func runQuotaKeyShow(x *invocation) error {
+	var r management.NewClientKeyReply
+	return x.call(http.MethodPost, "/quota-keys/"+url.PathEscape(x.args[0])+"/reveal", nil, nil, &r, func() {
+		x.printf("%s\n", r.Value)
+	})
+}
+
+func runQuotaKeyRemove(x *invocation) error {
+	return x.call(http.MethodDelete, "/quota-keys/"+url.PathEscape(x.args[0]), nil, nil, nil, func() {
+		x.printf("quota key %s removed\n", x.args[0])
+	})
+}
+
+func runQuotaSource(x *invocation) error {
+	var r management.QuotaSource
+	return x.call(http.MethodGet, "/setup/quota-source", nil, nil, &r, func() {
+		x.printf("Address: %s\n", x.cell(r.URL))
+		x.printf("Send a quota key as a bearer token (pluxy key quota add makes one).\n")
+		for _, t := range r.Tools {
+			switch {
+			case t.Connected:
+				x.printf("%s reads pluxy's quota (%s): pluxy quota-source disconnect %s stops it.\n", x.cell(t.Name), x.cell(t.Settings), x.cell(t.ID))
+			case t.Installed:
+				x.printf("%s is installed here: pluxy quota-source connect %s sets it up.\n", x.cell(t.Name), x.cell(t.ID))
+			default:
+				x.printf("%s is not installed on core's computer: add the address and a quota key in its settings, under Usage providers.\n", x.cell(t.Name))
+			}
+		}
+	})
+}
+
+func runQuotaSourceConnect(x *invocation, verb string) error {
+	var r management.QuotaSourceConnection
+	return x.call(http.MethodPost, "/setup/quota-source/"+url.PathEscape(x.args[0])+"/"+verb, nil, nil, &r, func() {
+		name := x.cell(r.Tool.Name)
+		if r.Tool.Settings != "" {
+			x.printf("%s: %s\n", x.cell(r.Tool.Settings), x.cell(r.Change))
+		}
+		if verb == "connect" {
+			x.printf("%s reads pluxy's quota now, with a key that can only read it. It picks up the change by itself.\n", name)
+			return
+		}
+		x.printf("%s no longer reads pluxy's quota.\n", name)
+		if r.KeyRemoved {
+			x.printf("The quota key pluxy made for it is removed.\n")
+		}
+	})
+}

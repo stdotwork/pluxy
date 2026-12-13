@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/internal/contrib"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/quotasource"
 	"github.com/stdotwork/pluxy/next/internal/resources"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/usage"
@@ -194,6 +196,7 @@ type Generation struct {
 	Requests *Requests
 
 	Contributions *contrib.Registry
+	Quota         func() quotasource.Reply
 }
 
 func (g *Generation) info(extension string) protocol.Info {
@@ -317,6 +320,7 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src, keys) }))
 	}
 	serveModels(mux, src, keys)
+	serveQuota(mux, src, keys)
 	// Claude Code probes its configured Anthropic endpoint before sending Messages. Answer the
 	// routes locally: the hello probe needs no account, and telemetry is accepted and dropped.
 	mux.HandleFunc("GET /api/hello", serveClaudeCodeProbe)
@@ -358,26 +362,30 @@ func serveHealthz(w http.ResponseWriter, _ *http.Request) {
 // Today's core does the same (its example API-key safe mode), and the config's notices say so
 // at every load. Only a request with a configured key learns of the state.
 func refused(cfg *Config, r *http.Request, googleKeys bool) *llm.Error {
-	return checkClientKey(cfg, r, googleKeys, nil)
+	return checkClientKey(cfg, r, googleKeys, nil, cfg.isClientKey)
 }
 
 func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.Error {
+	return t.refusedUnless(cfg, r, googleKeys, cfg.isClientKey)
+}
+
+func (t *throttle) refusedUnless(cfg *Config, r *http.Request, googleKeys bool, right func(token string) bool) *llm.Error {
 	if FromThisMachine(r) {
-		return refused(cfg, r, googleKeys)
+		return checkClientKey(cfg, r, googleKeys, nil, right)
 	}
 	g := t.gateFor(r)
 	if !g.proxy.IsValid() && throughUnknownLocalProxy(r) {
-		return refused(cfg, r, googleKeys)
+		return checkClientKey(cfg, r, googleKeys, nil, right)
 	}
-	return checkClientKey(cfg, r, googleKeys, &g)
+	return checkClientKey(cfg, r, googleKeys, &g, right)
 }
 
-func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate) *llm.Error {
+func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate, isKey func(token string) bool) *llm.Error {
 	token := clientToken(r, googleKeys)
 	if token == "" {
 		return errClientKey
 	}
-	right := cfg.isClientKey(token)
+	right := isKey(token)
 	if counted != nil {
 		if left := counted.record(right, "client keys"); left > 0 {
 			return keysBlocked(left)
@@ -410,9 +418,17 @@ var errClientKey = &llm.Error{Code: llm.CodeAuth, Message: "missing or invalid A
 const ExampleKeyCode = "unsafe_example_api_key"
 
 func (c *Config) isClientKey(token string) bool {
+	return c.matches(token, c.clientKeyDigests())
+}
+
+func (c *Config) readsQuota(token string) bool {
+	return c.matches(token, slices.Concat(c.clientKeyDigests(), c.quotaKeyDigests()))
+}
+
+func (c *Config) matches(token string, digests [][sha256.Size]byte) bool {
 	sent := c.digest([]byte(token))
 	match := 0
-	for _, d := range c.clientKeyDigests() {
+	for _, d := range digests {
 		match |= subtle.ConstantTimeCompare(sent[:], d[:])
 	}
 	return match == 1

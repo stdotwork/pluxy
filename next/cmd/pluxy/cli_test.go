@@ -24,6 +24,7 @@ import (
 
 var laterCommands = []string{
 	"PUT /config",
+	"PATCH /quota-keys/{id}",
 	"GET /pieces",
 }
 

@@ -62,6 +62,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
+| `quotasource` | The reply of `GET /v0/quota` (`server/quota.go`), for outside tools such as T3 Code: accounts' last quota readings in T3 Code's HTTP quota source format, built from what core holds and never read from a provider; T3 Code's setup is `core/setupquotasource.go` |
 | `quotastore` | Accounts' quota readings on disk: the last one of each in `state/quota.json` and a history in `state/quota-history.jsonl` (30 days, 64 MiB, at most one reading per 5 minutes per account plus every change of plan, limits, reset or used-up state), written in the background |
 | `daycount` | Packages' daily counters behind their UI pieces (rule matches and refusals, hook refusals, timeouts and overloads): per local day, the last 8 days, saved to `state/counters.json` at most every 10 seconds; deleted with the package |
 | `pages` | Serves extension pages on a separate origin |

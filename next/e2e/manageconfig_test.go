@@ -1187,7 +1187,7 @@ func TestManageClientKeyLabelsRefusesBadFile(t *testing.T) {
 	cur := c.config(t)
 	before := c.snap(t)
 	const oneLine = "label must be one line of at most 64 characters"
-	const notAKey = "a label must not be the same as a client key or the management key"
+	const notAKey = "a label must not be the same as a client key, a quota key or the management key"
 	for name, bad := range map[string]struct{ label, refusal string }{
 		"long":               {strings.Repeat("x", 65), oneLine},
 		"two lines":          {"a\\nb", oneLine},

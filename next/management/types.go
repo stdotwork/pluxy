@@ -695,6 +695,27 @@ type ClientConnection struct {
 	Model      string                 `json:"model,omitempty"`
 }
 
+type QuotaSource struct {
+	URL   string            `json:"url"`
+	Tools []QuotaSourceTool `json:"tools"`
+}
+
+type QuotaSourceTool struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Installed bool       `json:"installed"`
+	Connected bool       `json:"connected"`
+	Settings  string     `json:"settings,omitempty"`
+	Key       *ClientKey `json:"key,omitempty"`
+}
+
+type QuotaSourceConnection struct {
+	Tool       QuotaSourceTool `json:"tool"`
+	Change     string          `json:"change"`
+	KeyMade    bool            `json:"key_made,omitempty"`
+	KeyRemoved bool            `json:"key_removed,omitempty"`
+}
+
 const (
 	ClientFileCreated   = "created"
 	ClientFileChanged   = "changed"

@@ -98,6 +98,27 @@ var commandExamples = map[string][]example{
 	"key remove": {
 		{"pluxy key remove <id>", "delete a client key so tools that use it stop working; <id> is from pluxy key list"},
 	},
+	"key quota list": {
+		{"pluxy key quota list", "the keys that only read pluxy's quota, masked, with their IDs"},
+	},
+	"key quota add": {
+		{"pluxy key quota add --label \"T3 Code on my laptop\"", "make a key an outside tool reads pluxy's quota with, and print it"},
+	},
+	"key quota show": {
+		{"pluxy key quota show <id>", "print a quota key in full; <id> is from pluxy key quota list"},
+	},
+	"key quota remove": {
+		{"pluxy key quota remove <id>", "delete a quota key so the tool that reads with it stops; <id> is from pluxy key quota list"},
+	},
+	"quota-source": {
+		{"pluxy quota-source", "the address outside tools read pluxy's quota from, and whether T3 Code on this computer reads it"},
+	},
+	"quota-source connect": {
+		{"pluxy quota-source connect t3code", "have T3 Code on core's computer show pluxy's quota, with a key made for it"},
+	},
+	"quota-source disconnect": {
+		{"pluxy quota-source disconnect t3code", "take pluxy out of T3 Code's quota sources and remove its key"},
+	},
 	"key management": {
 		{"pluxy key management", "say where the management key these commands use comes from"},
 		{"pluxy key management --show-key", "print that key, when this computer holds it"},

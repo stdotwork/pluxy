@@ -192,7 +192,7 @@ func (r *Redactor) placeholderOf(n *yaml.Node, texts map[*yaml.Node]string) stri
 }
 
 var secretNames = map[string]bool{
-	"apikeys": true, "managementkey": true, "clientkeys": true,
+	"apikeys": true, "managementkey": true, "clientkeys": true, "quotakeys": true,
 }
 
 var secretSuffixes = []string{"token", "secret", "secrets", "password", "passwords", "apikey", "secretkey",
