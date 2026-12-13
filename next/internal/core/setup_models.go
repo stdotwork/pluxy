@@ -36,6 +36,7 @@ var clientModelPreferences = map[string][]string{
 	"codex":          {"codex", "gpt-"},
 	"claude-desktop": {"claude-opus", "claude-sonnet", "claude"},
 	"grok-build":     {"grok-code", "grok"},
+	"gemini-cli":     {"gemini"},
 }
 
 func SuggestClientModel(tool string, names []string) string {

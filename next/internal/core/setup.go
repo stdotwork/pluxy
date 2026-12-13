@@ -971,6 +971,51 @@ var clientSpecs = []clientProbeSpec{
 		paths:   func(home string) []string { return hermesPaths(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")) },
 		display: hermesConfigDisplay(runtime.GOOS),
 	},
+	{
+		id:      "gemini-cli",
+		name:    "Gemini CLI",
+		program: "gemini",
+		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "gemini") },
+		display: displayPath("~/.gemini/.env"),
+	},
+	{
+		id:      "aider",
+		name:    "Aider",
+		program: "aider",
+		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "aider") },
+		display: displayPath("~/.aider.conf.yml"),
+	},
+	{
+		id:      "crush",
+		name:    "Crush",
+		program: "crush",
+		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "crush") },
+		display: crushConfigDisplay(runtime.GOOS),
+	},
+	{
+		id:      "kilo",
+		name:    "Kilo CLI",
+		program: "kilo",
+		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "kilo") },
+		display: displayPath("~/.config/kilo/kilo.jsonc"),
+	},
+}
+
+func homeBinPaths(goos, home, name string) []string {
+	if home == "" {
+		return nil
+	}
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return []string{filepath.Join(home, ".local", "bin", name)}
+}
+
+func crushConfigDisplay(goos string) string {
+	if goos == "windows" {
+		return `%LOCALAPPDATA%\crush\crush.json`
+	}
+	return "~/.config/crush/crush.json"
 }
 
 func claudeDesktopApps(goos, home, localAppData string) []string {

@@ -60,12 +60,16 @@ describe("rows and their add-ons", () => {
     rowAction(c, agents, view);
   const on = catalog(["pluxy/claude-code", true]);
 
-  test("every tool of core's scan, and the three the app reads, names a page that exists", () => {
+  test("every tool of core's scan, and the three the app reads, names a page that exists, but those core connects alone", () => {
     const source = readFileSync(join(import.meta.dir, "../../internal/core/setup.go"), "utf8");
     const table = /\nvar clientSpecs = \[\]clientProbeSpec\{\n([\s\S]*?)\n\}\n/.exec(source)?.[1] ?? "";
     const scanned = [...table.matchAll(/^\t\tid:\s+"([^"]+)",$/gm)].map((m) => m[1]);
     expect(scanned.length).toBeGreaterThan(0);
-    expect(Object.keys(SETUP_CLIENT_PAGES).sort()).toEqual(scanned.sort());
+    const coreOnly = ["gemini-cli", "aider", "crush", "kilo"];
+    expect(Object.keys(SETUP_CLIENT_PAGES).sort()).toEqual(
+      scanned.filter((id) => !coreOnly.includes(id)).sort(),
+    );
+    for (const id of coreOnly) expect(scanned).toContain(id);
     expect(Object.keys(SETUP_CLIENT_PAGES)).toHaveLength(8);
     const ids = agents.map((p) => p.id);
     for (const page of Object.values(SETUP_CLIENT_PAGES)) expect(ids).toContain(page);
@@ -111,6 +115,16 @@ describe("rows and their add-ons", () => {
       kind: "disconnect",
       page: "opencode",
     });
+  });
+
+  test("a tool with no page in the app, which core connects, is left to the kit's own Connect", () => {
+    for (const id of ["gemini-cli", "aider", "crush", "kilo"]) {
+      for (const state of ["not-configured", "needs-update", "configured"] as const) {
+        const tool = { ...client(id, state), can_connect: true, connected_by_pluxy: state === "configured" };
+        expect(action(tool, { catalog: on, offers: [] })).toEqual({ kind: "none" });
+        expect(toolAction(agents, { catalog: on, offers: [] }, () => {})(tool)).toBeUndefined();
+      }
+    }
   });
 
   test("a row whose settings pluxy refused gives no Connect button from the app", () => {
