@@ -205,8 +205,7 @@
     {
       "path": "upstream[*].headers.User-Agent",
       "kind": "intended",
-      "want": "Go-http-client/1.1",
-      "reason": "The new core's Claude quota reads present no client identity of their own, as the account's requests do not (README: Claude, Quota); the panel pins claude-cli's User-Agent. The want pins that none is set (Go's default shows)."
+      "reason": "The new core's Claude quota reads are pluxy's own requests, so they say so in their User-Agent (pluxy-claude/<version>), as the extension's other requests do; the panel pins claude-cli's User-Agent, and pluxy does not present itself as Claude Code."
     },
     {
       "path": "upstream[0].path",

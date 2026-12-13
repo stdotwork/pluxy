@@ -106,7 +106,25 @@ func usageFrom(raw json.RawMessage) *llm.Usage {
 	return &llm.Usage{InputTokens: u.Input, OutputTokens: u.Output, CachedInputTokens: u.InputDetails.Cached, ReasoningTokens: u.OutputDetails.Reasoning, Raw: raw}
 }
 
-func compact(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+func compactionTurn(ctx context.Context, call sdk.Call, reply *sdk.CompactionReply) error {
+	var body map[string]json.RawMessage
+	if json.Unmarshal(call.Request.Native.Body, &body) != nil || body == nil {
+		return &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "request body is not a JSON object"}
+	}
+	delete(body, "stream")
+	native := *call.Request.Native
+	native.Body, _ = json.Marshal(body)
+	call.Request.Native = &native
+	return compact(ctx, call, reply)
+}
+
+type compactionOut interface {
+	StartBody(format, contentType string) error
+	Body(chunk string) error
+	Finish(f llm.Finish, usage *llm.Usage) error
+}
+
+func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	req := call.Request
 	if req.Stream {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Message: "compaction does not support streaming"}

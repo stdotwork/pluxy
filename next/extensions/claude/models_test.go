@@ -119,8 +119,8 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 		if r.Header.Get("Anthropic-Version") != anthropicVersion {
 			t.Errorf("Anthropic-Version = %q, want %q", r.Header.Get("Anthropic-Version"), anthropicVersion)
 		}
-		if strings.Contains(strings.ToLower(r.Header.Get("User-Agent")), "claude") {
-			t.Errorf("unexpected synthetic User-Agent %q", r.Header.Get("User-Agent"))
+		if got := r.Header.Get("User-Agent"); got != userAgent {
+			t.Errorf("User-Agent = %q, want pluxy's own %q and no Claude Code one", got, userAgent)
 		}
 		seenQueries = append(seenQueries, r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
