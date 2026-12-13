@@ -41,9 +41,11 @@ export interface Windows {
   endsAt?: number;
   error?: string;
   at?: number;
+  unsupported?: boolean;
 }
 
 export const WINDOWS_KEEP_MS = 30 * 60_000;
+export const WINDOWS_MIN_READ_S = 120;
 export const WINDOWS_AT_ONCE = 3;
 export const WINDOWS_PER_VIEW = 24;
 export const WINDOWS_PAST_RESET_MS = 3 * 60_000;
@@ -56,6 +58,7 @@ const READING: Windows = { state: "reading", limits: [] };
 
 export function expireWindows() {
   for (const [id, w] of kept) {
+    if (w.unsupported) continue;
     kept.set(id, { ...w, at: 0 });
     asked.add(id);
   }
@@ -78,7 +81,7 @@ export function keepWindow(id: string, r: Reply<QuotaReply>) {
 }
 
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
-  if (r.status === 422) return { state: "none", limits: [], at };
+  if (r.status === 422) return { state: "none", limits: [], at, unsupported: true };
   const why = problem(r);
   if (why !== undefined) return { state: "failed", limits: [], error: why, at };
   const quota = r.body?.quota;
@@ -149,7 +152,7 @@ export function useWindows(
         reading.add(id);
         let r: Reply<QuotaReply>;
         try {
-          r = await api.quota(id);
+          r = await api.quota(id, WINDOWS_MIN_READ_S);
         } finally {
           reading.delete(id);
         }

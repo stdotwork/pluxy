@@ -64,9 +64,16 @@ describe("a plan's look from its provider and name", () => {
     [
       "pluxy/claude",
       "max  20x",
-      "Ultra",
+      "Max 20x",
       "200",
-      "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
+      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "Ultra",
+      "Max 20x",
+      "200",
+      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
     ],
     ["pluxy/claude", "Team", "Team", "30", "Claude Team: a subscription of about US$30 a month"],
     ["pluxy/claude", "API", "API", "api", "Claude API: paid per use, with an API key"],
@@ -74,6 +81,19 @@ describe("a plan's look from its provider and name", () => {
     ["pluxy/codex", "plus", "Plus", "20", "ChatGPT Plus: a subscription of about US$20 a month"],
     ["pluxy/codex", "pro", "Pro", "200", "ChatGPT Pro: a subscription of about US$200 a month"],
     ["pluxy/codex", "Pro 100", "Pro", "100", "ChatGPT Pro: a subscription of about US$100 a month"],
+    ["pluxy/codex", "prolite", "Pro Lite", "100", "ChatGPT Pro Lite: a subscription of about US$100 a month"],
+    ["pluxy/codex", "promax", "Pro Max", "500", "ChatGPT Pro Max: a subscription of about US$500 a month"],
+    ["pluxy/codex", "go", "Go", "10", "ChatGPT Go: a subscription of about US$8 a month"],
+    ["pluxy/codex", "free_workspace", "Free", "free", "ChatGPT Free: a free plan"],
+    ["pluxy/codex", "guest", "Free", "free", "ChatGPT Free: a free plan"],
+    ["pluxy/codex", "business", "Business", "30", "ChatGPT Business: a subscription of about US$30 a month"],
+    [
+      "pluxy/codex",
+      "self_serve_business_usage_based",
+      "Business",
+      "30",
+      "ChatGPT Business: a subscription of about US$30 a month",
+    ],
     ["pluxy/codex", "team", "Team", "30", "ChatGPT Team: a subscription of about US$30 a month"],
     ["pluxy/codex", "API", "API", "api", "ChatGPT API: paid per use, with an API key"],
     ["pluxy/gemini", "free", "Free", "free", "Gemini Free: a free plan"],
@@ -183,7 +203,7 @@ describe("a plan's step from core and its explanation", () => {
     });
   });
 
-  test("Claude Ultra, ChatGPT Pro 500, Gemini's plans and the SuperGrok plans have their steps", () => {
+  test("Claude Max 20x, ChatGPT Pro 500, Gemini's plans and the SuperGrok plans have their steps", () => {
     const looks = [
       ["pluxy/claude", "Ultra"],
       ["pluxy/codex", "pro 500"],
@@ -194,9 +214,9 @@ describe("a plan's step from core and its explanation", () => {
     ].map(([provider = "", plan = ""]) => planLook({ provider, plan }));
     expect(looks).toEqual([
       {
-        name: "Ultra",
+        name: "Max 20x",
         step: "200",
-        about: "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
+        about: "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
       },
       { name: "Pro", step: "500", about: "ChatGPT Pro: a subscription of about US$500 a month" },
       { name: "Ultra", step: "200", about: "Gemini Ultra: a subscription of about US$200 a month" },
@@ -224,9 +244,9 @@ test("a price tier core names that has no step of its own takes the nearest step
     about: "High Usage: a subscription of about US$15 a month",
   });
   expect(look("pluxy/codex", "go", "8")).toEqual({
-    name: "go",
+    name: "Go",
     step: "10",
-    about: "ChatGPT go: a subscription of about US$8 a month",
+    about: "ChatGPT Go: a subscription of about US$8 a month",
   });
   expect(look("pluxy/antigravity", "Plus", "5")).toEqual({
     name: "Plus",

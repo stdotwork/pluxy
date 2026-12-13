@@ -337,3 +337,33 @@ func TestPiecesTraySlotReturns200(t *testing.T) {
 		t.Fatalf("GET /pieces?slot=tray after install = %+v, want one stat piece", reply)
 	}
 }
+
+func TestGlanceModelGroupsPoolByWindow(t *testing.T) {
+	now := time.Unix(1770000000, 0).UTC()
+	soon := now.Add(time.Hour).Unix()
+	num := func(v float64) *float64 { return &v }
+	account := func(id string, limits ...protocol.QuotaLimit) management.Account {
+		return management.Account{
+			ID: id, Extension: "acme/groups", State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: &management.QuotaReply{FetchedAt: now, Source: "check", Quota: &protocol.Quota{Limits: limits}},
+		}
+	}
+	gemini, claude := []string{"Gemini 3 Pro"}, []string{"Claude Sonnet 4.6"}
+	views := []management.Account{
+		account("g1",
+			protocol.QuotaLimit{ID: "gemini_models_five_hour", Label: "Gemini models 5-hour limit", UsedPercent: num(60), WindowSeconds: 18000, ResetsAt: soon, Models: gemini},
+			protocol.QuotaLimit{ID: "gemini_models_weekly", Label: "Gemini models weekly limit", UsedPercent: num(25), WindowSeconds: 604800, Models: gemini},
+			protocol.QuotaLimit{ID: "claude_and_gpt_models_five_hour", Label: "Claude and GPT models 5-hour limit", UsedPercent: num(10), WindowSeconds: 18000, Models: claude},
+			protocol.QuotaLimit{ID: "claude_and_gpt_models_weekly", Label: "Claude and GPT models weekly limit", UsedPercent: num(70), WindowSeconds: 604800, Models: claude},
+			protocol.QuotaLimit{ID: "no_window", Label: "No window", UsedPercent: num(99), Models: claude},
+		),
+	}
+	got := buildGlance(views, map[string]bool{"acme/groups": true}, func(ext string) string { return "Groups" }, now)
+	want := []management.GlanceLimit{
+		{ID: "window_604800", Label: "Weekly limit", LeftPercent: 30},
+		{ID: "window_18000", Label: "5-hour limit", LeftPercent: 40, ResetsAt: soon},
+	}
+	if len(got.Pools) != 1 || !reflect.DeepEqual(got.Pools[0].Limits, want) {
+		t.Fatalf("glance of an account whose limits all name models = %s, want the tightest group of each window: %s", mustJSON(t, got), mustJSON(t, want))
+	}
+}
