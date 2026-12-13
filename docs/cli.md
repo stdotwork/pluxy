@@ -573,7 +573,7 @@ Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to it
 
 ### `pluxy quota-source`
 
-The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), and whether T3 Code on core's computer reads it. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
+The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
 
 ### `pluxy quota-source connect <tool>`
 
@@ -581,7 +581,7 @@ Set up an outside tool on core's machine to read pluxy's quota, with a quota key
 
 ### `pluxy quota-source disconnect <tool>`
 
-Take pluxy out of an outside tool's quota sources and remove the quota key made for it.
+Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
 
 ### `pluxy client show <tool>`
 

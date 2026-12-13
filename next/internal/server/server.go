@@ -320,7 +320,7 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src, keys) }))
 	}
 	serveModels(mux, src, keys)
-	serveQuota(mux, src, keys)
+	serveQuota(mux, src, newThrottle("quota API"))
 	// Claude Code probes its configured Anthropic endpoint before sending Messages. Answer the
 	// routes locally: the hello probe needs no account, and telemetry is accepted and dropped.
 	mux.HandleFunc("GET /api/hello", serveClaudeCodeProbe)
@@ -421,8 +421,8 @@ func (c *Config) isClientKey(token string) bool {
 	return c.matches(token, c.clientKeyDigests())
 }
 
-func (c *Config) readsQuota(token string) bool {
-	return c.matches(token, slices.Concat(c.clientKeyDigests(), c.quotaKeyDigests()))
+func (c *Config) isQuotaKey(token string) bool {
+	return c.matches(token, c.quotaKeyDigests())
 }
 
 func (c *Config) matches(token string, digests [][sha256.Size]byte) bool {

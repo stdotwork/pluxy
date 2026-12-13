@@ -1,4 +1,4 @@
-import { type Host, withEtag } from "../host";
+import type { Host } from "../host";
 import type { ClientKey } from "./config";
 import { one } from "./path";
 
@@ -9,6 +9,7 @@ export interface QuotaSourceTool {
   connected: boolean;
   settings?: string;
   key?: ClientKey;
+  problem?: string;
 }
 
 export interface QuotaSource {
@@ -29,7 +30,7 @@ export const quotaSourceApi = (host: Host) => ({
     host.call<QuotaSourceConnection>("POST", `/setup/quota-source/${one(tool)}/connect`),
   disconnectQuotaSource: (tool: string) =>
     host.call<QuotaSourceConnection>("POST", `/setup/quota-source/${one(tool)}/disconnect`),
-  quotaKeys: () => withEtag(host.call<{ keys: ClientKey[] }>("GET", "/quota-keys")),
+  quotaKeys: () => host.call<{ keys: ClientKey[] }>("GET", "/quota-keys"),
   addQuotaKey: (label?: string) =>
     host.call<{ key: ClientKey; value: string }>("POST", "/quota-keys", label ? { label } : undefined),
   deleteQuotaKey: (id: string) => host.call<void>("DELETE", `/quota-keys/${one(id)}`),

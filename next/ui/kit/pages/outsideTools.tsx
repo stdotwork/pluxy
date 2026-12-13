@@ -18,7 +18,8 @@ const t = strings("outsideTools", {
   disconnect: "Disconnect",
   connectedNote:
     "Connected. {tool} picks up the change by itself: its Usage page shows pluxy's quota under Limits.",
-  disconnectedNote: "Disconnected. {tool} no longer reads pluxy's quota, and its key is removed.",
+  disconnectedNote: "Disconnected. {tool} no longer reads pluxy's quota.",
+  keyRemoved: "Its quota key is removed.",
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
   other: "Any other tool",
@@ -68,6 +69,7 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
     setNote(undefined);
     const reply =
       verb === "connect" ? await api.connectQuotaSource(tool.id) : await api.disconnectQuotaSource(tool.id);
+    const keyRemoved = reply.body?.key_removed === true;
     setBusy(undefined);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
@@ -82,14 +84,24 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
     } else {
       setNote({
         tone: "ok",
-        text: t(verb === "connect" ? "connectedNote" : "disconnectedNote", { tool: tool.name }),
+        text:
+          verb === "connect"
+            ? t("connectedNote", { tool: tool.name })
+            : [t("disconnectedNote", { tool: tool.name }), keyRemoved ? t("keyRemoved") : ""]
+                .join(" ")
+                .trim(),
         verb,
       });
     }
     props.onChanged();
   };
   return (
-    <div class="tool-row" data-part="tool-row" data-tool={tool.id} data-open={note ? "" : undefined}>
+    <div
+      class="tool-row"
+      data-part="tool-row"
+      data-tool={tool.id}
+      data-open={note || tool.problem ? "" : undefined}
+    >
       <div class="tools-row-line">
         <div class="tools-row-link" data-static="" aria-describedby={statusId}>
           <ToolMark id={tool.id} name={tool.name} />
@@ -111,20 +123,25 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
             </Button>
           )}
           {tool.connected && (
-            <>
-              <Button busy={busy === "connect"} onClick={() => run("connect")}>
-                {t("connectAgain")}
-              </Button>
-              <Button busy={busy === "disconnect"} onClick={() => run("disconnect")}>
-                {t("disconnect")}
-              </Button>
-            </>
+            <Button busy={busy === "connect"} onClick={() => run("connect")}>
+              {t("connectAgain")}
+            </Button>
+          )}
+          {(tool.connected || tool.key) && (
+            <Button busy={busy === "disconnect"} onClick={() => run("disconnect")}>
+              {t("disconnect")}
+            </Button>
           )}
         </span>
       </div>
       {note && (
         <div class="tool-more">
           <NoteLine note={note} />
+        </div>
+      )}
+      {!note && tool.problem && (
+        <div class="tool-more">
+          <Notice tone="warn">{p.text(tool.problem)}</Notice>
         </div>
       )}
     </div>

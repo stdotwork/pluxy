@@ -12,7 +12,7 @@ func serveQuota(mux *http.ServeMux, src Source, keys *throttle) {
 	mux.HandleFunc("GET "+QuotaPath, accessLog(func(w http.ResponseWriter, r *http.Request) {
 		g, release := src.Acquire()
 		defer release()
-		if e := keys.refusedUnless(g.Config, r, false, g.Config.readsQuota); e != nil {
+		if e := keys.refusedUnless(g.Config, r, false, g.Config.isQuotaKey); e != nil {
 			chatFormat.writeError(w, e)
 			return
 		}

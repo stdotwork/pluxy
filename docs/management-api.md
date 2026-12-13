@@ -452,7 +452,9 @@ core refuse the file.
 A quota key reads the quota of pluxy's accounts and nothing else: core takes it only on
 [`GET /v0/quota`](#quota-for-outside-tools). Every other client route answers it as a wrong client
 key (401, counted toward blocking a client as any wrong key is), and the management API answers it
-as a wrong management key. It is for an outside tool, such as T3 Code, that shows quota but should
+as a wrong management key. What a quota key sees: for each account that is turned on and has a
+quota reading, its public ID, its label (or its name, often an email address, when it has no
+label), its provider, its plan and its limits. It is for an outside tool, such as T3 Code, that shows quota but should
 never spend or change anything. Quota keys are kept in the config file as `quota_keys`
 ([config.md](config.md)), apart from `client_keys`; their labels are kept with the client keys'
 labels in `client_key_labels`, by the key's `id`.
@@ -758,8 +760,10 @@ which files changed, never a key.
 
 `GET /v0/quota` is on the client API, beside `/v1/...`, not under `/v0/management`: it is served
 to other machines like the rest of the client API, whatever `management_allow_remote` says. It
-takes a quota key or a client key, sent as a client key is (`Authorization: Bearer <key>` or
-`x-api-key`); a missing or wrong key is 401. It answers from the quota readings core already holds
+takes only a quota key, sent as a client key is (`Authorization: Bearer <key>` or `x-api-key`); a
+missing or wrong key, a client key included, is 401. Wrong keys here are counted and blocked as
+wrong client keys are ([Wrong keys](#where-a-call-comes-from)), on a count of their own: they never
+block a client's requests, and a right quota key never clears a count of wrong client keys. It answers from the quota readings core already holds
 ([Quota readings](#quota-readings)) and sends nothing to any provider, so a tool may ask as often as
 it likes. The reply is the HTTP quota source format of T3 Code ([Connect an HTTP quota
 source](https://github.com/pingdotgg/t3code/blob/main/docs/user/usage.md#connect-an-http-quota-source)),
@@ -796,31 +800,42 @@ with `Cache-Control: no-store`:
 own for a caller on core's machine, else the address the caller reached core by, as
 [Client paste text](#client-paste-text) gives it), and `tools` the outside tools core can set up on
 its machine. Today that is T3 Code: `{"id": "t3code", "name", "installed", "connected", "settings",
-"key"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`, or
-`~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in. `connected` is true
-when its `settings.json` there holds the quota source pluxy writes (`usageLimitSources.pluxy`, of
-kind `http`, at an address that ends in `/v0/quota`); `settings` is that file's path, from the home
-folder; `key` is the quota key core made for it, with `id`, `masked` and `label`, while it still
-exists.
+"key", "problem"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
+or `~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in. `connected` is
+true when its `settings.json` there holds `usageLimitSources.pluxy` of kind `http`, at core's own
+`/v0/quota` address, not turned off (`enabled` `false`; left out, it counts as on); `settings` is
+that file's path, from the home folder; `key` is the quota key core made for it, with `id`,
+`masked` and `label`, while it still exists; `problem` says why core could not read that file (T3
+Code reads comments and trailing commas, core does not) or its own record of the connect, and is
+left out when there is none. The call answers 200 with `url` whatever the file holds.
 
 `POST /setup/quota-source/t3code/connect` (also `t3-code`, in any letter case) makes a quota key
 labelled `T3 Code` and writes the source into T3 Code's `settings.json`, as T3 Code's own Settings,
 Providers, Usage providers, Add HTTP source would: `{"kind": "http", "label": "pluxy", "url": "<core's
 own address>/v0/quota", "managementKey": "<the key>", "enabled": true}` under
-`usageLimitSources.pluxy`. Every other setting in the file stays as it was, and a file that is not
-there yet is made, readable by your user only. T3 Code reads the file again when it changes, moves
-the key into its own secret store (leaving a mark in its place) and starts reading quota at once.
-A connect again keeps the key it made while core still holds it, and changes nothing when the file
-already holds the same source. It replies `{"tool", "change", "key_made"}`, `change` being
-`created`, `changed` or `unchanged`. 422 `refused` when T3 Code is not installed on core's machine
-(give it the address and a quota key by hand) or its `settings.json` is not a JSON object core can
-change; then a key made for the connect is removed again. Core keeps which key it made in
-`state/quota-sources/t3code.json`.
+`usageLimitSources.pluxy`. Every other setting in the file stays as it was. Core writes the file
+in the folder a link in its path leads to, keeps an existing file's permissions, makes a new file
+readable by your user only, and never changes the folder's permissions. When the file changes
+between core reading and replacing it, core reads it again and tries once more. T3 Code reads the
+file again when it changes, moves the key into its own secret store (leaving a mark in its place)
+and starts reading quota at once. A connect again keeps the key it made while core still holds it,
+turns a source that was turned off back on, and changes nothing when the file already holds the
+same source. It replies `{"tool", "change", "key_made"}`, `change` being `created`, `changed` or
+`unchanged`. 422 `refused` when T3 Code is not installed on core's machine (give it the address and
+a quota key by hand) or its `settings.json` is not a JSON object core can change, such as one with
+comments. 409 `conflict` when `usageLimitSources.pluxy` is a source pluxy did not set up (core has
+no record of a connect and it does not point at core's own address) or takes its key from one of
+T3 Code's secret providers: core leaves it as it is. On any refusal no key is left behind. Core
+keeps which key it made in `state/quota-sources/t3code.json`.
 
 `POST /setup/quota-source/t3code/disconnect` takes `usageLimitSources.pluxy` out of T3 Code's
-settings and removes the quota key the connect made. It replies `{"tool", "change", "key_removed"}`,
-`change` being `removed` or `unchanged`. 409 `conflict` when there is nothing to take out. Any other
-tool is 404 `not_found` on both calls.
+settings when it is pluxy's (core has a record of the connect, or it points at core's own
+address), and removes the quota key the connect made, or the quota key the source holds. It replies
+`{"tool", "change", "key_removed"}`, `change` being `removed` or `unchanged`, `key_removed` true
+only when a key was removed. When the key cannot be removed, the call fails and core keeps its
+record, so a disconnect again removes it. 409 `conflict` when there is nothing of pluxy's to take
+out, including a source named `pluxy` that pluxy did not set up, which stays. Any other tool is 404
+`not_found` on both calls.
 
 ### Use a sign-in found on this computer
 

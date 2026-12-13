@@ -16,7 +16,7 @@ var (
 	secretWords      = []string{"sig", "sas", "pwd", "passcode"}
 	secretWholeNames = []string{"sig", "sas", "pwd", "passcode", "code", "codeverifier", "pass", "clientassertion"}
 	secretFieldNames = []string{
-		"apikeys", "managementkey", "clientkeys", "authorization", "auth", "bearer", "cookie", "cookies", "key",
+		"apikeys", "managementkey", "clientkeys", "quotakeys", "authorization", "auth", "bearer", "cookie", "cookies", "key",
 		"credentials", "session", "signature", "jwt",
 	}
 	secretFieldSuffixes = []string{

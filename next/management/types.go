@@ -707,6 +707,7 @@ type QuotaSourceTool struct {
 	Connected bool       `json:"connected"`
 	Settings  string     `json:"settings,omitempty"`
 	Key       *ClientKey `json:"key,omitempty"`
+	Problem   string     `json:"problem,omitempty"`
 }
 
 type QuotaSourceConnection struct {
