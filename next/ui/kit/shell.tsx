@@ -65,7 +65,8 @@ const t = strings("shell", {
     "Your tools also need a client key. Whoever runs pluxy can make one in pluxy on that computer.",
   viewerManage: "Managing pluxy is done on the computer it runs on.",
   viewerOwner: "I run pluxy on that computer",
-  safeAddress: "If custom CSS hides the panel, add ?safe to the URL to disable it.",
+  safeAddress:
+    "If a custom style leaves this page blank or unreadable, add ?safe to the end of the address in your browser's address bar and press Enter.",
   namesHidden: "Names hidden",
   showNames: "Show names again",
   views: "{place} views",
@@ -75,6 +76,8 @@ const t = strings("shell", {
   setupAgain: "Run setup again",
   setupAgainAbout: "Walks through adding accounts and connecting coding tools, one step at a time.",
   setupOpen: "Run setup",
+  settingUp: "You are in the middle of setting up pluxy.",
+  backToSetup: "Back to setup",
   fromExtension: "From {name}",
 });
 
@@ -288,6 +291,16 @@ function extensionLinks(nav: Nav, current?: string): NavLink[] {
   }));
 }
 
+function SetupReturn() {
+  return (
+    <div class="back-to-setup" data-part="back-to-setup">
+      <Notice tone="muted">
+        {t("settingUp")} <a href={`#/${SETUP_PAGE}`}>{t("backToSetup")}</a>
+      </Notice>
+    </div>
+  );
+}
+
 function SetupAgain(props: { unavailable?: string }) {
   return (
     <SettingsColumn>
@@ -468,6 +481,12 @@ export function Shell(props: {
     setGate((g) => (g.answered && g.first === first ? g : { answered: true, first }));
     setHash(location.hash);
   }, []);
+  const [setupLeft, setSetupLeft] = useState(false);
+  const setupDone = useRef(false);
+  const setupFinished = useCallback(() => {
+    setupDone.current = true;
+    setSetupLeft(false);
+  }, []);
   useEffect(() => (signedIn ? themes.connect(unauthorized) : undefined), [signedIn, themes, unauthorized]);
   const mismatch = useMismatch(host, signedIn);
   const kit = useMemo(
@@ -479,11 +498,23 @@ export function Shell(props: {
       unauthorized,
       extensionsChanged,
       setupFirstRun,
+      setupFinished,
       toasts,
       events,
       ...(mismatch ? { mismatch } : {}),
     }),
-    [host, themes, privacy, unauthorized, extensionsChanged, setupFirstRun, toasts, events, mismatch],
+    [
+      host,
+      themes,
+      privacy,
+      unauthorized,
+      extensionsChanged,
+      setupFirstRun,
+      setupFinished,
+      toasts,
+      events,
+      mismatch,
+    ],
   );
   const extPages = useExtensionPages(
     signedIn && props.extensionPages === true,
@@ -564,6 +595,14 @@ export function Shell(props: {
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
+  const lastPage = useRef("");
+  useEffect(() => {
+    if (pageId === SETUP_PAGE) {
+      setupDone.current = false;
+      setSetupLeft(false);
+    } else if (lastPage.current === SETUP_PAGE && !setupDone.current) setSetupLeft(true);
+    lastPage.current = pageId;
+  }, [pageId]);
   useEffect(() => {
     document.documentElement.dataset.page = signedIn ? pageId : "signin";
     document.title = title;
@@ -692,6 +731,7 @@ export function Shell(props: {
     );
   }
 
+  const setupReturn = hasSetup && setupOffered && pageId !== SETUP_PAGE && (gate.first === true || setupLeft);
   const shown = behind ?? route;
   const shownPageDef = shown ? routePage(shown) : undefined;
   const currentPlace = shown?.kind === "place" || shown?.kind === "under" ? shown.place.place : undefined;
@@ -711,13 +751,16 @@ export function Shell(props: {
         extensionsLabel={extensionPagesLabel()}
         status={props.status}
         notice={
-          mismatch && (
-            <VersionNotice
-              mismatch={mismatch}
-              surface={props.surface ?? "page"}
-              actions={props.versionActions?.(mismatch)}
-            />
-          )
+          <>
+            {mismatch && (
+              <VersionNotice
+                mismatch={mismatch}
+                surface={props.surface ?? "page"}
+                actions={props.versionActions?.(mismatch)}
+              />
+            )}
+            {setupReturn && <SetupReturn />}
+          </>
         }
         settings={
           nav.sections[0]

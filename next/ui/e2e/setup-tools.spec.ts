@@ -48,3 +48,20 @@ test("a tool connected on another page shows as connected when Setup is opened a
     .filter({ hasText: "Claude Code" });
   await expect(row).toHaveAttribute("data-state", "configured");
 });
+
+test("Point any tool at pluxy leaves Setup with a way back, and the way back is gone once Setup is finished", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
+  await page.locator('[data-part="setup-rail"] li[data-step="tools"] button').click();
+  await page.getByRole("link", { name: "Point any tool at pluxy" }).click();
+  const strip = page.locator('[data-part="back-to-setup"]');
+  await expect(strip).toContainText("You are in the middle of setting up pluxy.");
+  await strip.getByRole("link", { name: "Back to setup" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(strip).toHaveCount(0);
+});

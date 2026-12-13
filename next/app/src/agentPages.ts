@@ -1,4 +1,4 @@
-import { Fragment, h } from "preact";
+import { h } from "preact";
 import type { SetupClient } from "../../ui/kit/api";
 import type { ToolNotes } from "../../ui/kit/pages/tools";
 import { strings } from "../../ui/kit/strings";
@@ -14,7 +14,7 @@ import type { Connection } from "./host";
 import { ompPage } from "./omp";
 import { opencodePage } from "./opencode";
 import { piPage } from "./pi";
-import { AddonAction, Checking, openedFromSetup, SetupReturn } from "./toolRows";
+import { AddonAction, Checking } from "./toolRows";
 
 const t = strings("toolActions", {
   connect: "Connect",
@@ -25,20 +25,16 @@ const t = strings("toolActions", {
   safe2: " to review them, or start the app again without safe mode.",
 });
 
-export const agentPages = (): AgentPage[] =>
-  [
-    claudeCodePage(),
-    codexPage(),
-    claudeDesktopPage(),
-    opencodePage(),
-    ompPage(),
-    grokPage(),
-    hermesPage(),
-    piPage(),
-  ].map((page) => ({
-    ...page,
-    render: () => h(Fragment, null, h(SetupReturn, null), page.render()),
-  }));
+export const agentPages = (): AgentPage[] => [
+  claudeCodePage(),
+  codexPage(),
+  claudeDesktopPage(),
+  opencodePage(),
+  ompPage(),
+  grokPage(),
+  hermesPage(),
+  piPage(),
+];
 
 export const SETUP_CLIENT_PAGES: Readonly<Record<string, string>> = {
   "claude-code": "claude-code",
@@ -123,12 +119,10 @@ export function toolAction(
   agents: Pick<AgentPage, "id" | "package" | "title">[],
   view: AddonView,
   changed: () => void,
-  fromSetup = false,
 ) {
   return (client: SetupClient, primary?: boolean) => {
     const action = rowAction(client, agents, view);
     const go = (page: string, intent: "connect" | "disconnect") => () => {
-      if (fromSetup) openedFromSetup();
       location.hash = `#/tools/${page}?do=${intent}`;
     };
     switch (action.kind) {

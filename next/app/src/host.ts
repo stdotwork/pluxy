@@ -409,6 +409,7 @@ export interface TailscaleActionPlan {
   problem?: TailscaleProblem;
   status: TailscaleStatus;
 }
+export const tailscalePluxyMachines = () => invoke<TailscaleDiscovery>("tailscale_pluxy_machines");
 export const tailscaleActionPreview = (action: TailscaleAction) =>
   invoke<TailscaleActionPlan>("tailscale_action_preview", { action });
 export const tailscaleActionRun = (action: TailscaleAction, plan: string) =>

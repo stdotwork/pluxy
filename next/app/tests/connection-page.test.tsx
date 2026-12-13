@@ -1428,3 +1428,69 @@ test("ConnectionPage with appRows shows This app after Starting pluxy and shares
   expect(rows(other).map((r) => r.name)).toContain("Open at sign-in");
   expect(rows(other).map((r) => r.name)).toContain("When you close the window");
 });
+
+const found = (over: Record<string, unknown> = {}) => ({
+  state: "running",
+  message: "",
+  machines: [
+    {
+      name: "studio",
+      os: "linux",
+      ways: [
+        { url: "https://studio.tail1234.ts.net", reach: "serve", remote_management: true },
+        { url: "http://100.64.0.7:7589", reach: "direct", remote_management: false },
+      ],
+    },
+    {
+      name: "laptop",
+      os: "macos",
+      ways: [{ url: "http://100.64.0.9:7589", reach: "direct", remote_management: false }],
+    },
+  ],
+  checked: 2,
+  online: 2,
+  complete: true,
+  ...over,
+});
+
+test("On another computer looks on the Tailscale network only when asked, and a machine found fills in its address", async () => {
+  const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
+    tailscale_pluxy_machines: () => found(),
+  });
+  await m.click("On another computer");
+  expect(m.commands("tailscale_pluxy_machines")).toEqual([]);
+  await m.click("Look on my Tailscale network");
+  expect(m.commands("tailscale_pluxy_machines")).toHaveLength(1);
+  expect(m.labels()).toContain("studio, https://studio.tail1234.ts.net");
+  expect(m.labels().some((l) => l.includes("laptop") || l.includes("100.64.0.7"))).toBe(false);
+  await m.click("studio, https://studio.tail1234.ts.net");
+  const address = all(m.root, "input")[0];
+  expect(address?.value).toBe("https://studio.tail1234.ts.net");
+});
+
+test("when the Tailscale network has no pluxy to manage, or cannot be read, the form says so and still takes a typed address", async () => {
+  const none = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
+    tailscale_pluxy_machines: () => found({ machines: [] }),
+  });
+  await none.click("On another computer");
+  await none.click("Look on my Tailscale network");
+  expect(none.text()).toContain("No pluxy you can manage was found on your Tailscale network.");
+  expect(all(none.root, "input")).toHaveLength(1);
+  restoreDom();
+
+  const off = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
+    tailscale_pluxy_machines: () =>
+      found({ state: "not_installed", message: "Tailscale is not installed here.", machines: [] }),
+  });
+  await off.click("On another computer");
+  await off.click("Look on my Tailscale network");
+  expect(off.text()).toContain("Tailscale is not installed here.");
+  restoreDom();
+
+  const broken = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
+    tailscale_pluxy_machines: () => Promise.reject("refused"),
+  });
+  await broken.click("On another computer");
+  await broken.click("Look on my Tailscale network");
+  expect(broken.text()).toContain("Could not look on the Tailscale network.");
+});

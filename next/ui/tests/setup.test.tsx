@@ -288,18 +288,18 @@ const ORDER_PICKS: SetupPick[] = [
   pick("pluxy/claude-code", "Claude Code add-on", { kind: "client" }),
 ];
 
-test("Install orders found kinds first, then the named kinds, the rest under More, and extras apart", async () => {
+test("Install leads with Claude, Codex, Antigravity and xAI, then the other named kinds and what was found, the rest under More, and extras apart", async () => {
   const { m } = await mount({ picks: ORDER_PICKS, skipped: ["install"] });
   await goRail(m.root, "install");
   expect(pickIds(m.root)).toEqual([
-    "pluxy/kimi",
-    "pluxy/iflow",
     "pluxy/claude",
     "pluxy/codex",
+    "pluxy/antigravity",
+    "pluxy/xai",
     "pluxy/gemini",
     "pluxy/openai-compatible",
-    "pluxy/xai",
-    "pluxy/antigravity",
+    "pluxy/kimi",
+    "pluxy/iflow",
     "pluxy/theme-pack",
   ]);
   expect(pickRow(m.root, "pluxy/codex").textContent).toContain("ChatGPT (Codex)");
@@ -353,7 +353,7 @@ test("a kind core suggests is ticked with its reason, an installed one is ticked
   expect(done.textContent).toContain("Installed");
   expect(footLabels(m.root)).toEqual(["Back", "Install Kimi Code"]);
   await tick(box(pickRow(m.root, "pluxy/claude")), true);
-  expect(footLabels(m.root)).toEqual(["Back", "Install Kimi Code and Claude"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Install Claude and Kimi Code"]);
   await tick(box(pickRow(m.root, "pluxy/codex")), true);
   expect(footLabels(m.root)).toEqual(["Back", "Install 3"]);
   await tick(box(pickRow(m.root, "pluxy/kimi")), false);

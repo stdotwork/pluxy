@@ -786,11 +786,6 @@
       order: 1;
     }
   }
-
-  /* The strip above a tool's page opened from setup. */
-  [data-part="setup-return"] {
-    margin-bottom: calc(var(--s) * 3);
-  }
 }
 
 @layer kit {

@@ -1,8 +1,15 @@
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { Button, Notice } from "../../ui/kit/ui";
-import { addressKind, FORM, plainError, plainReason, WHERE } from "./connectionCopy";
-import { type Connection, canChooseFiles, certificateChoose, keyEntry } from "./host";
+import { addressKind, FORM, fill, plainError, plainReason, WHERE } from "./connectionCopy";
+import {
+  type Connection,
+  canChooseFiles,
+  certificateChoose,
+  keyEntry,
+  type TailscaleDiscovery,
+  tailscalePluxyMachines,
+} from "./host";
 
 function Field(props: {
   label: string;
@@ -32,6 +39,56 @@ function Field(props: {
         <small class="hint" id={`${id}-hint`} data-bad={props.bad ? "" : undefined}>
           {props.hint}
         </small>
+      )}
+    </div>
+  );
+}
+
+export function manageableWays(found: TailscaleDiscovery): { name: string; url: string }[] {
+  return found.machines.flatMap((m) =>
+    m.ways.filter((w) => w.remote_management).map((w) => ({ name: m.name, url: w.url })),
+  );
+}
+
+type Look =
+  | { phase: "idle" }
+  | { phase: "looking" }
+  | { phase: "done"; found: TailscaleDiscovery }
+  | { phase: "failed" };
+
+function Nearby(props: { disabled: boolean; onPick: (url: string) => void }) {
+  const [look, setLook] = useState<Look>({ phase: "idle" });
+  async function run() {
+    setLook({ phase: "looking" });
+    try {
+      setLook({ phase: "done", found: await tailscalePluxyMachines() });
+    } catch {
+      setLook({ phase: "failed" });
+    }
+  }
+  const ways = look.phase === "done" ? manageableWays(look.found) : [];
+  return (
+    <div class="connect-nearby" data-part="connect-nearby">
+      <Button variant="quiet" onClick={run} disabled={props.disabled || look.phase === "looking"}>
+        {look.phase === "looking" ? FORM.lookingTailscale : FORM.lookTailscale}
+      </Button>
+      {look.phase === "failed" && <p class="hint">{FORM.lookFailed}</p>}
+      {look.phase === "done" && ways.length === 0 && (
+        <p class="hint">{look.found.state === "running" ? FORM.foundNone : look.found.message}</p>
+      )}
+      {ways.length > 0 && (
+        <>
+          <p class="hint">{FORM.foundTailscale}</p>
+          <ul class="connect-nearby-list">
+            {ways.map((w) => (
+              <li key={w.url}>
+                <Button onClick={() => props.onPick(w.url)} disabled={props.disabled}>
+                  {fill(FORM.useWay, { name: w.name, url: w.url })}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );
@@ -112,6 +169,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
         bad={!!address.trim() && !kind.ok}
         onInput={setAddress}
       />
+      <Nearby disabled={busy} onPick={setAddress} />
       {secure && (
         <details class="connect-certificate" open={!!certificate.trim()}>
           <summary>{FORM.certificate}</summary>
