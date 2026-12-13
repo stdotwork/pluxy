@@ -5,10 +5,11 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::yaml::Product;
 use pluxy_setup::{
-    check_base_url, check_key_with, make_folder, pinned_read, require_folder, targets,
+    check_base_url, check_key_with, make_folder, pinned_read, require_folder, targets, Base,
 };
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const YAML: Product = Product("Oh My Pi");
@@ -27,6 +28,57 @@ fn home() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
+type Var<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+fn env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+fn profile_name(name: &str) -> bool {
+    name.len() <= 64
+        && !name.ends_with('.')
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.chars().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-'
+        })
+}
+
+fn text(var: Var, name: &str) -> Option<String> {
+    var(name).map(|v| v.to_string_lossy().trim().to_string())
+}
+
+fn agent_dir(var: Var) -> Result<PathBuf, Error> {
+    let home = Base {
+        home: var("HOME"),
+        folder: None,
+    }
+    .home()?;
+    let dir_name = text(var, "PI_CONFIG_DIR")
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| ".omp".to_string());
+    let root = home.join(dir_name);
+    let (set, profile) = match text(var, "OMP_PROFILE") {
+        Some(p) => ("OMP_PROFILE", p),
+        None => ("PI_PROFILE", text(var, "PI_PROFILE").unwrap_or_default()),
+    };
+    if !profile.is_empty() && profile != "default" {
+        if !profile_name(&profile) {
+            return Err(Error::invalid_request(format!(
+                "{set} is {profile:?}, which is not an Oh My Pi profile name"
+            )));
+        }
+        return Ok(root.join("profiles").join(profile).join("agent"));
+    }
+    let base = Base {
+        home: Some(home.into_os_string()),
+        folder: var("PI_CODING_AGENT_DIR"),
+    };
+    Ok(match base.explicit("PI_CODING_AGENT_DIR", false)? {
+        Some(dir) => dir,
+        None => root.join("agent"),
+    })
+}
+
 fn pick(dir: &Path, names: [&str; 2]) -> String {
     names
         .iter()
@@ -39,7 +91,7 @@ const CHANGED: &str = "a configuration file";
 
 const TARGETS: &str = "targets holds the models file and the settings file";
 
-fn selections(input: &Value) -> Result<[Selection; 2], Error> {
+fn selections(input: &Value, var: Var) -> Result<[Selection; 2], Error> {
     if input.get("targets").is_some() {
         return targets::<_, 2>(input, TARGETS, Selection::from_json);
     }
@@ -59,7 +111,7 @@ fn selections(input: &Value) -> Result<[Selection; 2], Error> {
             },
         ]);
     }
-    let agent = home()?.join(".omp").join("agent");
+    let agent = agent_dir(var)?;
     require_folder(&agent, "Oh My Pi's agent folder")?;
     Ok([
         Selection::File(agent.join(pick(&agent, MODELS))),
@@ -163,7 +215,7 @@ impl Handler for Omp {
         }
         match call.op.as_str() {
             "preview" => {
-                let sels = selections(input)?;
+                let sels = selections(input, &env)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, [models, config]) = pinned_read(CHANGED, || {
                     let v = tx.preview(SET, &sels)?;
@@ -180,7 +232,7 @@ impl Handler for Omp {
                 Ok(v)
             }
             "folders" => {
-                let folder = home()?.join(".omp").join("agent");
+                let folder = agent_dir(&env)?;
                 let created = make_folder(&folder)
                     .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
                 Ok(json!({"created": created, "folder": folder}))

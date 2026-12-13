@@ -286,6 +286,12 @@
       "yaml": "cors.allowed_origins"
     },
     {
+      "name": "tools.env",
+      "type": "object",
+      "default": {},
+      "about": "Environment variables that move where a coding tool keeps its settings (CODEX_HOME, CLAUDE_CONFIG_DIR, XDG_CONFIG_HOME, PI_CODING_AGENT_DIR, HERMES_HOME, GROK_HOME and the like), for a pluxy that does not see your shell."
+    },
+    {
       "name": "extensions.\u003cid\u003e.model_alias",
       "type": "list",
       "default": [],

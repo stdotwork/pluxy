@@ -151,6 +151,8 @@ var Settings = []*Setting{
 		About: "IP addresses and CIDR ranges of proxies in front of pluxy, whose forwarded client address it believes."},
 	{Name: "cors.allowed_origins", Kind: List, Default: []string{}, YAML: []string{"cors.allowed_origins"},
 		About: "Web page origins (scheme://host[:port], or *) that may call the client API from a browser."},
+	{Name: "tools.env", Kind: Object, Default: map[string]any{}, write: writeToolsEnv,
+		About: "Environment variables that move where a coding tool keeps its settings (CODEX_HOME, CLAUDE_CONFIG_DIR, XDG_CONFIG_HOME, PI_CODING_AGENT_DIR, HERMES_HOME, GROK_HOME and the like), for a pluxy that does not see your shell."},
 	{Name: "extensions.<id>.model_alias", Kind: List, Default: []any{}, write: writeModelAlias,
 		About: "Other names for an extension's models, for each of its sign-in accounts: name, alias, and optionally fork, display_name and force_mapping."},
 	{Name: "extensions.<id>.excluded_models", Kind: List, Default: []string{}, write: writeExcludedModels,
@@ -721,6 +723,8 @@ func writePrices(d *Doc, c Change) error {
 	}
 	return d.applyPrices(c.Value)
 }
+
+func writeToolsEnv(d *Doc, c Change) error { return d.applyToolsEnv(c.Value) }
 
 func extensionOnly(d *Doc, c Change) error {
 	if d.YAML {

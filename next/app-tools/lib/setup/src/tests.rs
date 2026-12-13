@@ -167,3 +167,30 @@ fn a_missing_folder_is_not_found_and_a_present_one_is_not() {
     require_folder(&base, "The tool's folder").unwrap();
     std::fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn an_explicit_folder_is_absolute_and_only_some_tools_expand_the_home_folder() {
+    let home = std::env::temp_dir().join("pluxy-setup-explicit-home");
+    let at = |folder: &str| Base {
+        home: Some(home.clone().into_os_string()),
+        folder: Some(folder.into()),
+    };
+    let abs = std::env::temp_dir().join("elsewhere");
+    let abs_text = abs.to_str().unwrap();
+    assert_eq!(
+        at(abs_text).explicit("T", false).unwrap(),
+        Some(abs.clone())
+    );
+    assert_eq!(at("").explicit("T", true).unwrap(), None);
+    assert_eq!(Base::default().explicit("T", true).unwrap(), None);
+    assert_eq!(
+        at("~/agent").explicit("T", true).unwrap(),
+        Some(home.join("agent"))
+    );
+    assert_eq!(at("~").explicit("T", true).unwrap(), Some(home.clone()));
+    for tilde in [false, true] {
+        let e = at("relative/agent").explicit("T", tilde).unwrap_err();
+        assert!(e.message.contains("T must be an absolute path"), "{e}");
+    }
+    assert!(at("~/agent").explicit("T", false).is_err());
+}

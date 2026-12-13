@@ -4,11 +4,12 @@ mod pi;
 use pi::{PiMerge, Settings};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
-use pluxy_setup::{check_base_url, check_key, pinned_read, targets};
+use pluxy_setup::{check_base_url, check_key, pinned_read, targets, Base};
 use pluxy_transactions::{
     backup_call, data_dir, json_leaves, Folder, Id, Pin, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const SET: &str = "pi";
@@ -29,6 +30,24 @@ fn home() -> Result<PathBuf, Error> {
 
 type Home<'a> = &'a dyn Fn() -> Result<PathBuf, Error>;
 
+type Var<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+const AGENT_VAR: &str = "PI_CODING_AGENT_DIR";
+
+fn env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+fn agent_dir(home: &Path, var: Var) -> Result<PathBuf, Error> {
+    let base = Base {
+        home: Some(home.as_os_str().to_owned()),
+        folder: var(AGENT_VAR),
+    };
+    Ok(base
+        .explicit(AGENT_VAR, true)?
+        .unwrap_or_else(|| home.join(".pi").join("agent")))
+}
+
 enum Selected {
     Files([Selection; 3]),
     Unmade(Unmade),
@@ -48,11 +67,20 @@ fn real_folder(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
-fn unmade(home: &Path) -> Result<Option<Unmade>, Error> {
-    let pi = home.join(".pi");
-    let agent = pi.join("agent");
+fn unmade(home: &Path, var: Var) -> Result<Option<Unmade>, Error> {
+    let agent = agent_dir(home, var)?;
+    let default = home.join(".pi").join("agent");
+    let pi = agent.parent().map(Path::to_path_buf).unwrap_or_default();
     if !absent(&agent) {
         return Ok(None);
+    }
+    if agent != default && absent(&pi) {
+        return Err(Error::invalid_request(format!(
+            "{AGENT_VAR} is {}, which does not exist, and neither does {}: make {} first, or run Pi once",
+            agent.display(),
+            pi.display(),
+            pi.display()
+        )));
     }
     if !absent(&pi) && !real_folder(&pi) {
         let link = std::fs::symlink_metadata(&pi).is_ok_and(|m| m.file_type().is_symlink());
@@ -71,10 +99,15 @@ fn unmade(home: &Path) -> Result<Option<Unmade>, Error> {
             )
         }));
     }
-    let (above, rest): (&Path, &[&str]) = if absent(&pi) {
-        (home, &[".pi", "agent"])
+    let name = agent
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let (above, rest): (&Path, Vec<&str>) = if absent(&pi) {
+        (home, vec![".pi", "agent"])
     } else {
-        (&pi, &["agent"])
+        (&pi, vec![name.as_str()])
     };
     let real = std::fs::canonicalize(above)
         .map_err(|e| Error::unavailable(format!("{}: {e}", above.display())))?;
@@ -98,7 +131,7 @@ fn unmade(home: &Path) -> Result<Option<Unmade>, Error> {
     }))
 }
 
-fn selections(input: &Value, home: Home) -> Result<Selected, Error> {
+fn selections(input: &Value, home: Home, var: Var) -> Result<Selected, Error> {
     if let Some(targets) = input.get("targets") {
         return match targets.as_array().map(Vec::as_slice) {
             Some([a, b, c]) => Ok(Selected::Files([
@@ -122,10 +155,10 @@ fn selections(input: &Value, home: Home) -> Result<Selected, Error> {
         })));
     }
     let home = home()?;
-    if let Some(u) = unmade(&home)? {
+    if let Some(u) = unmade(&home, var)? {
         return Ok(Selected::Unmade(u));
     }
-    let agent = home.join(".pi").join("agent");
+    let agent = agent_dir(&home, var)?;
     Ok(Selected::Files(
         FILES.map(|name| Selection::File(agent.join(name))),
     ))
@@ -330,11 +363,17 @@ fn recipe(os: &str, home: &Path) -> Value {
 }
 
 fn preview(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Error> {
-    preview_in(vault, data, input, &home)
+    preview_in(vault, data, input, &home, &env)
 }
 
-fn preview_in(vault: &dyn Vault, data: PathBuf, input: &Value, home: Home) -> Result<Value, Error> {
-    let sels = match selections(input, home)? {
+fn preview_in(
+    vault: &dyn Vault,
+    data: PathBuf,
+    input: &Value,
+    home: Home,
+    var: Var,
+) -> Result<Value, Error> {
+    let sels = match selections(input, home, var)? {
         Selected::Files(sels) => sels,
         Selected::Unmade(u) => {
             let mut read = pi::read_back(None, None, input["base_url"].as_str(), false)?;
@@ -420,7 +459,7 @@ fn apply(
     input: &Value,
     secrets: &Map<String, Value>,
 ) -> Result<Value, Error> {
-    apply_in(vault, data, input, secrets, &home)
+    apply_in(vault, data, input, secrets, &home, &env)
 }
 
 fn apply_in(
@@ -429,6 +468,7 @@ fn apply_in(
     input: &Value,
     secrets: &Map<String, Value>,
     home: Home,
+    var: Var,
 ) -> Result<Value, Error> {
     let key = |input: &Value| {
         input["key"]
@@ -449,7 +489,7 @@ fn apply_in(
             "create_folder is Pi's agent folder in the home folder, and targets the preview's targets in it",
         )
     };
-    let u = unmade(&home()?)?.ok_or_else(|| {
+    let u = unmade(&home()?, var)?.ok_or_else(|| {
         Error::invalid_request(
             "Pi's agent folder is there now: read the settings again, then connect",
         )

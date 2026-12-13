@@ -32,6 +32,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -61,6 +62,7 @@ type setupManager struct {
 	timeout    time.Duration
 
 	inspectAddon clientInspector
+	toolEnv      func() toolenv.Env
 
 	toolsMu sync.Mutex
 
@@ -842,12 +844,22 @@ func coreAddress(listen string, tlsEnable bool) string {
 
 type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string)
 
+func (m *setupManager) env() toolenv.Env {
+	if m.toolEnv == nil {
+		return toolenv.New(nil)
+	}
+	return m.toolEnv()
+}
+
 func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+	env := m.env()
 	switch {
 	case spec.inspect != nil:
-		return spec.inspect(home, coreURL)
+		return spec.inspect(env, home, coreURL)
+	case spec.badFolder(env, home):
+		return spec.display, stateRefused
 	case m.inspectAddon == nil:
-		return spec.display, stateNotConfigured
+		return spec.shown(env, home), stateNotConfigured
 	}
 	return m.inspectAddon(ctx, spec, home, coreURL)
 }
@@ -882,7 +894,27 @@ type clientProbeSpec struct {
 	apps      func(home string) []string
 	noVersion bool
 	display   string
-	inspect   func(home, coreURL string) (cfg string, state string)
+	file      string
+	inspect   func(env toolenv.Env, home, coreURL string) (cfg string, state string)
+}
+
+func (s clientProbeSpec) shown(env toolenv.Env, home string) string {
+	if s.file == "" {
+		return s.display
+	}
+	folder, err := toolenv.Folder(s.id, env, home, runtime.GOOS)
+	if err != nil {
+		return s.display
+	}
+	return homePath(home, filepath.Join(folder, s.file))
+}
+
+func (s clientProbeSpec) badFolder(env toolenv.Env, home string) bool {
+	if s.file == "" {
+		return false
+	}
+	_, err := toolenv.Folder(s.id, env, home, runtime.GOOS)
+	return err != nil
 }
 
 var clientSpecs = []clientProbeSpec{
@@ -898,6 +930,7 @@ var clientSpecs = []clientProbeSpec{
 			}
 		},
 		display: displayPath("~/.claude/settings.json"),
+		file:    "settings.json",
 	},
 	{
 		id:      "codex",
@@ -907,6 +940,7 @@ var clientSpecs = []clientProbeSpec{
 			return []string{filepath.Join(home, ".local", "bin", exeName("codex"))}
 		},
 		display: displayPath("~/.codex/config.toml"),
+		file:    "config.toml",
 	},
 	{
 		id:      "opencode",
@@ -963,6 +997,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "grok",
 		paths:   func(home string) []string { return grokPaths(runtime.GOOS, home) },
 		display: displayPath("~/.grok/config.toml"),
+		file:    "config.toml",
 	},
 	{
 		id:      "hermes",
@@ -970,6 +1005,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "hermes",
 		paths:   func(home string) []string { return hermesPaths(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")) },
 		display: hermesConfigDisplay(runtime.GOOS),
+		file:    "config.yaml",
 	},
 	{
 		id:      "gemini-cli",

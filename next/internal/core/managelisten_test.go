@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -282,7 +283,7 @@ func TestListenChangeReportsT3CodeAndConnectingAgainFollowsTheAddress(t *testing
 	if len(got) != 1 || got[0].ID != t3CodeTool || !got[0].QuotaSource || !got[0].CanConnect {
 		t.Fatalf("after the change stale = %+v, want T3 Code as a quota source that can be connected", got)
 	}
-	read, err := readT3CodeSource(t3CodeSettingsPath())
+	read, err := readT3CodeSource(t3CodeSettingsPath(toolenv.New(nil)))
 	if err != nil || read == nil || strings.Contains(read.URL, next) {
 		t.Fatalf("T3 Code's source = %+v, %v; want the old address", read, err)
 	}
@@ -291,7 +292,7 @@ func TestListenChangeReportsT3CodeAndConnectingAgainFollowsTheAddress(t *testing
 	if rec.Code != http.StatusOK {
 		t.Fatalf("connect T3 Code = %d %s", rec.Code, rec.Body)
 	}
-	read, err = readT3CodeSource(t3CodeSettingsPath())
+	read, err = readT3CodeSource(t3CodeSettingsPath(toolenv.New(nil)))
 	if err != nil || read == nil || !strings.Contains(read.URL, next) {
 		t.Fatalf("T3 Code's source = %+v, %v; want the new address %s", read, err, next)
 	}

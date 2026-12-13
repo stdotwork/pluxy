@@ -49,15 +49,16 @@ func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, cor
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	cfg, s, err := c.readTool(ctx, spec.id, spec.name, home)
-	cfg = cmp.Or(cfg, spec.display)
+	shown := spec.shown(c.toolEnv(), home)
+	cfg = cmp.Or(cfg, shown)
 	switch {
 	case errors.Is(err, errAddonNotInstalled):
-		return spec.display, stateNotConfigured
+		return shown, stateNotConfigured
 	case refusesTheFile(err):
-		return spec.display, stateRefused
+		return shown, stateRefused
 	case err != nil:
 		log.Printf("setup: reading %s through its add-on: %v", spec.name, err)
-		return spec.display, stateUnchecked
+		return shown, stateUnchecked
 	}
 	switch s.State {
 	case stateConfigured:

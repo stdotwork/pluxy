@@ -2,9 +2,10 @@ mod config;
 
 use config::{Checked, Settings};
 use pluxy_program::{run, Call, Error, Handler};
-use pluxy_setup::{make_folder, one_target, pinned_read, require_folder};
+use pluxy_setup::{make_folder, one_target, pinned_read, require_folder, Base};
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const SET: &str = "opencode";
@@ -31,8 +32,22 @@ pub fn config_in(folder: &Path) -> PathBuf {
     }
 }
 
+type Var<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+fn env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+pub fn config_folder(var: Var) -> Result<PathBuf, Error> {
+    let base = Base {
+        home: var("HOME"),
+        folder: var("XDG_CONFIG_HOME"),
+    };
+    Ok(base.folder("XDG_CONFIG_HOME", ".config")?.join("opencode"))
+}
+
 fn default_file() -> Result<PathBuf, Error> {
-    Ok(config_in(&home()?.join(".config").join("opencode")))
+    Ok(config_in(&config_folder(&env)?))
 }
 
 /// `ai.opencode` (2.x), else `ai.opencode.desktop` (1.x) when only that exists.
@@ -133,7 +148,7 @@ impl Handler for OpenCode {
                 Ok(v)
             }
             "folders" => {
-                let folder = home()?.join(".config").join("opencode");
+                let folder = config_folder(&env)?;
                 let created = make_folder(&folder)
                     .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
                 Ok(json!({"created": created, "folder": folder}))

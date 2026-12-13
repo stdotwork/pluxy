@@ -23,6 +23,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -32,7 +33,7 @@ func homeEnv(home string) map[string]string {
 	return map[string]string{
 		"HOME":              home,
 		"USERPROFILE":       home,
-		"XDG_CONFIG_HOME":   filepath.Join(xdg, "config"),
+		"XDG_CONFIG_HOME":   filepath.Join(home, ".config"),
 		"XDG_DATA_HOME":     filepath.Join(xdg, "data"),
 		"XDG_STATE_HOME":    filepath.Join(xdg, "state"),
 		"XDG_CACHE_HOME":    filepath.Join(xdg, "cache"),
@@ -44,10 +45,18 @@ func homeEnv(home string) map[string]string {
 func setTestHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
+	isolateToolFolders(t)
 	for k, v := range homeEnv(home) {
 		t.Setenv(k, v)
 	}
 	return home
+}
+
+func isolateToolFolders(t *testing.T) {
+	t.Helper()
+	for _, name := range toolenv.Names {
+		t.Setenv(name, "")
+	}
 }
 
 func writeTestFile(t *testing.T, path, content string) {
@@ -88,7 +97,7 @@ func TestInspectClientStates(t *testing.T) {
 		files map[string]string
 		want  string
 	}
-	run := func(t *testing.T, inspect func(home, coreURL string) (string, string), steps []step) {
+	run := func(t *testing.T, inspect func(env toolenv.Env, home, coreURL string) (string, string), steps []step) {
 		home := setTestHome(t)
 		for _, s := range steps {
 			for p, c := range s.files {
@@ -98,7 +107,7 @@ func TestInspectClientStates(t *testing.T) {
 				}
 				writeTestFile(t, filepath.Join(home, p), c)
 			}
-			if _, got := inspect(home, coreURL); got != s.want {
+			if _, got := inspect(toolenv.New(nil), home, coreURL); got != s.want {
 				t.Errorf("%s: state %q, want %q", s.name, got, s.want)
 			}
 		}
@@ -208,7 +217,7 @@ func TestClientSnippetsReadAsConfigured(t *testing.T) {
 			if spec.inspect == nil {
 				t.Skipf("%s is read through its add-on: TestClientSnippetsReadThroughTheAddOns", tool)
 			}
-			if _, state := spec.inspect(home, coreURL); state != management.ClientStateConfigured {
+			if _, state := spec.inspect(toolenv.New(nil), home, coreURL); state != management.ClientStateConfigured {
 				t.Errorf("state %q, want configured; files: %+v", state, snip.Files)
 			}
 		})
