@@ -963,7 +963,7 @@ test("account rows use the shared AccountRow with live limits, plan pill and at 
           quota: {
             fetched_at: new Date().toISOString(),
             quota: {
-              plan: "Ultra",
+              plan: "Max 20x",
               limits: [{ id: "5h", window_seconds: 5 * 3600, used_percent: 42 }],
             },
           },
@@ -973,7 +973,7 @@ test("account rows use the shared AccountRow with live limits, plan pill and at 
   });
   const rows = all(page.root, "div").filter((n) => attr(n, "data-part") === "account-row");
   expect(rows).toHaveLength(4);
-  expect(page.text()).toContain("Ultra");
+  expect(page.text()).toContain("Max 20x");
   expect(page.text()).toContain("58% left");
   const fixes = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
   expect(fixes.map((n) => attr(n, "data-variant"))).toEqual(["primary", "quiet"]);
@@ -1217,7 +1217,7 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
     "GET /models",
     "GET /config",
     "GET /status",
-    "GET /accounts/a1/quota",
+    "GET /accounts/a1/quota?max_age=120s",
   ]) {
     expect(calls).toContain(path);
   }

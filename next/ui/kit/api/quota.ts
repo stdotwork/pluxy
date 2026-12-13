@@ -42,5 +42,9 @@ export interface QuotaReply {
 }
 
 export const quotaApi = (host: Host) => ({
-  quota: (id: string) => host.call<QuotaReply>("GET", `/accounts/${one(id)}/quota`),
+  quota: (id: string, maxAgeSeconds?: number) =>
+    host.call<QuotaReply>(
+      "GET",
+      `/accounts/${one(id)}/quota${maxAgeSeconds ? `?max_age=${maxAgeSeconds}s` : ""}`,
+    ),
 });

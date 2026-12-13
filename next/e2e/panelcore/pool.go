@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/usage"
@@ -14,6 +15,8 @@ var poolPackages = []pkg{
 	{id: "demo/claude", version: "0.4.0", file: "claude-demo.tar.gz", title: "Claude (demo)", summary: "Fake Claude provider with plan tiers", kind: "provider", tier: "verified"},
 	{id: "demo/codex", version: "0.4.0", file: "codex-demo.tar.gz", title: "Codex (demo)", summary: "Fake Codex provider with plan tiers", kind: "provider", tier: "verified"},
 	{id: "demo/gemini", version: "0.4.0", file: "gemini-demo.tar.gz", title: "Gemini (demo)", summary: "Fake Gemini provider with plan tiers", kind: "provider", tier: "verified"},
+	{id: "demo/antigravity", version: "0.4.0", file: "antigravity-demo.tar.gz", title: "Antigravity (demo)", summary: "Fake Antigravity provider whose limits belong to model groups", kind: "provider", tier: "verified"},
+	{id: "demo/xai", version: "0.4.0", file: "xai-demo.tar.gz", title: "xAI (demo)", summary: "Fake xAI provider with plan tiers", kind: "provider", tier: "verified"},
 }
 
 const (
@@ -67,10 +70,12 @@ var poolExtraFailures = []poolFailureSpec{
 }
 
 var (
-	poolClaudeModels = []any{modelSonnet, modelHaiku}
-	poolCodexModels  = []any{modelLarge, modelMini}
-	poolGeminiModels = []any{modelPro, modelFlash}
-	poolKeyLabels    = []string{"Claude Code", "Codex CLI", "OpenCode"}
+	poolClaudeModels      = []any{modelSonnet, modelHaiku}
+	poolCodexModels       = []any{modelLarge, modelMini}
+	poolGeminiModels      = []any{modelPro, modelFlash}
+	poolAntigravityModels = []any{"antigravity-demo-gemini", "antigravity-demo-claude"}
+	poolXAIModels         = []any{"grok-demo"}
+	poolKeyLabels         = []string{"Claude Code", "Codex CLI", "OpenCode"}
 )
 
 type poolAccount struct {
@@ -86,18 +91,36 @@ func poolAccounts(now time.Time) []poolAccount {
 		return map[string]any{"five_hour_percent": fiveHour, "weekly_percent": weekly}
 	}
 	noLimits := map[string]any{"no_limits": true}
+	type group struct {
+		name             string
+		models           []string
+		fiveHour, weekly float64
+	}
+	groups := func(gs ...group) map[string]any {
+		var out []map[string]any
+		for _, g := range gs {
+			out = append(out, map[string]any{"name": g.name, "models": g.models, "five_hour": g.fiveHour, "weekly": g.weekly})
+		}
+		return map[string]any{"model_groups": out}
+	}
 	return []poolAccount{
-		{id: "work-max", extension: "demo/claude", label: "Work", plan: "Ultra", priority: 10, models: poolClaudeModels, settings: percents(38, 22)},
+		{id: "work-max", extension: "demo/claude", label: "Work", plan: "Max 20x", priority: 10, models: poolClaudeModels, settings: percents(38, 22)},
 		{id: "home-max", extension: "demo/claude", label: "Home", plan: "Max 5x", priority: 10, models: poolClaudeModels, settings: percents(81, 64)},
 		{id: "side-pro", extension: "demo/claude", label: "Side project", plan: "Pro", priority: 10, models: poolClaudeModels,
 			settings: map[string]any{"exhausted_until": now.Add(100 * time.Minute).Unix()}},
 		{id: "claude-team", extension: "demo/claude", label: "Team seat", plan: "Team", priority: 10, models: poolClaudeModels, disabled: true},
-		{id: "claude-key", extension: "demo/claude", label: "Claude API key", plan: "API", apiKey: true, models: poolClaudeModels, settings: noLimits},
+		{id: "claude-key", extension: "demo/claude", label: "Claude API key", plan: "API", apiKey: true, models: poolClaudeModels, settings: map[string]any{"no_quota": true}},
 		{id: "codex-pro", extension: "demo/codex", label: "Main", plan: "Pro", priority: 10, models: poolCodexModels, settings: percents(12, 40)},
 		{id: "codex-plus", extension: "demo/codex", label: "Spare", plan: "Plus", priority: 10, models: poolCodexModels, settings: percents(55, 70)},
 		{id: "codex-old", extension: "demo/codex", label: "Old laptop", plan: "Plus", priority: 10, models: poolCodexModels, revoked: true},
 		{id: "gemini-free", extension: "demo/gemini", label: "Personal", plan: "Free", priority: 10, models: poolGeminiModels, settings: percents(70, 30)},
 		{id: "gemini-key", extension: "demo/gemini", label: "Gemini API key", plan: "API", apiKey: true, models: poolGeminiModels, settings: noLimits},
+		{id: "ag-ultra", extension: "demo/antigravity", label: "Studio", plan: "Ultra", priority: 10, models: poolAntigravityModels, settings: groups(
+			group{"Gemini models", []string{"Gemini 3 Pro", "Gemini 3 Flash"}, 34, 18}, group{"Claude and GPT models", []string{"Claude Sonnet 4.6", "GPT-OSS 120B"}, 62, 41})},
+		{id: "ag-pro", extension: "demo/antigravity", label: "Spare", plan: "Pro", priority: 10, models: poolAntigravityModels, settings: groups(
+			group{"Gemini models", []string{"Gemini 3 Pro", "Gemini 3 Flash"}, 71, 52}, group{"Claude and GPT models", []string{"Claude Sonnet 4.6", "GPT-OSS 120B"}, 88, 64})},
+		{id: "grok-super", extension: "demo/xai", label: "Grok", plan: "SuperGrok", priority: 10, models: poolXAIModels, settings: map[string]any{"weekly_percent": 27}},
+		{id: "xai-key", extension: "demo/xai", label: "xAI API key", plan: "API", apiKey: true, models: poolXAIModels, settings: noLimits},
 	}
 }
 
@@ -132,6 +155,9 @@ func seedPool(base, key string, setup *demoSetup) error {
 func (d *demo) loginPool() error {
 	for _, a := range poolAccounts(d.now) {
 		settings := map[string]any{"plan": a.plan}
+		if log := os.Getenv("PANELCORE_QUOTA_LOG"); log != "" {
+			settings["quota_log"] = log
+		}
 		for k, v := range a.settings {
 			settings[k] = v
 		}

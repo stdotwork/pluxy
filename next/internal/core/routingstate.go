@@ -260,7 +260,7 @@ func (c *Core) readQuota(ctx context.Context, s *snapshot, a route.Account) (*ma
 	}
 	ctx, cancel := context.WithTimeout(ctx, readingTimeout)
 	defer cancel()
-	reply, err := c.accountQuota(ctx, s, a.ID)
+	reply, err := c.accountQuota(ctx, s, a.ID, 0)
 	if err == nil {
 		return reply, nil
 	}

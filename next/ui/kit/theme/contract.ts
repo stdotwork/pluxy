@@ -36,6 +36,52 @@ const TOP_TIER = {
   },
 } as const satisfies Record<string, TokenDef>;
 
+const TOP_TIER_200 = {
+  fg: {
+    light: "color-mix(in srgb, var(--px-tier-hue) 66%, var(--px-color-text))",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 46%, var(--px-color-text))",
+  },
+  bg: {
+    light:
+      "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 17%, transparent), color-mix(in srgb, var(--px-tier-hue) 8%, transparent))",
+    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-tier-hue) 27%, transparent), color-mix(in srgb, var(--px-tier-hue) 12%, transparent))",
+  },
+  border: { light: "color-mix(in srgb, var(--px-tier-hue) 42%, transparent)" },
+  weight: { light: "600" },
+  ornament: {
+    light:
+      "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 55%, white) 50%, var(--px-tier-hue))",
+    dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-tier-hue) 60%, white) 50%, var(--px-tier-hue))",
+  },
+  sheen: {
+    light: "color-mix(in srgb, white 55%, transparent)",
+    dark: "color-mix(in srgb, white 28%, transparent)",
+  },
+} as const satisfies Record<string, TokenDef>;
+
+const TOP_TIER_API = {
+  fg: {
+    light: "color-mix(in srgb, var(--px-tier-hue) 58%, var(--px-color-text))",
+    dark: "color-mix(in srgb, var(--px-tier-hue) 44%, var(--px-color-text))",
+  },
+  bg: {
+    light:
+      "linear-gradient(135deg, color-mix(in srgb, var(--px-color-ok) 12%, transparent), color-mix(in srgb, var(--px-tier-hue) 10%, transparent))",
+    dark: "linear-gradient(135deg, color-mix(in srgb, var(--px-color-ok) 20%, transparent), color-mix(in srgb, var(--px-tier-hue) 14%, transparent))",
+  },
+  border: { light: "color-mix(in srgb, var(--px-tier-hue) 38%, transparent)" },
+  weight: { light: "600" },
+  ornament: {
+    light:
+      "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-color-ok) 70%, white) 50%, var(--px-tier-hue))",
+    dark: "linear-gradient(120deg, var(--px-tier-hue), color-mix(in srgb, var(--px-color-ok) 70%, white) 50%, var(--px-tier-hue))",
+  },
+  sheen: {
+    light: "color-mix(in srgb, white 50%, transparent)",
+    dark: "color-mix(in srgb, white 26%, transparent)",
+  },
+} as const satisfies Record<string, TokenDef>;
+
 export const TIER_LOOKS = ["accent", "metal", "ink"] as const;
 export type TierLook = (typeof TIER_LOOKS)[number];
 
@@ -53,32 +99,43 @@ const metal = (hue: string, darkHue: string) => ({ hue, darkHue });
 const GOLD = metal("#b8860b", "#e8c25a");
 const SILVER = metal("#7d8796", "#b9c2cf");
 const BRONZE = metal("#a0612f", "#d0915e");
+const CHAMPAGNE = metal("#c4a24a", "#f0d98a");
+const ROSE = metal("#b4637a", "#e892a6");
 
 const mix = (colour: string, share: number, base = "transparent") =>
   `color-mix(in srgb, ${colour} ${share}%, ${base})`;
 
-const metalTop: LookStep = {
+const metalTier = (
+  m: { hue: string; darkHue: string },
+  fill: number,
+  line: number,
+  shine: number,
+): LookStep => ({
   fg: {
-    light: mix(GOLD.hue, 48, "var(--px-color-text)"),
-    dark: mix(GOLD.darkHue, 78, "var(--px-color-text)"),
+    light: mix(m.hue, 48, "var(--px-color-text)"),
+    dark: mix(m.darkHue, 78, "var(--px-color-text)"),
   },
   bg: {
-    light: `linear-gradient(135deg, ${mix(GOLD.hue, 26)}, ${mix(GOLD.hue, 10)})`,
-    dark: `linear-gradient(135deg, ${mix(GOLD.darkHue, 30)}, ${mix(GOLD.darkHue, 12)})`,
+    light: `linear-gradient(135deg, ${mix(m.hue, fill)}, ${mix(m.hue, Math.round(fill * 0.4))})`,
+    dark: `linear-gradient(135deg, ${mix(m.darkHue, fill + 4)}, ${mix(m.darkHue, Math.round(fill * 0.4) + 2)})`,
   },
-  border: { light: mix(GOLD.hue, 60), dark: mix(GOLD.darkHue, 55) },
+  border: { light: mix(m.hue, line), dark: mix(m.darkHue, line - 5) },
   weight: { light: "600" },
   ornament: {
-    light: `linear-gradient(120deg, ${GOLD.hue}, ${mix(GOLD.hue, 35, "white")} 50%, ${GOLD.hue})`,
-    dark: `linear-gradient(120deg, ${GOLD.darkHue}, ${mix(GOLD.darkHue, 40, "white")} 50%, ${GOLD.darkHue})`,
+    light: `linear-gradient(120deg, ${m.hue}, ${mix(m.hue, 100 - shine, "white")} 50%, ${m.hue})`,
+    dark: `linear-gradient(120deg, ${m.darkHue}, ${mix(m.darkHue, 100 - shine + 5, "white")} 50%, ${m.darkHue})`,
   },
   sheen: { light: mix("white", 75), dark: mix("white", 40) },
-};
+});
+
+const metalTop = metalTier(GOLD, 26, 60, 65);
+const metalSecond = metalTier(CHAMPAGNE, 20, 50, 50);
+const metalApi = metalTier(ROSE, 18, 46, 55);
 
 const METAL: Record<TierSteps, LookStep> = {
   "500": metalTop,
-  "200": metalTop,
-  api: metalTop,
+  "200": metalSecond,
+  api: metalApi,
   "100": {
     fg: {
       light: mix(SILVER.hue, 50, "var(--px-color-text)"),
@@ -184,10 +241,28 @@ const inkTop: LookStep = {
   sheen: { light: mix("var(--px-color-bg)", 45), dark: mix("var(--px-color-bg)", 35) },
 };
 
+const inkSecond: LookStep = {
+  fg: { light: "var(--px-color-bg)" },
+  bg: { light: mix("var(--px-color-text)", 88, "var(--px-color-bg)") },
+  border: { light: mix("var(--px-color-text)", 88, "var(--px-color-bg)") },
+  weight: { light: "600" },
+  ornament: { light: "none" },
+  sheen: { light: mix("var(--px-color-bg)", 35), dark: mix("var(--px-color-bg)", 28) },
+};
+
+const inkApi: LookStep = {
+  fg: { light: "var(--px-color-text)" },
+  bg: { light: mix("var(--px-color-text)", 8) },
+  border: { light: "var(--px-color-text)" },
+  weight: { light: "600" },
+  ornament: { light: "none" },
+  sheen: { light: mix("var(--px-color-text)", 18), dark: mix("var(--px-color-text)", 14) },
+};
+
 const INK: Record<TierSteps, LookStep> = {
   "500": inkTop,
-  "200": inkTop,
-  api: inkTop,
+  "200": inkSecond,
+  api: inkApi,
   "100": {
     fg: { light: "var(--px-color-bg)" },
     bg: { light: mix("var(--px-color-text)", 72, "var(--px-color-bg)") },
@@ -281,6 +356,8 @@ export const TOKENS = {
   "color.provider-claude": { light: "#d97757", dark: "#e08a6d" },
   "color.provider-codex": { light: "#5b5ff5", dark: "#8b93ff" },
   "color.provider-gemini": { light: "#3186ff", dark: "#5b9dff" },
+  "color.provider-antigravity": { light: "#1a8f7a", dark: "#35c9ae" },
+  "color.provider-xai": { light: "#52525b", dark: "#a1a1aa" },
   "color.provider-kimi": { light: "#1783ff", dark: "#4ea1ff" },
   "color.diff-add": { light: "var(--px-color-ok)" },
   "color.diff-remove": { light: "var(--px-color-danger)" },
@@ -393,18 +470,18 @@ export const TOKENS = {
   "tier.500.weight": TOP_TIER.weight,
   "tier.500.ornament": TOP_TIER.ornament,
   "tier.500.sheen": TOP_TIER.sheen,
-  "tier.200.fg": TOP_TIER.fg,
-  "tier.200.bg": TOP_TIER.bg,
-  "tier.200.border": TOP_TIER.border,
-  "tier.200.weight": TOP_TIER.weight,
-  "tier.200.ornament": TOP_TIER.ornament,
-  "tier.200.sheen": TOP_TIER.sheen,
-  "tier.api.fg": TOP_TIER.fg,
-  "tier.api.bg": TOP_TIER.bg,
-  "tier.api.border": TOP_TIER.border,
-  "tier.api.weight": TOP_TIER.weight,
-  "tier.api.ornament": TOP_TIER.ornament,
-  "tier.api.sheen": TOP_TIER.sheen,
+  "tier.200.fg": TOP_TIER_200.fg,
+  "tier.200.bg": TOP_TIER_200.bg,
+  "tier.200.border": TOP_TIER_200.border,
+  "tier.200.weight": TOP_TIER_200.weight,
+  "tier.200.ornament": TOP_TIER_200.ornament,
+  "tier.200.sheen": TOP_TIER_200.sheen,
+  "tier.api.fg": TOP_TIER_API.fg,
+  "tier.api.bg": TOP_TIER_API.bg,
+  "tier.api.border": TOP_TIER_API.border,
+  "tier.api.weight": TOP_TIER_API.weight,
+  "tier.api.ornament": TOP_TIER_API.ornament,
+  "tier.api.sheen": TOP_TIER_API.sheen,
   "tier.100.fg": {
     light: "color-mix(in srgb, var(--px-tier-hue) 62%, var(--px-color-text))",
     dark: "color-mix(in srgb, var(--px-tier-hue) 52%, var(--px-color-text))",

@@ -15,13 +15,12 @@ import {
 } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
-import { Button as BaseButton, PlanPill, SegmentedControl, StateChip } from "../base";
+import { Button as BaseButton, PlanPill, SegmentedControl, StateChip, WindowMeter } from "../base";
 import { Slot } from "../extensions/slot";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { LoginFlow } from "../loginFlow";
 import { LoginProxy, useLoginProxy } from "../loginProxy";
-import { Meter, meterTone, useThresholds } from "../meter";
 import {
   type AccountStatus,
   accountHref,
@@ -66,7 +65,7 @@ import { AccountTools } from "./accountTools";
 import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
-import { planOf } from "./home.helpers";
+import { believableReset, planOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
 
 const t = strings("account", {
@@ -96,8 +95,6 @@ const t = strings("account", {
   orderLink: "Change the order in Routing",
   routing: "Change in Routing",
   limits: "Quota",
-  left: "{percent}% left",
-  usedUp: "Used up",
   noLimit: "No limit",
   gauge: "{account}, {name}",
   subscriptionEnds: "Subscription ends {date}",
@@ -852,9 +849,14 @@ function LimitNote(props: { limit: QuotaLimit; reason?: string }) {
   return text ? <p class="account-limit-note">{text}</p> : null;
 }
 
-function AccountLimit(props: { limit: QuotaLimit; account: string; now: number; reason?: string }) {
+function AccountLimit(props: {
+  limit: QuotaLimit;
+  account: string;
+  now: number;
+  colour: string;
+  reason?: string;
+}) {
   const l = props.limit;
-  const thresholds = useThresholds();
   if (isBalanceLimit(l)) {
     const b = balanceLabel(l);
     return (
@@ -867,51 +869,48 @@ function AccountLimit(props: { limit: QuotaLimit; account: string; now: number; 
   }
   const title = limitTitle(l);
   const left = leftPercent(l);
-  const tone = left === undefined ? undefined : meterTone(left, thresholds);
-  const word = l.unlimited
-    ? t("noLimit")
-    : left === undefined
-      ? ""
-      : left === 0
-        ? t("usedUp")
-        : t("left", { percent: left });
-  const reset = resetLabel(l, props.now);
   const pace = paceOf(l, props.now);
+  if (left === undefined) {
+    const reset = resetLabel(l, props.now);
+    return (
+      <div class="account-limit">
+        <div class="account-limit-head">
+          <span class="account-limit-name">{title}</span>
+          <span class="account-limit-right">
+            {l.unlimited && <span class="account-limit-value">{t("noLimit")}</span>}
+            {reset &&
+              (reset.at ? (
+                <time
+                  class="account-limit-reset"
+                  dateTime={reset.at.toISOString()}
+                  title={fullTime(reset.at)}
+                >
+                  {reset.text}
+                </time>
+              ) : (
+                <span class="account-limit-reset">{reset.text}</span>
+              ))}
+          </span>
+        </div>
+        <LimitNote limit={l} reason={props.reason} />
+      </div>
+    );
+  }
   return (
-    <div class="account-limit" data-tone={tone}>
-      <div class="account-limit-head">
-        <span class="account-limit-name">{title}</span>
-        <span class="account-limit-right">
-          {word && <span class="account-limit-value">{word}</span>}
-          {reset &&
-            (reset.at ? (
-              <time class="account-limit-reset" dateTime={reset.at.toISOString()} title={fullTime(reset.at)}>
-                {reset.text}
-              </time>
-            ) : (
-              <span class="account-limit-reset">{reset.text}</span>
-            ))}
-        </span>
-      </div>
-      <div class="account-limit-bar">
-        {left !== undefined ? (
-          <Meter
-            mode="left"
-            percent={left}
-            label={t("gauge", { account: props.account, name: title })}
-            valueText={word}
-          />
-        ) : (
-          <span class="meter" data-mode="left" data-tone="none" aria-hidden="true" />
-        )}
-        {pace?.showTick && (
-          <span
-            class="account-pace-tick"
-            aria-hidden="true"
-            style={{ insetInlineStart: `${pace.evenLeft}%` }}
-          />
-        )}
-      </div>
+    <div class="account-limit">
+      <WindowMeter
+        label={title}
+        source={{
+          kind: "one",
+          reading: {
+            usedPercent: 100 - left,
+            resetsAt: believableReset(l, props.now),
+            windowMs: (l.window_seconds ?? 0) * 1000,
+          },
+        }}
+        now={props.now}
+        colour={props.colour}
+      />
       {pace?.text && (
         <p class="account-limit-pace" data-pace={pace.kind}>
           {pace.text}
@@ -961,6 +960,7 @@ function LimitList(props: {
           limit={l}
           account={props.name}
           now={props.now}
+          colour={providerColour(a.extension)}
           reason={l.paid ? paidUsageReason(w.limits, a.spend_paid_usage === true, props.now) : undefined}
         />
       ))}

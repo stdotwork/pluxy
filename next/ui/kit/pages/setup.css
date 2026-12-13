@@ -819,6 +819,14 @@
     --seg: var(--px-color-provider-gemini);
   }
 
+  .setup-provider[data-provider="antigravity"] {
+    --seg: var(--px-color-provider-antigravity);
+  }
+
+  .setup-provider[data-provider="xai"] {
+    --seg: var(--px-color-provider-xai);
+  }
+
   .setup-provider[data-provider="kimi"] {
     --seg: var(--px-color-provider-kimi);
   }

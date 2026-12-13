@@ -133,6 +133,8 @@ async function click(node: FakeNode) {
   await settle();
 }
 
+const isQuotaRead = (path: string) => /^\/accounts\/[^/]+\/quota(\?|$)/.test(path);
+
 const parts = (root: FakeNode, part: string): FakeNode[] => {
   const found: FakeNode[] = [];
   const walk = (node: FakeNode) => {
@@ -582,7 +584,7 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   const quota = {
     fetched_at: new Date(now).toISOString(),
     quota: {
-      plan: "Ultra",
+      plan: "Max 20x",
       limits: [
         {
           id: "5h",
@@ -610,13 +612,13 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "data-part" && a.value === "plan-pill"),
   );
   expect(pill?.childNodes.map((n) => n.textContent)).toEqual([
-    "Ultra",
-    "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
+    "Max 20x",
+    "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
   ]);
   expect(pill?.childNodes[0]?.attributes.find((a) => a.name === "aria-hidden")?.value).toBe("true");
   expect(pill?.childNodes[1]?.attributes.find((a) => a.name === "class")?.value).toBe("sr-only");
   expect(pill?.attributes.find((a) => a.name === "title")?.value).toBe(
-    "Claude Ultra: a subscription of about US$200 a month, with 10 times Pro's weekly usage",
+    "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
   );
   expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
   const hero = parts(page.root, "account-opening")[0];
@@ -626,9 +628,9 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
-  expect(page.text()).toContain("18% left");
-  expect(page.text()).toContain("80% left");
-  expect(page.text()).toContain("Resets ");
+  expect(page.text()).toContain("18%left");
+  expect(page.text()).toContain("80%left");
+  expect(page.text()).toContain("resets in 2h");
   expect(page.text()).toContain("At this pace it runs out");
   expect(page.text()).not.toContain("At this pace it lasts until reset.");
   expect(page.text()).toContain("$42.10 left");
@@ -636,8 +638,9 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "class" && a.value === "account-limit-pace"),
   );
   expect(paceLines).toHaveLength(1);
+  expect(parts(page.root, "window-meter")).toHaveLength(2);
   const ticks = all(page.root, "span").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "account-pace-tick"),
+    n.attributes.some((a) => a.name === "class" && a.value === "b-bar-tick"),
   );
   expect(ticks).toHaveLength(2);
 });
@@ -645,7 +648,7 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
 test("when a provider reports no limits, the limits card names the provider and shows no meter", async () => {
   const page = await open(account({ extension: "pluxy/xai" }), undefined, {
     status: [{ status: 200, body: { extensions: [{ id: "pluxy/xai" }] } }],
-    reply: (c) => (c.method === "GET" && c.path.endsWith("/quota") ? { status: 422 } : undefined),
+    reply: (c) => (c.method === "GET" && isQuotaRead(c.path) ? { status: 422 } : undefined),
   });
   await painted();
   expect(page.text()).toContain("xAI doesn't report quota for it.");
@@ -791,10 +794,10 @@ test("Check now keeps the quota it read on the page, with no second read and no 
   });
   const until = new Date(now + 3600_000).toISOString();
   const page = await open(account({ kind: "oauth", health: { state: "exhausted", until } }), undefined, {
-    reply: (c) => (c.method === "GET" && c.path.endsWith("/quota") ? reading(100) : undefined),
+    reply: (c) => (c.method === "GET" && isQuotaRead(c.path) ? reading(100) : undefined),
   });
   await painted();
-  const reads = () => page.calls.filter((c) => c.path.endsWith("/quota")).length;
+  const reads = () => page.calls.filter((c) => isQuotaRead(c.path)).length;
   const before = reads();
   const check = all(page.root, "button").find((n) => n.textContent === "Check now");
   if (!check) throw new Error("no Check now");
