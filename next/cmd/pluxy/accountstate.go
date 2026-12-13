@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +17,13 @@ import (
 
 func runAccountList(x *invocation) error {
 	var r management.AccountsReply
-	return x.call(http.MethodGet, "/accounts", nil, nil, &r, func() {
+	q := url.Values{}
+	for k, v := range map[string]string{"extension": x.opts.provider, "health": x.opts.health, "kind": x.opts.kind} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	return x.call(http.MethodGet, "/accounts", q, nil, &r, func() {
 		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 		for _, a := range r.Accounts {
 			health := dash(a.Health.State)

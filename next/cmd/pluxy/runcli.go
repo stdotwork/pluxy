@@ -20,14 +20,18 @@ func find(args []string) (*command, []string) {
 	var best *command
 	n := 0
 	for i := range commands {
-		w := strings.Fields(commands[i].words)
-		if len(w) > len(args) || len(w) <= n || !slices.Equal(w, args[:len(w)]) {
-			continue
+		for _, name := range commandNames(&commands[i]) {
+			w := strings.Fields(name)
+			if len(w) > len(args) || len(w) <= n || !slices.Equal(w, args[:len(w)]) {
+				continue
+			}
+			best, n = &commands[i], len(w)
 		}
-		best, n = &commands[i], len(w)
 	}
 	return best, args[n:]
 }
+
+func commandNames(c *command) []string { return append([]string{c.words}, c.aliases...) }
 
 func isJSONFlag(a string) bool {
 	return a == "--json" || a == "-json" || a == "--json=true" || a == "-json=true"
@@ -81,8 +85,12 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	cmd, rest := find(args)
 	if cmd == nil {
 		if prefix := groupPrefix(args[0]); prefix != "" {
-			if len(args) > 1 && isHelpFlag(args[1]) {
+			switch {
+			case len(args) == 1 || isHelpFlag(args[1]):
 				groupHelp(stdout, prefix)
+				return exitOK
+			case len(args) == 2 && isJSONFlag(args[1]):
+				helpJSON(stdout, prefix)
 				return exitOK
 			}
 			var msg string
@@ -118,7 +126,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 		printExamples(out, cmd.words)
 		fmt.Fprintln(out, "\nflags:")
-		fs.PrintDefaults()
+		printFlagDefaults(out, fs)
 	}
 	if cmd.words == "usage events" {
 		rest = normalizeOptionalFlagValue(rest, "before", "0")
@@ -174,6 +182,20 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		printError(stderr, *jsonOut, usageError{"--input: " + o.input.bad.Error()})
 		return exitUsage
 	}
+	var fw *fieldWriter
+	if o.fields != "" {
+		if !*jsonOut {
+			printError(stderr, false, usageError{"--fields picks names out of JSON: add --json"})
+			return exitUsage
+		}
+		filter, ferr := parseFields(o.fields)
+		if ferr != nil {
+			printError(stderr, true, ferr)
+			return exitUsage
+		}
+		fw = &fieldWriter{dst: stdout, filter: filter}
+		stdout = fw
+	}
 	var urlFlagSet, keyFlagSet bool
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -208,9 +230,12 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
+	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http, IfMatch: ifMatchHeader(o.ifMatch)}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
 		configFlag: *configPath, getenv: getenv, urlGiven: urlGiven, notRunning: notRunning}
 	err = cmd.run(x)
+	if fw != nil {
+		err = fw.settle(err)
+	}
 	var status exitStatus
 	switch {
 	case errors.As(err, &status):

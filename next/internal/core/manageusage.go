@@ -63,6 +63,10 @@ func (c *Core) handleUsage(m *server.Management) {
 		for i, g := range sum.Accounts {
 			sum.Accounts[i].Label = names[g.Name]
 		}
+		keyLabels := c.Config().ClientKeyLabels
+		for i, g := range sum.Keys {
+			sum.Keys[i].Label = keyLabels[g.Name]
+		}
 		switch by {
 		case "model":
 			sum.By, sum.Breakdown = by, sum.Models

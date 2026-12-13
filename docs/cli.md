@@ -6,6 +6,13 @@ is generated from `pluxy help` and each command's `-h` output, so it lists every
 `pluxy help <name>` lists the commands whose names start with that text, and `pluxy <command> -h`
 prints the command's usage, one to three examples, each with what it does, and its flags, then exits 0.
 `pluxy -h` and `pluxy --help` print what `pluxy help` prints; `pluxy serve -h` prints core's own flags.
+`-h` names every flag with two dashes (`--json`); a flag also takes one dash. A command group with no
+command after it (`pluxy account`, `pluxy key`, `pluxy ext`) prints its commands and exits 0; with
+`--json` it prints `pluxy help --json <group>`.
+
+For an agent: `pluxy help --json` lists every command and flag once, `pluxy <command> --json` prints
+core's reply, `--fields` cuts it down, and `pluxy completion <shell>` makes a shell complete them.
+Core's own index of its API calls is `GET /v0/management/` ([management-api.md](management-api.md#the-index)).
 
 ## Flags every client command takes
 
@@ -16,12 +23,25 @@ prints the command's usage, one to three examples, each with what it does, and i
 | `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
 | `--verbose` | Say on standard error which core is called and where its address and key came from. With `--json`, write that line as `{"core":{"url":"...","url_from":"...","key_from":"...","config":"..."}}` (omitting empty fields). |
+| `--fields <names>` | With `--json`: print only these names of the reply, separated by commas, with a dot going into an object (`id,health.state`); a name that goes through an array applies to each item (`accounts.id`). Without `--json` it exits 2. A name the reply lacks exits 2 and says which. The output comes when the command ends, so a command that streams (`pluxy events`) prints nothing until then. |
+
+A command that changes the config file takes one more flag, `--if-match <hash>`: `pluxy key add`,
+`key set`, `key remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
+`settings set`. Core saves the change only while the config file still has that version, the `hash`
+that `pluxy config show --json` or `pluxy settings --json` prints (`sha256:<hex>`; `*` matches any); when
+the file changed since, core refuses it, nothing is written, and the command exits 6, so an agent
+reads, decides and writes without overwriting another writer's change
+([management-api.md](management-api.md#changing-the-config)).
 
 Flags may come before, between or after a command's arguments, with one dash or two. `--` ends flag parsing: every word after `--` is taken as a plain argument (so `--json` after `--` is not treated as a flag). Extra arguments name the first unexpected word and exit 2.
 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
 `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in the
-current folder, else `config.json` in pluxy's home; see [config.md](config.md)). From the config come
+current folder, else `config.json` in pluxy's home; see [config.md](config.md)). A `config.json` in
+the current folder counts only when it holds at least one key of a pluxy config (`listen`,
+`client_keys`, `management_key` and so on): the `config.json` of a web app or another program is
+skipped, `--verbose` says so, and pluxy's home is used. A `config.json` with a pluxy key that core
+refuses stays the one used, and the error names the file. From the config come
 its `listen` address and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
@@ -80,12 +100,12 @@ so a stray file in a folder cannot steer the key to another machine.
 | Code | Meaning |
 | --- | --- |
 | 0 | Done. |
-| 1 | The call failed (any error not listed below), including a 409 or 422 on a command that only reads (`pluxy logs` while logging to a file is off). |
+| 1 | The call failed (any error not listed below), including a 409 or 422 on a command that only reads (`pluxy log show` while logging to a file is off). |
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core), or the key was not sent to a folder's address. |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
 | 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, `pluxy ext run` of a command its package does not have, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
-| 6 | Core refused a change (409 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), `pluxy init` found the config file already there, or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
+| 6 | Core refused a change (409, 412 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), `pluxy init` found the config file already there, or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended the command. It prints nothing more, except a note on what to do next where there is one (a sign-in cancelled, `pluxy setup` to carry on), and with `--json` nothing at all. |
 
@@ -106,7 +126,7 @@ With `--json` the `code` of an error is one of:
 | `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, a command of the package `pluxy ext run` names (exit 5) |
 | `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
 | `conflict`, `in_config`, `refused`, `unserved`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change, or `pluxy init` found its file already there (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
-| `logging_off` | File logging is off (`pluxy logs`, `pluxy logs clear`) |
+| `logging_off` | File logging is off (`pluxy log show`, `pluxy log clear`) |
 | `unreachable` | No core answered (exit 3) |
 | `waiting` | A sign-in waits for a person (exit 7) |
 | `failed` | Anything else pluxy ran into (exit 1), and a reply that is not core's error object, such as a proxy's HTML page (the exit code then follows its HTTP status) |
@@ -126,13 +146,13 @@ running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
 
 | Flag | What it does |
 | --- | --- |
-| `-config <file>` | The config file (default: `config.json` in the current folder when there is one, else in pluxy's home). |
+| `--config <file>` | The config file (default: `config.json` in the current folder when there is one, else in pluxy's home). |
 | `-safe-mode` | Start no extensions: client requests fail, the management API works. |
 | `-watch-interval <duration>` | How often to look for config file changes (default `1s`; `0` does not watch; a negative duration exits 2). |
 | `-bundled <index.json>` | The index of the registry of bundled packages (default: `bundled/index.json` beside the program, when it exists). |
 | `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket (must be non-negative). |
 | `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
-| `-version` | Print the build's version, commit and build date, then exit. |
+| `-version` | Print the build's version, commit and build date, then exit (`pluxy version` does the same). |
 | `-json` | With `-version`: print `{"version":"...","commit":"...","built":"..."}` on standard output and exit 0 (using `--json` without `-version` exits 2). |
 
 ### `pluxy init`
@@ -162,11 +182,19 @@ Errors go to standard error as `{"error":{"code","message"}}`, with the exit cod
 | `-port <n>` | The port core listens on (default: `8317`, or a free port when 8317 is taken; `0`: a free port). |
 | `-json` | Print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as `{"error":{"code","message"}}`. |
 
-### `pluxy -version`
+### `pluxy version`
 
 Prints `pluxy <version> (<commit>, <date>)` and exits. A build made without the version recorded
-prints `pluxy dev (no commit or build date recorded)`. With `--json` (`pluxy -version --json` or
-`pluxy --json -version`), prints `{"version":"...","commit":"...","built":"..."}` and exits 0.
+prints `pluxy dev (no commit or build date recorded)`. With `--json`, prints
+`{"version":"...","commit":"...","built":"..."}` and exits 0. `pluxy -version` (with `--json` too)
+does the same.
+
+### `pluxy completion <shell>`
+
+Prints the script that completes `pluxy` commands and flags in `bash`, `zsh`, `fish` or
+`powershell`; put it where the shell loads completions, such as
+`pluxy completion bash > /etc/bash_completion.d/pluxy`. The script asks `pluxy` for the words that fit
+the line so far, so it follows the program. Any other shell exits 2.
 
 ### `pluxy help`
 
@@ -186,9 +214,15 @@ asks core for an extension command of that name and prints its usage, its summar
 ID) and, for a core on another computer, where it runs; a name that is nobody's exits 2.
 
 `pluxy help --json` (or `pluxy help <name> --json`) prints pluxy's own commands, or those whose names
-start with `<name>`, as one JSON object for scripts and agents: `commands`, each with `command`,
-`usage`, `summary`, `flags` (each flag's `name`, the `value` it takes, its `default` and `usage`) and
-`examples` (`line` and `what`). It does not ask core, so extension commands are not in it; `pluxy ext
+start with `<name>`, as one JSON object for scripts and agents. `global_flags` holds, once, the flags of
+[every client command](#flags-every-client-command-takes) (`--json`, `--config`, `--url`, `--key`,
+`--verbose`, `--fields`); `commands` has `serve`, `init`, `version`, `completion` and every client
+command, each with `command`, `usage`, `summary`, `flags` (each flag's `name`, the `value` it takes,
+its `default` and `usage`; only the flags of that command) and `examples` (`line` and `what`). A
+command that does not take the global flags (`serve`, `init`, `version`, `service ...`,
+`ext new`) has `"global_flags": false` and lists the flags it takes, `--json` and `--config` among them
+where it has them. An older spelling of a command (`pluxy logs`, `pluxy requests`, `pluxy devices`)
+still works, and is not listed. It does not ask core, so extension commands are not in it; `pluxy ext
 commands --json` lists those. A name that starts no command exits 2.
 
 ## Background service
@@ -290,6 +324,12 @@ It does not remove the `pluxy` program itself, which it names last, or the deskt
 
 ## Status and control
 
+### `pluxy glance`
+
+What needs you and the quota left, from `GET /glance`: how many accounts need attention, then for each
+provider that has quota readings its pooled limits (the share left and when it resets). With `--json`
+it prints core's reply.
+
 ### `pluxy status`
 
 Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
@@ -312,9 +352,9 @@ Reload the config file now.
 
 Stops pluxy on this computer. When the background service is for this config and running, it stops the service as [`pluxy service stop`](#pluxy-service-start-pluxy-service-stop-pluxy-service-restart) does, and it starts again at the next boot or sign-in. Otherwise it asks core to finish its requests and stop ([`POST /stop`](management-api.md#core)) and waits up to 30 seconds for it to stop answering; a core started by `pluxy setup --start process` or `pluxy serve` stays stopped until it is started again. Core takes the request only from this computer: from another it answers 403 `local_only`.
 
-### `pluxy requests`
+### `pluxy request list`
 
-The requests core is serving now, oldest first.
+The requests core is serving now, oldest first. `pluxy requests` does the same.
 
 ### `pluxy events`
 
@@ -510,6 +550,7 @@ Point a client tool on core's machine at core, in one step: core runs the tool's
 
 | Flag | What it does |
 | --- | --- |
+| `--label <value>` | a name for the client key made for the tool (default: the tool's name) |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
 ### `pluxy client disconnect <tool>`
@@ -546,7 +587,8 @@ needs nothing beyond the `--input` values reads nothing from standard input.
 
 | Flag | What it does |
 | --- | --- |
-| `--id <value>` | the account's ID (default: a new one, account- and 12 hex digits) |
+| `--id <value>` | the account's ID (default: a new one, `acc_` and 8 hex digits) |
+| `--label <value>` | a name for the account (one line, at most 64 characters) |
 | `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
 | `--keep-proxy` | with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it |
 | `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
@@ -615,7 +657,9 @@ Add an account from a credential file: a Google service account key (a JSON obje
 
 ### `pluxy account list`
 
-Every account and its state. `ACCESS` is `subscription` for an account whose credential is `oauth` (a
+Every account and its state, or those that fit `--provider <extension ID>`, `--health <state>` (such
+as `healthy` or `needs_login`) and `--kind <access>` (`subscription`, `key`, or the credential's own
+kind); the filters go to core, so `--json` prints the filtered reply. `ACCESS` is `subscription` for an account whose credential is `oauth` (a
 sign-in, including a Claude setup token), `key` for one that is `api_key`, the credential's own kind
 for any other, and `-` when it has none. `QUOTA` is the most used window of the account's last quota reading,
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
@@ -623,6 +667,11 @@ reads nothing from providers. `WHY` says what the provider said and, after refus
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
 the one thing that brings the account back, as a command where there is one. An account that only
 shows its quota (`quota_only`) has `(quota only)` after its `HEALTH`.
+
+### `pluxy account show <id>`
+
+One account and its state, as `pluxy account list` shows it, one field to a line. With `--json` it
+prints `GET /accounts/{id}`: `{"account": {...}}`.
 
 ### `pluxy account enable <id>`
 
@@ -682,11 +731,11 @@ The models an account serves.
 
 How a home and its devices link is in [link.md](link.md).
 
-### `pluxy devices`
+### `pluxy device list`
 
 The devices linked to this pluxy, its home, and the link requests waiting for an answer.
 
-### `pluxy devices add`
+### `pluxy device add`
 
 Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
 device, run `pluxy link` with this pluxy's address, then approve its match phrase here.
@@ -695,20 +744,20 @@ device, run `pluxy link` with this pluxy's address, then approve its match phras
 | --- | --- |
 | `--for <duration>` | how long link requests are taken, such as 30m (default 10m, at most 1h) |
 
-### `pluxy devices close`
+### `pluxy device close`
 
 Stop taking link requests now, and decline those still waiting.
 
-### `pluxy devices approve <match>`
+### `pluxy device approve <match>`
 
 Approve a link request, named by the match phrase the device shows (or its name or request ID): the
 device links to this pluxy.
 
-### `pluxy devices decline <match>`
+### `pluxy device decline <match>`
 
 Decline a link request, named by its match phrase (or the device's name or the request ID).
 
-### `pluxy devices remove <device>`
+### `pluxy device remove <device>`
 
 Unlink a device, named by its name or ID: its link token stops working, and a device online is told
 at once.
@@ -1095,7 +1144,10 @@ The commands of the packages that are turned on, from `GET /extensions/commands`
 
 ### `pluxy usage`
 
-Request and token totals, broken down by model, account, key or provider. A second line gives the
+Request and token totals, broken down by model, account, key or provider. `--by key` names each key
+as `label (id)` and adds a last row, `(no client key)`, for requests that came with no client key (the
+requests packages make through core), so the rows add up to the totals; in `--json` those requests are
+in the totals and in no `keys` group. A second line gives the
 cost: what requests on API keys cost, what requests on subscriptions (sign-in accounts) would have
 cost at the provider's API prices, which the subscription did not charge, how many requests have no
 known price, and the average time to first token. The table has `COST`, `SUB AT API PRICES` and
@@ -1127,6 +1179,7 @@ the model, `-` when there is nothing to price.
 | `--after <seq>` | oldest first: only events with seq above this |
 | `--before <seq>` | newest first: only events with seq below this (0 or no value for the latest page) |
 | `--client-key <value>` | only this client key ID |
+| `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
 | `--model <value>` | only this model |
@@ -1149,6 +1202,7 @@ the file `pluxy usage import` reads back, for moving usage history to another co
 | --- | --- |
 | `--account <value>` | only this account |
 | `--client-key <value>` | only this client key ID |
+| `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--format <value>` | csv, or jsonl for every kept record as JSON lines (default: csv) |
 | `--model <value>` | only this model |
@@ -1170,7 +1224,7 @@ skips them.
 
 ## Logs
 
-### `pluxy logs`
+### `pluxy log show`
 
 Lines of core's log files. While core is not writing its log to a file it prints `core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true` on standard error and exits 1.
 
@@ -1179,17 +1233,17 @@ Lines of core's log files. While core is not writing its log to a file it prints
 | `--after <unix-seconds>` | only lines after this time, in unix-seconds as a reply's latest-timestamp gives it |
 | `--limit <n>` | at most this many lines (0 or greater; default: core's, 1000; negative values exit 2) |
 
-### `pluxy logs errors [name]`
+### `pluxy log errors [name]`
 
 The error logs, or one error log's text.
 
-### `pluxy logs request <id>`
+### `pluxy log request <id>`
 
 The request log of the request with a trace ID.
 
-### `pluxy logs clear`
+### `pluxy log clear`
 
-Empty main.log and delete its rotated files; request logs and error logs stay. While core is not writing its log to a file it prints the same hint as `pluxy logs` and exits 6, as it does for any change core refuses.
+Empty main.log and delete its rotated files; request logs and error logs stay. While core is not writing its log to a file it prints the same hint as `pluxy log show` and exits 6, as it does for any change core refuses.
 
 ## Keys
 
@@ -1200,6 +1254,16 @@ The client keys, masked.
 ### `pluxy key add`
 
 Add a new client key and print it.
+
+| Flag | What it does |
+| --- | --- |
+| `--label <value>` | a name for the key, such as the tool that uses it (one line, at most 64 characters) |
+| `--if-match <hash>` | change the config only while its version is this hash (see [the flags above](#flags-every-client-command-takes)) |
+
+### `pluxy key set <id> label=<name>`
+
+Name a client key, or take its name off with `label=null`. The name shows in `pluxy key list` and in
+`pluxy usage --by key`. Takes `--if-match`.
 
 ### `pluxy key show <id>`
 

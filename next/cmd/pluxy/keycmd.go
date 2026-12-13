@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
@@ -214,7 +215,11 @@ func runKeyList(x *invocation) error {
 
 func runKeyAdd(x *invocation) error {
 	var r management.NewClientKeyReply
-	return x.call(http.MethodPost, "/client-keys", nil, nil, &r, func() {
+	var body any
+	if x.opts.label != "" {
+		body = map[string]string{"label": x.opts.label}
+	}
+	return x.call(http.MethodPost, "/client-keys", nil, body, &r, func() {
 		x.printf("%s\n", r.Value)
 		x.eprintf("pluxy key show %s prints it again.\n", r.Key.ID)
 	})
@@ -230,5 +235,20 @@ func runKeyShow(x *invocation) error {
 func runKeyRemove(x *invocation) error {
 	return x.call(http.MethodDelete, "/client-keys/"+url.PathEscape(x.args[0]), nil, nil, nil, func() {
 		x.printf("client key %s removed\n", x.args[0])
+	})
+}
+
+func runKeySet(x *invocation) error {
+	name, value, ok := strings.Cut(x.args[1], "=")
+	if !ok || name != "label" {
+		return usageError{fmt.Sprintf("%q cannot be changed here: write label=<name>, or label=null for none", x.args[1])}
+	}
+	raw, err := setValue(name, value, false)
+	if err != nil {
+		return err
+	}
+	var r management.ClientKey
+	return x.call(http.MethodPatch, "/client-keys/"+url.PathEscape(x.args[0]), nil, map[string]json.RawMessage{"label": raw}, &r, func() {
+		x.printf("client key %s labelled %s\n", x.cell(r.ID), x.cell(dash(r.Label)))
 	})
 }

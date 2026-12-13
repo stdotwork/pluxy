@@ -194,6 +194,7 @@ func setupCommands() []command {
 			summary: "point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.model, "model", "", "model the tool starts with, one from pluxy model list (default: the best match)")
+				fs.StringVar(&o.label, "label", "", "a name for the client key made for the tool (default: the tool's name)")
 			},
 			run: func(x *invocation) error { return runClientConnect(x, "connect") },
 		},
@@ -266,8 +267,15 @@ func runClientTest(x *invocation) error {
 func runClientConnect(x *invocation, verb string) error {
 	tool := x.args[0]
 	var body any
-	if verb == "connect" && x.opts.model != "" {
-		body = map[string]string{"model": x.opts.model}
+	if verb == "connect" && (x.opts.model != "" || x.opts.label != "") {
+		fields := map[string]string{}
+		if x.opts.model != "" {
+			fields["model"] = x.opts.model
+		}
+		if x.opts.label != "" {
+			fields["label"] = x.opts.label
+		}
+		body = fields
 	}
 	var r management.ClientConnection
 	return x.call(http.MethodPost, "/setup/clients/"+url.PathEscape(tool)+"/"+verb, nil, body, &r, func() {
