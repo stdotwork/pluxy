@@ -158,6 +158,7 @@ running in the background, [`pluxy setup`](#pluxy-setup) starts it for you, and
 | `-listen <address>` | Serve on this IP address and port, such as `127.0.0.1:7600` or `0.0.0.0:7600`, for this run instead of the config's `listen`; the config file is not changed (the `listen` setting, or Settings in the panel, changes it for good). On a first start the new config is written with it. Not with `-port` or `-listen-fd`. |
 | `-port <n>` | Serve on this port, at the config's address, for this run instead of the config's port (`0`: a free port); the config file is not changed, and a first start writes the new config with it. Not with `-listen` or `-listen-fd`. |
 | `-listen-fd <n>` | Serve on the listening TCP socket inherited at this file descriptor instead of binding `listen`; for a program that starts core and keeps the socket (must be non-negative). |
+| `-own-listen-fd` | With `-listen-fd`: the socket is core's own, handed over by the core this one replaces on [`pluxy update`](#pluxy-update), so core can still move to a new port at once and restart itself with `pluxy restart`, as when it opens the socket itself. Core adds it when it restarts into a new version; a program that keeps the socket leaves it out. |
 | `-ext <source>` | Try a package for this run of core, as `pluxy ext try` does: once core listens, it installs the package as a trial and enables it, without asking, since typing the flag is the consent. `<source>` is any source `pluxy ext install` takes; after a registry URL, put the package's ID after a space, as in `-ext 'https://example.com/index.json acme/themes'`. May be repeated. A package that fails to install is logged, and core keeps running. |
 | `-version` | Print the build's version, commit and build date, then exit (`pluxy version` does the same). |
 | `-json` | With `-version`: print `{"version":"...","commit":"...","built":"..."}` on standard output and exit 0 (using `--json` without `-version` exits 2). |
@@ -306,6 +307,34 @@ Stops the service, disables it, deletes its unit file (and, on Linux, the folder
 service install` turned it on. The config, accounts, usage and logs stay ([`pluxy uninstall`](#pluxy-uninstall) takes them out too). With no service installed
 it exits 0 and says so; with `--config` naming another config than the service's it exits 6 and
 changes nothing.
+
+## Updating
+
+### `pluxy update`
+
+Updates pluxy to the release GitHub marks latest, and restarts core into it. It works on the core it
+reaches, as other commands do (`--url`, `--key`, `--config`), through [`POST /update`](management-api.md#updating-pluxy); when no core answers and no `--url` or `PLUXY_URL` names one, it updates the program it runs as, which the next start then runs.
+
+pluxy updates itself only where it owns its files: a release that [`install.sh`](install.md) installed (an `install.json` beside the program), or a folder unpacked from a release archive (the program `pluxy` with `bundled/` beside it). Anywhere else it changes nothing, says why and exits 6: a source build (version `dev`), a program a package manager installed (Homebrew, Nix, Snap, Flatpak, Scoop, Chocolatey, WinGet, or one in a system folder such as `/usr/bin`; it names the command that updates it), the desktop app's own core (the app updates it), and a core in a container (pull a newer image).
+
+An update:
+
+1. reads the newest release and stops, exit 0, when it is not newer than the one running;
+2. downloads that release's `SHA256SUMS` and `SHA256SUMS.sig` and refuses, exit 6, unless the signature is by the release key that `install.sh` holds too and names `SHA256SUMS`, and the file lists this computer's archive (`pluxy-<version>-<os>-<arch>.tar.gz`) exactly once;
+3. downloads the archive into a folder beside the program, refuses it unless its SHA-256 is the signed one, unpacks it (only plain files and folders inside the archive's own folder), and checks that its `pluxy --version` names the version it was asked for;
+4. puts the new files in place, the program last, and moves the files it replaced into `previous/` in the install folder, in place of an older `previous/`. For an `install.sh` install it rewrites `install.json` with the new version and `previous`, so [`pluxy uninstall`](#pluxy-uninstall) removes it too. It never replaces a file it did not put there. An update cut off half way (a crash, a full disk) is finished or undone by the next `pluxy update`. Any refusal before this step changes no file;
+5. restarts core. Core waits until no client request runs, for up to 2 minutes, then stops taking new connections (they wait, they are not refused), gives the requests that still run up to 30 seconds, stops its extensions and starts the new version in the same process, on the same socket. A core that runs as a background service stays the same service process. On Windows, core run by the background service stops and the service starts the new version; a core started any other way keeps running the old version until it is started again.
+
+The config, sign-ins, usage, logs and installed extensions are not touched. Packages installed from pluxy's bundled registry take the new version's files at core's next start, as [extensions.md](extensions.md#packages-that-come-with-pluxy) says.
+
+While it works, `pluxy update` says which versions it updates from and to, and it waits until core answers as the new version, then says so. When core does not come back as the new version within 3.5 minutes it exits 7.
+
+| Flag | What it does |
+| --- | --- |
+| `--check` | only says whether a newer pluxy is out, and whether this pluxy updates itself (and why not); installs nothing |
+| `--rollback` | puts back the files in `previous/` (the version the last update replaced), keeping the current ones in `previous/` in their place, and restarts core; exits 6 when no earlier version is kept |
+
+With `--json`, `--check` prints the object [`GET /update`](management-api.md#updating-pluxy) returns, and an update or rollback prints it once core runs the new version. With no core running, it prints `{"action", "from", "to", "at"}` for what it installed.
 
 ## Uninstalling
 
@@ -529,7 +558,7 @@ Without terminals and without `--yes`, `pluxy setup` prints what core found and 
 
 After the picks, `pluxy setup` prints a `Pools:` table (PROVIDER, KIND, ACCOUNTS: how many) of the accounts in service. A provider pick the person passed over by installing another provider shows `no (passed over)` under SUGGESTED, and is not named in `Next:` or applied by `--yes`. In a first run with accounts, when one provider has only one account of a kind, an `Also:` line after `Next:` says how to add a second (`pluxy account add <provider>`): pluxy then shares the work between them and moves on when one runs out.
 
-On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check for updates once a day? This also turns off any extension withdrawn for safety. [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
+On a terminal, after the picks (in the walk: at Done, also after setup is finished), `pluxy setup` asks once `Check extensions for updates once a day? This also turns off any extension withdrawn for safety. [y/N]` when `packages.update_check` is off and setup has not recorded an answer. The answer is kept, so it is not asked again, and a yes turns on `packages.update_check`. It does not ask with `--yes` or `--json`.
 
 #### Setting up without a person
 

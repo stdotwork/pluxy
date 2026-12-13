@@ -47,7 +47,7 @@ const t = strings("setupDone", {
   failed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
-  updates: "Check for updates once a day",
+  updates: "Check extensions for updates once a day",
   updatesAbout: "pluxy also turns off any extension withdrawn for safety.",
   updatesFailed: "Could not change this: {error}.",
   home: "Go to Home",

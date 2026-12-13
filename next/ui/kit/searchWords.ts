@@ -308,6 +308,16 @@ export const SETTING_ROWS: SettingWords[] = [
   },
   {
     section: "updates",
+    title: "This pluxy",
+    keywords: ["update pluxy", "upgrade", "new version", "version", "roll back", "rollback", "self update"],
+  },
+  {
+    section: "updates",
+    title: "Check for new pluxy versions every day",
+    keywords: ["update check", "updates", "new version", "release"],
+  },
+  {
+    section: "updates",
     title: "Check for updates every day",
     keywords: ["update check", "updates", "extensions"],
   },

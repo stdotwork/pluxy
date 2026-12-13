@@ -606,6 +606,16 @@ closed" setting runs the same service commands (`background.rs` in `next/app/src
 `pluxy uninstall` (`next/cmd/pluxy/uninstall.go`) puts the coding tools back through `POST /setup/clients/{id}/disconnect`, removes the
 extensions through `DELETE /packages/{id}`, then removes the service or asks core to stop through `POST /stop`, deletes the config's
 own folders, and last removes the program and link that `install.sh` placed, as the `install.json` beside the program lists them (`uninstall_program.go`); it runs in the `pluxy` program, not in core, since core cannot remove the folder it runs from.
+`pluxy update` updates core from pluxy's signed releases through `next/internal/selfupdate`: it finds the install from the
+running program (`install.json` from `install.sh`, or a folder unpacked from a release archive), reads the release GitHub
+marks latest, checks `SHA256SUMS` against the release key that `install.sh` also holds (`TestReleaseKeyIsTheInstallers`
+keeps the two equal) and the archive against it, and swaps the files in the install folder, the program last, keeping the
+replaced ones in `previous/`; an update cut off half way is finished or undone the next time. Core runs it behind
+`POST /update` (`internal/core/selfupdate.go`), and its daily check behind `update.check`; when no core runs, the `pluxy`
+command does the same itself (`cmd/pluxy/selfupdate.go`). Core then restarts in place (`cmd/pluxy/restart.go`): once no
+request runs it stops, and runs the new program in its own process with the listening socket as `-listen-fd`
+(`-own-listen-fd` when core opened it, so the new core still moves ports and restarts itself), and new connections wait in
+the socket's queue instead of being refused.
 The desktop app's "Remove pluxy from this computer" (`removal.rs` in `next/app/src-tauri/src`, also run by the
 Windows uninstaller as `pluxy-app.exe --remove-pluxy`) runs `pluxy uninstall --yes --keep-data` on the pluxy the app
 runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders.

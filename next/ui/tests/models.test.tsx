@@ -52,6 +52,7 @@ const SETTINGS: CoreSettings = {
   usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  update: { check: true },
   drop_policy: "report",
   token_count_estimate: true,
   proxy_url: "",

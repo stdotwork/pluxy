@@ -137,6 +137,8 @@ var Settings = []*Setting{
 		About: "Refreshes the models.dev catalogue of context sizes and prices once a day."},
 	{Name: "models.prices", Kind: Object, Unit: "USD per million tokens", Default: map[string]any{}, write: writePrices,
 		About: "Your own prices by model name: input and output, and optionally cache_read, cache_write and reasoning."},
+	{Name: "update.check", Kind: Boolean, Default: true,
+		About: "Checks once a day whether a newer pluxy release is out, and installs nothing until you ask."},
 	{Name: "packages.update_check", Kind: Boolean, Default: false, YAML: []string{"packages.update_check"},
 		About: "Checks registries once a day for package updates and revoked packages."},
 	{Name: "packages.auto_update", Kind: Boolean, Default: false, YAML: []string{"packages.auto_update"},

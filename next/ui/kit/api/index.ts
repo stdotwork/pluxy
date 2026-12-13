@@ -16,6 +16,7 @@ import { setupApi } from "./setup";
 import { statusApi } from "./status";
 import { systemApi } from "./system";
 import { themesApi } from "./themes";
+import { updateApi } from "./update";
 import { usageApi } from "./usage";
 import { usageEventsApi } from "./usageEvents";
 
@@ -35,6 +36,7 @@ export * from "./setup";
 export * from "./status";
 export * from "./system";
 export * from "./themes";
+export * from "./update";
 export * from "./usage";
 export * from "./usageEvents";
 
@@ -55,6 +57,7 @@ export const api = (host: Host) => ({
   ...setupApi(host),
   ...systemApi(host),
   ...themesApi(host),
+  ...updateApi(host),
   ...usageApi(host),
   ...usageEventsApi(host),
 });
