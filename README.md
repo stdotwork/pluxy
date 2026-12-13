@@ -57,7 +57,7 @@ go run ./cmd/pluxy-pack -out ~/pluxy -core
 
 Start it. The first start writes `config.json` in pluxy's home (`~/.local/share/pluxy` on Linux,
 `~/Library/Application Support/pluxy` on macOS, `%LOCALAPPDATA%\pluxy` on Windows; `PLUXY_HOME` names another), listening on
-`127.0.0.1:7589`, or a free port when 7589 is taken. The file holds a new client key and the
+`127.0.0.1:7589`, or the next free port when 7589 is taken. The file holds a new client key and the
 management key, shown once on the terminal with the address of the web panel, which you sign in to with it. `./pluxy serve -port <n>`
 picks another port. Leave it running and use a second terminal for the rest.
 
@@ -77,8 +77,8 @@ Install a provider and add an account. `./pluxy ext available` lists the provide
 
 `account add` asks for the API key on standard input. Then print what to put in a coding tool's
 settings (`codex`, `opencode`, `pi` and `omp` work too; `./pluxy client connect claude-code` writes
-the file for you, and does the same for `opencode`, `pi`, `omp`, `codex`, `hermes`, `grok-build` and
-`claude-desktop`):
+the file for you, and does the same for `opencode`, `pi`, `omp`, `codex`, `hermes`, `grok-build`,
+`claude-desktop`, `gemini-cli`, `aider`, `crush` and `kilo`):
 
 ```bash
 ./pluxy client show claude-code

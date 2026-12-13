@@ -185,13 +185,15 @@ func setupCommands() []command {
 			run: runClientShow,
 		},
 		{
-			words:   "client connect",
-			args:    []string{"tool"},
-			routes:  []string{"POST /setup/clients/{id}/connect"},
-			summary: "point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was",
+			words:    "client connect",
+			args:     []string{"tool"},
+			optional: true,
+			routes:   []string{"POST /setup/clients/{id}/connect"},
+			summary:  "point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was (pass --all to update every tool that still points at an older address)",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.model, "model", "", "model the tool starts with, one from pluxy model list (default: the best match)")
 				fs.StringVar(&o.label, "label", "", "a name for the client key made for the tool (default: the tool's name)")
+				fs.BoolVar(&o.all, "all", false, "update every tool that is not set up for the address core answers at now")
 			},
 			run: func(x *invocation) error { return runClientConnect(x, "connect") },
 		},
@@ -261,7 +263,88 @@ func runClientTest(x *invocation) error {
 	return err
 }
 
+type staleTool struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type staleFailure struct {
+	staleTool
+	Error string `json:"error"`
+}
+
+type connectAllResult struct {
+	Updated []staleTool    `json:"updated"`
+	Manual  []staleTool    `json:"manual,omitempty"`
+	Failed  []staleFailure `json:"failed,omitempty"`
+}
+
+func runClientConnectAll(x *invocation) error {
+	if x.opts.model != "" || x.opts.label != "" {
+		return usageError{"--model and --label apply to one tool, not --all"}
+	}
+	var current struct {
+		StaleClients []management.StaleClient `json:"stale_clients"`
+	}
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &current); err != nil {
+		return err
+	}
+	res := connectAllResult{Updated: []staleTool{}}
+	for _, cl := range current.StaleClients {
+		tool := staleTool{ID: cl.ID, Name: cmpOr(cl.Name, cl.ID)}
+		if !cl.CanConnect {
+			res.Manual = append(res.Manual, tool)
+			continue
+		}
+		path := "/setup/clients/" + url.PathEscape(cl.ID) + "/connect"
+		if cl.QuotaSource {
+			path = "/setup/quota-source/" + url.PathEscape(cl.ID) + "/connect"
+		}
+		if _, err := x.client.Call(x.ctx, http.MethodPost, path, nil, nil, &struct{}{}); err != nil {
+			res.Failed = append(res.Failed, staleFailure{tool, err.Error()})
+			continue
+		}
+		res.Updated = append(res.Updated, tool)
+	}
+	if x.json {
+		b, _ := json.Marshal(res)
+		x.printf("%s\n", b)
+		if len(res.Failed) > 0 {
+			return errors.New("some tools could not be updated")
+		}
+		return nil
+	}
+	if len(res.Updated) == 0 && len(res.Manual) == 0 && len(res.Failed) == 0 {
+		x.printf("No tools need an address update.\n")
+		return nil
+	}
+	for _, u := range res.Updated {
+		x.printf("Updated %s.\n", x.cell(u.Name))
+	}
+	for _, m := range res.Manual {
+		x.eprintf("%s needs a manual update: run pluxy client show %s\n", x.errCell(m.Name), x.errCell(m.ID))
+	}
+	for _, f := range res.Failed {
+		x.eprintf("Could not update %s: %s\n", x.errCell(f.Name), x.errCell(f.Error))
+	}
+	if len(res.Failed) > 0 {
+		return fmt.Errorf("could not update %d tool(s)", len(res.Failed))
+	}
+	return nil
+}
+
 func runClientConnect(x *invocation, verb string) error {
+	if verb == "connect" {
+		if x.opts.all && len(x.args) > 0 {
+			return usageError{"give a tool name or --all, not both"}
+		}
+		if x.opts.all {
+			return runClientConnectAll(x)
+		}
+		if len(x.args) == 0 {
+			return usageError{"give a tool name, or --all to update tools pointing at an older address"}
+		}
+	}
 	tool := x.args[0]
 	var body any
 	if verb == "connect" && (x.opts.model != "" || x.opts.label != "") {

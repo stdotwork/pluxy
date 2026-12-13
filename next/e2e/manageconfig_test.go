@@ -712,6 +712,7 @@ type settingsReply struct {
 	Listen                string `json:"listen"`
 	ListenAfterRestart    string `json:"listen_after_restart"`
 	FromThisComputer      bool   `json:"from_this_computer"`
+	CanRestart            bool   `json:"can_restart"`
 }
 
 func (c *mcore) settings(t *testing.T) settingsReply {
@@ -1220,12 +1221,71 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 			}
 
 			skipListenBeyondLoopbackOnADesktop(t)
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+strconv.Itoa(freePort(t))+`"}`)
+			port := strings.TrimPrefix(c.base, "http://127.0.0.1:")
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+port+`"}`)
 			after := c.settings(t)
-			if after.Listen != s.Listen || !strings.HasPrefix(after.ListenAfterRestart, "0.0.0.0:") {
-				t.Errorf("after saving a new address: listen %q (was %q), after restart %q", after.Listen, s.Listen, after.ListenAfterRestart)
+			if after.Listen != s.Listen || after.ListenAfterRestart != "0.0.0.0:"+port || !after.CanRestart {
+				t.Errorf("after saving the same port on every address: listen %q (was %q), after restart %q, can restart %v", after.Listen, s.Listen, after.ListenAfterRestart, after.CanRestart)
 			}
-			c.expect(t, http.StatusOK, http.MethodGet, "/status", nil)
+			c.expect(t, http.StatusAccepted, http.MethodPost, "/restart", nil)
+			var restarted settingsReply
+			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+				code, b := tryCall(c.base, managementKey, http.MethodGet, "/settings")
+				var got settingsReply
+				if code == http.StatusOK && json.Unmarshal(b, &got) == nil && got.Listen == "0.0.0.0:"+port {
+					restarted = got
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("core did not answer on 0.0.0.0:%s after a restart: %d %s", port, code, b)
+				}
+			}
+			if restarted.ListenAfterRestart != "" {
+				t.Errorf("after the restart %q still waits for one", restarted.ListenAfterRestart)
+			}
+		})
+	}
+}
+
+func tryCall(base, key, method, path string) (int, []byte) {
+	req, err := http.NewRequest(method, base+"/v0/management"+path, nil)
+	if err != nil {
+		return 0, nil
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, []byte(err.Error())
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+func TestManageSettingsListenAppliesAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, f := range formats() {
+		t.Run(f.name, func(t *testing.T) {
+			c := startManaged(t, f.yaml)
+			before := c.settings(t)
+			old := c.base
+			port := freePort(t)
+			next := "127.0.0.1:" + strconv.Itoa(port)
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "`+next+`"}`)
+			if code, b := tryCall(old, managementKey, http.MethodGet, "/settings"); code != 0 {
+				t.Errorf("the old address %s still answers: %d %s", old, code, b)
+			}
+			c.base = "http://" + next
+			after := c.settings(t)
+			if after.Listen != next || after.ListenAfterRestart != "" || before.Listen == after.Listen {
+				t.Errorf("listen %q (was %q), after restart %q; want %q at once", after.Listen, before.Listen, after.ListenAfterRestart, next)
+			}
+			var status struct {
+				Listen string `json:"listen"`
+			}
+			if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/status", nil), &status); err != nil || status.Listen != next {
+				t.Errorf("status listen %q, %v; want %q", status.Listen, err, next)
+			}
 		})
 	}
 }

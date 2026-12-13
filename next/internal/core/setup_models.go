@@ -36,6 +36,7 @@ var clientModelPreferences = map[string][]string{
 	"codex":          {"codex", "gpt-"},
 	"claude-desktop": {"claude-opus", "claude-sonnet", "claude"},
 	"grok-build":     {"grok-code", "grok"},
+	"gemini-cli":     {"gemini"},
 }
 
 var nativeExtensions = map[string]string{
@@ -43,6 +44,7 @@ var nativeExtensions = map[string]string{
 	"claude-desktop": "pluxy/claude",
 	"codex":          codexExtension,
 	"grok-build":     "pluxy/xai",
+	"gemini-cli":     "pluxy/gemini",
 }
 
 func toolID(tool string) string {

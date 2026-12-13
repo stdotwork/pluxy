@@ -75,7 +75,7 @@ nothing shows it and the log names `pluxy key rotate-management --show-key`, whi
 shows it once. The `pluxy` commands on this
 computer need no key while core runs: they use core's local key.
 
-The port is 7589, or a free port when 7589 is taken; `-port 0` always picks a free port, and `pluxy serve -port <n>` or `-listen <address>` writes the first config with that port or address. A free port
+The port is 7589, or the next free one (7590, 7591 and so on, up to 64 tries) when 7589 is taken, and a free port only when none of those is; `-port 0` always picks a free port, and `pluxy serve -port <n>` or `-listen <address>` writes the first config with that port or address. A free port
 is one from 20000 to 32767 outside the range the system gives outgoing connections, so no connection
 on this computer holds it when core starts again later; only when none there is free is it any free
 port. `PLUXY_INIT_PORT` sets the port of the file `pluxy serve`, `pluxy setup` and `pluxy service install` write (`PLUXY_INIT_LISTEN` its address and
@@ -640,7 +640,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file and the current folder has none. Absolute path. |
 | `PLUXY_URL` | read from the config file | Core's base URL for the client commands; `--url` overrides it. |
 | `PLUXY_MANAGEMENT_KEY` | for a core on this computer, the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
-| `PLUXY_INIT_PORT` | unset: 7589, or a free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |
+| `PLUXY_INIT_PORT` | unset: 7589, or the next free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |
 | `PLUXY_INIT_LISTEN` | unset: `127.0.0.1` and the port above | IP address and port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write, such as `0.0.0.0:8400`; it wins over `PLUXY_INIT_PORT`. An address that is not loopback also sets `"management_allow_remote": true`. A value that is not an IP address and port stops core. The container image sets it. |
 | `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |

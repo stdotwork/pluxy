@@ -6,7 +6,7 @@ import type { Reply } from "../host";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
 import { Button, Switch, useKit } from "../ui";
-import { parseListen, type Warning } from "./configAccess.rules";
+import { movedOrigin, parseListen, type Warning } from "./configAccess.rules";
 import { ConfigDialog } from "./configDialog";
 import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
@@ -71,8 +71,22 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-export function RestartCoreButton(props: { reload?: () => void }) {
-  const { host } = useKit();
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+async function answersAt(origin: string): Promise<boolean> {
+  for (let tries = 0; tries < 60; tries++) {
+    try {
+      await fetch(`${origin}/healthz`, { mode: "no-cors", cache: "no-store" });
+      return true;
+    } catch {
+      await sleep(500);
+    }
+  }
+  return false;
+}
+
+export function RestartCoreButton(props: { reload?: () => void; canRestart?: boolean }) {
+  const { api, host } = useKit();
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string>();
   const live = useRef(true);
@@ -82,13 +96,30 @@ export function RestartCoreButton(props: { reload?: () => void }) {
       live.current = false;
     };
   }, []);
-  if (!host.restartCore) return null;
+  const canUseApi = !host.restartCore && props.canRestart === true;
+  if (!host.restartCore && !canUseApi) return null;
   const restart = async () => {
-    if (!host.restartCore) return;
     setRestarting(true);
     setError(undefined);
     try {
-      await host.restartCore();
+      if (host.restartCore) {
+        await host.restartCore();
+      } else {
+        const reply = await api.restartCore();
+        if (reply.status < 200 || reply.status >= 300) {
+          throw new Error(reply.error?.message ?? t("restartRefused", { status: reply.status }));
+        }
+        const moved = movedOrigin(host.address, reply.body?.listen);
+        const origin = moved ?? host.address;
+        if (origin) {
+          await sleep(1000);
+          if (!(await answersAt(origin))) throw new Error(t("restartNoAnswer"));
+        }
+        if (moved && typeof location !== "undefined") {
+          location.assign(`${moved}${location.pathname}${location.search}${location.hash}`);
+          return;
+        }
+      }
       if (live.current) props.reload?.();
     } catch (e) {
       if (live.current) setError(e instanceof Error ? e.message : String(e));
@@ -126,7 +157,11 @@ function Row(
       name={f.name}
       description={f.about}
       note={note}
-      noteAction={props.restartPending ? <RestartCoreButton reload={props.reload} /> : undefined}
+      noteAction={
+        props.restartPending ? (
+          <RestartCoreButton reload={props.reload} canRestart={props.settings.can_restart} />
+        ) : undefined
+      }
       configKey={configKeyOf(f.key, info, props.format)}
       saving={props.saving}
       saved={props.saved}

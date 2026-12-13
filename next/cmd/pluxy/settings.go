@@ -242,7 +242,57 @@ func runSettingsSet(x *invocation) error {
 			table = append(table, []string{name, shownJSON(rawJSON(v, ok), "-")})
 		}
 		x.table(table)
+		var notes settingsNotes
+		if b, err := json.Marshal(after); err == nil && json.Unmarshal(b, &notes) == nil {
+			_, listenSet := body["listen"]
+			printSettingsNotes(x, notes, listenSet)
+		}
 	})
+}
+
+type settingsNotes struct {
+	Listen             string                   `json:"listen"`
+	ListenAfterRestart string                   `json:"listen_after_restart"`
+	TLS                management.TLSSettings   `json:"tls"`
+	TLSAfterRestart    *management.TLSSettings  `json:"tls_after_restart"`
+	CanRestart         bool                     `json:"can_restart"`
+	StaleClients       []management.StaleClient `json:"stale_clients"`
+}
+
+func printSettingsNotes(x *invocation, s settingsNotes, listenSet bool) {
+	switch {
+	case s.ListenAfterRestart != "":
+		x.eprintf("note: saved. Until pluxy restarts, it answers at %s.%s\n", x.errCell(s.Listen), restartAdvice(s.CanRestart))
+	case s.TLSAfterRestart != nil:
+		scheme := "http"
+		if s.TLS.Enable {
+			scheme = "https"
+		}
+		x.eprintf("note: saved. Until pluxy restarts, it answers over %s.%s\n", scheme, restartAdvice(s.CanRestart))
+	}
+	if len(s.StaleClients) > 0 {
+		names := make([]string, len(s.StaleClients))
+		connectable := false
+		for i, c := range s.StaleClients {
+			names[i] = x.errCell(c.Name)
+			connectable = connectable || c.CanConnect
+		}
+		if connectable {
+			x.eprintf("note: these tools are not set up for %s: %s. pluxy client connect --all updates them.\n", x.errCell(s.Listen), strings.Join(names, ", "))
+		} else {
+			x.eprintf("note: these tools are not set up for %s: %s. Change their settings by hand.\n", x.errCell(s.Listen), strings.Join(names, ", "))
+		}
+	}
+	if listenSet {
+		x.eprintf("note: programs pluxy cannot update itself, such as T3 Code on another computer, need the new address: %s.\n", x.errCell(cmpOr(s.ListenAfterRestart, s.Listen)))
+	}
+}
+
+func restartAdvice(canRestart bool) string {
+	if canRestart {
+		return " pluxy restart applies it now."
+	}
+	return " Restart pluxy to apply it."
 }
 
 func settingPath(name string) ([]string, error) {

@@ -1,0 +1,18 @@
+[package]
+name = "gemini-setup"
+version = "0.1.0"
+description = "Sets up and starts Gemini CLI for pluxy's desktop app"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jsonc-parser = { version = "0.34", default-features = false, features = ["cst", "serde_json"] }
+pluxy-program = { path = "../lib/program" }
+pluxy-secret = { path = "../lib/secret" }
+pluxy-setup = { path = "../lib/setup" }
+pluxy-transactions = { path = "../lib/transactions" }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+
+[dev-dependencies]
+pluxy-setup = { path = "../lib/setup", features = ["manifest-shape"] }
