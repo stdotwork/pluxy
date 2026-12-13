@@ -356,6 +356,14 @@ var commandExamples = map[string][]example{
 	"service run": {
 		{"pluxy service run", "what the Windows sign-in task runs: core, started again whenever it stops; pluxy service install sets that up"},
 	},
+	"stop": {
+		{"pluxy stop", "stop pluxy on this computer: its background service, else its process"},
+	},
+	"uninstall": {
+		{"pluxy uninstall", "list what it will do and ask, then take pluxy off this computer"},
+		{"pluxy uninstall --yes", "ask nothing: put back the coding tools, remove the service and the extensions, delete pluxy's config and sign-ins"},
+		{"pluxy uninstall --yes --keep-data", "the same, but keep the config, sign-ins, usage and logs"},
+	},
 	"service remove": {
 		{"pluxy service remove", "stop and take out the background service; config, accounts and logs stay"},
 	},

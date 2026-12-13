@@ -40,7 +40,7 @@ type opts struct {
 	since, until, by, account, provider, clientKey string
 	after, before, failed                          string
 	limit                                          int
-	yes                                            bool
+	yes, keepData                                  bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string
@@ -313,6 +313,10 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 	case cmd.alone:
 		jsonOut = fs.Bool("json", false, "print the package's ID, kind, folder and next steps as one JSON object on standard output; errors go to standard error as {\"error\":{\"code\",\"message\"}}")
 		verbose, configPath, addr, key = new(bool), new(string), new(string), new(string)
+	case cmd.noCore && cmd.words == "uninstall":
+		jsonOut = fs.Bool("json", false, "print what was removed, kept and could not be removed as one JSON object on standard output; nothing is asked, so it needs --yes")
+		configPath = fs.String("config", "", "the config file of the pluxy to take out (default: config.json in this folder, else in pluxy's home)")
+		verbose, addr, key = new(bool), new(string), new(string)
 	case cmd.noCore:
 		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
 		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: config.json in this folder, else in pluxy's home)")

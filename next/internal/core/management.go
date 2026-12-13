@@ -51,6 +51,7 @@ func (c *Core) Management() *server.Management {
 	c.handleGlance(m)
 	c.handleRequests(m)
 	c.handleLink(m)
+	c.handleStop(m)
 	return m
 }
 

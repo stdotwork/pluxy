@@ -1,0 +1,511 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/service"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+var uninstallCommands = []command{
+	{words: "stop", routes: []string{"POST /stop"},
+		summary: "stop pluxy running on this computer: its background service, else its process, until pluxy serve or pluxy setup starts it again",
+		run:     runStop},
+	{words: "uninstall", noCore: true,
+		summary: "take pluxy off this computer: put back the coding tools' settings, stop and remove the background service, remove the extensions, then pluxy's config and sign-ins",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.yes, "yes", false, "ask nothing: take everything out, the config and sign-ins too unless --keep-data is given")
+			fs.BoolVar(&o.keepData, "keep-data", false, "keep pluxy's config, sign-ins, usage and logs, so a later install finds them")
+		},
+		run: runUninstall},
+}
+
+func init() {
+	commands = append(commands, uninstallCommands...)
+}
+
+const stopWait = 30 * time.Second
+
+func runStop(x *invocation) error {
+	if x.target.config != "" {
+		if sd, err := openService(x); err == nil {
+			u, found, err := sd.ReadUnit()
+			if err == nil && found && service.SameConfig(u.Config, absPath(x.target.config)) {
+				if st, err := sd.State(x.ctx); err == nil && st.Running() {
+					return serviceControl("stop")(x)
+				}
+			}
+		}
+	}
+	if err := x.call(http.MethodPost, "/stop", nil, nil, nil, nil); err != nil {
+		return err
+	}
+	if err := waitStopped(x, x.target); err != nil {
+		return err
+	}
+	if !x.json {
+		x.printf("pluxy at %s is stopped. pluxy serve, or pluxy setup, starts it again.\n", x.cell(x.target.url))
+	}
+	return nil
+}
+
+func waitStopped(x *invocation, t target) error {
+	deadline := time.Now().Add(stopWait)
+	for answers(x.ctx, t) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("pluxy at %s was asked to stop and still answers after %s", t.url, stopWait)
+		}
+		select {
+		case <-x.ctx.Done():
+			return x.ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+type uninstallKept struct {
+	What string `json:"what"`
+	Why  string `json:"why"`
+}
+
+type uninstallFailed struct {
+	What  string `json:"what"`
+	Error string `json:"error"`
+}
+
+type uninstallReport struct {
+	Config  string            `json:"config"`
+	Done    []string          `json:"done"`
+	Kept    []uninstallKept   `json:"kept,omitempty"`
+	Failed  []uninstallFailed `json:"failed,omitempty"`
+	Program string            `json:"program,omitempty"`
+}
+
+type uninstaller struct {
+	x        *invocation
+	config   string
+	dir      string
+	cfg      *server.Config
+	sd       service.Manager
+	unit     service.Unit
+	unitMine bool
+	target   target
+	client   *management.Client
+	running  bool
+	pkgs     []management.Package
+	started  bool
+	stuck    bool
+	keepData bool
+	report   uninstallReport
+}
+
+func runUninstall(x *invocation) error {
+	if !x.opts.yes && !x.prompts() {
+		return usageError{"uninstall takes pluxy off this computer: pass --yes, or run it on a terminal to be asked"}
+	}
+	getenv := x.getenv
+	x.getenv = func(k string) string {
+		if k == "PLUXY_URL" || k == "PLUXY_MANAGEMENT_KEY" {
+			return ""
+		}
+		return getenv(k)
+	}
+	config, _, err := serviceConfig(x)
+	if err != nil {
+		return err
+	}
+	u := &uninstaller{x: x, config: config, dir: filepath.Dir(config), keepData: x.opts.keepData}
+	u.report.Config = config
+	return u.run()
+}
+
+func (u *uninstaller) did(format string, a ...any) {
+	line := fmt.Sprintf(format, a...)
+	u.report.Done = append(u.report.Done, line)
+	if !u.x.json {
+		u.x.printf("%s\n", u.x.cell(line))
+	}
+}
+
+func (u *uninstaller) failed(what string, err error) {
+	u.report.Failed = append(u.report.Failed, uninstallFailed{What: what, Error: err.Error()})
+}
+
+func (u *uninstaller) kept(what, why string) {
+	u.report.Kept = append(u.report.Kept, uninstallKept{What: what, Why: why})
+}
+
+func (u *uninstaller) load() error {
+	x := u.x
+	if _, err := os.Stat(u.config); err == nil {
+		cfg, err := server.LoadConfig(u.config)
+		if err != nil {
+			return core.ScrubConfigError(u.config, err)
+		}
+		u.cfg = cfg
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if sd, err := openService(x); err == nil {
+		unit, found, err := sd.ReadUnit()
+		if err != nil {
+			return err
+		}
+		u.sd = sd
+		if found {
+			if service.SameConfig(unit.Config, u.config) {
+				u.unit, u.unitMine = unit, true
+			} else {
+				_, place := sd.Where()
+				u.kept(place, "the background service runs another pluxy, with the config "+unit.Config)
+			}
+		}
+	}
+	if u.cfg == nil {
+		return nil
+	}
+	t, err := findCore(where{configFlag: u.config, getenv: x.getenv})
+	if err == nil {
+		err = t.missingKey()
+	}
+	if t.url == "" || !answers(x.ctx, t) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	u.target, u.running = t, true
+	u.client = &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
+	if u.pkgs, err = u.client.Packages(x.ctx); err != nil {
+		return fmt.Errorf("asking core which extensions are installed: %w", err)
+	}
+	return nil
+}
+
+func (u *uninstaller) connected() ([]management.SetupClient, error) {
+	if u.cfg == nil {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(filepath.Join(core.StateDir(u.config), "tools"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []management.SetupClient
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && !strings.HasSuffix(id, ".earlier") {
+			out = append(out, management.SetupClient{ID: id, Name: cmpOr(core.ClientToolName(id), id)})
+		}
+	}
+	return out, nil
+}
+
+func (u *uninstaller) hasPackages() bool {
+	if u.running {
+		return len(u.pkgs) > 0
+	}
+	if u.cfg == nil {
+		return false
+	}
+	entries, _ := os.ReadDir(u.cfg.Packages.Dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !strings.HasPrefix(e.Name(), ".") })
+}
+
+func (u *uninstaller) run() error {
+	x := u.x
+	if err := u.load(); err != nil {
+		return err
+	}
+	if u.cfg == nil && !u.unitMine {
+		if x.json {
+			return x.emitReport(u.report)
+		}
+		x.printf("Nothing to uninstall: there is no pluxy config at %s and no background service for it.\n", x.cell(u.config))
+		return nil
+	}
+	tools, err := u.connected()
+	if err != nil {
+		return err
+	}
+	if !u.confirmPlan(tools) {
+		x.eprintf("Nothing was changed.\n")
+		return nil
+	}
+	if err := u.disconnect(tools); err != nil {
+		u.stopStartedCore()
+		return u.finish(err)
+	}
+	u.removeExtensions()
+	u.stop()
+	if !u.keepData {
+		u.removeData()
+	} else if u.cfg != nil {
+		u.kept(u.dir, "its config, sign-ins, usage and logs stay (--keep-data)")
+	}
+	return u.finish(nil)
+}
+
+func (u *uninstaller) confirmPlan(tools []management.SetupClient) bool {
+	x := u.x
+	var plan []string
+	for _, t := range tools {
+		plan = append(plan, "put back the settings of "+cmpOr(t.Name, t.ID)+", as they were before pluxy connected it")
+	}
+	switch {
+	case u.unitMine:
+		_, place := u.sd.Where()
+		plan = append(plan, "stop the background service and remove it ("+place+")")
+	case u.running:
+		plan = append(plan, "stop pluxy at "+u.target.url)
+	}
+	switch {
+	case u.running && len(u.pkgs) > 0:
+		plan = append(plan, fmt.Sprintf("remove its %d extensions, with their data", len(u.pkgs)))
+	case u.hasPackages():
+		plan = append(plan, "remove its extensions, with their data")
+	}
+	data := u.cfg != nil && !u.keepData
+	if data {
+		plan = append(plan, "delete pluxy's config, sign-ins, usage and logs in "+u.dir)
+	}
+	if !x.json {
+		x.printf("pluxy uninstall, for the config %s:\n", x.cell(u.config))
+		for _, p := range plan {
+			x.printf("  - %s\n", x.cell(p))
+		}
+		if len(plan) == 0 {
+			x.printf("  - nothing to do\n")
+		}
+	}
+	if x.opts.yes {
+		return true
+	}
+	var in io.Reader
+	if x.stdin != nil {
+		in = bufio.NewReader(x.stdin)
+	}
+	if !confirm(in, x.stderr, "Uninstall pluxy? [y/N]: ") {
+		return false
+	}
+	if data && !confirm(in, x.stderr, fmt.Sprintf("Delete pluxy's config and sign-ins in %s too? They cannot be brought back. [y/N]: ", x.errCell(u.dir))) {
+		u.keepData = true
+		x.eprintf("Keeping them.\n")
+	}
+	return true
+}
+
+func (u *uninstaller) ensureCore(tools []management.SetupClient) error {
+	if u.running || u.cfg == nil {
+		return nil
+	}
+	if len(tools) == 0 && !(u.keepData && u.hasPackages()) {
+		return nil
+	}
+	x := u.x
+	if _, err := x.startAsProcess(&startPlan{how: startProcess, config: u.config}); err != nil {
+		return fmt.Errorf("pluxy is not running, and it could not be started to put things back: %w", err)
+	}
+	t, err := findCore(where{configFlag: u.config, getenv: x.getenv})
+	if err == nil {
+		err = t.missingKey()
+	}
+	if err != nil {
+		return err
+	}
+	u.target, u.running, u.started = t, true, true
+	u.client = &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
+	return nil
+}
+
+func (u *uninstaller) disconnect(tools []management.SetupClient) error {
+	if err := u.ensureCore(tools); err != nil {
+		return err
+	}
+	var failed []string
+	for _, t := range tools {
+		name := cmpOr(t.Name, t.ID)
+		r, err := u.client.DisconnectClient(u.x.ctx, t.ID)
+		if err != nil {
+			u.failed("the settings of "+name, err)
+			failed = append(failed, name)
+			continue
+		}
+		var files []string
+		for _, f := range r.Files {
+			files = append(files, f.Path+" "+f.Change)
+		}
+		u.did("Put back the settings of %s: %s", name, strings.Join(files, ", "))
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("pluxy could not put back the settings of %s, so it removed nothing more. Fix what is named above (pluxy client disconnect <tool> says more), then run pluxy uninstall again", strings.Join(failed, " and "))
+	}
+	return nil
+}
+
+func (u *uninstaller) removeExtensions() {
+	if !u.running {
+		return
+	}
+	pkgs, err := u.client.Packages(u.x.ctx)
+	if err != nil {
+		u.failed("the extensions", err)
+		return
+	}
+	for _, p := range pkgs {
+		if _, err := u.client.Call(u.x.ctx, http.MethodDelete, "/packages/"+p.ID, nil, nil, nil); err != nil {
+			u.failed("the extension "+p.ID, err)
+			continue
+		}
+		u.did("Removed the extension %s", p.ID)
+	}
+}
+
+func (u *uninstaller) stopStartedCore() {
+	if u.started {
+		_ = u.stopProcess()
+	}
+}
+
+func (u *uninstaller) stopProcess() error {
+	if _, err := u.client.Call(u.x.ctx, http.MethodPost, "/stop", nil, nil, nil); err != nil {
+		return err
+	}
+	return waitStopped(u.x, u.target)
+}
+
+func (u *uninstaller) stop() {
+	switch {
+	case u.unitMine:
+		res, err := u.sd.Remove(u.x.ctx, u.config)
+		if err != nil {
+			u.failed("the background service", err)
+			u.stuck = true
+			return
+		}
+		kind, place := u.sd.Where()
+		u.did("Stopped and removed the background service (%s %s)", kind, place)
+		switch {
+		case res.LingerOff:
+			u.did("Turned off starting your services at boot (lingering), which pluxy had turned on")
+		case res.LingerErr != nil:
+			u.failed("lingering, which pluxy turned on (loginctl disable-linger turns it off)", res.LingerErr)
+		}
+		if u.running {
+			if err := waitStopped(u.x, u.target); err != nil {
+				u.failed("pluxy at "+u.target.url, err)
+				u.stuck = true
+			}
+		}
+	case u.running:
+		if err := u.stopProcess(); err != nil {
+			u.failed("pluxy at "+u.target.url, err)
+			u.stuck = true
+			return
+		}
+		u.did("Stopped pluxy at %s", u.target.url)
+	}
+}
+
+func (u *uninstaller) within(path string) bool {
+	rel, err := filepath.Rel(u.dir, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func (u *uninstaller) removeData() {
+	if u.cfg == nil {
+		return
+	}
+	if u.stuck {
+		u.kept(u.dir, "pluxy could not be stopped, so its data stays")
+		return
+	}
+	paths := []string{u.config, u.cfg.CredentialsDir, u.cfg.Packages.Dir, core.StateDir(u.config), core.UsageDir(u.config), core.LogsDir(u.config)}
+	for _, p := range paths {
+		if !u.within(p) {
+			u.kept(p, "it is outside "+u.dir+", so remove it yourself")
+			continue
+		}
+		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := removeWithRetry(p); err != nil {
+			u.failed(p, err)
+			continue
+		}
+		u.did("Removed %s", p)
+	}
+	if err := os.Remove(u.dir); err == nil {
+		u.did("Removed the folder %s", u.dir)
+	} else if entries, rerr := os.ReadDir(u.dir); rerr == nil && len(entries) > 0 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		u.kept(u.dir, "the folder holds other files, which are not pluxy's to remove: "+strings.Join(names, ", "))
+	}
+}
+
+func removeWithRetry(path string) error {
+	var err error
+	for i := range 5 {
+		if err = os.RemoveAll(path); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(i+1) * 100 * time.Millisecond)
+	}
+	return err
+}
+
+func (u *uninstaller) finish(err error) error {
+	x := u.x
+	if p, perr := executable(); perr == nil {
+		u.report.Program = p
+	}
+	if x.json {
+		if eerr := x.emitReport(u.report); eerr != nil {
+			return eerr
+		}
+	} else {
+		for _, k := range u.report.Kept {
+			x.printf("Kept %s: %s\n", x.cell(k.What), x.cell(k.Why))
+		}
+		for _, f := range u.report.Failed {
+			x.eprintf("Could not remove %s: %s\n", x.errCell(f.What), x.errCell(f.Error))
+		}
+		if err == nil && u.report.Program != "" {
+			x.printf("The program stays where it is: %s. Delete it to finish.\n", x.cell(u.report.Program))
+		}
+	}
+	if err == nil && len(u.report.Failed) > 0 {
+		return fmt.Errorf("%d things could not be removed", len(u.report.Failed))
+	}
+	return err
+}
+
+func (x *invocation) emitReport(r uninstallReport) error {
+	if r.Done == nil {
+		r.Done = []string{}
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return x.emit("%s\n", b)
+}
