@@ -29,7 +29,7 @@ func main() {
 		Version:         version,
 		Generate:        generate,
 		Endpoint:        endpoint,
-		EndpointFormats: []string{llm.FormatOpenAIImagesGenerations},
+		EndpointFormats: []string{llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIResponsesCompact},
 		CountTokens:     countTokens,
 		LoginMethods:    loginMethods,
 		Login:           login,
@@ -105,6 +105,11 @@ func streamOnly(model string) bool {
 }
 
 func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
+	if handled, err := sdk.CompactionTurn(ctx, call, out, func(ctx context.Context, call sdk.Call, reply *sdk.CompactionReply) error {
+		return compactTo(ctx, call, reply)
+	}); handled {
+		return err
+	}
 	return generateTo(ctx, call, out)
 }
 

@@ -101,7 +101,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	return s, nil
 }
 
-var client = sdk.NewClient()
+var client = identifiedClient(sdk.NewClient())
 
 func accountSettings(account protocol.Account) (settings, error) {
 	s, err := readSettings(account.Settings)

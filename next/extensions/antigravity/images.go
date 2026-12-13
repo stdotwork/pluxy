@@ -63,6 +63,9 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if call.Request.Native != nil {
 		format = call.Request.Native.Format
 	}
+	if format == llm.FormatOpenAIResponsesCompact {
+		return compact(ctx, call, out)
+	}
 	if format != llm.FormatOpenAIImagesGenerations {
 		return &llm.Error{
 			Code:      llm.CodeUnsupported,

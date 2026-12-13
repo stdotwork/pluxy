@@ -75,6 +75,7 @@ type Server struct {
 	renewals int
 	listings int
 	oauth    []Request
+	tokens   []http.Header
 	cedar    map[string]any
 	seenIDs  map[string]bool
 	claims   []Claim
@@ -229,7 +230,16 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirect.String(), http.StatusFound)
 }
 
+func (s *Server) TokenRequests() []http.Header {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]http.Header(nil), s.tokens...)
+}
+
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.tokens = append(s.tokens, r.Header.Clone())
+	s.mu.Unlock()
 	if s.TokenDown {
 		http.Error(w, `{"error":"temporarily_unavailable"}`, http.StatusServiceUnavailable)
 		return
