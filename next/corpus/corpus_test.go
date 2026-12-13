@@ -166,7 +166,7 @@ func runCase(t *testing.T, c *Case, global *Global) Result {
 		res.Err = fmt.Errorf("case has no recorded_old_core, and the old core is gone, so none can be recorded (next/corpus/README.md, \"Adding cases\")")
 		return res
 	}
-	res.Verdict = Judge(ref, newObs, c.Exceptions, global.Exceptions)
+	res.Verdict = JudgeIn(c.ScopeOf(), ref, newObs, c.Exceptions, global.Exceptions)
 	if res.Verdict.OK() {
 		probeCase(t, ref, newObs, c, global)
 	}
