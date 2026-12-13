@@ -69,11 +69,11 @@ func effortOf(t *testing.T, m map[string]json.RawMessage) string {
 }
 
 func TestMetadataIsNotSent(t *testing.T) {
-	_, m := shapeWith(t, responsesReq("gpt-test", `{"model":"gpt-test","input":"hi","metadata":{"user_id":"u","k":"v"}}`, nil), settings{}, account{})
+	_, m := shapeWith(t, responsesReq("gpt-test", `{"model":"gpt-test","input":"hi","metadata":{"user_id":"u","k":"v"}}`, nil), settings{}, account{subscription: true})
 	if got := field(m, "metadata"); got != "<absent>" {
 		t.Errorf("Responses client: metadata = %s, want it removed", got)
 	}
-	_, m = shapeWith(t, messagesReq("gpt-test", `{"model":"gpt-test","max_tokens":100,"metadata":{"user_id":"u"}}`, nil, nil), settings{}, account{})
+	_, m = shapeWith(t, messagesReq("gpt-test", `{"model":"gpt-test","max_tokens":100,"metadata":{"user_id":"u"}}`, nil, nil), settings{}, account{subscription: true})
 	if got := field(m, "metadata"); got != "<absent>" {
 		t.Errorf("Messages client: metadata = %s, want it absent", got)
 	}
@@ -302,16 +302,16 @@ func TestImageToolOffPerModel(t *testing.T) {
 	body := func(model string) string { return `{"model":"` + model + `","input":"hi"}` }
 	s := settingsFrom(t, `{"image_generation_off_models":["gpt-6-luna","gpt-5.*"]}`)
 	for model, want := range map[string]bool{"gpt-6-luna": false, "gpt-5.6-terra": false, "GPT-6-LUNA": false, "gpt-6.1-sol": true} {
-		_, m := shapeWith(t, responsesReq(model, body(model), nil), s, account{})
+		_, m := shapeWith(t, responsesReq(model, body(model), nil), s, account{subscription: true})
 		if has(m) != want {
 			t.Errorf("%s: image_generation offered %v, want %v", model, has(m), want)
 		}
 	}
-	if _, m := shapeWith(t, responsesReq("gpt-6-luna", body("gpt-6-luna"), nil), settings{}, account{}); !has(m) {
+	if _, m := shapeWith(t, responsesReq("gpt-6-luna", body("gpt-6-luna"), nil), settings{}, account{subscription: true}); !has(m) {
 		t.Error("no setting: image_generation not offered")
 	}
 	own := `{"model":"gpt-6-luna","input":"hi","tools":[{"type":"image_generation","output_format":"webp"}]}`
-	if _, m := shapeWith(t, responsesReq("gpt-6-luna", own, nil), s, account{}); !strings.Contains(string(m["tools"]), "webp") {
+	if _, m := shapeWith(t, responsesReq("gpt-6-luna", own, nil), s, account{subscription: true}); !strings.Contains(string(m["tools"]), "webp") {
 		t.Errorf("the client's own image tool was removed: %s", m["tools"])
 	}
 	if _, err := readSettings(json.RawMessage(`{"image_generation_off_models":["["]}`)); err == nil {
@@ -341,12 +341,12 @@ func TestCodexClientVersionSetting(t *testing.T) {
 
 func TestPromptCacheRetentionSetting(t *testing.T) {
 	body := `{"model":"gpt-test","input":"hi","prompt_cache_retention":"24h"}`
-	_, m := shapeWith(t, responsesReq("gpt-test", body, nil), settings{}, account{})
+	_, m := shapeWith(t, responsesReq("gpt-test", body, nil), settings{}, account{subscription: true})
 	if got := field(m, "prompt_cache_retention"); got != "<absent>" {
 		t.Errorf("default: prompt_cache_retention = %s, want it removed", got)
 	}
 	on := settingsFrom(t, `{"prompt_cache_retention_passthrough":true}`)
-	_, m = shapeWith(t, responsesReq("gpt-test", body, nil), on, account{})
+	_, m = shapeWith(t, responsesReq("gpt-test", body, nil), on, account{subscription: true})
 	if got := field(m, "prompt_cache_retention"); got != `"24h"` {
 		t.Errorf("passthrough on: prompt_cache_retention = %s, want \"24h\"", got)
 	}

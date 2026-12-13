@@ -116,8 +116,9 @@ func isChatGPTHost(s settings, a account) bool {
 	return err == nil && strings.EqualFold(u.Hostname(), "chatgpt.com")
 }
 
-// Fields the Codex endpoint does not take, removed from every request. Codex's own request has no
-// metadata field. prompt_cache_retention stays when the account passes it on (see shape).
+// Fields the Codex endpoint does not take, removed from every request to a ChatGPT account; an
+// OpenAI API key takes them. Codex's own request has no metadata field. prompt_cache_retention
+// stays when the account passes it on (see shape).
 var removedFields = []string{
 	"temperature", "top_p", "max_tokens", "max_completion_tokens", "truncation", "user", "metadata",
 	"prompt_cache_retention", "prompt_cache_options", "previous_response_id", "safety_identifier",
@@ -160,12 +161,14 @@ func (h *shaper) str(key string) string {
 func (h *shaper) shape() error {
 	m := h.m
 	m["model"] = raw(h.model)
-	if err := h.input(); err != nil {
-		return err
+	if !h.a.byKey() {
+		if err := h.input(); err != nil {
+			return err
+		}
 	}
 	h.history()
 	m["stream"] = raw(true)
-	m["store"] = raw(false)
+	h.store()
 	h.include()
 	if _, ok := m["max_output_tokens"]; !ok {
 		for _, k := range outputLimitFields {
@@ -177,6 +180,9 @@ func (h *shaper) shape() error {
 	}
 	h.minOutputTokens()
 	for _, k := range removedFields {
+		if h.a.byKey() && !slices.Contains(outputLimitFields, k) {
+			continue
+		}
 		if h.ws && slices.Contains(wsFields, k) {
 			continue
 		}
@@ -188,13 +194,17 @@ func (h *shaper) shape() error {
 		}
 		delete(m, k)
 	}
-	h.streamOptions()
 	h.serviceTier()
-	if v, ok := m["instructions"]; (!ok || string(v) == "null") && !(h.passthrough() && h.lite()) {
-		m["instructions"] = raw("")
+	if !h.a.byKey() {
+		h.streamOptions()
+		if v, ok := m["instructions"]; (!ok || string(v) == "null") && !(h.passthrough() && h.lite()) {
+			m["instructions"] = raw("")
+		}
 	}
 	h.reasoning()
-	webSearchForHistory(h.m, h.lite())
+	if !h.a.byKey() {
+		webSearchForHistory(h.m, h.lite())
+	}
 	h.tools()
 	h.limits()
 	h.promptCacheKey()
@@ -401,9 +411,32 @@ func (h *shaper) input() error {
 	return nil
 }
 
+func (h *shaper) store() {
+	if !h.a.byKey() {
+		h.m["store"] = raw(false)
+		return
+	}
+	if _, ok := h.m["store"]; !ok && !h.passthrough() {
+		h.m["store"] = raw(false)
+	}
+}
+
 // include asks for the reasoning's encrypted content, which the Codex endpoint needs to carry
-// reasoning between turns without storing responses.
+// reasoning between turns without storing responses. A request to an API key keeps what the
+// client asked for, and a translated one gains the encrypted content.
 func (h *shaper) include() {
+	if h.a.byKey() {
+		if h.passthrough() {
+			return
+		}
+		var asked []string
+		_ = json.Unmarshal(h.m["include"], &asked)
+		if !slices.Contains(asked, "reasoning.encrypted_content") {
+			asked = append(asked, "reasoning.encrypted_content")
+		}
+		h.m["include"] = raw(asked)
+		return
+	}
 	inc := []string{"reasoning.encrypted_content"}
 	var asked []string
 	_ = json.Unmarshal(h.m["include"], &asked)
@@ -433,7 +466,9 @@ func (h *shaper) serviceTier() {
 		h.m["service_tier"] = raw("priority")
 	case "ultrafast":
 	default:
-		delete(h.m, "service_tier")
+		if !h.a.byKey() {
+			delete(h.m, "service_tier")
+		}
 	}
 }
 
@@ -490,7 +525,7 @@ func (h *shaper) tools() {
 		h.m["tool_choice"] = raw("auto")
 	}
 	lite := h.lite()
-	if h.s.imageTool() && !h.s.imageOff(h.model) && !lite && !h.a.siwc && !strings.HasSuffix(h.model, "spark") && !strings.EqualFold(h.a.planType, "free") && !hasTool(tools, "image_generation") {
+	if h.s.imageTool() && !h.s.imageOff(h.model) && !lite && !h.a.siwc && !h.a.byKey() && !strings.HasSuffix(h.model, "spark") && !strings.EqualFold(h.a.planType, "free") && !hasTool(tools, "image_generation") {
 		tools = append(tools, raw(map[string]string{"type": "image_generation", "output_format": "png"}))
 		h.m["tools"] = raw(tools)
 	}
@@ -522,6 +557,7 @@ func (h *shaper) tools() {
 	switch {
 	case lite:
 		h.m["parallel_tool_calls"] = raw(false)
+	case h.a.byKey() && h.passthrough():
 	case len(tools) == 0:
 		delete(h.m, "parallel_tool_calls")
 	case string(h.m["parallel_tool_calls"]) != "false":
@@ -621,6 +657,10 @@ func (h *shaper) claudeCodeSession() string {
 }
 
 func conversationRoot(input json.RawMessage) string {
+	var text string
+	if json.Unmarshal(input, &text) == nil {
+		return "user\x00" + text + "\x00"
+	}
 	var items []struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`

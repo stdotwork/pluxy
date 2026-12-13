@@ -423,9 +423,9 @@ func TestCodeExecutionNotSentToChatGPT(t *testing.T) {
 }
 
 func TestCodeExecutionOutputsIncludeCodex(t *testing.T) {
-	include := func(t *testing.T, req llm.Request, base string) ([]string, bool) {
+	include := func(t *testing.T, req llm.Request, base string, a account) ([]string, bool) {
 		t.Helper()
-		u, err := buildRequest(roundTripReq(t, req), "acc1", settings{BaseURL: base}, account{}, false)
+		u, err := buildRequest(roundTripReq(t, req), "acc1", settings{BaseURL: base}, a, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -450,7 +450,7 @@ func TestCodeExecutionOutputsIncludeCodex(t *testing.T) {
 		"https://chatgpt.com/backend-api/codex": false,
 		"https://proxy.example.com/v1":          false,
 	} {
-		inc, tool := include(t, messages, base)
+		inc, tool := include(t, messages, base, account{})
 		if tool != wantTool {
 			t.Fatalf("%s: code tool sent = %v, want %v", base, tool, wantTool)
 		}
@@ -466,7 +466,10 @@ func TestCodeExecutionOutputsIncludeCodex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inc, _ := include(t, native, "https://api.openai.com/v1"); slices.Contains(inc, outputs) {
-		t.Errorf("same-format request: include = %v, want it filtered as before", inc)
+	if inc, _ := include(t, native, "https://api.openai.com/v1", account{subscription: true}); slices.Contains(inc, outputs) {
+		t.Errorf("same-format request to a subscription: include = %v, want it filtered as before", inc)
+	}
+	if inc, _ := include(t, native, "https://api.openai.com/v1", account{}); !slices.Equal(inc, []string{outputs}) {
+		t.Errorf("same-format request to an API key: include = %v, want %v as the client sent it", inc, []string{outputs})
 	}
 }

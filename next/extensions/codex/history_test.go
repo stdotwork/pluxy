@@ -223,7 +223,7 @@ func TestPhaseReachesCodex(t *testing.T) {
 		{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Looking."}]},
 		{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"Done."}]},
 		{"role":"user","content":"again"}]}`
-	for _, a := range []account{{subscription: true}, {siwc: true}, {}} {
+	for _, a := range []account{{subscription: true}, {siwc: true}} {
 		ur, m := shapeWith(t, responsesReq("gpt-6.1-sol", body, nil), settings{}, a)
 		items := inputOf(t, m)
 		if got := typesOf(items); strings.Join(got, ",") != "message,message,message,message" {
