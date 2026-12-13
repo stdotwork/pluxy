@@ -59,6 +59,8 @@ type fakeAccountLogin struct {
 	late                   func()
 	onPoll                 func(*fakeAccountLogin)
 	onInput                func(*fakeAccountLogin, map[string]string) bool
+	sameAs                 string
+	updated                int
 }
 
 func (l *fakeAccountLogin) view(id string) map[string]any {
@@ -68,6 +70,10 @@ func (l *fakeAccountLogin) view(id string) map[string]any {
 	}
 	if l.reason != "" {
 		view["error"] = map[string]any{"code": "auth", "message": l.reason}
+	}
+	if l.sameAs != "" {
+		view["same_as"] = l.sameAs
+		view["error"] = map[string]any{"code": "same_account", "message": l.reason}
 	}
 	return map[string]any{"login": view}
 }
@@ -290,7 +296,15 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 			case method == "service_account" && !json.Valid([]byte(fakeInput(body)["service_account"])):
 				state, reason = "failed", "the service account key is not JSON"
 			}
-			f.logins[login] = &fakeAccountLogin{account: id, method: method, state: state, reason: reason}
+			l := &fakeAccountLogin{account: id, method: method, state: state, reason: reason}
+			if method == "api_key" && fakeInput(body)["api_key"] == "same-key" {
+				l.state, l.reason, l.sameAs = "failed", `this sign-in is for account "Work", which pluxy already has`, "work"
+			}
+			f.logins[login] = l
+			if l.sameAs != "" {
+				write(l.view(login))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"login": map[string]any{"id": login, "account": id, "extension": "test/ext",
 				"method": method, "state": state}})
 			return
@@ -366,6 +380,17 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 			late()
 		}
 		write(view)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/logins/") && strings.HasSuffix(path, "/update-account"):
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/logins/"), "/update-account")
+		l, ok := f.logins[id]
+		if !ok || l.sameAs == "" {
+			w.WriteHeader(http.StatusConflict)
+			write(map[string]any{"error": map[string]any{"code": "conflict", "message": "nothing to put"}})
+			return
+		}
+		l.updated++
+		l.state, l.account, l.reason, l.sameAs = "done", l.sameAs, "", ""
+		write(l.view(id))
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/logins/") && strings.HasSuffix(path, "/input"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/logins/"), "/input")
 		body := decode()
@@ -534,6 +559,26 @@ func TestCLIAccountAddReadsSecretFromStdin(t *testing.T) {
 	if out, errOut, code := f.runIn(key+"\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "work-10", "--no-wait"); code != 0 ||
 		!strings.Contains(out, "account work-10 added") {
 		t.Errorf("account add --no-wait of a sign-in that ended at once: code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
+func TestCLIAccountAddOfAnAccountPluxyHasAddsNone(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.runIn("same-key\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "again")
+	if code != 6 || strings.Contains(out, "added") || !strings.Contains(errOut, "account work") ||
+		!strings.Contains(errOut, "pluxy account finish A1 --update-existing") {
+		t.Fatalf("adding an account pluxy has: code=%d out=%q err=%q, want 6, the account and the command that updates it", code, out, errOut)
+	}
+	if l := f.logins["A1"]; l.updated != 0 {
+		t.Fatal("the account was updated without --update-existing")
+	}
+	out, errOut, code = f.run("account", "finish", "A1", "--update-existing")
+	if code != 0 || !strings.Contains(out, "account work signed in again") || f.logins["A1"].updated != 1 {
+		t.Fatalf("account finish --update-existing: code=%d out=%q err=%q", code, out, errOut)
+	}
+	out, errOut, code = f.runIn("same-key\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "third", "--update-existing")
+	if code != 0 || !strings.Contains(out, "account work signed in again") {
+		t.Fatalf("account add --update-existing: code=%d out=%q err=%q", code, out, errOut)
 	}
 }
 

@@ -37,6 +37,10 @@ const t = strings("loginFlow", {
   cancelRunning: "Cancel the running sign-in and start again",
   differentAccount:
     "That was a different {provider} account, so this one keeps its old sign-in. To use the other one, add it as a new account.",
+  sameAccount:
+    "pluxy already has this {provider} account, so no second one was added. You can put this sign-in on the account pluxy has.",
+  updateExisting: "Update its sign-in",
+  updating: "Updating…",
   details: "Details",
   noReason: "No reason given.",
   wasCancelled: "It was cancelled.",
@@ -189,7 +193,7 @@ export interface LoginFlowProps {
   keepProxy?: boolean;
   replacing?: boolean;
   beforeStart?(): boolean;
-  onSuccess(accountId: string): void;
+  onSuccess(accountId: string, updated?: boolean): void;
   onReset(): void;
 }
 
@@ -209,6 +213,10 @@ export function runningLogin(r: Reply<unknown>): string | undefined {
 
 export function differentAccount(error?: LoginError): boolean {
   return error?.code === "different_account";
+}
+
+export function sameAccount(login?: Login): boolean {
+  return login?.state === "failed" && login.error?.code === "same_account" && !!login.same_as;
 }
 
 export type BrowserView = "remote" | "finishes-itself" | "paste";
@@ -252,6 +260,7 @@ export function LoginFlow(props: LoginFlowProps) {
   const started = useRef(false);
   const promptKey = useRef("");
   const succeeded = useRef<string | undefined>(undefined);
+  const updated = useRef(false);
   const locked = useRef(false);
   const success = useRef(props.onSuccess);
   const waiting = useRef<string | undefined>(undefined);
@@ -259,7 +268,7 @@ export function LoginFlow(props: LoginFlowProps) {
   cancelApi.current = api;
   const root = useRef<HTMLElement>(null);
   success.current = props.onSuccess;
-  const identities = [...(props.identities ?? []), props.existingAccountId, login?.account];
+  const identities = [...(props.identities ?? []), props.existingAccountId, login?.account, login?.same_as];
   const mask = (text: string | undefined) => p.text(text, identities);
   const kept = props.keptInputs ?? [];
   const inputs = (props.method.inputs ?? []).map((field) => ({
@@ -303,7 +312,7 @@ export function LoginFlow(props: LoginFlowProps) {
     }
     if (next.state === "done" && succeeded.current !== next.id) {
       succeeded.current = next.id;
-      success.current(next.account);
+      success.current(next.account, updated.current);
     }
   };
   const replyError = (reply: Reply<unknown>) => {
@@ -485,6 +494,29 @@ export function LoginFlow(props: LoginFlowProps) {
     }
   };
 
+  const updateExisting = async () => {
+    if (!login || locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setError(undefined);
+    const version = ++operation.current;
+    try {
+      const r = await api.updateAccountFromLogin(login.id);
+      if (!live.current || version !== operation.current || replyError(r)) return;
+      const why = problem(r) ?? (!r.body?.login ? t("invalidReply") : undefined);
+      if (why) setError(why);
+      else if (r.body?.login) {
+        updated.current = true;
+        accept(r.body.login);
+      }
+    } finally {
+      if (live.current && version === operation.current) {
+        setBusy(false);
+        locked.current = false;
+      }
+    }
+  };
+
   const prompt = login?.state === "pending" && !pollStopped ? login.prompt : undefined;
   const url =
     safeLink(prompt?.kind === "browser" ? prompt.url : prompt?.verification_uri_complete) ??
@@ -505,6 +537,7 @@ export function LoginFlow(props: LoginFlowProps) {
     startError ??
     (login?.state === "cancelled" ? t("wasCancelled") : login?.error?.message);
   const other = ended && !!props.existingAccountId && differentAccount(login?.error);
+  const same = !props.existingAccountId && sameAccount(login);
   const focusState = [
     starting,
     login?.state,
@@ -665,22 +698,29 @@ export function LoginFlow(props: LoginFlowProps) {
       {pollError && <Notice tone="danger">{mask(pollError)}</Notice>}
       {terminalFailure && (
         <>
-          <Notice tone="danger">
+          <Notice tone={same ? "muted" : "danger"}>
             {other
               ? t("differentAccount", { provider: providerName(props.extension) })
-              : pollStopped?.repeated
-                ? t("pollStopped", { reason: mask(reason) ?? t("noReason") })
-                : t("failed", { reason: mask(reason) ?? t("noReason") })}
+              : same
+                ? t("sameAccount", { provider: providerName(props.extension) })
+                : pollStopped?.repeated
+                  ? t("pollStopped", { reason: mask(reason) ?? t("noReason") })
+                  : t("failed", { reason: mask(reason) ?? t("noReason") })}
           </Notice>
-          {other && reason && (
+          {(other || same) && reason && (
             <details class="login-details" data-part="login-details">
               <summary>{t("details")}</summary>
               <pre class="mono">{mask(reason)}</pre>
             </details>
           )}
           <div class="actions">
+            {same && (
+              <Button variant="primary" onClick={() => void updateExisting()} disabled={busy}>
+                {busy ? t("updating") : t("updateExisting")}
+              </Button>
+            )}
             {blocking && <Button onClick={() => void start()}>{t("cancelRunning")}</Button>}
-            <Button onClick={props.onReset}>{t("tryAgain")}</Button>
+            <Button onClick={props.onReset}>{t(same ? "cancel" : "tryAgain")}</Button>
           </div>
         </>
       )}

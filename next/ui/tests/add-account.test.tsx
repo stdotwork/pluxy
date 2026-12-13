@@ -1089,6 +1089,55 @@ test("signing in to an account again sends to that account, and its different-ac
   expect(f.seen.reset).toBe(1);
 });
 
+test("adding an account pluxy already has adds none and offers to update the one it has", async () => {
+  const core =
+    'this sign-in is for account "Work", which pluxy already has, so no account was added; update that account\'s sign-in with it instead';
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("pending", { prompt: BROWSER_PROMPT }) })
+        : c.method === "GET" && c.path === "/logins/login-1"
+          ? ok({
+              login: login("failed", { error: { code: "same_account", message: core }, same_as: "acc_work" }),
+            })
+          : c.method === "POST" && c.path === "/logins/login-1/update-account"
+            ? ok({ login: login("done", { account: "acc_work" }) })
+            : undefined,
+  });
+  jest.useFakeTimers();
+  const f = flow(w);
+  const page = await f.mount();
+  await advance(2000);
+  expect(page.text()).toContain("pluxy already has this Claude account, so no second one was added.");
+  expect(page.text()).not.toContain("Sign-in did not finish");
+  expect(w.calls.some((c) => c.path === "/logins/login-1/update-account")).toBe(false);
+  await click(must(labelled(page.root, "Update its sign-in"), "Update its sign-in"));
+  expect(
+    w.calls.filter((c) => c.method === "POST" && c.path === "/logins/login-1/update-account"),
+  ).toHaveLength(1);
+  expect(f.seen.success).toEqual(["acc_work"]);
+});
+
+test("a same-account ending can also be left alone", async () => {
+  const w = world({
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({
+            login: login("failed", {
+              error: { code: "same_account", message: "already has it" },
+              same_as: "acc_work",
+            }),
+          })
+        : undefined,
+  });
+  const f = flow(w);
+  const page = await f.mount();
+  await click(must(labelled(page.root, "Cancel"), "Cancel"));
+  expect(f.seen.reset).toBe(1);
+  expect(f.seen.success).toEqual([]);
+  expect(w.calls.some((c) => c.path === "/logins/login-1/update-account")).toBe(false);
+});
+
 const FIRST_MESSAGE = "Open the link and sign in; pluxy finishes the sign-in by itself.";
 const WRONG_PASTE = "That address holds no sign-in code. Paste the whole address. 9:00 left.";
 const listening = (message = FIRST_MESSAGE, expires_in = 600) => ({

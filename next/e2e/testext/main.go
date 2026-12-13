@@ -77,6 +77,7 @@ const (
 	deviceDelay         = 3 * time.Second
 	refusedReason       = "the test provider refused this sign-in"
 	refusedKey          = "bad"
+	sameUserKeyPrefix   = "same-user-"
 	revokedRefreshToken = "demo-rt-9a41c07e"
 )
 
@@ -478,6 +479,9 @@ func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*proto
 			return nil, &llm.Error{Code: llm.CodeAuth, Message: "the test provider refused this key", Status: http.StatusUnauthorized, Scope: llm.ScopeCredential}
 		}
 		g := grant(call.Account.ID, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: key, Data: json.RawMessage(loginMarker)})
+		if strings.HasPrefix(key, sameUserKeyPrefix) {
+			g.Identity = map[string]string{"subject": sameUserKeyPrefix + "user"}
+		}
 		if label := call.Input["label"]; label != "" {
 			g.Label = label
 		}

@@ -51,15 +51,25 @@ func TestCheckRefusedKey(t *testing.T) {
 	}
 }
 
-func TestCheckLoginIsUnsupportedWithoutRequest(t *testing.T) {
+func TestCheckLoginReadsBillingWithoutGenerating(t *testing.T) {
 	srv := xaitest.New(t)
 	access, refresh := srv.Grant()
-	_, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh})
-	if e := checkError(t, err); e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error = %+v, want unsupported on the credential", e)
+	res, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh})
+	if err != nil || res == nil {
+		t.Fatalf("check of a working sign-in: %v", err)
 	}
-	if n := srv.ModelRequests() + len(srv.Requests()); n != 0 {
-		t.Errorf("the upstream got %d requests, want none", n)
+	reqs := srv.Requests()
+	if len(reqs) != 1 || reqs[0].Method != "GET" || reqs[0].Path != "/v1/billing" || srv.ModelRequests() != 0 {
+		t.Errorf("the check sent %+v and %d model requests, want one billing read", reqs, srv.ModelRequests())
+	}
+	srv.Revoke(access)
+	_, err = runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh})
+	if e := checkError(t, err); e.Code != llm.CodeAuth {
+		t.Errorf("check of a revoked sign-in gave %+v, want auth", e)
+	}
+	_, err = runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, RefreshToken: refresh})
+	if e := checkError(t, err); e.Code != llm.CodeUnsupported {
+		t.Errorf("check of a sign-in with no access token gave %+v, want unsupported", e)
 	}
 }
 

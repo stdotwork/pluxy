@@ -1327,6 +1327,8 @@ func policy(x server.ExtensionConfig) host.Policy {
 	return p
 }
 
+const renewalsAtStop = 8 * time.Second
+
 func (c *Core) Stop() {
 	c.stopLink()
 	c.bgCancel()
@@ -1351,6 +1353,7 @@ func (c *Core) Stop() {
 		c.setup.stop()
 	}
 	c.stopRouting()
+	c.creds.FinishRenewals(renewalsAtStop)
 	c.mu.Lock()
 	gens := append([]*host.Managed(nil), c.draining...)
 	c.mu.Unlock()

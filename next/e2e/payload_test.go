@@ -77,7 +77,7 @@ func (u *payloadUpstream) under(prefix string) []payloadPost {
 	defer u.mu.Unlock()
 	var out []payloadPost
 	for _, p := range u.seen {
-		if strings.HasPrefix(p.path, prefix) {
+		if strings.HasPrefix(p.path, prefix) && !accountCheck(p.path) {
 			out = append(out, p)
 		}
 	}

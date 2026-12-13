@@ -129,6 +129,7 @@ func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) 
 	m.Handle("GET /logins/{id}", m.login)
 	m.Handle("POST /logins/{id}/input", m.input)
 	m.Handle("DELETE /logins/{id}", m.cancel)
+	m.Handle("POST /logins/{id}/update-account", m.updateAccount)
 	m.Handle("POST /vertex/import", m.importFile("vertex"))
 	m.Handle("POST /codex/import", m.importFile("codex"))
 	m.Handle("POST /accounts/import", m.importAuthFile)
@@ -600,6 +601,15 @@ func (m *Management) input(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (m *Management) updateAccount(w http.ResponseWriter, r *http.Request) {
+	l, err := m.creds.UpdateFromLogin(r.PathValue("id"))
+	if err != nil {
+		writeCredError(w, err)
+		return
+	}
+	writeLogin(w, r, http.StatusOK, l)
 }
 
 func (m *Management) cancel(w http.ResponseWriter, r *http.Request) {

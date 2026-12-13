@@ -51,18 +51,6 @@ func TestCheckRefusedKey(t *testing.T) {
 	}
 }
 
-func TestCheckLoginIsUnsupportedWithoutRequest(t *testing.T) {
-	srv := claudetest.New(t)
-	access, refresh := srv.Grant()
-	_, err := runCheck(srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access, RefreshToken: refresh})
-	if e := llmError(t, err); e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error = %+v, want unsupported on the credential", e)
-	}
-	if n := srv.ModelRequests() + len(srv.Requests()); n != 0 {
-		t.Errorf("the upstream got %d requests, want none", n)
-	}
-}
-
 func TestCheckUnreachable(t *testing.T) {
 	srv := claudetest.New(t)
 	key := srv.IssueKey()

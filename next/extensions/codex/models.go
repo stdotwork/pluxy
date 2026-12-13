@@ -23,10 +23,8 @@ import (
 var modelLog = sdk.NewModelListLog("codex", os.Stderr)
 
 const (
-	modelsOwner = "openai"
-	// codexClientVersion is the default Codex CLI version in the User-Agent and the ChatGPT
-	// backend model list's client_version; older or missing versions omit newer models.
-	codexClientVersion = "0.159.0"
+	modelsOwner        = "openai"
+	codexClientVersion = "0.177.4"
 	modelsTimeout      = 10 * time.Second
 	modelsMaxBody      = 8 << 20
 )

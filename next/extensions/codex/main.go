@@ -33,6 +33,7 @@ func main() {
 		Session:         openSession,
 		Models:          listModels,
 		Quota:           quota,
+		Check:           check,
 		UseReset:        useReset,
 		Endpoint:        endpoint,
 		EndpointFormats: []string{"codex.models", llm.FormatCodexAlphaSearch, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens},
