@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,7 +42,7 @@ func TestQuotaKeyReadsQuotaOnly(t *testing.T) {
 		}}}}
 	}}}
 	reading := NewHandler(src, nil)
-	for _, key := range []string{quotaTestQuotaKey, quotaTestClientKey} {
+	for _, key := range []string{quotaTestQuotaKey} {
 		rec := quotaRequest(reading, http.MethodGet, QuotaPath, key, "", true)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s with %s: %d %s", QuotaPath, key, rec.Code, rec.Body)
@@ -54,7 +55,7 @@ func TestQuotaKeyReadsQuotaOnly(t *testing.T) {
 			t.Errorf("Cache-Control = %q", cc)
 		}
 	}
-	for _, key := range []string{"", "pq-wrong", "sk-wrong"} {
+	for _, key := range []string{"", "pq-wrong", "sk-wrong", quotaTestClientKey} {
 		if rec := quotaRequest(reading, http.MethodGet, QuotaPath, key, "", false); rec.Code != http.StatusUnauthorized {
 			t.Errorf("GET %s with %q: %d, want 401", QuotaPath, key, rec.Code)
 		}
@@ -98,6 +99,7 @@ func TestQuotaKeysInConfig(t *testing.T) {
 	}{
 		{keys: `["` + quotaTestQuotaKey + `"]`},
 		{keys: `["pq-short"]`, notice: "quota_keys entry 1 is shorter"},
+		{keys: `["` + quotaTestQuotaKey + `","pq-other-key-0123456789","` + quotaTestQuotaKey + `"]`, notice: "quota_keys entry 1 is listed more than once (entries 1, 3)"},
 		{keys: `["m-key-long-enough-1234"]`, notice: "quota_keys entry 1 is the same as management_key"},
 		{keys: `["` + quotaTestClientKey + `"]`, refused: "quota_keys entry 1 is also a client key"},
 		{keys: `[" "]`, refused: "quota_keys entry 1 is empty"},
@@ -121,12 +123,74 @@ func TestQuotaKeysInConfig(t *testing.T) {
 		if tc.notice == "" && strings.Contains(joined, "quota_keys") {
 			t.Errorf("%s: notices %q", tc.keys, cfg.Notices)
 		}
-		if cfg.isClientKey(strings.Trim(tc.keys, `[]"`)) {
+		if cfg.isClientKey(quotaTestQuotaKey) {
 			t.Errorf("%s: a quota key passes as a client key", tc.keys)
 		}
 	}
 	cfg, err := ParseConfig([]byte(strings.Replace(base, "%s", `["`+quotaTestQuotaKey+`"],"client_key_labels":{"x":"`+quotaTestQuotaKey+`"}`, 1)), "config.json")
 	if err == nil {
 		t.Errorf("a label that is a quota key: %+v", cfg.ClientKeyLabels)
+	}
+}
+
+func quotaCall(h http.Handler, from, key string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, QuotaPath, nil)
+	r.RemoteAddr = net.JoinHostPort(from, "1234")
+	if key != "" {
+		r.Header.Set("Authorization", "Bearer "+key)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestQuotaKeysDoNotClearClientKeyLockout(t *testing.T) {
+	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
+	h := testHandler(t, cfg, hello)
+	const from = "198.51.100.7"
+	for round := range 3 {
+		for range lockoutFailures - 1 {
+			clientCall(h, from, "sk-guess")
+		}
+		if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusOK {
+			t.Fatalf("round %d: quota key: %d %s", round, w.Code, w.Body)
+		}
+	}
+	if w := clientCall(h, from, quotaTestClientKey); w.Code != http.StatusTooManyRequests {
+		t.Errorf("right client key after %d wrong ones broken up by quota reads: %d, want 429", 3*(lockoutFailures-1), w.Code)
+	}
+	if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusOK {
+		t.Errorf("quota key while client keys are blocked: %d, want 200", w.Code)
+	}
+}
+
+func TestStaleQuotaKeyDoesNotBlockClientKeys(t *testing.T) {
+	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
+	h := testHandler(t, cfg, hello)
+	const from = "198.51.100.9"
+	for range lockoutFailures {
+		if w := quotaCall(h, from, "pq-removed-key-0000000000"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("stale quota key: %d", w.Code)
+		}
+	}
+	if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusTooManyRequests {
+		t.Errorf("quota reads after %d stale keys: %d, want 429", lockoutFailures, w.Code)
+	}
+	if w := clientCall(h, from, quotaTestClientKey); w.Code != http.StatusOK {
+		t.Errorf("client key from the same address: %d %s, want 200", w.Code, w.Body)
+	}
+}
+
+func TestClientKeyGuessesOnQuotaRouteCountThere(t *testing.T) {
+	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
+	h := testHandler(t, cfg, hello)
+	const from = "198.51.100.11"
+	for range lockoutFailures {
+		if w := quotaCall(h, from, quotaTestClientKey); w.Code != http.StatusUnauthorized {
+			t.Fatalf("client key on the quota route: %d, want 401", w.Code)
+		}
+	}
+	if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusTooManyRequests {
+		t.Errorf("quota key after %d client keys on the quota route: %d, want 429", lockoutFailures, w.Code)
 	}
 }

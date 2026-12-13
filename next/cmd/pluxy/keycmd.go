@@ -293,8 +293,11 @@ func runQuotaSource(x *invocation) error {
 	var r management.QuotaSource
 	return x.call(http.MethodGet, "/setup/quota-source", nil, nil, &r, func() {
 		x.printf("Address: %s\n", x.cell(r.URL))
-		x.printf("Send a quota key as a bearer token (pluxy key quota add makes one).\n")
+		x.printf("Send a quota key as a bearer token (pluxy key quota add makes one); client keys do not work there.\n")
 		for _, t := range r.Tools {
+			if t.Problem != "" {
+				x.eprintf("%s: %s\n", x.errCell(t.Name), x.errCell(t.Problem))
+			}
 			switch {
 			case t.Connected:
 				x.printf("%s reads pluxy's quota (%s): pluxy quota-source disconnect %s stops it.\n", x.cell(t.Name), x.cell(t.Settings), x.cell(t.ID))

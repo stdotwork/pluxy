@@ -33,9 +33,9 @@ function world(tool: Partial<QuotaSourceTool> = {}) {
       return { status: 200, body: { tool: { ...t3, key }, change: "changed", key_made: true } };
     }
     if (method === "POST" && path === "/setup/quota-source/t3code/disconnect") {
-      keys.splice(0);
+      const removed = keys.splice(0).length > 0;
       t3.connected = false;
-      return { status: 200, body: { tool: { ...t3 }, change: "removed", key_removed: true } };
+      return { status: 200, body: { tool: { ...t3 }, change: "removed", key_removed: removed } };
     }
     if (method === "GET" && path === "/quota-keys")
       return { status: 200, body: { keys: keys.map((k) => ({ ...k })) } };
@@ -109,6 +109,7 @@ test("T3 Code connects in one click and disconnects", async () => {
   expect(w.keys.length).toBe(1);
   await press(button(m.root, "Disconnect"));
   expect(m.root.textContent).toContain("Disconnected. T3 Code no longer reads pluxy's quota");
+  expect(m.root.textContent).toContain("Its quota key is removed.");
   expect(w.keys.length).toBe(0);
   await m.unmount();
 });
@@ -141,5 +142,16 @@ test("T3 Code that is not installed offers no connect, and a key to paste instea
   await press(button(m.root, "Yes, delete"));
   expect(w.calls.some((c) => c.method === "DELETE" && c.path.startsWith("/quota-keys/"))).toBe(true);
   expect(m.root.textContent).not.toContain("pq-secret-");
+  await m.unmount();
+});
+
+test("a disconnect that removed no key does not say it did, and a settings problem shows", async () => {
+  const w = world({ connected: true, problem: "settings.json is not a JSON object pluxy can change" });
+  const m = await w.mount();
+  await settle();
+  expect(m.root.textContent).toContain("settings.json is not a JSON object pluxy can change");
+  await press(button(m.root, "Disconnect"));
+  expect(m.root.textContent).toContain("Disconnected. T3 Code no longer reads pluxy's quota.");
+  expect(m.root.textContent).not.toContain("Its quota key is removed.");
   await m.unmount();
 });

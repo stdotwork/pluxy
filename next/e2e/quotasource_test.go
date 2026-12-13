@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -141,8 +142,8 @@ func TestQuotaSourceForT3Code(t *testing.T) {
 	if code != http.StatusOK || strings.TrimSpace(string(b)) != `{"version":1,"accounts":[]}` {
 		t.Errorf("GET /v0/quota with the quota key: %d %s", code, b)
 	}
-	if code, _ := quotaGet(t, base, "/v0/quota", clientKey); code != http.StatusOK {
-		t.Errorf("GET /v0/quota with a client key: %d", code)
+	if code, _ := quotaGet(t, base, "/v0/quota", clientKey); code != http.StatusUnauthorized {
+		t.Errorf("GET /v0/quota with a client key: %d, want 401", code)
 	}
 	if code, _ := quotaGet(t, base, "/v0/quota", ""); code != http.StatusUnauthorized {
 		t.Errorf("GET /v0/quota with no key: %d", code)
@@ -193,6 +194,42 @@ func TestQuotaSourceForT3Code(t *testing.T) {
 	}
 	mg(http.StatusConflict, http.MethodPost, "/setup/quota-source/t3code/disconnect")
 	mg(http.StatusNotFound, http.MethodPost, "/setup/quota-source/cursor/connect")
+
+	foreign := `{"usageLimitSources":{"pluxy":{"kind":"cliproxy","url":"http://hub.example","managementKey":"mine"}}}`
+	if err := os.WriteFile(settings, []byte(foreign), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if errorCode(t, mg(http.StatusConflict, http.MethodPost, "/setup/quota-source/t3code/disconnect")) != "conflict" ||
+		errorCode(t, mg(http.StatusConflict, http.MethodPost, "/setup/quota-source/t3code/connect")) != "conflict" {
+		t.Error("a quota source named pluxy that pluxy did not make")
+	}
+	if mustRead(t, settings) != foreign {
+		t.Errorf("pluxy changed a source it did not make: %s", mustRead(t, settings))
+	}
+	if strings.Contains(string(mg(http.StatusOK, http.MethodGet, "/quota-keys")), `"id"`) {
+		t.Error("a refused connect left a quota key")
+	}
+
+	jsonc := "{\n  // T3 Code reads comments\n  \"theme\": \"dark\",\n}\n"
+	if err := os.WriteFile(settings, []byte(jsonc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var lenient struct {
+		URL   string `json:"url"`
+		Tools []struct {
+			Problem string `json:"problem"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(mg(http.StatusOK, http.MethodGet, "/setup/quota-source"), &lenient); err != nil {
+		t.Fatal(err)
+	}
+	if lenient.URL != base+"/v0/quota" || len(lenient.Tools) != 1 || !strings.Contains(lenient.Tools[0].Problem, "not a JSON object") {
+		t.Errorf("quota source with a commented settings file = %+v", lenient)
+	}
+	mg(http.StatusUnprocessableEntity, http.MethodPost, "/setup/quota-source/t3code/connect")
+	if mustRead(t, settings) != jsonc {
+		t.Error("a refused connect changed the commented file")
+	}
 
 	if err := os.RemoveAll(filepath.Join(home, ".t3")); err != nil {
 		t.Fatal(err)
@@ -275,4 +312,55 @@ func compactJSON(t *testing.T, raw json.RawMessage) string {
 		t.Fatal(err)
 	}
 	return b.String()
+}
+
+func TestQuotaSourceDisconnectKeepsTheRecordWhileTheKeyStays(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user cannot write")
+	}
+	t.Parallel()
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".t3", "userdata"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	cfg, _ := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash})
+	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base, _, _, err := startCoreEnv(t, append(os.Environ(), testHomeEnv(home)...), filepath.Join(binDir, "pluxy"), "serve", "-config", cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, b := mcall(t, base, managementKey, http.MethodPost, "/setup/quota-source/t3code/connect", nil); code != http.StatusOK {
+		t.Fatalf("connect: %d %s", code, b)
+	}
+	record := filepath.Join(dir, "state", "quota-sources", "t3code.json")
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("no record of the connect: %v", err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	code, b := mcall(t, base, managementKey, http.MethodPost, "/setup/quota-source/t3code/disconnect", nil)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code < 500 {
+		t.Errorf("disconnect while the config cannot be written: %d %s, want an error", code, b)
+	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("the record went while its key stayed: %v", err)
+	}
+	var off struct {
+		KeyRemoved bool `json:"key_removed"`
+	}
+	code, b = mcall(t, base, managementKey, http.MethodPost, "/setup/quota-source/t3code/disconnect", nil)
+	if code != http.StatusOK || json.Unmarshal(b, &off) != nil || !off.KeyRemoved {
+		t.Errorf("disconnect again: %d %s, want the key removed", code, b)
+	}
+	if _, b := mcall(t, base, managementKey, http.MethodGet, "/quota-keys", nil); strings.Contains(string(b), `"id"`) {
+		t.Errorf("a quota key is left: %s", b)
+	}
 }

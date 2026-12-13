@@ -480,8 +480,14 @@ func quotaKeySameAsManagementKey(pos int) string {
 }
 
 func (c *Config) checkQuotaKeys() error {
+	positions := map[string][]int{}
+	var order []string
 	for i, k := range c.QuotaKeys {
 		pos := i + 1
+		if _, seen := positions[k]; !seen {
+			order = append(order, k)
+		}
+		positions[k] = append(positions[k], pos)
 		switch {
 		case strings.TrimSpace(k) == "":
 			return fmt.Errorf("quota_keys entry %d is empty: remove it, or put a key there (pluxy key quota add makes one)", pos)
@@ -495,6 +501,15 @@ func (c *Config) checkQuotaKeys() error {
 		}
 		if !IsKeyHash(c.ManagementKey) && k == c.ManagementKey {
 			c.Notices = append(c.Notices, quotaKeySameAsManagementKey(pos))
+		}
+	}
+	for _, k := range order {
+		if ps := positions[k]; len(ps) > 1 {
+			nums := make([]string, len(ps))
+			for i, p := range ps {
+				nums[i] = strconv.Itoa(p)
+			}
+			c.Notices = append(c.Notices, fmt.Sprintf("quota_keys entry %d is listed more than once (entries %s): removing one copy does not revoke the key; remove the duplicates", ps[0], strings.Join(nums, ", ")))
 		}
 	}
 	return nil

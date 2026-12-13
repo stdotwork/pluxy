@@ -44,12 +44,7 @@ func (c *Core) handleQuotaSource(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		tool, err := c.t3CodeState()
-		if err != nil {
-			c.writeChangeError(w, err)
-			return
-		}
-		respond.JSON(w, http.StatusOK, management.QuotaSource{URL: u, Tools: []management.QuotaSourceTool{tool}})
+		respond.JSON(w, http.StatusOK, management.QuotaSource{URL: u, Tools: []management.QuotaSourceTool{c.t3CodeState()}})
 	})
 	m.Handle("POST /setup/quota-source/{tool}/connect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}
@@ -169,19 +164,21 @@ func (c *Core) saveQuotaSourceRecord(rec *quotaSourceRecord) error {
 	return private.Write(root, d.Path, ".tmp-", name, append(b, '\n'), private.WriteOptions{})
 }
 
-func (c *Core) t3CodeState() (management.QuotaSourceTool, error) {
+func (c *Core) t3CodeState() management.QuotaSourceTool {
 	tool := management.QuotaSourceTool{ID: t3CodeTool, Name: t3CodeName, Installed: t3CodeInstalled()}
+	var problems []string
 	if tool.Installed {
 		tool.Settings = homePath(userHomeDir(), t3CodeSettingsPath())
 		entry, err := readT3CodeSource(t3CodeSettingsPath())
 		if err != nil {
-			return tool, fileError(err)
+			problems = append(problems, err.Error())
+		} else if u, err := c.quotaSourceURL(nil); err == nil {
+			tool.Connected = entry.readsFrom(u)
 		}
-		tool.Connected = entry != nil
 	}
 	rec, err := c.quotaSourceRecord()
 	if err != nil {
-		return tool, fileError(err)
+		problems = append(problems, err.Error())
 	}
 	if rec != nil {
 		if k, ok := c.quotaKey(rec.KeyID); ok {
@@ -189,7 +186,8 @@ func (c *Core) t3CodeState() (management.QuotaSourceTool, error) {
 			tool.Key = &v
 		}
 	}
-	return tool, nil
+	tool.Problem = c.scrub(strings.Join(problems, "; "))
+	return tool
 }
 
 func (c *Core) ConnectT3Code() (management.QuotaSourceConnection, error) {
@@ -208,7 +206,7 @@ func (c *Core) ConnectT3Code() (management.QuotaSourceConnection, error) {
 	if err != nil {
 		return management.QuotaSourceConnection{}, fileError(err)
 	}
-	if _, err := readT3CodeSource(path); err != nil {
+	if _, err := editT3CodeSource(path, connectEdit(rec, u, "", false)); err != nil {
 		return management.QuotaSourceConnection{}, fileError(err)
 	}
 	key, made := "", false
@@ -221,24 +219,45 @@ func (c *Core) ConnectT3Code() (management.QuotaSourceConnection, error) {
 		}
 		made = true
 		if err := c.saveQuotaSourceRecord(&quotaSourceRecord{Tool: t3CodeTool, KeyID: c.keyID(key)}); err != nil {
-			c.dropQuotaKey(c.keyID(key))
+			c.undoQuotaKey(c.keyID(key))
 			return management.QuotaSourceConnection{}, err
 		}
 	}
-	change, err := writeT3CodeSource(path, &t3CodeSource{Kind: "http", Label: t3CodeSourceLabel, URL: u, ManagementKey: key, Enabled: true}, !made)
+	change, err := editT3CodeSource(path, connectEdit(&quotaSourceRecord{Tool: t3CodeTool, KeyID: c.keyID(key)}, u, key, !made))
 	if err != nil {
 		if made {
-			c.dropQuotaKey(c.keyID(key))
+			c.undoQuotaKey(c.keyID(key))
 			_ = c.saveQuotaSourceRecord(rec)
 		}
 		return management.QuotaSourceConnection{}, fileError(err)
 	}
 	log.Printf("setup: %s reads pluxy's quota from %s: %s %s", t3CodeName, u, homePath(userHomeDir(), path), change)
-	tool, err := c.t3CodeState()
-	if err != nil {
-		return management.QuotaSourceConnection{}, err
+	return management.QuotaSourceConnection{Tool: c.t3CodeState(), Change: change, KeyMade: made}, nil
+}
+
+func connectEdit(rec *quotaSourceRecord, u, key string, keyKept bool) sourceEdit {
+	return func(old json.RawMessage, had bool) (json.RawMessage, bool, error) {
+		if had {
+			before, ok := decodeT3CodeSource(old)
+			switch {
+			case rec == nil && !before.pointsAt(u):
+				return nil, false, &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+					"%s already has a quota source named %q that pluxy did not set up, so pluxy leaves it as it is: remove or rename it in %s's settings, then connect again", t3CodeName, t3CodeSourceID, t3CodeName)}
+			case ok && before.keyFromProvider():
+				return nil, false, &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+					"%s's quota source %q takes its key from a secret provider, so pluxy leaves it as it is: change it in %s's settings, or remove it there and connect again", t3CodeName, t3CodeSourceID, t3CodeName)}
+			case key == "":
+				return nil, false, nil
+			case ok && before.Kind == "http" && before.URL == u && before.Label == t3CodeSourceLabel && before.enabled() && before.holds(key, keyKept):
+				return nil, false, nil
+			}
+		}
+		if key == "" {
+			return nil, false, nil
+		}
+		entry, err := newT3CodeSource(u, key)
+		return entry, err == nil, err
 	}
-	return management.QuotaSourceConnection{Tool: tool, Change: change, KeyMade: made}, nil
 }
 
 func (c *Core) DisconnectT3Code() (management.QuotaSourceConnection, error) {
@@ -248,28 +267,53 @@ func (c *Core) DisconnectT3Code() (management.QuotaSourceConnection, error) {
 	if err != nil {
 		return management.QuotaSourceConnection{}, fileError(err)
 	}
-	change := management.ClientFileUnchanged
+	u, _ := c.quotaSourceURL(nil)
+	change, foreign, keyInFile := management.ClientFileUnchanged, false, ""
 	if t3CodeInstalled() {
-		if change, err = writeT3CodeSource(t3CodeSettingsPath(), nil, false); err != nil {
+		change, err = editT3CodeSource(t3CodeSettingsPath(), func(old json.RawMessage, had bool) (json.RawMessage, bool, error) {
+			if !had {
+				return nil, false, nil
+			}
+			before, _ := decodeT3CodeSource(old)
+			if rec == nil && !before.pointsAt(u) {
+				foreign = true
+				return nil, false, nil
+			}
+			keyInFile = before.key()
+			return nil, true, nil
+		})
+		if err != nil {
 			return management.QuotaSourceConnection{}, fileError(err)
 		}
 	}
 	if rec == nil && change == management.ClientFileUnchanged {
-		return management.QuotaSourceConnection{}, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("pluxy did not set up %s to read its quota", t3CodeName)}
+		why := fmt.Sprintf("pluxy did not set up %s to read its quota", t3CodeName)
+		if foreign {
+			why = fmt.Sprintf("the quota source named %q in %s's settings was not set up by pluxy, so pluxy leaves it as it is", t3CodeSourceID, t3CodeName)
+		}
+		return management.QuotaSourceConnection{}, &editError{http.StatusConflict, "conflict", why}
+	}
+	keyID := ""
+	switch {
+	case rec != nil:
+		keyID = rec.KeyID
+	case keyInFile != "":
+		if _, ok := c.quotaKey(c.keyID(keyInFile)); ok {
+			keyID = c.keyID(keyInFile)
+		}
 	}
 	removed := false
+	if keyID != "" {
+		if removed, err = c.dropQuotaKey(keyID); err != nil {
+			return management.QuotaSourceConnection{}, err
+		}
+	}
 	if rec != nil {
-		removed = c.dropQuotaKey(rec.KeyID)
 		if err := c.saveQuotaSourceRecord(nil); err != nil {
 			return management.QuotaSourceConnection{}, err
 		}
 	}
-	tool, err := c.t3CodeState()
-	if err != nil {
-		return management.QuotaSourceConnection{}, err
-	}
-	return management.QuotaSourceConnection{Tool: tool, Change: change, KeyRemoved: removed}, nil
+	return management.QuotaSourceConnection{Tool: c.t3CodeState(), Change: change, KeyRemoved: removed}, nil
 }
 
 func (c *Core) addQuotaKeyNamed(label string) (string, error) {
@@ -282,9 +326,15 @@ func (c *Core) addQuotaKeyNamed(label string) (string, error) {
 	}))
 }
 
-func (c *Core) dropQuotaKey(id string) bool {
-	found := false
+func (c *Core) undoQuotaKey(id string) {
+	if _, err := c.dropQuotaKey(id); err != nil {
+		log.Printf("error: setup: removing the quota key pluxy made for %s: %v", t3CodeName, err)
+	}
+}
+
+func (c *Core) dropQuotaKey(id string) (bool, error) {
 	err := c.WriteConfig("management API: quota key removed", c.edit(func(d *configdoc.Doc) error {
+		found := false
 		_, err := d.RemoveQuotaKeys(func(k string) bool {
 			drop := c.keyID(k) == id
 			found = found || drop
@@ -299,18 +349,64 @@ func (c *Core) dropQuotaKey(id string) bool {
 		d.RemoveClientKeyLabel(id)
 		return nil
 	}))
-	if err != nil && !errors.Is(err, errNoFile) {
-		log.Printf("error: setup: removing the quota key pluxy made for %s: %v", t3CodeName, err)
+	switch {
+	case errors.Is(err, errNoFile):
+		return false, nil
+	case err != nil:
+		return false, err
 	}
-	return err == nil && found
+	return true, nil
 }
 
 type t3CodeSource struct {
-	Kind          string `json:"kind"`
-	Label         string `json:"label"`
-	URL           string `json:"url"`
-	ManagementKey string `json:"managementKey"`
-	Enabled       bool   `json:"enabled"`
+	Kind          string          `json:"kind"`
+	Label         string          `json:"label,omitempty"`
+	URL           string          `json:"url"`
+	ManagementKey json.RawMessage `json:"managementKey,omitempty"`
+	Enabled       *bool           `json:"enabled,omitempty"`
+}
+
+func newT3CodeSource(u, key string) (json.RawMessage, error) {
+	k, err := json.Marshal(key)
+	if err != nil {
+		return nil, err
+	}
+	on := true
+	return json.Marshal(t3CodeSource{Kind: "http", Label: t3CodeSourceLabel, URL: u, ManagementKey: k, Enabled: &on})
+}
+
+func decodeT3CodeSource(raw json.RawMessage) (*t3CodeSource, bool) {
+	var s t3CodeSource
+	if json.Unmarshal(raw, &s) != nil {
+		return nil, false
+	}
+	return &s, true
+}
+
+func (s *t3CodeSource) enabled() bool { return s.Enabled == nil || *s.Enabled }
+
+func (s *t3CodeSource) pointsAt(u string) bool {
+	return s != nil && s.Kind == "http" && u != "" && s.URL == u
+}
+
+func (s *t3CodeSource) readsFrom(u string) bool { return s.pointsAt(u) && s.enabled() }
+
+func (s *t3CodeSource) key() string {
+	var k string
+	if s == nil || json.Unmarshal(s.ManagementKey, &k) != nil {
+		return ""
+	}
+	return k
+}
+
+func (s *t3CodeSource) keyFromProvider() bool {
+	v := bytes.TrimSpace(s.ManagementKey)
+	return len(v) > 0 && v[0] == '{'
+}
+
+func (s *t3CodeSource) holds(key string, keyKept bool) bool {
+	k := s.key()
+	return k == key || keyKept && k == t3CodeStoredSecret
 }
 
 type jsonMember struct {
@@ -389,97 +485,109 @@ func encodeObject(ms []jsonMember) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func readT3CodeSettings(path string) ([]jsonMember, fs.FileMode, error) {
-	b, err := private.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, nil
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(bytes.TrimSpace(b)) == 0 {
-		return nil, st.Mode().Perm(), nil
-	}
-	ms, err := jsonMembers(b)
-	if err != nil {
-		return nil, 0, fmt.Errorf("%s is not a JSON object pluxy can change (%v): add the quota source in %s's settings instead", path, err, t3CodeName)
-	}
-	return ms, st.Mode().Perm(), nil
+type t3CodeSettings struct {
+	raw     []byte
+	exists  bool
+	members []jsonMember
 }
 
-func sources(ms []jsonMember) ([]jsonMember, error) {
+func readT3CodeSettings(path string) (t3CodeSettings, error) {
+	b, err := private.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return t3CodeSettings{}, nil
+	}
+	if err != nil {
+		return t3CodeSettings{}, err
+	}
+	st := t3CodeSettings{raw: b, exists: true}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return st, nil
+	}
+	if st.members, err = jsonMembers(b); err != nil {
+		return t3CodeSettings{}, fmt.Errorf("%s is not a JSON object pluxy can change (%v): add the quota source in %s's settings instead", path, err, t3CodeName)
+	}
+	return st, nil
+}
+
+func sources(path string, ms []jsonMember) ([]jsonMember, error) {
 	raw, ok := lastMember(ms, "usageLimitSources")
 	if !ok || string(bytes.TrimSpace(raw)) == "null" {
 		return nil, nil
 	}
-	return jsonMembers(raw)
+	srcs, err := jsonMembers(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: usageLimitSources is not a JSON object: %v", path, err)
+	}
+	return srcs, nil
 }
 
 func readT3CodeSource(path string) (*t3CodeSource, error) {
-	ms, _, err := readT3CodeSettings(path)
+	st, err := readT3CodeSettings(path)
 	if err != nil {
 		return nil, err
 	}
-	srcs, err := sources(ms)
+	srcs, err := sources(path, st.members)
 	if err != nil {
-		return nil, fmt.Errorf("%s: usageLimitSources is not a JSON object: %v", path, err)
+		return nil, err
 	}
 	raw, ok := lastMember(srcs, t3CodeSourceID)
 	if !ok {
 		return nil, nil
 	}
-	var s t3CodeSource
-	if json.Unmarshal(raw, &s) != nil || s.Kind != "http" || !strings.HasSuffix(s.URL, server.QuotaPath) {
-		return nil, nil
-	}
-	return &s, nil
+	s, _ := decodeT3CodeSource(raw)
+	return s, nil
 }
 
-func writeT3CodeSource(path string, src *t3CodeSource, keyKept bool) (string, error) {
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target
-	}
-	ms, mode, err := readT3CodeSettings(path)
+type sourceEdit func(old json.RawMessage, had bool) (next json.RawMessage, write bool, err error)
+
+var beforeT3CodeRename = func() {}
+
+func t3CodeTarget(path string) (string, error) {
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return "", err
 	}
-	srcs, err := sources(ms)
+	target := filepath.Join(dir, filepath.Base(path))
+	if fi, err := os.Lstat(target); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		return filepath.EvalSymlinks(target)
+	}
+	return target, nil
+}
+
+func editT3CodeSource(path string, edit sourceEdit) (string, error) {
+	target, err := t3CodeTarget(path)
 	if err != nil {
-		return "", fmt.Errorf("%s: usageLimitSources is not a JSON object: %v", path, err)
+		return "", err
+	}
+	change, err := editT3CodeSourceOnce(target, edit)
+	if errors.Is(err, errFileChanged) {
+		change, err = editT3CodeSourceOnce(target, edit)
+	}
+	return change, err
+}
+
+func editT3CodeSourceOnce(target string, edit sourceEdit) (string, error) {
+	st, err := readT3CodeSettings(target)
+	if err != nil {
+		return "", err
+	}
+	srcs, err := sources(target, st.members)
+	if err != nil {
+		return "", err
 	}
 	old, had := lastMember(srcs, t3CodeSourceID)
-	var entry json.RawMessage
-	if src != nil {
-		if entry, err = json.Marshal(src); err != nil {
-			return "", err
-		}
+	next, write, err := edit(old, had)
+	if err != nil || !write {
+		return management.ClientFileUnchanged, err
 	}
-	if src == nil && !had {
-		return management.ClientFileUnchanged, nil
-	}
-	if src != nil && had {
-		var before t3CodeSource
-		if json.Unmarshal(old, &before) == nil && keyKept && before.ManagementKey == t3CodeStoredSecret {
-			before.ManagementKey = src.ManagementKey
-		}
-		if before == *src {
-			return management.ClientFileUnchanged, nil
-		}
-	}
-	srcs = withMember(srcs, t3CodeSourceID, entry)
+	srcs = withMember(srcs, t3CodeSourceID, next)
 	var obj json.RawMessage
 	if len(srcs) > 0 {
 		if obj, err = encodeObject(srcs); err != nil {
 			return "", err
 		}
 	}
-	existed := ms != nil || mode != 0
-	ms = withMember(ms, "usageLimitSources", obj)
-	compact, err := encodeObject(ms)
+	compact, err := encodeObject(withMember(st.members, "usageLimitSources", obj))
 	if err != nil {
 		return "", err
 	}
@@ -488,16 +596,38 @@ func writeT3CodeSource(path string, src *t3CodeSource, keyKept bool) (string, er
 		return "", err
 	}
 	out.WriteByte('\n')
-	if mode == 0 {
-		mode = private.FileMode
+	dir, name := filepath.Split(target)
+	dir = filepath.Clean(dir)
+	opts := private.WriteOptions{BeforePlace: func() error {
+		beforeT3CodeRename()
+		now, err := private.ReadFile(target)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if (err == nil) != st.exists || !bytes.Equal(now, st.raw) {
+			return errFileChanged
+		}
+		return nil
+	}}
+	if st.exists {
+		fi, err := os.Stat(target)
+		if err != nil {
+			return "", err
+		}
+		opts.Mode, opts.AccessFrom = fi.Mode().Perm(), target
 	}
-	if err := private.WritePath(path, out.Bytes(), private.WriteOptions{Mode: mode}); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if err := private.Write(root, dir, "."+name+".", name, out.Bytes(), opts); err != nil {
 		return "", err
 	}
 	switch {
-	case src == nil:
+	case next == nil:
 		return management.ClientFileRemoved, nil
-	case !existed:
+	case !st.exists:
 		return management.ClientFileCreated, nil
 	}
 	return management.ClientFileChanged, nil
