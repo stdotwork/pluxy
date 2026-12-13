@@ -18,7 +18,7 @@ var codexClients = &seenVersions{}
 
 func (c *seenVersions) note(v string) {
 	v = strings.TrimSpace(v)
-	if !clientVersionShape.MatchString(v) {
+	if !clientVersionShape.MatchString(v) || !withinReach(v) {
 		return
 	}
 	c.mu.Lock()
@@ -35,6 +35,13 @@ func (c *seenVersions) current() string {
 		return c.newest
 	}
 	return codexClientVersion
+}
+
+const clientMinorsAhead = 50
+
+func withinReach(v string) bool {
+	got, built := releaseParts(v), releaseParts(codexClientVersion)
+	return got[0] == built[0] && got[1] <= built[1]+clientMinorsAhead
 }
 
 func newerRelease(a, b string) bool {

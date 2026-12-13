@@ -1,7 +1,9 @@
 package cred
 
 import (
+	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -91,5 +93,45 @@ func TestAHeldSignInIsDroppedWithItsLogin(t *testing.T) {
 	runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "third"}})
 	if _, err := m.UpdateFromLogin(v.ID); err == nil {
 		t.Error("a sign-in kept past its time still updated the account")
+	}
+}
+
+func TestTheSameKeyForAnotherServerIsAnotherAccount(t *testing.T) {
+	keyAt := func(baseURL string) *protocol.Grant {
+		return &protocol.Grant{Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "ollama"},
+			Settings: json.RawMessage(`{"base_url":"` + baseURL + `"}`)}
+	}
+	p := &immediateLoginProvider{fakeProvider: &fakeProvider{}, grant: keyAt("http://10.0.0.1:11434/v1")}
+	m := loginManager(t, p)
+	runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "ollama-a"}})
+
+	p.grant = keyAt("http://10.0.0.2:11434/v1")
+	if v := runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "ollama-b"}}); v.State != LoginDone {
+		t.Fatalf("the same key for another server ended %+v, want a second account", v)
+	}
+	p.grant = keyAt("http://10.0.0.1:11434/v1")
+	if v := runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "ollama-c", ProxyURL: "socks5://127.0.0.1:1080"}}); v.State != LoginDone {
+		t.Fatalf("the same key and server through another proxy ended %+v, want a third account", v)
+	}
+	if v := runLoginTo(t, m, LoginRequest{Account: route.Account{ID: "ollama-d"}}); v.Error == nil || v.Error.Code != CodeSameAccount || v.SameAs != "ollama-a" {
+		t.Fatalf("the same key for the same server ended %+v, want same_account naming ollama-a", v)
+	}
+	if n := len(m.Records()); n != 3 {
+		t.Errorf("there are %d accounts, want 3", n)
+	}
+}
+
+func TestTwoSignInsToOneAccountAtOnceAddOne(t *testing.T) {
+	for i := range 100 {
+		p := &immediateLoginProvider{fakeProvider: &fakeProvider{}, grant: grantLabelled("jane@example.test", map[string]string{"email": "jane@example.test"})}
+		m := loginManager(t, p)
+		var wg sync.WaitGroup
+		for _, id := range []string{"click-1", "click-2"} {
+			wg.Go(func() { runLoginTo(t, m, LoginRequest{Account: route.Account{ID: id}}) })
+		}
+		wg.Wait()
+		if n := len(m.Records()); n != 1 {
+			t.Fatalf("run %d: two sign-ins to one account at once added %d accounts, want 1", i, n)
+		}
 	}
 }

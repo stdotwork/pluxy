@@ -192,7 +192,8 @@ starts or its files change, and a revoked one is never run), so a turned-off quo
 again. A core that starts with that record starts no provider and hashes no program: it runs a provider on the first call that needs it, and
 hashes its files again only when one of those changed. A first-use start that finds changed files
 or another `describe` is refused until the config changes and core checks the package again. Background work never starts a stopped provider: account
-checks keep their results in `state/checks.json` and run again only for a new or changed account,
+checks keep their results in `state/checks.json` and run again only for a new or changed account or
+one signed in again,
 model lists are kept in `state/models.json` and refreshed while their provider runs (a request
 routes by the lists core has; only when no account it can use serves its model, or its chain's
 first step, does it wait for the first reads under way, and when no account serves the model at
@@ -356,7 +357,8 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   model list's `client_version` and the User-Agent) is the account's `codex_client_version` when set,
   else the newest version a Codex client sent through pluxy since the extension started (its catalog
   request's `client_version` or its `version` header), never older than the one the extension was
-  built with (`next/extensions/codex/clientversion.go`). The extension's per-model service tiers, verbosity and
+  built with; a version with another major number, or more than 50 minor versions past the built-in
+  one, is ignored (`next/extensions/codex/clientversion.go`). The extension's per-model service tiers, verbosity and
   reasoning clamp read the account's own entry (`supported_reasoning_levels`, `service_tiers`,
   `support_verbosity`, kept in the extension's memory per account each time its list is read) and
   fall back to that copy for a field the entry lacks or gives in a form the extension cannot read, a

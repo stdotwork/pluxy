@@ -298,7 +298,17 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	if l.reauth {
 		return m.signInAgain(l.account, l.registration, g)
 	}
-	if same, ok := m.sameAccount(l.extension, g); ok {
+	fields := l.fields
+	if len(g.Settings) > 0 {
+		var defaults, explicit map[string]json.RawMessage
+		_ = json.Unmarshal(g.Settings, &defaults)
+		_ = json.Unmarshal(fields.Settings, &explicit)
+		maps.Copy(defaults, explicit)
+		fields.Settings, _ = json.Marshal(defaults)
+	}
+	m.adding.Lock()
+	defer m.adding.Unlock()
+	if same, ok := m.sameAccount(l.extension, g, fields); ok {
 		log.Printf("credentials: a new sign-in is for account %s, which is already stored; no account was added", route.LogName(same.ID, same.Name()))
 		return &sameAccountError{id: same.ID, name: same.Name()}
 	}
@@ -311,14 +321,6 @@ func (m *Manager) finishLogin(l *login, g *protocol.Grant) error {
 	label := l.label
 	if label == "" {
 		label = g.Label
-	}
-	fields := l.fields
-	if len(g.Settings) > 0 {
-		var defaults, explicit map[string]json.RawMessage
-		_ = json.Unmarshal(g.Settings, &defaults)
-		_ = json.Unmarshal(fields.Settings, &explicit)
-		maps.Copy(defaults, explicit)
-		fields.Settings, _ = json.Marshal(defaults)
 	}
 	rec, err := m.store.Create(Record{ID: l.account, Extension: l.extension, State: StateActive, Label: label, Named: l.label != "", ProviderLabel: g.Label,
 		Identity: g.Identity, Account: fields, Credential: *g.Credential})
@@ -373,7 +375,7 @@ func (m *Manager) signInAgain(id, registration string, g *protocol.Grant) error 
 	}
 }
 
-func (m *Manager) sameAccount(extension string, g *protocol.Grant) (Record, bool) {
+func (m *Manager) sameAccount(extension string, g *protocol.Grant, fields route.Account) (Record, bool) {
 	if g == nil || g.Credential == nil {
 		return Record{}, false
 	}
@@ -387,11 +389,23 @@ func (m *Manager) sameAccount(extension string, g *protocol.Grant) (Record, bool
 			}
 			continue
 		}
-		if sameSecret(r.Credential, *g.Credential) {
+		if sameSecret(r.Credential, *g.Credential) && sameAddress(r.Account, fields) {
 			return r, true
 		}
 	}
 	return Record{}, false
+}
+
+func sameAddress(a, b route.Account) bool {
+	return a.ProxyURL == b.ProxyURL && settingText(a.Settings, "base_url") == settingText(b.Settings, "base_url")
+}
+
+func settingText(settings json.RawMessage, name string) string {
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(settings, &all)
+	var v string
+	_ = json.Unmarshal(all[name], &v)
+	return strings.TrimRight(v, "/")
 }
 
 func sameSecret(a, b protocol.Credential) bool {

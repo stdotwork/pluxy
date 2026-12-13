@@ -1450,7 +1450,8 @@ A sign-in is a login in progress, started by `POST /accounts` or `POST /accounts
   a new one. A label a person gave stays; the provider's follows the new sign-in.
 - A sign-in that adds an account (`POST /accounts`) and turns out to be for an account core already
   stores for the same extension (when both have an identity, every field of the stored one matches,
-  letter case aside; when either has none, the key or token is the same) adds nothing: it ends `failed` with the code `same_account`, and
+  letter case aside; when either has none, the key or token is the same and so are `base_url` and
+  `proxy_url`) adds nothing: it ends `failed` with the code `same_account`, and
   `same_as` names the stored account. Core keeps the new sign-in while it keeps the sign-in, so
   `POST /logins/{id}/update-account` can put it on that account instead.
 - A `login` is `{"id", "account", "name", "extension", "method", "state", "prompt", "error", "same_as", "from_this_computer"}`; `name` is the account's name once `state` is `done`. `state` is
