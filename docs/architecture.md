@@ -577,6 +577,9 @@ command. Text from a client or an upstream printed to a terminal goes through `w
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
 closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).
+`pluxy uninstall` (`next/cmd/pluxy/uninstall.go`) puts the coding tools back through `POST /setup/clients/{id}/disconnect`, removes the
+extensions through `DELETE /packages/{id}`, then removes the service or asks core to stop through `POST /stop`, and deletes the config's
+own folders last; it runs in the `pluxy` program, not in core, since core cannot remove the folder it runs from.
 
 The panel and the app are two builds of one UI kit, `next/ui/kit`, which calls the management API
 through `next/ui/kit/api`. The panel (`next/ui/panel`) runs in a browser with the management key;

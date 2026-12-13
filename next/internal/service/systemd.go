@@ -347,6 +347,7 @@ func (s *Systemd) Remove(ctx context.Context, config string) (Removed, error) {
 	if err := os.Remove(s.UnitPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return res, err
 	}
+	s.removeEmptyUnitDirs()
 	if _, err := s.ctl(ctx, "daemon-reload"); err != nil {
 		return res, err
 	}
@@ -359,6 +360,15 @@ func (s *Systemd) Remove(ctx context.Context, config string) (Removed, error) {
 		}
 	}
 	return res, nil
+}
+
+func (s *Systemd) removeEmptyUnitDirs() {
+	if os.Remove(s.UnitDir) != nil {
+		return
+	}
+	if parent := filepath.Dir(s.UnitDir); filepath.Base(parent) == "systemd" {
+		_ = os.Remove(parent)
+	}
 }
 
 func (s *Systemd) Control(ctx context.Context, verb string) error {
