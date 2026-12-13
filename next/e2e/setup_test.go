@@ -402,6 +402,51 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	}
 }
 
+func TestSetupScansTheOtherCodingTools(t *testing.T) {
+	t.Parallel()
+	tools := []struct{ id, name, program, says, version, config string }{
+		{"gemini-cli", "Gemini CLI", "gemini", "0.73.0", "0.73.0", homeShown("~/.gemini/.env")},
+		{"aider", "Aider", "aider", "aider 0.86.2", "0.86.2", homeShown("~/.aider.conf.yml")},
+		{"crush", "Crush", "crush", "crush version v1.0.0", "1.0.0", crushConfigShown()},
+		{"kilo", "Kilo CLI", "kilo", "7.8.40", "7.8.40", homeShown("~/.config/kilo/kilo.jsonc")},
+	}
+
+	t.Run("installed", func(t *testing.T) {
+		var fakeBins []string
+		for _, tool := range tools {
+			dir := t.TempDir()
+			writeFakeTool(t, dir, tool.program, tool.says)
+			fakeBins = append(fakeBins, dir)
+		}
+		_, client, _ := startSetupCore(t, isolatedSetupEnv(t.TempDir(), fakeBins...), filepath.Join(t.TempDir(), "config.json"), "")
+		sv := waitForSetupScan(t, client)
+		for _, tool := range tools {
+			c := clientByID(sv, tool.id)
+			if c.ID != tool.id || c.Name != tool.name || !c.Installed || c.Version != tool.version || c.Config != tool.config || c.State != "not-configured" || !c.CanConnect {
+				t.Errorf("%s = %+v, want installed, version %q, config %q, not-configured and connectable", tool.id, c, tool.version, tool.config)
+			}
+		}
+	})
+
+	t.Run("absent", func(t *testing.T) {
+		_, client, _ := startSetupCore(t, isolatedSetupEnv(t.TempDir(), t.TempDir()), filepath.Join(t.TempDir(), "config.json"), "")
+		sv := waitForSetupScan(t, client)
+		for _, tool := range tools {
+			c := clientByID(sv, tool.id)
+			if c.ID != tool.id || c.Name != tool.name || c.Installed || c.Version != "" || c.State != "not-configured" {
+				t.Errorf("%s = %+v, want listed, not installed and not-configured", tool.id, c)
+			}
+		}
+	})
+}
+
+func crushConfigShown() string {
+	if runtime.GOOS == "windows" {
+		return `%LOCALAPPDATA%\crush\crush.json`
+	}
+	return "~/.config/crush/crush.json"
+}
+
 func TestSetupScansDesktopTools(t *testing.T) {
 	t.Parallel()
 	tools := []struct{ id, name string }{

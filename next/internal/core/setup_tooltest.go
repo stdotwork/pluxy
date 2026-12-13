@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,12 @@ func toolTestRequestSpec(id, model string) (api, endpoint string, body []byte, e
 			"model":             model,
 			"input":             toolTestPrompt,
 			"max_output_tokens": toolTestMaxTokens,
+		}
+	case "gemini-cli":
+		api, endpoint = "gemini", "/v1beta/models/"+url.PathEscape(model)+":generateContent"
+		payload = map[string]any{
+			"contents":         []map[string]any{{"role": "user", "parts": []map[string]string{{"text": toolTestPrompt}}}},
+			"generationConfig": map[string]any{"maxOutputTokens": toolTestMaxTokens},
 		}
 	default:
 		api, endpoint = "chat", "/v1/chat/completions"
@@ -265,6 +272,24 @@ func extractToolTestReply(api string, body []byte) string {
 			if c.Type == "text" || c.Text != "" {
 				b.WriteString(c.Text)
 			}
+		}
+		return b.String()
+	case "gemini":
+		var resp struct {
+			Candidates []struct {
+				Content struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"content"`
+			} `json:"candidates"`
+		}
+		if json.Unmarshal(body, &resp) != nil || len(resp.Candidates) == 0 {
+			return ""
+		}
+		var b strings.Builder
+		for _, p := range resp.Candidates[0].Content.Parts {
+			b.WriteString(p.Text)
 		}
 		return b.String()
 	case "responses":

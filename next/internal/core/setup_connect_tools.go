@@ -47,8 +47,10 @@ func usableModel(tool, id string) bool {
 		return false
 	}
 	switch tool {
-	case "opencode":
+	case "opencode", "kilo":
 		return !strings.Contains(id, "#")
+	case "gemini-cli":
+		return !strings.ContainsAny(id, "\"'`#\\$")
 	case "omp":
 		return !strings.ContainsAny(id, ",") && !strings.HasPrefix(id, "@") && !strings.HasPrefix(id, "*")
 	case "hermes":
@@ -112,7 +114,7 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 	chosen := chosenModel(id, model, rb.Model, ids)
 	input := map[string]any{}
 	switch id {
-	case "opencode":
+	case "opencode", "kilo":
 		if chosen == "" {
 			return nil, "", noModelToStart(id)
 		}
