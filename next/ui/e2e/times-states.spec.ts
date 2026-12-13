@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
 
 test("a state shows in plain words, and core's own word for it nowhere", async ({ page }) => {
   const states = {
-    "relogin-1": ["signed_out", "Signed out"],
+    "relogin-1": ["signed_out", "Needs sign-in"],
     "used-up-1": ["exhausted", "Limit used up"],
     "off-1": ["off", "Turned off"],
     "fine-1": ["serving", "Serving"],

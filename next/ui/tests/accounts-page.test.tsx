@@ -427,7 +427,7 @@ test("an account pluxy cannot read sits in a section with no add link, says it c
   const page = await mount([reply(account("x", { extension: undefined, health: { state: "broken" } }))]);
   expect(rowNames(page.root)).toEqual(["x"]);
   expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["unreadable"]);
-  expect(page.text()).toContain("Can't be read");
+  expect(page.text()).toContain("Cannot be read");
   expect(factsText(page.root)).toBe("1 account · 1 needs you");
   expect(all(page.root, "a").some((n) => attr(n, "aria-label")?.startsWith("Add an account for"))).toBe(
     false,

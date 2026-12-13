@@ -254,8 +254,8 @@ func TestQuotaPiecesShowTheLastReadings(t *testing.T) {
 
 	pool := corePieceData[protocol.Meters](t, readPiecesReply(t, r.core, "slot=home.card").Pieces[0])
 	wantPool := []protocol.Meter{
-		{Label: echoFakeID + " · 5 hours", UsedPercent: num(40), ResetsAt: soon},
-		{Label: echoFakeID + " · credits", UsedPercent: num(25)},
+		{Label: "Echo · 5 hours", UsedPercent: num(40), ResetsAt: soon},
+		{Label: "Echo · credits", UsedPercent: num(25)},
 	}
 	if !reflect.DeepEqual(pool.Items, wantPool) {
 		t.Errorf("the pool = %s, want %s", mustJSON(t, pool.Items), mustJSON(t, wantPool))

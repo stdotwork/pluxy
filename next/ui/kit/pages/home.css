@@ -396,7 +396,7 @@
 
   .hq-mini {
     display: grid;
-    grid-template-columns: 3.6em minmax(0, 1fr) 2.8em 6.4em;
+    grid-template-columns: 3.6em minmax(0, 1fr) 4.8em 8.6em;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     font-size: var(--px-font-size-small);
@@ -436,6 +436,15 @@
   .hq-mini-left {
     font-weight: var(--px-font-weight-medium);
     text-align: end;
+  }
+
+  .hq-mini-word {
+    color: var(--px-color-text-muted);
+    font-weight: var(--px-font-weight-normal);
+  }
+
+  .hq-mini[data-low] .hq-mini-left {
+    color: var(--px-tone-warn-text);
   }
 
   .hq-balance {

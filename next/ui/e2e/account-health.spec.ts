@@ -53,7 +53,7 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   const row = accountRow(page, "shut-out-1");
   await expect(row).toHaveAttribute("data-status", "closed");
   await expect(row).toHaveAttribute("data-group", "needs");
-  await expect(row.locator('[data-part="state-chip"]')).toHaveText("Closed");
+  await expect(row.locator('[data-part="state-chip"]')).toHaveText("Closed by provider");
   await expect(row).toContainText("Local closed or suspended it. It was refused 3 times in a row.");
   await expect(page.locator('[data-part="account-facts"]')).toContainText("1 needs you");
   const turnOn = row.getByRole("button", { name: "Turn back on: shut-out-1", exact: true });
@@ -144,7 +144,7 @@ test("an account whose saved sign-in cannot be read says what to do and offers o
   const row = accountRow(page, "lost-1");
   await expect(row).toHaveAttribute("data-status", "unreadable");
   await expect(row).toHaveAttribute("data-group", "needs");
-  await expect(row.locator('[data-part="state-chip"]')).toHaveText("Can't be read");
+  await expect(row.locator('[data-part="state-chip"]')).toHaveText("Cannot be read");
   await row.getByRole("link", { name: "See what to do: lost-1" }).click();
   const main = page.getByRole("main");
   await expect(main).toContainText("pluxy can't read its saved sign-in. Remove it and add it again.");

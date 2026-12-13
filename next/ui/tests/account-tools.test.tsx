@@ -157,7 +157,7 @@ test("an account that needs signing in again offers Sign in again once, in the c
   const page = await open(account({ state: "reauth_required", refreshable: true }));
   const callout = parts(page.root, "account-callout")[0];
   expect(callout?.textContent).toContain("Claude ended its sign-in.");
-  expect(callout?.attributes.find((a) => a.name === "aria-label")?.value).toBe("Signed out");
+  expect(callout?.attributes.find((a) => a.name === "aria-label")?.value).toBe("Needs sign-in");
   const signIn = controls(page.root, "Sign in again");
   expect(signIn).toHaveLength(1);
   expect(signIn[0]?.attributes.find((a) => a.name === "href")?.value).toBe("#/accounts/acc-1/sign-in");
@@ -643,6 +643,29 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
     n.attributes.some((a) => a.name === "class" && a.value === "b-bar-tick"),
   );
   expect(ticks).toHaveLength(2);
+});
+
+test("the week card shows one-decimal success rate matching Home and Usage", async () => {
+  const page = await open(account(), undefined, {
+    usage: [
+      {
+        status: 200,
+        body: {
+          enabled: true,
+          total_requests: 86,
+          success_count: 83,
+          failure_count: 3,
+          success_rate: 83 / 86,
+          models: [{ name: "claude-sonnet", total_requests: 86, success_count: 83, failure_count: 3 }],
+          providers: [],
+          accounts: [],
+          keys: [],
+          series: [],
+        },
+      },
+    ],
+  });
+  expect(page.text()).toContain("86 requests · 96.5% succeeded");
 });
 
 test("when a provider reports no limits, the limits card names the provider and shows no meter", async () => {

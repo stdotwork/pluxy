@@ -148,7 +148,7 @@ test("a spend bar in a range with no known price says so instead of $0.00", () =
 
 test("an hourly bucket that starts before the first local day counts in that day", () => {
   const now = new Date(2026, 11, 3, 12);
-  const firstDay = new Date(2026, 10, 27);
+  const firstDay = new Date(2026, 10, 26);
   const bucket = {
     start: new Date(firstDay.getTime() - 30 * 60_000).toISOString(),
     requests: 2,

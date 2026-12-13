@@ -25,9 +25,6 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 	s := c.cur.Load()
 	installed := c.installedExtensions()
 	title := func(ext string) string {
-		if s == nil {
-			return ext
-		}
 		return c.providerTitle(s, ext)
 	}
 	return buildGlance(views, installed, title, now)
@@ -107,6 +104,38 @@ func windowLabel(seconds int64, fallback string) string {
 	return fallback
 }
 
+func kindRank(kind string) int {
+	switch kind {
+	case "":
+		return 0
+	case protocol.CredentialAPIKey:
+		return 1
+	}
+	return 2
+}
+
+func servingKinds(views []management.Account) map[string]string {
+	type best struct {
+		priority int
+		kind     string
+	}
+	picked := map[string]best{}
+	for _, a := range views {
+		if a.QuotaOnly {
+			continue
+		}
+		cur, ok := picked[a.Extension]
+		if !ok || a.Priority > cur.priority || (a.Priority == cur.priority && kindRank(a.Kind) > kindRank(cur.kind)) {
+			picked[a.Extension] = best{priority: a.Priority, kind: a.Kind}
+		}
+	}
+	kinds := make(map[string]string, len(picked))
+	for ext, b := range picked {
+		kinds[ext] = b.kind
+	}
+	return kinds
+}
+
 func buildGlance(views []management.Account, installed map[string]bool, title func(string) string, now time.Time) management.GlanceReply {
 	type provider struct {
 		title    string
@@ -114,6 +143,7 @@ func buildGlance(views []management.Account, installed map[string]bool, title fu
 		limits   map[string]*poolLimit
 	}
 	providers := map[string]*provider{}
+	serving := servingKinds(views)
 	needsYou := 0
 	for _, a := range views {
 		if accountNeedsYou(a, installed) {
@@ -123,23 +153,42 @@ func buildGlance(views []management.Account, installed map[string]bool, title fu
 		if a.Disabled || a.QuotaOnly || a.Quota == nil || a.Quota.Quota == nil {
 			continue
 		}
+		if want, ok := serving[a.Extension]; ok && a.Kind != want {
+			continue
+		}
+		var matched []struct {
+			limit protocol.QuotaLimit
+			pct   float64
+		}
+		for _, l := range glanceLimits(a.Quota.Quota.Limits) {
+			if pct, ok := usedPercent(l); ok {
+				matched = append(matched, struct {
+					limit protocol.QuotaLimit
+					pct   float64
+				}{l, pct})
+			}
+		}
+		if len(matched) == 0 {
+			continue
+		}
 		p := providers[a.Extension]
 		if p == nil {
 			p = &provider{title: title(a.Extension), limits: map[string]*poolLimit{}}
 			providers[a.Extension] = p
 		}
 		p.accounts++
-		for _, l := range glanceLimits(a.Quota.Quota.Limits) {
-			pct, ok := usedPercent(l)
-			if !ok {
-				continue
-			}
+		for _, m := range matched {
+			l := m.limit
 			pl := p.limits[l.ID]
 			if pl == nil {
-				pl = &poolLimit{label: cmp.Or(l.Label, l.ID)}
+				label := l.Label
+				if label == "" && l.WindowSeconds > 0 {
+					label = windowLabel(l.WindowSeconds, l.ID)
+				}
+				pl = &poolLimit{label: cmp.Or(label, l.ID)}
 				p.limits[l.ID] = pl
 			}
-			pl.members = append(pl.members, poolMember{left: leftPercent(pct), resetsAt: l.ResetsAt})
+			pl.members = append(pl.members, poolMember{left: leftPercent(m.pct), resetsAt: l.ResetsAt})
 		}
 	}
 	pools := make([]management.GlancePool, 0, len(providers))

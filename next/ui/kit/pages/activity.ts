@@ -428,10 +428,11 @@ export type Range = "24h" | "7d" | "30d";
 
 export const rangeDays = (range: Range) => (range === "7d" ? 7 : range === "30d" ? 30 : 0);
 
-export function usageSince(range: Range, now = new Date()): string {
-  if (range === "24h") return "24h";
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (rangeDays(range) - 1));
-  return start.toISOString();
+export const usageSince = (range: Range, _now?: Date): string => range;
+
+export function rangeStart(range: Range, now = new Date()): Date {
+  const hours = range === "24h" ? 24 : rangeDays(range) * 24;
+  return new Date(now.getTime() - hours * 3_600_000);
 }
 
 export interface Bar {
@@ -455,10 +456,17 @@ export function hourBars(series: UsageBucket[]): Bar[] {
 }
 
 export function localDays(series: UsageBucket[], days: number, now = new Date()): Bar[] {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const firstAt = new Date(now.getTime() - days * 86_400_000);
+  const start = new Date(firstAt.getFullYear(), firstAt.getMonth(), firstAt.getDate());
   const bars: Bar[] = [];
-  for (let i = days - 1; i >= 0; i--) {
+  for (
+    let d = start;
+    d.getTime() <= end.getTime();
+    d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+  ) {
     bars.push({
-      start: new Date(now.getFullYear(), now.getMonth(), now.getDate() - i),
+      start: d,
       requests: 0,
       failed: 0,
       tokens: 0,

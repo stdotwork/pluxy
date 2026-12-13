@@ -1387,8 +1387,8 @@ func TestCLIAccountMethodsAndList(t *testing.T) {
 		!strings.Contains(out, "cooling") || !strings.Contains(out, "rate limited") {
 		t.Fatalf("account list: code=%d out=%q err=%q, want the name column", code, out, errOut)
 	}
-	if !strings.Contains(out, "42% 5-hour limit") || strings.Contains(out, "Code review") {
-		t.Fatalf("account list: %q, want the most used window, not a feature's", out)
+	if !strings.Contains(out, "58% left (5-hour limit)") || strings.Contains(out, "Code review") {
+		t.Fatalf("account list: %q, want the tightest window as left%%, not a feature's", out)
 	}
 }
 
@@ -1402,9 +1402,9 @@ func TestCLIAccountQuotaHistory(t *testing.T) {
 		t.Fatalf("quota-history: code=%d query=%q err=%q", code, query, errOut)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 3 || !strings.Contains(lines[1], "check") || !strings.Contains(lines[1], "5-hour limit 40%, Weekly limit 7%") ||
-		!strings.Contains(lines[2], "reply") || !strings.Contains(lines[2], "5-hour limit 42%") {
-		t.Fatalf("quota-history printed %q, want the two readings oldest first with their windows", out)
+	if len(lines) != 3 || !strings.Contains(lines[0], "LEFT") || !strings.Contains(lines[1], "check") || !strings.Contains(lines[1], "5-hour limit 60% left, Weekly limit 93% left") ||
+		!strings.Contains(lines[2], "reply") || !strings.Contains(lines[2], "5-hour limit 58% left") {
+		t.Fatalf("quota-history printed %q, want the two readings oldest first with their windows as left%%", out)
 	}
 }
 
@@ -1412,8 +1412,8 @@ func TestCLIAccountQuotaFormat(t *testing.T) {
 	f := newFakeAccountCore(t)
 	out, errOut, code := f.run("account", "quota", "work")
 	reset := time.Unix(2_000_000_000, 0).Local().Format("2006-01-02 15:04")
-	if code != 0 || !strings.Contains(out, "plan: Test plan") || !strings.Contains(out, "42%") ||
-		!strings.Contains(out, "7.13%") || !strings.Contains(out, "5 hours") || !strings.Contains(out, "7 days") ||
+	if code != 0 || !strings.Contains(out, "plan: Test plan") || !strings.Contains(out, "LEFT") ||
+		!strings.Contains(out, "58% left") || !strings.Contains(out, "93% left") || !strings.Contains(out, "5 hours") || !strings.Contains(out, "7 days") ||
 		!strings.Contains(out, "resets:\n  Full reset, cr-1, expires ") || !strings.Contains(out, "  Weekly reset, cr-2, 2 left, not usable: being used\n") || strings.Contains(out, "Manual resets") || !strings.Contains(out, reset) ||
 		!strings.Contains(out, "1,425 / 20,000 requests") || strings.Contains(out, "limits[") {
 		t.Fatalf("account quota: code=%d out=%q err=%q", code, out, errOut)

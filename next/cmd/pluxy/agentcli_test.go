@@ -223,7 +223,15 @@ func TestAccountShowAndGlance(t *testing.T) {
 	if code != exitOK || errOut != "" || len(got) != 1 || got[0].path != "/glance" {
 		t.Fatalf("glance: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
-	mustContain(t, "glance", out, "2 accounts need you", "Claude", "5 hours", "40%")
+	mustContain(t, "glance", out, "2 accounts need you", "Claude", "5 hours", "40% left")
+	out, errOut, code, _ = runRecording(t, `{"needs_you":0,"pools":[]}`, "glance")
+	if code != exitOK || errOut != "" || !strings.Contains(out, "Nothing needs you") {
+		t.Fatalf("glance zero: exit %d, out %q, stderr %q", code, out, errOut)
+	}
+	out, errOut, code, _ = runRecording(t, `{"needs_you":1,"pools":[]}`, "glance")
+	if code != exitOK || errOut != "" || !strings.Contains(out, "1 account needs you") {
+		t.Fatalf("glance one: exit %d, out %q, stderr %q", code, out, errOut)
+	}
 }
 
 func TestLabelsReachCoreFromAddAndConnect(t *testing.T) {
@@ -265,6 +273,13 @@ func TestUsageByKeyShowsNamesAndRequestsWithNoKey(t *testing.T) {
 	if len(lastRow) < 4 || lastRow[0] != "20" || lastRow[1] != "10" || lastRow[2] != "10" || lastRow[3] != "5" {
 		t.Errorf("the no-key row = %v, want 20 requests, 10 failed, 10 input, 5 output:\n%s", lastRow, out)
 	}
+	acctReply := `{"enabled":true,"by":"account","total_requests":12,"success_count":10,"failure_count":2,"tokens":{"input_tokens":100,"output_tokens":50},` +
+		`"breakdown":[{"name":"work","label":"Work","provider":"pluxy/claude","total_requests":10,"failure_count":0,"tokens":{"input_tokens":100,"output_tokens":50}}]}`
+	out, errOut, code, _ = runRecording(t, acctReply, "usage", "--by", "account")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("usage --by account: exit %d: %s", code, errOut)
+	}
+	mustContain(t, "usage --by account", out, "Work (work)", noAccount)
 }
 
 func TestCompletionOffersCommandsAndFlags(t *testing.T) {

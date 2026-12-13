@@ -18,14 +18,14 @@ const t = strings("parts.status", {
   serving: "Serving",
   coolingDown: "Cooling down",
   usedUp: "Limit used up",
-  signedOut: "Signed out",
+  signedOut: "Needs sign-in",
   keyRefused: "Key refused",
   waitingForHome: "Waiting for home",
-  closed: "Closed",
+  closed: "Closed by provider",
   onHold: "On hold",
   refused: "Refused",
-  unreadable: "Can't be read",
-  serviceStopped: "Service stopped",
+  unreadable: "Cannot be read",
+  serviceStopped: "Provider stopped",
   turnedOff: "Turned off",
   keptAside: "Kept aside",
   quotaOnly: "Quota only",
@@ -210,6 +210,32 @@ export function keptAside(a: Account, servingKind: string | null | undefined): b
 
 function packageOf(a: Account, packages: StatusContext["packages"]) {
   return a.extension ? packages?.find((p) => p.id === a.extension) : undefined;
+}
+
+export function statusWord(a: Account, c: Condition): string {
+  switch (c.kind) {
+    case "off":
+      return t("turnedOff");
+    case "broken":
+      return t("unreadable");
+    case "needs_login":
+      return a.source !== "home" && (a.source === "config" || a.kind === "api_key")
+        ? t("keyRefused")
+        : t("signedOut");
+    case "banned":
+      if (a.state === "on_hold") return t("onHold");
+      return (a.health?.failures?.code ?? "account_closed") === "account_closed" ? t("closed") : t("refused");
+    case "no_provider":
+      return t("serviceStopped");
+    case "exhausted":
+      return t("usedUp");
+    case "waiting_for_home":
+      return t("waitingForHome");
+    case "cooling":
+      return t("coolingDown");
+    case "serving":
+      return t("serving");
+  }
 }
 
 export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly QuotaLimit[]): AccountStatus {

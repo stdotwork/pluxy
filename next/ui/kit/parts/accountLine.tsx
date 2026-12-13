@@ -217,6 +217,8 @@ export function AccountLine(props: {
   const href = accountHref(a.id);
   const ids = [...accountIdentities(a), a.id];
   const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
+  const hasReading = props.windows.some((w) => w.member?.usedPercent !== undefined);
+  const waitingBars = s.group === "waiting" && hasReading;
   const bars = (quiet || s.kind === "quota_only") && props.windows.length > 0;
   const plain = quiet && props.windows.length === 0;
   return (
@@ -263,7 +265,16 @@ export function AccountLine(props: {
             {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: props.windowsState })}
           </span>
         ) : (
-          <StatusLine status={s} ids={ids} chip={s.kind !== "serving" && s.kind !== "kept_aside"} />
+          <>
+            <StatusLine status={s} ids={ids} chip={s.kind !== "serving" && s.kind !== "kept_aside"} />
+            {waitingBars && (
+              <span class="al-windows">
+                {props.windows.map((w) => (
+                  <MiniWindow key={w.seconds} label={w.label} member={w.member} now={props.now} />
+                ))}
+              </span>
+            )}
+          </>
         )}
       </span>
       <span class="al-act">
