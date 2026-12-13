@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -240,5 +243,176 @@ func TestPackClientsFlagConflictsAndMissingProgram(t *testing.T) {
 	}
 	if _, _, err := packed(t, root, "-clients", t.TempDir()); err == nil || !strings.Contains(err.Error(), "pluxy/codex-setup: its program for ") {
 		t.Errorf("-clients with empty programs dir: %v", err)
+	}
+	other := "linux/arm64"
+	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
+		other = "linux/amd64"
+	}
+	if _, _, err := packed(t, root, "-platforms", other, "-clients", "build"); err == nil || !strings.Contains(err.Error(), "-clients build builds only for the host platform") {
+		t.Errorf("-clients build for non-host platform: %v", err)
+	}
+	if _, _, err := packed(t, root, "-core-platform", runtime.GOOS+"/"+runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "-core-platform and -core-ldflags need -core") {
+		t.Errorf("-core-platform without -core: %v", err)
+	}
+	if _, _, err := packed(t, root, "-core-ldflags", "-X a=b"); err == nil || !strings.Contains(err.Error(), "-core-platform and -core-ldflags need -core") {
+		t.Errorf("-core-ldflags without -core: %v", err)
+	}
+	if _, _, err := packed(t, root, "-dir", t.TempDir(), "-core"); err == nil || !strings.Contains(err.Error(), "-core cannot be used with -dir") {
+		t.Errorf("-core with -dir: %v", err)
+	}
+	if _, _, err := packed(t, root, "-app-tools", programs, "-core"); err == nil || !strings.Contains(err.Error(), "-core cannot be used with -app-tools") {
+		t.Errorf("-core with -app-tools: %v", err)
+	}
+	if _, _, err := packed(t, root, "-core", "-clients", programs, "-core-platform", other); err == nil || !strings.Contains(err.Error(), "is not among -platforms") {
+		t.Errorf("-core-platform not in -platforms: %v", err)
+	}
+}
+
+func fakeCoreModule(t *testing.T) string {
+	t.Helper()
+	root := fakeModule(t)
+	write := func(name, body string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module github.com/stdotwork/pluxy/next\n\ngo 1.24\n")
+	write("internal/buildinfo/buildinfo.go", "package buildinfo\n\nvar (\n\tVersion string\n\tBundledIndex string\n)\n")
+	write("cmd/pluxy/main.go", `package main
+
+import (
+	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
+)
+
+func main() {
+	fmt.Printf("%s %s\n", buildinfo.Version, buildinfo.BundledIndex)
+}
+`)
+	return root
+}
+
+func TestPackCoreStampsBundledIndexAndLdflags(t *testing.T) {
+	root := fakeCoreModule(t)
+	programs := t.TempDir()
+	writeClientTool(t, root, programs, "codex", "pluxy/codex-setup", "Codex CLI", "Points Codex CLI at pluxy.", kindClient, "bin/codex-setup")
+
+	ix, out, err := packed(t, root, "-core", "-clients", programs, "-core-ldflags", "-X "+buildinfoPackage+".Version=9.8.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ix.Packages["pluxy/codex-setup"]; !ok {
+		t.Fatalf("missing pluxy/codex-setup in %v", ix.Packages)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "bundled", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	wantDigest := hex.EncodeToString(sum[:])
+
+	name := "pluxy"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	got, err := exec.Command(filepath.Join(out, name)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running built core: %v: %s", err, got)
+	}
+	if want := "9.8.7 " + wantDigest; strings.TrimSpace(string(got)) != want {
+		t.Fatalf("core printed %q, want %q", strings.TrimSpace(string(got)), want)
+	}
+}
+
+func TestPackCoreBuildsClientsFromSourceByDefault(t *testing.T) {
+	root := fakeCoreModule(t)
+	writeClientTool(t, root, t.TempDir(), "claude-code", "pluxy/claude-code", "Claude Code", "Points Claude Code at pluxy.", kindClient, "bin/claude-code")
+
+	fakeBinDir := t.TempDir()
+	cargoName := "cargo"
+	if runtime.GOOS == "windows" {
+		cargoName += ".exe"
+	}
+	cargoSrc := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cargoSrc, "go.mod"), []byte("module example.com/fakecargo\n\ngo 1.24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const fakeCargo = `package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+func main() {
+	var target string
+	var bins []string
+	for i := 1; i < len(os.Args); i++ {
+		switch os.Args[i] {
+		case "--target-dir":
+			i++
+			target = os.Args[i]
+		case "--bin":
+			i++
+			bins = append(bins, os.Args[i])
+		}
+	}
+	dir := filepath.Join(target, "release")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		os.Exit(1)
+	}
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	for _, b := range bins {
+		if err := os.WriteFile(filepath.Join(dir, b+ext), []byte("built-"+b), 0o755); err != nil {
+			os.Exit(1)
+		}
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(cargoSrc, "main.go"), []byte(fakeCargo), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	buildCmd := exec.Command("go", "build", "-o", filepath.Join(fakeBinDir, cargoName), ".")
+	buildCmd.Dir = cargoSrc
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("building fake cargo: %v: %s", err, out)
+	}
+
+	t.Setenv("PATH", fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CARGO_TARGET_DIR", filepath.Join(t.TempDir(), "cargo-target"))
+
+	ix, out, err := packed(t, root, "-core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ix.Packages["pluxy/claude-code"]; !ok {
+		t.Fatalf("missing pluxy/claude-code in %v", ix.Packages)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "bundled", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	wantDigest := hex.EncodeToString(sum[:])
+
+	name := "pluxy"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	got, err := exec.Command(filepath.Join(out, name)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("running built core: %v: %s", err, got)
+	}
+	if strings.TrimSpace(string(got)) != wantDigest {
+		t.Fatalf("core printed %q, want %q", strings.TrimSpace(string(got)), wantDigest)
 	}
 }

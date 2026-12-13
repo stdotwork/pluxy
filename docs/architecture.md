@@ -10,7 +10,7 @@ folder is named.
 | Folder | What it holds |
 | --- | --- |
 | `next/cmd/pluxy` | The `pluxy` program: `serve` runs core, every other command calls the management API |
-| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
+| `next/cmd/pluxy-pack` | Packs extensions into release archives and a registry index (`-out <dir>` writes `<dir>/bundled/index.json`; `-clients <programs>` or `-clients build` also packs the `client` coding-tool add-ons from `next/app-tools` into `<dir>/bundled/`, `-core` also builds core stamped with the index digest and packs the coding-tool add-ons unless `-clients` is given, and `-app-tools <programs>` packs `next/app-tools` into `<dir>/app-tools/index.json`) |
 | `next/cmd/pluxy-bench` | The latency and memory benchmark; `-check` is the CI budget check |
 | `next/cmd/pluxy-commentcheck` | The CI check that fails a change adding a comment `AGENTS.md` does not allow (`make comment-check`) |
 | `next/internal/` | Core's packages (below) |
