@@ -3,7 +3,9 @@ mod config;
 use config::{Checked, Model, Settings};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
-use pluxy_setup::{check_base_url, check_key, one_target, pinned_read};
+use pluxy_setup::{
+    check_base_url, check_key, make_folder, one_target, pinned_read, require_folder,
+};
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -27,7 +29,13 @@ const TARGETS: &str = "targets holds the one config file";
 
 fn selection(input: &Value) -> Result<Selection, Error> {
     match input.get("targets") {
-        None => Ok(Selection::File(default_file()?)),
+        None => {
+            let file = default_file()?;
+            if let Some(folder) = file.parent() {
+                require_folder(folder, "Grok Build's folder")?;
+            }
+            Ok(Selection::File(file))
+        }
         Some(_) => one_target(input, TARGETS, Selection::from_json),
     }
 }
@@ -162,6 +170,15 @@ impl Handler for Grok {
                 })?;
                 v["settings"] = settings_of(bytes.as_deref(), input["base_url"].as_str());
                 Ok(v)
+            }
+            "folders" => {
+                let folder = default_file()?
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default();
+                let created = make_folder(&folder)
+                    .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
+                Ok(json!({"created": created, "folder": folder}))
             }
             "apply" => {
                 let pin = one_target(input, TARGETS, Pin::from_json)?;

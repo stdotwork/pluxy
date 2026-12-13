@@ -119,17 +119,13 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 		return management.ClientTestResult{}, err
 	}
 
-	var read toolSettings
-	if connectable(id) {
-		var readErr error
-		_, read, readErr = c.readTool(ctx, id, spec.name, userHomeDir())
-		if errors.Is(readErr, errAddonNotInstalled) {
-			readErr = &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-				"pluxy reads what %s sends through its add-on %s, which is not installed: connect %s first, or give key_id", spec.name, clientPackages[id], id)}
-		}
-		if readErr != nil && keyID == "" {
-			return management.ClientTestResult{}, fileError(readErr)
-		}
+	_, read, readErr := c.readTool(ctx, id, spec.name, userHomeDir())
+	if errors.Is(readErr, errAddonNotInstalled) {
+		readErr = &editError{http.StatusConflict, "conflict", fmt.Sprintf(
+			"pluxy reads what %s sends through its add-on %s, which is not installed: connect %s first, or give key_id", spec.name, clientPackages[id], id)}
+	}
+	if readErr != nil && keyID == "" {
+		return management.ClientTestResult{}, fileError(readErr)
 	}
 
 	keys := c.Config().ClientKeys
@@ -141,9 +137,14 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 			return management.ClientTestResult{}, &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", keyID)}
 		}
 		key = keys[i]
-	case connectable(id):
+	default:
 		if read.KeySHA256 != "" {
 			if i := slices.IndexFunc(keys, func(k string) bool { return keySHA256(k) == read.KeySHA256 }); i >= 0 {
+				key = keys[i]
+			}
+		}
+		if rec, err := c.setup.record(id); key == "" && err == nil && rec != nil && rec.KeyID != "" {
+			if i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
 				key = keys[i]
 			}
 		}
@@ -151,9 +152,6 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 			return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",
 				fmt.Sprintf("%s's settings hold no key pluxy knows; connect it first", spec.name)}
 		}
-	default:
-		return management.ClientTestResult{}, &editError{http.StatusUnprocessableEntity, "invalid_request",
-			fmt.Sprintf("pluxy cannot tell which key %s sends; give key_id", spec.name)}
 	}
 	kv := c.keyView(key)
 

@@ -4,7 +4,9 @@ use hermes::{yaml11_not_text, Settings};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::yaml::Product;
-use pluxy_setup::{check_base_url_with, check_key_with, pinned_read, targets};
+use pluxy_setup::{
+    check_base_url_with, check_key_with, make_folder, pinned_read, require_folder, targets,
+};
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -98,9 +100,9 @@ fn selection(input: &Value) -> Result<[Selection; 1], Error> {
             root,
         }]);
     }
-    Ok([Selection::File(
-        default_home(std::env::consts::OS, &env)?.join(CONFIG),
-    )])
+    let home = default_home(std::env::consts::OS, &env)?;
+    require_folder(&home, "Hermes Agent's home folder")?;
+    Ok([Selection::File(home.join(CONFIG))])
 }
 
 fn config_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
@@ -165,6 +167,12 @@ impl Handler for Hermes {
                 })?;
                 v["config"] = config_of(bytes.as_deref(), input["base_url"].as_str());
                 Ok(v)
+            }
+            "folders" => {
+                let folder = default_home(std::env::consts::OS, &env)?;
+                let created = make_folder(&folder)
+                    .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
+                Ok(json!({"created": created, "folder": folder}))
             }
             "apply" => {
                 let pins = targets::<_, 1>(input, TARGETS, Pin::from_json)?;

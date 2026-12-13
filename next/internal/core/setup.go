@@ -924,21 +924,21 @@ var clientSpecs = []clientProbeSpec{
 		paths:     func(string) []string { return nil },
 		apps:      func(home string) []string { return claudeDesktopApps(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")) },
 		noVersion: true,
-		inspect:   unreadConfig(claudeDesktopConfigDisplay(runtime.GOOS)),
+		display:   claudeDesktopConfigDisplay(runtime.GOOS),
 	},
 	{
 		id:      "grok-build",
 		name:    "Grok Build",
 		program: "grok",
 		paths:   func(home string) []string { return grokPaths(runtime.GOOS, home) },
-		inspect: unreadConfig(displayPath("~/.grok/config.toml")),
+		display: displayPath("~/.grok/config.toml"),
 	},
 	{
 		id:      "hermes",
 		name:    "Hermes Agent",
 		program: "hermes",
 		paths:   func(home string) []string { return hermesPaths(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")) },
-		inspect: unreadConfig(hermesConfigDisplay(runtime.GOOS)),
+		display: hermesConfigDisplay(runtime.GOOS),
 	},
 }
 
@@ -1012,10 +1012,6 @@ func hermesConfigDisplay(goos string) string {
 		return `%LOCALAPPDATA%\hermes\config.yaml`
 	}
 	return "~/.hermes/config.yaml"
-}
-
-func unreadConfig(display string) func(home, coreURL string) (string, string) {
-	return func(string, string) (string, string) { return display, stateUnchecked }
 }
 
 func exeName(name string) string {

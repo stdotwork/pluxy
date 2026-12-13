@@ -122,8 +122,8 @@ func TestToolTestErrors(t *testing.T) {
 	}
 
 	rec = manageCall(t, h, http.MethodPost, "/setup/clients/opencode/test", "")
-	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "invalid_request" {
-		t.Errorf("opencode without key_id = %d %s, want 422 invalid_request", rec.Code, rec.Body)
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" {
+		t.Errorf("opencode without key_id and without its add-on = %d %s, want 409 conflict", rec.Code, rec.Body)
 	}
 
 	rec = manageCall(t, h, http.MethodPost, "/setup/clients/opencode/test", `{"key_id":"no-such-key"}`)
@@ -208,5 +208,34 @@ func TestToolTestUsesTheModelClaudeCodeSends(t *testing.T) {
 		if got := read.fileModel("claude-code"); got != c.want {
 			t.Errorf("fileModel(%s) = %q, want %q", c.settings, got, c.want)
 		}
+	}
+}
+
+func TestToolTestAfterConnectingEveryOtherTool(t *testing.T) {
+	for _, tc := range connectCases {
+		t.Run(tc.tool, func(t *testing.T) {
+			connectHome(t)
+			r := startEchoCore(t, func(doc map[string]any) {
+				doc["listen"] = "127.0.0.1:8317"
+				ext := doc["extension"].(map[string]any)
+				accounts := ext["accounts"].([]any)
+				accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5", "gpt-6.1-codex"}
+			})
+			h := r.core.Management()
+			installClientTools(t, h, tc.crate)
+			connected := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", "")
+			var conn management.ClientConnection
+			if err := json.Unmarshal(connected.Body.Bytes(), &conn); connected.Code != http.StatusOK || err != nil || conn.Key == nil {
+				t.Fatalf("connect %s = %d %s", tc.tool, connected.Code, connected.Body)
+			}
+			rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/test", "")
+			var reply management.ClientTestReply
+			if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil {
+				t.Fatalf("test %s = %d %s", tc.tool, rec.Code, rec.Body)
+			}
+			if !reply.Result.OK || reply.Result.KeyID != conn.Key.ID || reply.Result.Model != conn.Model {
+				t.Errorf("test result = %+v, want the connected key %s and model %q", reply.Result, conn.Key.ID, conn.Model)
+			}
+		})
 	}
 }

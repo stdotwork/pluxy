@@ -128,8 +128,11 @@ func TestClientConnect(t *testing.T) {
 	}
 
 	var apiErr *mgmt.APIError
-	if _, err := client.ConnectClient(ctx, "opencode", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
-		t.Errorf("connect opencode: %v", err)
+	if _, err := client.ConnectClient(ctx, "opencode", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity {
+		t.Errorf("connect opencode with no served model: %v", err)
+	}
+	if _, err := client.ConnectClient(ctx, "vim", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
+		t.Errorf("connect vim: %v", err)
 	}
 
 	off, err := client.DisconnectClient(ctx, "claude-code")

@@ -67,7 +67,8 @@ Install a provider and add an account. `./pluxy ext available` lists the provide
 
 `account add` asks for the API key on standard input. Then print what to put in a coding tool's
 settings (`codex`, `opencode`, `pi` and `omp` work too; `./pluxy client connect claude-code` writes
-the file for you):
+the file for you, and does the same for `opencode`, `pi`, `omp`, `codex`, `hermes`, `grok-build` and
+`claude-desktop`):
 
 ```bash
 ./pluxy client show claude-code

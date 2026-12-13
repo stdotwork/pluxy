@@ -39,8 +39,28 @@ type errNotOurs struct{ why string }
 func (e *errNotOurs) Error() string { return e.why }
 
 var clientPackages = map[string]string{
-	"claude-code": "pluxy/claude-code",
-	"codex":       "pluxy/codex-setup",
+	"claude-code":    "pluxy/claude-code",
+	"codex":          "pluxy/codex-setup",
+	"opencode":       "pluxy/opencode",
+	"pi":             "pluxy/pi-setup",
+	"omp":            "pluxy/omp-setup",
+	"claude-desktop": "pluxy/claude-desktop",
+	"grok-build":     "pluxy/grok-setup",
+	"hermes":         "pluxy/hermes-setup",
+}
+
+var connectNames = map[string]string{
+	"claude-desktop": "claude-desktop", "pluxy/claude-desktop": "claude-desktop",
+	"grok-build": "grok-build", "grok": "grok-build", "pluxy/grok-setup": "grok-build",
+	"hermes": "hermes", "hermes-agent": "hermes", "pluxy/hermes-setup": "hermes",
+}
+
+func connectToolID(tool string) (string, bool) {
+	if id, ok := clientSnippetID(tool); ok {
+		return id, connectable(id)
+	}
+	id, ok := connectNames[strings.ToLower(strings.TrimSpace(tool))]
+	return id, ok
 }
 
 type toolRecord struct {
@@ -48,6 +68,8 @@ type toolRecord struct {
 	Tool   string    `json:"tool"`
 	At     time.Time `json:"at"`
 	KeyID  string    `json:"key_id,omitempty"`
+
+	AddonInstalled bool `json:"addon_installed,omitempty"`
 }
 
 func connectable(tool string) bool {
@@ -147,8 +169,8 @@ func (m *setupManager) markConnect(clients []management.SetupClient) {
 }
 
 func canonicalTool(tool string) (string, management.SetupClient, error) {
-	id, ok := clientSnippetID(tool)
-	if !ok || !connectable(id) {
+	id, ok := connectToolID(tool)
+	if !ok {
 		return "", management.SetupClient{}, &editError{http.StatusNotFound, "not_found",
 			fmt.Sprintf("pluxy cannot connect %q itself (it can connect: %s)", tool, strings.Join(connectableTools(), ", "))}
 	}
@@ -158,9 +180,9 @@ func canonicalTool(tool string) (string, management.SetupClient, error) {
 
 func connectableTools() []string {
 	var out []string
-	for _, id := range ClientSnippetTools {
-		if connectable(id) {
-			out = append(out, id)
+	for _, spec := range clientSpecs {
+		if connectable(spec.id) {
+			out = append(out, spec.id)
 		}
 	}
 	return out
@@ -274,7 +296,38 @@ type toolPreview struct {
 	Targets      []toolTarget    `json:"targets"`
 	Edited       []bool          `json:"edited"`
 	Settings     json.RawMessage `json:"settings"`
+	Config       json.RawMessage `json:"config"`
+	Pi           json.RawMessage `json:"pi"`
 	CreateFolder any             `json:"create_folder"`
+}
+
+func (p toolPreview) readBack() json.RawMessage {
+	for _, raw := range []json.RawMessage{p.Settings, p.Config, p.Pi} {
+		if len(raw) > 0 {
+			return raw
+		}
+	}
+	return nil
+}
+
+func hasOperation(tool *host.AppTool, id string) bool {
+	return slices.ContainsFunc(tool.App.Operations, func(o host.AppOperation) bool { return o.ID == id })
+}
+
+func foldersMissing(tool *host.AppTool, err error) bool {
+	var te *host.AppToolError
+	return errors.As(err, &te) && !te.Unknown && te.Code == "not_found" && hasOperation(tool, "folders")
+}
+
+func previewMaking(ctx context.Context, tool *host.AppTool, input map[string]any) (toolPreview, error) {
+	p, err := previewTool(ctx, tool, input)
+	if !foldersMissing(tool, err) {
+		return p, err
+	}
+	if _, err := tool.Call(ctx, "folders", map[string]any{}, nil); err != nil {
+		return toolPreview{}, err
+	}
+	return previewTool(ctx, tool, input)
 }
 
 type toolTarget struct {
@@ -406,7 +459,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		}
 		return input, startup, nil
 	}
-	return nil, "", fmt.Errorf("pluxy has no connect form for %s", id)
+	return c.toolConnectInput(id, model, p, served)
 }
 
 func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (management.ClientConnection, error) {
@@ -427,11 +480,22 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
+	if err := c.requireModel(ctx, id, client.Name, model); err != nil {
+		return management.ClientConnection{}, err
+	}
+	_, had := c.cur.Load().pkgs[clientPackages[id]]
 	prog, err := c.clientTool(ctx, id, client.Name, home, true)
 	if err != nil {
 		return management.ClientConnection{}, err
 	}
-	p, err := previewTool(ctx, prog, c.connectPreviewInput(ctx, id, home, baseURL))
+	installed := !had || (rec != nil && rec.AddonInstalled)
+	keep := false
+	defer func() {
+		if !had && !keep {
+			c.removeAddon(id)
+		}
+	}()
+	p, err := previewMaking(ctx, prog, c.connectPreviewInput(ctx, id, home, baseURL))
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
@@ -454,7 +518,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 		key = "sk-" + newKey()
 		keyID, made = c.keyID(key), true
 	}
-	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID}
+	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID, AddonInstalled: installed}
 	if err := c.setup.saveRecord(id, next); err != nil {
 		return management.ClientConnection{}, err
 	}
@@ -480,6 +544,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	input["targets"] = p.Targets
 	input["base_url"] = baseURL
 	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
+	keep = err == nil || !knownRefusal(err)
 	if err != nil {
 		if knownRefusal(err) {
 			undo()
@@ -576,11 +641,21 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	if rec.KeyID != "" && !c.keyInRecords(rec.KeyID) {
 		reply.KeyRemoved = c.removeClientKey(rec.KeyID, false)
 	}
+	if rec.AddonInstalled {
+		c.removeAddon(id)
+	}
 	log.Printf("setup: disconnected %s with %s: %s", client.Name, prog.ID, joinPaths(reply.Files))
 	coreURL := coreAddress(listen, tlsEnable)
 	c.setup.refreshClient(ctx, id, home, coreURL)
 	reply.Client = c.clientNow(ctx, id, home, coreURL)
 	return reply, nil
+}
+
+func (c *Core) removeAddon(tool string) {
+	pkg := clientPackages[tool]
+	if err := c.RemovePackage(pkg, false); err != nil {
+		log.Printf("setup: removing %s, which connecting %s installed: %v", pkg, tool, err)
+	}
 }
 
 func (c *Core) forgetConnect(id, name string, earlier bool) error {

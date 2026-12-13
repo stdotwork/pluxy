@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,11 +32,14 @@ func (c *Core) readTool(ctx context.Context, id, name, home string) (string, too
 		return "", toolSettings{}, err
 	}
 	p, err := previewTool(ctx, prog, map[string]any{})
+	if foldersMissing(prog, err) {
+		return "", toolSettings{State: stateNotConfigured}, nil
+	}
 	if err != nil {
 		return "", toolSettings{}, err
 	}
 	var s toolSettings
-	if err := json.Unmarshal(p.Settings, &s); err != nil {
+	if err := json.Unmarshal(p.readBack(), &s); err != nil {
 		return "", toolSettings{}, err
 	}
 	return homePath(home, p.Targets[0].Target), s, nil
@@ -45,6 +49,7 @@ func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, cor
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	cfg, s, err := c.readTool(ctx, spec.id, spec.name, home)
+	cfg = cmp.Or(cfg, spec.display)
 	switch {
 	case errors.Is(err, errAddonNotInstalled):
 		return spec.display, stateNotConfigured
@@ -67,14 +72,15 @@ func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, cor
 }
 
 func pointsAtCore(tool, address, coreURL string) bool {
-	if tool == "codex" {
+	switch tool {
+	case "codex", "hermes", "grok-build":
 		return atCoreV1(address, coreURL)
 	}
 	return atCore(address, coreURL)
 }
 
 func (s toolSettings) fileModel(tool string) string {
-	if tool == "codex" {
+	if tool != "claude-code" && tool != "claude-desktop" {
 		return strings.TrimSpace(s.Model)
 	}
 	roles := map[string]string{"best": s.Opus, "opus": s.Opus, "sonnet": s.Sonnet, "haiku": s.Haiku, "fable": s.Fable, "opusplan": s.Sonnet}

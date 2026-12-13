@@ -448,7 +448,7 @@ only on `POST /setup/scan`.
 | `POST /setup/switch` | Moves from a CLIProxyAPI setup on core's machine to pluxy: imports it, stops it and answers on its address; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
 | `POST /setup/switch/back` | Undoes the switch; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
-| `POST /setup/clients/{tool}/connect` | Points Claude Code or Codex on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/clients/{tool}/connect` | Points a coding tool on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
@@ -477,18 +477,20 @@ only on `POST /setup/scan`.
 shell that system has. On `windows`, core names a file under the user's folder as `%USERPROFILE%\...`, in `config` here and in the
 paths of the paste text and of `connect` and `disconnect`, where other systems have `~/...`.
 
-`GET /setup` adds to each client `can_connect` (core can write its settings itself: `claude-code` and
-`codex`, unless `refused`) and `connected_by_pluxy` (core connected it and keeps the file as it was);
-both are left out when false.
+`GET /setup` adds to each client `can_connect` (core can write its settings itself: every one of the
+eight, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
+was); both are left out when false.
 
 `clients` lists eight coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build` and `hermes`. Claude Desktop counts as installed when its app is found: `Claude.app` on macOS, and on
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 
-- `not-configured`. For `claude-code` and `codex` core reads the file through the tool's add-on (the
-  program `connect` runs), so until that add-on is installed they read `not-configured`, and
-  `unchecked` while it is turned off, revoked or changed on disk or when it fails to run.
+- `not-configured`. For `claude-code`, `codex`, `claude-desktop`, `grok-build` and `hermes` core reads
+  the file through the tool's add-on (the program `connect` runs), so until that add-on is installed
+  they read `not-configured`, and `unchecked` while it is turned off, revoked or changed on disk or
+  when it fails to run. A tool whose own folder does not exist yet (it has not run on the machine)
+  reads `not-configured` too. Core reads the files of `opencode`, `pi` and `omp` itself.
 - `configured`: it points at this core, at core's address with its scheme and port. For a core
   listening on every interface such as `0.0.0.0`, a loopback address or an address of core's machine
   on that port also counts (such as the one the panel was reached by), of the listener's family (IPv4
@@ -496,12 +498,12 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
   the system allows it; `localhost` counts only then. When core's own address is not known, no address
   counts.
 - `needs-update`.
-- `refused`: a file the desktop app's writer for that tool would refuse to change (for `claude-code`
-  and `codex`, the add-on's own refusal). The pick that would
+- `refused`: a file the desktop app's writer for that tool would refuse to change (for a tool read
+  through its add-on, the add-on's own refusal). The pick that would
   write that tool's config is not suggested.
-- `unchecked`: always the state of `claude-desktop`, `grok-build` and `hermes`; also `claude-code` or
-  `codex` when their add-on cannot be run (see `not-configured`). Core does not read their
-  settings, so it cannot say whether they point at this core, and it has no paste text for them.
+- `unchecked`: a tool read through its add-on when the add-on cannot be run (see `not-configured`).
+  Core cannot then say whether the tool points at this core. It has no paste text for `claude-desktop`,
+  `grok-build` and `hermes`: only `connect` sets them up.
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
@@ -606,11 +608,14 @@ Errors: 400 `invalid_request` for a caller on another machine whose `Host` heade
 ### Connect and disconnect a coding tool
 
 `POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core, with core's own
-address, a client key made for the tool and the model the tool starts with. Core does not write the
-tool's files itself: it runs the tool's add-on, the same program the desktop app runs to connect it
-(`pluxy/claude-code` for `claude-code`, `pluxy/codex-setup` for `codex`), on core's machine, as the
-user core runs as, with the same input the app's form sends, so both write the same file. The add-on
-keeps the files as they were, to put them back.
+address, a client key made for the tool and the models the tool starts with, in one call: the panel's
+and the desktop app's Connect buttons and `pluxy client connect` all make it. `{tool}` is one of the
+eight `found.clients` lists. Core does not write the tool's files itself: it runs the tool's add-on,
+the same program the desktop app runs to connect it (`pluxy/claude-code` for `claude-code`,
+`pluxy/codex-setup` for `codex`, `pluxy/opencode`, `pluxy/pi-setup`, `pluxy/omp-setup`,
+`pluxy/claude-desktop`, `pluxy/grok-setup` for `grok-build` and `pluxy/hermes-setup` for `hermes`),
+on core's machine, as the user core runs as. The add-on keeps the files as they were, to put them
+back.
 
 - An optional JSON body takes `label` (names the key made for the tool, as `POST /client-keys` does;
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
@@ -630,9 +635,25 @@ keeps the files as they were, to put them back.
   listing the models core serves that Codex has a template for, and `model` must be one of them (422
   `refused` when there is none); without it, the tool keeps its model when its model catalog or the
   models core serves list it, else core picks the best match.
-- Only `claude-code` (`~/.claude/settings.json`) and `codex` (`~/.codex/config.toml` and the catalog),
-  in the home folder of the user core runs as. When the tool's folder (`~/.claude`, `~/.codex`) does
-  not exist yet (the tool has not run on the machine), its add-on makes it. Every other setting in the file stays as written;
+- The tools with a model of their own to choose get one without being asked, from the models core
+  serves that answer chat (not embeddings, images or audio): `model` if the body names one, else the
+  model the tool's file already names while core serves it, else the best match (`SuggestClientModel`).
+  `opencode` and `grok-build` also list the models they already list plus every model core serves,
+  at most 256, each with the window and reasoning levels core knows (`grok-build`) or whether it takes
+  attachments (`opencode`: by the model's input types, else by its name); `claude-desktop` keeps the
+  rows it has and, with none, lists the Claude models core serves (at most 16), the best match first,
+  because it takes only Claude model names (422 `refused` when core serves none and `model` names
+  none: an alias is made in the app's page). `pi`, `omp` and `hermes` start with the one model. For
+  all but `claude-code` and `codex`, a connect when core serves no model and `model` names none is
+  422 `refused` ("add an account first"), before anything is written.
+- The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
+  `codex` `~/.codex/config.toml` and the catalog, `opencode` `~/.config/opencode/opencode.jsonc` (or
+  `.json`), `pi` `~/.pi/agent` (`cliproxyapi.json`, `settings.json`, `cliproxyapi-models.json`), `omp`
+  `~/.omp/agent` (`models.yml`, `config.yml`), `hermes` `~/.hermes/config.yaml` (the active profile's
+  folder when one is chosen), `grok-build` `~/.grok/config.toml`, `claude-desktop` its
+  `claude_desktop_config.json` and gateway profile in `~/.config/Claude-3p` (the folders of macOS and
+  Windows in `found.clients[].config`). When the tool's folder does not exist yet (the tool has not
+  run on the machine), its add-on makes it, private to the user. Every other setting in the file stays as written;
   settings that would send another credential are taken out.
 - When core runs with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` set, the tool's folder is the one it names
   instead of `~/.claude` or `~/.codex`, as the tool does: `files` and `config` give that folder's paths,
@@ -641,10 +662,12 @@ keeps the files as they were, to put them back.
   an add-on, and the desktop app passes the same two to the add-ons it runs on its own machine.
 - When the add-on is not installed, core installs it from its bundled packages and turns it on; 409
   `conflict` when it cannot (the message names `pluxy ext install`), when the add-on is turned off or
-  revoked, when its files changed since it was installed, or when it cannot run with this core.
+  revoked, when its files changed since it was installed, or when it cannot run with this core. An
+  add-on that connect installed is removed again by `disconnect` (and by a connect that wrote
+  nothing); one installed by hand stays. What the add-on keeps in `state/tool-data/` stays too.
 - When the tool's file or its folder is a link, the add-on changes the file the link leads to,
   names that file in `files`, and keeps the link (on Windows it refuses a link).
-- 404 `not_found` for a tool core does not connect. 422 `refused` for a file the add-on refuses (a
+- 404 `not_found` for a tool core has no add-on for. 422 `refused` for a file the add-on refuses (a
   link on Windows, a file that is not the tool's settings, a setting it does not recognise); then no file is
   written, and a key made for the connect is removed again. 503 `unavailable` when the add-on cannot
   be run (the key made for the connect is then removed again), and when it stops, is cancelled or
@@ -675,7 +698,7 @@ The reply to connect and disconnect has:
 | `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect; `restored`, `merged`, `removed` or `unchanged` for a disconnect |
 | `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
-| `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with); left out on disconnect |
+| `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with; for Claude Desktop, the first it lists); left out on disconnect |
 
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
@@ -716,11 +739,11 @@ settings file, so the client key never leaves core.
   takes, in any letter case. Unknown tool: 404 `not_found`.
 - Optional JSON body: `{"key_id": "<client key id>", "model": "<model name>"}`.
 - **Key.** When `key_id` is given, core uses that client key (404 `not_found` when core holds no
-  key with that ID). Otherwise, for `claude-code` and `codex`, core asks the tool's add-on which key
-  the settings file holds (the add-on answers with a hash of it, never the key) and requires it to be
-  a client key core holds; 409 `conflict` when the add-on is not installed, 422 `refused` for a file
-  it refuses. When no key is found, the file's key is not one core holds, or the tool is one whose
-  settings core does not read a key from: 422 `invalid_request`.
+  key with that ID). Otherwise core asks the tool's add-on which key the settings file holds (the
+  add-on answers with a hash of it, never the key) and requires it to be a client key core holds,
+  else takes the key a `connect` of the tool made; 409 `conflict` when the add-on is not installed,
+  422 `refused` for a file it refuses. When no key is found or the file's key is not one core holds:
+  422 `invalid_request`.
 - **Model.** When `model` is given, core checks it as `paste` does (400 `invalid_request` when
   invalid). Otherwise core reads the model from the tool's settings file through its add-on (Claude Code:
   `model`; its names `opus` and `best`, `sonnet` and `opusplan`, `haiku`, and `fable`, in any letter
