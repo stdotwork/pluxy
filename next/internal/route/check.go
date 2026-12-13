@@ -2,7 +2,6 @@ package route
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -168,7 +167,7 @@ func fullWindow(q *protocol.Quota, k scopeKey, now time.Time) (reset time.Time, 
 		if l.Paid || l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() {
 			continue
 		}
-		if len(l.Models) > 0 && (k.kind != scopeModel || !slices.Contains(l.Models, k.model)) {
+		if len(l.Models) > 0 && (k.kind != scopeModel || !limitCovers(l, k.model)) {
 			continue
 		}
 		covered = true

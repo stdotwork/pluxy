@@ -89,7 +89,7 @@ func (w *seenWindow) window() *usageWindow {
 }
 
 func (s *seenQuota) quota() *llm.Quota {
-	u := usagePayload{PlanType: s.PlanType, CodeReviewRateLimit: s.CodeReview.rateLimit(), Credits: s.Credits}
+	u := usagePayload{PlanType: s.PlanType, CodeReviewRateLimit: s.CodeReview.rateLimit(), Credits: s.Credits, fromReply: true}
 	metered := s.MeteredLimitName
 	if metered == "" {
 		metered = s.LimitName
@@ -128,9 +128,11 @@ func headerQuota(h http.Header) *llm.Quota {
 			s.Additional[name] = headerRate(h, family)
 		}
 	}
-	unlimited := strings.TrimSpace(h.Get("X-Codex-Credits-Unlimited"))
-	s.Credits = &creditBalance{Unlimited: strings.EqualFold(unlimited, "true") || unlimited == "1",
+	s.Credits = &creditBalance{Unlimited: headerFlag(h, "X-Codex-Credits-Unlimited") == "true",
 		Balance: headerNumber(h, "X-Codex-Credits-Balance")}
+	if has := headerFlag(h, "X-Codex-Credits-Has-Credits"); has != "" {
+		s.Credits.HasCredits = new(has == "true")
+	}
 	return s.quota()
 }
 
@@ -153,4 +155,14 @@ func headerNumber(h http.Header, name string) number {
 		_ = n.UnmarshalJSON([]byte(strconv.Quote(v)))
 	}
 	return n
+}
+
+func headerFlag(h http.Header, name string) string {
+	switch v := strings.ToLower(strings.TrimSpace(h.Get(name))); v {
+	case "true", "1":
+		return "true"
+	case "false", "0":
+		return "false"
+	}
+	return ""
 }

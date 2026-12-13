@@ -348,3 +348,45 @@ func TestQuotaPlanTier(t *testing.T) {
 		}
 	})
 }
+
+func TestQuotaPayAsYouGoWithNothingSpentHasRoom(t *testing.T) {
+	srv := xaitest.New(t)
+	srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/billing" && r.URL.Query().Get("format") == "credits":
+			w.Write([]byte(`{"config":{"currentPeriod":{"type":"BILLING_PERIOD_TYPE_WEEKLY","start":"2026-11-02T00:00:00Z","end":"2026-11-09T00:00:00Z"},"creditUsagePercent":100}}`))
+		case r.URL.Path == "/v1/billing":
+			w.Write([]byte(`{"config":{"onDemandCap":{"val":"5000"},"billingPeriodEnd":"2026-12-01T00:00:00Z"}}`))
+		default:
+			http.Error(w, "no", http.StatusNotFound)
+		}
+	}
+	a, _ := srv.Grant()
+	q, err := quotaOf(t, srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := limitByID(t, q, "pay_as_you_go")
+	if !o.Paid || !same(o.Limit, f(50)) || !same(o.Used, f(0)) || !same(o.Remaining, f(50)) || !same(o.UsedPercent, f(0)) {
+		t.Errorf("pay as you go %+v, want $50 left of $50: a field left out is zero", o)
+	}
+}
+
+func TestQuotaReadsThePlanAtMostEveryHalfHour(t *testing.T) {
+	srv := xaitest.New(t)
+	access, _ := srv.Grant()
+	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: access}
+	for range 3 {
+		q, err := quotaOf(t, srv, c)
+		if err != nil || q.Plan != "SuperGrok" {
+			t.Fatalf("plan %+v, %v", q, err)
+		}
+	}
+	count := map[string]int{}
+	for _, r := range srv.Requests() {
+		count[r.Path]++
+	}
+	if count["/v1/billing"] != 6 || count["/v1/user"] != 1 || count["/v1/settings"] != 1 {
+		t.Errorf("requests per path %v, want billing read every time and the plan once", count)
+	}
+}

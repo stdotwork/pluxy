@@ -109,7 +109,7 @@ type State struct {
 	wakes        chan struct{}
 	readings     map[string]accountReading
 	read         map[string]time.Time
-	served       map[string]time.Time
+	servedAt     map[string]time.Time
 	wanted       map[string]time.Time
 	vmSessions   *sessions
 	streaks      map[string]*streak
@@ -278,6 +278,9 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	}
 	pausedUntil, p := s.pausedUntil(a, now)
 	if !pausedUntil.IsZero() {
+		return 0, false
+	}
+	if _, _, held := s.paidUsageHold(a, model, now); held {
 		return 0, false
 	}
 	for _, k := range keys {
@@ -459,6 +462,11 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 			delete(s.streaks, id)
 		}
 	}
+	for id := range s.servedAt {
+		if _, stays := weights[id]; !stays {
+			delete(s.servedAt, id)
+		}
+	}
 	for id := range s.read {
 		if !kept[id] {
 			delete(s.read, id)
@@ -580,7 +588,7 @@ func (s *State) forget(id string) {
 	delete(s.last, id)
 	s.distrust(id)
 	delete(s.read, id)
-	delete(s.served, id)
+	delete(s.servedAt, id)
 	delete(s.streaks, id)
 	delete(s.upstreams, id)
 	for k := range s.turns {
@@ -850,10 +858,6 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 		}
 		s.autoUnban(a.ID, ban, "a request it was let try succeeded", now)
 	}
-	if s.served == nil {
-		s.served = map[string]time.Time{}
-	}
-	s.served[a.ID] = now
 	s.streakOK(a.ID, seq)
 	if l, ok := s.last[a.ID]; ok && l.mark < seq && !s.stale(scopeKey{kind: scopeCredential, id: a.ID}, a) {
 		delete(s.last, a.ID)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -458,5 +459,33 @@ func TestQuotaListsResetCreditsAsResets(t *testing.T) {
 	}
 	if !strings.Contains(string(q.Raw), "2026-12-31T00:00:00Z") {
 		t.Errorf("raw = %s, want the expiry kept", q.Raw)
+	}
+}
+
+func TestQuotaCreditSignals(t *testing.T) {
+	open := func(l *protocol.QuotaLimit) bool {
+		return l != nil && l.Paid && (l.Unlimited || l.UsedPercent != nil && *l.UsedPercent < 100 || l.UsedPercent == nil && l.Remaining != nil && *l.Remaining > 0)
+	}
+	for _, c := range []struct {
+		name  string
+		quota *protocol.Quota
+		limit string
+		open  bool
+	}{
+		{"credits available without a balance", quotaOf(t, `{"credits":{"has_credits":true,"unlimited":false,"balance":null}}`, ""), "credits", true},
+		{"credit overage limit reached", quotaOf(t, `{"credits":{"has_credits":true,"overage_limit_reached":true,"balance":"50"}}`, ""), "credits", false},
+		{"spend control reached", quotaOf(t, `{"spend_control":{"reached":true,"individual_limit":{"limit":"500","used":"120","remaining":"380","used_percent":24}}}`, ""), "spend_limit", false},
+		{"reply says credits, no balance", headerQuota(http.Header{"X-Codex-Credits-Has-Credits": {"true"}}), "credits", true},
+		{"reply says no credits", headerQuota(http.Header{"X-Codex-Credits-Has-Credits": {"False"}}), "credits", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.quota == nil {
+				t.Fatal("no quota")
+			}
+			l := limitByID(c.quota, c.limit)
+			if l == nil || open(l) != c.open {
+				t.Errorf("%s = %+v, want a paid limit with room %v", c.limit, l, c.open)
+			}
+		})
 	}
 }

@@ -327,13 +327,16 @@ a model is held, the request fails with the time the plan resets (`quota_respons
 rests on what each provider reports, and an account with no reading yet is not held back:
 
 - Claude: its usage reading and the `anthropic-ratelimit-unified-*` headers of every reply. A reply
-  that says the plan is used up while Extra Usage is allowed was itself billed to Extra Usage, so the
-  account is held from the next request on; requests already under way finish.
+  that says a plan window is used up (its status `rejected`, or `overage-in-use` `true` with the
+  window it names) while Extra Usage is allowed was itself billed to Extra Usage, so the account is
+  held from the next request on; requests already under way finish. A window of one model (Opus,
+  Sonnet, Fable) holds only that model.
 - Codex: its usage reading, and the `x-codex-*` headers and rate-limit frames of every reply: the
   account is held from the request after the reply that shows its plan used up.
 - xAI: its billing reading only, since its replies carry no usage. After an xAI account with paid
-  usage left serves a request, core reads its billing again a minute after its last reading instead
-  of waiting `quota_refresh_ms`, so requests in that minute can still be billed.
+  usage left starts answering a request, core reads its billing again a minute after its last
+  reading instead of waiting `quota_refresh_ms`, so requests in that minute can still be billed.
+  While those reads fail, each next try waits as long as they have been failing.
 
 To use API keys once subscriptions are out, add a chain whose last
 step names the `api_key` kind (so any API key added later is picked up automatically) or specific

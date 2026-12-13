@@ -269,3 +269,23 @@ func TestSessionTurnWithAnEmptyFinalOutputKeepsItsItemsForTheReplay(t *testing.T
 		t.Errorf("continuation went over HTTP carrying %q; want the first turn's answer between the two inputs", got)
 	}
 }
+
+func TestARefusedUpgradeThatStartsAPaidUsageHoldIsNotSentOverHTTP(t *testing.T) {
+	var f *fallbackCore
+	f = newFallbackCore(t, func(int64) Stream {
+		reset := time.Now().Add(2 * time.Hour).Unix()
+		used, left := 100.0, 50.0
+		f.state.NoteReplyQuota("work", &protocol.Quota{Limits: []protocol.QuotaLimit{
+			{ID: "five_hour", UsedPercent: &used, ResetsAt: reset, WindowSeconds: 5 * 3600},
+			{ID: "credits", Paid: true, Remaining: &left},
+		}}, time.Now(), time.Now())
+		return refusedUpgrade()
+	})
+	text, err := f.turn(t)
+	if err != nil || strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("turn got %s (%v), want it refused", text, err)
+	}
+	if n := f.attempts.Load(); n != 0 {
+		t.Errorf("%d HTTP attempts, want none: the refusal's reading holds the account back from paid usage", n)
+	}
+}

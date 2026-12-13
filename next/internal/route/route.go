@@ -1180,6 +1180,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	ev = withLosses(ev, lost)
 	c.upstreamOutcome(a, seq, nil)
+	r.state.served(a.ID, r.now())
 	c.cur, c.at, c.seq = s, t, seq
 	c.req.LLM = llm.Request{Model: c.req.LLM.Model}
 	c.req.Parent = nil

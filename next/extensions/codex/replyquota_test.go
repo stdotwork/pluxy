@@ -237,6 +237,7 @@ func TestHeaderQuotaLeavesOutWhatItCannotShape(t *testing.T) {
 	h.Del("x-codex-secondary-used-percent")
 	h.Del("x-codex-credits-unlimited")
 	h.Del("x-codex-credits-balance")
+	h.Del("x-codex-credits-has-credits")
 	if q := headerQuota(h); q != nil {
 		t.Errorf("quota = %+v, want nothing", q)
 	}

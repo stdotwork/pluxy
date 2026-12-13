@@ -13,7 +13,15 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-const hOverageUtilization = "Anthropic-Ratelimit-Unified-Overage-Utilization"
+const (
+	hOverageUtilization = "Anthropic-Ratelimit-Unified-Overage-Utilization"
+	hOverageInUse       = "Anthropic-Ratelimit-Unified-Overage-In-Use"
+)
+
+var claimedWindows = map[string]string{
+	"five_hour": "five_hour", "seven_day": "seven_day", "seven_day_opus": "seven_day_opus",
+	"seven_day_sonnet": "seven_day_sonnet", "seven_day_fable": "iguana_necktie",
+}
 
 func headerQuota(h http.Header) *llm.Quota {
 	usage := map[string]json.RawMessage{}
@@ -25,9 +33,10 @@ func headerQuota(h http.Header) *llm.Quota {
 		percent := 100.0
 		fraction, err := strconv.ParseFloat(strings.TrimSpace(h.Get(w.utilization)), 64)
 		switch {
+		case limitStatus(h, w.status) == "rejected":
 		case err == nil && fraction >= 0 && !math.IsInf(fraction, 0):
 			percent = math.Round(fraction*1e8) / 1e6
-		case limitStatus(h, w.status) != "rejected":
+		default:
 			continue
 		}
 		reset, ok := parseReset(h.Get(w.reset))
@@ -36,10 +45,10 @@ func headerQuota(h http.Header) *llm.Quota {
 		}
 		usage[w.key] = window(percent, reset)
 	}
-	planOut := limitStatus(h, hUnifiedStatus) == "rejected"
-	if claim := limitStatus(h, hRepresentative); planOut && (claim == "five_hour" || claim == "seven_day") && usage[claim] == nil {
+	planOut := limitStatus(h, hUnifiedStatus) == "rejected" || limitStatus(h, hOverageInUse) == "true"
+	if key, claimed := claimedWindows[limitStatus(h, hRepresentative)]; planOut && claimed && usage[key] == nil {
 		if reset, ok := parseReset(h.Get(hUnifiedReset)); ok {
-			usage[claim] = window(100, reset)
+			usage[key] = window(100, reset)
 		}
 	}
 	limits := usageLimits(usage)
