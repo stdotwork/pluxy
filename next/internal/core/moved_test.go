@@ -130,7 +130,7 @@ func TestMovedInFindsAMovedKeyInASettingsPatch(t *testing.T) {
 		`{"routing":{"ignition":null}}`:             true,
 		`{"routing":{"strategy":"fill-first"}}`:     false,
 		`{"routing":null}`:                          false,
-		`{"proxy-url":"http://127.0.0.1:1"}`:        false,
+		`{"proxy_url":"http://127.0.0.1:1"}`:        false,
 	} {
 		m, found := movedIn([]byte(body))
 		if found != want {

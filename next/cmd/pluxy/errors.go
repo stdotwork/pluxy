@@ -79,7 +79,7 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 			}
 			return fmt.Sprintf("%s. Edit core's config file, then run pluxy reload", ae.Message)
 		case ae.Status == http.StatusConflict && ae.Code == "logging_off":
-			return "core is not writing its log to a file. Turn it on with: pluxy settings set observability.logs.logging-to-file=true"
+			return "core is not writing its log to a file. Turn it on with: pluxy settings set logs.to_file=true"
 		}
 		if next := nextStep(cmd, ae); next != "" {
 			return err.Error() + "; " + next

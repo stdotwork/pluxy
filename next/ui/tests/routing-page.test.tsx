@@ -8,6 +8,7 @@ import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 afterEach(() => {
   restoreDom();
@@ -26,35 +27,32 @@ const account = (id: string, more: Partial<Account> = {}): Account => ({
 const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => ({
   routing: {
     strategy: "round-robin",
-    "session-affinity": false,
-    "session-affinity-ttl": "1h",
-    "force-model-prefix": false,
-    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 30 },
-    cooldown: {
-      "disable-cooling": false,
-      "transient-error-cooldown-seconds": 0,
-      "quota-response-mode": "retryable",
-    },
+    session_affinity: { enabled: false, ttl_ms: 3_600_000 },
+    force_model_prefix: false,
+    max_attempts: 0,
+    max_accounts: 0,
+    max_wait_ms: 30_000,
+    request_retry: null,
+    disable_cooling: false,
+    transient_error_cooldown_ms: 0,
+    quota_response_mode: "retryable",
     nonstream_keepalive_ms: 15000,
     pause_provider_after: 5,
     max_provider_attempts: 3,
+    quota_refresh_ms: 1_800_000,
+    explain: true,
     ...over,
   },
-  observability: {
-    logs: {
-      "logging-to-file": false,
-      "logs-max-total-size-mb": 0,
-      "request-log": false,
-      "error-logs-max-files": 10,
-    },
-    usage: { "usage-statistics-enabled": true, keep_days: 90 },
-  },
+  logs: { to_file: false, max_total_size_mb: 0, request_log: false, error_logs_max_files: 10 },
+  usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  drop_policy: "report",
   token_count_estimate: false,
-  "proxy-url": "",
-  "trusted-proxies": [],
-  model_names: {},
+  proxy_url: "",
+  trusted_proxies: [],
+  cors: { allowed_origins: [] },
+  extensions: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
   tls: { enable: false, cert: "", key: "" },
@@ -80,6 +78,7 @@ async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
       accounts: [account("a1"), account("a2"), account("g1", { extension: "pluxy/gemini" })],
     }),
     "GET /settings": ok(settings()),
+    "GET /settings/schema": ok(SETTINGS_SCHEMA),
     "GET /chains": ok({ chains: [] }),
     "GET /models": ok({ models: [] }),
     "GET /config": ok({ format: "json", hash: "x", content: "{}" }),
@@ -205,13 +204,14 @@ test("providers with one account are named in one line under the order of the ot
   expect(page.text()).toContain("Priority 0");
 });
 
-test("Rules groups the rules in four sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
+test("Rules groups the rules in five sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
   const page = await mountRules();
   expect(text(page.root, "h2")).toEqual([
     "Choosing an account",
     "When an account fails",
     "When every account is out",
     "While an answer is on its way",
+    "Replies",
   ]);
   const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More");
   expect(more).toBeDefined();
@@ -221,8 +221,11 @@ test("Rules groups the rules in four sections, keeps More closed, and links Subs
     "Rest after an AI service error (seconds)",
     "Pause an AI service after this many failures in a row",
     "Tries at one AI service per round",
+    "Most tries per request",
   ])
     expect(more?.textContent).toContain(name);
+  expect(page.text()).toContain("Read each account's limits again after (minutes)");
+  expect(page.text()).toContain("Say in replies how pluxy routed them");
   expect(more?.textContent).not.toContain("Prefixed accounts answer only prefixed names");
   expect(page.text()).toContain("How a group shares requests");
   expect(page.text()).toContain("Keep a conversation on one account");
@@ -381,7 +384,7 @@ test("Rest an account after it fails sends the inverse of disable-cooling", asyn
   expect(page.changes()[0]).toEqual({
     method: "PATCH",
     path: "/settings",
-    body: { routing: { cooldown: { "disable-cooling": true } } },
+    body: { routing: { disable_cooling: true } },
   });
 });
 
@@ -391,28 +394,28 @@ test("Show tools when a limit resets is the usage-limit quota response", async (
   expect(box.checked).toBe(false);
   await flip(box);
   expect(page.changes()[0]?.body).toEqual({
-    routing: { cooldown: { "quota-response-mode": "usage-limit" } },
+    routing: { quota_response_mode: "usage-limit" },
   });
 });
 
 test("a core that already shows the limit message reads the switch on, and off sends retryable", async () => {
   const on = settings();
-  on.routing.cooldown["quota-response-mode"] = "usage-limit";
+  on.routing.quota_response_mode = "usage-limit";
   const page = await mountRules({ "GET /settings": ok(on) });
   const box = toggle(page.root, "Show tools when a limit resets");
   expect(box.checked).toBe(true);
   await flip(box);
-  expect(page.changes()[0]?.body).toEqual({ routing: { cooldown: { "quota-response-mode": "retryable" } } });
+  expect(page.changes()[0]?.body).toEqual({ routing: { quota_response_mode: "retryable" } });
 });
 
 test("Extra rounds shows Automatic when empty, and emptying it sends null", async () => {
   const set = settings();
-  set.routing.retry["request-retry"] = 3;
+  set.routing.request_retry = 3;
   const page = await mountRules({ "GET /settings": ok(set) });
   const input = byLabel(page.root, "input", "Extra rounds when every account fails");
   expect(attr(input, "placeholder")).toBe("Automatic");
   await enter(input, "");
-  expect(page.changes()[0]?.body).toEqual({ routing: { retry: { "request-retry": null } } });
+  expect(page.changes()[0]?.body).toEqual({ routing: { request_retry: null } });
 });
 
 test("a number below its lowest value is refused before anything is sent, and keeps the typed text", async () => {
@@ -427,7 +430,7 @@ test("a number below its lowest value is refused before anything is sent, and ke
 test("the release time is shown only while Keep a conversation on one account is on", async () => {
   const page = await mountRules();
   expect(page.text()).not.toContain("Release a quiet conversation after");
-  const on = settings({ "session-affinity": true });
+  const on = settings({ session_affinity: { enabled: true, ttl_ms: 3_600_000 } });
   const again = await mountRules({ "GET /settings": ok(on) });
   expect(again.text()).toContain("Release a quiet conversation after");
 });
@@ -1831,4 +1834,29 @@ test("a virtual model core could not ask still names the conversation's account,
   expect(text).toContain("Conversation conv-3 is on s1 (strong-m) until in 45m.");
   expect(text).not.toContain("is off");
   expect(text).not.toContain("can't take a request");
+});
+
+test("rules in milliseconds show seconds or minutes and send milliseconds, and -1 stays -1", async () => {
+  const page = await mountRules();
+  const wait = byLabel(page.root, "input", "Longest wait for a free account (seconds)");
+  expect(wait.value).toBe("30");
+  await enter(wait, "5");
+  const rest = byLabel(page.root, "input", "Rest after an AI service error (seconds)");
+  await enter(rest, "-1");
+  const refresh = byLabel(page.root, "input", "Read each account's limits again after (minutes)");
+  expect(refresh.value).toBe("30");
+  await enter(refresh, "10");
+  expect(page.changes().map((c) => c.body)).toEqual([
+    { routing: { max_wait_ms: 5000 } },
+    { routing: { transient_error_cooldown_ms: -1 } },
+    { routing: { quota_refresh_ms: 600_000 } },
+  ]);
+});
+
+test("Say in replies how pluxy routed them sends routing.explain", async () => {
+  const page = await mountRules();
+  const box = toggle(page.root, "Say in replies how pluxy routed them");
+  expect(box.checked).toBe(true);
+  await flip(box);
+  expect(page.changes()[0]?.body).toEqual({ routing: { explain: false } });
 });

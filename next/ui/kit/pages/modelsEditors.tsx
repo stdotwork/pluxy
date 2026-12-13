@@ -315,8 +315,8 @@ export function ModelNamesDialog(props: {
     const result = await patchWholeSettings(
       api,
       (fresh) =>
-        sameJson(openedEntry.current, fresh.model_names?.[props.extension])
-          ? { model_names: buildModelNamesPatch(props.extension, aliases, excluded) }
+        sameJson(openedEntry.current, fresh.extensions?.[props.extension])
+          ? { extensions: buildModelNamesPatch(props.extension, aliases, excluded) }
           : undefined,
       () => live.current,
     );

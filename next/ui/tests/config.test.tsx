@@ -11,6 +11,7 @@ import { NetworkPage } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
 beforeEach(() => {
@@ -39,34 +40,31 @@ afterEach(async () => {
 const SETTINGS: CoreSettings = {
   routing: {
     strategy: "round-robin",
-    "session-affinity": false,
-    "session-affinity-ttl": "1h",
-    "force-model-prefix": false,
-    retry: { "request-retry": null, "max-retry-credentials": 0, "max-retry-interval": 0 },
-    cooldown: {
-      "disable-cooling": false,
-      "transient-error-cooldown-seconds": 0,
-      "quota-response-mode": "retryable",
-    },
+    session_affinity: { enabled: false, ttl_ms: 3_600_000 },
+    force_model_prefix: false,
+    max_attempts: 0,
+    max_accounts: 0,
+    max_wait_ms: 0,
+    request_retry: null,
+    disable_cooling: false,
+    transient_error_cooldown_ms: 0,
+    quota_response_mode: "retryable",
     nonstream_keepalive_ms: 15000,
     pause_provider_after: 5,
     max_provider_attempts: 3,
+    quota_refresh_ms: 1_800_000,
+    explain: true,
   },
-  observability: {
-    logs: {
-      "logging-to-file": false,
-      "logs-max-total-size-mb": 0,
-      "request-log": false,
-      "error-logs-max-files": 10,
-    },
-    usage: { "usage-statistics-enabled": true, keep_days: 90 },
-  },
+  logs: { to_file: false, max_total_size_mb: 0, request_log: false, error_logs_max_files: 10 },
+  usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  drop_policy: "report",
   token_count_estimate: true,
-  "proxy-url": "socks5://redacted@proxy.example:1080",
-  "trusted-proxies": [],
-  model_names: {},
+  proxy_url: "socks5://redacted@proxy.example:1080",
+  trusted_proxies: [],
+  cors: { allowed_origins: [] },
+  extensions: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",
   tls: { enable: false, cert: "", key: "" },
@@ -117,6 +115,7 @@ function world(
       calls.push(call);
       const own = await answer(call);
       if (own) return own;
+      if (method === "GET" && path === "/settings/schema") return { status: 200, body: SETTINGS_SCHEMA };
       if (method === "GET" && path === "/settings") return { status: 200, body: current() };
       if (method === "PATCH" && path === "/settings") return { status: 200, body: current() };
       if (method === "GET" && path === "/config") return DOC;
@@ -246,7 +245,11 @@ test("each Settings page shows its own rows and each setting's place in the file
     "Key file",
     "Outbound proxy",
     "Trusted proxies",
+    "Web pages that may call pluxy",
   ]);
+  expect(withClass(row(net.root, "Web pages that may call pluxy"), "setting-key")[0]?.textContent).toBe(
+    "cors.allowed_origins",
+  );
   expect(withClass(row(net.root, "Address and port"), "setting-key")[0]?.textContent).toBe("listen");
   expect(withClass(row(net.root, "Outbound proxy"), "setting-key")[0]?.textContent).toBe("proxy_url");
 
@@ -277,6 +280,8 @@ test("each Settings page shows its own rows and each setting's place in the file
     "Failed requests to keep",
     "Keep a record of requests",
     "Keep history for (days)",
+    "Recent requests kept in memory",
+    "Keep recent requests for (hours)",
   ]);
   expect(withClass(row(log.root, "Log every request"), "setting-key")[0]?.textContent).toBe(
     "logs.request_log",
@@ -325,12 +330,10 @@ test("a row change sends one PATCH with only that field, says Saving… and then
   await toggle(input, true);
   await settle();
   const patches = w.calls.slice(before).filter((c) => c.method === "PATCH");
-  expect(patches).toEqual([
-    { method: "PATCH", path: "/settings", body: { observability: { logs: { "request-log": true } } } },
-  ]);
+  expect(patches).toEqual([{ method: "PATCH", path: "/settings", body: { logs: { request_log: true } } }]);
   expect(row(root, "Log every request").textContent).toContain("Saving…");
   const saved = structuredClone(SETTINGS);
-  saved.observability.logs["request-log"] = true;
+  saved.logs.request_log = true;
   patch.answer({ status: 200, body: saved });
   await settle();
   expect(row(root, "Log every request").textContent).not.toContain("Saving…");
@@ -379,7 +382,7 @@ test("an untouched proxy address is never sent, and a new one is sent alone on E
   await type(input, "");
   await enter(input);
   expect(w.calls.slice(before).filter((c) => c.method === "PATCH")).toEqual([
-    { method: "PATCH", path: "/settings", body: { "proxy-url": "" } },
+    { method: "PATCH", path: "/settings", body: { proxy_url: "" } },
   ]);
 });
 
@@ -401,7 +404,7 @@ test("a saved proxy shows its address and a saved password apart; a new address 
   expect(patchesIn(w.calls)).toEqual([]);
   await type(input, "socks5://bob:pw@new.example:1080");
   await enter(input);
-  expect(patchesIn(w.calls)).toEqual([{ "proxy-url": "socks5://bob:pw@new.example:1080" }]);
+  expect(patchesIn(w.calls)).toEqual([{ proxy_url: "socks5://bob:pw@new.example:1080" }]);
 });
 
 test("a saved proxy turned off with empty, direct or none is sent, though it has no password of its own", async () => {
@@ -411,7 +414,7 @@ test("a saved proxy turned off with empty, direct or none is sent, though it has
     const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
     await type(input, off);
     await enter(input);
-    expect(patchesIn(w.calls)).toEqual([{ "proxy-url": off }]);
+    expect(patchesIn(w.calls)).toEqual([{ proxy_url: off }]);
     expect(row(root, "Outbound proxy").textContent).not.toContain(
       "The saved password belongs to the old address.",
     );
@@ -426,11 +429,11 @@ test("text typed while a row's save is on its way stays when the reply comes", a
   const input = all(row(root, "Outbound proxy"), "input")[0] as FakeNode;
   await type(input, "http://a:1@first.example:8080");
   await enter(input);
-  expect(patchesIn(w.calls)).toEqual([{ "proxy-url": "http://a:1@first.example:8080" }]);
+  expect(patchesIn(w.calls)).toEqual([{ proxy_url: "http://a:1@first.example:8080" }]);
   await type(input, "http://b:2@second.example:8080");
   patch.answer({
     status: 200,
-    body: { ...structuredClone(SETTINGS), "proxy-url": "http://redacted@first.example:8080" },
+    body: { ...structuredClone(SETTINGS), proxy_url: "http://redacted@first.example:8080" },
   });
   await settle();
   expect(input.value).toBe("http://b:2@second.example:8080");
@@ -453,10 +456,9 @@ test("a row's save with no answer keeps the text and says it may or may not be s
 test("replies from two rows that come back in reverse order leave both rows as saved", async () => {
   const first = held();
   const second = held();
-  const logs = (c: Call) =>
-    (c.body as { observability?: { logs?: Record<string, unknown> } })?.observability?.logs;
+  const logs = (c: Call) => (c.body as { logs?: Record<string, unknown> })?.logs;
   const w = world((c) =>
-    c.method !== "PATCH" ? undefined : logs(c)?.["request-log"] !== undefined ? first.reply : second.reply,
+    c.method !== "PATCH" ? undefined : logs(c)?.request_log !== undefined ? first.reply : second.reply,
   );
   const { root } = await w.logging();
   await toggle(all(row(root, "Log every request"), "input")[0] as FakeNode, true);
@@ -465,10 +467,10 @@ test("replies from two rows that come back in reverse order leave both rows as s
   await settle();
   expect(patchesIn(w.calls)).toHaveLength(2);
   const both = structuredClone(SETTINGS);
-  both.observability.logs["request-log"] = true;
-  both.observability.logs["logging-to-file"] = true;
+  both.logs.request_log = true;
+  both.logs.to_file = true;
   const older = structuredClone(SETTINGS);
-  older.observability.logs["request-log"] = true;
+  older.logs.request_log = true;
   second.answer({ status: 200, body: both });
   await settle();
   first.answer({ status: 200, body: older });

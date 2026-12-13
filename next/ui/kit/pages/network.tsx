@@ -56,6 +56,10 @@ const t = strings("network", {
   trustedProxies: "Trusted proxies",
   trustedProxiesAbout:
     "Only if pluxy sits behind another proxy, such as nginx or Caddy: the addresses whose forwarded client address pluxy believes. One address or range per line, such as 10.0.0.0/8.",
+  cors: "Web pages that may call pluxy",
+  corsAbout:
+    "Only for a web app in a browser that calls pluxy's AI routes itself. One origin per line, such as https://app.example.com, or * for any page. The panel needs none.",
+  corsPlaceholder: "https://app.example.com",
 });
 
 export interface ProgramAddress {
@@ -79,16 +83,14 @@ const listenField = (): Field => ({
   kind: "text",
   name: t("listen"),
   about: t("listenAbout"),
-  file: { json: "listen", yaml: "server.host and server.port" },
   placeholder: t("listenPlaceholder"),
 });
 
 const proxyField = (): Field => ({
-  key: "proxy-url",
+  key: "proxy_url",
   kind: "text",
   name: t("proxy"),
   about: t("proxyAbout"),
-  file: { json: "proxy_url", yaml: "requests.proxy-url" },
   placeholder: t("proxyPlaceholder"),
 });
 
@@ -109,7 +111,6 @@ const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => {
       kind: "switch",
       name: t("useHttps"),
       about: t("useHttpsAbout"),
-      file: { json: "tls.enable", yaml: "server.tls.enable" },
       disabled: httpsSwitchDisabled(settings, httpOnly),
     },
     {
@@ -117,7 +118,6 @@ const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => {
       kind: "text",
       name: t("certFile"),
       about: "",
-      file: { json: "tls.cert", yaml: "server.tls.cert" },
       placeholder: t("certPlaceholder"),
       disabled: filesDisabled,
     },
@@ -126,7 +126,6 @@ const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => {
       kind: "text",
       name: t("keyFile"),
       about: "",
-      file: { json: "tls.key", yaml: "server.tls.key" },
       placeholder: t("keyPlaceholder"),
       disabled: filesDisabled,
     },
@@ -134,11 +133,18 @@ const httpsFields = (settings: CoreSettings, httpOnly: boolean): Field[] => {
 };
 
 const trustedProxiesField = (): Field => ({
-  key: "trusted-proxies",
+  key: "trusted_proxies",
   kind: "list",
   name: t("trustedProxies"),
   about: t("trustedProxiesAbout"),
-  file: { json: "trusted_proxies", yaml: "server.trusted-proxies" },
+});
+
+const corsField = (): Field => ({
+  key: "cors.allowed_origins",
+  kind: "list",
+  name: t("cors"),
+  about: t("corsAbout"),
+  placeholder: t("corsPlaceholder"),
 });
 
 function OpenToOtherComputersRow(props: {
@@ -266,6 +272,14 @@ export function NetworkPage() {
                 />
                 <ListRow
                   field={trustedProxiesField()}
+                  settings={settings}
+                  format={core.format}
+                  disabled={core.disabled}
+                  change={core.change}
+                  reload={core.reload}
+                />
+                <ListRow
+                  field={corsField()}
                   settings={settings}
                   format={core.format}
                   disabled={core.disabled}

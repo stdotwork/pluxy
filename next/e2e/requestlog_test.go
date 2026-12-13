@@ -111,7 +111,7 @@ func TestRequestLogs(t *testing.T) {
 		t.Fatalf("file on disk: %v", err)
 	}
 
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": true}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": true}}`)
 	code, trace := requestWithSecrets(t, c.base, "")
 	if code != http.StatusOK || trace == "" {
 		t.Fatalf("logged request: %d %q", code, trace)
@@ -138,7 +138,7 @@ func TestRequestLogs(t *testing.T) {
 		t.Fatalf("error logs after a request log: %+v", l)
 	}
 
-	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"observability": {"logs": {"request-log": false, "error-logs-max-files": 2}}}`)
+	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": false, "error_logs_max_files": 2}}`)
 	for i := range 3 {
 		time.Sleep(10 * time.Millisecond)
 		requestWithSecrets(t, c.base, fmt.Sprint("nobody-", i))
@@ -151,7 +151,7 @@ func TestRequestLogs(t *testing.T) {
 	if !strings.Contains(newest, "X-Pluxy-Account: nobody-2") {
 		t.Fatalf("newest error log is not the last request's:\n%s", newest)
 	}
-	if code, b := c.call(t, http.MethodPatch, "/settings", `{"observability": {"logs": {"error-logs-max-files": -1}}}`); code != http.StatusBadRequest {
+	if code, b := c.call(t, http.MethodPatch, "/settings", `{"logs": {"error_logs_max_files": -1}}`); code != http.StatusBadRequest {
 		t.Fatalf("negative count: %d %s", code, b)
 	}
 

@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/usage"
+	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -259,41 +260,28 @@ type settingsView struct {
 	Hash string `json:"hash,omitempty"`
 }
 
-type observabilityView = management.ObservabilitySettings
-
-type logsView = management.LogSettings
-
-type usageView = management.UsageSettings
-
-type routingView = management.RoutingSettings
-
-type retryView = management.RetrySettings
-
-type cooldownView = management.CooldownSettings
-
-func transientCooldownSeconds(ms int64) float64 {
-	if ms < 0 {
-		return -1
-	}
-	return float64(ms) / 1000
-}
-
 func settings(cfg *server.Config) settingsView {
 	r := cfg.Routing
-	v := routingView{Strategy: r.Strategy, ForceModelPrefix: r.ForceModelPrefix,
-		Retry: retryView{RequestRetry: r.RequestRetry, MaxRetryCredentials: r.MaxAccounts, MaxRetryInterval: float64(r.MaxWaitMS) / 1000},
-		Cooldown: cooldownView{DisableCooling: r.DisableCooling, TransientErrorCooldownSeconds: transientCooldownSeconds(r.TransientErrorCooldownMS),
-			QuotaResponseMode: cmp.Or(r.QuotaResponseMode, route.QuotaUsageLimit)},
-		Timeouts: r.Timeouts, NonstreamKeepaliveMS: r.NonstreamKeepalive().Milliseconds(),
-		PauseProviderAfter: r.PauseAfter(), MaxProviderAttempts: r.ProviderAttempts()}
-	if r.Strategy == "" {
-		v.Strategy = route.DefaultStrategy
+	v := management.RoutingSettings{
+		Strategy:                 cmp.Or(r.Strategy, route.DefaultStrategy),
+		SessionAffinity:          management.SessionAffinitySettings{Enabled: r.AffinityOn(), TTLMS: r.AffinityTTL().Milliseconds()},
+		ForceModelPrefix:         r.ForceModelPrefix,
+		MaxAttempts:              r.MaxAttempts,
+		MaxAccounts:              r.MaxAccounts,
+		MaxWaitMS:                r.MaxWaitMS,
+		RequestRetry:             r.RequestRetry,
+		DisableCooling:           r.DisableCooling,
+		TransientErrorCooldownMS: r.TransientErrorCooldownMS,
+		QuotaResponseMode:        cmp.Or(r.QuotaResponseMode, route.QuotaUsageLimit),
+		Timeouts:                 r.Timeouts,
+		NonstreamKeepaliveMS:     r.NonstreamKeepalive().Milliseconds(),
+		PauseProviderAfter:       r.PauseAfter(),
+		MaxProviderAttempts:      r.ProviderAttempts(),
+		QuotaRefreshMS:           r.QuotaRefresh().Milliseconds(),
+		Explain:                  r.ExplainOn(),
 	}
-	v.SessionAffinity = r.AffinityOn()
-	v.SessionAffinityTTL = shortDuration(r.AffinityTTL())
-	trusted := slices.Clone(cfg.TrustedProxies)
-	if trusted == nil {
-		trusted = []string{}
+	if v.TransientErrorCooldownMS < 0 {
+		v.TransientErrorCooldownMS = -1
 	}
 	prices := maps.Clone(cfg.Models.Prices)
 	if prices == nil {
@@ -311,35 +299,37 @@ func settings(cfg *server.Config) settingsView {
 	}
 	return settingsView{
 		Settings: management.Settings{
+			Routing: v,
+			Logs: management.LogSettings{ToFile: cfg.Logs.ToFile, MaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
+				RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
+			Usage: management.UsageSettings{Enabled: cfg.Usage.On(), MaxEvents: cmp.Or(cfg.Usage.MaxEvents, usage.DefaultMaxEvents),
+				MaxAgeMS: cmp.Or(cfg.Usage.MaxAgeMS, usage.DefaultMaxAge.Milliseconds()), KeepDays: cfg.Usage.KeepDaysValue()},
 			Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn(), Prices: prices},
 			Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
+			DropPolicy:            cmp.Or(cfg.DropPolicy, llm.DropReport),
 			TokenCountEstimate:    cfg.TokenCountEstimateOn(),
 			ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
-			TrustedProxies:        trusted,
-			ModelNames:            modelNames,
+			TrustedProxies:        orEmpty(cfg.TrustedProxies),
+			CORS:                  management.CORSSettings{AllowedOrigins: orEmpty(cfg.CORS.AllowedOrigins)},
+			Extensions:            modelNames,
 			Payload:               cfg.Payload,
 			ManagementAllowRemote: cfg.ManagementAllowRemote,
 			Listen:                cfg.Listen,
 			TLS:                   tlsView(cfg.TLS),
-			Routing:               v,
-			Observability: observabilityView{
-				Logs: logsView{LoggingToFile: cfg.Logs.ToFile, LogsMaxTotalSizeMB: cfg.Logs.MaxTotalSizeMB,
-					RequestLog: cfg.Logs.RequestLog, ErrorLogsMaxFiles: cfg.Logs.ErrorLogs()},
-				Usage: usageView{UsageStatisticsEnabled: cfg.Usage.On(), KeepDays: cfg.Usage.KeepDaysValue()},
-			},
 		},
 	}
 }
 
-func shortDuration(d time.Duration) string {
-	s := d.String()
-	if strings.HasSuffix(s, "m0s") {
-		s = strings.TrimSuffix(s, "0s")
+func settingsSchema() management.SettingsSchema {
+	out := management.SettingsSchema{Settings: make([]management.Setting, 0, len(configdoc.Settings))}
+	for _, s := range configdoc.Settings {
+		def, _ := json.Marshal(s.Default)
+		out.Settings = append(out.Settings, management.Setting{
+			Name: s.Name, Type: string(s.Kind), Unit: s.Unit, Values: s.Values, Min: s.Min, Max: s.Max,
+			Default: def, Restart: s.Restart, About: s.About, YAML: s.YAMLName(),
+		})
 	}
-	if strings.HasSuffix(s, "h0m") {
-		s = strings.TrimSuffix(s, "0m")
-	}
-	return s
+	return out
 }
 
 func tlsView(t server.TLSFiles) management.TLSSettings {
@@ -768,6 +758,10 @@ func (c *Core) handleConfig(m *server.Management) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	m.Handle("GET /settings/schema", func(w http.ResponseWriter, r *http.Request) {
+		respond.JSON(w, http.StatusOK, settingsSchema())
+	})
+
 	m.Handle("GET /settings", func(w http.ResponseWriter, r *http.Request) {
 		v := c.settingsFor(r)
 		w.Header().Set("ETag", etag(v.Hash))
@@ -784,30 +778,53 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		var req struct {
-			configdoc.SettingsPatch
 			BaseHash string `json:"base_hash"`
 		}
-		if !respond.DecodeStrict(w, b, &req) {
+		var top map[string]json.RawMessage
+		if json.Unmarshal(b, &top) == nil && top != nil {
+			if raw, ok := top["base_hash"]; ok {
+				if json.Unmarshal(raw, &req.BaseHash) != nil {
+					respond.Error(w, http.StatusBadRequest, "invalid_request", "base_hash takes the hash GET /settings shows")
+					return
+				}
+				delete(top, "base_hash")
+				b, _ = json.Marshal(top)
+			}
+		}
+		changes, err := configdoc.ParseSettings(b)
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
 			return
 		}
-		p := req.SettingsPatch
-		if cur := c.Config().ProxyURL; p.ProxyURL != nil && len(proxyurl.Password(cur)) > 0 && strings.TrimSpace(*p.ProxyURL) == proxyurl.Redact(cur) {
-			p.ProxyURL = nil
-		}
-		if p.Listen != nil && strings.TrimSpace(*p.Listen) != c.Config().Listen {
-			if err := checkListenAddress(*p.Listen); err != nil {
-				respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
-				return
+		for i, ch := range changes {
+			switch ch.Setting.Name {
+			case "proxy_url":
+				var sent string
+				if cur := c.Config().ProxyURL; ch.Value != nil && json.Unmarshal(ch.Value, &sent) == nil && len(proxyurl.Password(cur)) > 0 && strings.TrimSpace(sent) == proxyurl.Redact(cur) {
+					changes[i].Setting = nil
+				}
+			case "listen":
+				var sent string
+				if ch.Value != nil && json.Unmarshal(ch.Value, &sent) == nil && strings.TrimSpace(sent) != c.Config().Listen {
+					if err := checkListenAddress(sent); err != nil {
+						respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
+						return
+					}
+				}
+			case "routing.strategy":
+				var sent string
+				if ch.Value != nil && json.Unmarshal(ch.Value, &sent) == nil {
+					if name := strings.TrimSpace(sent); route.ExtensionStrategy(name) && !c.offersStrategy(name) {
+						respond.Error(w, http.StatusBadRequest, "invalid_request",
+							fmt.Sprintf("routing.strategy %q: no package that is turned on offers this strategy (pluxy strategy list shows those that do)", name))
+						return
+					}
+				}
 			}
 		}
-		if p.Routing != nil && p.Routing.Strategy != nil {
-			if name := strings.TrimSpace(*p.Routing.Strategy); route.ExtensionStrategy(name) && !c.offersStrategy(name) {
-				respond.Error(w, http.StatusBadRequest, "invalid_request",
-					fmt.Sprintf("routing.strategy %q: no package that is turned on offers this strategy (pluxy strategy list shows those that do)", name))
-				return
-			}
-		}
-		err := c.writeConfigFor(r, "management API: settings", func(cur []byte) ([]byte, error) {
+		changes = slices.DeleteFunc(changes, func(ch configdoc.Change) bool { return ch.Setting == nil })
+		tlsChange := slices.ContainsFunc(changes, func(ch configdoc.Change) bool { return strings.HasPrefix(ch.Setting.Name, "tls.") })
+		err = c.writeConfigFor(r, "management API: settings", func(cur []byte) ([]byte, error) {
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
 				return nil, c.staleSettings(req.BaseHash, fileHash(cur))
 			}
@@ -815,17 +832,17 @@ func (c *Core) handleConfig(m *server.Management) {
 			if err != nil {
 				return nil, err
 			}
-			if err := d.ApplySettings(p); err != nil {
+			if err := d.ApplySettings(changes); err != nil {
 				if errors.Is(err, configdoc.ErrYAMLConflict) {
 					return nil, &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), configdoc.ErrYAMLConflict.Error()+": ")}
 				}
-				return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}
+				return nil, &editError{http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": ")}
 			}
 			out, err := d.Bytes()
 			if err != nil {
 				return nil, err
 			}
-			if p.TLS != nil {
+			if tlsChange {
 				if cfg, err := server.ParseConfig(out, c.opts.ConfigPath); err == nil {
 					if err := cfg.TLS.Check(); err != nil {
 						return nil, &editError{http.StatusBadRequest, "invalid_request", err.Error()}

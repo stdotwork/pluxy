@@ -525,13 +525,16 @@ type ConfigRestored struct {
 
 type Settings struct {
 	Routing               RoutingSettings           `json:"routing"`
-	Observability         ObservabilitySettings     `json:"observability"`
+	Logs                  LogSettings               `json:"logs"`
+	Usage                 UsageSettings             `json:"usage"`
 	Models                ModelsSettings            `json:"models"`
 	Packages              PackagesSettings          `json:"packages"`
+	DropPolicy            string                    `json:"drop_policy"`
 	TokenCountEstimate    bool                      `json:"token_count_estimate"`
-	ProxyURL              string                    `json:"proxy-url"`
-	TrustedProxies        []string                  `json:"trusted-proxies"`
-	ModelNames            map[string]ModelNameRules `json:"model_names"`
+	ProxyURL              string                    `json:"proxy_url"`
+	TrustedProxies        []string                  `json:"trusted_proxies"`
+	CORS                  CORSSettings              `json:"cors"`
+	Extensions            map[string]ModelNameRules `json:"extensions"`
 	Payload               *payload.Rules            `json:"payload,omitempty"`
 	ManagementAllowRemote bool                      `json:"management_allow_remote"`
 	Listen                string                    `json:"listen"`
@@ -557,51 +560,68 @@ type PackagesSettings struct {
 	AutoUpdate  bool `json:"auto_update"`
 }
 
+type CORSSettings struct {
+	AllowedOrigins []string `json:"allowed_origins"`
+}
+
 type ModelNameRules struct {
 	ModelAlias     []route.ModelAlias `json:"model_alias,omitempty"`
 	ExcludedModels []string           `json:"excluded_models,omitempty"`
 }
 
-type ObservabilitySettings struct {
-	Logs  LogSettings   `json:"logs"`
-	Usage UsageSettings `json:"usage"`
-}
-
 type LogSettings struct {
-	LoggingToFile      bool `json:"logging-to-file"`
-	LogsMaxTotalSizeMB int  `json:"logs-max-total-size-mb"`
-	RequestLog         bool `json:"request-log"`
-	ErrorLogsMaxFiles  int  `json:"error-logs-max-files"`
+	ToFile            bool `json:"to_file"`
+	MaxTotalSizeMB    int  `json:"max_total_size_mb"`
+	RequestLog        bool `json:"request_log"`
+	ErrorLogsMaxFiles int  `json:"error_logs_max_files"`
 }
 
 type UsageSettings struct {
-	UsageStatisticsEnabled bool `json:"usage-statistics-enabled"`
-	KeepDays               int  `json:"keep_days"`
+	Enabled   bool  `json:"enabled"`
+	MaxEvents int   `json:"max_events"`
+	MaxAgeMS  int64 `json:"max_age_ms"`
+	KeepDays  int   `json:"keep_days"`
 }
 
 type RoutingSettings struct {
-	Strategy             string             `json:"strategy"`
-	SessionAffinity      bool               `json:"session-affinity"`
-	SessionAffinityTTL   string             `json:"session-affinity-ttl"`
-	ForceModelPrefix     bool               `json:"force-model-prefix"`
-	Retry                RetrySettings      `json:"retry"`
-	Cooldown             CooldownSettings   `json:"cooldown"`
-	Timeouts             *protocol.Timeouts `json:"timeouts,omitempty"`
-	NonstreamKeepaliveMS int64              `json:"nonstream_keepalive_ms"`
-	PauseProviderAfter   int                `json:"pause_provider_after"`
-	MaxProviderAttempts  int                `json:"max_provider_attempts"`
+	Strategy                 string                  `json:"strategy"`
+	SessionAffinity          SessionAffinitySettings `json:"session_affinity"`
+	ForceModelPrefix         bool                    `json:"force_model_prefix"`
+	MaxAttempts              int                     `json:"max_attempts"`
+	MaxAccounts              int                     `json:"max_accounts"`
+	MaxWaitMS                int64                   `json:"max_wait_ms"`
+	RequestRetry             *int                    `json:"request_retry"`
+	DisableCooling           bool                    `json:"disable_cooling"`
+	TransientErrorCooldownMS int64                   `json:"transient_error_cooldown_ms"`
+	QuotaResponseMode        string                  `json:"quota_response_mode"`
+	Timeouts                 *protocol.Timeouts      `json:"timeouts,omitempty"`
+	NonstreamKeepaliveMS     int64                   `json:"nonstream_keepalive_ms"`
+	PauseProviderAfter       int                     `json:"pause_provider_after"`
+	MaxProviderAttempts      int                     `json:"max_provider_attempts"`
+	QuotaRefreshMS           int64                   `json:"quota_refresh_ms"`
+	Explain                  bool                    `json:"explain"`
 }
 
-type RetrySettings struct {
-	RequestRetry        *int    `json:"request-retry"`
-	MaxRetryCredentials int     `json:"max-retry-credentials"`
-	MaxRetryInterval    float64 `json:"max-retry-interval"`
+type SessionAffinitySettings struct {
+	Enabled bool  `json:"enabled"`
+	TTLMS   int64 `json:"ttl_ms"`
 }
 
-type CooldownSettings struct {
-	DisableCooling                bool    `json:"disable-cooling"`
-	TransientErrorCooldownSeconds float64 `json:"transient-error-cooldown-seconds"`
-	QuotaResponseMode             string  `json:"quota-response-mode"`
+type Setting struct {
+	Name    string          `json:"name"`
+	Type    string          `json:"type"`
+	Unit    string          `json:"unit,omitempty"`
+	Values  []string        `json:"values,omitempty"`
+	Min     *int64          `json:"min,omitempty"`
+	Max     *int64          `json:"max,omitempty"`
+	Default json.RawMessage `json:"default"`
+	Restart bool            `json:"restart,omitempty"`
+	About   string          `json:"about"`
+	YAML    string          `json:"yaml,omitempty"`
+}
+
+type SettingsSchema struct {
+	Settings []Setting `json:"settings"`
 }
 
 type LogLines = logfile.Lines

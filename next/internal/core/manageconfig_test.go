@@ -380,13 +380,11 @@ func TestConfigDocumentWithANewListenAddressSavesAndWaits(t *testing.T) {
 }
 
 func TestTransientErrorCooldownRoundTrip(t *testing.T) {
-	patchBody := func(v float64) string {
+	patchBody := func(v int64) string {
 		t.Helper()
 		b, err := json.Marshal(map[string]any{
 			"routing": map[string]any{
-				"cooldown": map[string]any{
-					"transient-error-cooldown-seconds": v,
-				},
+				"transient_error_cooldown_ms": v,
 			},
 		})
 		if err != nil {
@@ -394,25 +392,25 @@ func TestTransientErrorCooldownRoundTrip(t *testing.T) {
 		}
 		return string(b)
 	}
-	readCooldown := func(t *testing.T, h http.Handler) float64 {
+	readCooldown := func(t *testing.T, h http.Handler) int64 {
 		t.Helper()
 		rec := manageCall(t, h, http.MethodGet, "/settings", "")
 		var s management.Settings
 		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &s) != nil {
 			t.Fatalf("GET /settings = %d %s", rec.Code, rec.Body)
 		}
-		return s.Routing.Cooldown.TransientErrorCooldownSeconds
+		return s.Routing.TransientErrorCooldownMS
 	}
 
 	t.Run("patch and read round trip", func(t *testing.T) {
 		h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
 		for _, tc := range []struct {
 			name string
-			want float64
+			want int64
 		}{
 			{"disabled", -1},
 			{"core backoff", 0},
-			{"seconds", 20},
+			{"milliseconds", 20000},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				rec := manageCall(t, h, http.MethodPatch, "/settings", patchBody(tc.want))
@@ -420,12 +418,12 @@ func TestTransientErrorCooldownRoundTrip(t *testing.T) {
 				if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
 					t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
 				}
-				if got := reply.Routing.Cooldown.TransientErrorCooldownSeconds; got != tc.want {
-					t.Errorf("PATCH reply transient-error-cooldown-seconds = %v, want %v", got, tc.want)
+				if got := reply.Routing.TransientErrorCooldownMS; got != tc.want {
+					t.Errorf("PATCH reply transient_error_cooldown_ms = %v, want %v", got, tc.want)
 				}
 				first := readCooldown(t, h)
 				if first != tc.want {
-					t.Errorf("GET /settings transient-error-cooldown-seconds = %v, want %v", first, tc.want)
+					t.Errorf("GET /settings transient_error_cooldown_ms = %v, want %v", first, tc.want)
 				}
 				rec = manageCall(t, h, http.MethodPatch, "/settings", patchBody(first))
 				if rec.Code != http.StatusOK {
@@ -517,48 +515,48 @@ func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		h, path := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
 		s := getSettings(t, h)
-		if !s.Models.CatalogueRefresh || s.Packages.UpdateCheck || s.Packages.AutoUpdate || s.Observability.Usage.KeepDays != 90 || s.TrustedProxies == nil || len(s.TrustedProxies) != 0 || s.ModelNames == nil || len(s.ModelNames) != 0 {
+		if !s.Models.CatalogueRefresh || s.Packages.UpdateCheck || s.Packages.AutoUpdate || s.Usage.KeepDays != 90 || s.TrustedProxies == nil || len(s.TrustedProxies) != 0 || s.Extensions == nil || len(s.Extensions) != 0 {
 			t.Fatalf("defaults = %+v", s)
 		}
 
 		patch := `{
 			"models": {"catalogue_refresh": false},
 			"packages": {"update_check": true, "auto_update": true},
-			"observability": {"usage": {"keep_days": 30}},
-			"trusted-proxies": ["127.0.0.1", "10.0.0.0/8"],
-			"model_names": {"pluxy/claude": {"model_alias": [{"name": "claude-sonnet-4-5", "alias": "sonnet", "fork": true}], "excluded_models": ["claude-3-*"]}}
+			"usage": {"keep_days": 30},
+			"trusted_proxies": ["127.0.0.1", "10.0.0.0/8"],
+			"extensions": {"pluxy/claude": {"model_alias": [{"name": "claude-sonnet-4-5", "alias": "sonnet", "fork": true}], "excluded_models": ["claude-3-*"]}}
 		}`
 		rec := manageCall(t, h, http.MethodPatch, "/settings", patch)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("PATCH = %d %s", rec.Code, rec.Body)
 		}
 		s = getSettings(t, h)
-		if s.Models.CatalogueRefresh || !s.Packages.UpdateCheck || !s.Packages.AutoUpdate || s.Observability.Usage.KeepDays != 30 {
+		if s.Models.CatalogueRefresh || !s.Packages.UpdateCheck || !s.Packages.AutoUpdate || s.Usage.KeepDays != 30 {
 			t.Fatalf("after PATCH = %+v", s)
 		}
 		if len(s.TrustedProxies) != 2 || s.TrustedProxies[0] != "127.0.0.1" || s.TrustedProxies[1] != "10.0.0.0/8" {
 			t.Fatalf("trusted-proxies = %q", s.TrustedProxies)
 		}
-		rule, ok := s.ModelNames["pluxy/claude"]
+		rule, ok := s.Extensions["pluxy/claude"]
 		if !ok || len(rule.ModelAlias) != 1 || rule.ModelAlias[0].Alias != "sonnet" || !rule.ModelAlias[0].Fork || len(rule.ExcludedModels) != 1 || rule.ExcludedModels[0] != "claude-3-*" {
-			t.Fatalf("model_names = %+v", s.ModelNames)
+			t.Fatalf("extensions = %+v", s.Extensions)
 		}
 
-		rec = manageCall(t, h, http.MethodPatch, "/settings", `{"trusted-proxies": [], "model_names": {"pluxy/claude": null}}`)
+		rec = manageCall(t, h, http.MethodPatch, "/settings", `{"trusted_proxies": [], "extensions": {"pluxy/claude": null}}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("clear PATCH = %d %s", rec.Code, rec.Body)
 		}
 		s = getSettings(t, h)
-		if len(s.TrustedProxies) != 0 || len(s.ModelNames) != 0 {
-			t.Fatalf("after clear = proxies:%q model_names:%+v", s.TrustedProxies, s.ModelNames)
+		if len(s.TrustedProxies) != 0 || len(s.Extensions) != 0 {
+			t.Fatalf("after clear = proxies:%q extensions:%+v", s.TrustedProxies, s.Extensions)
 		}
 
 		before, _ := os.ReadFile(path)
 		for name, body := range map[string]string{
-			"bad proxy":          `{"trusted-proxies": ["nope"]}`,
-			"negative keep_days": `{"observability": {"usage": {"keep_days": -1}}}`,
-			"bad model alias":    `{"model_names": {"pluxy/claude": {"model_alias": [{"name": "a"}]}}}`,
-			"bad extension id":   `{"model_names": {"claude": {"excluded_models": ["a"]}}}`,
+			"bad proxy":          `{"trusted_proxies": ["nope"]}`,
+			"negative keep_days": `{"usage": {"keep_days": -1}}`,
+			"bad model alias":    `{"extensions": {"pluxy/claude": {"model_alias": [{"name": "a"}]}}}`,
+			"bad extension id":   `{"extensions": {"claude": {"excluded_models": ["a"]}}}`,
 		} {
 			rec := manageCall(t, h, http.MethodPatch, "/settings", body)
 			if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" {
@@ -584,7 +582,7 @@ func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
 		t.Cleanup(c.Stop)
 		h := c.Management()
 
-		rec := manageCall(t, h, http.MethodPatch, "/settings", `{"packages": {"update_check": true, "auto_update": true}, "trusted-proxies": ["127.0.0.1", "10.0.0.0/8"]}`)
+		rec := manageCall(t, h, http.MethodPatch, "/settings", `{"packages": {"update_check": true, "auto_update": true}, "trusted_proxies": ["127.0.0.1", "10.0.0.0/8"]}`)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("yaml PATCH supported keys = %d %s", rec.Code, rec.Body)
 		}
@@ -596,8 +594,8 @@ func TestManageSettingsExtendedJSONAndYAML(t *testing.T) {
 		before, _ := os.ReadFile(path)
 		for name, body := range map[string]string{
 			"models.catalogue_refresh":      `{"models": {"catalogue_refresh": false}}`,
-			"observability.usage.keep_days": `{"observability": {"usage": {"keep_days": 30}}}`,
-			"model_names":                   `{"model_names": {"pluxy/claude": {"excluded_models": ["a"]}}}`,
+			"usage.keep_days":               `{"usage": {"keep_days": 30}}`,
+			"extensions":                    `{"extensions": {"pluxy/claude": {"excluded_models": ["a"]}}}`,
 			"routing.pause_provider_after":  `{"routing": {"pause_provider_after": 2}}`,
 			"routing.max_provider_attempts": `{"routing": {"max_provider_attempts": 2}}`,
 		} {
@@ -996,10 +994,12 @@ func TestSettingsBaseHash(t *testing.T) {
 func TestSettingsNameAValueOfTheWrongKindInPlainWords(t *testing.T) {
 	h, _ := startManagementCore(t, managementTestConfig)
 	for body, want := range map[string]string{
-		`{"routing":{"nonstream_keepalive_ms":1.5}}`:  "request body: routing.nonstream_keepalive_ms must be a whole number, not 1.5",
-		`{"routing":{"retry":{"request-retry":"3"}}}`: "request body: routing.retry.request-retry must be a whole number, not text",
-		`{"routing":{"session-affinity":1}}`:          "request body: routing.session-affinity must be true or false, not a number",
-		`{"base_hash":[]}`:                            "request body: base_hash must be text, not a list",
+		`{"routing":{"nonstream_keepalive_ms":1.5}}`:     "routing.nonstream_keepalive_ms takes a whole number of milliseconds, not 1.5",
+		`{"routing":{"request_retry":"3"}}`:              `routing.request_retry takes a whole number, not "3"`,
+		`{"routing":{"session_affinity":{"enabled":1}}}`: "routing.session_affinity.enabled takes true or false, not 1",
+		`{"routing":{"max_wait":5}}`:                     `there is no setting "routing.max_wait": did you mean routing.max_wait_ms? (pluxy settings list shows every setting)`,
+		`{"routing":{"retry":{"max-retry-interval":5}}}`: `there is no setting "routing.retry.max-retry-interval": it is now routing.max_wait_ms, in milliseconds (pluxy settings list shows every setting)`,
+		`{"base_hash":[]}`:                               "base_hash takes the hash GET /settings shows",
 	} {
 		rec := manageCall(t, h, http.MethodPatch, "/settings", body)
 		var got management.ErrorBody
@@ -1052,4 +1052,65 @@ func TestCoreWarnsOfAClientKeyThatIsTheHashedManagementKey(t *testing.T) {
 	if json.Unmarshal(rec.Body.Bytes(), &checked) != nil || !checked.Valid || len(checked.Notices) != 1 || !strings.Contains(checked.Notices[0], want) {
 		t.Errorf("validate = %d %s, want one %q", rec.Code, rec.Body, want)
 	}
+}
+
+func TestSettingsSchemaDescribesEverySettingShown(t *testing.T) {
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	rec := manageCall(t, h, http.MethodGet, "/settings/schema", "")
+	var schema management.SettingsSchema
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &schema) != nil || len(schema.Settings) == 0 {
+		t.Fatalf("GET /settings/schema = %d %s", rec.Code, rec.Body)
+	}
+	rec = manageCall(t, h, http.MethodGet, "/settings", "")
+	var shown map[string]any
+	if json.Unmarshal(rec.Body.Bytes(), &shown) != nil {
+		t.Fatalf("GET /settings = %s", rec.Body)
+	}
+	byName := map[string]management.Setting{}
+	for _, s := range schema.Settings {
+		if s.About == "" || s.Type == "" {
+			t.Errorf("%s has no type or description", s.Name)
+		}
+		byName[s.Name] = s
+	}
+	meta := []string{"hash", "from_this_computer", "listen_after_restart", "tls_after_restart"}
+	var walk func(prefix string, v any)
+	walk = func(prefix string, v any) {
+		if s, ok := byName[prefix]; ok {
+			if prefix != "listen" && string(s.Default) != jsonOf(t, v) {
+				t.Errorf("%s: an empty config shows %s, the schema's default is %s", prefix, jsonOf(t, v), s.Default)
+			}
+			delete(byName, prefix)
+			return
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			t.Errorf("GET /settings shows %s, which the schema does not list", prefix)
+			return
+		}
+		for k, inner := range m {
+			if prefix == "" && slices.Contains(meta, k) {
+				continue
+			}
+			if prefix == "extensions" {
+				continue
+			}
+			walk(strings.TrimPrefix(prefix+"."+k, "."), inner)
+		}
+	}
+	walk("", shown)
+	for name := range byName {
+		if !strings.HasPrefix(name, "routing.timeouts.") && !strings.HasPrefix(name, "extensions.") && name != "payload" {
+			t.Errorf("the schema lists %s, which GET /settings does not show", name)
+		}
+	}
+}
+
+func jsonOf(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

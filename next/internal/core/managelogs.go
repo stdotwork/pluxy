@@ -153,7 +153,7 @@ func (c *Core) serveLogFile(w http.ResponseWriter, r *http.Request, name string)
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
-const loggingOffMessage = "logging to file is off: turn on observability.logs.logging-to-file (logs.to_file in the config file)"
+const loggingOffMessage = "logging to file is off: turn on logs.to_file (pluxy settings set logs.to_file=true)"
 
 func writeLogsError(w http.ResponseWriter, err error) {
 	if errors.Is(err, logfile.ErrOff) {

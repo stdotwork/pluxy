@@ -145,7 +145,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await expect(pane(page)).toHaveCount(0);
   await expect(ok.getByRole("button", { expanded: false })).toBeFocused();
   try {
-    await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": true } } });
+    await core.mgmt("PATCH", "/settings", { logs: { request_log: true } });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await row(page, trace.ok ?? "")
       .getByRole("button", { expanded: false })
@@ -155,7 +155,7 @@ test("a row opens in the side pane to why it went where it did, and its trace li
       `#/settings/logging/log/${trace.ok}`,
     );
   } finally {
-    await core.mgmt("PATCH", "/settings", { observability: { logs: { "request-log": false } } });
+    await core.mgmt("PATCH", "/settings", { logs: { request_log: false } });
   }
 });
 
@@ -289,7 +289,7 @@ test("with the record turned off, both tabs say so and link to the switch", asyn
   await signIn(page, core);
   try {
     await core.mgmt("PATCH", "/settings", {
-      observability: { usage: { "usage-statistics-enabled": false } },
+      usage: { enabled: false },
     });
     await page.goto(`${core.base}/panel/#/requests`);
     const pane = page.locator('[data-part="state-pane"]');
@@ -307,7 +307,7 @@ test("with the record turned off, both tabs say so and link to the switch", asyn
     await page.goto(`${core.base}/panel/#/usage`);
     await expect(pane).toContainText("pluxy is not keeping a record of requests.");
   } finally {
-    await core.mgmt("PATCH", "/settings", { observability: { usage: { "usage-statistics-enabled": true } } });
+    await core.mgmt("PATCH", "/settings", { usage: { enabled: true } });
   }
 });
 

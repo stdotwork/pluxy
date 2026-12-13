@@ -30,7 +30,6 @@ const remoteField = (): Field => ({
   kind: "switch",
   name: t("remote"),
   about: t("remoteAbout"),
-  file: { json: "management_allow_remote", yaml: "management.allow-remote" },
 });
 
 const managementKeyFile: Record<ConfigDocument["format"], string> = {
