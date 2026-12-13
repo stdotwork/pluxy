@@ -35,37 +35,36 @@ func runRecording(t *testing.T, reply string, args ...string) (stdout, stderr st
 	return out.String(), errOut.String(), code, got
 }
 
-func TestAStrayConfigJSONInTheFolderIsNotACore(t *testing.T) {
+func TestAConfigJSONInTheFolderNeverHijacksTheCommand(t *testing.T) {
 	h := newTestHome(t)
 	writeConfig(t, h.homeCfg, 18431, "fake-home-key")
 	dir := emptyFolder(t)
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"name":"my-web-app","version":"1.0.0"}`), 0o600); err != nil {
+	folderCfg := filepath.Join(dir, "config.json")
+	for name, body := range map[string]string{
+		"a web app's":             `{"name":"my-web-app","version":"1.0.0"}`,
+		"a pluxy key only":        `{"listen":"127.0.0.1:18432"}`,
+		"a complete pluxy config": `{"listen":"127.0.0.1:18433","client_keys":["fake-client-key-1"],"management_key":"fake-folder-key"}`,
+		"one that does not parse": `{`,
+	} {
+		if err := os.WriteFile(folderCfg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := findCore(where{getenv: h.getenv})
+		if err != nil || got.url != "http://127.0.0.1:18431" || got.key != "fake-home-key" || got.configFrom != fromHome || got.config != h.homeCfg {
+			t.Errorf("%s config.json hijacked the command: %+v, %v", name, got, err)
+		}
+		if path, src, err := defaultConfig(h.getenv); err != nil || path != h.homeCfg || src != fromHome {
+			t.Errorf("%s config.json: defaultConfig = %q %v %v, want pluxy's home", name, path, src, err)
+		}
+	}
+
+	if err := os.WriteFile(folderCfg, []byte(`{"name":"my-web-app"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := findCore(where{getenv: h.getenv})
-	if err != nil || got.url != "http://127.0.0.1:18431" || got.configFrom != fromHome || got.config != h.homeCfg {
-		t.Fatalf("a web app's config.json hijacked the command: %+v, %v", got, err)
+	if err != nil || got.ignoredFolder != "" {
+		t.Errorf("a web app's config.json was named as a pluxy config that was not read: %+v, %v", got, err)
 	}
-	mustContain(t, "describe", got.describe(), "config.json is not a pluxy config", "so it was skipped")
-	if path, src, err := defaultConfig(h.getenv); err != nil || path != h.homeCfg || src != fromHome {
-		t.Errorf("defaultConfig = %q %v %v, want pluxy's home", path, src, err)
-	}
-
-	empty := newTestHome(t)
-	_, err = findCore(where{getenv: empty.getenv})
-	if err == nil {
-		t.Fatal("found a core with no pluxy config anywhere")
-	}
-	mustContain(t, "no config", err.Error(), "config.json is not a pluxy config", "so pluxy skipped it", "pluxy serve")
-
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"listen":"127.0.0.1:18432"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err = findCore(where{getenv: h.getenv})
-	if err == nil {
-		t.Fatal("a config.json with a pluxy key but no client key was taken for a core")
-	}
-	mustContain(t, "broken pluxy config", err.Error(), "config.json", "client_keys is empty")
 }
 
 func TestFieldsKeepsTheNamesAsked(t *testing.T) {

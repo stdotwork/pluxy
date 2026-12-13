@@ -96,7 +96,7 @@ type serveFlags struct {
 
 func defineServeFlags(fs *flag.FlagSet) serveFlags {
 	var f serveFlags
-	f.config = fs.String("config", "", "path to the config file (default: config.json in this folder when there is one, else in pluxy's home)")
+	f.config = fs.String("config", "", "path to the config file (default: the config in pluxy's home; a config.json in this folder is read only when named here)")
 	f.safeMode = fs.Bool("safe-mode", false, "start no extensions: client requests fail, the management API works")
 	f.watch = fs.Duration("watch-interval", time.Second, "how often to look for config file changes (0: do not watch)")
 	f.bundled = fs.String("bundled", "", "index of the registry of bundled packages (default: bundled/index.json beside this program, when it exists)")
@@ -466,7 +466,7 @@ type initFlags struct {
 
 func defineInitFlags(fs *flag.FlagSet) initFlags {
 	return initFlags{
-		config: fs.String("config", "", "where to write the config file (default: config.json in pluxy's home; when this folder has a config.json, that one); an existing file is never replaced"),
+		config: fs.String("config", "", "where to write the config file (default: config.json in pluxy's home); an existing file is never replaced"),
 		port:   fs.Int("port", 0, "the port core listens on (default: 7589, or the next free port when 7589 is taken; 0: a free port)"),
 		asJSON: fs.Bool("json", false, "print the file written, its listen address and whether it is pluxy's home config as one JSON object on standard output, never a key; errors go to standard error as {\"error\":{\"code\",\"message\"}}"),
 	}
@@ -635,15 +635,13 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		}
 		ln = l
 	}
-	inHome := byRule && configPath != home.ConfigName
-	if inHome {
+	if byRule {
 		log.Printf("config: %s (pluxy's home)", configPath)
-	} else if byRule {
-		if abs, err := filepath.Abs(configPath); err == nil {
-			log.Printf("config: %s (config.json in the current folder)", abs)
+		if ignored := ignoredFolderConfig(configPath); ignored != "" {
+			log.Printf("config: %s, in this folder, was not used: pluxy serve -config config.json serves it", ignored)
 		}
 	}
-	firstKey, err := firstStart(configPath, inHome, ln != nil, o.listen)
+	firstKey, err := firstStart(configPath, byRule, ln != nil, o.listen)
 	if err != nil {
 		if ln != nil {
 			ln.Close()
@@ -745,7 +743,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	if listenFD < 0 && c.Status().FirstRun {
 		if local, err := server.LocalURL(ln.Addr().String(), tlsConfig != nil); err == nil {
 			configArg := configPath
-			if byRule || configPath == home.ConfigName {
+			if byRule {
 				configArg = ""
 			}
 			if firstKey != "" && stderrIsTerminal(os.Stderr) {
