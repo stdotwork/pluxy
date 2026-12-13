@@ -215,7 +215,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return sdk.RelayStream(ctx, resp.Body, send, &searchDecoder{StreamDecoder: openairesponses.NewStreamDecoder(), filter: newSearchFilter(body)},
 			sdk.StreamFailuresAs(func(status int, raw []byte) *llm.Error {
-				return statusError(status, http.Header{}, raw, call.Request.Model)
+				return statusError(streamStatus(status, raw), resp.Header, raw, call.Request.Model)
 			}))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)

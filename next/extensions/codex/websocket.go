@@ -193,9 +193,9 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
 	dec := openairesponses.NewStreamDecoder()
 	idleLimit := sdk.IdleTimeout(ctx, wsIdleTimeout)
-	firstLimit := sdk.HeaderTimeout(ctx, wsFirstFrameTimeout)
+	firstName, firstLimit := "header", sdk.HeaderTimeout(ctx, wsFirstFrameTimeout)
 	if firstLimit <= 0 {
-		firstLimit = idleLimit
+		firstName, firstLimit = "idle", idleLimit
 	}
 	var timer *time.Timer
 	var timerC <-chan time.Time
@@ -217,7 +217,7 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 		case <-timerC:
 			s.drop(c)
 			if !heard {
-				return sdk.SilentBeforeReply(ctx, firstLimit)
+				return sdk.SilentBeforeReply(ctx, firstName, firstLimit)
 			}
 			sdk.LogTimeout("idle", accountID, idleLimit)
 			return openairesponses.UpstreamWebsocketLost()

@@ -70,3 +70,21 @@ func TestTooManyRequestsWaitsForTheDocumentedReset(t *testing.T) {
 		})
 	}
 }
+
+func TestAFlaggedPromptFailsOnlyItsRequest(t *testing.T) {
+	for _, c := range []struct{ name, body string }{
+		{"moderation metadata", `{"error":{"code":403,"message":"Your chosen model requires moderation and your input was flagged","metadata":{"reasons":["violence"],"flagged_input":"how do I...","provider_name":"p","model_slug":"m"}}}`},
+		{"guardrail block", `{"error":{"code":403,"message":"Request blocked by guardrail"}}`},
+	} {
+		resp := &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Header: http.Header{}, Body: io.NopCloser(strings.NewReader(c.body))}
+		e := replyError(resp, "m", "")
+		if e.Code != llm.CodeInvalidRequest || e.Scope != llm.ScopeRequest || e.Retryable {
+			t.Errorf("%s: code %q scope %q retryable %v, want invalid_request on the request alone, not retryable", c.name, e.Code, e.Scope, e.Retryable)
+		}
+	}
+	resp := &http.Response{StatusCode: http.StatusForbidden, Status: "403 Forbidden", Header: http.Header{},
+		Body: io.NopCloser(strings.NewReader(`{"error":{"code":403,"message":"Your API key does not have permission to use the specified resource."}}`))}
+	if e := replyError(resp, "m", ""); e.Code != llm.CodePermission || e.Scope != llm.ScopeCredential {
+		t.Errorf("a plain 403: code %q scope %q, want permission on the credential", e.Code, e.Scope)
+	}
+}

@@ -171,7 +171,7 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 }
 
 func isContent(ev llm.Event) bool {
-	return ev.Type != llm.EventResponseStart && ev.Type != llm.EventNative
+	return !sdk.StartOfReply(ev)
 }
 
 func refusedBeforeContent(err error) bool {

@@ -232,6 +232,12 @@ func TestRelayStreamFailures(t *testing.T) {
 		{"a used-up quota named by its code", []string{`{"type":"error","code":"insufficient_quota","message":"no credit"}`}, llm.CodeQuota, 429, true},
 		{"a failed response named server_error", []string{responseCreated, `{"type":"response.failed","response":{"id":"r","status":"failed","error":{"code":"server_error","message":"boom"}}}`}, llm.CodeUpstream, 500, false},
 		{"a context overflow with no code", []string{`{"error":{"message":"This model's maximum context length is 8192 tokens.","code":null}}`}, llm.CodeInvalidRequest, 400, false},
+		{"a named type wins over an invalid_ code", []string{`{"type":"error","error":{"type":"authentication_error","code":"invalid_key","message":"Bad key"}}`}, llm.CodeAuth, 401, true},
+		{"an invalid_ code with no named status", []string{`{"type":"error","error":{"code":"invalid_prompt","message":"bad prompt"}}`}, llm.CodeInvalidRequest, 400, false},
+		{"a numeric status beside the error", []string{`{"type":"error","status":503,"error":{"message":"busy"}}`}, llm.CodeUnavailable, 503, true},
+		{"usage_limit_reached", []string{`{"type":"error","error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}`}, llm.CodeQuota, 429, true},
+		{"an overload after a server tool started", []string{responseCreated, webSearchCall, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, false},
+		{"an overload after progress events", []string{responseCreated, `{"type":"response.in_progress","response":{"id":"r","output":[]}}`, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, true},
 		{"Anthropic overload after output", []string{responseCreated, responseText, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, false},
 		{"an error event after output", []string{responseCreated, responseText, quotaFailure}, llm.CodeQuota, 429, false},
 		{"no status in the error", []string{`{"type":"error","error":{"code":"overloaded","message":"busy"}}`}, llm.CodeUpstream, 502, false},
@@ -303,6 +309,28 @@ func TestRelayStreamFailures(t *testing.T) {
 			t.Errorf("err = %+v, want the decoder's own upstream error", err)
 		}
 	})
+}
+
+const webSearchCall = `{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"in_progress"}}`
+
+func TestStartOfReply(t *testing.T) {
+	for _, c := range []struct {
+		ev   llm.Event
+		want bool
+	}{
+		{llm.Event{Type: llm.EventResponseStart}, true},
+		{llm.Event{Type: llm.EventNative, Raw: []byte(`{"type":"ping"}`)}, true},
+		{llm.Event{Type: llm.EventNative, Raw: []byte(`{"type":"response.in_progress"}`)}, true},
+		{llm.Event{Type: llm.EventNative, Raw: []byte(`{"type":"codex.rate_limits"}`)}, true},
+		{llm.Event{Type: llm.EventNative, Raw: []byte(`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}`)}, false},
+		{llm.Event{Type: llm.EventNative, Raw: []byte(webSearchCall)}, false},
+		{llm.Event{Type: llm.EventNative}, false},
+		{llm.Event{Type: llm.EventTextDelta, Delta: "hi"}, false},
+	} {
+		if got := StartOfReply(c.ev); got != c.want {
+			t.Errorf("StartOfReply(%s %s) = %v, want %v", c.ev.Type, c.ev.Raw, got, c.want)
+		}
+	}
 }
 
 func anthropicFailure(typ string) string {

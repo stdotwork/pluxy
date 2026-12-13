@@ -1476,7 +1476,10 @@ Since 0.22 an account may carry `timeouts`, an object with `header_ms`, `idle_ms
 `total_ms` in milliseconds. Each is optional; `0` turns that limit off. On a streamed upstream
 request, `header_ms` (default 60000) bounds the wait for HTTP response headers and `idle_ms`
 (default 300000) bounds the gap between raw upstream body bytes (and between messages on an
-upstream WebSocket turn). On a request that is not streamed, `total_ms` (default 600000) bounds
+upstream WebSocket turn). A turn on an upstream WebSocket that is already open has no response
+headers, so `header_ms` bounds the wait for its first message instead (`idle_ms` when `header_ms`
+is `0`), and core sends a session turn its limits as for a streamed request; in Go,
+`sdk.HeaderTimeout` reads the limit and `sdk.SilentBeforeReply` makes the retry-safe timeout. On a request that is not streamed, `total_ms` (default 600000) bounds
 the whole upstream request from start to finish, and `header_ms` bounds the wait for headers too.
 Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
 only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
@@ -1487,8 +1490,8 @@ seconds would end a slow but healthy request, while an upstream request the exte
 anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
 request itself (`Accept: text/event-stream`, a `streamGenerateContent` path, or a Connect stream).
 
-A timeout that fires before any upstream response byte arrives (no response headers, or, for
-`idle_ms`, no body byte) is retry-safe so core can move the request to another account, once: core
+A timeout that fires before any upstream response byte arrives (no response headers, for
+`idle_ms` no body byte, or no message on an upstream WebSocket turn) is retry-safe so core can move the request to another account, once: core
 recognises a timeout only by the code `extension_timeout`, never by message text, and after a
 second timeout at one upstream (accounts that send to the same upstream, as `routing.pause_provider_after`
 counts them) the request tries no more accounts of that upstream: it moves to the next step of its
