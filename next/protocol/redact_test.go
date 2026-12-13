@@ -346,7 +346,7 @@ func TestRedactorReplyIdentifiers(t *testing.T) {
 		t.Errorf("response = %+v", start.Response)
 	}
 	item := r.Event(llm.Event{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemToolCall, CallID: "call_sk-secret-123", Name: "sk-secret-123"}})
-	if item.Item.CallID != "call_[redacted]" || item.Item.Name != "sk-secret-123" {
+	if item.Item.CallID != "call_[redacted]" || item.Item.Name != "[redacted]" {
 		t.Errorf("item = %+v", item.Item)
 	}
 	fin := r.Event(llm.Event{Type: llm.EventFinish, Finish: &llm.Finish{Reason: llm.FinishOther, RawReason: "sk-secret-123"}})

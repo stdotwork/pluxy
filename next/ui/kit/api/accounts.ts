@@ -131,6 +131,7 @@ export interface AccountChange {
   excluded_models?: string[] | null;
   model_alias?: AccountModelAlias[] | null;
   settings?: Record<string, unknown> | null;
+  api_key?: string;
 }
 
 export interface AccountCooldown {

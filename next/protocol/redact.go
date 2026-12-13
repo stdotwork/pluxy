@@ -1394,8 +1394,8 @@ func (r *Redactor) field(s string, known map[string]bool) string {
 // Event returns ev with the credential removed from the text and upstream data it carries:
 // error messages, codes and scopes, every raw field, reasoning's opaque data and its format, the
 // translation report, the reply's format and finish reason, and the identifiers the upstream
-// names the reply with (its id and model, tool call IDs, the raw finish reason).
-// Generated content (deltas, tool names) is the reply itself and is left alone.
+// names the reply with (its id and model, tool call IDs and names, the raw finish reason).
+// Generated content (deltas) is the reply itself and is left alone.
 func (r *Redactor) Event(ev llm.Event) llm.Event {
 	if r == nil || len(r.forms) == 0 {
 		return ev
@@ -1428,6 +1428,7 @@ func (r *Redactor) Event(ev llm.Event) llm.Event {
 	if ev.Item != nil {
 		it := *ev.Item
 		it.CallID = r.String(it.CallID)
+		it.Name = r.String(it.Name)
 		it.ReasoningField = r.field(it.ReasoningField, reasoningFields)
 		ev.Item = &it
 	}

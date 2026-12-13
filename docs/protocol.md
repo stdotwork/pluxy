@@ -2363,8 +2363,8 @@ also after a change replaced them. A call's replies, a session turn's and a logi
 every secret core has sent the program, also one sent while the call runs, from the moment core
 sends it, in the same places core cleans of an account's secrets (see [Secrets](#secrets)): the
 events' error text and upstream fields, a login's prompts, diagnostics, and the pieces of a body
-passed through. Generated text and tool names are the reply itself and are passed on as they are,
-as are a login grant's label and identity. A body piece that core has already sent on to the
+passed through, and a tool call's name, like its call ID. Generated text is the reply itself and
+is passed on as it is, as are a login grant's label and identity. A body piece that core has already sent on to the
 client before the change cannot be taken back, and the bytes core still held back of a secret cut
 across pieces go through the new secret's check.
 Still never write them in either.
@@ -2413,7 +2413,7 @@ A package lists the event types its program wants in `contributes.events`:
 The data of each type is the same as on the management event stream
 ([management-api.md](management-api.md#events)), except that `request.finished`, `account.changed`
 and `quota.updated` reach a package without `name` and `account_name`, which can be an e-mail
-address. Core refuses a package that lists a type it does
+address, and `account.changed` without `reason`, which can quote a provider's error. Core refuses a package that lists a type it does
 not know, a type twice, or a type whose permission is not in `permissions`. A package that lists
 events keeps its program running while it is enabled (it is not stopped for having no calls), and
 core refuses to load it when its program's describe does not list `attach` or reports a
@@ -2434,9 +2434,11 @@ Core sends each event as one frame, with no reply:
 Events come in the order core published them. Core never waits for a listener: it keeps up to 1024
 events for each program, and drops what does not fit, counting it in the next event's `lost`; it
 sends nothing while the program is not running, so a program that starts reads what it needs with
-host calls. Credentials and the text of requests are never in an event. An account's `reason` (in
-`account.changed` and `accounts.list`) is its health's `why` as `GET /accounts` shows it: for a
-provider's error, the error's message with the account's credentials removed.
+host calls. Credentials and the text of requests are never in an event. An account's `reason` in
+`accounts.list` is the `action` of its health as `GET /accounts` shows it (`sign_in`, `new_key`,
+`edit_config`, `check_provider`, `wait`, `turn_on` or `check_home`), a code and never a provider's
+message; it is left out when the account needs nothing from a person. The message
+itself (the health's `why`) goes to the management API only.
 
 ### Host calls
 
@@ -2473,7 +2475,7 @@ for its calls' results until core has started.
 | `state.put` | none | `key`, `value` (any JSON) | nothing (`{}`) |
 | `state.delete` | none | `key` | `found` |
 | `state.list` | none | `prefix` (optional) | `keys`, sorted |
-| `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason`, `disabled`, `priority` and `quota_only` (`true` for an account core never sends a request to), as `GET /accounts` shows them, and never a credential |
+| `accounts.list` | `accounts.read` | `provider` (optional, a package ID) | `accounts`: each with `id`, `public_id`, `label`, `provider`, `kind`, `state`, `until`, `reason` (the code above, not the provider's message), `disabled`, `priority` and `quota_only` (`true` for an account core never sends a request to), as `GET /accounts` shows them, and never a credential |
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last quota reading core holds of each account (or the one), each with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (0.51: `check` when core read it from the provider, `reply` when a reply showed it) and `quota` as in [`quota`](#quota); core reads nothing new for the call |
 | `quota.refresh` | `quota.read` | `account` | Since 0.46. One reading, read from the account's provider for the call, with the fields of a reading of `quota.get` |
 | `quota.history` | `quota.read` | `account`; `since` and `until` (optional, Unix seconds) | Since 0.51. `readings`: the readings core kept of the account, oldest first, with the fields of a reading of `quota.get`, as `GET /accounts/{id}/quota/history` gives them |
