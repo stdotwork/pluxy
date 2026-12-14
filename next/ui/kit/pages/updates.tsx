@@ -28,7 +28,11 @@ const t = strings("updates.checks", {
   installing: "Downloading and checking pluxy {version}…",
   restarting:
     "pluxy {version} is in place. pluxy restarts into it once the requests it serves have finished; this page follows it.",
-  installed: "pluxy {version} is in place. Start pluxy again to run it.",
+  installed: "pluxy {version} is in place. Stop pluxy and start it again to run it.",
+  installedBadge: "{version} is installed",
+  installedNotRunning: "pluxy {installed} is installed, but pluxy {version} still runs. {how}",
+  runAfterStop: "Stop pluxy and start it again to run {installed} (a restart keeps {version} running).",
+  runAfterServiceRestart: "Restart pluxy's background service to run {installed}: pluxy service restart.",
   failed: "The {action} did not finish: {error}",
   updated: "Updated from {from} to {to} {when}.",
   rolledBack: "Went back from {from} to {to} {when}.",
@@ -154,6 +158,8 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     <Badge tone="muted">{t("notChecked")}</Badge>
   ) : view.newer ? (
     <Badge tone="update">{t("available", { version: view.latest })}</Badge>
+  ) : view.installed ? (
+    <Badge tone="update">{t("installedBadge", { version: view.installed })}</Badge>
   ) : (
     <Badge tone="ok">{t("upToDate")}</Badge>
   );
@@ -201,7 +207,18 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     task?.state === "restarting" ? (
       <Notice tone="info">{t("restarting", { version: task.to ?? "" })}</Notice>
     ) : null,
-    task?.state === "installed" ? (
+    view.installed ? (
+      <Notice tone="info">
+        {t("installedNotRunning", {
+          installed: view.installed,
+          version: view.version,
+          how: t(view.restart === "service" ? "runAfterServiceRestart" : "runAfterStop", {
+            installed: view.installed,
+            version: view.version,
+          }),
+        })}
+      </Notice>
+    ) : task?.state === "installed" ? (
       <Notice tone="ok">{t("installed", { version: task.to ?? "" })}</Notice>
     ) : null,
     task?.state === "failed" ? (

@@ -34,15 +34,20 @@ func runReload(x *invocation) error {
 func runRestart(x *invocation) error {
 	var before management.Status
 	_, _ = x.client.Call(x.ctx, http.MethodGet, "/status", nil, nil, &before)
+	var update management.CoreUpdate
+	_, _ = x.client.Call(x.ctx, http.MethodGet, "/update", nil, nil, &update)
 	var r management.RestartReply
 	return x.call(http.MethodPost, "/restart", nil, nil, &r, func() {
 		if r.Listen == "" {
 			x.printf("pluxy is restarting\n")
-			return
+		} else {
+			x.printf("pluxy is restarting and will answer at %s\n", x.cell(r.Listen))
 		}
-		x.printf("pluxy is restarting and will answer at %s\n", x.cell(r.Listen))
-		if before.ListenAfterRestart != "" {
+		if r.Listen != "" && before.ListenAfterRestart != "" {
 			x.printf("pluxy client connect --all points the tools connected with it at the new address\n")
+		}
+		if update.Installed != "" {
+			x.printf("It restarts as pluxy %s, not as pluxy %s, which is installed. %s\n", x.cell(update.Version), x.cell(update.Installed), runInstalled(update.Restart, x.cell(update.Installed), ""))
 		}
 	})
 }

@@ -215,3 +215,41 @@ func TestAnUpdateUndoneAtStartIsLoggedOnceAndShownUntilTheNextUpdate(t *testing.
 		t.Errorf("after the next update the status notices are %q, want none", n)
 	}
 }
+
+func TestSelfUpdateSaysWhichVersionIsInstalledWhileTheOldOneStillRuns(t *testing.T) {
+	c := selfUpdateCore(t)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, selfupdate.BundledName, "index.json"), `{"registry_version":1,"packages":{}}`)
+	program := filepath.Join(dir, testenv.Program(t, dir, "pluxy", "CORETEST_TOOL_SAYS=pluxy 1.1.0"))
+	u := c.self
+	u.program, u.version = program, "1.0.0"
+	u.rec.Latest = "1.1.0"
+
+	var v management.CoreUpdate
+	rec := manageCall(t, c.Management(), http.MethodGet, "/update", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(rec.Code, rec.Body, err)
+	}
+	if v.Version != "1.0.0" || v.Installed != "1.1.0" || v.Newer {
+		t.Errorf("GET /update from core 1.0.0 with 1.1.0 installed and 1.1.0 the latest = version %q installed %q newer %v, want 1.0.0, 1.1.0 and no newer release to install", v.Version, v.Installed, v.Newer)
+	}
+
+	u.rec.Latest = "1.2.0"
+	rec = manageCall(t, c.Management(), http.MethodGet, "/update", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(rec.Code, rec.Body, err)
+	}
+	if v.Installed != "1.1.0" || !v.Newer {
+		t.Errorf("GET /update with 1.2.0 out = installed %q newer %v, want 1.1.0 and a newer release", v.Installed, v.Newer)
+	}
+
+	u.version = "1.1.0"
+	v = management.CoreUpdate{}
+	rec = manageCall(t, c.Management(), http.MethodGet, "/update", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(rec.Code, rec.Body, err)
+	}
+	if v.Installed != "" {
+		t.Errorf("GET /update from the version on disk names %q as installed, want nothing", v.Installed)
+	}
+}
