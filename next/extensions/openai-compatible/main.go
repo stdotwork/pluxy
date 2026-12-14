@@ -145,7 +145,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(wire.format, resp.Header)
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return send.costOnError(sdk.RelayStream(ctx, resp.Body, send, streamDecoders[wire.format](), sdk.ReportLosses(call.Request.BodyReachesClient(wire.format, true))))
+		return send.costOnError(sdk.RelayStream(ctx, resp.Body, send, streamDecoders[wire.format](), sdk.ReportLosses(call.Request.BodyReachesClient(wire.format, true)),
+			sdk.StreamFailuresAs(func(status int, raw []byte) *llm.Error {
+				return statusError(status, resp.Header, raw, call.Request.Model, wire.format)
+			})))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {

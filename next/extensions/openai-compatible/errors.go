@@ -15,18 +15,40 @@ const cloudflareChallengeMessage = "the provider's site answered with a Cloudfla
 
 func replyError(resp *http.Response, model, format string) *llm.Error {
 	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
-	status, header := resp.StatusCode, resp.Header
+	return statusError(resp.StatusCode, resp.Header, raw, model, format)
+}
+
+func statusError(status int, header http.Header, raw []byte, model, format string) *llm.Error {
 	return sdk.StatusError(status, header, raw, sdk.StatusOptions{
 		Model:  model,
 		Format: format,
 		Refine: func(e *llm.Error, _ sdk.StatusBody) {
-			if cloudflareChallenge(status, header, raw) {
+			switch {
+			case cloudflareChallenge(status, header, raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, true, http.StatusServiceUnavailable
 				e.Message = cloudflareChallengeMessage
 				e.RetryAfterMS = sdk.RetryAfter(header.Get("Retry-After"), time.Now())
+			case status == http.StatusForbidden && flaggedRequest(raw, e.Message):
+				e.Code, e.Scope, e.Retryable = llm.CodeInvalidRequest, llm.ScopeRequest, false
 			}
 		},
 	})
+}
+
+func flaggedRequest(raw []byte, message string) bool {
+	var body struct {
+		Error struct {
+			Metadata struct {
+				Reasons      []string `json:"reasons"`
+				FlaggedInput *string  `json:"flagged_input"`
+			} `json:"metadata"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) == nil && (len(body.Error.Metadata.Reasons) > 0 || body.Error.Metadata.FlaggedInput != nil) {
+		return true
+	}
+	m := strings.ToLower(message)
+	return strings.Contains(m, "flagged") || strings.Contains(m, "moderation") || strings.Contains(m, "guardrail")
 }
 
 func cloudflareChallenge(status int, h http.Header, body []byte) bool {

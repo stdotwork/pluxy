@@ -279,11 +279,8 @@ func TestContinuationWithoutSocket(t *testing.T) {
 	}
 }
 
-func TestSilentUpstreamIsLost(t *testing.T) {
-	old := wsIdleTimeout
-	wsIdleTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { wsIdleTimeout = old })
-	f := newFakeWS(t)
+func silentSocketTurn(t *testing.T, f *fakeWS) (*wsSession, error) {
+	t.Helper()
 	s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
 	a, _ := accountOf(acct.Credential)
 	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
@@ -300,10 +297,39 @@ func TestSilentUpstreamIsLost(t *testing.T) {
 	c.turn = turn
 	c.mu.Unlock()
 	defer close(turn)
+	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"response.create"}`)); err != nil {
+		t.Fatal(err)
+	}
+	return s, s.relay(context.Background(), c, &collected{}, newRepairs())
+}
+
+func TestSocketSilentBeforeItsFirstFrameTimesOutRetrySafe(t *testing.T) {
+	oldFirst, oldIdle := wsFirstFrameTimeout, wsIdleTimeout
+	wsFirstFrameTimeout, wsIdleTimeout = 100*time.Millisecond, time.Minute
+	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
+	start := time.Now()
+	s, err := silentSocketTurn(t, newFakeWS(t))
+	if took := time.Since(start); !sdk.Retryable(err) || took > 10*time.Second {
+		t.Fatalf("relay after %v: %v; want a retry-safe timeout at the first-frame limit, not the idle limit", took, err)
+	}
+	if s.current() != nil {
+		t.Error("the session kept the silent socket")
+	}
+}
+
+func TestSilentUpstreamAfterItsFirstFrameIsLost(t *testing.T) {
+	oldFirst, oldIdle := wsFirstFrameTimeout, wsIdleTimeout
+	wsFirstFrameTimeout, wsIdleTimeout = 100*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
+	f := newFakeWS(t)
+	f.replies = func(c *websocket.Conn, _ []byte) {
+		_ = c.Write(context.Background(), websocket.MessageText,
+			[]byte(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`))
+	}
+	s, err := silentSocketTurn(t, f)
 	var e *llm.Error
-	if err := s.relay(context.Background(), c, &collected{}, newRepairs()); !errors.As(err, &e) || e.ProviderCode != openairesponses.CodeUpstreamWebsocketLost ||
-		e.Scope != llm.ScopeRequest {
-		t.Fatalf("relay: %+v; want upstream_websocket_lost on the request, which puts no cooldown on the account", err)
+	if !errors.As(err, &e) || e.ProviderCode != openairesponses.CodeUpstreamWebsocketLost || e.Scope != llm.ScopeRequest || sdk.Retryable(err) {
+		t.Fatalf("relay: %+v; want upstream_websocket_lost on the request once the upstream had answered, which puts no cooldown on the account", err)
 	}
 	if s.current() != nil {
 		t.Error("the session kept the silent socket")
@@ -625,5 +651,42 @@ func TestSessionRelayMarksAPromptTooLong(t *testing.T) {
 		if !errors.As(err, &e) || e.ProviderCode != llm.ProviderContextLengthExceeded || e.Status != http.StatusBadRequest || e.Scope != llm.ScopeRequest || e.Retryable {
 			t.Errorf("relay of %s: %+v; want a request-scoped 400 context_length_exceeded", frame, err)
 		}
+	}
+}
+
+func TestBootstrapReleasesAServerToolAtOnce(t *testing.T) {
+	out := &collected{}
+	b := holdBootstrap(out)
+	created := llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "resp_1"}}
+	progress := llm.Event{Type: llm.EventNative, Raw: json.RawMessage(`{"type":"response.in_progress","response":{"id":"resp_1"}}`)}
+	search := llm.Event{Type: llm.EventNative, Raw: json.RawMessage(`{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"in_progress"}}`)}
+	for _, ev := range []llm.Event{created, progress} {
+		if err := b.Send(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(out.events) != 0 {
+		t.Fatalf("sent %+v before any content; want the start and progress held", out.events)
+	}
+	if err := b.Send(search); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.events) != 3 {
+		t.Fatalf("sent %d events after a web search began; want the start, the progress and the search at once", len(out.events))
+	}
+	overloaded := &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Raw: json.RawMessage(`{"error":{"code":"server_is_overloaded","message":"busy"}}`)}
+	var e *llm.Error
+	if err := b.end(overloaded); !errors.As(err, &e) || e.Retryable {
+		t.Errorf("end after the search went out: %+v; want the overload, not retryable", err)
+	}
+}
+
+func TestSocketSilentBeforeItsFirstFrameNamesTheIdleLimitWhenHeaderIsOff(t *testing.T) {
+	oldFirst, oldIdle := wsFirstFrameTimeout, wsIdleTimeout
+	wsFirstFrameTimeout, wsIdleTimeout = 0, 100*time.Millisecond
+	t.Cleanup(func() { wsFirstFrameTimeout, wsIdleTimeout = oldFirst, oldIdle })
+	_, err := silentSocketTurn(t, newFakeWS(t))
+	if !sdk.Retryable(err) || !strings.Contains(err.Error(), "idle") {
+		t.Fatalf("relay: %v; want a retry-safe idle timeout, since header_ms is off", err)
 	}
 }

@@ -189,27 +189,39 @@
       "reason": "Today's core reaches a Responses upstream only through its Codex API-key provider, which reshapes the request for the Codex endpoint (input as a list, empty instructions, include, store false, parallel_tool_calls, prompt_cache_key and Session-Id, an image_generation tool, temperature removed, every request streamed). The new core's generic Responses upstream sends the client's body unchanged; Codex endpoint rules belong to the Codex provider extension."
     },
     {
-      "path": "client.events[1]",
+      "path": "client.status",
       "kind": "intended",
-      "reason": "The new core passes the upstream's response.failed event through unchanged; today's core's Codex executor turns it into an error event.",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": 500
+    },
+    {
+      "path": "client.headers.Content-Type",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": "application/json"
+    },
+    {
+      "path": "client.headers.Cache-Control",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.events",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.body",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
       "want": {
-        "event": "response.failed",
-        "data": {
-          "type": "response.failed",
-          "sequence_number": 1,
-          "response": {
-            "id": "resp_corpus",
-            "object": "response",
-            "created_at": 1700000000,
-            "status": "failed",
-            "model": "gpt-test-upstream",
-            "output": [],
-            "usage": null,
-            "error": {
-              "code": "server_error",
-              "message": "The model failed to generate a response."
-            }
-          }
+        "error": {
+          "code": "server_error",
+          "message": "The model failed to generate a response.",
+          "pluxy": "(volatile)",
+          "type": "server_error"
         }
       }
     }
