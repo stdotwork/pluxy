@@ -35,6 +35,7 @@ export interface CoreUpdate {
   checked_at?: string;
   check_error?: string;
   previous?: string;
+  installed?: string;
   restart: "in_place" | "service" | "manual";
   task?: CoreUpdateTask;
   last?: CoreUpdateDone;

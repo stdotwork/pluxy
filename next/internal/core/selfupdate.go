@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -41,6 +42,11 @@ type selfUpdateRecord struct {
 	Note       string                     `json:"note,omitempty"`
 }
 
+type programVersion struct {
+	mod     time.Time
+	version string
+}
+
 type selfUpdater struct {
 	file    *stateFile
 	program string
@@ -51,11 +57,7 @@ type selfUpdater struct {
 	mu       sync.Mutex
 	rec      selfUpdateRecord
 	task     *management.CoreUpdateTask
-	previous struct {
-		path    string
-		mod     time.Time
-		version string
-	}
+	versions map[string]programVersion
 	checking sync.Mutex
 }
 
@@ -143,24 +145,29 @@ func (u *selfUpdater) previousVersion(ctx context.Context, in *selfupdate.Instal
 	if in == nil || !in.HasPrevious() {
 		return ""
 	}
-	p := filepath.Join(in.Previous(), filepath.Base(in.Program))
-	info, err := os.Stat(p)
+	return u.versionOf(ctx, filepath.Join(in.Previous(), filepath.Base(in.Program)))
+}
+
+func (u *selfUpdater) versionOf(ctx context.Context, program string) string {
+	info, err := os.Stat(program)
 	if err != nil {
 		return ""
 	}
 	u.mu.Lock()
-	if u.previous.path == p && u.previous.mod.Equal(info.ModTime()) {
-		v := u.previous.version
-		u.mu.Unlock()
-		return v
-	}
+	known, ok := u.versions[program]
 	u.mu.Unlock()
-	v, err := selfupdate.ProgramVersion(ctx, p)
+	if ok && known.mod.Equal(info.ModTime()) {
+		return known.version
+	}
+	v, err := selfupdate.ProgramVersion(ctx, program)
 	if err != nil {
 		return ""
 	}
 	u.mu.Lock()
-	u.previous.path, u.previous.mod, u.previous.version = p, info.ModTime(), v
+	if u.versions == nil {
+		u.versions = map[string]programVersion{}
+	}
+	u.versions[program] = programVersion{info.ModTime(), v}
 	u.mu.Unlock()
 	return v
 }
@@ -192,10 +199,13 @@ func (c *Core) SelfUpdate(ctx context.Context) management.CoreUpdate {
 		Restart: c.restartMode(),
 	}
 	v.Previous = u.previousVersion(ctx, in)
+	if in != nil {
+		v.Installed = u.installedNotRunning(ctx, in)
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	v.Latest, v.CheckedAt, v.CheckError, v.Last = u.rec.Latest, u.rec.CheckedAt, u.rec.CheckError, u.rec.Last
-	v.Newer = newer(v.Latest, u.version)
+	v.Newer = newer(v.Latest, cmp.Or(v.Installed, u.version))
 	if u.task != nil {
 		t := *u.task
 		v.Task = &t
@@ -271,15 +281,14 @@ func (c *Core) startSelfUpdate() {
 }
 
 func awaitingStart(version string) string {
-	return "pluxy " + version + " is installed and runs once pluxy starts again: start it first, or go back with pluxy update --rollback"
+	return "pluxy " + version + " is installed and runs once pluxy is stopped and started again: do that first, or go back with pluxy update --rollback"
 }
 
 func (u *selfUpdater) installedNotRunning(ctx context.Context, in *selfupdate.Install) string {
-	v, err := selfupdate.ProgramVersion(ctx, in.Program)
-	if err != nil || v == u.version {
-		return ""
+	if v := u.versionOf(ctx, in.Program); v != u.version {
+		return v
 	}
-	return v
+	return ""
 }
 
 func (u *selfUpdater) begin(t management.CoreUpdateTask) (bool, string) {
@@ -322,7 +331,7 @@ func (c *Core) installed(action, program, to string, undo func() error) {
 	u.file.save(rec)
 	mode := c.restartMode()
 	if mode == management.CoreRestartManual {
-		log.Printf("pluxy %s is installed; start pluxy again to run it", to)
+		log.Printf("pluxy %s is installed; stop pluxy and start it again to run it (pluxy restart keeps %s running)", to, u.version)
 		u.set(func(t *management.CoreUpdateTask) { t.State = management.CoreUpdateInstalled })
 		return
 	}
