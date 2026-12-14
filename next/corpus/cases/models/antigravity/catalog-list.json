@@ -29,12 +29,16 @@
     {
       "path": "client.body.data",
       "kind": "intended",
-      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
+      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities, supported_reasoning_levels, input_modalities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
       "want": [
         {
           "context_length": 1000000,
           "from": "account",
           "id": "claude-sonnet-5-5-high",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
           "owned_by": "antigravity"
@@ -43,6 +47,12 @@
           "context_length": 1048576,
           "from": "account",
           "id": "gemini-3.8-flash-high",
+          "input_modalities": [
+            "text",
+            "image",
+            "audio",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "antigravity"

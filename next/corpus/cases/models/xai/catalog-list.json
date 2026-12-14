@@ -9,7 +9,7 @@
     {
       "path": "client.body.data",
       "kind": "intended",
-      "reason": "Today's core lists CLIProxyAPI's own xAI catalog, which still carries grok-build-0.1 (end of life on 2026-11-19), grok-3-mini and grok-3-mini-fast (not on xAI's models page), grok-imagine-image-quality (retired on 2026-11-02), grok-imagine-video-1.5-preview and grok-voice-tts-1.0 (names only today's core knows); the xAI extension lists what xAI documents, the Grok Build models grok-4.7-build-fast and grok-composer-2.5-fast, and the image, video and speech models it routes to (grok-voice-transcribe-2.0 is one today's core lacks), so those six are not listed. The exception also pins each listed model's merged context_length, max_output_tokens and capabilities.",
+      "reason": "Today's core lists CLIProxyAPI's own xAI catalog, which still carries grok-build-0.1 (end of life on 2026-11-19), grok-3-mini and grok-3-mini-fast (not on xAI's models page), grok-imagine-image-quality (retired on 2026-11-02), grok-imagine-video-1.5-preview and grok-voice-tts-1.0 (names only today's core knows); the xAI extension lists what xAI documents, the Grok Build models grok-4.7-build-fast and grok-composer-2.5-fast, and the image, video and speech models it routes to (grok-voice-transcribe-2.0 is one today's core lacks), so those six are not listed. The exception also pins each listed model's merged context_length, max_output_tokens and capabilities, with supported_reasoning_levels and input_modalities.",
       "want": [
         {
           "capabilities": {
@@ -22,6 +22,11 @@
           "context_length": 1024,
           "from": "catalogue",
           "id": "grok-imagine-video",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "object": "model",
           "owned_by": "xai"
         },
@@ -36,6 +41,11 @@
           "context_length": 1024,
           "from": "catalogue",
           "id": "grok-imagine-video-1.5",
+          "input_modalities": [
+            "text",
+            "image",
+            "audio"
+          ],
           "object": "model",
           "owned_by": "xai"
         },
@@ -50,6 +60,10 @@
           "context_length": 1024,
           "from": "catalogue",
           "id": "grok-imagine-video-1.5-lite",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "object": "model",
           "owned_by": "xai"
         },
@@ -64,6 +78,10 @@
           "context_length": 16000,
           "from": "catalogue",
           "id": "grok-imagine-image",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "object": "model",
           "owned_by": "xai"
         },
@@ -71,7 +89,12 @@
           "capabilities": {
             "pdf": false,
             "reasoning": true,
-            "reasoning_levels": ["low","medium","high","xhigh"],
+            "reasoning_levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
             "structured_output": true,
             "tools": true,
             "vision": true
@@ -80,9 +103,19 @@
           "created": 1789948800,
           "from": "extension",
           "id": "grok-4.7-build-fast",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 500000,
           "object": "model",
-          "owned_by": "xai"
+          "owned_by": "xai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
         },
         {
           "capabilities": {
@@ -96,6 +129,10 @@
           "created": 1773014400,
           "from": "catalogue",
           "id": "grok-4.20-0309-non-reasoning",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 30000,
           "object": "model",
           "owned_by": "xai"
@@ -104,7 +141,12 @@
           "capabilities": {
             "pdf": true,
             "reasoning": true,
-            "reasoning_levels": ["low","medium","high","xhigh"],
+            "reasoning_levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
             "structured_output": true,
             "tools": false,
             "vision": true
@@ -113,15 +155,30 @@
           "created": 1773014400,
           "from": "catalogue",
           "id": "grok-4.20-multi-agent-0309",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 30000,
           "object": "model",
-          "owned_by": "xai"
+          "owned_by": "xai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
         },
         {
           "capabilities": {
             "pdf": true,
             "reasoning": true,
-            "reasoning_levels": ["low","medium","high","xhigh"],
+            "reasoning_levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
             "structured_output": true,
             "tools": true,
             "vision": true
@@ -130,15 +187,30 @@
           "created": 1783526400,
           "from": "catalogue",
           "id": "grok-4.5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
-          "owned_by": "xai"
+          "owned_by": "xai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
         },
         {
           "capabilities": {
             "pdf": true,
             "reasoning": true,
-            "reasoning_levels": ["low","medium","high","xhigh"],
+            "reasoning_levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
             "structured_output": true,
             "tools": true,
             "vision": true
@@ -147,15 +219,30 @@
           "created": 1785974400,
           "from": "catalogue",
           "id": "grok-4.6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
-          "owned_by": "xai"
+          "owned_by": "xai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
         },
         {
           "capabilities": {
             "pdf": true,
             "reasoning": true,
-            "reasoning_levels": ["low","medium","high","xhigh"],
+            "reasoning_levels": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
             "structured_output": true,
             "tools": true,
             "vision": true
@@ -164,15 +251,31 @@
           "created": 1789948800,
           "from": "catalogue",
           "id": "grok-4.7",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 500000,
           "object": "model",
-          "owned_by": "xai"
+          "owned_by": "xai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
         },
         {
           "capabilities": {
             "pdf": true,
             "reasoning": true,
-            "reasoning_levels": ["none","low","medium","high","xhigh"],
+            "reasoning_levels": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ],
             "structured_output": true,
             "tools": true,
             "vision": true
@@ -181,9 +284,20 @@
           "created": 1775606400,
           "from": "catalogue",
           "id": "grok-4.3",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 30000,
           "object": "model",
-          "owned_by": "xai"
+          "owned_by": "xai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
         },
         {
           "capabilities": {
@@ -197,6 +311,10 @@
           "created": 1773014400,
           "from": "catalogue",
           "id": "grok-4.20-0309-reasoning",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 30000,
           "object": "model",
           "owned_by": "xai"
@@ -210,9 +328,31 @@
           "object": "model",
           "owned_by": "xai"
         },
-        {"id":"grok-imagine-image-2.0","object":"model","owned_by":"xai"},
-        {"id":"grok-tts","object":"model","owned_by":"xai"},
-        {"id":"grok-voice-transcribe-2.0","object":"model","owned_by":"xai"}
+        {
+          "id": "grok-imagine-image-2.0",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "object": "model",
+          "owned_by": "xai"
+        },
+        {
+          "id": "grok-tts",
+          "input_modalities": [
+            "text"
+          ],
+          "object": "model",
+          "owned_by": "xai"
+        },
+        {
+          "id": "grok-voice-transcribe-2.0",
+          "input_modalities": [
+            "audio"
+          ],
+          "object": "model",
+          "owned_by": "xai"
+        }
       ]
     }
   ],

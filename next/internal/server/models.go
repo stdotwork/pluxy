@@ -247,6 +247,12 @@ func openAIModel(m route.ServedModel, grok bool) map[string]any {
 	}
 	if m.Capabilities != nil {
 		out["capabilities"] = m.Capabilities
+		if len(m.Capabilities.ReasoningLevels) > 0 {
+			out["supported_reasoning_levels"] = m.Capabilities.ReasoningLevels
+		}
+	}
+	if modalities := inputModalities(m); len(modalities) > 0 {
+		out["input_modalities"] = modalities
 	}
 	if m.From != "" {
 		out["from"] = m.From
@@ -255,6 +261,25 @@ func openAIModel(m route.ServedModel, grok bool) map[string]any {
 		grokFields(out, m)
 	}
 	return out
+}
+
+func inputModalities(m route.ServedModel) []string {
+	if len(m.InputModalities) > 0 {
+		out := make([]string, 0, len(m.InputModalities))
+		for _, v := range m.InputModalities {
+			if l := strings.ToLower(v); !slices.Contains(out, l) {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	if m.AcceptsImages() {
+		return []string{"text", "image"}
+	}
+	if m.Capabilities != nil {
+		return []string{"text"}
+	}
+	return nil
 }
 
 func grokFields(out map[string]any, m route.ServedModel) {

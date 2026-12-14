@@ -28,7 +28,7 @@
     {
       "path": "client.body.data",
       "kind": "intended",
-      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
+      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities, supported_reasoning_levels, input_modalities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
       "want": [
         {
           "capabilities": {
@@ -47,9 +47,19 @@
           "created": 1784073600,
           "from": "catalogue",
           "id": "kimi-k3",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
-          "owned_by": "moonshot"
+          "owned_by": "moonshot",
+          "supported_reasoning_levels": [
+            "low",
+            "high",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -68,9 +78,19 @@
           "created": 1792713600,
           "from": "catalogue",
           "id": "kimi-k3.1-pro",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
-          "owned_by": "moonshot"
+          "owned_by": "moonshot",
+          "supported_reasoning_levels": [
+            "low",
+            "high",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -89,9 +109,19 @@
           "created": 1792713600,
           "from": "catalogue",
           "id": "kimi-k3.1-pro-highspeed",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
-          "owned_by": "moonshot"
+          "owned_by": "moonshot",
+          "supported_reasoning_levels": [
+            "low",
+            "high",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -105,6 +135,11 @@
           "created": 1776729600,
           "from": "catalogue",
           "id": "kimi-k2.6",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "moonshot"
@@ -121,6 +156,11 @@
           "created": 1780396800,
           "from": "catalogue",
           "id": "kimi-k2.7-code",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "moonshot"
@@ -137,6 +177,11 @@
           "created": 1780396800,
           "from": "catalogue",
           "id": "kimi-k2.7-code-highspeed",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "moonshot"
@@ -146,6 +191,11 @@
           "created": 1789115500,
           "from": "extension",
           "id": "kimi-k2.8",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "moonshot"
@@ -155,6 +205,11 @@
           "created": 1789115500,
           "from": "extension",
           "id": "kimi-k2.8-code",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "moonshot"
@@ -164,6 +219,9 @@
           "created": 1752192000,
           "from": "extension",
           "id": "kimi-k2",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 32768,
           "object": "model",
           "owned_by": "moonshot"
@@ -173,6 +231,9 @@
           "created": 1762387200,
           "from": "extension",
           "id": "kimi-k2-thinking",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 32768,
           "object": "model",
           "owned_by": "moonshot"
@@ -182,6 +243,11 @@
           "created": 1769472000,
           "from": "extension",
           "id": "kimi-k2.5",
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
           "max_output_tokens": 32768,
           "object": "model",
           "owned_by": "moonshot"
@@ -191,6 +257,10 @@
           "created": 1785110400,
           "from": "extension",
           "id": "kimi-k3-256k",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 65536,
           "object": "model",
           "owned_by": "moonshot"

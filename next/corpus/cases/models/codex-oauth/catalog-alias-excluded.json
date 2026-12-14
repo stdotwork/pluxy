@@ -71,7 +71,7 @@
     {
       "path": "client.body.data",
       "kind": "intended",
-      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
+      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities, supported_reasoning_levels, input_modalities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
       "want": [
         {
           "capabilities": {
@@ -92,9 +92,20 @@
           "created": 1783616400,
           "from": "extension",
           "id": "astra",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -115,9 +126,20 @@
           "created": 1783616400,
           "from": "extension",
           "id": "gpt-6-astra",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -139,9 +161,21 @@
           "created": 1790035200,
           "from": "extension",
           "id": "gpt-6-sol",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -163,9 +197,21 @@
           "created": 1790035200,
           "from": "extension",
           "id": "luna",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -187,9 +233,21 @@
           "created": 1783616400,
           "from": "extension",
           "id": "gpt-5.6-luna",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -211,9 +269,21 @@
           "created": 1783616400,
           "from": "extension",
           "id": "gpt-5.6-sol",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -235,9 +305,21 @@
           "created": 1783616400,
           "from": "extension",
           "id": "gpt-5.6-terra",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "capabilities": {
@@ -259,9 +341,21 @@
           "created": 1792972800,
           "from": "extension",
           "id": "gpt-6.1-terra",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 128000,
           "object": "model",
-          "owned_by": "openai"
+          "owned_by": "openai",
+          "supported_reasoning_levels": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         },
         {
           "created": 1704067200,

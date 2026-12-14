@@ -28,12 +28,16 @@
     {
       "path": "client.body.data",
       "kind": "intended",
-      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
+      "reason": "The new core enriches GET /v1/models entries with context_length, max_output_tokens, capabilities, supported_reasoning_levels, input_modalities and from merged across the account's list, core's models.dev catalogue and the extension's built-in list (with the smaller positive limit winning); today's core lists only id, object, created and owned_by.",
       "want": [
         {
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-5-fable",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -42,6 +46,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-fable-5-1",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -50,6 +58,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-haiku-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -58,6 +70,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-opus-4-6-1m",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -66,6 +82,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-opus-4-7",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -74,6 +94,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-opus-4-8",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -82,6 +106,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-opus-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -90,6 +118,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-opus-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -98,6 +130,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-sonnet-4-6-1m",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -106,6 +142,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-sonnet-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -114,6 +154,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/claude-sonnet-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -122,6 +166,9 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/glm-5-2-1m",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "zhipu"
@@ -130,6 +177,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/glm-5-3-flash",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "zhipu"
@@ -138,6 +189,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-5-6-luna",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -146,6 +201,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-5-6-sol",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -154,6 +213,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-5-6-terra",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -162,6 +225,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-6-1-sol",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -170,6 +237,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-6-astra",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -178,6 +249,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-6-luna",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -186,6 +261,10 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/gpt-6-sol",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -194,6 +273,9 @@
           "context_length": 1000000,
           "from": "extension",
           "id": "devin/nemotron-3-ultra",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "nvidia"
@@ -202,6 +284,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/deepseek-v4-1-flash-1017",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "deepseek"
@@ -210,6 +296,9 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/deepseek-v4-flash",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "deepseek"
@@ -218,6 +307,9 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/deepseek-v4-pro",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "deepseek"
@@ -226,6 +318,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/gemini-3-5-flash",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "google"
@@ -234,6 +330,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/gemini-3-6-flash",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "google"
@@ -242,6 +342,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/gemini-3-7-flash",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "google"
@@ -250,6 +354,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/gemini-3-8-flash",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "google"
@@ -258,6 +366,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/gemini-4-argon",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "google"
@@ -266,6 +378,9 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/glm-5-3",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "zhipu"
@@ -274,6 +389,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/kimi-k3",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "moonshot"
@@ -282,6 +401,10 @@
           "context_length": 1048576,
           "from": "extension",
           "id": "devin/muse-wonder-1-0",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "devin"
@@ -290,6 +413,10 @@
           "context_length": 200000,
           "from": "extension",
           "id": "devin/claude-opus-4-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -298,6 +425,10 @@
           "context_length": 200000,
           "from": "extension",
           "id": "devin/claude-sonnet-4-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "anthropic"
@@ -306,6 +437,9 @@
           "context_length": 200000,
           "from": "extension",
           "id": "devin/glm-5-2",
+          "input_modalities": [
+            "text"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "zhipu"
@@ -314,6 +448,10 @@
           "context_length": 200000,
           "from": "extension",
           "id": "devin/swe-1-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "cognition"
@@ -322,6 +460,10 @@
           "context_length": 200000,
           "from": "extension",
           "id": "devin/swe-1-6-slow",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "cognition"
@@ -330,6 +472,10 @@
           "context_length": 262000,
           "from": "extension",
           "id": "devin/swe-1-7",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "cognition"
@@ -338,6 +484,10 @@
           "context_length": 262000,
           "from": "extension",
           "id": "devin/swe-2",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "cognition"
@@ -346,6 +496,10 @@
           "context_length": 262144,
           "from": "extension",
           "id": "devin/kimi-k2-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "moonshot"
@@ -354,6 +508,10 @@
           "context_length": 262144,
           "from": "extension",
           "id": "devin/kimi-k2-7",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "moonshot"
@@ -362,6 +520,10 @@
           "context_length": 262144,
           "from": "extension",
           "id": "devin/swe-2-lightning",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "cognition"
@@ -370,6 +532,10 @@
           "context_length": 272000,
           "from": "extension",
           "id": "devin/gpt-5-4",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -378,6 +544,10 @@
           "context_length": 272000,
           "from": "extension",
           "id": "devin/gpt-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -386,6 +556,10 @@
           "context_length": 400000,
           "from": "extension",
           "id": "devin/gpt-5-4-mini",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "openai"
@@ -394,6 +568,10 @@
           "context_length": 500000,
           "from": "extension",
           "id": "devin/grok-4-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "xai"
@@ -402,6 +580,10 @@
           "context_length": 500000,
           "from": "extension",
           "id": "devin/grok-4-7",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
           "max_output_tokens": 64000,
           "object": "model",
           "owned_by": "xai"
