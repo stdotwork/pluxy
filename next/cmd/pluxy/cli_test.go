@@ -1119,16 +1119,21 @@ func TestGroupHelp(t *testing.T) {
 	}
 	groups := map[string]bool{}
 	for _, c := range commands {
-		if word, _, ok := strings.Cut(c.words, " "); ok && !slices.ContainsFunc(commands, func(o command) bool { return o.words == word }) {
-			groups[word] = true
+		words := strings.Fields(c.words)
+		for i := 1; i < len(words); i++ {
+			prefix := strings.Join(words[:i], " ")
+			if !slices.ContainsFunc(commands, func(o command) bool { return o.words == prefix }) {
+				groups[prefix] = true
+			}
 		}
 	}
-	if !groups["theme"] || len(groups) < 3 {
+	if !groups["theme"] || !groups["key quota"] || len(groups) < 3 {
 		t.Fatalf("groups = %v", groups)
 	}
 	for group := range groups {
+		in := func(more ...string) []string { return append(strings.Fields(group), more...) }
 		for _, flag := range []string{"--help", "-h", "-help", "--h"} {
-			out, errOut, code := run(group, flag)
+			out, errOut, code := run(in(flag)...)
 			if code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy "+group+" <command> [flags]\n") {
 				t.Errorf("%s %s: exit %d, stdout %q, stderr %q", group, flag, code, out, errOut)
 			}
@@ -1138,10 +1143,13 @@ func TestGroupHelp(t *testing.T) {
 				}
 			}
 		}
-		if out, errOut, code := run(group); code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy "+group+" <command> [flags]\n") {
+		if out, errOut, code := run(in()...); code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy "+group+" <command> [flags]\n") {
 			t.Errorf("bare %s: exit %d, stdout %q, stderr %q, want the group's help and exit 0", group, code, out, errOut)
 		}
-		if out, errOut, code := run(group, "frobnicate", "--help"); code != exitUsage || out != "" || !strings.Contains(errOut, "unknown "+group+" command") {
+		if out, errOut, code := run(in("--json")...); code != exitOK || errOut != "" || !strings.Contains(out, `"command":"`+group+` `) {
+			t.Errorf("%s --json: exit %d, stdout %.200q, stderr %q, want the group's commands as JSON", group, code, out, errOut)
+		}
+		if out, errOut, code := run(in("frobnicate", "--help")...); code != exitUsage || out != "" || !strings.Contains(errOut, "unknown "+group+" command") {
 			t.Errorf("%s frobnicate --help: exit %d, stdout %q, stderr %q", group, code, out, errOut)
 		}
 	}
