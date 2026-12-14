@@ -87,8 +87,8 @@ func chosenModel(tool, asked string, current *string, ids, own []string) string 
 	return cmp.Or(SuggestClientModel(tool, ids, own), existing)
 }
 
-func (c *Core) requireModel(ctx context.Context, id, name, asked string) error {
-	if asked != "" || id == "claude-code" || id == "codex" {
+func (c *Core) requireModel(ctx context.Context, id, name, asked string, connected bool) error {
+	if asked != "" || connected || id == "claude-code" || id == "codex" {
 		return nil
 	}
 	if len(usableModels(id, c.ServedModels(ctx))) > 0 {
