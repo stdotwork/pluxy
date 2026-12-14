@@ -1,32 +1,28 @@
 package selfupdate
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/packages"
-	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
+	"github.com/stdotwork/pluxy/next/internal/untar"
 )
 
 var (
@@ -309,19 +305,12 @@ func (c *Client) Download(ctx context.Context, r *Release, into string) error {
 	return nil
 }
 
-func Unpack(archive, version, platform, into string) error {
-	f, err := private.Open(archive)
-	if err != nil {
+func Unpack(ctx context.Context, archive, version, platform, into string) error {
+	if err := os.Mkdir(into, 0o755); err != nil {
 		return err
 	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return fmt.Errorf("%s is not a gzip archive: %w", filepath.Base(archive), err)
-	}
-	defer gz.Close()
 	top := strings.TrimSuffix(ArchiveName(version, platform), ".tar.gz")
-	if err := os.Mkdir(into, 0o755); err != nil {
+	if err := untar.Unpack(ctx, archive, into, untar.Options{Prefix: top, MaxBytes: maxUnpacked, MaxEntries: maxEntries}); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(into)
@@ -329,64 +318,6 @@ func Unpack(archive, version, platform, into string) error {
 		return err
 	}
 	defer root.Close()
-	tr := tar.NewReader(gz)
-	var total int64
-	for entries := 0; ; entries++ {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("reading the archive: %w", err)
-		}
-		if entries >= maxEntries {
-			return fmt.Errorf("the archive holds more than %d files", maxEntries)
-		}
-		name := path.Clean(h.Name)
-		if name == top {
-			continue
-		}
-		rel, ok := strings.CutPrefix(name, top+"/")
-		if !ok || !fs.ValidPath(rel) {
-			return fmt.Errorf("the archive holds %q, outside the folder %s", h.Name, top)
-		}
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := root.MkdirAll(rel, 0o755); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			total += h.Size
-			if h.Size < 0 || total > maxUnpacked {
-				return fmt.Errorf("the archive unpacks to more than %d bytes", int64(maxUnpacked))
-			}
-			if dir := path.Dir(rel); dir != "." {
-				if err := root.MkdirAll(dir, 0o755); err != nil {
-					return err
-				}
-			}
-			mode := fs.FileMode(0o644)
-			if h.Mode&0o111 != 0 {
-				mode = 0o755
-			}
-			out, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-			if err != nil {
-				return err
-			}
-			n, err := io.Copy(out, io.LimitReader(tr, h.Size))
-			if cerr := out.Close(); err == nil {
-				err = cerr
-			}
-			if err == nil && n != h.Size {
-				err = io.ErrUnexpectedEOF
-			}
-			if err != nil {
-				return fmt.Errorf("unpacking %s: %w", rel, err)
-			}
-		default:
-			return fmt.Errorf("the archive holds %q, which is not a plain file or folder", h.Name)
-		}
-	}
 	program := ProgramName(platform)
 	if info, err := root.Stat(program); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("the archive holds no %s", program)

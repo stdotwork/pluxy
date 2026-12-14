@@ -85,6 +85,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `nostart` | Marks work that may use an extension program only while it runs and must not start it (background work), and the `not_started` refusal such work gets |
 | `buildinfo` | The version, commit and build time a release stamps into the program, with Go's build information as the fallback, and the bundled registry index's digest |
 | `casefold`, `jsonscan`, `jsonerr` | Helpers: Unicode case folding, a JSON reader that accepts exactly what `encoding/json` accepts, and readable messages for JSON type errors |
+| `untar` | The one tar.gz unpacker, shared by package installs and self-update: it keeps every entry inside the target folder, takes only files and folders, never replaces an entry, and caps the decompressed stream, the entry count and the context |
 | `testenv`, `tracked` | Test helpers, and a test that no built program is tracked in git and every script is marked executable |
 
 State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and `state/`
