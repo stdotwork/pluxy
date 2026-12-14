@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
@@ -42,6 +44,11 @@ func homeOwnedOf(cfg *server.Config) homeOwned {
 		}
 	}
 	return out
+}
+
+func checkHomeOwned(raw json.RawMessage) error {
+	_, err := parseHomeOwned(raw)
+	return err
 }
 
 func parseHomeOwned(raw json.RawMessage) (homeOwned, error) {
@@ -152,10 +159,38 @@ func (c *Core) overlayHome(cfg *server.Config) {
 }
 
 func (c *Core) managedOnHome() string {
-	if c.overlay.Load() == nil {
-		return ""
+	if home, linked := c.linkedHome(); linked {
+		return home
 	}
-	return c.homeName()
+	return ""
+}
+
+func refuseHomeSettingsEdit(home string, before, after *server.Config) error {
+	was, err := json.Marshal(homeOwnedOf(before))
+	if err != nil {
+		return err
+	}
+	now, err := json.Marshal(homeOwnedOf(after))
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(was, now) {
+		return nil
+	}
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf("routing, fallback chains and model names are managed on your home %s while this pluxy is linked to it: change them there", home)}
+}
+
+func (c *Core) refuseHomePackage(id string) error {
+	home, linked := c.linkedHome()
+	if !linked {
+		return nil
+	}
+	for _, p := range c.node.HomeSettings().Packages {
+		if p.ID == id {
+			return fmt.Errorf("%w: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, id, home)
+		}
+	}
+	return nil
 }
 
 func (c *Core) refuseHomeOwned(w http.ResponseWriter, what string) bool {
@@ -165,17 +200,4 @@ func (c *Core) refuseHomeOwned(w http.ResponseWriter, what string) bool {
 	}
 	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("%s is managed on your home %s while this pluxy is linked to it: change it there", what, home))
 	return true
-}
-
-func (c *Core) homePackages() []string {
-	if c.node == nil {
-		return nil
-	}
-	var out []string
-	for _, p := range c.node.HomeSettings().Packages {
-		if p.Enabled && host.ValidID(p.ID) {
-			out = append(out, p.ID)
-		}
-	}
-	return out
 }

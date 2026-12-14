@@ -564,7 +564,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			if err != nil {
 				return b, err
 			}
-			if err := c.refuseHomeKeyEdit(cur, b); err != nil {
+			if err := c.refuseHomeOwnedEdit(cur, b); err != nil {
 				return nil, err
 			}
 			b, newKey = c.withKeyHashed(b)

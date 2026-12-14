@@ -263,7 +263,7 @@ only stays with the device as well.
 | `client_keys`, `client_key_labels`, `quota_keys` | both | the home's keys work beside the device's own ([Keys a home shares](#keys-a-home-shares)) |
 | `routing`, with `routing.chains` | home | strategy, session affinity, tries, waits, cooldowns, time limits, quota replies and fallback chains: the home's whole section replaces the device's |
 | `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | home | the home's model names, for every extension: the device's own are set aside while it is linked |
-| installed extensions | home, and the device's own | the device installs the home's, as below, and keeps the ones only it has |
+| installed extensions, and whether each is turned on | home | the device installs and follows the home's, as below; the ones only the device has stay its own |
 | an account's `spend_paid_usage` and the rest of its routing fields | the account's owner | the accounts the home lends carry the home's ([Accounts a home lends](#accounts-a-home-lends)); the device's own accounts keep theirs |
 | `extensions.<id>.accounts`, `idle_stop_ms`, `drain_timeout_ms`, `restart`, `extension` | device | how this machine runs its extensions, and its own accounts |
 | `listen`, `tls`, `cors`, `trusted_proxies`, `management_key`, `management_allow_remote`, `proxy_url` | device | its network |
@@ -280,28 +280,37 @@ config file is never written: its own values stay there. Each time the settings 
 reloads its config with the home's on top (`config.changed` with the reason `settings from the
 home`). While the home is away it keeps routing with the last settings it got. When the link ends,
 here or by the home, it deletes the file and reloads, and its own values are back; at start it
-deletes one that names a home it is no longer linked to. Settings that fail its checks (a strategy it
-does not know, a malformed alias) are not applied: the device says so in its log and keeps what it
-had.
+deletes one that names a home it is no longer linked to. A message that does not check (no config, a
+config that is not a JSON object or is larger than 1 MiB, more than 256 extensions, a strategy it
+does not know, an alias with no name) is kept neither in memory nor on the disk: the device says so
+in its log, keeps what it had, and after a restart starts with the last settings that checked. An
+extension ID that is not `publisher/name` is left out of the list, as before.
 
 While it is linked, the device refuses to change what the home owns, with 409 `conflict` and a
 message that names the home: `pluxy settings set` of a `routing.` or `extensions.<id>.` setting
-(`PATCH /settings`), and `pluxy chain set` and `pluxy chain remove` (`PUT` and `DELETE
-/chains/{name}`). Change them on the home, and the device follows. `pluxy settings list` and the
+(`PATCH /settings`), `pluxy chain set` and `pluxy chain remove` (`PUT` and `DELETE
+/chains/{name}`), a write of the config file that changes one of those settings (`PUT /config`,
+which the panel's config editor uses), and a restore of a config history revision that does the same
+(`POST /config/history/{id}/restore`). The same holds for the extensions the home has: `pluxy ext
+enable`, `disable`, `remove`, `install`, `update`, `try`, `keep` and `rollback` refuse one (`pin` and
+`unpin` stay the device's own). Change them on the home, and the device follows. `pluxy settings list` and the
 settings schema mark them as managed on the home (`home` in `GET /settings/schema`), `pluxy chain
 list` says so (`home` in `GET /chains`), and the panel and the app show those rows turned off,
 saying "Managed on your home" with its name. Editing the config file by hand is still allowed: it is
 the device's own, and the home's values stay on top of it until the link ends.
 
-A device installs the extensions installed and turned on at its home, as it installs the providers
-of the accounts it is lent: only a package pluxy vouches for (one that comes with pluxy, or one from
-a verified registry the device trusts), never an unverified one without a person's consent, logged
-as `link: installed the <id> extension the home has installed`, and tried again 10 minutes after a
-failure. It never removes an extension: one it has that the home does not stays installed, and one
-the home removes stays on the device, also after the link ends. An extension turned off at the home
-is not installed on a device that lacks it; one the device already has keeps the device's own on or
-off state, so turning an extension off at the home does not turn it off on its devices, while the
-accounts the home lends of it are taken off them.
+While linked, the device owns the home's extension set. For each extension the home has, the device
+installs it if it is turned on at the home and the device lacks it (only a package pluxy vouches for:
+one that comes with pluxy, or one from a verified registry the device trusts, never an unverified one
+without a person's consent, logged as `link: installed the <id> extension the home has installed`,
+and tried again 10 minutes after a failure). It then turns the extension on or off to match the
+home, also when the device already runs it, each time the home's list changes. An extension the home
+has turned off is not installed on a device that lacks it, and the accounts the home lends of it are
+taken off the device as well. When the home removes an extension, the device turns it off and keeps
+it installed as its own: a removed extension stops running on the device, and the device can then
+enable, disable or remove it. An extension the device has that the home never had stays the
+device's own, on or off as it was. The device never removes an extension because of the home. When
+the link ends, each extension keeps the on or off state it has then.
 
 ## Addresses and transport
 

@@ -91,10 +91,10 @@ type Node struct {
 	settings   keptCopy[HomeSettings]
 }
 
-func NewNode(path, endedPath string, self Self) *Node {
+func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage) error) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
-		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile)),
+		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
 		self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1)}
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)

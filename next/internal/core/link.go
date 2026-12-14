@@ -42,7 +42,7 @@ func (c *Core) openLink() {
 	self := link.Self{CoreID: c.coreID, Name: name, Version: version, OS: runtime.GOOS}
 	dir := StateDir(c.opts.ConfigPath)
 	c.home = link.NewHome(filepath.Join(dir, devicesFile), self)
-	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self)
+	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self, checkHomeOwned)
 	c.takeHomeSettings(c.node.HomeSettings())
 }
 

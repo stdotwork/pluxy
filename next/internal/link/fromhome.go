@@ -11,13 +11,14 @@ type homeCopy[T any] struct {
 }
 
 type keptCopy[T any] struct {
-	file  jsonFile[homeCopy[T]]
-	what  string
-	value T
-	empty T
-	equal func(a, b T) bool
-	check func(T) T
-	on    func(T)
+	file   jsonFile[homeCopy[T]]
+	what   string
+	value  T
+	empty  T
+	equal  func(a, b T) bool
+	check  func(T) T
+	reject func(T) error
+	on     func(T)
 }
 
 func (k *keptCopy[T]) load(homeID string) {
@@ -28,6 +29,12 @@ func (k *keptCopy[T]) load(homeID string) {
 	case !found:
 		return
 	case homeID != "" && f.HomeID == homeID:
+		if k.reject != nil {
+			if err := k.reject(f.Value); err != nil {
+				log.Printf("error: link: the home's %s this pluxy kept do not check, so they are not applied: %v", k.what, err)
+				return
+			}
+		}
 		k.value = k.check(f.Value)
 		return
 	}
@@ -37,6 +44,12 @@ func (k *keptCopy[T]) load(homeID string) {
 }
 
 func (k *keptCopy[T]) set(homeID string, v T) {
+	if k.reject != nil {
+		if err := k.reject(v); err != nil {
+			log.Printf("error: link: the home's %s do not check, so this pluxy keeps the ones it had: %v", k.what, err)
+			return
+		}
+	}
 	v = k.check(v)
 	if k.equal(k.value, v) {
 		return

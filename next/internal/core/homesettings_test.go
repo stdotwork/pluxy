@@ -199,3 +199,37 @@ func TestADeviceAppliesItsHomesSettingsAndGetsItsOwnBackWhenUnlinked(t *testing.
 		t.Errorf("changing routing after unlinking = %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestADeviceRefusesWritesThatChangeWhatItsHomeOwnsWhileLinked(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, _ := startCoreWith(t, deviceConfig)
+	homeName := home.node.Status().Name
+	if rec := editConfigJSON(t, device, func(m map[string]any) { m["routing"] = map[string]any{"max_attempts": 5} }); rec.Code != http.StatusOK {
+		t.Fatalf("PUT /config on the device before linking = %d %s", rec.Code, rec.Body)
+	}
+	linkCores(t, home, device)
+	waitFor(t, "the device routes with the home's settings", func() bool { return device.overlay.Load() != nil })
+
+	if rec := editConfigJSON(t, device, func(m map[string]any) { m["routing"] = map[string]any{"max_attempts": 9} }); rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), homeName) {
+		t.Errorf("PUT /config changing routing on the device = %d %s, want 409 conflict naming the home %q", rec.Code, rec.Body, homeName)
+	}
+	if rec := editConfigJSON(t, device, func(m map[string]any) {}); rec.Code != http.StatusOK {
+		t.Errorf("PUT /config with no change on the device = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := manageCall(t, device.Management(), http.MethodPost, "/config/history/1/restore", ""); rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), homeName) {
+		t.Errorf("restoring the device's first config revision = %d %s, want 409 conflict naming the home %q", rec.Code, rec.Body, homeName)
+	}
+
+	device.overlay.Store(nil)
+	if rec := manageCall(t, device.Management(), http.MethodPatch, "/settings", `{"routing":{"strategy":"round-robin"}}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), homeName) {
+		t.Errorf("PATCH /settings routing while linked but before the home's settings arrive = %d %s, want 409 naming the home %q", rec.Code, rec.Body, homeName)
+	}
+}
+
+func TestAHomeAliasWithoutANameIsRefusedBeforeItIsKept(t *testing.T) {
+	bad := `{"extensions":{"pluxy/codex":{"model_alias":[{"name":"","alias":"fast"}]}}}`
+	if err := checkHomeOwned(json.RawMessage(bad)); err == nil {
+		t.Error("checkHomeOwned accepts an alias with no name")
+	}
+}

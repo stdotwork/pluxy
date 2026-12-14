@@ -3,8 +3,10 @@ package link
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -85,5 +87,38 @@ func TestADeviceKeepsItsSettingsWhenTheHomeSendsAFormatItDoesNotRead(t *testing.
 	}
 	if s := p.node.HomeSettings(); string(s.Config) != `{"routing":{}}` {
 		t.Errorf("after a settings message of another format the device has %s, want the ones it had", s.Config)
+	}
+}
+
+func TestHomeSettingsThatDoNotCheckAreNeitherKeptNorSaved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), HomeSettingsFile)
+	valid := func(raw json.RawMessage) error {
+		if strings.Contains(string(raw), `"name":""`) {
+			return errors.New("a model alias needs a name")
+		}
+		return nil
+	}
+	good := HomeSettings{Config: json.RawMessage(`{"routing":{"strategy":"fill-first"}}`), Packages: []HomePackage{{ID: "pluxy/codex", Enabled: true}}}
+	k := newKeptSettings(path, valid)
+	k.set("home-1", good)
+	for _, bad := range []HomeSettings{
+		{Config: json.RawMessage(`{"extensions":{"pluxy/codex":{"model_alias":[{"name":"","alias":"fast"}]}}}`), Packages: []HomePackage{}},
+		{Packages: []HomePackage{}},
+		{Config: json.RawMessage(`{"routing":{"strategy":"` + strings.Repeat("a", maxHomeConfig) + `"}}`), Packages: []HomePackage{}},
+		{Config: json.RawMessage(`{"routing":{}}`), Packages: make([]HomePackage, maxHomePackages+1)},
+	} {
+		k.set("home-1", bad)
+		if !k.value.equal(good.checked()) {
+			t.Fatalf("a settings message that does not check replaced the kept settings: %+v", k.value)
+		}
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "fast") || !strings.Contains(string(b), "fill-first") {
+		t.Errorf("%s after the refused messages = %s, want the last valid settings only", HomeSettingsFile, b)
+	}
+
+	restarted := newKeptSettings(path, valid)
+	restarted.load("home-1")
+	if !restarted.value.equal(good.checked()) {
+		t.Errorf("settings after a restart = %+v, want the last valid ones", restarted.value)
 	}
 }

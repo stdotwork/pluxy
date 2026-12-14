@@ -104,7 +104,7 @@ func (c *Core) followBuildFor(ctx context.Context, in *packages.Installer, ix *p
 	}
 	staged, err := in.Fetch(ctx, packages.Request{Source: sourceOf(p), Version: version, ExpectSHA256: sha256})
 	if err == nil {
-		_, err = c.commit(staged, InstallRequest{Replace: true})
+		_, err = c.commit(staged, InstallRequest{Replace: true}, false)
 	}
 	if err != nil {
 		if ctx.Err() == nil {

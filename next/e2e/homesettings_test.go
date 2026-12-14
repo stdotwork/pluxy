@@ -235,3 +235,118 @@ func packageLogin(t *testing.T, base string, srv *oauthtest.Server, extension, i
 		t.Fatalf("login ended %s: %+v", l.Login.State, l.Login.Error)
 	}
 }
+
+func devicePackage(t *testing.T, base, id string) (mgmt.Package, bool) {
+	t.Helper()
+	for _, p := range installedPackages(t, base) {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return mgmt.Package{}, false
+}
+
+func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
+	const extra = "acme/extra"
+	index := bundledRegistry(t, map[string]string{extra: "testext"})
+	raw, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	bin := buildPluxyWithBundledDigest(t, hex.EncodeToString(sum[:]))
+
+	home := startBundledCore(t, bin, index, nil)
+	dev := startBundledCore(t, bin, index, nil)
+	for _, c := range []linkCore{home.linkCore, dev.linkCore} {
+		if r := c.cli(t, "ext", "install", extra); r.code != 0 {
+			t.Fatalf("pluxy ext install %s: %+v", extra, r)
+		}
+	}
+	linkDevice(t, home.linkCore, dev.linkCore)
+	homeName := dev.linkStatus(t).Home.Name
+	enabled := func() bool {
+		p, ok := devicePackage(t, dev.base, extra)
+		return ok && p.Enabled
+	}
+
+	if r := home.cli(t, "ext", "disable", extra); r.code != 0 {
+		t.Fatalf("pluxy ext disable %s on the home: %+v", extra, r)
+	}
+	within(t, 30*time.Second, "the device turns off the extension its home turned off", func() bool { return !enabled() })
+	for _, args := range [][]string{{"ext", "enable", extra}, {"ext", "disable", extra}, {"ext", "remove", extra}, {"ext", "install", extra}} {
+		r := dev.cli(t, append(args, "--json")...)
+		t.Logf("pluxy %s on the device: exit %d, %s", strings.Join(args, " "), r.code, strings.TrimSpace(r.stderr))
+		if r.code != 6 || !strings.Contains(r.stderr, `"code":"conflict"`) || !strings.Contains(r.stderr, homeName) {
+			t.Errorf("pluxy %s on the device: %+v, want exit 6, a conflict naming the home %q", strings.Join(args, " "), r, homeName)
+		}
+	}
+	if _, ok := devicePackage(t, dev.base, extra); !ok {
+		t.Error("the refused commands removed the extension from the device")
+	}
+
+	if r := home.cli(t, "ext", "enable", extra); r.code != 0 {
+		t.Fatalf("pluxy ext enable %s on the home: %+v", extra, r)
+	}
+	within(t, 30*time.Second, "the device turns on the extension its home turned on", enabled)
+
+	if r := home.cli(t, "ext", "remove", extra); r.code != 0 {
+		t.Fatalf("pluxy ext remove %s on the home: %+v", extra, r)
+	}
+	within(t, 30*time.Second, "the device turns off an extension its home removed", func() bool {
+		p, ok := devicePackage(t, dev.base, extra)
+		return ok && !p.Enabled
+	})
+	if r := dev.cli(t, "ext", "enable", extra); r.code != 0 {
+		t.Errorf("pluxy ext enable %s on the device after its home removed it: %+v, want it to be the device's own", extra, r)
+	}
+}
+
+func TestADeviceRefusesAConfigEditOfWhatItsHomeOwns(t *testing.T) {
+	index := bundledRegistry(t, map[string]string{})
+	raw, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	bin := buildPluxyWithBundledDigest(t, hex.EncodeToString(sum[:]))
+
+	home := startBundledCore(t, bin, index, nil)
+	dev := startBundledCore(t, bin, index, nil)
+	if r := home.cli(t, "settings", "set", "routing.max_attempts=3"); r.code != 0 {
+		t.Fatalf("pluxy settings set on the home: %+v", r)
+	}
+	linkDevice(t, home.linkCore, dev.linkCore)
+	homeName := dev.linkStatus(t).Home.Name
+	within(t, 30*time.Second, "the device routes with its home's 3 attempts", func() bool {
+		return dev.setting(t, "routing.max_attempts") == "3"
+	})
+
+	file, err := os.ReadFile(dev.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(file, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["routing"] = map[string]any{"max_attempts": 9}
+	content, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	code := manage(t, dev.base, "PUT", "/config", map[string]any{"content": string(content)}, &reply)
+	t.Logf("PUT /config on the device changing routing.max_attempts to 9: HTTP %d, %s", code, reply.Error.Message)
+	if code != http.StatusConflict || reply.Error.Code != "conflict" || !strings.Contains(reply.Error.Message, homeName) {
+		t.Errorf("PUT /config on the device changing routing = %d %+v, want 409 conflict naming the home %q", code, reply.Error, homeName)
+	}
+	if got := dev.setting(t, "routing.max_attempts"); got != "3" {
+		t.Errorf("routing.max_attempts on the device = %s after the refused write, want the home's 3", got)
+	}
+}

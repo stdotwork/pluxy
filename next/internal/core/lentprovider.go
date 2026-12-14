@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/route"
 )
@@ -19,8 +21,9 @@ var (
 )
 
 type lentProviders struct {
-	c    *Core
-	wake chan struct{}
+	c        *Core
+	wake     chan struct{}
+	homeSeen map[string]bool
 
 	mu         sync.Mutex
 	failed     map[string]lentFailure
@@ -94,8 +97,10 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 		}
 	}
 	lent := len(toInstall)
-	for _, ext := range l.c.homePackages() {
-		if _, installed := s.pkgs[ext]; !installed && !slices.Contains(toInstall, ext) {
+	home, linked := l.homeSet()
+	l.followHome(s, home, linked)
+	for _, ext := range slices.Sorted(maps.Keys(home)) {
+		if _, installed := s.pkgs[ext]; !installed && home[ext] && !slices.Contains(toInstall, ext) {
 			toInstall = append(toInstall, ext)
 		}
 	}
@@ -120,6 +125,54 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 		l.c.pokeAccountEvents()
 	}
 	return wait
+}
+
+func (l *lentProviders) homeSet() (map[string]bool, bool) {
+	if _, linked := l.c.linkedHome(); !linked {
+		return nil, false
+	}
+	out := map[string]bool{}
+	for _, p := range l.c.node.HomeSettings().Packages {
+		if host.ValidID(p.ID) {
+			out[p.ID] = p.Enabled
+		}
+	}
+	return out, true
+}
+
+func (l *lentProviders) followHome(s *snapshot, home map[string]bool, linked bool) {
+	if !linked {
+		l.homeSeen = nil
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(l.homeSeen)) {
+		if _, still := home[id]; still {
+			continue
+		}
+		if p, installed := s.pkgs[id]; installed && p.Enabled {
+			if _, err := l.c.setEnabledFromCore(id, false); err != nil {
+				log.Printf("error: link: the home removed the %s extension, and this device could not turn it off: %v", id, err)
+				continue
+			}
+			log.Printf("link: the home removed the %s extension, so this device turns it off; it stays installed as this device's own", id)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(home)) {
+		p, installed := s.pkgs[id]
+		if !installed || p.Enabled == home[id] {
+			continue
+		}
+		state := "turned off"
+		if home[id] {
+			state = "turned on"
+		}
+		if _, err := l.c.setEnabledFromCore(id, home[id]); err != nil {
+			log.Printf("error: link: the home has the %s extension %s, and this device could not do the same: %v", id, state, err)
+			continue
+		}
+		log.Printf("link: the home has the %s extension %s, so this device does the same", id, state)
+	}
+	l.homeSeen = maps.Clone(home)
 }
 
 func (l *lentProviders) backoff(ext string) time.Duration {
@@ -163,7 +216,7 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool) (ins
 	l.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
 	defer cancel()
-	_, err := l.c.Install(ictx, InstallRequest{ID: ext, Enable: true})
+	_, err := l.c.installPackage(ictx, InstallRequest{ID: ext, Enable: true}, false)
 	if err == nil {
 		log.Printf("link: installed the %s extension %s", ext, done)
 		l.done(ext, nil)

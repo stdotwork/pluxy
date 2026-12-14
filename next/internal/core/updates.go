@@ -207,7 +207,7 @@ func (c *Core) installVersion(ctx context.Context, cur packages.Installed, versi
 	if err != nil {
 		return PackageView{}, err
 	}
-	return c.commit(staged, InstallRequest{})
+	return c.commit(staged, InstallRequest{}, true)
 }
 
 func (c *Core) InstallUpdate(ctx context.Context, id string, req management.UpdateRequest) (PackageView, error) {
@@ -266,7 +266,7 @@ func (c *Core) autoInstall(ctx context.Context, o offer) {
 		staged.Discard()
 		return
 	}
-	v, err := c.commit(staged, InstallRequest{})
+	v, err := c.commit(staged, InstallRequest{}, false)
 	if err != nil {
 		fail(err)
 		return

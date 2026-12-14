@@ -3,7 +3,8 @@ package link
 import (
 	"bytes"
 	"encoding/json"
-	"log"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -38,26 +39,32 @@ func (s HomeSettings) equal(o HomeSettings) bool {
 	return bytes.Equal(s.Config, o.Config) && slices.Equal(s.Packages, o.Packages)
 }
 
+func (s HomeSettings) invalid() error {
+	if len(s.Config) == 0 {
+		return errors.New("it carries no config")
+	}
+	if len(s.Config) > maxHomeConfig {
+		return fmt.Errorf("its config is larger than %d bytes", maxHomeConfig)
+	}
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(s.Config, &probe) != nil || probe == nil {
+		return errors.New("its config is not a JSON object")
+	}
+	if len(s.Packages) > maxHomePackages {
+		return fmt.Errorf("it names more than %d extensions", maxHomePackages)
+	}
+	return nil
+}
+
 func (s HomeSettings) checked() HomeSettings {
 	out := HomeSettings{Packages: []HomePackage{}}
-	var probe map[string]json.RawMessage
-	switch {
-	case len(s.Config) == 0:
-	case len(s.Config) > maxHomeConfig || json.Unmarshal(s.Config, &probe) != nil || probe == nil:
-		log.Printf("error: link: the settings the home sent are not a JSON object of at most %d bytes, so they are not applied", maxHomeConfig)
-	default:
-		var compact bytes.Buffer
-		if json.Compact(&compact, s.Config) == nil {
-			out.Config = compact.Bytes()
-		}
+	var compact bytes.Buffer
+	if json.Compact(&compact, s.Config) == nil {
+		out.Config = compact.Bytes()
 	}
 	for _, p := range s.Packages {
 		publisher, name, ok := strings.Cut(p.ID, "/")
-		switch {
-		case len(out.Packages) >= maxHomePackages:
-			log.Printf("error: link: the home sent more than %d extensions; the rest are not installed here", maxHomePackages)
-			return out
-		case !ok || !wordy(publisher, maxName) || !wordy(name, maxName) || slices.ContainsFunc(out.Packages, func(o HomePackage) bool { return o.ID == p.ID }):
+		if !ok || !wordy(publisher, maxName) || !wordy(name, maxName) || slices.ContainsFunc(out.Packages, func(o HomePackage) bool { return o.ID == p.ID }) {
 			continue
 		}
 		out.Packages = append(out.Packages, p)
@@ -85,8 +92,14 @@ func (n *Node) OnSettings(f func(HomeSettings)) {
 	n.settings.on = f
 }
 
-func newKeptSettings(path string) keptCopy[HomeSettings] {
+func newKeptSettings(path string, validConfig func(json.RawMessage) error) keptCopy[HomeSettings] {
 	empty := HomeSettings{Packages: []HomePackage{}}
 	return keptCopy[HomeSettings]{file: jsonFile[homeCopy[HomeSettings]]{path: path}, what: "settings", value: empty, empty: empty,
-		equal: HomeSettings.equal, check: HomeSettings.checked}
+		equal: HomeSettings.equal, check: HomeSettings.checked,
+		reject: func(s HomeSettings) error {
+			if err := s.invalid(); err != nil {
+				return err
+			}
+			return validConfig(s.Config)
+		}}
 }

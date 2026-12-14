@@ -230,7 +230,7 @@ func (c *Core) clientTool(ctx context.Context, tool, name, home string, install 
 		return nil, errAddonNotInstalled
 	}
 	if !ok {
-		if _, err := c.Install(ctx, InstallRequest{ID: pkg, Registry: server.BundledRegistry, Enable: true}); err != nil {
+		if _, err := c.installPackage(ctx, InstallRequest{ID: pkg, Registry: server.BundledRegistry, Enable: true}, false); err != nil {
 			return nil, &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 				"pluxy connects %s with its add-on %s, which is not installed, and it could not be installed from the packages that come with pluxy (%v): install it with pluxy ext install %s", name, pkg, err, pkg)}
 		}
@@ -716,7 +716,7 @@ func (c *Core) nothingToUndo(ctx context.Context, id, name string) error {
 
 func (c *Core) removeAddon(tool string) {
 	pkg := clientPackages[tool]
-	if err := c.RemovePackage(pkg, false); err != nil {
+	if err := c.removePackage(pkg, false, false); err != nil {
 		log.Printf("setup: removing %s, which connecting %s installed: %v", pkg, tool, err)
 	}
 }
