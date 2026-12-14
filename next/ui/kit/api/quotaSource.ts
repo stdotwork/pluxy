@@ -10,6 +10,7 @@ export interface QuotaSourceTool {
   settings?: string;
   key?: ClientKey;
   problem?: string;
+  agent_tools: "on" | "off";
 }
 
 export interface QuotaSource {
@@ -22,12 +23,15 @@ export interface QuotaSourceConnection {
   change: string;
   key_made?: boolean;
   key_removed?: boolean;
+  agent_tools_problem?: string;
 }
 
 export const quotaSourceApi = (host: Host) => ({
   quotaSource: () => host.call<QuotaSource>("GET", "/setup/quota-source"),
   connectQuotaSource: (tool: string) =>
     host.call<QuotaSourceConnection>("POST", `/setup/quota-source/${one(tool)}/connect`),
+  setQuotaSourceAgentTools: (tool: string, on: boolean) =>
+    host.call<QuotaSourceConnection>("POST", `/setup/quota-source/${one(tool)}/agent-tools`, { on }),
   disconnectQuotaSource: (tool: string) =>
     host.call<QuotaSourceConnection>("POST", `/setup/quota-source/${one(tool)}/disconnect`),
   quotaKeys: () => host.call<{ keys: ClientKey[] }>("GET", "/quota-keys"),

@@ -279,6 +279,12 @@ func (c *Core) followAgentTools(ctx context.Context) {
 			log.Printf("migrate: pluxy's agent tools in %s keep naming the pluxy program they were added with, and stay as they are: %v", id, err)
 		}
 	}
+	if ctx.Err() != nil {
+		return
+	}
+	if err := c.followT3AgentTools(entry); err != nil {
+		log.Printf("migrate: pluxy's agent tools in %s keep naming the pluxy program they were added with, and stay as they are: %v", t3CodeName, err)
+	}
 }
 
 func (c *Core) followAgentToolsOf(ctx context.Context, id string, want *agentToolsRecord) error {
