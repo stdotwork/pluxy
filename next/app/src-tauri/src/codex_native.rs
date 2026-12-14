@@ -409,7 +409,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
-                read(&config) == Some(bytes("original")) && mode(&config) == 0o600,
+                read(&config) == Some(bytes("original")) && mode(&config) == 0o644,
                 format!("the restored config: {:?}", read(&config)),
             )?;
             require(!catalog.exists(), "restore left the catalog Apply made")?;

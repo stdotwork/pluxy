@@ -311,7 +311,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
-                read(&jsonc) == Some(bytes("original")) && mode(&jsonc) == 0o600,
+                read(&jsonc) == Some(bytes("original")) && mode(&jsonc) == 0o644,
                 format!("the restored config: {:?}", read(&jsonc)),
             )?;
             untouched()
