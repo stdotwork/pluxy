@@ -50,7 +50,7 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	if err != nil {
 		return err
 	}
-	if !s.Interactions {
+	if !s.servesInteractions() {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this account does not serve the Interactions API (its interactions setting is off)"}
 	}

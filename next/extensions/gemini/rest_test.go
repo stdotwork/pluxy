@@ -221,13 +221,13 @@ func TestGeminiRESTInteractionsByID(t *testing.T) {
 		t.Errorf("DELETE = %v, want {}", del)
 	}
 
-	off := newRESTFixture(t, nil)
+	off := newRESTFixture(t, map[string]any{"interactions": false})
 	r := off.call(t, off.a, "", llm.GeminiREST{Method: "GET", Version: "v1beta", Path: "interactions/" + id}, nil)
 	if r.err == nil || r.err.Code != llm.CodeUnsupported || r.err.Scope != llm.ScopeCredential || !r.err.Retryable {
-		t.Errorf("an account without the interactions setting answered %+v, want retryable credential-scoped unsupported", r)
+		t.Errorf("an account with interactions off answered %+v, want retryable credential-scoped unsupported", r)
 	}
 	if n := len(off.srv.ResourceCalls()); n != 0 {
-		t.Errorf("an account without the interactions setting made %d upstream calls", n)
+		t.Errorf("an account with interactions off made %d upstream calls", n)
 	}
 }
 

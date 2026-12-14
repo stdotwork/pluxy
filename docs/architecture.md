@@ -106,7 +106,9 @@ State lives beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/`
    are generate, count and Interactions requests whose `cachedContent`, `fileData.fileUri` or
    `previous_interaction_id` names one. These calls and requests, and every Interactions request, go
    only to accounts of extensions whose payload channel is `gemini`: another extension's account
-   cannot be relied on to use the name, so its reply says nothing about who holds the resource. On
+   cannot be relied on to use the name, so its reply says nothing about who holds the resource. A
+   Gemini account serves Interactions when its `interactions` setting is true; unset, a Gemini API
+   key serves them and a Vertex AI account does not (`next/extensions/gemini/main.go`). On
    `/v1`, the paths both Gemini and OpenAI have (`/v1/files`, `/v1/batches` and their ids) go to
    `gemini.rest` for a Google client and to `openai.rest` for any other. `geminirest.go` also serves
    Google's file uploads, multipart and resumable: core answers a resumable start with an upload URL

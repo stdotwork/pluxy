@@ -42,7 +42,7 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "a Vertex AI account does not serve the Gemini API's files, cached contents, batches or Interactions by id"}
 	}
-	if strings.HasPrefix(rc.Path, "interactions/") && !s.Interactions {
+	if strings.HasPrefix(rc.Path, "interactions/") && !s.servesInteractions() {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this account does not serve the Interactions API (its interactions setting is off)"}
 	}
