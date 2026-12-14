@@ -136,6 +136,20 @@ grep -q "Updated pluxy to $version" "$work/update.out" || fail "a second run did
 [ -z "$(find "$home/.local/share" -maxdepth 1 -name '.pluxy-core.*')" ] || fail "the update left a staging folder"
 [ "$(find "$home/.local/share" -maxdepth 1 -name 'pluxy-core*' | wc -l)" = 1 ] || fail "the update left a copy of the old program"
 
+unit_dir=$home/.config/systemd/user
+mkdir -p "$unit_dir"
+printf '[Service]\nExecStart=%s serve\n' "$install_dir/pluxy" > "$unit_dir/pluxy.service"
+env -i HOME="$home" PATH="$PATH" TMPDIR="$work/tmp" script -qec \
+  "sh '$repo/install.sh' --version '$version' --base-url '$base/good' --public-key '$work/release.pub'" /dev/null \
+  </dev/null >"$work/service-update.out" 2>&1 || { cat "$work/service-update.out" >&2; fail "an update on a terminal failed"; }
+if grep -q 'Run pluxy in the background' "$work/service-update.out"; then
+  fail "an update asked whether to run pluxy in the background when its service is installed already"
+fi
+grep -q 'pluxy service restart' "$work/service-update.out" || fail "an update did not say to restart the installed service"
+rm "$unit_dir/pluxy.service"
+rmdir "$unit_dir" "$home/.config/systemd"
+echo "an update on a terminal leaves an installed service alone and says to restart it"
+
 "${pluxy_env[@]}" pluxy uninstall --yes
 kill -0 "$core" 2>/dev/null && fail "pluxy uninstall left the core running"
 core=''
