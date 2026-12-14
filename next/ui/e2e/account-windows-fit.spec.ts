@@ -1,0 +1,150 @@
+import { expect, type Page, test } from "@playwright/test";
+import { goTo, openPanel, signIn, useCore } from "./support";
+
+test.describe.configure({ timeout: 300_000 });
+
+const core = useCore({ pool: true });
+
+const WIDTHS = [
+  { width: 390, height: 800 },
+  { width: 1280, height: 800 },
+  { width: 2560, height: 1080 },
+];
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+interface Moment {
+  now: number;
+  timezone: string;
+  shows?: RegExp;
+}
+
+const zone = (offsetHours: number) =>
+  offsetHours === 0 ? "UTC" : `Etc/GMT${offsetHours > 0 ? "-" : "+"}${Math.abs(offsetHours)}`;
+
+const MOMENTS = [
+  {
+    name: "the 5-hour reset the same day",
+    at: (reset: number): Moment => ({ now: reset - 30 * MINUTE, timezone: "UTC" }),
+  },
+  {
+    name: "the 5-hour reset tomorrow",
+    at: (reset: number): Moment => {
+      const midnight = reset - HOUR;
+      const hour = Math.floor((midnight % DAY) / HOUR);
+      const offset = (24 - hour) % 24;
+      return {
+        now: reset - 4 * HOUR,
+        timezone: zone(offset > 12 ? offset - 24 : offset),
+        shows: /tomorrow|morgen/,
+      };
+    },
+  },
+  {
+    name: "the weekly reset a full date away",
+    at: (reset: number): Moment => ({ now: reset - 2 * HOUR - 4.1 * DAY, timezone: "UTC" }),
+  },
+];
+
+const RESETS = ".al-window-reset, .hq-mini-reset";
+
+interface Fit {
+  text: string;
+  clippedLeft: number;
+  clippedRight: number;
+  outsideWindow: number;
+  outsideView: number;
+  headed: boolean;
+  headedOver: boolean;
+}
+
+function measure(page: Page): Promise<Fit[]> {
+  return page.evaluate((selector) => {
+    const heads = [...document.querySelectorAll(".al-head-reset")].filter(
+      (h) => h.getBoundingClientRect().width > 0,
+    );
+    return [...document.querySelectorAll(selector)]
+      .filter((el) => el.querySelector(":scope > svg") !== null && el.getBoundingClientRect().width > 0)
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        const shown = [...el.childNodes].filter((n) =>
+          n instanceof Element ? !n.classList.contains("sr-only") : (n.textContent ?? "").trim() !== "",
+        );
+        const rects = shown.map((n) => {
+          const range = document.createRange();
+          range.selectNode(n);
+          return range.getBoundingClientRect();
+        });
+        const text = {
+          left: Math.min(...rects.map((r) => r.left)),
+          right: Math.max(...rects.map((r) => r.right)),
+        };
+        const cell = el.closest(".al-window, .hq-mini")?.getBoundingClientRect() ?? box;
+        const headed = el.closest(".al-rows[data-headed]") !== null && heads.length > 0;
+        const over = heads.some((h) => {
+          const r = h.getBoundingClientRect();
+          return r.left < box.right && r.right > box.left;
+        });
+        return {
+          text: shown.map((n) => (n.textContent ?? "").trim()).join(" "),
+          clippedLeft: Math.max(0, box.left - text.left),
+          clippedRight: Math.max(0, text.right - box.right),
+          outsideWindow: Math.max(0, cell.left - box.left, box.right - cell.right),
+          outsideView: Math.max(0, -text.left, text.right - document.documentElement.clientWidth),
+          headed,
+          headedOver: over,
+        };
+      });
+  }, RESETS);
+}
+
+async function expectWhole(page: Page, where: string, shows?: RegExp) {
+  const fits = await measure(page);
+  if (shows) expect(fits.map((f) => f.text).join("|"), where).toMatch(shows);
+  expect(fits.length, where).toBeGreaterThan(0);
+  for (const f of fits) {
+    const at = `${where}: "${f.text}"`;
+    expect.soft(f.clippedLeft, `${at} clipped on the left`).toBeLessThanOrEqual(0.5);
+    expect.soft(f.clippedRight, `${at} clipped on the right`).toBeLessThanOrEqual(0.5);
+    expect.soft(f.outsideWindow, `${at} outside its window`).toBeLessThanOrEqual(0.5);
+    expect.soft(f.outsideView, `${at} outside the page`).toBeLessThanOrEqual(0.5);
+    if (f.headed) expect.soft(f.headedOver, `${at} has no heading over it`).toBe(true);
+  }
+}
+
+for (const view of WIDTHS) {
+  for (const { name, at } of MOMENTS) {
+    for (const locale of ["en-US", "de-DE"]) {
+      test(`reset times show whole in the Accounts list, Cards and Home by account at ${view.width}: ${name}, ${locale}`, async ({
+        browser,
+      }) => {
+        const moment = at(Date.now() + 2 * HOUR);
+        const context = await browser.newContext({ viewport: view, locale, timezoneId: moment.timezone });
+        const page = await context.newPage();
+        try {
+          await page.clock.setFixedTime(new Date(moment.now));
+          await openPanel(page, core);
+          await signIn(page, core);
+
+          await goTo(page, "Accounts");
+          await expect(page.locator('[data-part="account-window"]').first()).toBeVisible();
+          await expectWhole(page, "Accounts list", moment.shows);
+
+          await page.getByRole("radio", { name: "Cards", exact: true }).check();
+          await expect(page.locator(".ac-card").first()).toBeVisible();
+          await expectWhole(page, "Accounts cards");
+          await page.getByRole("radio", { name: "List", exact: true }).check();
+
+          await goTo(page, "Home");
+          await page.getByRole("radio", { name: "By account", exact: true }).check();
+          await expect(page.locator(".hq-mini").first()).toBeVisible();
+          await expectWhole(page, "Home by account");
+        } finally {
+          await context.close();
+        }
+      });
+    }
+  }
+}
