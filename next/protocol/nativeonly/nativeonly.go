@@ -13,8 +13,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// Gemini's model and whether it streams are in the request path, not the body, so its parser takes
-// them from the request.
 var nativeParsers = map[string]func(req llm.Request) (llm.Request, error){
 	llm.FormatOpenAIChat:        func(req llm.Request) (llm.Request, error) { return openaichat.ParseRequest(req.Native.Body) },
 	llm.FormatOpenAIResponses:   func(req llm.Request) (llm.Request, error) { return openairesponses.ParseRequest(req.Native.Body) },

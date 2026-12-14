@@ -15,10 +15,6 @@ const (
 	toolCacheLargest = 64 << 10
 )
 
-// ToolCache keeps function tools as encoded for Messages, keyed by EncodeOptions.CacheScope and
-// everything the encoding reads, so a request of a scope that sends the tools an earlier one sent
-// skips their conversion. It holds two generations of at most 512 tools and 2 MiB each. The zero
-// value is ready to use; a nil *ToolCache caches nothing.
 type ToolCache struct {
 	mu            sync.Mutex
 	current, last map[[sha256.Size]byte]json.RawMessage

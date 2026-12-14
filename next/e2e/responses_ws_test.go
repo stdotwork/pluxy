@@ -129,7 +129,6 @@ func (u *wsUpstream) serveWebSocket(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if i == 0 && hold != nil {
-				// A hijacked request's context does not end with its connection.
 				ended := make(chan struct{})
 				go func() {
 					_, _, _ = c.Read(context.Background())
@@ -518,7 +517,6 @@ func TestResponsesWebSocketLossFencesQueuedInput(t *testing.T) {
 	}
 }
 
-// A web page cannot set the key's header on a WebSocket.
 func TestResponsesWebSocketAnyOriginWithClientKey(t *testing.T) {
 	u := newWSUpstream(t)
 	base := startWSCore(t, u, true, "sk-a")

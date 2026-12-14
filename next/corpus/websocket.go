@@ -50,7 +50,6 @@ func runClientWebSocket(ctx context.Context, c *Case, base string, up *FakeUpstr
 		if resp == nil {
 			return nil, fmt.Errorf("websocket handshake: %w", err)
 		}
-		// A refused handshake: the library keeps the first 1024 bytes of the body.
 		if resp.Body != nil {
 			var buf [1024]byte
 			n, _ := resp.Body.Read(buf[:])

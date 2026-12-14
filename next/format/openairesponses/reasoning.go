@@ -10,10 +10,6 @@ import (
 
 func IsEncryptedReasoning(s string) bool { return opaquereasoning.OpenAIEncryptedReasoning(s) }
 
-// TagReasoning marks blob as the encrypted reasoning of the provider named tag, for a client format
-// whose signature field holds every provider's reasoning (a Messages thinking block's signature),
-// so that only that provider is sent it back. It returns "" when tag is not 1 to 32 lower-case
-// letters, digits or hyphens, or blob is not base64 text.
 func TagReasoning(tag, blob string) string {
 	if !reasoningTag(tag) || !taggableBlob(blob) {
 		return ""
@@ -21,7 +17,6 @@ func TagReasoning(tag, blob string) string {
 	return tag + "#" + blob
 }
 
-// TaggedReasoning splits a signature made by TagReasoning into its tag and blob.
 func TaggedReasoning(s string) (tag, blob string, ok bool) {
 	tag, blob, ok = strings.Cut(s, "#")
 	if !ok || !reasoningTag(tag) || !taggableBlob(blob) {
@@ -30,8 +25,6 @@ func TaggedReasoning(s string) (tag, blob string, ok bool) {
 	return tag, blob, true
 }
 
-// IsCarriedReasoning reports whether s is encrypted reasoning a client format may carry as a
-// signature: OpenAI's (IsEncryptedReasoning) or one made by TagReasoning.
 func IsCarriedReasoning(s string) bool {
 	if IsEncryptedReasoning(s) {
 		return true

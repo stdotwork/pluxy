@@ -184,8 +184,6 @@ func TestVerifyCodexWebSocketMergeKeepsItemIDsUnique(t *testing.T) {
 	}
 }
 
-// The Codex client sends it on every connection, and forwarding it spends a full turn or, on an
-// endpoint without generate, fails the prewarm.
 func TestVerifyCodexWebSocketWarmupCostsNoUpstreamRequest(t *testing.T) {
 	u := newVerifyCodexWSUpstream(t)
 	base := verifyCodexWSStart(t, u)

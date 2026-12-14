@@ -38,8 +38,6 @@ type fakeProxy struct {
 	bodyEnd  func()
 }
 
-// holdBodyEnd makes the HTTP proxy call f before it reads a forwarded request body again after
-// the body ended, which net/http does to check nothing follows.
 func (p *fakeProxy) holdBodyEnd(f func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -150,9 +148,6 @@ func newHTTPProxy(t *testing.T, auth bool) *fakeProxy {
 				http.Error(w, "fake proxy: not a proxy request", http.StatusBadRequest)
 				return
 			}
-			// The forwarder still reads the request body (to check it ended) after the upstream
-			// has all of it. By default the server reads and closes that body when the reply's
-			// headers go out, and the forwarder's late read then fails.
 			if err := http.NewResponseController(w).EnableFullDuplex(); err != nil {
 				http.Error(w, "fake proxy: "+err.Error(), http.StatusInternalServerError)
 				return

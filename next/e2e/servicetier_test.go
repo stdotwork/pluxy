@@ -384,8 +384,6 @@ func serviceTierCore(t *testing.T, wire, policy string) (base string, got func()
 	}
 }
 
-// Mistral's Chat request, for one, refuses a field it does not list. The Codex CLI sends a
-// verbosity on its own.
 func TestServiceTierThirdPartyHost(t *testing.T) {
 	const body = `{"model":"m","service_tier":"priority","text":{"verbosity":"low"},"input":"Hi"}`
 	for _, wire := range []string{"chat", "messages", "gemini"} {

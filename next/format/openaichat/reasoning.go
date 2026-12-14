@@ -7,9 +7,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// reasoningFields are the fields a Chat message or delta may carry reasoning in. Upstreams name
-// it differently: reasoning_content (DeepSeek and others), reasoning (vLLM, GLM) and
-// reasoning_details (OpenRouter's structured list).
 type reasoningFields struct {
 	ReasoningContent json.RawMessage `json:"reasoning_content"`
 	Reasoning        json.RawMessage `json:"reasoning"`

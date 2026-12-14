@@ -87,8 +87,6 @@ func pprofGet(t *testing.T, url string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// Its port is below the system's ephemeral range (from 32768 on Linux, from 49152 on macOS and
-// Windows).
 func unclaimedAddr(t *testing.T) string {
 	t.Helper()
 	for range 1000 {

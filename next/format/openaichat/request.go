@@ -582,16 +582,11 @@ type EncodeOptions struct {
 	WebSearch              bool
 	CandidateCount         bool
 	AssistantAnnotations   bool
-	// RemoteMedia is set for an upstream that takes a video_url part with a URL and fetches the
-	// URL itself.
-	RemoteMedia bool
-	TopK        bool
-	Modalities  bool
-	// CandidateCountAnyModel sends n for any model name, not only the OpenAI models that take it:
-	// set for an upstream whose own API documents n for all its models.
+	RemoteMedia            bool
+	TopK                   bool
+	Modalities             bool
 	CandidateCountAnyModel bool
-	// CandidateCountMax is the largest n the upstream documents; zero means 128.
-	CandidateCountMax int
+	CandidateCountMax      int
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -812,9 +807,6 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		if it.Type != llm.ItemTypeToolResult && !intoUser {
 			flushRelay()
 		}
-		// Reasoning waits for the assistant message or tool call it belongs to. Native items are
-		// dropped, so they do not end the wait (an Anthropic redacted thinking block sits between
-		// thinking and the text or tool call it leads to).
 		switch {
 		case it.Type == llm.ItemTypeToolCall, it.Type == llm.ItemTypeReasoning, it.Type == llm.ItemTypeNative:
 		case it.Type == llm.ItemTypeMessage && it.Role == llm.RoleAssistant:
@@ -855,8 +847,6 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 					}
 				}
 			}
-			// Assistant text after tool calls of the same turn (Anthropic Messages allows it) joins
-			// the message holding the calls: tool results must follow that message directly.
 			if n := len(msgs); it.Role == llm.RoleAssistant && n > 0 && reasoning == "" && len(raw) == 0 {
 				if last := msgs[n-1]; last.Role == llm.RoleAssistant && len(last.ToolCalls) > 0 && last.ToolCallID == "" {
 					if content == nil {
@@ -918,7 +908,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	flushRelay()
 	for _, m := range msgs {
 		if m.Role == llm.RoleAssistant && m.Content == nil && len(m.ToolCalls) == 0 {
-			m.Content = "" // Chat Completions needs content when there are no tool calls
+			m.Content = ""
 		}
 	}
 	var body []byte

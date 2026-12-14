@@ -10,10 +10,6 @@ import (
 // status 400 or in a stream.
 const ProviderContextLengthExceeded = "context_length_exceeded"
 
-// contextOverflowMessages are the upstream messages, in lower case, that say the prompt does not
-// fit. They are those LiteLLM's is_error_str_context_window_exceeded recognises, without its
-// entry for OpenAI's limit on the length of one string, which compacting does not cure, and with
-// the cause Google's API error table gives for a 500.
 var contextOverflowMessages = []string{
 	"exceed context limit",
 	"this model's maximum context length is",
@@ -22,10 +18,10 @@ var contextOverflowMessages = []string{
 	"is longer than the model's context length",
 	"input tokens exceed the configured limit",
 	"`inputs` tokens + `max_new_tokens` must be",
-	"exceeds the available context size",           // llama.cpp
-	"exceeds the maximum number of tokens allowed", // Gemini
-	"prompt is too long",                           // Anthropic
-	"input context is too long",                    // Google's error table, for a 500 INTERNAL
+	"exceeds the available context size",
+	"exceeds the maximum number of tokens allowed",
+	"prompt is too long",
+	"input context is too long",
 	"maximum prompt length is",
 }
 

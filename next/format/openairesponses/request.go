@@ -158,11 +158,6 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	return req, nil
 }
 
-// ReplayOwnItems returns body with the items pluxy made for an earlier reply, which a client sends
-// back in input, made fit for an upstream: each completed image_generation_call becomes a user
-// message holding its image as an input_image, and web_search_call items and item references to
-// pluxy's items are left out. The other members of body keep their order and bytes. A body that
-// holds none, or that is not a JSON object with an input list, is returned as it is.
 func ReplayOwnItems(body []byte) []byte {
 	if !mayHoldOwnItems(body) {
 		return body

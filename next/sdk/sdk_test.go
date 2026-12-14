@@ -82,7 +82,7 @@ func TestShutdownClosesEveryConnection(t *testing.T) {
 
 func startServe(t testing.TB, ext Extension) (socket string, stdin io.WriteCloser, done <-chan error) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "pluxy-sdk-") // short: unix socket paths are limited
+	dir, err := os.MkdirTemp("", "pluxy-sdk-")
 	if err != nil {
 		t.Fatal(err)
 	}

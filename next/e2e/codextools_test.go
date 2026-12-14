@@ -481,7 +481,6 @@ func TestCodexCustomToolCallAtTheHTTPSeam(t *testing.T) {
 	}
 }
 
-// Codex runs a done item whatever its status says.
 func TestCodexCustomToolCallCutOffAtTheHTTPSeam(t *testing.T) {
 	const cut = `{"input":"rm -rf /home/me/project/build`
 	for _, tg := range toolTargets {

@@ -15,7 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
-// Google's API never sends comments, and its Python SDK fails on a line that is not JSON.
 func TestKeepAliveOnQuietStreams(t *testing.T) {
 	t.Parallel()
 	g := newGate(t)

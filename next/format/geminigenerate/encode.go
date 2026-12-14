@@ -18,10 +18,6 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-// SkipSignature is the thought signature Gemini accepts on a function call it did not issue:
-// Google's thought-signature guide names this value for calls carried over from another model
-// or made up by the client, which have no signature of their own. Gemini 3 refuses a function
-// call in the current turn that has no signature.
 const SkipSignature = "skip_thought_signature_validator"
 
 var safetyOff = []map[string]string{
@@ -75,18 +71,13 @@ type outContent struct {
 }
 
 type EncodeOptions struct {
-	ServiceTier    bool
-	WebSearch      bool
-	CodeExecution  bool
-	Vertex         bool
-	CandidateCount bool
-	// ToolCombination is set for an upstream that takes built-in tools beside function
-	// declarations when toolConfig.includeServerSideToolInvocations is true: the Gemini API at its
-	// own host, not Vertex AI.
+	ServiceTier     bool
+	WebSearch       bool
+	CodeExecution   bool
+	Vertex          bool
+	CandidateCount  bool
 	ToolCombination bool
-	// RemoteURLs is set for an upstream that fetches an https URL named in a file part itself:
-	// the Gemini API at its own host and Vertex AI.
-	RemoteURLs bool
+	RemoteURLs      bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -439,9 +430,6 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				break
 			}
 			if sig != "" {
-				// Gemini's own signature, carried by the client in its format's opaque field:
-				// it goes back on the part that follows. The thought text is not replayed;
-				// Gemini needs only the signature.
 				flush()
 				pending = sig
 				break
@@ -648,8 +636,6 @@ func (e *encoder) responseParts(it llm.Item, itemPath string) []json.RawMessage 
 	return parts
 }
 
-// InlineImage reads a base64 image data URL into the mimeType and data of a GenerateContent
-// inlineData part, or says in problem why GenerateContent takes no such image.
 func InlineImage(url string) (mediaType, data, problem string) {
 	mediaType, problem = mediainput.InlineImage(url, mediainput.GeminiImages)
 	if problem == "" {

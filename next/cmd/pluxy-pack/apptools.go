@@ -122,7 +122,6 @@ func (m *appManifest) validate() error {
 	return nil
 }
 
-// `:` (a drive or a stream on Windows).
 func storePath(p string) bool {
 	if p == "" || strings.ContainsAny(p, "\\\x00:") {
 		return false

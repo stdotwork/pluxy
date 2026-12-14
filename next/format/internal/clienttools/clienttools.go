@@ -17,8 +17,6 @@ const responses = llm.FormatOpenAIResponses
 
 const SearchName = "tool_search"
 
-// defaultNamespace is the namespace the Codex client puts its plain tools in on Responses Lite. A
-// call in it is the same tool as a call with no namespace (codex-rs/protocol/src/tool_name.rs).
 const defaultNamespace = "functions"
 
 type Kind int

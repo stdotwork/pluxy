@@ -236,7 +236,6 @@ func TestStatuslessErrorWithOtherCodeIsNotOverflow(t *testing.T) {
 	}
 }
 
-// Google's error table gives "Your input context is too long." as a cause of 500 INTERNAL.
 func TestGeminiInternalContextTooLong(t *testing.T) {
 	const model = "gemini-a40"
 	chat := `{"model":"` + model + `","messages":[{"role":"user","content":"` + overflowPrompt + `"}]}`

@@ -212,8 +212,6 @@ func (s *Server) RefreshCalls() int {
 
 func (s *Server) RefreshStarted() <-chan struct{} { return s.refreshStarted }
 
-// DropRefreshReplies makes the next n refreshes spend their refresh token and issue a new pair, as a
-// rotating provider does, then close the connection without answering: the reply is lost.
 func (s *Server) DropRefreshReplies(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

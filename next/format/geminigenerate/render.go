@@ -39,11 +39,6 @@ func finishReason(f *llm.Finish, upFormat string) string {
 	return "OTHER"
 }
 
-// encodeUsage writes model usage as usageMetadata, following Gemini's inclusion rules:
-// promptTokenCount counts every input token, cached ones included, with the cached part in
-// cachedContentTokenCount; candidatesTokenCount leaves out thoughtsTokenCount; totalTokenCount
-// is all of them. A count the upstream did not report is left out (UsageMetadata's fields are all
-// optional), and the total of a partly unknown usage with it.
 func encodeUsage(u *llm.Usage) obj {
 	if u == nil {
 		return nil
@@ -397,9 +392,6 @@ func NewStreamWriter(w io.Writer) *StreamWriter {
 	}
 }
 
-// NewArrayStreamWriter returns a StreamWriter that writes a streamGenerateContent reply as Google
-// serves it without alt=sse: one JSON array that receives each response as it is generated. An
-// error is the array's last element. The array is closed by the stream's terminal event.
 func NewArrayStreamWriter(w io.Writer) *StreamWriter {
 	s := NewStreamWriter(w)
 	s.array = true
@@ -1074,8 +1066,6 @@ func ErrorResponse(e *llm.Error) (int, []byte) {
 	}
 	body := obj{"code": st, "message": msg, "status": name}
 	if isGoogleError(e.Raw) {
-		// Google's code is a number and its details a list; another format's error can have a
-		// details member that means something else.
 		var g struct {
 			Error struct {
 				Code    json.RawMessage `json:"code"`

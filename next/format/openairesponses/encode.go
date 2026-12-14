@@ -100,13 +100,8 @@ type EncodeOptions struct {
 	WebSearch              bool
 	WebSearchBare          bool
 	CodeExecution          bool
-	// ReasoningTag names the provider the request goes to, as TagReasoning tags its reasoning.
-	// When set, a carried signature with this tag is sent as its blob and any other is not sent;
-	// when empty, only OpenAI's encrypted reasoning is sent.
-	ReasoningTag string
-	// RemoteMedia is set for an upstream that takes an input_video part with a URL and fetches
-	// the URL itself.
-	RemoteMedia bool
+	ReasoningTag           string
+	RemoteMedia            bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {

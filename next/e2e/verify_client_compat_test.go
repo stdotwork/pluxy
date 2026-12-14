@@ -12,9 +12,6 @@ import (
 	"testing"
 )
 
-// responsesUpstream is a small Responses API upstream for client-compatibility checks. It
-// records each request, refuses a function_call with no name as the real endpoint does, and
-// answers a valid request with the stream shape the Codex extension expects.
 type responsesUpstream struct {
 	*httptest.Server
 	model string
@@ -110,9 +107,6 @@ func hasEmptyFunctionName(input []any) bool {
 	return false
 }
 
-// A Claude Messages client can replay a tool_use block with an empty name. When its model is
-// served by Codex, core must not pass that invalid function call upstream: it either sends a
-// request without it, or refuses the request clearly before making any upstream call.
 func TestVerifyMessagesEmptyToolNameOnCodex(t *testing.T) {
 	up := newResponsesUpstream(t, "gpt-test")
 	base := runCore(t, map[string]any{
@@ -156,10 +150,6 @@ func TestVerifyMessagesEmptyToolNameOnCodex(t *testing.T) {
 	}
 }
 
-// A Gemini-format request may name a model served by another provider (a gpt-* model on
-// Codex). Routing must choose the account that lists that model, not another account merely
-// because the client used Gemini's format, and must never forward the request to an account
-// that reports a confusing upstream model failure.
 func TestVerifyGeminiClientRoutesModelToServingAccount(t *testing.T) {
 	other := newResponsesUpstream(t, "gemini-test")
 	wanted := newResponsesUpstream(t, "gpt-test")

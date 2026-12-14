@@ -31,10 +31,6 @@ type resourceRequest struct {
 	InnerSnake  *resourceRequest  `json:"generate_content_request"`
 }
 
-// UsedResources returns the names of the Gemini API's account-bound resources a
-// GenerateContentRequest uses, or a CountTokensRequest through its generateContentRequest: its
-// cachedContent, then files/{id} for each fileData whose fileUri names a Files API file, either
-// as files/{id} or as https://generativelanguage.googleapis.com/{version}/files/{id}.
 func UsedResources(body []byte) []string {
 	if !bytes.Contains(body, []byte("cachedContents")) && !bytes.Contains(body, []byte("files")) {
 		return nil

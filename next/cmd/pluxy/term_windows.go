@@ -10,8 +10,6 @@ import (
 
 const enableEchoInput = 0x0004
 
-// SetConsoleMode of kernel32.dll, which syscall does not wrap (it wraps GetConsoleMode only). A
-// zero return is an error; the call's error is the one to report.
 func setConsoleMode(h syscall.Handle, mode uint32) error {
 	r, _, err := procSetConsoleMode.Call(uintptr(h), uintptr(mode))
 	if r == 0 {

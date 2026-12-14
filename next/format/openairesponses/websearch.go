@@ -59,8 +59,6 @@ func (b *builder) searchEvent(raw json.RawMessage) (it *item, added, consumed bo
 		case cb.Type == "web_search_tool_result" && cb.ToolUseID != "":
 			it = s.byID[cb.ToolUseID]
 			if it == nil {
-				// The result of a search whose server_tool_use came in the reply Claude
-				// paused: the client gets it under the same ID.
 				it = b.openSearch(cb.ToolUseID)
 				added = true
 			}

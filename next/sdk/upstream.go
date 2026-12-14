@@ -121,10 +121,6 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return rt.RoundTrip(req)
 }
 
-// withHeaders returns a copy of req (a RoundTripper must not change the request it is given). On a
-// redirect away from the first request's scheme and host, a header whose name is secret
-// (upheader.Secret) is removed instead, whoever set it, as net/http leaves Authorization and
-// Cookie out there.
 func withHeaders(req *http.Request, headers map[string]string) *http.Request {
 	r := req.Clone(req.Context())
 	if r.Header == nil {
@@ -159,9 +155,6 @@ func redirectedAway(req *http.Request) bool {
 	return !sameOrigin(first.Request.URL, req.URL)
 }
 
-// A body that is not JSON (by its Content-Type), or is encoded (Content-Encoding), is sent as it
-// is. The rules apply to the body req carries, once: net/http sends the same new bytes again when
-// it retries the request on another connection.
 func withPayload(req *http.Request) (*http.Request, error) {
 	if req.Body == nil || req.Body == http.NoBody || !jsonBody(req.Header) {
 		return req, nil
@@ -222,9 +215,6 @@ func (t upstreamTransport) transport(proxy string) (*http.Transport, error) {
 	return t.proxies.get(t.base, proxy)
 }
 
-// Nothing else uses it, so no request shares its connection: an HTTP/2 connection of a shared
-// transport stays open to the next request when a request on it was cancelled before it was
-// written.
 func (t upstreamTransport) oneShot(proxy string) (http.RoundTripper, error) {
 	c := t.base.Clone()
 	if proxy != "" {
@@ -259,9 +249,6 @@ func (t upstreamTransport) oneShot(proxy string) (http.RoundTripper, error) {
 	return oneShotTransport{c, conns}, nil
 }
 
-// Closing idle connections is not enough: an HTTP/2 request cancelled before it was written gives
-// back its hold on the connection only after RoundTrip has returned, and the connection is then
-// left open.
 type oneShotTransport struct {
 	t     *http.Transport
 	conns *dialedConns
@@ -326,7 +313,6 @@ func (d *dialedConns) closeAll() {
 	d.conns = nil
 }
 
-// CloseIdleConnections preserves http.Client.CloseIdleConnections through the wrapper.
 func (t upstreamTransport) CloseIdleConnections() {
 	t.base.CloseIdleConnections()
 	t.proxies.closeIdle()
@@ -368,12 +354,6 @@ func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, er
 	return t, nil
 }
 
-// keepHTTP2 makes c, a copy of base made with base.Clone, ask for HTTP/2 when net/http turned it
-// on for base by itself. net/http does that only for a transport without a dialer or TLS config
-// of its own, and a copy carries the TLS config net/http may have made for base (and oneShot gives
-// its copy a dialer), so net/http would not turn HTTP/2 on for the copy, though its TLS config
-// offers h2. Clone has set base up, and then base has an "h2" entry in TLSNextProto, which the
-// copy does not carry.
 func keepHTTP2(c, base *http.Transport) {
 	if c.Protocols == nil && c.TLSNextProto == nil && !c.ForceAttemptHTTP2 && base.TLSNextProto["h2"] != nil {
 		c.ForceAttemptHTTP2 = true

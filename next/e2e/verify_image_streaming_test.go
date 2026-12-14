@@ -17,8 +17,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// Codex's native edits endpoint ignores stream=true and answers with one JSON Images API
-// document.
 func TestVerifyStreamingImageEditJSONFromCodexBecomesSSE(t *testing.T) {
 	var (
 		mu      sync.Mutex

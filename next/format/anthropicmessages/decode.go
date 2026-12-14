@@ -39,9 +39,6 @@ type usage struct {
 	} `json:"output_tokens_details"`
 }
 
-// decodeUsage reads Messages usage. Anthropic's input_tokens counts only the input after the last
-// cache breakpoint; cache reads and writes are counted apart from it, so the model's InputTokens
-// is their sum.
 func decodeUsage(raw json.RawMessage) *llm.Usage {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
@@ -65,8 +62,6 @@ func decodeUsage(raw json.RawMessage) *llm.Usage {
 		hour := min(max(0, *c.Ephemeral1hInputTokens), *u.CacheCreationInputTokens)
 		out.CacheWrite1hInputTokens = &hour
 	}
-	// Claude's output_tokens already includes the thinking tokens, so they are the reasoning part
-	// of it, never more than it (as LiteLLM reads this field).
 	if d := u.OutputTokensDetails; d != nil && d.ThinkingTokens != nil {
 		thinking := max(0, *d.ThinkingTokens)
 		if u.OutputTokens != nil && thinking > *u.OutputTokens {
@@ -77,8 +72,6 @@ func decodeUsage(raw json.RawMessage) *llm.Usage {
 	return out
 }
 
-// mergeUsage overlays the usage of a message_delta on what the stream reported so far: Messages
-// stream usage is cumulative, and a field a later event leaves out keeps its earlier value.
 func mergeUsage(have, next json.RawMessage) json.RawMessage {
 	if len(have) == 0 || string(have) == "null" {
 		return next
@@ -860,10 +853,6 @@ func DecodeResponse(body []byte, clientStreams bool) ([]llm.Event, error) {
 	return events, err
 }
 
-// DecodeResponseLosses decodes a whole Message. When the client streams, each event before finish
-// carries in raw the stream event it stands for, so a client in this format gets the stream of
-// that Message. When it does not, the deltas carry no raw: such a client gets the Message itself
-// from finish, so the reply's text crosses the protocol once beside it.
 func DecodeResponseLosses(body []byte, clientStreams bool) ([]llm.Event, []llm.Loss, error) {
 	var m message
 	top := rawjson.Object(body)
