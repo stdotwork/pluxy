@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,32 +103,83 @@ func (h *configHistory) path(kind string, id uint64) string {
 func openConfigHistory(stateDir string) *configHistory {
 	h := &configHistory{dir: filepath.Join(stateDir, configHistoryFolder)}
 	config := h.load(management.HistoryConfig)
-	settings := h.load("")
+	settings := h.withoutCopies(h.load(""))
 	taken := map[uint64]bool{}
 	for _, f := range config {
 		taken[f.ID] = true
 		h.entries = append(h.entries, f.entry())
 		h.last = max(h.last, f.ID)
 	}
-	var clashing []historyFile
+	from := uint64(math.MaxUint64)
+	var earliest time.Time
+	for i, f := range slices.Backward(settings) {
+		h.last = max(h.last, f.ID)
+		if taken[f.ID] || i < len(settings)-1 && f.At.After(earliest) {
+			from = min(from, f.ID)
+		}
+		if i == len(settings)-1 || f.At.Before(earliest) {
+			earliest = f.At
+		}
+	}
+	var moving []historyFile
 	for _, f := range settings {
-		if taken[f.ID] {
-			clashing = append(clashing, f)
+		if f.ID >= from {
+			moving = append(moving, f)
 			continue
 		}
 		h.entries = append(h.entries, f.entry())
-		h.last = max(h.last, f.ID)
 	}
 	slices.SortFunc(h.entries, func(a, b management.ConfigHistoryEntry) int { return cmp.Compare(a.ID, b.ID) })
-	for _, f := range clashing {
+	h.renumber(moving)
+	return h
+}
+
+func copyKey(f historyFile) string {
+	return strings.Join([]string{f.kind(), f.Account, f.At.UTC().Format(time.RFC3339Nano), f.Hash, f.By}, "\x00")
+}
+
+func (h *configHistory) withoutCopies(files []historyFile) []historyFile {
+	slices.SortFunc(files, func(a, b historyFile) int { return cmp.Compare(b.ID, a.ID) })
+	seen := map[string]bool{}
+	var out []historyFile
+	for _, f := range files {
+		key := copyKey(f)
+		if seen[key] {
+			if err := os.Remove(h.path(f.kind(), f.ID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("config history: removing %s, a copy of a renumbered entry: %v", historyName(f.ID), err)
+			}
+			continue
+		}
+		seen[key] = true
+		out = append(out, f)
+	}
+	slices.Reverse(out)
+	return out
+}
+
+func (h *configHistory) renumber(moving []historyFile) {
+	slices.SortStableFunc(moving, func(a, b historyFile) int {
+		if c := a.At.Compare(b.At); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	renumbered := map[uint64]uint64{}
+	for _, f := range moving {
 		was := f.ID
-		if h.writeLocked(f) {
-			if err := os.Remove(h.path(f.kind(), was)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				log.Printf("config history: removing %s's earlier copy: %v", historyName(was), err)
+		if n, ok := strings.CutPrefix(f.Why, "restored revision "); ok {
+			if id, err := strconv.ParseUint(n, 10, 64); err == nil && renumbered[id] != 0 {
+				f.Why = fmt.Sprintf("restored revision %d", renumbered[id])
 			}
 		}
+		if !h.writeLocked(f) {
+			continue
+		}
+		renumbered[was] = h.last
+		if err := os.Remove(h.path(f.kind(), was)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("config history: removing %s after it was renumbered %d: %v", historyName(was), h.last, err)
+		}
 	}
-	return h
 }
 
 func (h *configHistory) load(kind string) []historyFile {

@@ -488,8 +488,9 @@ says when the file already is that version and changes nothing. Core refusing th
 
 An account's version puts back its settings (priority, label, models, headers and the rest) and never
 its sign-in or keys: they, and every secret header, setting or proxy password, stay as they are now,
-and the lines under the result say what stayed. An account removed since, or a change that would move
-an account holding a key to another address, is exit 6 with the reason, and nothing changes. An
+and the lines under the result say what stayed. An account removed since or now set in the config file,
+or a change that would move an account holding a key, a sign-in, or a secret header or setting to
+another address, is exit 6 with the reason (and how to move it instead), and nothing changes. An
 appearance version puts back the theme and the look. For an account's or the appearance's version,
 `--if-match` names the `now_hash` that `pluxy config history show <id> --json` prints.
 

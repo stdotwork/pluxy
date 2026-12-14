@@ -1253,6 +1253,8 @@ test("the history lists account and appearance changes beside the file's and put
 
   await press(buttonIn(revisionRow(root, 3), "Review"));
   shown = dialog(root) as FakeNode;
-  expect(shown.textContent).toContain("This account was removed after this version was kept");
+  expect(shown.textContent).toContain(
+    "This account was removed after this version was kept, or is set in the config file now",
+  );
   expect(buttonIn(shown, "Restore").disabled).toBe(true);
 });

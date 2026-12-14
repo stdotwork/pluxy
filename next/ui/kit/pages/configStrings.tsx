@@ -76,7 +76,8 @@ export const configText = strings("config", {
   restoreAboutAccount:
     "The account's settings go back to these. Its sign-in, keys and other secrets stay as they are now. Below is what changes.",
   restoreAboutAppearance: "The appearance goes back to this. Below is what changes.",
-  restoreGone: "This account was removed after this version was kept, so there is nothing to put it back on.",
+  restoreGone:
+    "This account was removed after this version was kept, or is set in the config file now, so this version cannot be put back on it.",
   restoredWith: "Restored. {notes}",
   whatConfig: "Config file",
   whatAccount: "Account {account}",

@@ -215,3 +215,41 @@ func TestRestoredSettingsDropOnlyTheListWhoseSecretIsGone(t *testing.T) {
 		t.Errorf("restored settings = %s, notes %v", got, notes)
 	}
 }
+
+func TestARestoreToAnotherAddressSaysHowToMoveTheAccount(t *testing.T) {
+	m := NewManagement(func() *Config { return &Config{} }, nil, nil)
+	m.Redactor = configdoc.NewRedactor()
+	key := protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "fake-api-key-3c9d"}
+	bound := key
+	bound.Data = json.RawMessage(`{"base_url":"https://one.example/v1"}`)
+	signIn := protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access-token-7f3a"}
+	secretHeaders := route.Account{Headers: map[string]string{"Authorization": "Bearer fake-header-secret-2b6f"}}
+	for _, c := range []struct {
+		name    string
+		account route.Account
+		cred    protocol.Credential
+		want    []string
+		notWant []string
+	}{
+		{"key", route.Account{}, key, []string{"pluxy account set keyed with the new address and api_key=-"}, []string{"secret headers"}},
+		{"key and secret headers", secretHeaders, key, []string{"api_key=-", "secret headers and settings written out again"}, nil},
+		{"key bound to its address", route.Account{}, bound, []string{"bound by its provider", "remove the account and add it again"}, []string{"api_key=-"}},
+		{"sign-in", route.Account{}, signIn, []string{"remove the account and sign in again"}, []string{"api_key=-"}},
+		{"no credential secret", secretHeaders, protocol.Credential{Kind: protocol.CredentialOAuth}, []string{"pluxy account set keyed", "secret headers and settings out again"}, []string{"api_key=-"}},
+	} {
+		msg := m.movedError("keyed", c.account, c.cred).Error()
+		for _, w := range c.want {
+			if !strings.Contains(msg, w) {
+				t.Errorf("%s: %q lacks %q", c.name, msg, w)
+			}
+		}
+		for _, w := range c.notWant {
+			if strings.Contains(msg, w) {
+				t.Errorf("%s: %q says %q", c.name, msg, w)
+			}
+		}
+		if strings.HasPrefix(msg, "invalid request") || !strings.Contains(msg, "another address") {
+			t.Errorf("%s: %q", c.name, msg)
+		}
+	}
+}

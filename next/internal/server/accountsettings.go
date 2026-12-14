@@ -106,13 +106,18 @@ func goneError(id string) error {
 	return &NotPutBack{fmt.Sprintf("account %q was removed after this revision was kept, so nothing was put back", id)}
 }
 
-func movedError(id string, c protocol.Credential) error {
-	how := fmt.Sprintf("to move it, change the address with pluxy account set %s and write its secret headers and settings out again", id)
+func (m *Management) movedError(id string, a route.Account, c protocol.Credential) error {
+	secrets := len(upheader.Secrets(a.Headers)) > 0 || m.Redactor != nil && m.Redactor.HoldsSecrets(a.Settings)
+	how := fmt.Sprintf("to move it, change the address with pluxy account set %s and write its secret headers and settings out again in the same command", id)
 	switch {
+	case boundToAddress(&c):
+		how = "its key is bound by its provider to the address it was added at, so to move it, remove the account and add it again at the new address"
+	case c.Kind == protocol.CredentialAPIKey && holdsSecret(&c) && secrets:
+		how = fmt.Sprintf("to move it, give the new address, the key and its secret headers and settings written out again in one command: pluxy account set %s with the new address, those headers and settings, and api_key=-", id)
 	case c.Kind == protocol.CredentialAPIKey && holdsSecret(&c):
-		how = fmt.Sprintf("to move it, change the address and give its key again in one command: pluxy account set %s with the new address and api_key=-", id)
+		how = fmt.Sprintf("to move it, give the new address and the key again in one command: pluxy account set %s with the new address and api_key=-", id)
 	case holdsSecret(&c):
-		how = "to move it, remove the account and sign in again at the new address"
+		how = "its sign-in does not move, so to move it, remove the account and sign in again at the new address"
 	}
 	return &NotPutBack{fmt.Sprintf("account %q was not put back: this revision has another address (base_url or proxy_url), and a restore never takes the account's key, sign-in or other secrets to another address; %s", id, how)}
 }
@@ -155,7 +160,7 @@ func (m *Management) RestoreAccountSettings(kept AccountSettings, check func(now
 		was := cloneAccount(*a)
 		notes = m.restoreAccount(a, kept)
 		if m.movedSecrets(was, *a, &rec.Credential, storedAccount, map[string]json.RawMessage{}) != nil {
-			return movedError(id, rec.Credential)
+			return m.movedError(id, was, rec.Credential)
 		}
 		return nil
 	}
