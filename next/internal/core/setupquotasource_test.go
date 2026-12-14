@@ -84,14 +84,8 @@ func TestEditT3CodeSource(t *testing.T) {
 			if tc.before != "" && strings.Index(string(b), `"zeta"`) > strings.Index(string(b), `"alpha"`) {
 				t.Errorf("the order of the settings changed:\n%s", b)
 			}
-			if tc.missing {
-				if ok, err := testenv.PrivateFile(path); err != nil || !ok {
-					t.Errorf("a settings file pluxy made is not private (%v)", err)
-				}
-			} else if runtime.GOOS != "windows" {
-				if st, _ := os.Stat(path); st.Mode().Perm() != 0o644 {
-					t.Errorf("mode %v, want the file's own 0644", st.Mode().Perm())
-				}
+			if ok, err := testenv.PrivateFile(path); err != nil || !ok {
+				t.Errorf("a settings file that holds pluxy's key is not private (%v)", err)
 			}
 
 			if change, err := editT3CodeSource(path, put("pq-key")); err != nil || change != management.ClientFileUnchanged {
@@ -99,6 +93,11 @@ func TestEditT3CodeSource(t *testing.T) {
 			}
 			if change, err := editT3CodeSource(path, remove); err != nil || change != management.ClientFileRemoved {
 				t.Errorf("remove: %q %v", change, err)
+			}
+			if !tc.missing && runtime.GOOS != "windows" {
+				if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+					t.Errorf("mode after remove %v, want it to stay as the connect left it, 0600", st.Mode().Perm())
+				}
 			}
 			if got, _ := readT3CodeSource(path); got != nil {
 				t.Errorf("still there: %+v", got)
