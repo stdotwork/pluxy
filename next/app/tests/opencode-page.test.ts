@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { attachmentDefault, heldOf, MODELS_MAX, withModels } from "../src/opencodeForm";
+import {
+  attachmentDefault,
+  heldOf,
+  MODELS_MAX,
+  metadataOf,
+  modelInput,
+  withModels,
+} from "../src/opencodeForm";
 
 describe("models", () => {
   const m = (id: string, name = "") => ({ id, name, attachment: false });
@@ -30,5 +37,47 @@ describe("models", () => {
     expect(heldOf([m("a", "A\u009f")], "a")).toEqual(["text"]);
     expect(heldOf([m("a", "x".repeat(241))], "a")).toEqual(["text"]);
     expect(heldOf([m("a"), m("a ")], "a")).toEqual(["twice"]);
+  });
+});
+
+describe("model metadata", () => {
+  const served = (extra: object) => ({
+    id: "big",
+    upstream: "big",
+    extension: "pluxy/codex",
+    accounts: ["a"],
+    ...extra,
+  });
+
+  test("an imported model carries its limits, reasoning and effort levels as core sends them", () => {
+    expect(
+      metadataOf(
+        served({
+          context_length: 400000,
+          max_output_tokens: 128000,
+          capabilities: { reasoning: true, reasoning_levels: ["none", "low", "high", "xhigh", "auto"] },
+        }),
+      ),
+    ).toEqual({
+      limit: { context: 400000, output: 128000 },
+      reasoning: true,
+      efforts: ["low", "high", "xhigh"],
+    });
+    expect(metadataOf(served({ context_length: 32000, capabilities: { reasoning: false } }))).toEqual({
+      reasoning: false,
+    });
+    expect(metadataOf(served({}))).toEqual({});
+  });
+
+  test("importing again fills a listed model's metadata and keeps its name and attachments", () => {
+    const have = [{ id: "big", name: "Mine", attachment: false }];
+    const found = [{ id: "big", name: "Big", attachment: true, reasoning: true, efforts: ["high"] }];
+    const rows = withModels(have, found);
+    expect(rows).toEqual([
+      { id: "big", name: "Mine", attachment: false, reasoning: true, efforts: ["high"] },
+    ]);
+    expect(rows.map(modelInput)).toEqual([
+      { id: "big", name: "Mine", attachment: false, reasoning: true, efforts: ["high"] },
+    ]);
   });
 });

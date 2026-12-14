@@ -28,6 +28,8 @@ import {
   heldOf,
   MODELS_MAX,
   type Model,
+  metadataOf,
+  modelInput,
   PACKAGE,
   type ReadBack,
   withModels,
@@ -151,6 +153,7 @@ export function OpenCodePage() {
           id: m.id,
           name: m.display_name ?? "",
           attachment: attachmentDefault(m.id),
+          ...metadataOf(m),
         }));
         edit({ models: withModels(form.models, found) });
       }
@@ -163,7 +166,7 @@ export function OpenCodePage() {
   };
   const input = () => ({
     model: form.model,
-    models: form.models.map((m) => ({ id: m.id.trim(), name: m.name.trim(), attachment: m.attachment })),
+    models: form.models.map(modelInput),
   });
   const st = s.preview?.config.state === "refused" ? undefined : s.preview?.config;
   const held = [

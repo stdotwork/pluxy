@@ -12,11 +12,17 @@ fn settings() -> Settings {
                 id: "gpt-6.1-sol".into(),
                 name: "GPT-6.1 Sol".into(),
                 attachment: true,
+                limit: None,
+                reasoning: None,
+                efforts: vec![],
             },
             Model {
                 id: "deepseek-v4".into(),
                 name: "deepseek-v4".into(),
                 attachment: false,
+                limit: None,
+                reasoning: None,
+                efforts: vec![],
             },
         ],
     }
@@ -242,4 +248,57 @@ fn printing_the_settings_never_shows_the_key() {
     let shown = format!("{:?}", settings());
     assert!(!shown.contains("KEY"), "{shown}");
     assert!(shown.contains("[redacted]"), "{shown}");
+}
+
+fn input(models: serde_json::Value) -> serde_json::Value {
+    json!({"base_url": "http://127.0.0.1:41999", "model": "gpt-6.1-sol", "models": models})
+}
+
+#[test]
+fn a_model_gets_its_limits_reasoning_and_effort_variants() {
+    let models = json!([
+        {"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "attachment": true,
+         "limit": {"context": 400000, "output": 128000}, "reasoning": true, "efforts": ["low", "high", "xhigh"]},
+        {"id": "deepseek-v4", "reasoning": false}
+    ]);
+    let s = Settings::from_input(&input(models), "KEY").unwrap();
+    let before = r#"{"provider": {"pluxy": {"models": {"gpt-6.1-sol": {"limit": {"input": 300000}, "variants": {"mine": {"reasoningEffort": "low", "textVerbosity": "low"}}}, "deepseek-v4": {"limit": {"context": 128000, "output": 8000}}}}}}"#;
+    let v: serde_json::Value =
+        serde_json::from_slice(&apply(Some(before.as_bytes()), &s).unwrap()).unwrap();
+    let sol = &v["provider"]["pluxy"]["models"]["gpt-6.1-sol"];
+    assert_eq!(
+        sol["limit"],
+        json!({"input": 300000, "context": 400000, "output": 128000})
+    );
+    assert_eq!(sol["reasoning"], json!(true));
+    assert_eq!(
+        sol["variants"],
+        json!({
+            "mine": {"reasoningEffort": "low", "textVerbosity": "low"},
+            "low": {"reasoningEffort": "low"},
+            "high": {"reasoningEffort": "high"},
+            "xhigh": {"reasoningEffort": "xhigh"}
+        })
+    );
+    let ds = &v["provider"]["pluxy"]["models"]["deepseek-v4"];
+    assert_eq!(ds["limit"], json!({"context": 128000, "output": 8000}));
+    assert_eq!(ds["reasoning"], json!(false));
+    assert!(ds.get("variants").is_none());
+}
+
+#[test]
+fn a_limit_or_effort_the_tool_would_not_take_is_refused() {
+    for bad in [
+        json!({"id": "gpt-6.1-sol", "limit": {"context": 400000}}),
+        json!({"id": "gpt-6.1-sol", "limit": {"context": 0, "output": 1}}),
+        json!({"id": "gpt-6.1-sol", "limit": {"context": 1.5, "output": 1}}),
+        json!({"id": "gpt-6.1-sol", "efforts": ["turbo"]}),
+        json!({"id": "gpt-6.1-sol", "efforts": "high"}),
+    ] {
+        let e = Settings::from_input(&input(json!([bad.clone()])), "KEY").unwrap_err();
+        assert!(
+            e.message.contains("limit") || e.message.contains("efforts"),
+            "{bad}: {e}"
+        );
+    }
 }
