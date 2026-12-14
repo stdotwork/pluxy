@@ -397,6 +397,7 @@ func TestNegativeNumericAndDurationFlagsExitUsage(t *testing.T) {
 		{"watch-interval negative", []string{"-watch-interval", "-5s"}, "-watch-interval"},
 		{"listen-fd negative", []string{"-listen-fd", "-5"}, "-listen-fd"},
 		{"listen-fd minus one", []string{"-listen-fd", "-1"}, "-listen-fd"},
+		{"own-listen-fd alone", []string{"-own-listen-fd"}, "-own-listen-fd"},
 	} {
 		var out, errOut bytes.Buffer
 		code := runServe(tc.args, &out, &errOut, neverStart)

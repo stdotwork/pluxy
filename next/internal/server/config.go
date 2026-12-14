@@ -43,6 +43,7 @@ type Config struct {
 	Extensions            map[string]ExtensionConfig `json:"extensions,omitempty"`
 	Packages              PackagesConfig             `json:"packages"`
 	Models                ModelsConfig               `json:"models"`
+	Update                UpdateConfig               `json:"update"`
 	Routing               route.Config               `json:"routing"`
 	DropPolicy            string                     `json:"drop_policy,omitempty"`
 	TokenCountEstimate    *bool                      `json:"token_count_estimate,omitempty"`
@@ -219,6 +220,12 @@ type ModelsConfig struct {
 	CatalogueRefresh *bool                  `json:"catalogue_refresh,omitempty"`
 	Prices           map[string]usage.Rates `json:"prices,omitempty"`
 }
+
+type UpdateConfig struct {
+	Check *bool `json:"check,omitempty"`
+}
+
+func (u UpdateConfig) CheckOn() bool { return u.Check == nil || *u.Check }
 
 func (m ModelsConfig) CatalogueRefreshOn() bool {
 	return m.CatalogueRefresh == nil || *m.CatalogueRefresh

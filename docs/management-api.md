@@ -172,7 +172,11 @@ caller that sends no forwarding header counts as from this machine (above).
   | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages, or an account lent by its home takes a reset use |
   | 409 | `changed` | An install or update that carries `expect_sha256`: the folder, clone, uploaded file or registry release is no longer the one the gate showed; nothing was installed, and asking again returns the gate as it is now |
-  | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account |
+  | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account; `POST /update` or `POST /update/rollback`: pluxy is already updating itself, another `pluxy update` is changing its files, or (when `restart` is `manual`) a new version is installed and waits for pluxy to start again, which only `POST /update/rollback` may undo |
+  | 409 | `source_build`, `package_manager`, `desktop_app`, `container`, `supervised`, `layout` | `POST /update`, `POST /update/rollback` (and `POST /update/check` for `source_build`): this pluxy does not update itself, and `message` says why and what updates it ([Updating pluxy](#updating-pluxy)); `supervised` when core runs on a socket another program handed it (`-listen-fd` without `-own-listen-fd`), so that program starts and updates it |
+  | 409 | `release_refused` | `POST /update`: the latest release's `SHA256SUMS` has no signature, is not signed by the release key (or this build holds none), or lists this computer's archive more than once; nothing was downloaded |
+  | 409 | `no_build` | `POST /update`: the latest release has no archive for this computer's system and processor |
+  | 409 | `no_previous` | `POST /update/rollback`: no earlier version is kept |
   | 409 | `in_config` | The account is set in core's config file, so the call cannot change it: it is signed in to, renewed and removed only there, and on a CLIProxyAPI `config.yaml` it changes only there |
   | 409 | `login_running` | A sign-in for that account is already running; `error.login` holds that sign-in's ID |
   | 409 | `same_account` | A file or key import is for an account core already stores under another ID (see [Sign-ins](#sign-ins)); nothing was added |
@@ -189,6 +193,7 @@ caller that sends no forwarding header counts as from this machine (above).
   | 429 | `rate_limit` | A package already runs 8 commands, or two uploads without `allow_unverified` are already being read, or two git repositories are already being cloned to show their consent |
   | 500 | `internal` | Core could not finish the call, because of its own error rather than the request's |
   | 502 | `fetch_failed` | A package registry or archive could not be fetched |
+  | 502 | `check_failed` | `POST /update`: pluxy's release site could not be asked for its latest release, or its `SHA256SUMS` could not be downloaded |
   | 502 | `home_unreachable` | `POST /link`: nothing answered at the home's address |
   | 502 | `home_refused` | `POST /link`: the home refused the link request for another reason (`message` gives the home's), or did not answer as a pluxy home |
   | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `internal`, `invalid_request`, `not_found`, `permission`, `quota`, `rate_limit`, `unavailable`, `unsupported`, `upstream` | An account call ended on an extension's or a provider's error, with that error's code; `POST /vertex/import` turns an `auth`, `invalid_request` or `internal` error into its own 400 or 500 instead |
@@ -231,6 +236,33 @@ is the JSON object named in its row; `204` means an empty reply.
 | `GET /ui` | `{"pages_origin", "pages_error", "extensions": [...]}`. `extensions` lists each running extension that declares pages or settings, sorted by `id`: `id`, `version`, `permissions` (those its pages declare), `pages` (each `id`, `title`, `short`, `url`) and `config` (true when it declares settings). `pages_origin` is the origin of the separate listener that serves extension pages, and each page `url` is under it. It is `extension_pages.url` when set (refused when its host is on the same site as the call's `Host`); else `http://localhost:<pages port>` for a call made to `127.0.0.1` or `::1`, and `http://127.0.0.1:<pages port>` for a call made to `localhost`. For any other `Host` with no `extension_pages.url`, or a refused one, `pages_origin` is left out, the page `url`s are empty and `pages_error` says why |
 | `GET /extensions/{id}/config` | `{"schema": ..., ...}`: the settings schema the extension's manifest declares, and their stored values. A text setting the schema marks `writeOnly`, or whose name says it is a secret (`api_key`, `client_secret`, `password`, ...) and that has no `enum`, never has its stored value returned: its name is in `set` and the schema served marks it `writeOnly` (a `default` the manifest gives it stays in the schema, as the manifest is public). 404 `not_found` when the extension is not running or declares no settings |
 | `PATCH /extensions/{id}/config` | `{"values": {...}}`: changes those settings and replies as `GET` does. 400 `invalid_request` when `values` is missing; 404 `not_found` as for `GET`; 422 `invalid_config` when a value fails the schema, or a `writeOnly` text value is under 8 bytes (`null` clears one), and nothing is changed |
+
+### Updating pluxy
+
+Core updates itself from pluxy's releases on GitHub when it runs from an install it owns: one that
+`install.sh` placed (an `install.json` beside the program), or a folder unpacked from a release
+archive (the program with `bundled/` beside it). [cli.md](cli.md#pluxy-update) describes the steps
+(`pluxy update` makes these calls) and [install.md](install.md#update-and-uninstall) the files.
+
+| Call | What it does |
+| --- | --- |
+| `GET /update` | `{"version", "install", "check", "latest", "newer", "checked_at", "check_error", "previous", "restart", "task", "last"}`. `version` is the version running. `install` says whether core updates itself: `updatable`, and either `kind` (`installer` or `folder`), `dir` and `program`, or `reason` (one of the 409 codes below) and `why`, a sentence that says what updates it instead. `check` is the setting `update.check`. `latest` is the newest release the last check found, `newer` whether it is newer than `version`, `checked_at` when that check ran and `check_error` why it failed (left out when it did not). `previous` is the version kept for `POST /update/rollback`, left out when none is kept. `restart` is how core starts a new version: `in_place` (in its own process, on the same socket), `service` (on Windows: core stops and its background service starts the new version) or `manual` (on Windows without the service: someone starts pluxy again). `task` is the update or rollback under way or last ended since core started: `action` (`update` or `rollback`), `from`, `to`, `state` (`installing`, `restarting`, `installed` when `restart` is `manual`, or `failed`), `error` and `started_at`. `last` is the last update or rollback that was installed, kept across restarts: `action`, `from`, `to` and `at` |
+| `POST /update/check` | Asks for the latest release now, and replies as `GET /update` does, with `check_error` when it could not ask. A person's check runs even when `update.check` is off, and installs nothing. 409 `source_build` for a source build |
+| `POST /update` | Asks for the latest release; when it is newer than the one running, starts installing it and replies 202 as `GET /update` does, with `task`. When nothing is newer, 200 as `GET /update`. Core downloads and checks the release, puts it in place and restarts into it; read `GET /update` to follow it, and `GET /status` for the version that runs once it is back. 409 with a `reason` code when core does not update itself, `release_refused` or `no_build` (nothing downloaded), `busy` while an update or rollback runs; 502 `check_failed` |
+| `POST /update/rollback` | Puts back the version the last update replaced, keeps the current one in its place, and restarts into it: 202 as `GET /update` does, with `task`. 409 `no_previous`, a `reason` code, or `busy` |
+
+The release site and its key are built into pluxy: the release GitHub marks latest at
+`https://github.com/stdotwork/pluxy`, and its `SHA256SUMS` must be signed by the key `install.sh` holds.
+An update downloads only the archive that file names for this computer, refuses one with another
+SHA-256, and changes no file before both checks pass. A failed task leaves the install as it was.
+An update cut off part way (core or the computer stopped mid-swap) is finished or undone when core
+next starts, and before the next `POST /update` or `POST /update/rollback`. When a new version
+does not start after an in-place restart, core puts the earlier files back, starts the earlier
+version, and `last` stays as it was before the update.
+With `update.check` on (the default) core also checks once a day, from a minute after it starts
+when the last check is more than a day old, keeping the result in `state/self-update.json`; a
+check cut off by core stopping saves nothing. It never installs on its own. The daily check runs only when `install.updatable` is true, and never in
+safe mode.
 
 ## Changing the config
 
@@ -405,6 +437,7 @@ otherwise.
 | `usage.keep_days` | UTC days of usage day files kept; `0` keeps everything, up to `1000000` (default `90`) |
 | `models.catalogue_refresh` | `true` (default) or `false`: whether core refreshes the models.dev catalogue in the background |
 | `models.prices` | Prices a person enters for models, in US dollars per million tokens: an object keyed by model name, each `{"input", "output"}` with optional `cache_read`, `cache_write` and `reasoning` ([config.md](config.md#models)). A `PATCH` replaces the whole object; `{}` or `null` removes it. A rate below 0 or above 1000000, a name given twice (case and a leading `models/` do not matter), or more than 1000 models is 400 `invalid_request`. `GET` always shows the object |
+| `update.check` | `true` (default) or `false`: whether core checks once a day for a newer pluxy release ([Updating pluxy](#updating-pluxy)) |
 | `packages.update_check` | `true` or `false` (default): whether core checks registries once a day for package updates and revocations |
 | `packages.auto_update` | `true` or `false` (default): whether core installs verified package updates after the daily check |
 | `tools.env` | Environment variables that say where a coding tool keeps its settings, for a core that does not see the shell the tools run in: an object of variable name to value, from `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG` and `T3CODE_HOME` (see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) for what each moves). A value wins over core's own environment. It is an absolute path (`~/` is the home folder for `PI_CODING_AGENT_DIR` and `T3CODE_HOME`), except `PI_CONFIG_DIR`, a folder name inside the home folder, and `OMP_PROFILE` and `PI_PROFILE`, profile names; anything else is 400 `invalid_request`. A `PATCH` replaces the whole object; `{}` removes it. Only pluxy's JSON config can hold it |

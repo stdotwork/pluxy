@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/selfupdate"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/management"
@@ -113,7 +114,7 @@ type uninstaller struct {
 	keepData bool
 	report   uninstallReport
 
-	install        *installReceipt
+	install        *selfupdate.Receipt
 	installErr     error
 	programRemoved bool
 }

@@ -59,7 +59,7 @@ func main() {
 }
 
 func serve(args []string) {
-	if code := runServe(args, os.Stdout, os.Stderr, run); code != exitOK {
+	if code := runServe(args, os.Stdout, os.Stderr, serveAndRestart); code != exitOK {
 		os.Exit(code)
 	}
 }
@@ -71,14 +71,15 @@ type listenFlag struct {
 }
 
 type serveOptions struct {
-	configPath string
-	byRule     bool
-	safeMode   bool
-	watch      time.Duration
-	bundled    string
-	listenFD   int
-	tries      []string
-	listen     listenFlag
+	configPath   string
+	byRule       bool
+	safeMode     bool
+	watch        time.Duration
+	bundled      string
+	listenFD     int
+	ownsListenFD bool
+	tries        []string
+	listen       listenFlag
 }
 
 type serveFlags struct {
@@ -89,6 +90,7 @@ type serveFlags struct {
 	version  *bool
 	asJSON   *bool
 	listenFD *int
+	ownFD    *bool
 	listen   *string
 	port     *int
 	tries    *sourceFlags
@@ -103,6 +105,7 @@ func defineServeFlags(fs *flag.FlagSet) serveFlags {
 	f.version = fs.Bool("version", false, "print the build's version, commit and build date, then exit")
 	f.asJSON = fs.Bool("json", false, "with --version: print the build's version, commit and build date as JSON")
 	f.listenFD = fs.Int("listen-fd", -1, "serve on the listening TCP socket inherited at this file descriptor instead of binding listen (for a program that starts core and keeps the socket)")
+	f.ownFD = fs.Bool("own-listen-fd", false, "with -listen-fd: the socket is core's own, handed over by the core this one replaces on pluxy update, so core may move to another port and restart itself in place")
 	f.listen = fs.String("listen", "", "serve on this `address` for this run instead of the config's listen, such as 127.0.0.1:7600 or 0.0.0.0:7600; on a first start the new config gets it (a change that lasts is the \"listen\" setting in the config, or Settings in the panel)")
 	f.port = fs.Int("port", 0, "serve on this port, at the config's address, for this run instead of the config's port (0: a free port); on a first start the new config gets it")
 	f.tries = new(sourceFlags)
@@ -177,6 +180,10 @@ func runServe(args []string, stdout, stderr io.Writer, start func(serveOptions) 
 			portSet = true
 		}
 	})
+	if *sf.ownFD && !listenFDSet {
+		fmt.Fprintln(stderr, "pluxy: -own-listen-fd goes with -listen-fd")
+		return exitUsage
+	}
 	if listenFDSet && *listenFD < 0 {
 		fmt.Fprintln(stderr, "pluxy: -listen-fd must be a non-negative file descriptor")
 		return exitUsage
@@ -210,7 +217,7 @@ func runServe(args []string, stdout, stderr io.Writer, start func(serveOptions) 
 		}
 		path, byRule = p, true
 	}
-	if err := start(serveOptions{configPath: path, byRule: byRule, safeMode: *safeMode, watch: *watch, bundled: *bundled, listenFD: *listenFD, tries: *tries, listen: listen}); err != nil {
+	if err := start(serveOptions{configPath: path, byRule: byRule, safeMode: *safeMode, watch: *watch, bundled: *bundled, listenFD: *listenFD, ownsListenFD: *sf.ownFD, tries: *tries, listen: listen}); err != nil {
 		log.Print(err)
 		return exitFailed
 	}
@@ -609,7 +616,7 @@ func run(o serveOptions) error {
 		if err != nil || !restart {
 			return err
 		}
-		o.listen = listenFlag{}
+		o.listen, o.listenFD, o.ownsListenFD = listenFlag{}, -1, false
 		log.Print("restarting")
 	}
 }
@@ -648,7 +655,8 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		}
 		return false, err
 	}
-	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs})
+	program, _ := os.Executable()
+	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs, Program: program})
 	if err != nil {
 		if ln != nil {
 			ln.Close()
@@ -661,7 +669,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		return false, err
 	}
 	defer c.Stop()
-	c.SetInheritedListen(listenFD >= 0)
+	c.SetInheritedListen(listenFD >= 0 && !o.ownsListenFD)
 	cfg := c.Config()
 	if safeMode {
 		log.Print("safe mode: no extension runs")
@@ -769,11 +777,12 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	listeners := newListenerSet(srv, tlsConfig != nil, errc)
 	listeners.serve(ln)
 	c.SetListeners(listeners)
-	c.SetCanRestart(listenFD < 0)
+	c.SetCanRestart(listenFD < 0 || o.ownsListenFD)
 	if len(tries) > 0 {
 		go tryOnStart(ctx, c, tries)
 	}
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
+	var update *restartPlan
 	select {
 	case err := <-errc:
 		return false, err
@@ -783,9 +792,17 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		log.Print("restart asked for through the management API")
 		restart = true
 	case <-ctx.Done():
+	case r := <-c.UpdateRestartAsked():
+		if waitQuiet(ctx, c, restartQuietWait) {
+			update = planRestart(r, o, listeners.listener(c.ListenAddr(), ln))
+		}
 	}
 	log.Print("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	drain := 10 * time.Second
+	if update != nil {
+		drain = restartDrain
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), drain)
 	defer cancel()
 	_ = pagesSrv.Shutdown(shutdownCtx)
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
@@ -793,5 +810,8 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	}
 	srv.Close()
 	pagesSrv.Close()
+	if update != nil {
+		return false, update
+	}
 	return restart, nil
 }

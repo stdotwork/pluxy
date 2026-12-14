@@ -188,6 +188,35 @@ func parseSignature(b []byte) (signature, error) {
 
 func (s signature) keyID() string { return keyID(s.id) }
 
+func (s signature) file() string {
+	for field := range strings.SplitSeq(s.trusted, "\t") {
+		if name, ok := strings.CutPrefix(field, "file:"); ok {
+			return name
+		}
+	}
+	return ""
+}
+
+func VerifyFile(k PublicKey, body, sig []byte, name string) error {
+	if len(sig) > maxSignature {
+		return errors.New("the signature file is larger than a signature")
+	}
+	s, err := parseSignature(sig)
+	if err != nil {
+		return err
+	}
+	if s.id != k.id {
+		return fmt.Errorf("the signature is by the key %s, not by %s (%s)", s.keyID(), k.Name, k.ID())
+	}
+	if err := s.verify(k, body); err != nil {
+		return fmt.Errorf("%w: %s was changed after it was signed, or the signature is damaged", err, name)
+	}
+	if got := s.file(); got != name {
+		return fmt.Errorf("the signature is of a file named %q, not %s", got, name)
+	}
+	return nil
+}
+
 func (s signature) verify(k PublicKey, index []byte) error {
 	if s.id != k.id || !ed25519.Verify(k.key, index, s.sig) || !ed25519.Verify(k.key, slices.Concat(s.sig, []byte(s.trusted)), s.global) {
 		return ErrBadSignature

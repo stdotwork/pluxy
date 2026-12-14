@@ -466,7 +466,7 @@ func TestSetupWalkAsksTheUpdateQuestionAfterSetupIsFinished(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	wantAll(t, "stderr", errOut, "Check for updates once a day? This also turns off any extension withdrawn for safety. [y/N]: ")
+	wantAll(t, "stderr", errOut, "Check extensions for updates once a day? This also turns off any extension withdrawn for safety. [y/N]: ")
 	wantAll(t, "stdout", out, "Setup is finished already.")
 }
 

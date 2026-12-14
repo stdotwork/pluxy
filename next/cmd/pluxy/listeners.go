@@ -140,3 +140,17 @@ func (s *listenerSet) Addrs() []string {
 	}
 	return out
 }
+
+func (s *listenerSet) listener(addr string, fallback net.Listener) net.Listener {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ln, ok := s.open[addr]; ok {
+		return ln
+	}
+	if len(s.open) == 1 {
+		for _, ln := range s.open {
+			return ln
+		}
+	}
+	return fallback
+}
