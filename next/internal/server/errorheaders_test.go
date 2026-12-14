@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -154,5 +155,46 @@ func TestClientKeyRefusalOnOpenWebSocket(t *testing.T) {
 	}
 	if m.Status != http.StatusUnauthorized || m.Headers["X-Should-Retry"] != "false" {
 		t.Errorf("message = %s, want status 401 with X-Should-Retry false in headers", data)
+	}
+}
+
+func TestAnAccountWaitingForItsHomeAnswers503WithRetryAfterInEachFormat(t *testing.T) {
+	formats := map[string]clientFormat{"chat": chatFormat, "responses": responsesFormat, "messages": messagesFormat, "gemini": geminiFormat}
+	for name, f := range formats {
+		w := httptest.NewRecorder()
+		e := route.WaitingForHomeError("the account is waiting for your home to send a new sign-in")
+		if status := f.writeError(w, e); status != http.StatusServiceUnavailable {
+			t.Fatalf("%s: status = %d, want 503", name, status)
+		}
+		if got := w.Header().Get("Retry-After"); got != "10" {
+			t.Errorf("%s: Retry-After = %q, want 10", name, got)
+		}
+		if got := w.Header().Get("X-Should-Retry"); got != "" {
+			t.Errorf("%s: X-Should-Retry = %q, want none", name, got)
+		}
+		var body struct {
+			Type  string `json:"type"`
+			Error struct {
+				Type, Status, Message string
+				Code                  any
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || !strings.Contains(body.Error.Message, "waiting for your home") {
+			t.Fatalf("%s: body %s, want an error that says the account waits for the home", name, w.Body)
+		}
+		switch name {
+		case "messages":
+			if body.Type != "error" || body.Error.Type != "overloaded_error" && body.Error.Type != "api_error" {
+				t.Errorf("%s: body %s, want Anthropic's error shape", name, w.Body)
+			}
+		case "gemini":
+			if body.Error.Status != "UNAVAILABLE" {
+				t.Errorf("%s: body %s, want Google's UNAVAILABLE status", name, w.Body)
+			}
+		default:
+			if body.Error.Code != "waiting_for_home" || body.Error.Type != "server_error" {
+				t.Errorf("%s: body %s, want code waiting_for_home and type server_error", name, w.Body)
+			}
+		}
 	}
 }

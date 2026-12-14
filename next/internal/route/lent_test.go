@@ -2,6 +2,8 @@ package route
 
 import (
 	"context"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,5 +185,92 @@ func TestAnAccountThatOnlyShowsItsQuotaForAWhileStartsAfresh(t *testing.T) {
 	h.setAccounts(a, Account{ID: "b"})
 	if got := h.healthOf("a"); got.State != HealthOK {
 		t.Fatalf("a after a spell as quota only = %+v, want a fresh start", got)
+	}
+}
+
+func wantWaitingForHome(t *testing.T, e *llm.Error) {
+	t.Helper()
+	if e.Code != llm.CodeUnavailable || e.Status != 503 || e.ProviderCode != "waiting_for_home" || e.RetryAfterMS <= 0 {
+		t.Fatalf("error = %+v, want a 503 waiting_for_home with a retry wait", e)
+	}
+}
+
+func TestARefusedLentTokenTheHomeDoesNotReplaceAnswers503NotTheProvidersAuthError(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a", Managed: true, Lent: true})
+	h.r.UseCredentials(&homeCredentials{})
+	h.on("a", keyRefused())
+	wantWaitingForHome(t, lastError(t, h.run(h.req("m"))))
+}
+
+func TestARefusedLentTokenStillMovesOnToAnotherAccount(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true, Lent: true}, Account{ID: "b"})
+	h.r.UseCredentials(&homeCredentials{})
+	h.on("a", keyRefused())
+	h.runOK("m")
+	h.wantAttempts("a", "b")
+}
+
+func TestAccountsWaitingForTheirHomeAnswer503AndOtherHeldStatesKeepTheirReply(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		held    []string
+		waiting bool
+	}{
+		{"waiting", []string{HealthWaitingForHome}, true},
+		{"waiting beside a turned-off one", []string{HealthWaitingForHome, HealthDisabled}, true},
+		{"turned off", []string{HealthDisabled}, false},
+		{"needs a sign-in", []string{HealthNeedsLogin}, false},
+		{"on hold", []string{HealthBanned, HealthDisabled}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var accounts []Account
+			for i, state := range tc.held {
+				accounts = append(accounts, Account{ID: string(rune('a' + i)), Models: []ModelEntry{{Name: "m"}}, Held: state})
+			}
+			h := newHarness(t, Config{}, accounts...)
+			e := lastError(t, h.run(h.req("m")))
+			if !tc.waiting {
+				if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" {
+					t.Fatalf("error = %+v, want the 404 model_not_found a held account has always got", e)
+				}
+				return
+			}
+			wantWaitingForHome(t, e)
+			if !strings.Contains(e.Message, "waiting for your home") {
+				t.Fatalf("message = %q, want it to say the account waits for the home", e.Message)
+			}
+		})
+	}
+}
+
+func TestAWaitingForHomeAnswerKeepsItsRetryWaitAndIsNotMarkedExhausted(t *testing.T) {
+	h := newHarness(t, Config{}, Account{ID: "a", Models: []ModelEntry{{Name: "m"}}, Held: HealthWaitingForHome})
+	e := lastError(t, h.run(h.req("m")))
+	if e.Exhausted != nil {
+		t.Fatalf("exhausted = %+v, want none: the home can send a token at any moment, so a client must not stop for good", e.Exhausted)
+	}
+}
+
+func TestOnceGoesOnPastALentAccountWaitingForItsHome(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		creds *homeCredentials
+		want  []string
+	}{
+		{"token refused", &homeCredentials{}, []string{"x", "a", "b"}},
+		{"lease ran out", &homeCredentials{err: WaitingForHomeError("the lease ran out")}, []string{"x", "b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "x"}, Account{ID: "a", Managed: true, Lent: true}, Account{ID: "b"})
+			h.r.UseCredentials(tc.creds)
+			h.on("x", fail(llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential}))
+			h.on("a", keyRefused())
+			req := h.req("m")
+			req.Once = true
+			if last := lastEvent(h.run(req)); last.Type != llm.EventFinish {
+				t.Errorf("got %+v, want b's reply", last)
+			}
+			h.wantAttempts(tc.want...)
+		})
 	}
 }

@@ -619,6 +619,9 @@ func (c *call) attempts() llm.Event {
 			if c.req.Only != "" {
 				msg += "; " + c.req.Only
 			}
+			if slices.ContainsFunc(c.held, func(t target) bool { return t.a.Held == HealthWaitingForHome }) {
+				return errorEvent(WaitingForHomeError(msg))
+			}
 		case c.req.Pin != "" && slices.ContainsFunc(quotaOnly(accounts), c.pinned):
 			return errorEvent(&llm.Error{Code: llm.CodeNotFound, ProviderCode: "account_quota_only",
 				Message: fmt.Sprintf("account %q only shows its quota: pluxy sends it no requests", c.req.Pin)})
@@ -1172,7 +1175,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		}
 		if a.Lent && credentialRefused(ev.Error) {
 			r.state.end(a, seq)
-			return ev, false
+			return errorEvent(WaitingForHomeError("the provider refused the account's token and your home has not sent a new sign-in; waiting for your home to send one")), false
 		}
 		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
 		r.state.end(a, seq)
@@ -1248,7 +1251,7 @@ func (c *call) searchGoesOn(e *llm.Error) bool {
 }
 
 func MayHaveRun(e *llm.Error) bool {
-	if e == nil || e.Status >= 400 && e.Status < 500 {
+	if e == nil || e.ProviderCode == providerWaitingForHome || e.Status >= 400 && e.Status < 500 {
 		return false
 	}
 	switch e.Code {
@@ -1369,6 +1372,9 @@ func heldMessage(held []target, model, pin string) string {
 		}
 	}
 	verb := "is turned off or needs a new sign-in"
+	if state == "" && slices.ContainsFunc(held, func(t target) bool { return t.a.Held == HealthWaitingForHome }) {
+		verb = "is waiting for your home to send a new sign-in, or is turned off or needs a new sign-in"
+	}
 	switch state {
 	case HealthDisabled:
 		verb = "is turned off"
@@ -1416,6 +1422,16 @@ func (c *call) banned() *llm.Error {
 	}
 	ban := *reason
 	return &ban
+}
+
+const (
+	providerWaitingForHome = "waiting_for_home"
+	waitingForHomeRetry    = 10 * time.Second
+)
+
+func WaitingForHomeError(msg string) *llm.Error {
+	return &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeCredential, Retryable: true, Status: http.StatusServiceUnavailable,
+		ProviderCode: providerWaitingForHome, Message: msg, RetryAfterMS: waitingForHomeRetry.Milliseconds()}
 }
 
 func signedOutError(model, pin string, retry, now time.Time) *llm.Error {

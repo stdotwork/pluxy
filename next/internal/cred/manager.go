@@ -334,7 +334,7 @@ func (r Record) LeaseRanOut(now time.Time) bool {
 }
 
 func leaseRanOutError() *llm.Error {
-	return credentialError(llm.CodeUnavailable, "the account's sign-in is on your home and its token ran out; waiting for your home to send a new one")
+	return route.WaitingForHomeError("the account's sign-in is on your home and its token ran out; waiting for your home to send a new one")
 }
 
 func (m *Manager) LastRenewalError(r Record) *llm.Error {
