@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +26,7 @@ import (
 const (
 	configHistoryFolder   = "config-history"
 	settingsHistoryFolder = "settings"
+	settingsIDBase        = 1_000_000_000
 	configHistoryKeep     = 50
 	maxHistoryFile        = 8 << 20
 	asItWas               = "as it was before the next change"
@@ -82,9 +82,10 @@ func namesWhy(names []string) string {
 type configHistory struct {
 	dir string
 
-	mu      sync.Mutex
-	entries []management.ConfigHistoryEntry
-	last    uint64
+	mu           sync.Mutex
+	entries      []management.ConfigHistoryEntry
+	lastConfig   uint64
+	lastSettings uint64
 }
 
 func historyName(id uint64) string { return fmt.Sprintf("%08d.json", id) }
@@ -100,86 +101,20 @@ func (h *configHistory) path(kind string, id uint64) string {
 	return filepath.Join(h.folder(kind), historyName(id))
 }
 
+func byID(a, b management.ConfigHistoryEntry) int { return cmp.Compare(a.ID, b.ID) }
+
 func openConfigHistory(stateDir string) *configHistory {
-	h := &configHistory{dir: filepath.Join(stateDir, configHistoryFolder)}
-	config := h.load(management.HistoryConfig)
-	settings := h.withoutCopies(h.load(""))
-	taken := map[uint64]bool{}
-	for _, f := range config {
-		taken[f.ID] = true
+	h := &configHistory{dir: filepath.Join(stateDir, configHistoryFolder), lastSettings: settingsIDBase}
+	for _, f := range h.load(management.HistoryConfig) {
 		h.entries = append(h.entries, f.entry())
-		h.last = max(h.last, f.ID)
+		h.lastConfig = max(h.lastConfig, f.ID)
 	}
-	from := uint64(math.MaxUint64)
-	var earliest time.Time
-	for i, f := range slices.Backward(settings) {
-		h.last = max(h.last, f.ID)
-		if taken[f.ID] || i < len(settings)-1 && f.At.After(earliest) {
-			from = min(from, f.ID)
-		}
-		if i == len(settings)-1 || f.At.Before(earliest) {
-			earliest = f.At
-		}
-	}
-	var moving []historyFile
-	for _, f := range settings {
-		if f.ID >= from {
-			moving = append(moving, f)
-			continue
-		}
+	for _, f := range h.load("") {
 		h.entries = append(h.entries, f.entry())
+		h.lastSettings = max(h.lastSettings, f.ID)
 	}
-	slices.SortFunc(h.entries, func(a, b management.ConfigHistoryEntry) int { return cmp.Compare(a.ID, b.ID) })
-	h.renumber(moving)
+	slices.SortFunc(h.entries, byID)
 	return h
-}
-
-func copyKey(f historyFile) string {
-	return strings.Join([]string{f.kind(), f.Account, f.At.UTC().Format(time.RFC3339Nano), f.Hash, f.By}, "\x00")
-}
-
-func (h *configHistory) withoutCopies(files []historyFile) []historyFile {
-	slices.SortFunc(files, func(a, b historyFile) int { return cmp.Compare(b.ID, a.ID) })
-	seen := map[string]bool{}
-	var out []historyFile
-	for _, f := range files {
-		key := copyKey(f)
-		if seen[key] {
-			if err := os.Remove(h.path(f.kind(), f.ID)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				log.Printf("config history: removing %s, a copy of a renumbered entry: %v", historyName(f.ID), err)
-			}
-			continue
-		}
-		seen[key] = true
-		out = append(out, f)
-	}
-	slices.Reverse(out)
-	return out
-}
-
-func (h *configHistory) renumber(moving []historyFile) {
-	slices.SortStableFunc(moving, func(a, b historyFile) int {
-		if c := a.At.Compare(b.At); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
-	renumbered := map[uint64]uint64{}
-	for _, f := range moving {
-		was := f.ID
-		if n, ok := strings.CutPrefix(f.Why, "restored revision "); ok {
-			if id, err := strconv.ParseUint(n, 10, 64); err == nil && renumbered[id] != 0 {
-				f.Why = fmt.Sprintf("restored revision %d", renumbered[id])
-			}
-		}
-		if !h.writeLocked(f) {
-			continue
-		}
-		renumbered[was] = h.last
-		if err := os.Remove(h.path(f.kind(), was)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			log.Printf("config history: removing %s after it was renumbered %d: %v", historyName(was), h.last, err)
-		}
-	}
 }
 
 func (h *configHistory) load(kind string) []historyFile {
@@ -201,7 +136,7 @@ func (h *configHistory) load(kind string) []historyFile {
 			log.Printf("config history: skipped %s: %v", n.Name(), err)
 			continue
 		}
-		if (f.kind() == management.HistoryConfig) != (kind == management.HistoryConfig) {
+		if config := kind == management.HistoryConfig; (f.kind() == management.HistoryConfig) != config || (id > settingsIDBase) == config {
 			log.Printf("config history: skipped %s: it is kept in the wrong folder", n.Name())
 			continue
 		}
@@ -267,6 +202,12 @@ func (h *configHistory) list(current func(kind, account string) string) []manage
 		}
 		out = append(out, e)
 	}
+	slices.SortStableFunc(out, func(a, b management.ConfigHistoryEntry) int {
+		if c := b.At.Compare(a.At); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
 	return out
 }
 
@@ -326,10 +267,11 @@ func (h *configHistory) recordChange(kind, account string, before, after []byte,
 }
 
 func (h *configHistory) writeLocked(f historyFile) bool {
-	f.ID = h.last + 1
-	if f.At.IsZero() {
-		f.At = time.Now().UTC()
+	last := &h.lastSettings
+	if f.kind() == management.HistoryConfig {
+		last = &h.lastConfig
 	}
+	f.ID, f.At = *last+1, time.Now().UTC()
 	b, err := json.Marshal(f)
 	if err == nil {
 		err = private.WritePath(h.path(f.kind(), f.ID), b, private.WriteOptions{})
@@ -338,8 +280,9 @@ func (h *configHistory) writeLocked(f historyFile) bool {
 		log.Printf("error: config history: revision %d is not kept: %v", f.ID, err)
 		return false
 	}
-	h.last = f.ID
-	h.entries = append(h.entries, f.entry())
+	*last = f.ID
+	i, _ := slices.BinarySearchFunc(h.entries, f.entry(), byID)
+	h.entries = slices.Insert(h.entries, i, f.entry())
 	return true
 }
 

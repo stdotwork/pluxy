@@ -465,7 +465,7 @@ The config file, with its secrets replaced by placeholders.
 
 The last 50 versions of the config file that core ran, and the last 50 versions of signed-in
 accounts' settings and of the appearance, newest first: `ID` (the revision number the
-panel shows too), `WHAT` (`config file`, `account <id>` or `appearance`), `WHEN`, `BY` (who changed it, in the panel's words: "pluxy command", "panel",
+panel shows too; an account's or the appearance's has ten digits, from 1000000001), `WHAT` (`config file`, `account <id>` or `appearance`), `WHEN`, `BY` (who changed it, in the panel's words: "pluxy command", "panel",
 "app", "another program", "file edited by hand", "file read at start", or "pluxy" itself), `CHANGED`
 (the top-level keys, or the account or appearance settings) and `WHY` (what changed, such as `changed routing.strategy, usage.keep_days`). `*` marks the version in use, of the config file, of each account and of the appearance. Core keeps a
 version once it runs it, from any of those, so a change made in the panel can be put back from here: a

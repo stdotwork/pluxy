@@ -325,7 +325,7 @@ func baseLoaderIDs(t *testing.T, dir string) []uint64 {
 	return ids
 }
 
-func TestAnOlderPluxyReadsOnlyTheConfigVersionsAndTheNewEntriesSurviveIt(t *testing.T) {
+func TestAnOlderPluxyWritesItsConfigVersionsBesideTheOtherEntriesAndChangesNoneOfThem(t *testing.T) {
 	h := newHistoryHarness(t)
 	addSignedIn(t, h, "work-max")
 	h.mark(t, "cli", "one")
@@ -335,6 +335,10 @@ func TestAnOlderPluxyReadsOnlyTheConfigVersionsAndTheNewEntriesSurviveIt(t *test
 		}
 	}
 	config := h.ofKind(t, management.HistoryConfig)
+	accounts := h.ofKind(t, management.HistoryAccount)
+	if len(accounts) != 11 || accounts[len(accounts)-1].ID != settingsIDBase+1 {
+		t.Fatalf("account entries = %d, the first %d; want 11 from %d", len(accounts), accounts[len(accounts)-1].ID, settingsIDBase+1)
+	}
 	dir := filepath.Join(StateDir(h.path), configHistoryFolder)
 	older := baseLoaderIDs(t, dir)
 	if len(older) != len(config) {
@@ -351,38 +355,35 @@ func TestAnOlderPluxyReadsOnlyTheConfigVersionsAndTheNewEntriesSurviveIt(t *test
 		}
 	}
 
-	accounts := h.ofKind(t, management.HistoryAccount)
-	clash := config[0].ID + 1
-	if !slices.ContainsFunc(accounts, func(e management.ConfigHistoryEntry) bool { return e.ID == clash }) {
-		t.Fatalf("no account entry has ID %d to clash with", clash)
-	}
-	byOlder := historyFile{ID: clash, At: time.Now().UTC(), By: "cli", Why: "marker older", Hash: "sha256:older", Format: "json", Content: `{"marker":"older"}`}
-	b, err := json.Marshal(byOlder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, historyName(clash)), b, 0o600); err != nil {
-		t.Fatal(err)
+	next := slices.Max(older) + 1
+	writeByOlder(t, StateDir(h.path), next, next+1, next+2)
+	if n := len(baseLoaderIDs(t, dir)); n != len(config)+3 {
+		t.Errorf("an older pluxy now reads %d versions, want its %d config versions only", n, len(config)+3)
 	}
 	again := openConfigHistory(StateDir(h.path))
 	list := again.list(func(string, string) string { return "" })
-	seen := map[uint64]bool{}
-	kinds := map[string]int{}
+	got := map[uint64]string{}
 	for _, e := range list {
-		if seen[e.ID] {
+		if _, twice := got[e.ID]; twice {
 			t.Errorf("ID %d is listed twice", e.ID)
 		}
-		seen[e.ID] = true
-		kinds[e.Kind]++
+		got[e.ID] = e.Kind
 		if _, ok := again.get(e.ID); !ok {
 			t.Errorf("entry %d (%s) is listed but cannot be read", e.ID, e.Kind)
 		}
 	}
-	if kinds[management.HistoryConfig] != len(config)+1 || kinds[management.HistoryAccount] != len(accounts) {
-		t.Errorf("after an older pluxy wrote version %d, kinds = %v; want %d config and %d account entries", clash, kinds, len(config)+1, len(accounts))
+	for _, e := range append(config, accounts...) {
+		if got[e.ID] != e.Kind {
+			t.Errorf("entry %d (%s) is %q after an older pluxy ran; want it kept under its ID", e.ID, e.Kind, got[e.ID])
+		}
 	}
-	if f, ok := again.get(clash); !ok || f.Why != "marker older" {
-		t.Errorf("version %d = %+v, want the one the older pluxy wrote", clash, f)
+	for _, id := range []uint64{next, next + 1, next + 2} {
+		if f, ok := again.get(id); !ok || f.Why != fmt.Sprint("marker older ", id) {
+			t.Errorf("version %d = %+v, want the one the older pluxy wrote", id, f)
+		}
+	}
+	if len(list) != len(config)+len(accounts)+3 {
+		t.Errorf("%d entries listed, want %d", len(list), len(config)+len(accounts)+3)
 	}
 }
 
@@ -497,103 +498,67 @@ func lookEntries(h *configHistory) []management.ConfigHistoryEntry {
 			out = append(out, e)
 		}
 	}
-	slices.Reverse(out)
 	return out
 }
 
-func TestEntriesRenumberedAfterAnOlderPluxyKeepTheirOrderAndArePrunedOldestFirst(t *testing.T) {
+func setAt(t *testing.T, h *configHistory, id uint64, at time.Time) {
+	t.Helper()
+	f, ok := h.get(id)
+	if !ok {
+		t.Fatalf("entry %d is not kept", id)
+	}
+	f.At = at
+	b, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.path(f.kind(), id), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAClockGoingBackwardChangesNoIDAndPruningGoesByID(t *testing.T) {
 	state := t.TempDir()
 	h := openConfigHistory(state)
-	h.record([]byte(`{"marker":"start"}`), false, "sha256:start", "start", "start", nil)
 	steps := looks(60)
-	for i := 1; i < 21; i++ {
+	for i := 1; i < 5; i++ {
 		why := "changed density"
-		if i == 12 {
-			why = "restored revision 4"
+		if i == 4 {
+			why = fmt.Sprint("restored revision ", settingsIDBase+3)
 		}
 		h.recordChange(management.HistoryAppearance, "", steps[i-1], steps[i], "panel", why, []string{"density"})
 	}
-	before := lookEntries(h)
-	if len(before) != 21 || before[0].ID != 2 {
-		t.Fatalf("appearance entries = %d, first %d; want 21 from ID 2", len(before), before[0].ID)
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for i, offset := range []int{0, 1, 5, 2, 3} {
+		setAt(t, h, settingsIDBase+1+uint64(i), start.Add(time.Duration(offset)*time.Second))
 	}
-	restoredFrom := before[2].At
-	writeByOlder(t, state, 2, 3, 4)
 
 	again := openConfigHistory(state)
-	got := lookEntries(again)
-	if len(got) != len(before) {
-		t.Fatalf("after renumbering, %d appearance entries; want %d", len(got), len(before))
+	listed := lookEntries(again)
+	var ids []uint64
+	for _, e := range listed {
+		ids = append(ids, e.ID)
 	}
-	ids := map[uint64]bool{}
-	for _, e := range again.list(func(string, string) string { return "" }) {
-		if ids[e.ID] {
-			t.Errorf("ID %d is listed twice", e.ID)
-		}
-		ids[e.ID] = true
+	if want := []uint64{settingsIDBase + 3, settingsIDBase + 5, settingsIDBase + 4, settingsIDBase + 2, settingsIDBase + 1}; !slices.Equal(ids, want) {
+		t.Errorf("listed %v, want %v: newest first by time, IDs as they were made", ids, want)
 	}
-	for i, e := range got {
-		if !e.At.Equal(before[i].At) || e.Hash != before[i].Hash {
-			t.Fatalf("appearance entry %d is %d from %v; want the entries in the order they were made", i, e.ID, e.At)
-		}
-		if i > 0 && e.ID <= got[i-1].ID {
-			t.Errorf("entry from %v has ID %d, not after %d", e.At, e.ID, got[i-1].ID)
-		}
-	}
-	for _, e := range got {
-		if strings.HasPrefix(e.Why, "restored revision ") {
-			target, ok := again.get(e.ID)
-			n, _ := strconv.ParseUint(strings.TrimPrefix(target.Why, "restored revision "), 10, 64)
-			if f, found := again.get(n); !ok || !found || !f.At.Equal(restoredFrom) {
-				t.Errorf("%q names revision %d, which is %+v; want the entry it restored", e.Why, n, f)
-			}
-		}
+	restored, ok := again.get(settingsIDBase + 5)
+	if f, found := again.get(settingsIDBase + 3); !ok || !found || restored.Why != fmt.Sprint("restored revision ", f.ID) {
+		t.Errorf("%q no longer names the entry it restored", restored.Why)
 	}
 
-	for i := 21; i < 60; i++ {
+	for i := 5; i < 60; i++ {
 		again.recordChange(management.HistoryAppearance, "", steps[i-1], steps[i], "panel", "changed density", []string{"density"})
 	}
 	kept := lookEntries(again)
 	if len(kept) != configHistoryKeep {
 		t.Fatalf("kept %d appearance entries, want %d", len(kept), configHistoryKeep)
 	}
-	if pruned := len(before) + 39 - configHistoryKeep; !kept[0].At.Equal(before[pruned].At) {
-		t.Errorf("the oldest appearance entry kept is from %v; want %v, the %d oldest pruned first", kept[0].At, before[pruned].At, pruned)
+	lowest := slices.MinFunc(kept, byID).ID
+	if made := uint64(5 + 55); lowest != settingsIDBase+made-configHistoryKeep+1 {
+		t.Errorf("the lowest ID kept is %d, want the %d highest of %d entries kept", lowest, configHistoryKeep, made)
 	}
-	if newest := again.newestLocked(management.HistoryAppearance, ""); newest == nil || newest.Hash != fileHash(steps[59]) {
+	if newest := again.newestLocked(management.HistoryAppearance, ""); newest == nil || newest.Hash != fileHash(steps[59]) || newest.ID != settingsIDBase+60 {
 		t.Errorf("the newest appearance entry = %+v, want the last change", newest)
-	}
-}
-
-func TestACopyLeftByAStopWhileRenumberingIsFoldedAway(t *testing.T) {
-	state := t.TempDir()
-	h := openConfigHistory(state)
-	h.record([]byte(`{"marker":"start"}`), false, "sha256:start", "start", "start", nil)
-	steps := looks(6)
-	for i := 1; i < 6; i++ {
-		h.recordChange(management.HistoryAppearance, "", steps[i-1], steps[i], "panel", "changed density", []string{"density"})
-	}
-	writeByOlder(t, state, 2)
-	f, ok := h.get(2)
-	if !ok {
-		t.Fatal("entry 2 is not kept")
-	}
-	f.ID = 40
-	b, err := json.Marshal(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(h.path(f.kind(), 40), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	again := openConfigHistory(state)
-	got := lookEntries(again)
-	if len(got) != 6 {
-		t.Fatalf("appearance entries = %+v, want the 6 that were made, once each", got)
-	}
-	for i := 1; i < len(got); i++ {
-		if got[i].At.Before(got[i-1].At) {
-			t.Errorf("entries out of order: %+v", got)
-		}
 	}
 }
