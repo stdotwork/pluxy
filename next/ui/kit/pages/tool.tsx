@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
 import { StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
-import { providerName, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
+import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { requestHref } from "../parts/requestRow";
 import { usePrivacy } from "../privacy";
 import { shownPath } from "../save";
@@ -11,7 +11,16 @@ import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useKit, useLoad } from "../ui";
 import { onThisMachine } from "./setup.helpers";
-import { ConnectButtons, NoteLine, type RowNote, Steps, ToolMark, useMadeKeys, useToolsState } from "./tools";
+import {
+  ConnectButtons,
+  ModelOptions,
+  NoteLine,
+  type RowNote,
+  Steps,
+  ToolMark,
+  useMadeKeys,
+  useToolsState,
+} from "./tools";
 import { hasPasteText, isUnchecked, toolName } from "./tools.helpers";
 
 const t = strings("tool", {
@@ -266,22 +275,7 @@ function ChangesSection(props: {
                       value={activeModel}
                       onChange={(e) => props.onModel(e.currentTarget.value)}
                     >
-                      {!models.includes(activeModel) && <option value={activeModel}>{activeModel}</option>}
-                      {groups.length > 1
-                        ? groups.map((g) => (
-                            <optgroup key={g.extension} label={providerName(g.extension)}>
-                              {g.models.map((m) => (
-                                <option key={m} value={m}>
-                                  {m}
-                                </option>
-                              ))}
-                            </optgroup>
-                          ))
-                        : models.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
+                      <ModelOptions models={models} groups={groups} selected={activeModel} />
                     </select>
                   </label>
                 )}
