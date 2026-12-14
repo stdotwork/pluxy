@@ -1135,3 +1135,26 @@ func jsonOf(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+func TestSettingsSchemaFlagsRestartOnlyWhereAChangeWaitsForOne(t *testing.T) {
+	h, _ := startManagementCore(t, managementTestConfig)
+	rec := manageCall(t, h, http.MethodGet, "/settings/schema", "")
+	var reply struct {
+		Settings []management.Setting `json:"settings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%d %s: %v", rec.Code, rec.Body, err)
+	}
+	restart := map[string]bool{}
+	for _, s := range reply.Settings {
+		restart[s.Name] = s.Restart
+	}
+	if restart["listen"] {
+		t.Error("listen is flagged restart, but a new address is used at once")
+	}
+	for _, name := range []string{"tls.enable", "tls.cert", "tls.key"} {
+		if !restart[name] {
+			t.Errorf("%s is not flagged restart, but a change waits for one", name)
+		}
+	}
+}
