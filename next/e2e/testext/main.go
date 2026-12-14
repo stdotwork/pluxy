@@ -32,6 +32,7 @@ type settings struct {
 	ReportUsage      bool     `json:"report_usage"`
 	FiveHourPercent  *float64 `json:"five_hour_percent"`
 	WeeklyPercent    *float64 `json:"weekly_percent"`
+	PaidBalance      *float64 `json:"paid_balance"`
 	NoLimits         bool     `json:"no_limits"`
 	NoQuota          bool     `json:"no_quota"`
 	ModelGroups      []struct {
@@ -660,6 +661,9 @@ func quota(_ context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if w := s.ModelWindow; w != nil {
 		limits = append(limits, protocol.QuotaLimit{ID: "model_weekly", Label: "Model weekly limit", UsedPercent: pct(w.Percent), ResetsAt: w.ResetsAt,
 			WindowSeconds: weeklyWindowSec, Models: w.Models})
+	}
+	if s.PaidBalance != nil {
+		limits = append(limits, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Remaining: s.PaidBalance, Unit: "credits", Paid: true})
 	}
 	return &protocol.Quota{Plan: plan, PlanEndsAt: 1924992000, Limits: limits}, nil
 }

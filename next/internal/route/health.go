@@ -62,11 +62,15 @@ func (s *State) SetCheckInterval(d time.Duration) {
 	s.checkEvery = d
 }
 
-func (s *State) resetFor(ms, windowMin int64) (time.Duration, string) {
-	limit := maxReset
+func believableReset(windowMin int64) time.Duration {
 	if windowMin > 0 && windowMin <= int64(maxWindow/time.Minute) {
-		limit = max(limit, time.Duration(windowMin)*time.Minute+resetSlack)
+		return max(maxReset, time.Duration(windowMin)*time.Minute+resetSlack)
 	}
+	return maxReset
+}
+
+func (s *State) resetFor(ms, windowMin int64) (time.Duration, string) {
+	limit := believableReset(windowMin)
 	switch {
 	case ms > limit.Milliseconds():
 		return 2 * s.checkEvery, SourceUnverified
@@ -133,8 +137,12 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 			}
 		}
 	}
-	if until, p := s.pausedUntil(&a, now); p != nil && !until.IsZero() && (top == nil || until.After(top.until)) {
+	paid, _, held := s.paidUsageHold(&a, "", now)
+	if until, p := s.pausedUntil(&a, now); p != nil && !until.IsZero() && (top == nil || until.After(top.until)) && !(held && paid.After(until)) {
 		return Health{State: HealthCooling, Source: SourceBackoff, Why: p.why(), Until: &until, Action: ActionWait}
+	}
+	if held && (top == nil || paid.After(top.until)) {
+		return Health{State: HealthExhausted, Source: SourceProvider, Why: paidUsageWhy, Until: &paid, Action: ActionAllowPaid}
 	}
 	if top == nil {
 		return Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}

@@ -754,7 +754,9 @@ for any other, and `-` when it has none. `QUOTA` is the tightest window of the a
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
-the one thing that brings the account back, as a command where there is one. An account that only
+the one thing that brings the account back, as a command where there is one. An account held back so
+it does not spend paid usage once its plan runs out is `exhausted` until the plan resets, and its
+`FIX` is `pluxy account set <id> spend_paid_usage=true`, which lets the provider bill it. An account that only
 shows its quota (`quota_only`) has `(quota only)` after its `HEALTH`.
 
 ### `pluxy account show <id>`

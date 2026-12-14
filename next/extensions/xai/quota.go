@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/bounded"
@@ -109,13 +110,21 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	keep("credits", credits, creditsErr)
 	keep("billing", monthly, monthlyErr)
 
-	user, userErr := proxyGet(ctx, proxy, s, "/user?include=subscription")
-	settingsBody, settingsErr := proxyGet(ctx, proxy, s, "/settings")
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if settingsErr == nil {
-		floors.learn(proxy.base, settingsBody)
+	key := call.Account.ID + "\x00" + proxy.base
+	user, settingsBody, cached := plans.get(key, time.Now())
+	var userErr, settingsErr *llm.Error
+	if !cached {
+		user, userErr = proxyGet(ctx, proxy, s, "/user?include=subscription")
+		settingsBody, settingsErr = proxyGet(ctx, proxy, s, "/settings")
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if settingsErr == nil {
+			floors.learn(proxy.base, settingsBody)
+		}
+		if userErr == nil && settingsErr == nil && call.Account.ID != "" {
+			plans.put(key, user, settingsBody, time.Now())
+		}
 	}
 	keep("user", user, userErr)
 	keep("settings", settingsBody, settingsErr)
@@ -126,6 +135,41 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	q.PlanTier = planTiers[strings.ToLower(strings.TrimSpace(q.Plan))]
 	q.Raw, _ = json.Marshal(raw)
 	return q, nil
+}
+
+const planReadEvery = 30 * time.Minute
+
+type planRead struct {
+	at             time.Time
+	user, settings []byte
+}
+
+type planReads struct {
+	mu   sync.Mutex
+	read map[string]planRead
+}
+
+var plans = &planReads{read: map[string]planRead{}}
+
+func (p *planReads) get(key string, now time.Time) (user, settings []byte, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r, ok := p.read[key]
+	if !ok || now.Sub(r.at) >= planReadEvery {
+		return nil, nil, false
+	}
+	return r.user, r.settings, true
+}
+
+func (p *planReads) put(key string, user, settings []byte, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, r := range p.read {
+		if now.Sub(r.at) >= planReadEvery {
+			delete(p.read, k)
+		}
+	}
+	p.read[key] = planRead{at: now, user: user, settings: settings}
 }
 
 var planTiers = map[string]string{
@@ -472,18 +516,20 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 	}
 
 	if cap := pick(primary, fallback, func(b *billing) *float64 { return b.onDemandCap }); cap != nil && *cap > 0 {
-		l := protocol.QuotaLimit{ID: limitOnDemand, Label: "Pay as you go", Unit: "usd", Limit: usd(*cap)}
-		if od := pick(primary, fallback, func(b *billing) *float64 { return b.onDemandUsed }); od != nil {
-			l.Used = usd(*od)
-			l.Remaining = usd(math.Max(0, *cap-*od))
-			p := sdk.ClampPercent(*od / *cap * 100)
-			l.UsedPercent = &p
+		l := protocol.QuotaLimit{ID: limitOnDemand, Label: "Pay as you go", Unit: "usd", Limit: usd(*cap), Paid: true}
+		od := 0.0
+		if v := pick(primary, fallback, func(b *billing) *float64 { return b.onDemandUsed }); v != nil {
+			od = *v
 		}
+		l.Used = usd(od)
+		l.Remaining = usd(math.Max(0, *cap-od))
+		p := sdk.ClampPercent(od / *cap * 100)
+		l.UsedPercent = &p
 		q.Limits = append(q.Limits, l)
 	}
 
 	if bal := pick(primary, fallback, func(b *billing) *float64 { return b.prepaid }); bal != nil && *bal > 0 {
-		q.Limits = append(q.Limits, protocol.QuotaLimit{ID: limitPrepaid, Label: "Prepaid", Unit: "usd", Remaining: usd(*bal)})
+		q.Limits = append(q.Limits, protocol.QuotaLimit{ID: limitPrepaid, Label: "Prepaid", Unit: "usd", Remaining: usd(*bal), Paid: true})
 	}
 	return q
 }

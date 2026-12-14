@@ -18,6 +18,7 @@ const t = strings("parts.status", {
   serving: "Serving",
   coolingDown: "Cooling down",
   usedUp: "Limit used up",
+  paidHeld: "Held: would cost money",
   signedOut: "Needs sign-in",
   keyRefused: "Key refused",
   waitingForHome: "Waiting for home",
@@ -42,6 +43,9 @@ const t = strings("parts.status", {
   paused: "{provider} kept failing, so pluxy stopped sending to it.",
   windowUsedUp: "Its {window} is used up.",
   limitUsedUp: "Its limit is used up.",
+  paidHeldWhy:
+    "Its plan limits are used up, and {provider} would bill more requests to its paid usage, so pluxy holds it back until the plan resets.",
+  paidAllow: "To let it spend, turn on “Use paid extra usage when the plan runs out” in its settings.",
   backItself: "It comes back by itself.",
   waitingForHomeWhy:
     "{provider} is waiting for your home to send a new sign-in. Check that your home is online.",
@@ -88,6 +92,7 @@ export type StatusKind =
   | "serving"
   | "cooling"
   | "exhausted"
+  | "paid_usage"
   | "waiting_for_home"
   | "signed_out"
   | "key_refused"
@@ -131,6 +136,7 @@ const GROUP: Record<StatusKind, StatusGroup> = {
   serving: "serving",
   cooling: "waiting",
   exhausted: "waiting",
+  paid_usage: "waiting",
   waiting_for_home: "waiting",
   signed_out: "needs",
   key_refused: "needs",
@@ -376,6 +382,16 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
         : a.source === "config"
           ? { kind: "link", label: t("changeInFile"), href: configHref(a.id), primary: false }
           : { kind: "run", label: t("useForRequests"), run: "useForRequests", primary: false },
+    );
+  }
+
+  if (c.kind === "exhausted" && a.health?.action === "allow_paid_usage") {
+    return make(
+      "paid_usage",
+      t("paidHeld"),
+      join(t("paidHeldWhy", { provider }), backLine(c.until, now), t("paidAllow")),
+      { kind: "link", label: t("seeWhatToDo"), href: accountHref(a.id), primary: false },
+      c.until,
     );
   }
 

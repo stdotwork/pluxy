@@ -169,13 +169,17 @@ type usagePayload struct {
 	Additional          []extraRate    `json:"additional_rate_limits"`
 	Credits             *creditBalance `json:"credits"`
 	SpendControl        *struct {
+		Reached         bool        `json:"reached"`
 		IndividualLimit *spendLimit `json:"individual_limit"`
 	} `json:"spend_control"`
+	fromReply bool
 }
 
 type creditBalance struct {
-	Balance   number `json:"balance"`
-	Unlimited bool   `json:"unlimited"`
+	Balance             number `json:"balance"`
+	Unlimited           bool   `json:"unlimited"`
+	HasCredits          *bool  `json:"has_credits"`
+	OverageLimitReached bool   `json:"overage_limit_reached"`
 }
 
 type spendLimit struct {
@@ -326,25 +330,52 @@ func (u *usagePayload) limits(now time.Time) []protocol.QuotaLimit {
 		}
 		group(x.RateLimit, prefix+"_", [3]string{name + " 5-hour limit", name + " weekly limit", name + " monthly limit"}, len(models) == 0, models)
 	}
-	if c := u.Credits; c != nil {
-		switch {
-		case c.Unlimited:
-			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Unlimited: true, Unit: "credits"})
-		case c.Balance.ok && c.Balance.v >= 0:
-			b := c.Balance.v
-			out = append(out, protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Remaining: &b, Unit: "credits"})
-		}
+	if l, ok := u.Credits.limit(u.fromReply); ok {
+		out = append(out, l)
 	}
 	if c := u.SpendControl; c != nil && c.IndividualLimit != nil {
 		if l, ok := c.IndividualLimit.limit(now); ok {
+			if c.Reached {
+				full := 100.0
+				l.UsedPercent, l.Note = &full, "The spend limit is reached."
+			}
 			out = append(out, l)
 		}
 	}
 	return out
 }
 
+func (c *creditBalance) limit(fromReply bool) (protocol.QuotaLimit, bool) {
+	l := protocol.QuotaLimit{ID: "credits", Label: "Credit balance", Unit: "credits", Paid: true}
+	switch {
+	case c == nil:
+		return l, false
+	case c.OverageLimitReached:
+		full := 100.0
+		l.UsedPercent, l.Note = &full, "The credit overage limit is reached."
+		if c.Balance.ok && c.Balance.v >= 0 {
+			l.Remaining = &c.Balance.v
+		}
+	case c.HasCredits != nil && !*c.HasCredits:
+		if !fromReply {
+			return l, false
+		}
+		none := 0.0
+		l.Remaining = &none
+	case c.Unlimited:
+		l.Unlimited = true
+	case c.Balance.ok && c.Balance.v >= 0:
+		l.Remaining = &c.Balance.v
+	case c.HasCredits != nil:
+		l.Unlimited, l.Note = true, "Credits are available; Codex did not give the balance."
+	default:
+		return l, false
+	}
+	return l, true
+}
+
 func (s *spendLimit) limit(now time.Time) (protocol.QuotaLimit, bool) {
-	l := protocol.QuotaLimit{ID: "spend_limit", Label: "Spend limit", Unit: "credits"}
+	l := protocol.QuotaLimit{ID: "spend_limit", Label: "Spend limit", Unit: "credits", Paid: true}
 	if s.Unit != nil {
 		switch *s.Unit {
 		case "credit":

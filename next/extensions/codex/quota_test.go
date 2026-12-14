@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -168,8 +169,8 @@ func TestQuotaReadsUsage(t *testing.T) {
 		}
 	}
 	c := q.Limits[len(wants)]
-	if c.ID != "credits" || c.Label != "Credit balance" || c.Remaining == nil || *c.Remaining != 12.5 || c.Unit != "credits" || c.Unlimited || c.Feature {
-		t.Errorf("credit limit = %+v, want a balance of 12.5 credits", c)
+	if c.ID != "credits" || c.Label != "Credit balance" || c.Remaining == nil || *c.Remaining != 12.5 || c.Unit != "credits" || c.Unlimited || c.Feature || !c.Paid {
+		t.Errorf("credit limit = %+v, want a paid balance of 12.5 credits", c)
 	}
 	var raw struct {
 		Usage struct {
@@ -283,8 +284,8 @@ func TestQuotaWindows(t *testing.T) {
 	if l := got["code_review_weekly"]; l.UsedPercent == nil || *l.UsedPercent != 5 {
 		t.Errorf("code_review_weekly = %+v, want 5%% used", l)
 	}
-	if l := got["credits"]; !l.Unlimited || l.Remaining != nil {
-		t.Errorf("credits = %+v, want unlimited", l)
+	if l := got["credits"]; !l.Unlimited || l.Remaining != nil || !l.Paid {
+		t.Errorf("credits = %+v, want unlimited and paid", l)
 	}
 	if q.Plan != "team" {
 		t.Errorf("plan = %q, want team", q.Plan)
@@ -398,7 +399,7 @@ func TestQuotaSpendLimit(t *testing.T) {
 		l := limitByID(quotaOf(t, body(c.unit, `"reset_after_seconds":60,"reset_at":1796789337`), ""), "spend_limit")
 		if l == nil || l.Label != "Spend limit" || l.Unit != c.want || l.Feature || l.ResetsAt != 1796789337 ||
 			l.Used == nil || *l.Used != 120.5 || l.Limit == nil || *l.Limit != 500 || l.Remaining == nil || *l.Remaining != 379.5 ||
-			l.UsedPercent == nil || *l.UsedPercent != 24 {
+			l.UsedPercent == nil || *l.UsedPercent != 24 || !l.Paid {
 			t.Errorf("%s: spend limit = %+v", c.name, l)
 		}
 	}
@@ -458,5 +459,33 @@ func TestQuotaListsResetCreditsAsResets(t *testing.T) {
 	}
 	if !strings.Contains(string(q.Raw), "2026-12-31T00:00:00Z") {
 		t.Errorf("raw = %s, want the expiry kept", q.Raw)
+	}
+}
+
+func TestQuotaCreditSignals(t *testing.T) {
+	open := func(l *protocol.QuotaLimit) bool {
+		return l != nil && l.Paid && (l.Unlimited || l.UsedPercent != nil && *l.UsedPercent < 100 || l.UsedPercent == nil && l.Remaining != nil && *l.Remaining > 0)
+	}
+	for _, c := range []struct {
+		name  string
+		quota *protocol.Quota
+		limit string
+		open  bool
+	}{
+		{"credits available without a balance", quotaOf(t, `{"credits":{"has_credits":true,"unlimited":false,"balance":null}}`, ""), "credits", true},
+		{"credit overage limit reached", quotaOf(t, `{"credits":{"has_credits":true,"overage_limit_reached":true,"balance":"50"}}`, ""), "credits", false},
+		{"spend control reached", quotaOf(t, `{"spend_control":{"reached":true,"individual_limit":{"limit":"500","used":"120","remaining":"380","used_percent":24}}}`, ""), "spend_limit", false},
+		{"reply says credits, no balance", headerQuota(http.Header{"X-Codex-Credits-Has-Credits": {"true"}}), "credits", true},
+		{"reply says no credits", headerQuota(http.Header{"X-Codex-Credits-Has-Credits": {"False"}}), "credits", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.quota == nil {
+				t.Fatal("no quota")
+			}
+			l := limitByID(c.quota, c.limit)
+			if l == nil || open(l) != c.open {
+				t.Errorf("%s = %+v, want a paid limit with room %v", c.limit, l, c.open)
+			}
+		})
 	}
 }

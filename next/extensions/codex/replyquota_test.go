@@ -237,6 +237,7 @@ func TestHeaderQuotaLeavesOutWhatItCannotShape(t *testing.T) {
 	h.Del("x-codex-secondary-used-percent")
 	h.Del("x-codex-credits-unlimited")
 	h.Del("x-codex-credits-balance")
+	h.Del("x-codex-credits-has-credits")
 	if q := headerQuota(h); q != nil {
 		t.Errorf("quota = %+v, want nothing", q)
 	}
@@ -316,7 +317,7 @@ func TestSocketFramesReportQuota(t *testing.T) {
 	used, balance := 99.0, 12.5
 	otherLimitQuota := &llm.Quota{Limits: []llm.QuotaLimit{
 		{ID: "codex_bengalfox_five_hour", Label: "codex_bengalfox 5-hour limit", UsedPercent: &used, ResetsAt: 1794268800, WindowSeconds: 18000, Feature: true},
-		{ID: "credits", Label: "Credit balance", Remaining: &balance, Unit: "credits"},
+		{ID: "credits", Label: "Credit balance", Remaining: &balance, Unit: "credits", Paid: true},
 	}}
 	for _, c := range []struct {
 		name    string
