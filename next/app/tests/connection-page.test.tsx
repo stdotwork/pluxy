@@ -1147,7 +1147,7 @@ test("Keep pluxy running asks the native side to turn the service on or off, and
 });
 
 test("Keep pluxy running names another pluxy's background service and offers a button that takes it out", async () => {
-  let now: Background = { state: "taken", config: "/home/a/.pluxy/config.json" };
+  let now: Background = { state: "taken", config: "/home/a/.pluxy/config.json", asked: false };
   const m = await mount(
     page(running),
     settings({
@@ -1170,11 +1170,33 @@ test("Keep pluxy running names another pluxy's background service and offers a b
   expect(all(keep().node, "input").length).toBe(1);
 });
 
+test("Keep pluxy running says the setup's request waits for another pluxy's service, and is on once that is removed", async () => {
+  let now: Background = { state: "taken", config: "/home/a/.pluxy/config.json", asked: true };
+  const m = await mount(
+    page(running),
+    settings({
+      background_get: () => now,
+      background_remove_taken: () => {
+        now = { state: "on", logs: "journalctl --user -u pluxy.service" };
+        return now;
+      },
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed");
+  expect(keep().node.textContent).toContain(
+    "The setup asked to keep pluxy running in the background, but another pluxy already runs there, with the config /home/a/.pluxy/config.json. Only one can: remove it, and this pluxy takes its place.",
+  );
+  await m.click("Remove it");
+  const box = () => all(keep().node, "input")[0] as unknown as { checked: boolean };
+  expect(box().checked).toBe(true);
+  expect(keep().node.textContent).toContain("Its log: journalctl --user -u pluxy.service");
+});
+
 test("Keep pluxy running shows why removing another pluxy's background service failed", async () => {
   const m = await mount(
     page(running),
     settings({
-      background_get: { state: "taken", config: null },
+      background_get: { state: "taken", config: null, asked: false },
       background_remove_taken: () => Promise.reject("the service manager refused"),
     }),
   );
