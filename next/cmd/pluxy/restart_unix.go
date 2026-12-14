@@ -10,20 +10,34 @@ import (
 	"syscall"
 )
 
-func keepListener(ln net.Listener) (*os.File, error) {
+func keepListener(ln net.Listener) (*os.File, int, error) {
 	tl, ok := ln.(*net.TCPListener)
 	if !ok {
-		return nil, errors.New("not a TCP listener")
+		return nil, -1, errors.New("not a TCP listener")
 	}
 	f, err := tl.File()
 	if err != nil {
-		return nil, err
+		return nil, -1, err
 	}
-	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, f.Fd(), syscall.F_SETFD, 0); errno != 0 {
+	rc, err := f.SyscallConn()
+	if err != nil {
 		f.Close()
-		return nil, errno
+		return nil, -1, err
 	}
-	return f, nil
+	fd := -1
+	var errno syscall.Errno
+	if err := rc.Control(func(s uintptr) {
+		fd = int(s)
+		_, _, errno = syscall.Syscall(syscall.SYS_FCNTL, s, syscall.F_SETFD, 0)
+	}); err != nil {
+		f.Close()
+		return nil, -1, err
+	}
+	if errno != 0 {
+		f.Close()
+		return nil, -1, errno
+	}
+	return f, fd, nil
 }
 
 func (p *restartPlan) exec() error {

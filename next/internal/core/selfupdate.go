@@ -83,8 +83,11 @@ func (c *Core) ListenAddr() string {
 
 func (c *Core) InFlight() int { return c.requests.Len() }
 
-func (u *selfUpdater) find() (*selfupdate.Install, error) {
-	return selfupdate.Find(u.program, u.version)
+func (c *Core) findInstall() (*selfupdate.Install, error) {
+	if c.inheritedListen.Load() {
+		return nil, &selfupdate.NotUpdatable{Reason: selfupdate.ReasonSupervised, Why: "core runs on a socket another program handed it (-listen-fd), and that program starts it again: update pluxy there"}
+	}
+	return selfupdate.Find(c.self.program, c.self.version)
 }
 
 func installView(in *selfupdate.Install, err error) management.CoreInstall {
@@ -142,7 +145,7 @@ func newer(latest, running string) bool {
 
 func (c *Core) SelfUpdate(ctx context.Context) management.CoreUpdate {
 	u := c.self
-	in, err := u.find()
+	in, err := c.findInstall()
 	cfg := c.Config()
 	v := management.CoreUpdate{
 		Version: u.version,
@@ -166,6 +169,9 @@ func (u *selfUpdater) check(ctx context.Context) (string, error) {
 	u.checking.Lock()
 	defer u.checking.Unlock()
 	latest, err := u.client.Latest(ctx)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	now := time.Now().UTC()
 	u.mu.Lock()
 	u.rec.CheckedAt = &now
@@ -190,7 +196,7 @@ func (c *Core) selfCheckWhenDue() {
 		return
 	}
 	u := c.self
-	if _, err := u.find(); err != nil {
+	if _, err := c.findInstall(); err != nil {
 		return
 	}
 	u.mu.Lock()
@@ -203,6 +209,9 @@ func (c *Core) selfCheckWhenDue() {
 }
 
 func (c *Core) startSelfUpdate() {
+	if err := selfupdate.Recover(c.self.program, c.self.version); err != nil {
+		log.Printf("pluxy update: %v", err)
+	}
 	if c.opts.SafeMode {
 		return
 	}
@@ -212,24 +221,32 @@ func (c *Core) startSelfUpdate() {
 		tick := time.NewTicker(selfUpdateTick)
 		defer tick.Stop()
 		for {
-			c.selfCheckWhenDue()
 			select {
 			case <-c.bgCtx.Done():
 				return
 			case <-tick.C:
 			}
+			c.selfCheckWhenDue()
 		}
 	}()
 }
 
-func (u *selfUpdater) begin(t management.CoreUpdateTask) bool {
+func (u *selfUpdater) begin(t management.CoreUpdateTask) (bool, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.task != nil && u.task.State != management.CoreUpdateFailed {
-		return false
+	if u.task != nil {
+		switch {
+		case u.task.State == management.CoreUpdateFailed:
+		case u.task.State == management.CoreUpdateInstalled && t.Action == management.CoreUpdateActionRollback:
+			t.From = u.task.To
+		case u.task.State == management.CoreUpdateInstalled:
+			return false, "pluxy " + u.task.To + " is installed and runs once pluxy starts again: start it first, or go back with pluxy update --rollback"
+		default:
+			return false, "pluxy is already updating itself: GET /update shows how far it got"
+		}
 	}
 	u.task = &t
-	return true
+	return true, ""
 }
 
 func (u *selfUpdater) set(f func(t *management.CoreUpdateTask)) {
@@ -243,11 +260,12 @@ func (u *selfUpdater) failed(err error) {
 	u.set(func(t *management.CoreUpdateTask) { t.State, t.Error = management.CoreUpdateFailed, err.Error() })
 }
 
-func (c *Core) installed(action, from, to string, undo func() error) {
+func (c *Core) installed(action, program, to string, undo func() error) {
 	u := c.self
 	now := time.Now().UTC()
 	u.mu.Lock()
-	u.rec.Last = &management.CoreUpdateDone{Action: action, From: from, To: to, At: now}
+	before := u.rec.Last
+	u.rec.Last = &management.CoreUpdateDone{Action: action, From: u.task.From, To: to, At: now}
 	rec := u.rec
 	u.mu.Unlock()
 	u.file.save(rec)
@@ -259,7 +277,24 @@ func (c *Core) installed(action, from, to string, undo func() error) {
 	}
 	log.Printf("pluxy %s is installed; core restarts into it once the requests it serves have finished", to)
 	u.set(func(t *management.CoreUpdateTask) { t.State = management.CoreUpdateRestarting })
-	u.restart <- Restart{Program: u.program, Exit: mode == management.CoreRestartService, Undo: undo}
+	if undo != nil {
+		undo = u.forgetting(before, undo)
+	}
+	u.restart <- Restart{Program: program, Exit: mode == management.CoreRestartService, Undo: undo}
+}
+
+func (u *selfUpdater) forgetting(before *management.CoreUpdateDone, undo func() error) func() error {
+	return func() error {
+		if err := undo(); err != nil {
+			return err
+		}
+		u.mu.Lock()
+		u.rec.Last = before
+		rec := u.rec
+		u.mu.Unlock()
+		u.file.save(rec)
+		return nil
+	}
 }
 
 func (c *Core) handleSelfUpdate(m *server.Management) {
@@ -284,7 +319,15 @@ func (c *Core) handleSelfUpdate(m *server.Management) {
 
 func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, action string) {
 	u := c.self
-	in, err := u.find()
+	if err := selfupdate.Recover(u.program, u.version); err != nil {
+		code := "layout"
+		if errors.Is(err, selfupdate.ErrBusy) {
+			code = "busy"
+		}
+		respond.Error(w, http.StatusConflict, code, err.Error())
+		return
+	}
+	in, err := c.findInstall()
 	if err != nil {
 		code, why := "layout", err.Error()
 		var not *selfupdate.NotUpdatable
@@ -299,6 +342,8 @@ func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, actio
 				code = "desktop_app"
 			case selfupdate.ReasonContainer:
 				code = "container"
+			case selfupdate.ReasonSupervised:
+				code = "supervised"
 			}
 		}
 		respond.Error(w, http.StatusConflict, code, why)
@@ -337,12 +382,24 @@ func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, actio
 			return
 		}
 	}
-	if !u.begin(task) {
-		respond.Error(w, http.StatusConflict, "busy", "pluxy is already updating itself: GET /update shows how far it got")
+	if ok, why := u.begin(task); !ok {
+		respond.Error(w, http.StatusConflict, "busy", why)
 		return
 	}
+	c.bgMu.Lock()
+	if c.bgClosed {
+		c.bgMu.Unlock()
+		u.failed(errors.New("core is stopping"))
+		respond.Error(w, http.StatusConflict, "busy", "core is stopping")
+		return
+	}
+	c.bgWG.Add(1)
+	c.bgMu.Unlock()
 	log.Printf("pluxy update: %s from %s to %s, asked from %s", action, task.From, task.To, server.ClientIP(r))
-	go c.runSelfUpdate(in, action, release)
+	go func() {
+		defer c.bgWG.Done()
+		c.runSelfUpdate(in, action, release)
+	}()
 	respond.JSON(w, http.StatusAccepted, c.SelfUpdate(r.Context()))
 }
 
@@ -355,14 +412,14 @@ func (c *Core) runSelfUpdate(in *selfupdate.Install, action string, release *sel
 			u.failed(err)
 			return
 		}
-		c.installed(action, u.version, to, nil)
+		c.installed(action, in.Program, to, nil)
 		return
 	}
 	if err := u.client.Install(ctx, in, release); err != nil {
 		u.failed(err)
 		return
 	}
-	c.installed(action, u.version, release.Version, func() error {
+	c.installed(action, in.Program, release.Version, func() error {
 		_, err := selfupdate.Rollback(context.Background(), in)
 		return err
 	})

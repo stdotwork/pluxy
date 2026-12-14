@@ -108,12 +108,54 @@ func (in *Install) prepare(newDir, version string) (plan, error) {
 	return p, nil
 }
 
-func newStage(dir string) (string, error) {
+const stageLockName = ".lock"
+
+var ErrBusy = errors.New("another pluxy update is changing these files")
+
+type stage struct {
+	dir  string
+	lock *os.File
+	kept bool
+}
+
+func newStage(dir string) (*stage, error) {
 	st, err := os.MkdirTemp(dir, stagePrefix)
 	if err != nil {
-		return "", fmt.Errorf("pluxy cannot write to %s, where it is installed: %w", dir, err)
+		return nil, fmt.Errorf("pluxy cannot write to %s, where it is installed: %w", dir, err)
 	}
-	return st, nil
+	lock, err := lockStage(st, true)
+	if err != nil {
+		os.RemoveAll(st)
+		return nil, err
+	}
+	return &stage{dir: st, lock: lock}, nil
+}
+
+func lockStage(st string, create bool) (*os.File, error) {
+	flags := os.O_RDWR
+	if create {
+		flags |= os.O_CREATE | os.O_EXCL
+	}
+	f, err := os.OpenFile(filepath.Join(st, stageLockName), flags, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := private.TryLock(f)
+	if err == nil && !ok {
+		err = ErrBusy
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (s *stage) release() {
+	s.lock.Close()
+	if !s.kept {
+		_ = os.RemoveAll(s.dir)
+	}
 }
 
 func writePlan(st string, p plan) error {
@@ -124,14 +166,24 @@ func writePlan(st string, p plan) error {
 	return private.WritePath(filepath.Join(st, planName), body, private.WriteOptions{Mode: 0o600})
 }
 
-func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
-	if err := Recover(in); err != nil {
-		return err
+func (in *Install) fresh() (*Install, error) {
+	if err := recoverDir(in.Dir); err != nil {
+		return nil, err
 	}
-	st, err := newStage(in.Dir)
+	return Find(in.Program, in.Version)
+}
+
+func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
+	in, err := in.fresh()
 	if err != nil {
 		return err
 	}
+	s, err := newStage(in.Dir)
+	if err != nil {
+		return err
+	}
+	defer s.release()
+	st := s.dir
 	archive := filepath.Join(st, r.Archive)
 	newDir := filepath.Join(st, "new")
 	err = c.Download(ctx, r, archive)
@@ -152,14 +204,13 @@ func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
 		err = writePlan(st, p)
 	}
 	if err != nil {
-		os.RemoveAll(st)
 		return err
 	}
 	if err := swap(in.Dir, st, p); err != nil {
 		if uerr := undo(in.Dir, st, p); uerr != nil {
+			s.kept = true
 			return fmt.Errorf("%w; putting the earlier files back failed too (%v): pluxy update --rollback or the next pluxy update finishes it", err, uerr)
 		}
-		os.RemoveAll(st)
 		return err
 	}
 	return finish(in.Dir, st)
@@ -177,7 +228,8 @@ func checkProgram(ctx context.Context, program, want string) error {
 }
 
 func Rollback(ctx context.Context, in *Install) (string, error) {
-	if err := Recover(in); err != nil {
+	in, err := in.fresh()
+	if err != nil {
 		return "", err
 	}
 	if !in.HasPrevious() {
@@ -187,24 +239,24 @@ func Rollback(ctx context.Context, in *Install) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the kept version cannot go back in place: %w", err)
 	}
-	st, err := newStage(in.Dir)
+	s, err := newStage(in.Dir)
 	if err != nil {
 		return "", err
 	}
+	defer s.release()
+	st := s.dir
 	newDir := filepath.Join(st, "new")
 	if err := writePlan(st, plan{Program: in.programName(), Rollback: true}); err != nil {
-		os.RemoveAll(st)
 		return "", err
 	}
 	if err := move(in.Dir, in.Previous(), newDir); err != nil {
-		os.RemoveAll(st)
 		return "", err
 	}
 	putBack := func(cause error) (string, error) {
 		if err := move(in.Dir, newDir, in.Previous()); err != nil {
+			s.kept = true
 			return "", fmt.Errorf("%w; the kept version is still in %s (%v)", cause, newDir, err)
 		}
-		os.RemoveAll(st)
 		return "", cause
 	}
 	p, err := in.prepare(newDir, version)
@@ -217,6 +269,7 @@ func Rollback(ctx context.Context, in *Install) (string, error) {
 	}
 	if err := swap(in.Dir, st, p); err != nil {
 		if uerr := undo(in.Dir, st, p); uerr != nil {
+			s.kept = true
 			return "", fmt.Errorf("%w; putting the files back failed too (%v): the next pluxy update --rollback finishes it", err, uerr)
 		}
 		return putBack(err)
@@ -310,12 +363,11 @@ func finish(dir, st string) error {
 			return err
 		}
 	}
-	_ = os.RemoveAll(st)
 	return nil
 }
 
-func Recover(in *Install) error {
-	entries, err := os.ReadDir(in.Dir)
+func recoverDir(dir string) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
@@ -323,17 +375,28 @@ func Recover(in *Install) error {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), stagePrefix) {
 			continue
 		}
-		if err := recoverStage(in.Dir, filepath.Join(in.Dir, e.Name())); err != nil {
-			return fmt.Errorf("an earlier update in %s was cut off and cannot be finished: %w", in.Dir, err)
+		if err := recoverStage(dir, filepath.Join(dir, e.Name())); err != nil {
+			if errors.Is(err, ErrBusy) {
+				return fmt.Errorf("%w in %s", ErrBusy, dir)
+			}
+			return fmt.Errorf("an earlier update in %s was cut off and cannot be finished: %w", dir, err)
 		}
 	}
 	return nil
 }
 
 func recoverStage(dir, st string) error {
+	lock, err := lockStage(st, false)
+	switch {
+	case errors.Is(err, ErrBusy):
+		return err
+	case err == nil:
+		defer lock.Close()
+	}
 	raw, err := private.ReadFile(filepath.Join(st, planName))
 	if errors.Is(err, fs.ErrNotExist) {
-		return os.RemoveAll(st)
+		discard(st, lock)
+		return nil
 	}
 	if err != nil {
 		return err
@@ -344,7 +407,11 @@ func recoverStage(dir, st string) error {
 	}
 	newDir := filepath.Join(st, "new")
 	if !exists(filepath.Join(newDir, p.Program)) {
-		return finish(dir, st)
+		if err := finish(dir, st); err != nil {
+			return err
+		}
+		discard(st, lock)
+		return nil
 	}
 	if err := undo(dir, st, p); err != nil {
 		return err
@@ -354,6 +421,13 @@ func recoverStage(dir, st string) error {
 			return err
 		}
 	}
-	_ = os.RemoveAll(st)
+	discard(st, lock)
 	return nil
+}
+
+func discard(st string, lock *os.File) {
+	if lock != nil {
+		lock.Close()
+	}
+	_ = os.RemoveAll(st)
 }

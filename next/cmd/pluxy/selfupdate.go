@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
@@ -54,7 +55,7 @@ func runSelfUpdate(x *invocation) error {
 	if !x.json && v.Task != nil {
 		x.eprintf("%s pluxy from %s to %s...\n", actionWord(v.Task.Action), x.cell(v.Task.From), x.cell(v.Task.To))
 	}
-	return followCoreUpdate(x)
+	return followCoreUpdate(x, v.Task)
 }
 
 func actionWord(action string) string {
@@ -97,10 +98,9 @@ func printCoreUpdate(x *invocation, v management.CoreUpdate) {
 	}
 }
 
-func followCoreUpdate(x *invocation) error {
+func followCoreUpdate(x *invocation, task *management.CoreUpdateTask) error {
 	deadline := time.Now().Add(selfupdate.DownloadTimeout + selfUpdateRestartWait)
 	restarting := false
-	var task *management.CoreUpdateTask
 	for {
 		var v management.CoreUpdate
 		_, err := x.client.Call(x.ctx, http.MethodGet, "/update", nil, nil, &v)
@@ -118,7 +118,9 @@ func followCoreUpdate(x *invocation) error {
 					x.printf("Installed pluxy %s. Start pluxy again to run it.\n", x.cell(task.To))
 				})
 			}
-		case err == nil && task != nil && v.Version == task.To:
+		case err == nil && task != nil && v.Version != task.To:
+			return changeRefused{fmt.Sprintf("core came back as pluxy %s, not %s: the new version did not start, so the earlier one runs again", v.Version, task.To)}
+		case err == nil && task != nil:
 			return printJSONOr(x, v, func() {
 				if task.Action == management.CoreUpdateActionRollback {
 					x.printf("Rolled pluxy back from %s to %s, and it runs again.\n", x.cell(task.From), x.cell(task.To))
@@ -153,6 +155,11 @@ func localSelfUpdate(x *invocation) error {
 		return err
 	}
 	version, _, _ := buildinfo.Get()
+	if !x.opts.check {
+		if err := selfupdate.Recover(program, version); err != nil {
+			return changeRefused{err.Error()}
+		}
+	}
 	in, err := selfupdate.Find(program, version)
 	var not *selfupdate.NotUpdatable
 	if errors.As(err, &not) && !x.opts.check {
@@ -178,17 +185,27 @@ func localSelfUpdate(x *invocation) error {
 	}
 	n, _ := host.CompareVersions(latest, version)
 	if x.opts.check || n <= 0 {
-		v := management.CoreUpdate{Version: version, Latest: latest, Newer: n > 0, Install: management.CoreInstall{Updatable: in != nil}}
 		now := time.Now()
-		v.CheckedAt = &now
-		if not != nil {
+		v := management.CoreUpdate{Version: version, Latest: latest, Newer: n > 0, CheckedAt: &now, Restart: management.CoreRestartManual}
+		switch {
+		case in != nil:
+			v.Install = management.CoreInstall{Updatable: true, Kind: string(in.Kind), Dir: in.Dir, Program: in.Program}
+			if in.HasPrevious() {
+				v.Previous, _ = selfupdate.ProgramVersion(x.ctx, filepath.Join(in.Previous(), filepath.Base(in.Program)))
+			}
+		case not != nil:
 			v.Install.Reason, v.Install.Why = string(not.Reason), not.Why
 		}
 		return printJSONOr(x, v, func() { printCoreUpdate(x, v) })
 	}
 	rel, err := client.Release(x.ctx, latest)
-	if err != nil {
+	var refused *selfupdate.RefusedError
+	var noBuild *selfupdate.NoBuildError
+	switch {
+	case errors.As(err, &refused), errors.As(err, &noBuild):
 		return changeRefused{err.Error()}
+	case err != nil:
+		return err
 	}
 	if !x.json {
 		x.eprintf("Updating pluxy from %s to %s...\n", x.cell(version), x.cell(latest))

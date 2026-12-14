@@ -172,8 +172,8 @@ caller that sends no forwarding header counts as from this machine (above).
   | 405 | `method_not_allowed` | The path is a management route, but not for this method; `Allow` names the methods it takes |
   | 409 | `conflict` | The thing changed since it was read, or the change would leave core unusable (the last client key), or a command's name is declared by several packages, or an account lent by its home takes a reset use |
   | 409 | `changed` | An install or update that carries `expect_sha256`: the folder, clone, uploaded file or registry release is no longer the one the gate showed; nothing was installed, and asking again returns the gate as it is now |
-  | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account; `POST /update` or `POST /update/rollback`: pluxy is already updating itself |
-  | 409 | `source_build`, `package_manager`, `desktop_app`, `container`, `layout` | `POST /update`, `POST /update/rollback` (and `POST /update/check` for `source_build`): this pluxy does not update itself, and `message` says why and what updates it ([Updating pluxy](#updating-pluxy)) |
+  | 409 | `busy` | `POST /accounts/{id}/resets/use`: a reset is already being used on that account; `POST /update` or `POST /update/rollback`: pluxy is already updating itself, another `pluxy update` is changing its files, or (when `restart` is `manual`) a new version is installed and waits for pluxy to start again, which only `POST /update/rollback` may undo |
+  | 409 | `source_build`, `package_manager`, `desktop_app`, `container`, `supervised`, `layout` | `POST /update`, `POST /update/rollback` (and `POST /update/check` for `source_build`): this pluxy does not update itself, and `message` says why and what updates it ([Updating pluxy](#updating-pluxy)); `supervised` when core runs on a socket another program handed it (`-listen-fd` without `-own-listen-fd`), so that program starts and updates it |
   | 409 | `release_refused` | `POST /update`: the latest release's `SHA256SUMS` has no signature, is not signed by the release key (or this build holds none), or lists this computer's archive more than once; nothing was downloaded |
   | 409 | `no_build` | `POST /update`: the latest release has no archive for this computer's system and processor |
   | 409 | `no_previous` | `POST /update/rollback`: no earlier version is kept |
@@ -255,9 +255,13 @@ The release site and its key are built into pluxy: the release GitHub marks late
 `https://github.com/stdotwork/pluxy`, and its `SHA256SUMS` must be signed by the key `install.sh` holds.
 An update downloads only the archive that file names for this computer, refuses one with another
 SHA-256, and changes no file before both checks pass. A failed task leaves the install as it was.
-With `update.check` on (the default) core also checks once a day, at its start when the last check
-is more than a day old and then every 24 hours, keeping the result in `state/self-update.json`; it
-never installs on its own. The daily check runs only when `install.updatable` is true, and never in
+An update cut off part way (core or the computer stopped mid-swap) is finished or undone when core
+next starts, and before the next `POST /update` or `POST /update/rollback`. When a new version
+does not start after an in-place restart, core puts the earlier files back, starts the earlier
+version, and `last` stays as it was before the update.
+With `update.check` on (the default) core also checks once a day, from a minute after it starts
+when the last check is more than a day old, keeping the result in `state/self-update.json`; a
+check cut off by core stopping saves nothing. It never installs on its own. The daily check runs only when `install.updatable` is true, and never in
 safe mode.
 
 ## Changing the config

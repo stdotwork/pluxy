@@ -39,6 +39,9 @@ func waitQuiet(ctx context.Context, c *core.Core, wait time.Duration) bool {
 		select {
 		case <-ctx.Done():
 			return false
+		case <-c.StopAsked():
+			log.Print("stop asked for through the management API; pluxy runs the new version when it starts again")
+			return false
 		case <-tick.C:
 		}
 	}
@@ -64,14 +67,14 @@ func planRestart(r core.Restart, o serveOptions, ln net.Listener) *restartPlan {
 	for _, t := range o.tries {
 		args = append(args, "-ext", t)
 	}
-	f, err := keepListener(ln)
+	f, fd, err := keepListener(ln)
 	if err != nil {
 		log.Printf("restart: the listening socket cannot be handed over (%v): the new core opens %s itself", err, ln.Addr())
 		p.args = append(args, "-listen", ln.Addr().String())
 		return p
 	}
 	p.keep = f
-	p.args = append(args, "-listen-fd", strconv.Itoa(int(f.Fd())))
+	p.args = append(args, "-listen-fd", strconv.Itoa(fd))
 	if o.listenFD < 0 || o.ownsListenFD {
 		p.args = append(p.args, "-own-listen-fd")
 	}

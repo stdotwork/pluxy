@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
 
@@ -25,7 +26,10 @@ const (
 
 var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 
-func ReleaseVersion(v string) bool { return releaseVersion.MatchString(v) }
+func ReleaseVersion(v string) bool {
+	_, ok := host.CompareVersions(v, v)
+	return ok && releaseVersion.MatchString(v)
+}
 
 type Kind string
 
@@ -106,6 +110,7 @@ const (
 	ReasonPackageManager Reason = "package_manager"
 	ReasonDesktopApp     Reason = "desktop_app"
 	ReasonContainer      Reason = "container"
+	ReasonSupervised     Reason = "supervised"
 	ReasonLayout         Reason = "layout"
 )
 
@@ -117,29 +122,14 @@ type NotUpdatable struct {
 func (e *NotUpdatable) Error() string { return e.Why }
 
 func Find(program, version string) (*Install, error) {
-	resolved, err := filepath.EvalSymlinks(program)
+	resolved, not, err := check(program, version)
 	if err != nil {
 		return nil, err
 	}
-	if resolved, err = filepath.Abs(resolved); err != nil {
-		return nil, err
+	if not != nil {
+		return nil, not
 	}
 	dir := filepath.Dir(resolved)
-	if !ReleaseVersion(version) {
-		return nil, &NotUpdatable{ReasonSourceBuild, fmt.Sprintf("this pluxy is version %s, built from source, not a release: it updates when you build it again", version)}
-	}
-	if name, how := packageManager(resolved); name != "" {
-		return nil, &NotUpdatable{ReasonPackageManager, fmt.Sprintf("%s was installed by %s, which keeps it up to date: %s", resolved, name, how)}
-	}
-	if inDesktopApp(resolved) {
-		return nil, &NotUpdatable{ReasonDesktopApp, "this pluxy comes with the desktop app, which updates it: use the app's Updates page"}
-	}
-	if inContainer() {
-		return nil, &NotUpdatable{ReasonContainer, "this pluxy runs in a container: update it by running a newer image, keeping the config folder's volume"}
-	}
-	if want := ProgramName(runtime.GOOS + "/" + runtime.GOARCH); filepath.Base(resolved) != want {
-		return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("the program %s is not named %s, as a release names it, so pluxy does not know which files are its own: update it the way it was installed", resolved, want)}
-	}
 	receipt, err := ReadReceipt(resolved)
 	if err != nil {
 		return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("the install in %s cannot be updated: %v", dir, err)}
@@ -150,7 +140,59 @@ func Find(program, version string) (*Install, error) {
 	if info, err := os.Stat(filepath.Join(dir, BundledName, "index.json")); err == nil && info.Mode().IsRegular() {
 		return &Install{Kind: KindFolder, Dir: dir, Program: resolved, Version: version}, nil
 	}
+	if hasStage(dir) {
+		return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("an update of %s was cut off part way: pluxy update finishes or undoes it", dir)}
+	}
 	return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("pluxy updates itself only where install.sh put it, or in a folder unpacked from a release archive (the program with %s beside it), and %s is neither: update it the way it was installed", BundledName, resolved)}
+}
+
+func Recover(program, version string) error {
+	resolved, not, err := check(program, version)
+	if err != nil || not != nil {
+		return err
+	}
+	return recoverDir(filepath.Dir(resolved))
+}
+
+func check(program, version string) (string, *NotUpdatable, error) {
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		return "", nil, err
+	}
+	if resolved, err = filepath.Abs(resolved); err != nil {
+		return "", nil, err
+	}
+	if !ReleaseVersion(version) {
+		return "", &NotUpdatable{ReasonSourceBuild, fmt.Sprintf("this pluxy is version %s, built from source, not a release: it updates when you build it again", version)}, nil
+	}
+	if name, how := packageManager(resolved); name != "" {
+		return "", &NotUpdatable{ReasonPackageManager, fmt.Sprintf("%s was installed by %s, which keeps it up to date: %s", resolved, name, how)}, nil
+	}
+	if inDesktopApp(resolved) {
+		return "", &NotUpdatable{ReasonDesktopApp, "this pluxy comes with the desktop app, which updates it: use the app's Updates page"}, nil
+	}
+	if inContainer() {
+		return "", &NotUpdatable{ReasonContainer, "this pluxy runs in a container: update it by running a newer image, keeping the config folder's volume"}, nil
+	}
+	if want := ProgramName(runtime.GOOS + "/" + runtime.GOARCH); !sameName(filepath.Base(resolved), want) {
+		return "", &NotUpdatable{ReasonLayout, fmt.Sprintf("the program %s is not named %s, as a release names it, so pluxy does not know which files are its own: update it the way it was installed", resolved, want)}, nil
+	}
+	return resolved, nil, nil
+}
+
+func sameName(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func hasStage(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.IsDir() && strings.HasPrefix(e.Name(), stagePrefix) })
 }
 
 func packageManager(program string) (name, how string) {
@@ -188,12 +230,29 @@ func inDesktopApp(program string) bool {
 			return true
 		}
 	}
-	return false
+	return inAppCoreStore(dir)
 }
 
-var containerMarkers = []string{"/.dockerenv", "/run/.containerenv"}
+func inAppCoreStore(dir string) bool {
+	versions := filepath.Dir(dir)
+	if filepath.Base(versions) != "versions" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(filepath.Dir(versions), "records"))
+	return err == nil && info.IsDir()
+}
+
+var (
+	containerMarkers = []string{"/.dockerenv", "/run/.containerenv"}
+	containerEnv     = []string{"container", "KUBERNETES_SERVICE_HOST"}
+)
 
 func inContainer() bool {
+	for _, name := range containerEnv {
+		if os.Getenv(name) != "" {
+			return true
+		}
+	}
 	for _, p := range containerMarkers {
 		if _, err := os.Stat(p); err == nil {
 			return true
