@@ -936,3 +936,22 @@ func TestGeminiCLIPasteMapsTheHelperModels(t *testing.T) {
 		t.Errorf("a paste with no model maps no helper:\n%s", snip.Files[1].Content)
 	}
 }
+
+func TestOpenCodeModelsCarryLimitsReasoningAndEfforts(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "big", ContextLength: 400000, Capabilities: &protocol.ModelCapabilities{Reasoning: true, Vision: true,
+			ReasoningLevels: []string{"none", "low", "high", "xhigh", "auto"}}}, MaxOutputTokens: 128000},
+		{Model: protocol.Model{ID: "plain", ContextLength: 32000, Capabilities: &protocol.ModelCapabilities{Tools: true}}},
+		{Model: protocol.Model{ID: "unknown"}},
+	}
+	got := openCodeModels([]json.RawMessage{json.RawMessage(`{"id":"plain","name":"Mine","attachment":true}`)}, served, "big")
+	want := []map[string]any{
+		{"id": "plain", "name": "Mine", "attachment": true, "reasoning": false},
+		{"id": "big", "name": "", "attachment": true, "limit": map[string]int{"context": 400000, "output": 128000},
+			"reasoning": true, "efforts": []string{"low", "high", "xhigh"}},
+		{"id": "unknown", "name": "", "attachment": false},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("openCodeModels =\n%v\nwant\n%v", got, want)
+	}
+}

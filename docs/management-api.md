@@ -783,7 +783,11 @@ back.
   tool's own provider first.
   `opencode`, `kilo` and `grok-build` also list the models they already list plus every model core serves,
   at most 256, each with the window and reasoning levels core knows (`grok-build`) or whether it takes
-  attachments (`opencode` and `kilo`: by the model's input types, else by its name); `claude-desktop` keeps the
+  attachments (`opencode` and `kilo`: by the model's input types, else by its name; they also get the
+  model's `limit` when core knows both its context window and its longest reply, which Kilo needs to
+  compact, `reasoning` when core knows the model's capabilities, and a `variants` entry setting
+  `reasoningEffort` for each reasoning level, which the tools offer to switch between; values the
+  file already has for other keys stay); `claude-desktop` keeps the
   rows it has and, with none, lists the Claude models core serves (at most 16), the best match first,
   because it takes only Claude model names (422 `refused` when core serves none and `model` names
   none: an alias on the account that serves a model gives it a Claude name). `pi`, `omp`, `hermes`, `gemini-cli`, `aider` and `crush` start with the one model (`crush` also finds the

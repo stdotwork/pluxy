@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/llm"
 )
 
 const (
@@ -226,6 +227,13 @@ func shownName(m route.ServedModel) string {
 func openCodeModels(have []json.RawMessage, served []route.ServedModel, chosen string) []map[string]any {
 	var out []map[string]any
 	seen := map[string]bool{}
+	servedAs := func(id string) (route.ServedModel, bool) {
+		i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == id })
+		if i < 0 {
+			return route.ServedModel{}, false
+		}
+		return served[i], true
+	}
 	for _, raw := range have {
 		var m struct {
 			ID         string `json:"id"`
@@ -236,19 +244,24 @@ func openCodeModels(have []json.RawMessage, served []route.ServedModel, chosen s
 			continue
 		}
 		seen[m.ID] = true
-		out = append(out, map[string]any{"id": m.ID, "name": m.Name, "attachment": m.Attachment})
+		row := map[string]any{"id": m.ID, "name": m.Name, "attachment": m.Attachment}
+		if sm, ok := servedAs(m.ID); ok {
+			openCodeMetadata(row, sm)
+		}
+		out = append(out, row)
 	}
 	add := func(m route.ServedModel) {
 		if seen[m.ID] || len(out) >= maxToolModels {
 			return
 		}
 		seen[m.ID] = true
-		out = append(out, map[string]any{"id": m.ID, "name": shownName(m), "attachment": m.AcceptsImages()})
+		row := map[string]any{"id": m.ID, "name": shownName(m), "attachment": m.AcceptsImages()}
+		openCodeMetadata(row, m)
+		out = append(out, row)
 	}
 	if !seen[chosen] {
-		i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == chosen })
-		if i >= 0 {
-			add(served[i])
+		if m, ok := servedAs(chosen); ok {
+			add(m)
 		} else {
 			seen[chosen] = true
 			out = append(out, map[string]any{"id": chosen, "name": "", "attachment": false})
@@ -258,6 +271,25 @@ func openCodeModels(have []json.RawMessage, served []route.ServedModel, chosen s
 		add(m)
 	}
 	return out
+}
+
+func openCodeMetadata(row map[string]any, m route.ServedModel) {
+	if m.ContextLength > 0 && m.MaxOutputTokens > 0 {
+		row["limit"] = map[string]int{"context": m.ContextLength, "output": min(m.MaxOutputTokens, m.ContextLength)}
+	}
+	if m.Capabilities == nil {
+		return
+	}
+	row["reasoning"] = m.Capabilities.Reasoning
+	var efforts []string
+	for _, l := range m.Capabilities.ReasoningLevels {
+		if slices.Contains(llm.ThinkingLevels, l) && !slices.Contains(efforts, l) {
+			efforts = append(efforts, l)
+		}
+	}
+	if m.Capabilities.Reasoning && len(efforts) > 0 {
+		row["efforts"] = efforts
+	}
 }
 
 func grokEffortsOf(m route.ServedModel) []string {

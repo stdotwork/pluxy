@@ -10,8 +10,9 @@ export interface ServedModel {
   accounts: string[];
   chat?: boolean;
   context_length?: number;
+  max_output_tokens?: number;
   input_modalities?: string[];
-  capabilities?: { vision?: boolean; reasoning_levels?: string[] };
+  capabilities?: { vision?: boolean; reasoning?: boolean; reasoning_levels?: string[] };
 }
 
 export interface ModelGroup {

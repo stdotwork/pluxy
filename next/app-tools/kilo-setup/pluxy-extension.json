@@ -215,6 +215,44 @@
                   },
                   "attachment": {
                     "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "object",
+                    "properties": {
+                      "context": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000000
+                      },
+                      "output": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000000
+                      }
+                    },
+                    "required": [
+                      "context",
+                      "output"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "reasoning": {
+                    "type": "boolean"
+                  },
+                  "efforts": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ]
+                    }
                   }
                 },
                 "required": [

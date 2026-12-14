@@ -1,3 +1,4 @@
+import type { ServedModel } from "../../ui/kit/api";
 import { hasControl, length, trimText } from "./textRules";
 
 export const PACKAGE = "pluxy/opencode";
@@ -7,7 +8,35 @@ export interface Model {
   id: string;
   name: string;
   attachment: boolean;
+  limit?: { context: number; output: number };
+  reasoning?: boolean;
+  efforts?: string[];
 }
+
+type Metadata = Pick<Model, "limit" | "reasoning" | "efforts">;
+
+const EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"];
+
+export function metadataOf(m: ServedModel): Metadata {
+  const out: Metadata = {};
+  const context = m.context_length ?? 0;
+  const output = m.max_output_tokens ?? 0;
+  if (context > 0 && output > 0) out.limit = { context, output: Math.min(output, context) };
+  const c = m.capabilities;
+  if (!c) return out;
+  out.reasoning = c.reasoning === true;
+  const efforts = [...new Set((c.reasoning_levels ?? []).filter((l) => EFFORTS.includes(l)))];
+  if (out.reasoning && efforts.length > 0) out.efforts = efforts;
+  return out;
+}
+
+const metadata = (m: Model): Metadata => {
+  const out: Metadata = {};
+  if (m.limit) out.limit = m.limit;
+  if (m.reasoning !== undefined) out.reasoning = m.reasoning;
+  if (m.efforts) out.efforts = m.efforts;
+  return out;
+};
 
 export interface ReadBack {
   state: "configured" | "not-configured" | "needs-update" | "refused";
@@ -45,7 +74,10 @@ const ATTACHMENT_NAMES = [
 export const attachmentDefault = (id: string) => ATTACHMENT_NAMES.some((n) => id.toLowerCase().includes(n));
 
 export const withModels = (have: Model[], found: Model[]) => [
-  ...have,
+  ...have.map((h) => {
+    const f = found.find((x) => x.id === h.id);
+    return f ? { ...h, ...metadata(f) } : h;
+  }),
   ...found.filter((f, i) => !have.some((h) => h.id === f.id) && found.findIndex((g) => g.id === f.id) === i),
 ];
 
@@ -67,3 +99,10 @@ export function heldOf(models: Model[], model: string): Held[] {
   if (!ids.includes(trimText(model))) held.push("model");
   return held;
 }
+
+export const modelInput = (m: Model) => ({
+  id: m.id.trim(),
+  name: m.name.trim(),
+  attachment: m.attachment,
+  ...metadata(m),
+});

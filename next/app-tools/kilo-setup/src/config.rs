@@ -37,6 +37,9 @@ pub struct Model {
     pub id: String,
     pub name: String,
     pub attachment: bool,
+    pub limit: Option<(u64, u64)>,
+    pub reasoning: Option<bool>,
+    pub efforts: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -62,6 +65,47 @@ fn model_id(v: &Value, field: &str) -> Result<String, Error> {
         )));
     }
     Ok(m.to_string())
+}
+
+const LIMIT_MAX: u64 = 100_000_000;
+const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+
+fn limit(m: &Value) -> Result<Option<(u64, u64)>, Error> {
+    let l = &m["limit"];
+    if l.is_null() {
+        return Ok(None);
+    }
+    let size = |k: &str| l[k].as_u64().filter(|n| (1..=LIMIT_MAX).contains(n));
+    match (size("context"), size("output")) {
+        (Some(context), Some(output)) => Ok(Some((context, output))),
+        _ => Err(Error::invalid_request(format!(
+            "a model's limit gives context and output as whole numbers of tokens from 1 to {LIMIT_MAX}"
+        ))),
+    }
+}
+
+fn efforts(m: &Value) -> Result<Vec<String>, Error> {
+    let v = &m["efforts"];
+    if v.is_null() {
+        return Ok(Vec::new());
+    }
+    let refused = || {
+        Error::invalid_request(format!(
+            "a model's efforts list reasoning efforts out of {}",
+            EFFORTS.join(", ")
+        ))
+    };
+    let mut out: Vec<String> = Vec::new();
+    for e in v.as_array().ok_or_else(refused)? {
+        let e = e
+            .as_str()
+            .filter(|e| EFFORTS.contains(e))
+            .ok_or_else(refused)?;
+        if !out.iter().any(|x| x == e) {
+            out.push(e.to_string());
+        }
+    }
+    Ok(out)
 }
 
 impl Settings {
@@ -95,6 +139,9 @@ impl Settings {
                 },
                 id,
                 attachment: m["attachment"].as_bool().unwrap_or(false),
+                limit: limit(m)?,
+                reasoning: m["reasoning"].as_bool(),
+                efforts: efforts(m)?,
             });
         }
         let model = model_id(input, "model")?;
@@ -351,6 +398,30 @@ pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
             json!({"input": ["text"], "output": ["text"]})
         };
         e.insert("modalities".into(), modalities);
+        if let Some((context, output)) = m.limit {
+            let mut l = e
+                .get("limit")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            l.insert("context".into(), json!(context));
+            l.insert("output".into(), json!(output));
+            e.insert("limit".into(), Value::Object(l));
+        }
+        if let Some(r) = m.reasoning {
+            e.insert("reasoning".into(), json!(r));
+        }
+        if !m.efforts.is_empty() {
+            let mut variants = e
+                .get("variants")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            for effort in &m.efforts {
+                variants.insert(effort.clone(), json!({"reasoningEffort": effort}));
+            }
+            e.insert("variants".into(), Value::Object(variants));
+        }
         models.insert(m.id.clone(), Value::Object(e));
     }
     p.insert("models".into(), Value::Object(models));
