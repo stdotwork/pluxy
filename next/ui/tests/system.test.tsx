@@ -55,6 +55,7 @@ const SETTINGS: CoreSettings = {
   proxy_url: "",
   trusted_proxies: [],
   cors: { allowed_origins: [] },
+  tools: { env: {} },
   extensions: {},
   management_allow_remote: false,
   listen: "127.0.0.1:8317",

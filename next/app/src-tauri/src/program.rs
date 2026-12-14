@@ -140,7 +140,19 @@ pub struct ToolEnv {
     pub folders: Vec<(&'static str, PathBuf)>,
 }
 
-const FOLDER_VARS: [&str; 2] = ["CODEX_HOME", "CLAUDE_CONFIG_DIR"];
+const FOLDER_VARS: [&str; 11] = [
+    "CODEX_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+    "PI_CODING_AGENT_DIR",
+    "PI_CONFIG_DIR",
+    "OMP_PROFILE",
+    "PI_PROFILE",
+    "HERMES_HOME",
+    "GROK_HOME",
+    "GEMINI_CLI_HOME",
+    "CRUSH_GLOBAL_CONFIG",
+];
 
 impl ToolEnv {
     pub fn folders() -> Vec<(&'static str, PathBuf)> {
@@ -153,7 +165,7 @@ impl ToolEnv {
         FOLDER_VARS
             .into_iter()
             .filter_map(|k| {
-                let v = get(k).filter(|v| !v.is_empty())?;
+                let v = get(k).filter(|v| k == "OMP_PROFILE" || !v.is_empty())?;
                 Some((k, PathBuf::from(v)))
             })
             .collect()

@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -96,8 +97,8 @@ func (c *Core) quotaSourceURL(r *http.Request) (string, error) {
 	return base + server.QuotaPath, nil
 }
 
-func t3CodeHome() string {
-	if v := strings.TrimSpace(os.Getenv("T3CODE_HOME")); v != "" {
+func t3CodeHome(env toolenv.Env) string {
+	if v := env.Get(toolenv.T3CodeHome); v != "" {
 		if rest, ok := strings.CutPrefix(v, "~"); ok && (rest == "" || rest[0] == '/' || rest[0] == filepath.Separator) {
 			v = filepath.Join(userHomeDir(), rest)
 		}
@@ -109,12 +110,12 @@ func t3CodeHome() string {
 	return filepath.Join(userHomeDir(), ".t3")
 }
 
-func t3CodeSettingsPath() string {
-	return filepath.Join(t3CodeHome(), "userdata", "settings.json")
+func t3CodeSettingsPath(env toolenv.Env) string {
+	return filepath.Join(t3CodeHome(env), "userdata", "settings.json")
 }
 
-func t3CodeInstalled() bool {
-	st, err := os.Stat(filepath.Dir(t3CodeSettingsPath()))
+func t3CodeInstalled(env toolenv.Env) bool {
+	st, err := os.Stat(filepath.Dir(t3CodeSettingsPath(env)))
 	return err == nil && st.IsDir()
 }
 
@@ -165,11 +166,12 @@ func (c *Core) saveQuotaSourceRecord(rec *quotaSourceRecord) error {
 }
 
 func (c *Core) t3CodeState() management.QuotaSourceTool {
-	tool := management.QuotaSourceTool{ID: t3CodeTool, Name: t3CodeName, Installed: t3CodeInstalled()}
+	env := c.toolEnv()
+	tool := management.QuotaSourceTool{ID: t3CodeTool, Name: t3CodeName, Installed: t3CodeInstalled(env)}
 	var problems []string
 	if tool.Installed {
-		tool.Settings = homePath(userHomeDir(), t3CodeSettingsPath())
-		entry, err := readT3CodeSource(t3CodeSettingsPath())
+		tool.Settings = homePath(userHomeDir(), t3CodeSettingsPath(env))
+		entry, err := readT3CodeSource(t3CodeSettingsPath(env))
 		if err != nil {
 			problems = append(problems, err.Error())
 		} else if u, err := c.quotaSourceURL(nil); err == nil {
@@ -191,14 +193,15 @@ func (c *Core) t3CodeState() management.QuotaSourceTool {
 }
 
 func (c *Core) staleQuotaSource() *management.StaleClient {
-	if !t3CodeInstalled() {
+	env := c.toolEnv()
+	if !t3CodeInstalled(env) {
 		return nil
 	}
 	rec, err := c.quotaSourceRecord()
 	if err != nil || rec == nil {
 		return nil
 	}
-	entry, err := readT3CodeSource(t3CodeSettingsPath())
+	entry, err := readT3CodeSource(t3CodeSettingsPath(env))
 	if err != nil || entry == nil || entry.Kind != "http" {
 		return nil
 	}
@@ -206,15 +209,16 @@ func (c *Core) staleQuotaSource() *management.StaleClient {
 	if err != nil || entry.URL == u {
 		return nil
 	}
-	return &management.StaleClient{ID: t3CodeTool, Name: t3CodeName, Config: homePath(userHomeDir(), t3CodeSettingsPath()),
+	return &management.StaleClient{ID: t3CodeTool, Name: t3CodeName, Config: homePath(userHomeDir(), t3CodeSettingsPath(env)),
 		CanConnect: true, ConnectedByPluxy: true, QuotaSource: true}
 }
 
 func (c *Core) ConnectT3Code() (management.QuotaSourceConnection, error) {
 	c.setup.toolsMu.Lock()
 	defer c.setup.toolsMu.Unlock()
-	path := t3CodeSettingsPath()
-	if !t3CodeInstalled() {
+	env := c.toolEnv()
+	path := t3CodeSettingsPath(env)
+	if !t3CodeInstalled(env) {
 		return management.QuotaSourceConnection{}, &editError{http.StatusUnprocessableEntity, "refused",
 			fmt.Sprintf("%s is not installed on the computer pluxy runs on (%s does not exist): give it the address and a quota key instead", t3CodeName, filepath.Dir(path))}
 	}
@@ -283,14 +287,15 @@ func connectEdit(rec *quotaSourceRecord, u, key string, keyKept bool) sourceEdit
 func (c *Core) DisconnectT3Code() (management.QuotaSourceConnection, error) {
 	c.setup.toolsMu.Lock()
 	defer c.setup.toolsMu.Unlock()
+	env := c.toolEnv()
 	rec, err := c.quotaSourceRecord()
 	if err != nil {
 		return management.QuotaSourceConnection{}, fileError(err)
 	}
 	u, _ := c.quotaSourceURL(nil)
 	change, foreign, keyInFile := management.ClientFileUnchanged, false, ""
-	if t3CodeInstalled() {
-		change, err = editT3CodeSource(t3CodeSettingsPath(), func(old json.RawMessage, had bool) (json.RawMessage, bool, error) {
+	if t3CodeInstalled(env) {
+		change, err = editT3CodeSource(t3CodeSettingsPath(env), func(old json.RawMessage, had bool) (json.RawMessage, bool, error) {
 			if !had {
 				return nil, false, nil
 			}

@@ -195,6 +195,7 @@ a restart, is in [management-api.md](management-api.md#settings).
 | `token_count_estimate` | bool | `true` | When no account can count tokens for a model: `true` answers with core's own estimate, `false` answers with an error. |
 | `extension_pages` | object | none | See [`extension_pages`](#extension_pages). |
 | `cors` | object | none | See [`cors`](#cors). |
+| `tools` | object | none | See [`tools`](#tools). |
 | `tls` | object | none | See [`tls`](#tls). |
 | `trusted_proxies` | list of strings | none | IP addresses and CIDR ranges of the proxies in front of core. |
 | `proxy_url` | string | none | Outbound proxy of every account without its own: an `http`, `https`, `socks5` or `socks5h` URL, or `direct` or `none` for no proxy. Userinfo in it is kept secret. |
@@ -616,6 +617,12 @@ The pages listener stays plain HTTP whatever `tls` says.
 | --- | --- | --- | --- |
 | `allowed_origins` | list of strings | none: no page may call | Origins that may call the client API from a browser, each `scheme://host[:port]` or `"*"`. Core adds CORS headers to client API replies and answers the preflight `OPTIONS` of an allowed origin with a 204 before it checks the client key. Never covers the panel or the management API. |
 
+### `tools`
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `env` | object of strings | none: core's own environment | Environment variables that move where a coding tool keeps its settings, and the values to use, for a core that does not see the shell the tools run in (a service, or a program that started it): `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME` (OpenCode, Crush and Kilo CLI), `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG` and `T3CODE_HOME`. Each is an absolute path, except `PI_CONFIG_DIR` (a folder name in the home folder) and the two profile names. A value here wins over the environment. See [the management API](management-api.md#connect-and-disconnect-a-coding-tool) for what each moves. Only a JSON config holds it. |
+
 ### `tls`
 
 | Key | Type | Default | What it does |
@@ -752,7 +759,7 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   the key as changed.
 - Settings only pluxy has keep their JSON names: `packages`, `extensions`, `extension`,
   `extension_pages`, `drop_policy`, `token_count_estimate`, `credentials_dir`, `cors`,
-  `client_key_labels` and `quota_keys`. Provider key sections become accounts of the installed packages
+  `tools`, `client_key_labels` and `quota_keys`. Provider key sections become accounts of the installed packages
   `pluxy/codex`, `pluxy/claude`, `pluxy/gemini`, `pluxy/xai` and `pluxy/openai-compatible`; those
   packages must be installed first.
 - A `proxy-url` that is not an `http`, `https`, `socks5` or `socks5h` URL, `direct` or `none`

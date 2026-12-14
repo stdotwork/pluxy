@@ -2,7 +2,7 @@ mod config;
 
 use config::{Checked, Settings};
 use pluxy_program::{run, Call, Error, Handler};
-use pluxy_setup::{make_folder, one_target, pinned_read, require_folder};
+use pluxy_setup::{make_folder, one_target, pinned_read, require_folder, Base};
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -19,10 +19,11 @@ fn env(name: &str) -> Option<OsString> {
 }
 
 fn config_folder(var: Var) -> Result<PathBuf, Error> {
-    var("HOME")
-        .filter(|h| !h.is_empty())
-        .map(|h| PathBuf::from(h).join(".config").join("kilo"))
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
+    let base = Base {
+        home: var("HOME"),
+        folder: var("XDG_CONFIG_HOME"),
+    };
+    Ok(base.folder("XDG_CONFIG_HOME", ".config")?.join("kilo"))
 }
 
 pub fn config_in(folder: &Path) -> PathBuf {

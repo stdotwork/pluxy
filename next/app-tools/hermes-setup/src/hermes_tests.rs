@@ -483,3 +483,20 @@ fn apply_replaces_a_document_that_is_only_null_with_a_mapping() {
     let out = text(apply(Some(b"providers:\n  pluxy: ~\n"), &s("m")).unwrap());
     assert!(out.contains("    api_key: k-1\n"), "{out}");
 }
+
+#[test]
+fn hermes_home_is_the_folder_itself_and_ends_the_active_profile_lookup() {
+    let home = temp("moved-home");
+    let moved = temp("moved-folder");
+    let vars = env(&[("HOME", &home), ("HERMES_HOME", &moved)]);
+    std::fs::create_dir_all(home.join(".hermes").join("profiles").join("work")).unwrap();
+    std::fs::write(home.join(".hermes").join("active_profile"), "work\n").unwrap();
+    for os in ["linux", "macos", "windows"] {
+        assert_eq!(default_home(os, &vars).unwrap(), moved, "{os}");
+    }
+    let relative = env(&[("HOME", &home), ("HERMES_HOME", Path::new("hermes"))]);
+    assert!(default_home("linux", &relative)
+        .unwrap_err()
+        .to_string()
+        .contains("HERMES_HOME must be an absolute path"));
+}

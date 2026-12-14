@@ -538,6 +538,7 @@ type Settings struct {
 	ProxyURL              string                    `json:"proxy_url"`
 	TrustedProxies        []string                  `json:"trusted_proxies"`
 	CORS                  CORSSettings              `json:"cors"`
+	Tools                 ToolsSettings             `json:"tools"`
 	Extensions            map[string]ModelNameRules `json:"extensions"`
 	Payload               *payload.Rules            `json:"payload,omitempty"`
 	ManagementAllowRemote bool                      `json:"management_allow_remote"`
@@ -573,6 +574,10 @@ type ModelsSettings struct {
 type PackagesSettings struct {
 	UpdateCheck bool `json:"update_check"`
 	AutoUpdate  bool `json:"auto_update"`
+}
+
+type ToolsSettings struct {
+	Env map[string]string `json:"env"`
 }
 
 type CORSSettings struct {
