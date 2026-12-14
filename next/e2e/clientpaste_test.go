@@ -33,7 +33,7 @@ func TestClientPaste(t *testing.T) {
 		}
 	}
 
-	for _, tool := range []string{"claude-code", "codex", "opencode", "pi", "omp"} {
+	for _, tool := range []string{"claude-code", "codex", "opencode", "pi", "omp", "claude-desktop", "grok-build", "hermes", "gemini-cli", "aider", "crush", "kilo"} {
 		status, body := managedJSON(t, base, managementKey, http.MethodGet, fmt.Sprintf(paste, tool), nil)
 		if status != http.StatusOK {
 			t.Fatalf("GET %s: %d %s", tool, status, body)
@@ -99,6 +99,12 @@ func TestClientPaste(t *testing.T) {
 	for _, f := range reply.Files {
 		if !strings.Contains(r.stdout, "\n"+f.Path+":\n"+f.Content+"\n") {
 			t.Errorf("pluxy client show pi does not print %s as the call returns it:\n%s", f.Path, r.stdout)
+		}
+	}
+	for _, tool := range []string{"gemini-cli", "aider", "crush", "kilo"} {
+		r = runCLI(t, cliEnv, "client", "show", tool)
+		if r.code != 0 || !strings.Contains(r.stdout, "Address: "+base+"\n") || !strings.Contains(r.stdout, "<client-key>") {
+			t.Errorf("pluxy client show %s: %s", tool, r)
 		}
 	}
 	status, raw := managedJSON(t, base, managementKey, http.MethodGet, fmt.Sprintf(paste, "pi"), nil)
