@@ -139,7 +139,7 @@ run_install --version "$version" --base-url "$base/good" --public-key "$work/rel
 grep -q "Updated pluxy to $version" "$work/update.out" || fail "a second run did not say it updated"
 [ "$(readlink "$link")" = "$install_dir/pluxy" ] || fail "the update moved the link"
 [ -z "$(find "$home/.local/share" -maxdepth 1 -name '.pluxy-core.*')" ] || fail "the update left a staging folder"
-[ "$(find "$home/.local/share" -maxdepth 1 -name 'pluxy-core*' | wc -l)" = 1 ] || fail "the update left a copy of the old program"
+[ "$(find "$home/.local/share" -maxdepth 1 -name 'pluxy-core*' | wc -l | tr -d ' ')" = 1 ] || fail "the update left a copy of the old program"
 
 if [ "$os" = darwin ]; then
   unit_dir=$home/Library/LaunchAgents
