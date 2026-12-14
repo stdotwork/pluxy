@@ -634,7 +634,7 @@ func editT3CodeSourceOnce(target string, edit sourceEdit) (string, error) {
 		}
 		return nil
 	}}
-	if st.exists {
+	if st.exists && next == nil {
 		fi, err := os.Stat(target)
 		if err != nil {
 			return "", err
