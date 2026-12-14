@@ -43,6 +43,7 @@ const SETTINGS: CoreSettings = {
   usage: { enabled: true, max_events: 10000, max_age_ms: 86_400_000, keep_days: 90 },
   models: { catalogue_refresh: true, prices: {} },
   packages: { update_check: false, auto_update: false },
+  update: { check: true },
   drop_policy: "report",
   token_count_estimate: true,
   proxy_url: "",
@@ -611,4 +612,111 @@ test("Models: How tools name models group reads and saves force-model-prefix and
   await flip(prefix, true);
   await flip(tokens, false);
   expect(w.patches()).toEqual([{ routing: { force_model_prefix: true } }, { token_count_estimate: false }]);
+});
+
+test("Updates: the pluxy section shows the version, installs the newer one, offers the rollback and says why an install does not update itself", async () => {
+  const view = {
+    version: "1.0.0",
+    install: { updatable: true, kind: "installer", dir: "/home/me/.local/share/pluxy-core" },
+    check: true,
+    latest: "1.1.0",
+    newer: true,
+    checked_at: "2026-12-01T00:00:00Z",
+    previous: "0.9.0",
+    restart: "in_place",
+  };
+  const w = world({
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/update") return { status: 200, body: view };
+      if (c.method === "POST" && c.path === "/update")
+        return {
+          status: 202,
+          body: {
+            ...view,
+            task: {
+              action: "update",
+              from: "1.0.0",
+              to: "1.1.0",
+              state: "installing",
+              started_at: "2026-12-01T00:00:01Z",
+            },
+          },
+        };
+      return undefined;
+    },
+  });
+  const { root } = await w.updates();
+  expect(row(root, "This pluxy").textContent).toContain("1.0.0");
+  expect(root.textContent).toContain("1.1.0 is out");
+  expect(buttonIn(root, "Go back to 0.9.0")).toBeDefined();
+  const update = buttonIn(root, "Update to 1.1.0");
+  if (!update) throw new Error("no Update to 1.1.0 button");
+  await press(update);
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/update")).toBe(true);
+  expect(root.textContent).toContain("Downloading and checking pluxy 1.1.0");
+  expect(buttonIn(root, "Update to 1.1.0")).toBeUndefined();
+
+  const check = inputOf(root, "Check for new pluxy versions every day");
+  expect(check.checked).toBe(true);
+  await flip(check, false);
+  expect(w.patches()).toEqual([{ update: { check: false } }]);
+
+  const why =
+    "/opt/homebrew/bin/pluxy was installed by Homebrew, which keeps it up to date: brew upgrade pluxy";
+  const brewed = world({
+    answer: (c) =>
+      c.method === "GET" && c.path === "/update"
+        ? {
+            status: 200,
+            body: {
+              ...view,
+              previous: undefined,
+              install: { updatable: false, reason: "package_manager", why },
+            },
+          }
+        : undefined,
+  });
+  const { root: brewRoot } = await brewed.updates();
+  expect(brewRoot.textContent).toContain(why);
+  expect(buttonIn(brewRoot, "Update to 1.1.0")).toBeUndefined();
+  expect(buttonIn(brewRoot, "Check now")).toBeDefined();
+});
+
+test("Updates: a second press while the first update request is on its way sends nothing", async () => {
+  const view = {
+    version: "1.0.0",
+    install: { updatable: true, kind: "installer" },
+    check: true,
+    latest: "1.1.0",
+    newer: true,
+    restart: "in_place",
+  };
+  let reply: (r: Reply<unknown>) => void = () => {};
+  const w = world({
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/update") return { status: 200, body: view };
+      if (c.method === "POST" && c.path === "/update")
+        return new Promise<Reply<unknown>>((done) => (reply = done));
+      return undefined;
+    },
+  });
+  const { root } = await w.updates();
+  const update = buttonIn(root, "Update to 1.1.0");
+  if (!update) throw new Error("no Update to 1.1.0 button");
+  await press(update);
+  await press(update);
+  expect(w.calls.filter((c) => c.method === "POST" && c.path === "/update")).toHaveLength(1);
+  reply({
+    status: 202,
+    body: {
+      ...view,
+      task: {
+        action: "update",
+        from: "1.0.0",
+        to: "1.1.0",
+        state: "installing",
+        started_at: "2026-12-01T00:00:01Z",
+      },
+    },
+  });
 });

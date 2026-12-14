@@ -50,9 +50,17 @@ walks through installing providers, signing in and connecting your coding tools
 
 ## Update and uninstall
 
-Run `install.sh` again: it downloads and checks the new release, then swaps the program folder in
-one step, so a failed download or check changes nothing. If pluxy runs as a service, restart it
-with `pluxy service restart`.
+`pluxy update` updates pluxy to the release GitHub marks latest ([cli.md](cli.md#pluxy-update)). It
+checks the release the same way `install.sh` does, against the same key, replaces the program, its
+bundled packages and the notices in `~/.local/share/pluxy-core/`, and keeps the files it replaced in
+`previous/` there, so `pluxy update --rollback` puts them back. A running core restarts into the new
+version by itself once the requests it serves have finished; the config, sign-ins, usage and
+installed extensions stay as they are. `pluxy update --check` only says whether a newer pluxy is out,
+and core checks that once a day while `update.check` is on ([config.md](config.md#update)).
+
+Running `install.sh` again works too: it downloads and checks the new release, then swaps the
+program folder in one step, so a failed download or check changes nothing, and keeps no earlier
+version. If pluxy runs as a service, restart it with `pluxy service restart`.
 
 `pluxy uninstall` takes pluxy off the computer ([cli.md](cli.md#pluxy-uninstall)): after the
 coding tools, extensions, service and data, it removes the link and the program folder that

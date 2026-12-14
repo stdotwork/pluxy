@@ -55,6 +55,7 @@ func (c *Core) Management() *server.Management {
 	c.handleRequests(m)
 	c.handleLink(m)
 	c.handleStop(m)
+	c.handleSelfUpdate(m)
 	return m
 }
 

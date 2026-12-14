@@ -61,7 +61,7 @@ type opts struct {
 	eventTypes                                     eventTypesFlag
 	kind, sdk                                      string
 	format                                         string
-	check                                          bool
+	check, rollback                                bool
 	updateCheck                                    optionalBool
 	start, cpa                                     string
 	tools                                          stringSliceFlag

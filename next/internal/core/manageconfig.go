@@ -306,6 +306,7 @@ func settings(cfg *server.Config) settingsView {
 				MaxAgeMS: cmp.Or(cfg.Usage.MaxAgeMS, usage.DefaultMaxAge.Milliseconds()), KeepDays: cfg.Usage.KeepDaysValue()},
 			Models:                management.ModelsSettings{CatalogueRefresh: cfg.Models.CatalogueRefreshOn(), Prices: prices},
 			Packages:              management.PackagesSettings{UpdateCheck: cfg.Packages.UpdateCheck, AutoUpdate: cfg.Packages.AutoUpdate},
+			Update:                management.UpdateSettings{Check: cfg.Update.CheckOn()},
 			DropPolicy:            cmp.Or(cfg.DropPolicy, llm.DropReport),
 			TokenCountEstimate:    cfg.TokenCountEstimateOn(),
 			ProxyURL:              proxyurl.Redact(cfg.ProxyURL),

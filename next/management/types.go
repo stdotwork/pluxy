@@ -537,6 +537,7 @@ type Settings struct {
 	Usage                 UsageSettings             `json:"usage"`
 	Models                ModelsSettings            `json:"models"`
 	Packages              PackagesSettings          `json:"packages"`
+	Update                UpdateSettings            `json:"update"`
 	DropPolicy            string                    `json:"drop_policy"`
 	TokenCountEstimate    bool                      `json:"token_count_estimate"`
 	ProxyURL              string                    `json:"proxy_url"`
@@ -573,6 +574,10 @@ type TLSSettings struct {
 type ModelsSettings struct {
 	CatalogueRefresh bool                   `json:"catalogue_refresh"`
 	Prices           map[string]usage.Rates `json:"prices"`
+}
+
+type UpdateSettings struct {
+	Check bool `json:"check"`
 }
 
 type PackagesSettings struct {
@@ -947,6 +952,59 @@ type StopReply struct {
 type RestartReply struct {
 	Restarting bool   `json:"restarting"`
 	Listen     string `json:"listen,omitempty"`
+}
+
+const (
+	CoreUpdateInstalling = "installing"
+	CoreUpdateRestarting = "restarting"
+	CoreUpdateInstalled  = "installed"
+	CoreUpdateFailed     = "failed"
+
+	CoreUpdateActionUpdate   = "update"
+	CoreUpdateActionRollback = "rollback"
+
+	CoreRestartInPlace = "in_place"
+	CoreRestartService = "service"
+	CoreRestartManual  = "manual"
+)
+
+type CoreUpdate struct {
+	Version    string          `json:"version"`
+	Install    CoreInstall     `json:"install"`
+	Check      bool            `json:"check"`
+	Latest     string          `json:"latest,omitempty"`
+	Newer      bool            `json:"newer"`
+	CheckedAt  *time.Time      `json:"checked_at,omitempty"`
+	CheckError string          `json:"check_error,omitempty"`
+	Previous   string          `json:"previous,omitempty"`
+	Restart    string          `json:"restart"`
+	Task       *CoreUpdateTask `json:"task,omitempty"`
+	Last       *CoreUpdateDone `json:"last,omitempty"`
+}
+
+type CoreInstall struct {
+	Updatable bool   `json:"updatable"`
+	Kind      string `json:"kind,omitempty"`
+	Dir       string `json:"dir,omitempty"`
+	Program   string `json:"program,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	Why       string `json:"why,omitempty"`
+}
+
+type CoreUpdateTask struct {
+	Action    string    `json:"action"`
+	From      string    `json:"from"`
+	To        string    `json:"to,omitempty"`
+	State     string    `json:"state"`
+	Error     string    `json:"error,omitempty"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+type CoreUpdateDone struct {
+	Action string    `json:"action"`
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	At     time.Time `json:"at"`
 }
 
 type ClientPaste struct {

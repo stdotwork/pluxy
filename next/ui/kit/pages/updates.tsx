@@ -1,12 +1,40 @@
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { type CoreUpdate, problem } from "../api";
+import type { Reply } from "../host";
+import { SettingRow } from "../parts";
 import type { PageDef } from "../shell";
-import { strings } from "../strings";
-import { PageHead } from "../ui";
+import { rich, strings } from "../strings";
+import { when } from "../time";
+import { Badge, Button, Notice, PageHead, useKit } from "../ui";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { SettingGroup } from "./settingGroup";
 import { type Field, FieldRows } from "./settingRows";
 
 const t = strings("updates.checks", {
   title: "Updates",
+  pluxy: "pluxy",
+  running: "This pluxy",
+  runningAbout:
+    "New versions come from pluxy's releases and are checked against pluxy's release key before they are installed. Your config, sign-ins and extensions stay as they are.",
+  upToDate: "Up to date",
+  available: "{version} is out",
+  notChecked: "Not checked yet",
+  checkFailed: "Could not check",
+  checked: "Checked {when}",
+  checkNow: "Check now",
+  update: "Update to {version}",
+  rollback: "Go back to {version}",
+  installing: "Downloading and checking pluxy {version}…",
+  restarting:
+    "pluxy {version} is in place. pluxy restarts into it once the requests it serves have finished; this page follows it.",
+  installed: "pluxy {version} is in place. Start pluxy again to run it.",
+  failed: "The {action} did not finish: {error}",
+  updated: "Updated from {from} to {to} {when}.",
+  rolledBack: "Went back from {from} to {to} {when}.",
+  coreCheck: "Check for new pluxy versions every day",
+  coreCheckAbout:
+    "Once a day pluxy asks GitHub which release is the newest, and shows it here. It installs nothing until you press Update.",
   extensions: "Extensions",
   updateCheck: "Check for updates every day",
   updateCheckAbout:
@@ -37,6 +65,15 @@ const extensionFields = (checkOn: boolean): Field[] => [
   },
 ];
 
+const coreFields = (): Field[] => [
+  {
+    key: "update.check",
+    kind: "switch",
+    name: t("coreCheck"),
+    about: t("coreCheckAbout"),
+  },
+];
+
 const modelFields = (): Field[] => [
   {
     key: "models.catalogue_refresh",
@@ -62,6 +99,9 @@ export function UpdatesPage() {
           };
           return (
             <>
+              <PluxyVersion>
+                <FieldRows {...rows} fields={coreFields()} />
+              </PluxyVersion>
               <SettingGroup title={t("extensions")}>
                 <FieldRows {...rows} fields={extensionFields(settings.packages.update_check === true)} />
               </SettingGroup>
@@ -73,6 +113,113 @@ export function UpdatesPage() {
         }}
       </CoreSettingsFrame>
     </>
+  );
+}
+
+const UNDER_WAY = ["installing", "restarting"];
+
+function PluxyVersion(props: { children: ComponentChildren }) {
+  const { api, unauthorized } = useKit();
+  const [view, setView] = useState<CoreUpdate>();
+  const [error, setError] = useState<string>();
+  const take = useCallback(
+    (r: Reply<CoreUpdate>, quiet = false) => {
+      if (r.status === 401) return unauthorized();
+      const e = problem(r);
+      if (e !== undefined) {
+        if (!quiet) setError(e);
+        return;
+      }
+      setError(undefined);
+      setView(r.body);
+    },
+    [unauthorized],
+  );
+  const underWay = !!view?.task && UNDER_WAY.includes(view.task.state);
+  useEffect(() => {
+    api.coreUpdate().then((r) => take(r));
+  }, [api, take]);
+  useEffect(() => {
+    if (!underWay) return;
+    const timer = setInterval(() => api.coreUpdate().then((r) => take(r, true)), 1000);
+    return () => clearInterval(timer);
+  }, [api, take, underWay]);
+  if (!view) {
+    return error ? <Notice tone="danger">{error}</Notice> : null;
+  }
+  const status = view.check_error ? (
+    <Badge tone="danger">{t("checkFailed")}</Badge>
+  ) : !view.latest ? (
+    <Badge tone="muted">{t("notChecked")}</Badge>
+  ) : view.newer ? (
+    <Badge tone="update">{t("available", { version: view.latest })}</Badge>
+  ) : (
+    <Badge tone="ok">{t("upToDate")}</Badge>
+  );
+  const task = view.task;
+  const can = view.install.updatable && !underWay;
+  const actions = (
+    <>
+      <Button disabled={underWay} onClick={() => api.checkCoreUpdate().then((r) => take(r))}>
+        {t("checkNow")}
+      </Button>
+      {can && view.previous && (
+        <Button onClick={() => api.rollbackCore().then((r) => take(r))}>
+          {t("rollback", { version: view.previous })}
+        </Button>
+      )}
+      {can && view.newer && view.latest && (
+        <Button variant="primary" onClick={() => api.updateCore().then((r) => take(r))}>
+          {t("update", { version: view.latest })}
+        </Button>
+      )}
+    </>
+  );
+  const lastNotice =
+    !task && view.last ? (
+      <Notice tone="muted">
+        {rich(
+          t(view.last.action === "rollback" ? "rolledBack" : "updated", {
+            from: view.last.from,
+            to: view.last.to,
+            when: "{when}",
+          }),
+          { when: when(view.last.at) },
+        )}
+      </Notice>
+    ) : null;
+  const notices = [
+    !view.install.updatable && view.install.why ? <Notice tone="muted">{view.install.why}</Notice> : null,
+    view.check_error ? <Notice tone="warn">{view.check_error}</Notice> : null,
+    error ? <Notice tone="danger">{error}</Notice> : null,
+    task?.state === "installing" ? (
+      <Notice tone="info">{t("installing", { version: task.to ?? "" })}</Notice>
+    ) : null,
+    task?.state === "restarting" ? (
+      <Notice tone="info">{t("restarting", { version: task.to ?? "" })}</Notice>
+    ) : null,
+    task?.state === "installed" ? (
+      <Notice tone="ok">{t("installed", { version: task.to ?? "" })}</Notice>
+    ) : null,
+    task?.state === "failed" ? (
+      <Notice tone="danger">{t("failed", { action: task.action, error: task.error ?? "" })}</Notice>
+    ) : null,
+    lastNotice,
+  ].filter((n) => n !== null);
+  return (
+    <SettingGroup title={t("pluxy")} actions={actions}>
+      <SettingRow name={t("running")} description={t("runningAbout")}>
+        <span class="mono">{view.version}</span> {status}
+        {view.checked_at && (
+          <span class="muted">
+            {" "}
+            {rich(t("checked", { when: "{when}" }), { when: when(view.checked_at) })}
+          </span>
+        )}
+      </SettingRow>
+      {notices.length > 0 && <div class="setting-piece">{notices}</div>}
+      {props.children}
+    </SettingGroup>
   );
 }
 
