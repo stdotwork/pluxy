@@ -59,16 +59,28 @@ func Find(env Env) []Setup {
 	if !ok {
 		return nil
 	}
-	byConfig := map[string]*Setup{}
+	var setups []*Setup
+	var files []os.FileInfo
 	add := func(path, found string, runner *Runner) *Setup {
 		config, ok := resolveConfig(home, path)
 		if !ok {
 			return nil
 		}
-		setup := byConfig[config]
+		info, err := os.Stat(config)
+		if err != nil {
+			return nil
+		}
+		var setup *Setup
+		for i, f := range files {
+			if os.SameFile(f, info) {
+				setup = setups[i]
+				break
+			}
+		}
 		if setup == nil {
 			setup = &Setup{Config: config, Found: found}
-			byConfig[config] = setup
+			setups = append(setups, setup)
+			files = append(files, info)
 		}
 		if runner != nil && (setup.Runner == nil || runner.PID < setup.Runner.PID) {
 			setup.Runner = runner
@@ -90,11 +102,19 @@ func Find(env Env) []Setup {
 			s.Autostart = a.name
 		}
 	}
-	for _, name := range []string{".cli-proxy-api", "cliproxyapi", "CLIProxyAPI"} {
-		add(filepath.Join(env.Home, name, "config.yaml"), foundFolder, nil)
+	inHome := map[string]bool{}
+	if entries, err := os.ReadDir(env.Home); err == nil {
+		for _, e := range entries {
+			inHome[e.Name()] = true
+		}
 	}
-	out := make([]Setup, 0, len(byConfig))
-	for _, setup := range byConfig {
+	for _, name := range []string{".cli-proxy-api", "cliproxyapi", "CLIProxyAPI"} {
+		if inHome[name] {
+			add(filepath.Join(env.Home, name, "config.yaml"), foundFolder, nil)
+		}
+	}
+	out := make([]Setup, 0, len(setups))
+	for _, setup := range setups {
 		setup.AuthDir, setup.Address, setup.TLS = describe(filepath.Clean(env.Home), setup.Config)
 		out = append(out, *setup)
 	}
@@ -129,12 +149,12 @@ func Load(env Env, config string) (Setup, error) {
 	s := Setup{Config: path, Found: foundFolder}
 	s.AuthDir, s.Address, s.TLS = describe(filepath.Clean(env.Home), path)
 	for _, u := range userUnitConfigs(env.Home) {
-		if got, ok := resolveConfig(home, u.config); ok && got == path && s.Unit == "" {
+		if got, ok := resolveConfig(home, u.config); ok && sameFile(got, path) && s.Unit == "" {
 			s.Unit, s.Found = u.name, foundService
 		}
 	}
 	for _, a := range autostartConfigs(env.Home) {
-		if got, ok := resolveConfig(home, a.config); ok && got == path && s.Autostart == "" {
+		if got, ok := resolveConfig(home, a.config); ok && sameFile(got, path) && s.Autostart == "" {
 			s.Autostart, s.Found = a.name, foundApp
 		}
 	}
@@ -155,7 +175,7 @@ func Runners(env Env, config string) []*Runner {
 	}
 	var out []*Runner
 	for _, p := range scanProcesses(env) {
-		if got, ok := resolveConfig(home, p.config); ok && got == want {
+		if got, ok := resolveConfig(home, p.config); ok && sameFile(got, want) {
 			runner := p.Runner
 			out = append(out, &runner)
 		}
@@ -188,6 +208,15 @@ func resolveConfig(home, path string) (string, bool) {
 		return "", false
 	}
 	return resolved, true
+}
+
+func sameFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
 func within(dir, path string) bool {
