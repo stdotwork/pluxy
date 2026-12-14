@@ -5,10 +5,10 @@ const win = process.platform === "win32";
 
 test("a silent app is reported alive, with its counters and its process", async () => {
   const l = new Launch(
-    win ? "ping" : "sleep",
+    win ? process.execPath : "sleep",
     "silent",
     { ...process.env },
-    win ? ["-n", "300", "127.0.0.1"] : ["300"],
+    win ? ["-e", "setTimeout(() => {}, 300_000)"] : ["300"],
   );
   try {
     expect(await l.next("bundled", 300)).toBeUndefined();
@@ -26,7 +26,10 @@ test("a silent app is reported alive, with its counters and its process", async 
 });
 
 test("a gone app is reported gone, and nothing throws", async () => {
-  const l = new Launch("sh", "gone", { ...process.env }, ["-c", "echo hi; echo err >&2"]);
+  const l = new Launch(process.execPath, "gone", { ...process.env }, [
+    "-e",
+    "process.stdout.write('hi\\n'); process.stderr.write('err\\n');",
+  ]);
   await l.exited;
   const text = await l.stuck();
   expect(text).toContain("gone (exit 0");

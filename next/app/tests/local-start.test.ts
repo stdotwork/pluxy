@@ -76,7 +76,7 @@ function homeAt(mode = 0o700): string {
 
 const instead = ", or run start without --real-home to use the build's own home folder.";
 
-describe("start", () => {
+describe.skipIf(process.platform === "win32")("start", () => {
   test("runs the app in the build's own home folder, private, and writes nothing there itself", () => {
     const build = buildAt();
     const elsewhere = homeAt();

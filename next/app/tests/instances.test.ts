@@ -41,13 +41,15 @@ async function captured(end: string) {
   }
 }
 
-test("a session that finished and exited 0 passes", async () => {
+const unixTest = test.skipIf(process.platform === "win32");
+
+unixTest("a session that finished and exited 0 passes", async () => {
   const { result, logged } = await captured("exit 0");
   expect(result).toEqual({ problems: [] });
   expect(logged).toContain("instances: ok");
 });
 
-test("a session that finished but exited nonzero fails", async () => {
+unixTest("a session that finished but exited nonzero fails", async () => {
   const { result: r, logged } = await captured("exit 3");
   expect(r.setup).toBeUndefined();
   expect(r.problems.length).toBe(1);
@@ -55,7 +57,7 @@ test("a session that finished but exited nonzero fails", async () => {
   expect(logged).toContain("instances: FAILED");
 });
 
-test("a session that finished but was killed by a signal fails", async () => {
+unixTest("a session that finished but was killed by a signal fails", async () => {
   const { result: r, logged } = await captured("kill -9 $$");
   expect(r.problems.length).toBe(1);
   expect(r.problems[0]).toContain("SIGKILL");
