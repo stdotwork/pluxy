@@ -368,7 +368,7 @@ openai-compatibility:
 	if b, _ := os.ReadFile(core); strings.Contains(string(b), "your-api-key-1") {
 		t.Error("the example config's public client keys came across")
 	}
-	logs.waitFor(t, "management API: CLIProxyAPI import")
+	logs.waitFor(t, "imported a CLIProxyAPI setup")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

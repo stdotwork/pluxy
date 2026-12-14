@@ -84,7 +84,7 @@ export function ConfigHistory(props: {
       {entries.map((e) => (
         <SettingRow
           key={e.id}
-          name={`${whenText(e.at, "exact") ?? e.at} · ${who(e.by)}`}
+          name={`${t("revision", { id: e.id })} · ${whenText(e.at, "exact") ?? e.at} · ${who(e.by)}`}
           description={[
             e.why,
             e.sections?.length ? t("historyChanged", { sections: e.sections.join(", ") }) : "",
@@ -103,7 +103,7 @@ export function ConfigHistory(props: {
       ))}
       {open && (
         <ConfigDialog
-          title={t("restoreTitle", { when: whenText(open.at, "exact") ?? open.at })}
+          title={t("restoreTitle", { id: open.id, when: whenText(open.at, "exact") ?? open.at })}
           close={() => {
             if (!props.busy) setOpen(undefined);
           }}

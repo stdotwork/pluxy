@@ -74,7 +74,7 @@ func (c *Core) handleQuotaKeys(m *server.Management) {
 			}
 		}
 		var masked string
-		err := c.writeConfigFor(r, "management API: quota key label", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "renamed a quota key", c.edit(func(d *configdoc.Doc) error {
 			keys, err := d.QuotaKeys()
 			if err != nil {
 				return err
@@ -113,7 +113,7 @@ func (c *Core) quotaKey(id string) (string, bool) {
 
 func (c *Core) addQuotaKey(r *http.Request, label string) (string, error) {
 	key := "pq-" + newKey()
-	return key, c.writeConfigFor(r, "management API: new quota key", c.edit(func(d *configdoc.Doc) error {
+	return key, c.writeConfigFor(r, "added a quota key", c.edit(func(d *configdoc.Doc) error {
 		if err := d.AddQuotaKey(key); err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func (c *Core) addQuotaKey(r *http.Request, label string) (string, error) {
 }
 
 func (c *Core) removeQuotaKey(r *http.Request, id string) error {
-	return c.writeConfigFor(r, "management API: quota key removed", c.edit(func(d *configdoc.Doc) error {
+	return c.writeConfigFor(r, "removed a quota key", c.edit(func(d *configdoc.Doc) error {
 		found := false
 		_, err := d.RemoveQuotaKeys(func(k string) bool {
 			drop := c.keyID(k) == id

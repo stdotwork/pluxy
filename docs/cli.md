@@ -415,9 +415,10 @@ The config file, with its secrets replaced by placeholders.
 
 ### `pluxy config history`
 
-The last 50 versions of the config file that core ran, newest first: `ID`, `WHEN`, `BY` (who changed
-it: the pluxy command, the panel, the app, another program, the file edited by hand, or pluxy
-itself), `CHANGED` (the top-level keys) and `WHY`. `*` marks the version in use. Core keeps a
+The last 50 versions of the config file that core ran, newest first: `ID` (the revision number the
+panel shows too), `WHEN`, `BY` (who changed it, in the panel's words: "pluxy command", "panel",
+"app", "another program", "file edited by hand", "file read at start", or "pluxy" itself), `CHANGED`
+(the top-level keys) and `WHY` (what changed, such as `changed routing.strategy, usage.keep_days`). `*` marks the version in use. Core keeps a
 version once it runs it, from any of those, so a change made in the panel can be put back from here.
 `--json` prints [`GET /config/history`](management-api.md#changing-the-config).
 

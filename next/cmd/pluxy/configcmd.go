@@ -26,11 +26,27 @@ func runConfigHistory(x *invocation) error {
 			if e.Current {
 				id += " *"
 			}
-			rows = append(rows, []string{id, e.At.Local().Format(time.DateTime), x.cell(e.By), dash(x.cell(strings.Join(e.Sections, ","))), x.cell(e.Why)})
+			rows = append(rows, []string{id, e.At.Local().Format(time.DateTime), historyBy(e.By), dash(x.cell(strings.Join(e.Sections, ","))), x.cell(e.Why)})
 		}
 		x.table(rows)
 		x.printf("\n* is the config core runs now. pluxy config restore <id> puts a revision back.\n")
 	})
+}
+
+var historyByWords = map[string]string{
+	"cli":   "pluxy command",
+	"panel": "panel",
+	"app":   "app",
+	"api":   "another program",
+	"file":  "file edited by hand",
+	"start": "file read at start",
+}
+
+func historyBy(code string) string {
+	if w, ok := historyByWords[code]; ok {
+		return w
+	}
+	return "pluxy"
 }
 
 func revisionID(arg string) (string, error) {

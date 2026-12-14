@@ -506,7 +506,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	}
 	if made {
 		label := cmp.Or(label, client.Name)
-		err := c.WriteConfig("management API: client key for "+client.Name, c.edit(func(d *configdoc.Doc) error {
+		err := c.WriteConfig("added a client key for "+client.Name, c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
 				return err
 			}
@@ -679,7 +679,7 @@ func (c *Core) keyInRecords(id string) bool {
 func (c *Core) removeClientKey(id string, last bool) bool {
 	errLast := errors.New("the last client key")
 	removed := false
-	err := c.WriteConfig("management API: client key removed", c.edit(func(d *configdoc.Doc) error {
+	err := c.WriteConfig("removed a client key", c.edit(func(d *configdoc.Doc) error {
 		found := false
 		left, err := d.RemoveClientKeys(func(k string) bool {
 			drop := c.keyID(k) == id
