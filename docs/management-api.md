@@ -654,7 +654,7 @@ account of the same kind would share the work with.
 | `files` | Each file to write: `path` (from the home folder) and `content` |
 | `note` | What the files need besides themselves; left out when empty |
 | `model` | The model the files name for the tool to start with; left out when no model was asked for and core serves none (the files then hold `<model-id>`) |
-| `models` | The chat models core serves now, to choose `model` from: embeddings, image, audio and other models that do not answer chat are left out |
+| `models` | The chat models core serves now that the tool can start with, to choose `model` from: embeddings, image, audio and other models that do not answer chat are left out, and so are names the tool cannot hold (for Claude Desktop, any but Claude model names) |
 | `model_groups` | `models` by the extension that serves each, as `{"extension","models"}`, sorted by extension |
 
 `{tool}` is the tool's ID (any of the twelve `connect` takes: `claude-code`, `codex`, `opencode`, `pi`,
@@ -955,7 +955,8 @@ settings file, so the client key never leaves core.
   invalid); a model core does not serve is still sent, and the result reports the 404. Otherwise core reads the model from the tool's settings file through its add-on (Claude Code:
   `model`; its names `opus` and `best`, `sonnet` and `opusplan`, `haiku`, and `fable`, in any letter
   case, become `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` or `_FABLE_` when that is set,
-  and give no model when it is not; a trailing `[1m]` is dropped, as Claude Code does. Codex:
+  and give no model when it is not; a trailing `[1m]` is dropped, as Claude Code does. Claude
+  Desktop: the first model of its gateway profile, by the name it sends. Codex and the others:
   `model`.) Else core
   picks the best match as `GET /setup/clients/{tool}/paste` does. When no model can be chosen: 422
   `invalid_request`.
