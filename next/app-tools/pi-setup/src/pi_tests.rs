@@ -1897,10 +1897,11 @@ fn the_agent_folder_follows_pi_coding_agent_dir_and_expands_the_home_folder() {
         .iter()
         .map(|t| t["target"].as_str().unwrap().to_string())
         .collect();
+    let real = std::fs::canonicalize(&moved).unwrap();
     assert!(
         targets
             .iter()
-            .all(|t| t.starts_with(&*moved.to_string_lossy())),
+            .all(|t| t.starts_with(&*real.to_string_lossy())),
         "{targets:?}"
     );
     std::fs::create_dir_all(home.join("agents").join("pi")).unwrap();
@@ -2039,13 +2040,14 @@ fn connecting_again_moves_pi_to_pluxys_names_and_disconnect_still_restores_the_f
         .iter()
         .map(|c| c.as_str().unwrap().to_string())
         .collect();
+    let real = std::fs::canonicalize(&agent).unwrap();
     for n in [
         "cliproxyapi.json",
         "cliproxyapi-models.json",
         "settings.json",
         "pluxy.json",
     ] {
-        let path = agent.join(n).to_string_lossy().into_owned();
+        let path = real.join(n).to_string_lossy().into_owned();
         assert!(changed.contains(&path), "{n} not in {changed:?}");
     }
     assert_eq!(

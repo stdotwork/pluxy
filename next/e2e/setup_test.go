@@ -405,7 +405,7 @@ func TestSetupScansTheOtherCodingTools(t *testing.T) {
 	tools := []struct{ id, name, program, says, version, config string }{
 		{"gemini-cli", "Gemini CLI", "gemini", "0.73.0", "0.73.0", homeShown("~/.gemini/.env")},
 		{"aider", "Aider", "aider", "aider 0.86.2", "0.86.2", homeShown("~/.aider.conf.yml")},
-		{"crush", "Crush", "crush", "crush version v1.0.0", "1.0.0", crushConfigShown()},
+		{"crush", "Crush", "crush", "crush version v1.0.0", "1.0.0", homeShown("~/.config/crush/crush.json")},
 		{"kilo", "Kilo CLI", "kilo", "7.8.40", "7.8.40", homeShown("~/.config/kilo/kilo.jsonc")},
 	}
 
@@ -436,13 +436,6 @@ func TestSetupScansTheOtherCodingTools(t *testing.T) {
 			}
 		}
 	})
-}
-
-func crushConfigShown() string {
-	if runtime.GOOS == "windows" {
-		return `%LOCALAPPDATA%\crush\crush.json`
-	}
-	return "~/.config/crush/crush.json"
 }
 
 func TestSetupScansDesktopTools(t *testing.T) {

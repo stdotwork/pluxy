@@ -1006,6 +1006,7 @@ func TestConnectHonoursTheFolderVariablesOfTheTools(t *testing.T) {
 
 func TestHomePathKeepsNativeSeparatorsOutsideHome(t *testing.T) {
 	home := t.TempDir()
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
 	inHome := filepath.Join(home, ".claude", "settings.json")
 	if got := homePath(home, inHome); got != displayPath("~/.claude/settings.json") {
 		t.Errorf("homePath(inHome) = %q, want %q", got, displayPath("~/.claude/settings.json"))
@@ -1016,6 +1017,27 @@ func TestHomePathKeepsNativeSeparatorsOutsideHome(t *testing.T) {
 	}
 	if got := homePath(home, `\\?\`+outside); got != outside {
 		t.Errorf("homePath(extended) = %q, want %q", got, outside)
+	}
+}
+
+func TestHomePathNamesLocalAppDataOnWindows(t *testing.T) {
+	home := t.TempDir()
+	local := filepath.Join(home, "AppData", "Local")
+	hermes := filepath.Join(local, "hermes", "config.yaml")
+	for _, tc := range []struct{ goos, local, want string }{
+		{"windows", local, `%LOCALAPPDATA%\hermes\config.yaml`},
+		{"windows", " " + local + " ", `%LOCALAPPDATA%\hermes\config.yaml`},
+		{"windows", "", `%USERPROFILE%\AppData\Local\hermes\config.yaml`},
+		{"windows", filepath.Join("AppData", "Local"), `%USERPROFILE%\AppData\Local\hermes\config.yaml`},
+		{"linux", local, "~/AppData/Local/hermes/config.yaml"},
+	} {
+		if got := homePathOn(tc.goos, home, tc.local, hermes); got != tc.want {
+			t.Errorf("homePathOn(%s, LOCALAPPDATA=%q) = %q, want %q", tc.goos, tc.local, got, tc.want)
+		}
+	}
+	inside := filepath.Join(local, "Temp", "home")
+	if got, want := homePathOn("windows", inside, local, filepath.Join(inside, ".pi", "agent", "pluxy.json")), `%USERPROFILE%\.pi\agent\pluxy.json`; got != want {
+		t.Errorf("homePathOn(a home inside LOCALAPPDATA) = %q, want %q", got, want)
 	}
 }
 

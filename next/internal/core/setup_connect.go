@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -369,16 +370,36 @@ func callTool(ctx context.Context, tool *host.AppTool, op string, input map[stri
 }
 
 func homePath(home, p string) string {
+	return homePathOn(runtime.GOOS, home, os.Getenv("LOCALAPPDATA"), p)
+}
+
+func homePathOn(goos, home, localAppData, p string) string {
 	if unc, ok := strings.CutPrefix(p, `\\?\UNC\`); ok {
 		p = `\\` + unc
 	}
 	p = strings.TrimPrefix(p, `\\?\`)
-	for _, h := range []string{home, evalOr(home)} {
-		if rel, err := filepath.Rel(h, p); err == nil && filepath.IsLocal(rel) {
-			return displayPath("~/" + filepath.ToSlash(rel))
-		}
+	var inLocal string
+	var underLocal bool
+	if local := strings.TrimSpace(localAppData); goos == "windows" && filepath.IsAbs(local) {
+		inLocal, underLocal = pathUnder(local, p)
+	}
+	inHome, underHome := pathUnder(home, p)
+	switch {
+	case underLocal && (!underHome || len(inLocal) < len(inHome)):
+		return `%LOCALAPPDATA%\` + strings.ReplaceAll(inLocal, "/", `\`)
+	case underHome:
+		return displayPathOn(goos, "~/"+inHome)
 	}
 	return filepath.Clean(p)
+}
+
+func pathUnder(dir, p string) (string, bool) {
+	for _, d := range []string{dir, evalOr(dir)} {
+		if rel, err := filepath.Rel(d, p); err == nil && filepath.IsLocal(rel) {
+			return filepath.ToSlash(rel), true
+		}
+	}
+	return "", false
 }
 
 func evalOr(p string) string {
