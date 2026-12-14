@@ -1,3 +1,4 @@
+mod agent;
 mod base;
 mod checks;
 mod folder;
@@ -10,6 +11,7 @@ pub mod yaml;
 #[cfg(test)]
 mod tests;
 
+pub use agent::{apply_agent_tools, clear_agent_tools, AgentTools, AGENT_TOOLS};
 pub use base::Base;
 pub use checks::{check_base_url, check_base_url_with, check_key, check_key_with};
 pub use folder::{make_folder, require_folder};

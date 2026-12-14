@@ -393,6 +393,11 @@ var commandExamples = map[string][]example{
 		{"pluxy tool connect claude-code", "point Claude Code on this computer at pluxy; the old settings are kept"},
 		{"pluxy tool connect codex --model gpt-6.1", "connect Codex, starting with this model"},
 		{"pluxy tool connect --all", "point every connected tool that still has pluxy's old address at the current one"},
+		{"pluxy tool connect codex --agent-tools=false", "connect Codex without adding pluxy mcp as its MCP server"},
+	},
+	"tool agent-tools": {
+		{"pluxy tool agent-tools claude-code off", "take pluxy mcp out of Claude Code's MCP servers and permissions; it stays connected"},
+		{"pluxy tool agent-tools codex on", "add pluxy mcp to Codex again, its read-only tools approved"},
 	},
 	"tool disconnect": {
 		{"pluxy tool disconnect claude-code", "put Claude Code's settings back as they were"},

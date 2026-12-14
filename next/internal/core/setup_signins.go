@@ -157,7 +157,7 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string)
 			return left(found.client + " renewed the sign-in while pluxy took it, and taking the renewed one failed: " + c.scrub(ierr.Error()))
 		}
 	}
-	conn, err := c.ConnectClient(ctx, found.client, "", "")
+	conn, err := c.ConnectClient(ctx, found.client, "", "", nil)
 	if err != nil {
 		return left("pluxy took the sign-in but could not point " + found.client + " at pluxy: " + c.scrub(err.Error()))
 	}

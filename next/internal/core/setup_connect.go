@@ -28,9 +28,10 @@ import (
 )
 
 const (
-	toolRecordFormat = 1
-	toolRecordsDir   = "tools"
-	toolDataDir      = "tool-data"
+	toolRecordFormat      = 1
+	toolRecordAgentFormat = 2
+	toolRecordsDir        = "tools"
+	toolDataDir           = "tool-data"
 )
 
 var errAddonNotInstalled = errors.New("the add-on is not installed")
@@ -67,6 +68,8 @@ type toolRecord struct {
 
 	AddonInstalled bool `json:"addon_installed,omitempty"`
 
+	AgentTools *agentToolsRecord `json:"agent_tools,omitempty"`
+
 	Files []legacyToolFile `json:"files,omitempty"`
 }
 
@@ -95,7 +98,7 @@ func parseToolRecord(tool string, b []byte) (*toolRecord, error) {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("reading what pluxy kept of connecting %s: %v", tool, err)
 	}
-	if r.Format > toolRecordFormat || r.Tool != tool {
+	if r.Format > toolRecordAgentFormat || r.Tool != tool {
 		return nil, fmt.Errorf("what pluxy kept of connecting %s has format %d; this pluxy does not read it", tool, r.Format)
 	}
 	return &r, nil
@@ -153,6 +156,11 @@ func (m *setupManager) markConnect(clients []management.SetupClient) {
 		c := &clients[i]
 		c.CanConnect = connectable(c.ID) && c.State != management.ClientStateRefused && c.State != management.ClientStateUnchecked
 		c.ConnectedByPluxy = connectable(c.ID) && m.hasRecord(c.ID)
+		var rec *toolRecord
+		if c.ConnectedByPluxy {
+			rec, _ = m.record(c.ID)
+		}
+		c.AgentTools = agentToolsState(c.ID, rec)
 	}
 }
 
@@ -479,10 +487,13 @@ func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (
 	return reply, nil
 }
 
-func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (management.ClientConnection, error) {
+func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, agentTools *bool) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
 		return management.ClientConnection{}, err
+	}
+	if agentTools != nil && *agentTools && !agentToolsSupported(id) {
+		return management.ClientConnection{}, unsupportedAgentTools(client.Name)
 	}
 	c.setup.toolsMu.Lock()
 	defer c.setup.toolsMu.Unlock()
@@ -521,6 +532,24 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	defer func() {
 		if !had && !keep {
 			c.removeAddon(id)
+		}
+	}()
+	hadTools := rec != nil && rec.AgentTools != nil
+	wantTools := agentToolsSupported(id) && (agentTools == nil && (rec == nil || hadTools) || agentTools != nil && *agentTools)
+	var toolFiles []management.ClientConnectionFile
+	if hadTools {
+		if toolFiles, err = c.clearAgentTools(ctx, prog, client.Name); err != nil {
+			return management.ClientConnection{}, err
+		}
+		rec.AgentTools, rec.Format = nil, toolRecordFormat
+		if err := c.setup.saveRecord(id, rec); err != nil {
+			return management.ClientConnection{}, err
+		}
+	}
+	connected := false
+	defer func() {
+		if hadTools && !connected {
+			c.putBackAgentTools(ctx, prog, id, client.Name)
 		}
 	}()
 	p, err := previewMaking(ctx, prog, map[string]any{"base_url": baseURL})
@@ -582,10 +611,25 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 		return management.ClientConnection{}, &editError{http.StatusServiceUnavailable, "unavailable",
 			err.Error() + "; whether it wrote the files is unknown, so the client key it was given stays"}
 	}
+	connected = true
 	reply := management.ClientConnection{KeyMade: made, Model: model, Files: connectedFiles(home, p.Targets, out), Replaced: replaced}
 	if rec != nil && rec.KeyID != "" && rec.KeyID != keyID && !c.keyInRecords(rec.KeyID) {
 		c.removeClientKey(rec.KeyID, false)
 	}
+	if wantTools {
+		entry, files, err := c.applyAgentTools(ctx, prog, client.Name)
+		if err != nil {
+			reply.AgentToolsProblem = err.Error()
+			log.Printf("setup: connected %s, but adding pluxy's agent tools failed: %v", client.Name, err)
+		} else {
+			next.AgentTools, next.Format = entry, toolRecordAgentFormat
+			if err := c.setup.saveRecord(id, next); err != nil {
+				return management.ClientConnection{}, err
+			}
+			toolFiles = files
+		}
+	}
+	reply.Files = mergeFiles(reply.Files, toolFiles)
 	log.Printf("setup: connected %s with %s: %s; its add-on keeps the files as they were, for disconnect", client.Name, prog.ID, joinPaths(reply.Files))
 	coreURL := coreAddress(listen, tlsEnable)
 	c.setup.refreshClient(ctx, id, home, coreURL)
@@ -659,6 +703,16 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	if err != nil {
 		return management.ClientConnection{}, &editError{http.StatusInternalServerError, "internal", "core's own address is not known: " + err.Error()}
 	}
+	var toolFiles []management.ClientConnectionFile
+	if rec.AgentTools != nil {
+		if toolFiles, err = c.clearAgentTools(ctx, prog, client.Name); err != nil {
+			return management.ClientConnection{}, err
+		}
+		rec.AgentTools, rec.Format = nil, toolRecordFormat
+		if err := c.setup.saveRecord(id, rec); err != nil {
+			return management.ClientConnection{}, err
+		}
+	}
 	p, err := previewTool(ctx, prog, map[string]any{"base_url": baseURL})
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
@@ -686,6 +740,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		}
 		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
 	}
+	reply.Files = mergeFiles(reply.Files, toolFiles)
 	if err := c.setup.saveRecord(id, nil); err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
@@ -798,8 +853,9 @@ func (c *Core) handleConnect(m *server.Management) {
 	}
 	m.Handle("POST /setup/clients/{id}/connect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Label string `json:"label"`
-			Model string `json:"model"`
+			Label      string `json:"label"`
+			Model      string `json:"model"`
+			AgentTools *bool  `json:"agent_tools"`
 		}
 		if !respond.ReadOptional(w, r, &req) {
 			return
@@ -816,7 +872,7 @@ func (c *Core) handleConnect(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
-		v, err := c.ConnectClient(r.Context(), r.PathValue("id"), label, model)
+		v, err := c.ConnectClient(r.Context(), r.PathValue("id"), label, model, req.AgentTools)
 		reply(w, v, err)
 	})
 	m.Handle("POST /setup/clients/{id}/models", func(w http.ResponseWriter, r *http.Request) {
@@ -853,5 +909,6 @@ func (c *Core) handleConnect(m *server.Management) {
 		v, err := c.DisconnectClient(r.Context(), r.PathValue("id"))
 		reply(w, v, err)
 	})
+	c.handleAgentTools(m)
 	c.handleToolTest(m)
 }

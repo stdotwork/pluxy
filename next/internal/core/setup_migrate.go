@@ -81,7 +81,7 @@ func (c *Core) movePiNames(ctx context.Context) error {
 	if err != nil || !moves {
 		return err
 	}
-	r, err := c.ConnectClient(ctx, "pi", "", "")
+	r, err := c.ConnectClient(ctx, "pi", "", "", nil)
 	if err != nil {
 		return err
 	}
