@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/management"
@@ -174,6 +175,13 @@ func setupCommands() []command {
 			run: runImportCPA,
 		},
 		{
+			words:    "client list",
+			routes:   []string{"POST /setup/scan", "GET /setup", "GET /setup/clients/{id}/paste"},
+			summary:  "the coding tools pluxy knows: whether each is on this computer, whether it is connected, the model it starts with and its config file",
+			readOnly: true,
+			run:      runClientList,
+		},
+		{
 			words:   "client show",
 			args:    []string{"tool"},
 			routes:  []string{"GET /setup/clients/{id}/paste"},
@@ -217,6 +225,80 @@ func setupCommands() []command {
 			run: runClientTest,
 		},
 	}
+}
+
+type clientListRow struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Found            bool   `json:"found"`
+	Connected        bool   `json:"connected"`
+	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
+	State            string `json:"state"`
+	Model            string `json:"model,omitempty"`
+	Config           string `json:"config"`
+}
+
+func runClientList(x *invocation) error {
+	var s management.Setup
+	if _, err := x.client.Call(x.ctx, http.MethodPost, "/setup/scan", nil, nil, &s); err != nil {
+		return err
+	}
+	for i := 0; s.Scanning && i < walkScanTries; i++ {
+		select {
+		case <-x.ctx.Done():
+			return x.ctx.Err()
+		case <-time.After(walkScanEvery):
+		}
+		if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup", nil, nil, &s); err != nil {
+			return err
+		}
+	}
+	if s.Scanning {
+		x.eprintf("pluxy is still looking for coding tools; this list is from its last look.\n")
+	}
+	rows := make([]clientListRow, 0, len(s.Found.Clients))
+	for _, c := range s.Found.Clients {
+		row := clientListRow{ID: c.ID, Name: cmpOr(c.Name, c.ID), Found: c.Installed, Connected: c.State == management.ClientStateConfigured,
+			ConnectedByPluxy: c.ConnectedByPluxy, State: c.State, Config: c.Config}
+		if c.ConnectedByPluxy {
+			var p management.ClientPaste
+			if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup/clients/"+url.PathEscape(c.ID)+"/paste", nil, nil, &p); err != nil {
+				return err
+			}
+			row.Model = p.Model
+		}
+		rows = append(rows, row)
+	}
+	if x.json {
+		b, err := json.Marshal(map[string]any{"clients": rows})
+		if err != nil {
+			return err
+		}
+		x.printf("%s\n", b)
+		return nil
+	}
+	table := [][]string{{"TOOL", "NAME", "FOUND", "CONNECTED", "MODEL", "CONFIG"}}
+	for _, r := range rows {
+		table = append(table, []string{r.ID, x.cell(r.Name), yesNo(r.Found), connectedWord(r), dash(x.cell(r.Model)), x.cell(r.Config)})
+	}
+	x.table(table)
+	return nil
+}
+
+func connectedWord(r clientListRow) string {
+	switch {
+	case r.Connected && r.ConnectedByPluxy:
+		return "yes"
+	case r.Connected:
+		return "yes, set up by hand"
+	case r.State == management.ClientStateNeedsUpdate:
+		return "points elsewhere"
+	case r.State == management.ClientStateRefused:
+		return "can't change"
+	case r.State == management.ClientStateUnchecked:
+		return "not checked"
+	}
+	return "no"
 }
 
 func runClientTest(x *invocation) error {
