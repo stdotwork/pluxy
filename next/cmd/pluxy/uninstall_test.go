@@ -492,7 +492,10 @@ func TestUninstallRemovesTheFoldersExtensionsLeftBehind(t *testing.T) {
 
 func TestUninstallFromAnUnpackedFolderRemovesTheKeptEarlierVersionAndNamesTheFolder(t *testing.T) {
 	noService(t)
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	name := "pluxy"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
