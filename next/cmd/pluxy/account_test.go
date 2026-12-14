@@ -463,6 +463,7 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 						map[string]any{"id": "five_hour", "label": "5-hour limit", "used_percent": 42, "resets_at": 4_000_000_000},
 						map[string]any{"id": "weekly", "label": "Weekly limit", "used_percent": 7, "resets_at": 4_000_086_400},
 						map[string]any{"id": "review", "label": "Code review", "used_percent": 90, "feature": true},
+						map[string]any{"id": "extra_usage", "label": "Extra usage", "used_percent": 84, "paid": true},
 					}}}},
 			map[string]any{"id": "spare", "public_id": "acc_2", "extension": "test/ext", "source": "login",
 				"state": "active", "health": map[string]any{"state": "cooling", "until": "2026-11-21T10:00:00Z", "why": "rate limited"}},
@@ -1432,8 +1433,8 @@ func TestCLIAccountMethodsAndList(t *testing.T) {
 		!strings.Contains(out, "cooling") || !strings.Contains(out, "rate limited") {
 		t.Fatalf("account list: code=%d out=%q err=%q, want the name column", code, out, errOut)
 	}
-	if !strings.Contains(out, "58% left (5-hour limit)") || strings.Contains(out, "Code review") {
-		t.Fatalf("account list: %q, want the tightest window as left%%, not a feature's", out)
+	if !strings.Contains(out, "58% left (5-hour limit)") || strings.Contains(out, "Code review") || strings.Contains(out, "Extra usage") {
+		t.Fatalf("account list: %q, want the tightest window as left%%, not a feature's or a paid budget's", out)
 	}
 }
 
