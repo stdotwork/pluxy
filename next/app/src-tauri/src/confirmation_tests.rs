@@ -37,11 +37,8 @@ fn change_metadata(path: &Path) {
 fn remove(dir: &Path) {
     #[cfg(windows)]
     for e in fs::read_dir(dir).unwrap().flatten() {
-        let mut p = e.metadata().unwrap().permissions();
-        if p.readonly() {
-            #[allow(clippy::permissions_set_readonly_false)]
-            p.set_readonly(false);
-            fs::set_permissions(e.path(), p).unwrap();
+        if e.metadata().unwrap().permissions().readonly() {
+            crate::removal::clear_read_only(&e.path());
         }
     }
     fs::remove_dir_all(dir).unwrap();

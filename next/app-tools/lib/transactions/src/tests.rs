@@ -1855,9 +1855,10 @@ fn a_file_held_open_or_read_only_is_left_as_it_was() {
         "{e}"
     );
     drop(held);
-    let mut ro = std::fs::metadata(&a).unwrap().permissions();
+    let writable = std::fs::metadata(&a).unwrap().permissions();
+    let mut ro = writable.clone();
     ro.set_readonly(true);
-    std::fs::set_permissions(&a, ro.clone()).unwrap();
+    std::fs::set_permissions(&a, ro).unwrap();
     let p = pins(&tx, "s", &sel);
     let e = tx
         .apply("s", &p, &values(json!({"x": 1})), &Json, &mut none)
@@ -1867,9 +1868,7 @@ fn a_file_held_open_or_read_only_is_left_as_it_was() {
         ("{}\n".into(), vec!["a.json".into()]),
         "{e}"
     );
-    #[allow(clippy::permissions_set_readonly_false)]
-    ro.set_readonly(false);
-    std::fs::set_permissions(&a, ro).unwrap();
+    std::fs::set_permissions(&a, writable).unwrap();
     let p = pins(&tx, "s", &sel);
     tx.apply("s", &p, &values(json!({"x": 1})), &Json, &mut none)
         .unwrap();

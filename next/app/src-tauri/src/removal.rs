@@ -372,7 +372,7 @@ fn remove_one(path: &Path, meta: &std::fs::Metadata) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-fn clear_read_only(path: &Path) {
+pub(crate) fn clear_read_only(path: &Path) {
     use windows_sys::Win32::Storage::FileSystem::{SetFileAttributesW, FILE_ATTRIBUTE_NORMAL};
     let wide = crate::wide::os(path.as_os_str());
     unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_NORMAL) };
