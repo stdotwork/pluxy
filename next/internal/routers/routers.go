@@ -95,8 +95,6 @@ var (
 	modelName  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 )
 
-func ValidModelName(name string) bool { return modelName.MatchString(name) }
-
 func (d Decls) Empty() bool { return len(d.Strategies) == 0 && len(d.Models) == 0 }
 
 func Check(d Decls) error {
