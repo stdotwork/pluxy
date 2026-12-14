@@ -157,6 +157,53 @@ describe("models pluxy serves", () => {
     });
   });
 
+  test("each tier matches the newest served Claude model of that tier, even on a 4.x pool", () => {
+    const only = (...served: string[]) => withServedModels(fresh(), served).models;
+    expect(only("claude-haiku-4-5", "claude-opus-4-6", "claude-sonnet-4-6")).toEqual({
+      opus: "claude-opus-4-6",
+      sonnet: "claude-sonnet-4-6",
+      haiku: "claude-haiku-4-5",
+      fable: "",
+    });
+    expect(
+      only(
+        "claude-3-5-haiku-20241022",
+        "claude-haiku-4-5",
+        "claude-opus-4-5",
+        "claude-opus-4-6-20260115",
+        "claude-opus-4-6",
+        "claude-opus-4-6-thinking",
+        "claude-sonnet-4-5",
+        "claude-sonnet-4-6",
+      ),
+    ).toEqual({
+      opus: "claude-opus-4-6",
+      sonnet: "claude-sonnet-4-6",
+      haiku: "claude-haiku-4-5",
+      fable: "",
+    });
+    expect(only("claude-opus-4-6", "claude-haiku-4-5")).toEqual({
+      opus: "claude-opus-4-6",
+      sonnet: "claude-opus-4-6",
+      haiku: "claude-haiku-4-5",
+      fable: "",
+    });
+  });
+
+  test("tiers prefer models from Claude's own provider when pluxy serves them", () => {
+    const got = withServedModels(
+      fresh(),
+      ["claude-opus-4-6", "claude-sonnet-4-6"],
+      ["claude-sonnet-4-6"],
+    ).models;
+    expect(got).toEqual({
+      opus: "claude-sonnet-4-6",
+      sonnet: "claude-sonnet-4-6",
+      haiku: "claude-sonnet-4-6",
+      fable: "",
+    });
+  });
+
   test("a model the file names itself stays, served or not", () => {
     const f = withRoleModel(fresh(), "opus", "my-opus");
     expect(withServedModels(f, ["claude-sonnet-5-5"]).models).toEqual({
