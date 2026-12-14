@@ -16,9 +16,12 @@ import (
 const openCodeSchema = "https://opencode.ai/config.json"
 
 const (
-	piAdapterFolder  = "pluxy-cliproxyapi-provider"
-	piAdapterMarker  = ".pluxy-adapter.json"
-	piAdapterPackage = "pluxy/pi-setup"
+	piAdapterFolder    = "pluxy-provider"
+	piOldAdapterFolder = "pluxy-cliproxyapi-provider"
+	piAdapterMarker    = ".pluxy-adapter.json"
+	piAdapterPackage   = "pluxy/pi-setup"
+	piConfigFile       = "pluxy.json"
+	piProvider         = "pluxy"
 )
 
 func codexBaseURL(address string) string {
@@ -135,10 +138,10 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 	case "pi":
 		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{
-			{displayPath("~/.pi/agent/cliproxyapi.json"), prettyJSON(map[string]string{"baseUrl": piBaseURL(base), "apiKey": key})},
+			{displayPath("~/.pi/agent/" + piConfigFile), prettyJSON(map[string]string{"baseUrl": piBaseURL(base), "apiKey": key})},
 			{displayPath("~/.pi/agent/settings.json"), prettyJSON(map[string]any{
 				"packages":        []string{"./" + piAdapterFolder},
-				"defaultProvider": "cliproxyapi",
+				"defaultProvider": piProvider,
 				"defaultModel":    m,
 			})},
 		}

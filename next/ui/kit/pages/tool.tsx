@@ -69,9 +69,11 @@ const t = strings("tool", {
   testOk: "{model} answered in {seconds} s.",
   seeInRequests: "See it in Requests",
   testFailed: "The test request failed: {reason}.",
+  testFailedCut: "The test request failed: {reason}",
   testAnswered: "pluxy answered {status}",
   testFixAuth: "{tool}'s key is not one pluxy accepts. Connect it again to give it a new one.",
   testFixModel: "No account serves {model}. Pick another model and connect again.",
+  testFixModelShort: "Pick another model and connect again.",
   testFixBusy: "Every account that serves {model} is busy or out of quota right now. Try again later.",
   testMissing: "pluxy sent back no result. Try again.",
   byHandHeading: "Set it up by hand",
@@ -135,7 +137,11 @@ type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; mes
 
 function fixSentence(result: ClientTest, tool: string): string | undefined {
   if (result.status === 401 || result.status === 403) return t("testFixAuth", { tool });
-  if (result.status === 404) return t("testFixModel", { model: result.model });
+  if (result.status === 404) {
+    return result.error?.includes(result.model)
+      ? t("testFixModelShort")
+      : t("testFixModel", { model: result.model });
+  }
   if (result.status === 429 || result.status === 503) return t("testFixBusy", { model: result.model });
   return undefined;
 }
@@ -201,11 +207,12 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
     );
   }
   const reason = r.error ? p.text(r.error).replace(/[.\s]+$/, "") : t("testAnswered", { status: r.status });
+  const headline = reason.endsWith("…") ? t("testFailedCut", { reason }) : t("testFailed", { reason });
   const fix = fixSentence(r, props.tool);
   return (
     <div ref={ref} tabIndex={-1} role="status" class="tool-test-line" data-part="tool-test-line">
       <Notice tone="danger">
-        <span>{t("testFailed", { reason })}</span>
+        <span>{headline}</span>
         {fix && <span>{fix}</span>}
       </Notice>
     </div>

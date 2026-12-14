@@ -17,19 +17,36 @@ type bundledFollowed struct {
 }
 
 func (c *Core) startFollowingBuild() {
+	done := make(chan struct{})
+	c.builtFollow = done
 	if c.opts.SafeMode || c.opts.Bundled == "" || c.opts.BundledDigest == "" {
+		close(done)
 		return
 	}
 	file := &stateFile{path: filepath.Join(StateDir(c.opts.ConfigPath), bundledFileName), version: 1, what: "packages that come with pluxy"}
 	var last bundledFollowed
 	if file.load(&last) && last.Digest == c.opts.BundledDigest {
+		close(done)
 		return
 	}
 	c.upkeep.running.Go(func() {
+		defer close(done)
 		if c.followBuild(c.bgCtx) {
 			file.save(bundledFollowed{Digest: c.opts.BundledDigest})
 		}
 	})
+}
+
+func (c *Core) buildFollowed(ctx context.Context) bool {
+	if c.builtFollow == nil {
+		return true
+	}
+	select {
+	case <-c.builtFollow:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func fromBundled(p packages.Installed) bool {

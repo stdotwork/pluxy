@@ -463,6 +463,13 @@ test("test request failure shows the error and the right fix sentence for each s
       fix: "No account serves claude-sonnet-4-5. Pick another model and connect again.",
     },
     {
+      status: 404,
+      error:
+        'no account serves model "claude-sonnet-4-5". pluxy serves: claude-opus-5-5, gpt-6.1-sol and 9 more (pluxy model list shows them all). Set the…',
+      fix: "Pick another model and connect again.",
+      notFix: "No account serves claude-sonnet-4-5.",
+    },
+    {
       status: 429,
       error: "rate limited",
       fix: "Every account that serves claude-sonnet-4-5 is busy or out of quota right now. Try again later.",
@@ -505,7 +512,9 @@ test("test request failure shows the error and the right fix sentence for each s
     await click(button(m.root, "Send a test request"));
     const line = byPart(m.root, "tool-test-line")[0] as FakeNode;
     const expectedReason = (c.error ?? `pluxy answered ${c.status}`).replace(/\.$/, "");
-    expect(line.textContent).toContain(`The test request failed: ${expectedReason}.`);
+    const ending = expectedReason.endsWith("…") ? "" : ".";
+    expect(line.textContent).toContain(`The test request failed: ${expectedReason}${ending}`);
+    expect(line.textContent).not.toContain("….");
     if (c.fix) expect(line.textContent).toContain(c.fix);
     if (c.notFix) expect(line.textContent).not.toContain(c.notFix);
     await m.unmount();

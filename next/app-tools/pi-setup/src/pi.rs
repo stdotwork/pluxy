@@ -3,12 +3,14 @@ use pluxy_secret::Secret;
 use pluxy_transactions::{merge_value, Json, Merge};
 use serde_json::{json, Map, Value};
 
-pub const FOLDER: &str = "pluxy-cliproxyapi-provider";
-pub const ENTRY: &str = "./pluxy-cliproxyapi-provider";
+pub const FOLDER: &str = "pluxy-provider";
+pub const ENTRY: &str = "./pluxy-provider";
+
+pub const OLD_FOLDER: &str = "pluxy-cliproxyapi-provider";
 
 const LEGACY: &str = "npm:@router-for-me/pi-cliproxyapi-provider";
 
-pub const PROVIDER: &str = "cliproxyapi";
+pub const PROVIDER: &str = "pluxy";
 
 pub struct Settings {
     pub base_url: String,
@@ -50,11 +52,15 @@ fn source(entry: &Value) -> Option<&str> {
     }
 }
 
-pub fn is_ours(entry: &Value) -> bool {
+fn names(entry: &Value, folder: &str) -> bool {
     source(entry).is_some_and(|s| {
         let s = s.trim().trim_end_matches('/');
-        s.strip_prefix("./").unwrap_or(s) == FOLDER
+        s.strip_prefix("./").unwrap_or(s) == folder
     })
+}
+
+pub fn is_ours(entry: &Value) -> bool {
+    names(entry, FOLDER) || names(entry, OLD_FOLDER)
 }
 
 pub fn is_legacy(entry: &Value) -> bool {
@@ -82,29 +88,42 @@ fn settings_object(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
     Ok(m)
 }
 
-fn config_object(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
-    const NAME: &str = "cliproxyapi.json";
-    let m = object(bytes, NAME)?;
+pub const CONFIG: &str = "pluxy.json";
+pub const OLD_CONFIG: &str = "cliproxyapi.json";
+
+fn named_config(bytes: Option<&[u8]>, name: &str) -> Result<Map<String, Value>, Error> {
+    let m = object(bytes, name)?;
     for k in ["baseUrl", "apiKey", "providerId"] {
-        string_or_absent(&m, k, NAME)?;
+        string_or_absent(&m, k, name)?;
     }
     Ok(m)
 }
 
-pub fn check_files(config: Option<&[u8]>, settings: Option<&[u8]>) -> Result<(), Error> {
-    config_object(config)?;
+fn config_object(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
+    named_config(bytes, CONFIG)
+}
+
+pub fn check_files(
+    config: Option<&[u8]>,
+    settings: Option<&[u8]>,
+    name: &str,
+) -> Result<(), Error> {
+    named_config(config, name)?;
     settings_object(settings).map(|_| ())
 }
 
-/// A `CLIPROXYAPI_PROVIDER_ID` in Pi's environment would win
+/// A `PLUXY_PI_PROVIDER_ID` in Pi's environment would win
 pub fn provider_of(config: Option<&[u8]>) -> Result<String, Error> {
-    let m = config_object(config)?;
-    Ok(m.get("providerId")
+    config_object(config).map(|m| provider_in(&m))
+}
+
+fn provider_in(m: &Map<String, Value>) -> String {
+    m.get("providerId")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .unwrap_or(PROVIDER)
-        .to_string())
+        .to_string()
 }
 
 pub fn base_url_of(base: &str) -> String {
@@ -131,9 +150,9 @@ pub fn apply_settings(
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|e| !is_legacy(e))
+        .filter(|e| !is_legacy(e) && !names(e, OLD_FOLDER))
         .collect();
-    if !packages.iter().any(is_ours) {
+    if !packages.iter().any(|e| names(e, FOLDER)) {
         packages.push(json!(ENTRY));
     }
     m.insert("packages".into(), Value::Array(packages));
@@ -154,11 +173,11 @@ pub fn uninstall_settings(before: Option<&[u8]>) -> Result<Option<Vec<u8>>, Erro
     Json::render(&Value::Object(m)).map(Some)
 }
 
-pub fn registered(settings: Option<&[u8]>) -> Result<bool, Error> {
+pub fn registered(settings: Option<&[u8]>, folder: &str) -> Result<bool, Error> {
     Ok(settings_object(settings)?
         .get("packages")
         .and_then(Value::as_array)
-        .is_some_and(|p| p.iter().any(is_ours)))
+        .is_some_and(|p| p.iter().any(|e| names(e, folder))))
 }
 
 pub fn read_back(
@@ -166,12 +185,13 @@ pub fn read_back(
     settings: Option<&[u8]>,
     base_url: Option<&str>,
     adapter_ready: bool,
+    name: &str,
 ) -> Result<Value, Error> {
-    let c = config_object(config)?;
+    let c = named_config(config, name)?;
     let st = settings_object(settings)?;
-    let provider = provider_of(config)?;
+    let provider = provider_in(&c);
     let packages = st.get("packages").and_then(Value::as_array);
-    let registered = packages.is_some_and(|p| p.iter().any(is_ours));
+    let registered = packages.is_some_and(|p| p.iter().any(|e| names(e, FOLDER)));
     let legacy = packages.is_some_and(|p| p.iter().any(is_legacy));
     let file_url = c.get("baseUrl").and_then(Value::as_str);
     let key_set = c

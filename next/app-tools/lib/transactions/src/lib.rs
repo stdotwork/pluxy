@@ -610,10 +610,10 @@ impl<'a> Transactions<'a> {
                 &from,
                 c.after.as_deref(),
                 c.after_mode.as_ref(),
-                if op == "apply" {
-                    WriteMode::OwnerOnly
-                } else {
-                    WriteMode::Keep
+                match op {
+                    "apply" => WriteMode::OwnerOnly,
+                    "clear" | "restore" => WriteMode::Restore,
+                    _ => WriteMode::Keep,
                 },
             ) {
                 Ok(id) => {

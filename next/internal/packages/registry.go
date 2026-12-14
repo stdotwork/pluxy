@@ -102,6 +102,13 @@ var SetupPickOrder = []string{
 	"pluxy/opencode",
 	"pluxy/pi-setup",
 	"pluxy/omp-setup",
+	"pluxy/claude-desktop",
+	"pluxy/grok-setup",
+	"pluxy/hermes-setup",
+	"pluxy/gemini-setup",
+	"pluxy/aider-setup",
+	"pluxy/crush-setup",
+	"pluxy/kilo-setup",
 	"pluxy/cache-keeper",
 }
 

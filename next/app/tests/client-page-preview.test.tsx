@@ -168,7 +168,7 @@ const pages: PageCase[] = [
   },
   {
     name: "Pi",
-    targets: folderTargets("cliproxyapi.json", "settings.json", "cliproxyapi-models.json"),
+    targets: folderTargets("pluxy.json", "settings.json", "pluxy-models.json"),
     page: () => <PiPage />,
     pick: "In a folder",
     field: "Folder",
