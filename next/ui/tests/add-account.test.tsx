@@ -417,7 +417,7 @@ test("each way says what it is for, and ways most people never need wait under O
           {
             extension: "pluxy/codex",
             methods: [
-              codex("browser", "ChatGPT in your browser", "Sign in as the Codex CLI does."),
+              codex("browser", "ChatGPT in your browser", "Sign in as Codex does."),
               codex("siwc", "ChatGPT for other apps", "Names pluxy as the app using your plan.", true),
             ],
           },
@@ -428,7 +428,7 @@ test("each way says what it is for, and ways most people never need wait under O
   const page = await w.mount(<AddAccountPage />);
   const [main] = all(page.root, "ul").filter((u) => attr(u, "aria-label") === "Ways to add it");
   expect(main?.textContent).toContain("ChatGPT in your browser");
-  expect(main?.textContent).toContain("Sign in as the Codex CLI does.");
+  expect(main?.textContent).toContain("Sign in as Codex does.");
   expect(main?.textContent).not.toContain("ChatGPT for other apps");
   const [more] = withAttr(page.root, "data-part", "method-more");
   expect(all(more as FakeNode, "summary")[0]?.textContent).toBe("1 other way");

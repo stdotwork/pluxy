@@ -803,8 +803,8 @@ var setupSuggestions = append([]setupSuggestion{
 	{pick: "pluxy/claude", client: "claude-code", signIn: "pluxy/claude", because: "Claude Code is installed and signed in on this computer"},
 	{pick: "pluxy/claude", client: "claude-code", because: "Claude Code is installed on this computer"},
 	{pick: "pluxy/claude", signIn: "pluxy/claude", because: "Claude Code is signed in on this computer"},
-	{pick: "pluxy/codex", client: "codex", signIn: "pluxy/codex", because: "Codex CLI is installed and Codex is signed in on this computer"},
-	{pick: "pluxy/codex", client: "codex", because: "Codex CLI is installed on this computer"},
+	{pick: "pluxy/codex", client: "codex", signIn: "pluxy/codex", because: "Codex is installed and signed in on this computer"},
+	{pick: "pluxy/codex", client: "codex", because: "Codex is installed on this computer"},
 	{pick: "pluxy/codex", signIn: "pluxy/codex", because: "Codex is signed in on this computer"},
 }, addOnSuggestions()...)
 
@@ -965,7 +965,7 @@ var clientSpecs = []clientProbeSpec{
 	},
 	{
 		id:      "codex",
-		name:    "Codex CLI",
+		name:    "Codex",
 		program: "codex",
 		paths: func(home string) []string {
 			return []string{filepath.Join(home, ".local", "bin", exeName("codex"))}

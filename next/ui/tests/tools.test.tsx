@@ -34,7 +34,7 @@ const client = (id: string, name: string, more: Partial<SetupClient> = {}): Setu
 });
 
 const CLAUDE = client("claude-code", "Claude Code");
-const CODEX = client("codex", "Codex CLI");
+const CODEX = client("codex", "Codex");
 const GONE = client("opencode", "OpenCode", { installed: false });
 const DESKTOP = client("claude-desktop", "Claude Desktop", { state: "unchecked" });
 
@@ -315,7 +315,7 @@ test("every state shows its short status sentence and tone dot", async () => {
     clients: [
       client("pi", "Pi", { state: "configured" }),
       client("claude-code", "Claude Code", { state: "not-configured" }),
-      client("codex", "Codex CLI", { state: "needs-update" }),
+      client("codex", "Codex", { state: "needs-update" }),
       client("omp", "Oh My Pi", { state: "refused" }),
       client("opencode", "OpenCode", { installed: false }),
       client("claude-desktop", "Claude Desktop", { state: "unchecked" }),
@@ -334,13 +334,6 @@ test("every state shows its short status sentence and tone dot", async () => {
   check("Oh My Pi", "pluxy can't change its settings", "danger");
   check("OpenCode", "Not installed", "muted");
   check("Claude Desktop", "pluxy can't see how it's set up", "muted");
-});
-
-test("core's name Codex CLI reads Codex on the row", async () => {
-  const w = world();
-  const m = await w.mount(<ToolsPage />);
-  expect(m.text()).toContain("Codex");
-  expect(m.text()).not.toContain("Codex CLI");
 });
 
 test("with no tool installed it says so and opens Not found", async () => {
@@ -556,7 +549,7 @@ test("without extraTools one line says three tools are set up from the app; loca
 });
 
 test("a host's notes get the tools the page lists and show above and under the list", async () => {
-  const w = world({ clients: [CLAUDE, client("codex", "Codex CLI", { installed: false })] });
+  const w = world({ clients: [CLAUDE, client("codex", "Codex", { installed: false })] });
   let seen: string[] = [];
   const m = await w.mount(
     <ToolsPage
@@ -581,7 +574,7 @@ test("each row has one action at most per the action table", async () => {
   const w = world({
     clients: [
       CAN,
-      client("codex", "Codex CLI", { can_connect: true, state: "not-configured" }),
+      client("codex", "Codex", { can_connect: true, state: "not-configured" }),
       client("pi", "Pi", { can_connect: true, state: "configured", connected_by_pluxy: true }),
       client("omp", "Oh My Pi", { can_connect: true, state: "needs-update", connected_by_pluxy: true }),
       client("opencode", "OpenCode", { state: "not-configured" }),

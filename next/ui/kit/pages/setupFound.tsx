@@ -9,7 +9,6 @@ import { cpaFound, onComputer } from "./setup.helpers";
 import { addressWords } from "./setupImport";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ToolMark } from "./tools";
-import { toolName } from "./tools.helpers";
 
 const t = strings("setupFound", {
   title: "Here is what pluxy found",
@@ -109,7 +108,7 @@ export function FoundStep(props: { nav: SetupNav; options?: SetupOptions }) {
               <Row
                 key={client.id}
                 mark={<ToolMark id={client.id} name={client.name} />}
-                title={toolName(client)}
+                title={client.name}
                 detail={client.version ? t("version", { version: client.version }) : undefined}
                 state={
                   client.state === "configured" ? (

@@ -38,7 +38,7 @@ var callbackPortField = protocol.LoginInput{Name: sdk.CallbackPortInput, Label: 
 
 var loginMethods = []protocol.LoginMethod{
 	{Method: "browser", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "ChatGPT in your browser", Inputs: []protocol.LoginInput{callbackPortField},
-		About: "Sign in to ChatGPT in your browser, as the Codex CLI does. Every Codex feature works this way."},
+		About: "Sign in to ChatGPT in your browser, as Codex does. Every Codex feature works this way."},
 	{Method: "device", Kind: protocol.LoginDevice, Access: protocol.AccessSubscription, Label: "ChatGPT with a code",
 		About: "Get a code to enter on a phone or another computer, for a computer with no browser."},
 	{Method: "siwc", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "ChatGPT for other apps", Inputs: []protocol.LoginInput{callbackPortField}, More: true,

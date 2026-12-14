@@ -5,10 +5,6 @@ const PASTE_TOOLS: ReadonlySet<string> = new Set(["claude-code", "codex", "openc
 
 export const hasPasteText = (client: Pick<SetupClient, "id">) => PASTE_TOOLS.has(client.id);
 
-const TOOL_NAMES: Readonly<Record<string, string>> = { codex: "Codex" };
-
-export const toolName = (client: Pick<SetupClient, "id" | "name">) => TOOL_NAMES[client.id] ?? client.name;
-
 export type ToolMarkKind =
   | { kind: "provider"; extension: string }
   | { kind: "opencode" }

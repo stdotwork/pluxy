@@ -181,7 +181,7 @@ test("Found lists the installed tools with what each does, the loose sign-ins an
   const { m } = await mount({
     clients: [
       client("claude-code", "Claude Code", { version: "2.4.1" }),
-      client("codex", "Codex CLI", { state: "configured", version: "0.9.0" }),
+      client("codex", "Codex", { state: "configured", version: "0.9.0" }),
       client("opencode", "OpenCode", { installed: false }),
     ],
     signIns: [
@@ -908,7 +908,7 @@ test("Done summarises the pools and the connected tools", async () => {
   const { m } = await mount({
     picks: [CLAUDE_RUNS, { ...CODEX_PICK, installed: true }],
     accounts: [WORK, HOME, account("acc_00000009", { extension: "pluxy/codex" })],
-    clients: [CONNECTED, client("codex", "Codex CLI", { state: "configured" })],
+    clients: [CONNECTED, client("codex", "Codex", { state: "configured" })],
   });
   const summary = all(screen(m.root), "li").map((li) => li.textContent);
   expect(summary.some((s) => s.includes("Claude") && s.includes("2 accounts, pooled"))).toBe(true);
