@@ -343,7 +343,7 @@ func (c *Core) DisconnectT3Code() (management.QuotaSourceConnection, error) {
 
 func (c *Core) addQuotaKeyNamed(label string) (string, error) {
 	key := "pq-" + newKey()
-	return key, c.WriteConfig("management API: quota key for "+label, c.edit(func(d *configdoc.Doc) error {
+	return key, c.WriteConfig("added a quota key for "+label, c.edit(func(d *configdoc.Doc) error {
 		if err := d.AddQuotaKey(key); err != nil {
 			return err
 		}
@@ -358,7 +358,7 @@ func (c *Core) undoQuotaKey(id string) {
 }
 
 func (c *Core) dropQuotaKey(id string) (bool, error) {
-	err := c.WriteConfig("management API: quota key removed", c.edit(func(d *configdoc.Doc) error {
+	err := c.WriteConfig("removed a quota key", c.edit(func(d *configdoc.Doc) error {
 		found := false
 		_, err := d.RemoveQuotaKeys(func(k string) bool {
 			drop := c.keyID(k) == id

@@ -18,7 +18,7 @@ func (c *Core) configAccountsFileOnly() string {
 }
 
 func (c *Core) editConfigAccount(w http.ResponseWriter, read *server.Config, id string, fields map[string]json.RawMessage) bool {
-	err := c.WriteConfig("management API: account "+id, func(cur []byte) ([]byte, error) {
+	err := c.WriteConfig("changed account "+id, func(cur []byte) ([]byte, error) {
 		snap := c.cur.Load()
 		if snap != nil && snap.Config != read {
 			return nil, &editError{http.StatusConflict, "conflict", "the config changed while this edit was being made; try again in a moment"}

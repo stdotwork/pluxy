@@ -140,7 +140,7 @@ func TestConfigHistoryRecordsEveryChangeWithWhoAndRestoresOne(t *testing.T) {
 		t.Errorf("the management key after restoring = %q, want %q", now, managementKey)
 	}
 	got = h.entries(t)
-	if got[0].By != "cli" || !strings.Contains(got[0].Why, "restoring config revision") {
+	if got[0].By != "cli" || got[0].Why != fmt.Sprintf("restored revision %d", oneID) {
 		t.Errorf("newest entry after a restore = %+v", got[0])
 	}
 
@@ -167,6 +167,77 @@ func TestConfigHistoryRecordsEveryChangeWithWhoAndRestoresOne(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &missing); err != nil || missing.Error.Message != "no config revision 999 is kept" {
 		t.Errorf("restoring a revision not kept says %q (%v), want the plain message: the CLI adds its own next step and the panel needs none", missing.Error.Message, err)
+	}
+}
+
+func TestConfigHistorySaysWhatChangedInPlainWords(t *testing.T) {
+	h := newHistoryHarness(t)
+	if rec := h.do(http.MethodPatch, "/settings", `{"routing":{"strategy":"fill-first"},"usage":{"keep_days":14}}`, "cli"); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /settings = %d (%s)", rec.Code, rec.Body)
+	}
+	if rec := h.do(http.MethodPost, "/client-keys", `{"label":"later"}`, "panel"); rec.Code != http.StatusCreated {
+		t.Fatalf("POST /client-keys = %d (%s)", rec.Code, rec.Body)
+	}
+	got := h.entries(t)
+	if len(got) < 3 {
+		t.Fatalf("history = %+v, want the two changes and the start", got)
+	}
+	if want := "added a client key"; got[0].Why != want {
+		t.Errorf("a new client key's reason = %q, want %q", got[0].Why, want)
+	}
+	if want := "changed routing.strategy, usage.keep_days"; got[1].Why != want {
+		t.Errorf("a settings change's reason = %q, want %q", got[1].Why, want)
+	}
+
+	older := historyFile{ID: 900, By: "panel", Why: "management API: settings", Format: "json", Content: "{}"}
+	b, err := json.Marshal(older)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(h.path), "state", configHistoryFolder)
+	if err := os.WriteFile(filepath.Join(dir, historyName(older.ID)), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restored := older
+	restored.ID, restored.Why = 901, "restoring config revision 3"
+	if b, err = json.Marshal(restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, historyName(restored.ID)), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range openConfigHistory(filepath.Join(filepath.Dir(h.path), "state")).entries {
+		switch e.ID {
+		case older.ID:
+			if e.Why != "settings" {
+				t.Errorf("a revision kept by an older core reads %q, want the reason without its management API prefix", e.Why)
+			}
+		case restored.ID:
+			if e.Why != "restored revision 3" {
+				t.Errorf("an older restore reads %q, want %q", e.Why, "restored revision 3")
+			}
+		}
+	}
+}
+
+func TestSettingsWhyNamesAFewSettings(t *testing.T) {
+	change := func(name string) configdoc.Change { return configdoc.Change{Path: strings.Split(name, ".")} }
+	for _, c := range []struct {
+		names []string
+		want  string
+	}{
+		{nil, "changed settings"},
+		{[]string{"listen"}, "changed listen"},
+		{[]string{"a", "b", "a"}, "changed a, b"},
+		{[]string{"a", "b", "c", "d", "e"}, "changed a, b, c and 2 more"},
+	} {
+		var changes []configdoc.Change
+		for _, n := range c.names {
+			changes = append(changes, change(n))
+		}
+		if got := settingsWhy(changes); got != c.want {
+			t.Errorf("settingsWhy(%v) = %q, want %q", c.names, got, c.want)
+		}
 	}
 }
 

@@ -1019,7 +1019,7 @@ const HISTORY = {
         id: 3,
         at: "2026-12-13T10:20:00Z",
         by: "panel",
-        why: "management API: settings",
+        why: "restored revision 1",
         hash: "h3",
         sections: ["routing"],
         current: true,
@@ -1028,7 +1028,7 @@ const HISTORY = {
         id: 2,
         at: "2026-12-13T10:10:00Z",
         by: "cli",
-        why: "management API: settings",
+        why: "changed routing.strategy, usage.keep_days",
         hash: "h2",
         sections: ["routing", "usage"],
         current: false,
@@ -1056,15 +1056,19 @@ test("the history lists who changed the file and puts an older version back afte
     return undefined;
   });
   const { root } = await w.config();
-  expect(root.textContent).toContain("the pluxy command");
-  expect(root.textContent).toContain("the panel");
+  expect(root.textContent).toContain("Revision 2 · ");
+  expect(root.textContent).toContain(" · pluxy command");
+  expect(root.textContent).toContain("Revision 3 · ");
+  expect(root.textContent).toContain(" · panel");
+  expect(root.textContent).toContain("restored revision 1");
+  expect(root.textContent).toContain("changed routing.strategy, usage.keep_days");
   expect(root.textContent).toContain("routing, usage");
   expect(root.textContent).toContain("In use now");
   expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
 
   await press(buttonIn(root, "Review"));
   const shown = dialog(root);
-  expect(shown?.textContent).toContain("Restore the version of");
+  expect(shown?.textContent).toContain("Restore revision 2, from ");
   expect(withPart(shown as FakeNode, "diff-line").some((l) => attribute(l, "data-change") === "remove")).toBe(
     true,
   );

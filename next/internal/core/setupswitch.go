@@ -788,7 +788,7 @@ func (c *Core) listenWhenFree(ctx context.Context, addr string) (string, error) 
 }
 
 func (c *Core) setListen(addr string) error {
-	return c.WriteConfig("management API: switch from CLIProxyAPI", c.edit(func(d *configdoc.Doc) error {
+	return c.WriteConfig("switched from CLIProxyAPI", c.edit(func(d *configdoc.Doc) error {
 		return setValue(d, addr, "listen")
 	}))
 }

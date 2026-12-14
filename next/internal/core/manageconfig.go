@@ -552,7 +552,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		var current, written []byte
 		var newKey *hashedKey
-		err := c.writeConfigFor(r, "management API: config document", func(cur []byte) ([]byte, error) {
+		err := c.writeConfigFor(r, "edited the config file", func(cur []byte) ([]byte, error) {
 			current = cur
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
 				return nil, &editError{http.StatusConflict, "conflict", "the config file changed since it was read; read it again"}
@@ -605,7 +605,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		key := "sk-" + newKey()
-		err := c.writeConfigFor(r, "management API: new client key", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "added a client key", c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
 				return err
 			}
@@ -654,7 +654,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		var masked string
-		err := c.writeConfigFor(r, "management API: client key label", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "renamed a client key", c.edit(func(d *configdoc.Doc) error {
 			keys, err := d.ClientKeys()
 			if err != nil {
 				return err
@@ -675,7 +675,7 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		err := c.writeConfigFor(r, "management API: client key removed", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "removed a client key", c.edit(func(d *configdoc.Doc) error {
 			found := false
 			left, err := d.RemoveClientKeys(func(k string) bool {
 				drop := c.keyID(k) == id
@@ -706,7 +706,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		key := newKey()
 		hash, err := hashKey(key)
 		if err == nil {
-			err = c.writeConfigFor(r, "management API: management key rotated", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) }))
+			err = c.writeConfigFor(r, "made a new management key", c.edit(func(d *configdoc.Doc) error { return d.SetManagementKey(hash) }))
 		}
 		if err != nil {
 			c.writeChangeError(w, err)
@@ -739,7 +739,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		err := func() error {
 			c.staged.lock()
 			defer c.staged.mu.Unlock()
-			err := c.writeConfigFor(r, "management API: management key changed", func(cur []byte) ([]byte, error) {
+			err := c.writeConfigFor(r, "changed the management key", func(cur []byte) ([]byte, error) {
 				switch {
 				case c.keys.Matches(c.Config().ManagementKey, req.Value):
 					return nil, errKeyInUse
@@ -847,7 +847,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 		}
 		tlsChange := slices.ContainsFunc(changes, func(ch configdoc.Change) bool { return strings.HasPrefix(ch.Setting.Name, "tls.") })
-		err = c.writeConfigFor(r, "management API: settings", func(cur []byte) ([]byte, error) {
+		err = c.writeConfigFor(r, settingsWhy(changes), func(cur []byte) ([]byte, error) {
 			if req.BaseHash != "" && req.BaseHash != fileHash(cur) {
 				return nil, c.staleSettings(req.BaseHash, fileHash(cur))
 			}

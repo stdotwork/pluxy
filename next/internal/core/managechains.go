@@ -64,7 +64,7 @@ func (c *Core) handleChains(m *server.Management) {
 			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		err = c.writeConfigFor(r, "management API: chain "+name+" set", c.edit(func(d *configdoc.Doc) error { return d.SetChain(name, steps) }))
+		err = c.writeConfigFor(r, "set the fallback chain "+name, c.edit(func(d *configdoc.Doc) error { return d.SetChain(name, steps) }))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
@@ -74,7 +74,7 @@ func (c *Core) handleChains(m *server.Management) {
 
 	m.Handle("DELETE /chains/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		err := c.writeConfigFor(r, "management API: chain "+name+" removed", c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfigFor(r, "removed the fallback chain "+name, c.edit(func(d *configdoc.Doc) error {
 			if d.YAML || !d.RemoveChain(name) {
 				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("there is no chain named %q", name)}
 			}
