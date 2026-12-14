@@ -222,8 +222,7 @@ func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *tes
 	core := startInstalledCore(t, env, in.link, config)
 	cli := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
-	updated := make(chan cliResult, 1)
-	go func() { updated <- runInstalledCLI(t, cli, in.link, "update") }()
+	updated := startInstalledCLI(t, cli, in.link, "update")
 	deadline := time.Now().Add(2 * time.Minute)
 	for core.cmd.Process.Signal(syscall.Signal(0)) == nil {
 		if time.Now().After(deadline) {
