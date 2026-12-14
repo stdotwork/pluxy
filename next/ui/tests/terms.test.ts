@@ -245,7 +245,7 @@ function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(join(next, dir), { withFileTypes: true, recursive: true })) {
     if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue;
-    const file = relative(next, join(entry.parentPath, entry.name));
+    const file = relative(next, join(entry.parentPath, entry.name)).replaceAll("\\", "/");
     if (!file.split("/").includes("node_modules")) out.push(file);
   }
   return out;
