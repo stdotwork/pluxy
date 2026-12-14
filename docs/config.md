@@ -620,7 +620,7 @@ names are a model pool, in config order: `[{"name": "glm-5", "alias": "fast"}, {
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `check` | bool | `true` | Core asks once a day which pluxy release is the latest, and logs when it is newer than the one running; `pluxy update --check`, `GET /update` and the panel's Updates page show it. It installs nothing: only `pluxy update`, `POST /update` or the panel's button do ([cli.md](cli.md#pluxy-update)). The check is one request to github.com, at core's start when the last one is more than a day old and then every 24 hours, and runs only when core can update itself (a release that `install.sh` installed, or a folder unpacked from a release archive), never for a source build, the desktop app's core, a container or a package manager's install. Read live, no restart. Not run in safe mode. |
+| `check` | bool | `true` | Core asks once a day which pluxy release is the latest, and logs when it is newer than the one running; `pluxy update --check`, `GET /update` and the panel's Updates page show it. It installs nothing: only `pluxy update`, `POST /update` or the panel's button do ([cli.md](cli.md#pluxy-update)). The check is one request to github.com, a minute after core starts when the last one is more than a day old and then every 24 hours, and runs only when core can update itself (a release that `install.sh` installed, or a folder unpacked from a release archive), never for a source build, the desktop app's core, a core on a socket another program handed it, a container or a package manager's install. Read live, no restart. Not run in safe mode. |
 
 ### `extension_pages`
 

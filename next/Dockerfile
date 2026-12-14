@@ -81,6 +81,7 @@ WORKDIR /config
 USER 65532:65532
 ENV PLUXY_INIT_LISTEN=0.0.0.0:8400 \
     PLUXY_INIT_PAGES_LISTEN=0.0.0.0:8401 \
+    container=oci \
     PATH=/opt/pluxy:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 EXPOSE 8400 8401
 HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \

@@ -610,7 +610,9 @@ own folders, and last removes the program and link that `install.sh` placed, as 
 running program (`install.json` from `install.sh`, or a folder unpacked from a release archive), reads the release GitHub
 marks latest, checks `SHA256SUMS` against the release key that `install.sh` also holds (`TestReleaseKeyIsTheInstallers`
 keeps the two equal) and the archive against it, and swaps the files in the install folder, the program last, keeping the
-replaced ones in `previous/`; an update cut off half way is finished or undone the next time. Core runs it behind
+replaced ones in `previous/`. Each swap works in a `.pluxy-update-*` folder beside the program that holds a lock
+while it runs, so two updates never touch the same install; one cut off half way is finished or undone when core next
+starts (`selfupdate.Recover`) or before the next update. Core runs it behind
 `POST /update` (`internal/core/selfupdate.go`), and its daily check behind `update.check`; when no core runs, the `pluxy`
 command does the same itself (`cmd/pluxy/selfupdate.go`). Core then restarts in place (`cmd/pluxy/restart.go`): once no
 request runs it stops, and runs the new program in its own process with the listening socket as `-listen-fd`

@@ -351,7 +351,7 @@ func TestSelfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 		},
 	})
 	home := t.TempDir()
-	env := append(os.Environ(), testHomeEnv(home)...)
+	env := append(outsideContainer(), testHomeEnv(home)...)
 	core := startInstalledCore(t, env, in.link, config)
 	cli := append(slices.Clone(env), "PLUXY_URL="+core.base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 	pid := core.cmd.Process.Pid
@@ -521,19 +521,105 @@ func TestSelfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 }
 
+func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
+	s := fakeReleases(t)
+	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
+	in := installRelease(t, s, "1.0.0")
+	u := newUpstream(t)
+	u.respond = u.streamReply
+	config := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, config, map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
+			"accounts": []any{map[string]any{
+				"id":         "upstream-1",
+				"settings":   map[string]any{"base_url": u.URL + "/v1"},
+				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey},
+			}},
+		},
+	})
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+	core := startInstalledCore(t, env, in.link, config)
+	cli := append(slices.Clone(env), "PLUXY_URL="+core.base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+	go func() {
+		req, _ := http.NewRequest(http.MethodPost, core.base+"/v1/chat/completions",
+			strings.NewReader(`{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Authorization", "Bearer "+clientKey)
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+	}()
+	deadline := time.Now().Add(30 * time.Second)
+	for bodies, _ := u.received(); len(bodies) == 0; bodies, _ = u.received() {
+		if time.Now().After(deadline) {
+			t.Fatal("the stream did not reach the upstream")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	updating := make(chan cliResult, 1)
+	go func() { updating <- runInstalledCLI(t, cli, in.link, "update") }()
+	deadline = time.Now().Add(2 * time.Minute)
+	for {
+		var v mgmt.CoreUpdate
+		core.get(t, "/update", &v)
+		if v.Task != nil && v.Task.State == mgmt.CoreUpdateRestarting {
+			break
+		}
+		if v.Task != nil && v.Task.State == mgmt.CoreUpdateFailed || time.Now().After(deadline) {
+			t.Fatalf("core did not get to restarting: %+v", v.Task)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	stopped := make(chan cliResult, 1)
+	go func() { stopped <- runInstalledCLI(t, cli, in.link, "stop") }()
+	core.logs.waitFor(t, "stop asked for")
+	close(u.release)
+	r := <-stopped
+	if r.code != 0 {
+		t.Fatalf("pluxy stop while core waited to restart: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	deadline = time.Now().Add(20 * time.Second)
+	for core.cmd.Process.Signal(syscall.Signal(0)) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("core still runs 20s after pluxy stop: it restarted instead of stopping")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := programSays(t, in.program); got != "pluxy 1.1.0" {
+		t.Errorf("after the stop the install runs %q, want the installed 1.1.0 for the next start", got)
+	}
+}
+
 func TestSelfUpdateWithNoCoreRunningUpdatesTheProgramItself(t *testing.T) {
 	s := fakeReleases(t)
 	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
 	in := installRelease(t, s, "1.0.0")
-	env := append(os.Environ(), testHomeEnv(t.TempDir())...)
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
 	env = append(env, "PLUXY_HOME="+t.TempDir())
+	cutOffUpdate(t, s, in)
 
 	r := runInstalledCLI(t, env, in.link, "update")
 	if r.code != 0 || !strings.Contains(r.stdout, "Updated pluxy from 1.0.0 to 1.1.0. pluxy is not running here") {
-		t.Fatalf("pluxy update with no core: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+		t.Fatalf("pluxy update with no core, after an update cut off part way: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 	if got := programSays(t, in.link); got != "pluxy 1.1.0" {
 		t.Fatalf("the link runs %q after the update", got)
+	}
+	if got := programSays(t, filepath.Join(in.dir, "previous", "pluxy")); got != "pluxy 1.0.0" {
+		t.Fatalf("previous/ holds %q after the update, want the 1.0.0 the cut-off update put back", got)
+	}
+	r = runInstalledCLI(t, env, in.link, "update", "--check", "--json")
+	var view mgmt.CoreUpdate
+	if err := json.Unmarshal([]byte(r.stdout), &view); r.code != 0 || err != nil {
+		t.Fatalf("update --check with no core: exit %d, %v\n%s", r.code, err, r.stderr)
+	}
+	if !view.Install.Updatable || view.Install.Kind != "installer" || view.Install.Dir != in.dir || view.Previous != "1.0.0" {
+		t.Errorf("update --check with no core: %+v", view)
 	}
 	r = runInstalledCLI(t, env, in.link, "update")
 	if r.code != 0 || !strings.Contains(r.stdout, "pluxy 1.1.0 is up to date") {
@@ -585,4 +671,42 @@ func (l *coreLog) nextListen(t *testing.T, seen int) string {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func cutOffUpdate(t *testing.T, s *releaseSite, in coreInstall) {
+	t.Helper()
+	st := filepath.Join(in.dir, ".pluxy-update-cut")
+	newer, err := os.ReadFile(s.builds["1.1.0"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{
+		"new/pluxy":                  newer,
+		"new/bundled/index.json":     []byte(`{"registry_version":1,"packages":{}}`),
+		"new/THIRD_PARTY_NOTICES.md": []byte("notices 1.1.0"),
+		"new/install.json":           []byte(`{}`),
+		"plan.json":                  []byte(`{"program":"pluxy","old":["pluxy","bundled","THIRD_PARTY_NOTICES.md","install.json"],"new":["THIRD_PARTY_NOTICES.md","bundled","pluxy","install.json"]}`),
+	} {
+		p := filepath.Join(st, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, body, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(st, "old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bundled", "THIRD_PARTY_NOTICES.md", "install.json"} {
+		if err := os.Rename(filepath.Join(in.dir, name), filepath.Join(st, "old", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func outsideContainer() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "container=") || strings.HasPrefix(kv, "KUBERNETES_SERVICE_HOST=")
+	})
 }

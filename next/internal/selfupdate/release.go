@@ -78,10 +78,15 @@ func (c *Client) redirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("too many redirects")
 	}
-	if !allowedScheme(req.URL) {
+	if req.URL.Scheme != "https" && !(c.plainSite() && allowedScheme(req.URL)) {
 		return fmt.Errorf("a download was redirected to %s, which is not https", req.URL.Redacted())
 	}
 	return nil
+}
+
+func (c *Client) plainSite() bool {
+	u, err := c.site()
+	return err == nil && u.Scheme == "http"
 }
 
 func allowedScheme(u *url.URL) bool {
@@ -224,6 +229,9 @@ func findSum(sums []byte, name string) (string, error) {
 			found = append(found, strings.ToLower(digest))
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return "", fmt.Errorf("its signed %s cannot be read: %w", SumsName, err)
+	}
 	switch {
 	case len(found) == 0:
 		return "", errNoBuild
@@ -311,6 +319,7 @@ func Unpack(archive, version, platform, into string) error {
 	if err != nil {
 		return fmt.Errorf("%s is not a gzip archive: %w", filepath.Base(archive), err)
 	}
+	defer gz.Close()
 	top := strings.TrimSuffix(ArchiveName(version, platform), ".tar.gz")
 	if err := os.Mkdir(into, 0o755); err != nil {
 		return err

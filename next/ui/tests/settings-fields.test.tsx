@@ -669,3 +669,42 @@ test("Updates: the pluxy section shows the version, installs the newer one, offe
   expect(buttonIn(brewRoot, "Update to 1.1.0")).toBeUndefined();
   expect(buttonIn(brewRoot, "Check now")).toBeDefined();
 });
+
+test("Updates: a second press while the first update request is on its way sends nothing", async () => {
+  const view = {
+    version: "1.0.0",
+    install: { updatable: true, kind: "installer" },
+    check: true,
+    latest: "1.1.0",
+    newer: true,
+    restart: "in_place",
+  };
+  let reply: (r: Reply<unknown>) => void = () => {};
+  const w = world({
+    answer: (c) => {
+      if (c.method === "GET" && c.path === "/update") return { status: 200, body: view };
+      if (c.method === "POST" && c.path === "/update")
+        return new Promise<Reply<unknown>>((done) => (reply = done));
+      return undefined;
+    },
+  });
+  const { root } = await w.updates();
+  const update = buttonIn(root, "Update to 1.1.0");
+  if (!update) throw new Error("no Update to 1.1.0 button");
+  await press(update);
+  await press(update);
+  expect(w.calls.filter((c) => c.method === "POST" && c.path === "/update")).toHaveLength(1);
+  reply({
+    status: 202,
+    body: {
+      ...view,
+      task: {
+        action: "update",
+        from: "1.0.0",
+        to: "1.1.0",
+        state: "installing",
+        started_at: "2026-12-01T00:00:01Z",
+      },
+    },
+  });
+});
