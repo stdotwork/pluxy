@@ -91,7 +91,15 @@ func TestAReadingOfAKeyWithNoModelListNeedsAWorkingRequest(t *testing.T) {
 	wantNoProof(t, acct, "after the key was refused")
 }
 
+func freshWorkingAccounts(t *testing.T) {
+	t.Helper()
+	before := workingAccounts
+	workingAccounts = &workStore{by: map[string]bool{}}
+	t.Cleanup(func() { workingAccounts = before })
+}
+
 func TestAReadingOfAVertexAccountNeedsAWorkingRequestSinceItsLastRefusal(t *testing.T) {
+	freshWorkingAccounts(t)
 	srv := geminitest.New(t)
 	acct := protocol.Account{ID: "reading-refused-sa", Settings: settingsFor(srv, kindVertexSA),
 		Credential: &protocol.Credential{Kind: CredentialServiceAccount, Data: srv.ServiceAccount("p", false)}}
