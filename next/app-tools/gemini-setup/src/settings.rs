@@ -168,9 +168,71 @@ impl Doc {
     }
 }
 
-pub fn apply(before: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+#[derive(Debug, Default, PartialEq)]
+pub struct Helpers {
+    pub bases: Vec<String>,
+    pub rows: Vec<(String, String)>,
+}
+
+fn own_override(entry: &Value, bases: &[String]) -> bool {
+    let Some(o) = entry.as_object() else {
+        return false;
+    };
+    let only_model = |v: Option<&Value>| {
+        v.and_then(Value::as_object)
+            .filter(|m| m.len() == 1)
+            .and_then(|m| m.get("model"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    o.len() == 2
+        && only_model(o.get("modelConfig")).is_some()
+        && only_model(o.get("match")).is_some_and(|m| bases.contains(&m))
+}
+
+fn matched_model(entry: &Value) -> Option<&str> {
+    entry.get("match")?.get("model")?.as_str()
+}
+
+fn apply_helpers(want: &mut Map<String, Value>, h: &Helpers) {
+    let mut configs = match want.get("modelConfigs") {
+        None => Map::new(),
+        Some(Value::Object(c)) => c.clone(),
+        Some(_) => return,
+    };
+    let mut overrides = match configs.get("customOverrides") {
+        None => Vec::new(),
+        Some(Value::Array(o)) => o.clone(),
+        Some(_) => return,
+    };
+    overrides.retain(|e| !own_override(e, &h.bases));
+    for (base, model) in &h.rows {
+        if overrides
+            .iter()
+            .any(|e| matched_model(e) == Some(base.as_str()))
+        {
+            continue;
+        }
+        overrides.push(json!({"match": {"model": base}, "modelConfig": {"model": model}}));
+    }
+    if overrides.is_empty() {
+        configs.shift_remove("customOverrides");
+    } else {
+        configs.insert("customOverrides".into(), Value::Array(overrides));
+    }
+    if configs.is_empty() {
+        want.shift_remove("modelConfigs");
+    } else {
+        want.insert("modelConfigs".into(), Value::Object(configs));
+    }
+}
+
+pub fn apply(before: Option<&[u8]>, helpers: Option<&Helpers>) -> Result<Vec<u8>, Error> {
     let doc = parse(before)?;
     let mut want = doc.value.clone();
+    if let Some(h) = helpers {
+        apply_helpers(&mut want, h);
+    }
     let security = want
         .entry("security")
         .or_insert_with(|| json!({}))

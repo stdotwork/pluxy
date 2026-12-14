@@ -116,6 +116,14 @@ func usableModels(tool string, served []route.ServedModel) []route.ServedModel {
 	return slices.DeleteFunc(chatModels(served), func(m route.ServedModel) bool { return !usableModel(tool, m.ID) })
 }
 
+func providerModelIDs(served []route.ServedModel, model string) []string {
+	i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == model })
+	if i < 0 {
+		return modelIDs(served)
+	}
+	return modelIDs(slices.DeleteFunc(slices.Clone(served), func(m route.ServedModel) bool { return m.Extension != served[i].Extension }))
+}
+
 func modelIDs(models []route.ServedModel) []string {
 	ids := make([]string, len(models))
 	for i, m := range models {
@@ -191,6 +199,10 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 			return nil, "", noModelToStart(id)
 		}
 		input["model"] = chosen
+		if id == "gemini-cli" {
+			input["helper_bases"] = geminiHelperBases()
+			input["helpers"] = geminiHelpers(chosen, providerModelIDs(usable, chosen), ids)
+		}
 		if id == "pi" && p.CreateFolder != nil {
 			input["create_folder"] = p.CreateFolder
 		}
