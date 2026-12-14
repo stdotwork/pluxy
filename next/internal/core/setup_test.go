@@ -622,7 +622,7 @@ func serveToolFake() {
 
 func TestProbeVersionKnownPathsAndFailures(t *testing.T) {
 	home := setTestHome(t)
-	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("PATH", t.TempDir())
 	scratch := t.TempDir()
 
 	localBin := filepath.Join(home, ".local", "bin")
