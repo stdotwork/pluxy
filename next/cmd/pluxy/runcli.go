@@ -197,7 +197,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			printError(stderr, true, ferr)
 			return exitUsage
 		}
-		fw = &fieldWriter{dst: stdout, filter: filter}
+		fw = &fieldWriter{dst: stdout, filter: filter, command: showJSONCommand(cmd, pos)}
 		stdout = fw
 	}
 	var urlFlagSet, keyFlagSet bool
