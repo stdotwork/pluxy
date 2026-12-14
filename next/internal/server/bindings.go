@@ -76,7 +76,7 @@ func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
 	}
 }
 
-func (g *Generation) keepToServers(rr *route.Request, format string) {
+func (g *Generation) keepToServers(rr *route.Request, format string) (onlyOthersServe bool) {
 	also := rr.Extensions
 	serves := func(extension string) bool {
 		formats := g.info(extension).EndpointFormats
@@ -89,9 +89,15 @@ func (g *Generation) keepToServers(rr *route.Request, format string) {
 	mayServe := func(a route.Account) bool {
 		return model == "" || len(a.Models) == 0 || slices.ContainsFunc(a.Models, func(m route.ModelEntry) bool { return m.Name == model || m.Alias == model })
 	}
-	if rr.Only == "" && g.Router != nil && slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return !serves(a.Extension) && mayServe(a) }) {
+	if g.Router == nil {
+		return false
+	}
+	accounts := g.Router.Accounts()
+	others := slices.ContainsFunc(accounts, func(a route.Account) bool { return !serves(a.Extension) && mayServe(a) })
+	if rr.Only == "" && others {
 		rr.Only = "only an account whose extension serves " + format + " can serve it"
 	}
+	return others && !slices.ContainsFunc(accounts, func(a route.Account) bool { return serves(a.Extension) && mayServe(a) })
 }
 
 func (g *Generation) keepToGemini(rr *route.Request, uses string) {

@@ -110,10 +110,6 @@ var alphaSearchEndpoint = endpoint{
 	modelOptional: true,
 }
 
-// inputTokensEndpoint is OpenAI's Responses input token count. Codex API-key accounts and
-// OpenAI-compatible accounts whose wire_api is responses count it upstream; every other account
-// answers unsupported, and core estimates its input with the same counter as the other count
-// routes.
 var inputTokensEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesInputTokens,
 	headers: openairesponses.Headers,
@@ -337,11 +333,13 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 		g.keepToGemini(&rr, "")
 	}
 	g.keepToHolders(&rr, owners)
-	g.keepToServers(&rr, ep.format)
+	var cannot atomic.Bool
+	if g.keepToServers(&rr, ep.format) && ep.estimate != nil {
+		cannot.Store(true)
+	}
 	if boundPin {
 		rr.Pin = bound.Account
 	}
-	var cannot atomic.Bool
 	var notHere, refused, failed atomic.Pointer[llm.Error]
 	rest := ep.lookup != "" || ep.continues || ep.format == llm.FormatOpenAIREST
 	findsOwner := rest || len(pin) > 0
