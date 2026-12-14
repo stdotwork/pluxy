@@ -1,5 +1,6 @@
 use super::admission::{press, require};
 use super::claude_code::Seen;
+use super::routing::install;
 use super::transactions::read;
 use super::vault::dialog_with;
 use super::{eval, wait_for};
@@ -13,8 +14,7 @@ const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Claude Code key";
 const CONNECT: &str = "Connect Claude Code";
 const RUNS_AS_PROGRAM: &str = crate::confirmation::text::RUNS_AS_PROGRAM;
-const ADDON: &str = "[data-part=addon-action][data-row=claude-code]";
-const NOTE: &str = "[data-part=addon-note]";
+const TURN_ON: &str = "Turn it on";
 const PAGE: &str = ".tool-page[data-tool=claude-code]";
 const SETTLE: Duration = Duration::from_millis(1300);
 
@@ -89,22 +89,16 @@ fn text(main: &Webview, selector: &str) -> Option<String> {
     .and_then(|v| v.as_str().map(String::from))
 }
 
-fn step_of(main: &Webview) -> Option<String> {
+fn offers(main: &Webview, selector: &str, label: &str) -> Option<bool> {
     js(
         main,
         &format!(
-            "return {}?.getAttribute('data-step') ?? null;",
-            within(ADDON)
+            "const b = [...({}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === {}); return b ? !b.disabled : null;",
+            within(selector),
+            json!(label)
         ),
     )
-    .and_then(|v| v.as_str().map(String::from))
-}
-
-fn wait_step(main: &Webview, want: &str) -> Result<(), String> {
-    wait_for(&format!("the row to offer the {want} step"), || {
-        (step_of(main).as_deref() == Some(want)).then_some(())
-    })
-    .map_err(|e| format!("{e} (it offers {:?})", step_of(main)))
+    .and_then(|v| v.as_bool())
 }
 
 const ROW: &str = "[...document.querySelectorAll('[data-part=tool-row]')].find((r) => r.querySelector('.tool-name')?.textContent.trim() === 'Claude Code')";
@@ -210,38 +204,31 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     step(
         "clients",
         (|| {
-            wait_step(main, "install")?;
-            click(main, ADDON, "Connect")?;
-            let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
-            require(
-                t.starts_with("Turn on the "),
-                format!("the confirmation Connect opened: {t}"),
+            main.eval("location.hash = '#/tools/claude-code'")
+                .map_err(|e| e.to_string())?;
+            until(
+                main,
+                "Claude Code's page to ask for its add-on",
+                &format!(
+                    "const p = {}; return p !== null && [...p.querySelectorAll('a')].some((a) => a.getAttribute('href') === '#/device');",
+                    within(PAGE)
+                ),
             )?;
+            install(main, "curated", PACKAGE, &s(&c.x["versions"][PACKAGE]))?;
             let p = package(main, PACKAGE)?;
             require(
                 p["enabled"] == false && p["source"]["name"] == "curated",
-                format!("installed from the row: {p}"),
+                format!("installed for the page: {p}"),
             )?;
-            until(
-                main,
-                "the row to say to answer the confirmation window",
-                &format!(
-                    "return {}?.textContent.trim() === 'Answer the confirmation window to go on.';",
-                    within(NOTE)
-                ),
-            )?;
-            let controls = js(
-                main,
-                &format!(
-                    "const b = [...({}?.querySelectorAll('button, input, select') ?? [])]; b.forEach((x) => x.click()); return b.length > 0 && b.every((x) => x.disabled);",
-                    within(ADDON)
-                ),
-            );
+            click(main, PAGE, TURN_ON)?;
+            let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
-                controls == Some(json!(true)),
-                format!(
-                    "a control of the row is enabled while the confirmation shows: {controls:?}"
-                ),
+                t.starts_with("Turn on the "),
+                format!("the confirmation Turn it on opened: {t}"),
+            )?;
+            require(
+                offers(main, PAGE, TURN_ON) == Some(false),
+                "Turn it on is enabled while the confirmation shows",
             )?;
             std::thread::sleep(Duration::from_millis(1500));
             require(
@@ -251,17 +238,21 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             let still = dialog_with(c.app, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(!still.is_empty(), "the confirmation closed by itself")?;
             press("alt+c")?;
-            wait_step(main, "enable")?;
-            wait_row(main, &["Connect"], &[])?;
+            wait_for("the page to offer Turn it on again", || {
+                (offers(main, PAGE, TURN_ON) == Some(true)).then_some(())
+            })?;
             let said = js(
                 main,
-                &format!("return {ROW}?.textContent.includes('Could not') ?? null;"),
+                &format!(
+                    "return {}?.textContent.includes('Could not') ?? null;",
+                    within(PAGE)
+                ),
             );
             require(
                 said == Some(json!(false))
                     && package(main, PACKAGE)?["enabled"] == false
-                    && js(main, "return location.hash;") == Some(json!("#/tools")),
-                format!("a cancelled turn-on turned the add-on on, said it failed or left Tools ({said:?})"),
+                    && js(main, "return location.hash;") == Some(json!("#/tools/claude-code")),
+                format!("a cancelled turn-on turned the add-on on, said it failed or left the page ({said:?})"),
             )
         })(),
     )?;
@@ -269,7 +260,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     step(
         "native",
         (|| {
-            click(main, ADDON, "Connect")?;
+            click(main, PAGE, TURN_ON)?;
             let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
@@ -279,10 +270,11 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             press("alt+o")?;
             until(
                 main,
-                "Claude Code's page",
+                "Claude Code's page to offer Connect",
                 &format!(
-                    "return location.hash === '#/tools/claude-code' && {} !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code';",
-                    within(PAGE)
+                    "return location.hash === '#/tools/claude-code' && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code' && [...({}?.querySelectorAll('button') ?? [])].some((b) => b.textContent.trim() === {} && !b.disabled);",
+                    within(PAGE),
+                    json!(CONNECT)
                 ),
             )?;
             let back = js(
@@ -293,20 +285,6 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 back == Some(json!(false)),
                 "a page opened from Tools shows the way back to setup",
             )?;
-            confirmation(c, &[PACKAGE, "apply"])?;
-            std::thread::sleep(SETTLE);
-            press("alt+c")?;
-            wait_for("the page to settle the cancelled connect", || {
-                js(
-                    main,
-                    &format!(
-                        "return [...({}?.querySelectorAll('button') ?? [])].some((b) => b.textContent.trim() === {} && !b.disabled);",
-                        within(PAGE),
-                        json!(CONNECT)
-                    ),
-                )
-                .filter(|v| v == true)
-            })?;
             let p = package(main, PACKAGE)?;
             require(
                 p["enabled"] == true && p["authorized"] == true,

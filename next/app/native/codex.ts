@@ -43,13 +43,13 @@ const SETTINGS = {
   base_url: "http://127.0.0.1:41999",
   model: "gpt-6-luna",
   approval_model: "gpt-6-luna",
-  remote_compaction: false,
   agents: { enabled: true, max_threads: 3, model: "", effort: "low", interrupt: true },
 };
 const EDITS = { display_name: "Luna via pluxy", context_window: 200000 };
 
-const PROVIDER =
-  '[model_providers.pluxy]\nname = "pluxy"\nbase_url = "http://127.0.0.1:41999/v1"\nwire_api = "responses"\nexperimental_bearer_token = "@KEY@"\n';
+const POINTED =
+  'model_catalog_json = "pluxy-model-catalog.json"\nopenai_base_url = "http://127.0.0.1:41999/v1"\n';
+const NEW_AUTH = '{\n  "auth_mode": "apikey",\n  "OPENAI_API_KEY": "@KEY@"\n}\n';
 const AGENTS =
   '[agents]\nenabled = true\ninterrupt_message = true\nmax_concurrent_threads_per_session = 3\ndefault_subagent_reasoning_effort = "low"\n';
 
@@ -98,7 +98,7 @@ function configs(home: string, next: string, login: string) {
   const chezmoi = join(home, ".local", "share", "chezmoi", "dot_codex");
   const rootLink = join(home, ".codex-root");
   const broken = join(home, "broken", "config.toml");
-  const unknown = join(home, "unknown", "config.toml");
+  const keyring = join(home, "keyring", "config.toml");
   const badcat = join(home, "badcat");
 
   const original =
@@ -118,7 +118,7 @@ function configs(home: string, next: string, login: string) {
   const stowOriginal = 'model = "gpt-5.5"\n\n[tui]\nnotifications = true\n';
   const keep = "keep = true\n";
   const brokenBytes = 'model = "unterminated\n';
-  const unknownBytes = '[model_providers.pluxy]\nwire_api = "chat"\n';
+  const keyringBytes = 'cli_auth_credentials_store = "keyring"\n';
   const badcatConfig = 'model = "gpt-5.5"\n';
   const badcatCatalog = '{\n  "model": []\n}\n';
 
@@ -131,12 +131,10 @@ function configs(home: string, next: string, login: string) {
   mkdirSync(chezmoi, { recursive: true });
   symlinkSync(chezmoi, rootLink);
   put(broken, brokenBytes);
-  put(unknown, unknownBytes);
+  put(keyring, keyringBytes);
   put(join(badcat, "config.toml"), badcatConfig);
   put(join(badcat, "pluxy-model-catalog.json"), badcatCatalog);
 
-  const head = (model: string) =>
-    `model_provider = "pluxy"\nmodel = "${model}"\nmodel_catalog_json = "pluxy-model-catalog.json"\n`;
   return {
     home,
     config,
@@ -148,15 +146,17 @@ function configs(home: string, next: string, login: string) {
       target: stowTarget,
       folder: dotfiles,
       catalog: join(stowDir, "pluxy-model-catalog.json"),
+      auth: join(stowDir, "auth.json"),
     },
     root: {
       link: rootLink,
       text: chezmoi,
       config: join(chezmoi, "config.toml"),
       catalog: join(chezmoi, "pluxy-model-catalog.json"),
+      auth: join(chezmoi, "auth.json"),
     },
     broken,
-    unknown,
+    keyring,
     badcat,
     served: SERVED,
     missing: ["claude-fixture"],
@@ -167,7 +167,7 @@ function configs(home: string, next: string, login: string) {
       auth: authBytes,
       keep,
       broken: brokenBytes,
-      unknown: unknownBytes,
+      keyring: keyringBytes,
       badcat_config: badcatConfig,
       badcat_catalog: badcatCatalog,
       corrupt: ["[future_table]\n", "[future_table\n"],
@@ -176,15 +176,13 @@ function configs(home: string, next: string, login: string) {
       applied:
         "# Codex, as a person keeps it\n" +
         'model = "gpt-6-luna" # their default\n' +
-        'model_provider = "pluxy"\n' +
+        'model_provider = "openai"\n' +
         'approval_policy = "on-request"\n' +
-        'model_catalog_json = "pluxy-model-catalog.json"\n' +
+        POINTED +
         "\n" +
         "[model_providers.own]\n" +
         'name = "Own"\n' +
         'base_url = "https://example.invalid/v1"\n' +
-        "\n" +
-        PROVIDER +
         "\n" +
         "[future_table]\n" +
         "ratio = 2.50\n" +
@@ -193,7 +191,9 @@ function configs(home: string, next: string, login: string) {
         AGENTS,
       edited_policy: ['approval_policy = "on-request"', 'approval_policy = "never"'],
       edited_model: ['model = "gpt-6-luna"', 'model = "their-model"'],
-      edited_retries: ['wire_api = "responses"\n', 'wire_api = "responses"\nstream_max_retries = 7\n'],
+      applied_auth: `{\n  "auth_mode": "apikey",\n  "tokens": {\n    "access_token": "${login}"\n  },\n  "OPENAI_API_KEY": "@KEY@"\n}\n`,
+      new_auth: NEW_AUTH,
+      edited_own: ["list = [1, 2]\n", "list = [1, 2]\nretries = 7\n"],
       cleared:
         "# Codex, as a person keeps it\n" +
         'model = "their-model" # their default\n' +
@@ -204,24 +204,12 @@ function configs(home: string, next: string, login: string) {
         'name = "Own"\n' +
         'base_url = "https://example.invalid/v1"\n' +
         "\n" +
-        "[model_providers.pluxy]\n" +
-        "stream_max_retries = 7\n" +
-        "\n" +
         "[future_table]\n" +
         "ratio = 2.50\n" +
-        "list = [1, 2]\n",
-      stow_applied:
-        'model = "gpt-6-luna"\n' +
-        'model_provider = "pluxy"\n' +
-        'model_catalog_json = "pluxy-model-catalog.json"\n' +
-        "\n" +
-        "[tui]\n" +
-        "notifications = true\n" +
-        "\n" +
-        PROVIDER +
-        "\n" +
-        AGENTS,
-      root_applied: `${head("gpt-6-luna")}\n${PROVIDER}\n${AGENTS}`,
+        "list = [1, 2]\n" +
+        "retries = 7\n",
+      stow_applied: `model = "gpt-6-luna"\n${POINTED}\n[tui]\nnotifications = true\n\n${AGENTS}`,
+      root_applied: `model = "gpt-6-luna"\n${POINTED}\n${AGENTS}`,
     },
     backups: {
       edit: ['approval_policy = "on-request"', 'approval_policy = "pluxy-policy-canary"'],

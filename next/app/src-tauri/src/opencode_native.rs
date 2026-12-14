@@ -311,7 +311,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
-                read(&jsonc) == Some(bytes("original")) && mode(&jsonc) == 0o600,
+                read(&jsonc) == Some(bytes("original")) && mode(&jsonc) == 0o644,
                 format!("the restored config: {:?}", read(&jsonc)),
             )?;
             untouched()
@@ -752,7 +752,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !seen.iter().any(|t| hidden.iter().any(|h| t.contains(h))),
                 "the key or the login canary reached the window or a confirmation",
             )?;
-            let mut left = leftovers(&home.join(".config/opencode"))?;
+            let mut left = leftovers(&p(&x["folder"]))?;
             left.extend(leftovers(&home.join("dotfiles"))?);
             left.extend(leftovers(&home.join(".local/share/chezmoi"))?);
             require(left.is_empty(), format!("temporary files left: {left:?}"))?;

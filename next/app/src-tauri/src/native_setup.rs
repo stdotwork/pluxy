@@ -117,6 +117,7 @@ fn go_step(app: &AppHandle, step: &str) -> bool {
     )
 }
 
+const REFUSED: &str = "Could not connect Claude Code. pluxy serves no model yet, and Claude Code needs one to start with: add an account first";
 const FOCUSED: &str = "location.hash === '#/setup' && document.querySelector('[data-part=setup-focus] [data-part=page-title]')?.textContent === 'Set up pluxy' && document.querySelector('[data-part=nav]') === null";
 
 fn press_any(app: &AppHandle, label: &str) -> bool {
@@ -284,82 +285,74 @@ fn first(c: &mut Checks, app: &AppHandle) {
         format!("Claude Code's row on Tools offers Connect and nothing else ({row})"),
     );
     shot("tool");
-    c.check(
-        until(
+    let ((pressed, refused), asked) = super::transactions::unasked(|| {
+        let pressed = until(
             app,
             10,
             &format!("(() => {{ const b = [...({TOOL_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Connect'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
-        ),
-        "Connect is pressed",
-    );
-    let confirmed = super::vault::dialog_with(
-        app,
-        &[
-            "pluxy/claude-code",
-            crate::confirmation::text::RUNS_AS_PROGRAM,
-        ],
-    )
-    .and_then(|t| {
-        if !t.starts_with("Turn on the ") {
-            return Err(format!("it does not say first what it turns on: {t}"));
-        }
-        std::thread::sleep(Duration::from_millis(1300));
-        super::admission::press("alt+o")
+        );
+        let refused = pressed
+            && until(
+                app,
+                30,
+                &format!("(() => {{ const row = {TOOL_ROW}; return row?.querySelector('[data-part=tool-note]')?.textContent.trim() === '{REFUSED}' && [...row.querySelectorAll('button')].map((b) => b.textContent.trim()).join() === 'Connect'; }})()"),
+            );
+        (pressed, refused)
     });
+    c.check(pressed, "Connect is pressed");
+    let note = main_eval(
+        app,
+        &format!("{TOOL_ROW}?.querySelector('[data-part=tool-note]')?.textContent ?? null"),
+    )
+    .unwrap_or(Value::Null);
     c.check(
-        confirmed.is_ok(),
-        format!("Connect goes on to the turn-on confirmation, which says first \"Turn on the\", names pluxy/claude-code and is answered ({confirmed:?})"),
+        refused && !asked,
+        format!("with Accounts skipped, Connect is refused in place, with no native confirmation: the row says \"{REFUSED}\" and still offers Connect (note: {note}, row: {}, a native confirmation shown: {asked})", tool_row(app)),
     );
+    let r = core(app, "GET", "/setup");
+    let claude = r["body"]["found"]["clients"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "claude-code"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    c.check(
+        r["status"] == 200
+            && claude["state"] == "not-configured"
+            && claude["connected_by_pluxy"] != true,
+        format!(
+            "GET /setup through the app's host has Claude Code still not configured ({claude})"
+        ),
+    );
+    shot("refused");
 
-    let tool_page = until(
-        app,
-        30,
-        "location.hash === '#/tools/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code'",
-    );
-    c.check(
-        tool_page,
-        format!(
-            "once the add-on is on, the Claude Code page opens by itself ({})",
-            page(app)
-        ),
-    );
-    c.check(
-        main_eval(app, "document.querySelector('[data-part=nav]') !== null") == Some(json!(true)),
-        "the Claude Code page is in the frame, with the navigation",
-    );
-    c.check(
-        until(
-            app,
-            10,
-            "(() => { const s = document.querySelector('[data-part=setup-return]'); const a = s?.querySelector('a'); return s?.textContent.startsWith('Setting up pluxy.') === true && a?.textContent === 'Back to setup' && a.getAttribute('href') === '#/setup'; })()",
-        ),
-        "the page opened from Tools says \"Setting up pluxy.\" with a \"Back to setup\" link to #/setup",
-    );
-    shot("back");
-    let _ = main_eval(
-        app,
-        "(document.querySelector('[data-part=setup-return] a')?.click(), true)",
-    );
-    c.check(
-        until(app, 30, FOCUSED),
-        format!(
-            "back on #/setup, Setup is still \"Set up pluxy\" in the focused window ({})",
-            page(app)
-        ),
-    );
     let _ = main_eval(app, "(location.hash = '#/tools/claude-code', true)");
     c.check(
         until(
             app,
             30,
-            "location.hash === '#/tools/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=setup-return]') === null",
+            "location.hash === '#/tools/claude-code' && document.querySelector('[data-tool=claude-code]') !== null && document.querySelector('[data-part=nav]') !== null",
         ),
-        format!("the Claude Code page opened by its address has no way back to setup ({})", page(app)),
+        format!("the Claude Code page opens in the frame, with the navigation ({})", page(app)),
     );
-    let _ = main_eval(app, "(location.hash = '#/setup', true)");
+    c.check(
+        until(
+            app,
+            10,
+            "(() => { const s = document.querySelector('[data-part=back-to-setup]'); const a = s?.querySelector('a'); return s?.textContent.startsWith('You are in the middle of setting up pluxy.') === true && a?.textContent === 'Back to setup' && a.getAttribute('href') === '#/setup'; })()",
+        ),
+        "while setup is unfinished, the Claude Code page says \"You are in the middle of setting up pluxy.\" with a \"Back to setup\" link to #/setup",
+    );
+    shot("back");
+    let _ = main_eval(
+        app,
+        "(document.querySelector('[data-part=back-to-setup] a')?.click(), true)",
+    );
     c.check(
         until(app, 30, FOCUSED),
-        format!("Setup opens again in the focused window ({})", page(app)),
+        format!(
+            "Back to setup opens Setup again in the focused window ({})",
+            page(app)
+        ),
     );
 
     if !c.check(
@@ -387,7 +380,7 @@ fn first(c: &mut Checks, app: &AppHandle) {
                 ["Accounts", "todo"],
                 ["Coding tools", "todo"]
             ])),
-        "the card lists Install done, then Accounts and Coding tools still to do",
+        "the card lists Install done, and Accounts and Coding tools still to do",
     );
     shot("later");
     let r = core(app, "GET", "/setup");
