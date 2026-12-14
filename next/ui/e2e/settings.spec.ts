@@ -51,7 +51,7 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   expect(groups).toEqual([
     { label: "", links: ["General", "Appearance"] },
     { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
-    { label: "Connections", links: ["Network", "Keys & access"] },
+    { label: "Connections", links: ["Network", "Keys & access", "Devices"] },
     { label: "", links: ["Config file", "About"] },
   ]);
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(

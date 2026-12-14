@@ -76,6 +76,7 @@ describe("what it lists", () => {
       "Updates",
       "Network",
       "Keys & access",
+      "Devices",
       "Config file",
       "About",
     ]);
@@ -370,4 +371,12 @@ describe("the shortcut list", () => {
     expect(opensShortcuts(press("?", { metaKey: true }))).toBe(false);
     expect(opensShortcuts(press("?", { altKey: true }))).toBe(false);
   });
+});
+
+test("the palette finds the Devices section by devices, home, link and pair", () => {
+  const devices = pages.find((c) => c.id === "section:devices");
+  if (!devices) throw new Error("no Devices section among the commands");
+  for (const query of ["devices", "home", "link", "pair"]) {
+    expect(rank(query, devices)).toBeDefined();
+  }
 });

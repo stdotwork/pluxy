@@ -312,8 +312,12 @@ func (l *lender) publish() {
 	}
 	slices.SortStableFunc(view, func(a, b management.LentAccount) int { return strings.Compare(a.ID, b.ID) })
 	l.mu.Lock()
+	viewChanged := !slices.Equal(l.view, view)
 	l.view = view
 	l.mu.Unlock()
+	if viewChanged {
+		l.c.publishLinkChange(management.EventDevicesChanged)
+	}
 	same := func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }
 	if l.sent != nil && slices.EqualFunc(out, l.sent, same) && slices.Equal(kept, l.kept) && slices.Equal(keys, l.keys) {
 		return

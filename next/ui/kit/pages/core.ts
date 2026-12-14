@@ -6,6 +6,7 @@ import { accountsPage } from "./accounts";
 import { addAccountPage } from "./addAccount";
 import { anotherToolPage } from "./anotherTool";
 import { configPage } from "./config";
+import { devicesPage } from "./devices";
 import { extensionPage } from "./extension";
 import { extensionsPage } from "./extensions";
 import { type GeneralOptions, generalPage } from "./general";
@@ -48,6 +49,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   themesPage(),
   networkPage(),
   accessPage(),
+  devicesPage(),
   loggingPage(),
   updatesPage(),
   modelsPage(),

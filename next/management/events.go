@@ -17,6 +17,8 @@ const (
 	EventNotification    = protocol.EventNotification
 	EventPiecesChanged   = protocol.EventPiecesChanged
 	EventPackageLog      = "package.log"
+	EventDevicesChanged  = "devices.changed"
+	EventLinkChanged     = "link.changed"
 )
 
 const (

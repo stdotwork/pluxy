@@ -3,6 +3,7 @@ import { strings } from "../strings";
 import { accountsApi } from "./accounts";
 import { chainsApi } from "./chains";
 import { configApi } from "./config";
+import { devicesApi } from "./devices";
 import { extensionsApi } from "./extensions";
 import { loginsApi } from "./logins";
 import { logsApi } from "./logs";
@@ -24,6 +25,7 @@ import { usageEventsApi } from "./usageEvents";
 export * from "./accounts";
 export * from "./chains";
 export * from "./config";
+export * from "./devices";
 export * from "./extensions";
 export * from "./logins";
 export * from "./logs";
@@ -45,6 +47,7 @@ export * from "./usageEvents";
 export const api = (host: Host) => ({
   ...logsApi(host),
   ...configApi(host),
+  ...devicesApi(host),
   ...statusApi(host),
   ...accountsApi(host),
   ...chainsApi(host),

@@ -1,0 +1,105 @@
+import type { Host } from "../host";
+import { one } from "./path";
+
+export interface Linking {
+  open: boolean;
+  until?: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  os?: string;
+  version?: string;
+  match: string;
+  linked_at: string;
+  online: boolean;
+  since?: string;
+  last_seen?: string;
+  address?: string;
+}
+
+export interface LinkRequest {
+  id: string;
+  core_id: string;
+  name: string;
+  os?: string;
+  version?: string;
+  match: string;
+  address?: string;
+  replaces?: string;
+  asked_at: string;
+  expires_at: string;
+}
+
+export interface LentAccount {
+  id: string;
+  lent: boolean;
+  why?: string;
+}
+
+export interface DevicesReply {
+  linking: Linking;
+  devices: Device[];
+  requests: LinkRequest[];
+  accounts: LentAccount[];
+}
+
+export interface LentKey {
+  id: string;
+  extension?: string;
+  name?: string;
+  why?: string;
+}
+
+export interface DeviceRemoved {
+  device: Device;
+  keys?: LentKey[];
+}
+
+export type LinkState = "none" | "waiting" | "linked";
+export type Connection = "online" | "connecting" | "offline";
+export type EndedWhy = "unlinked_by_home" | "unlinked" | "declined" | "expired" | "failed";
+
+export interface LinkHome {
+  core_id: string;
+  name: string;
+  address: string;
+  version?: string;
+}
+
+export interface LinkEnded {
+  why: EndedWhy;
+  at: string;
+  home?: LinkHome;
+  message?: string;
+}
+
+export interface LinkStatus {
+  state: LinkState;
+  core_id: string;
+  name: string;
+  home?: LinkHome;
+  match?: string;
+  expires_at?: string;
+  linked_at?: string;
+  connection?: Connection;
+  since?: string;
+  last_error?: string;
+  ended?: LinkEnded;
+}
+
+export const DEVICES_CHANGED = "devices.changed";
+export const LINK_CHANGED = "link.changed";
+
+export const devicesApi = (host: Host) => ({
+  devices: () => host.call<DevicesReply>("GET", "/devices"),
+  openLinking: (seconds?: number) =>
+    host.call<Linking>("POST", "/devices/linking", seconds === undefined ? {} : { seconds }),
+  closeLinking: () => host.call<Linking>("DELETE", "/devices/linking"),
+  approveRequest: (id: string) =>
+    host.call<{ device: Device }>("POST", `/devices/requests/${one(id)}/approve`),
+  declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
+  removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
+  linkStatus: () => host.call<LinkStatus>("GET", "/link"),
+});

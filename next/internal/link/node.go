@@ -85,6 +85,7 @@ type Node struct {
 	missing    []string
 	missingOut chan struct{}
 	onOnline   func()
+	onChange   func()
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
@@ -203,6 +204,18 @@ func (n *Node) sendMissing(ctx context.Context, p *peer) {
 	}
 }
 
+func (n *Node) OnChange(f func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onChange = f
+}
+
+func (n *Node) changed() {
+	if n.onChange != nil {
+		n.onChange()
+	}
+}
+
 func (n *Node) Ask(id string) bool {
 	n.mu.Lock()
 	p := n.online
@@ -316,6 +329,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 	a.home = management.LinkHome{CoreID: d.CoreID, Name: d.Name, Address: addr, Version: d.Version}
 	a.id, a.secret, a.match, a.expires, a.cancel = r.ID, r.Secret, r.Match, r.ExpiresAt, cancel
 	n.setEnded(nil)
+	n.changed()
 	n.mu.Unlock()
 	log.Printf("link: asked %s (%s) to link; match: %s", d.Name, addr, r.Match)
 	n.wg.Add(1)
@@ -383,6 +397,7 @@ func (n *Node) endAttempt(a *attempt, why, msg string) {
 	n.attempt = nil
 	home := a.home
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
+	n.changed()
 	log.Printf("link: linking to %s ended: %s", home.Name, msg)
 }
 
@@ -402,6 +417,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 	if err := n.file.save(*l); err != nil {
 		home := a.home
 		n.setEnded(&management.LinkEnded{Why: management.EndedFailed, At: second(n.now()), Home: &home, Message: err.Error()})
+		n.changed()
 		log.Printf("error: %v", err)
 		return
 	}
@@ -411,6 +427,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 	}
 	log.Printf("link: linked to %s (%s)", l.HomeName, l.Address)
 	n.connect()
+	n.changed()
 }
 
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
@@ -430,6 +447,7 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		home := a.home
 		n.setEnded(&management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
 			Message: "the link request was withdrawn here"})
+		n.changed()
 		n.mu.Unlock()
 		a.cancel()
 		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
@@ -473,6 +491,7 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	if n.onHome != nil {
 		n.onHome("")
 	}
+	n.changed()
 	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
 	n.mu.Unlock()
 	return nil
@@ -512,11 +531,15 @@ func (n *Node) setConnection(l *homeLink, state, lastErr string) {
 	if n.link != l {
 		return
 	}
+	was, wasErr := n.connection, n.lastErr
 	if n.connection != state {
 		n.connection, n.since = state, n.now()
 	}
 	if lastErr != "" || state == management.ConnectionOnline {
 		n.lastErr = cleanTo(lastErr, maxReason)
+	}
+	if n.connection != was || n.lastErr != wasErr {
+		n.changed()
 	}
 }
 

@@ -123,6 +123,7 @@ describe("Settings", () => {
       ["core", "Updates"],
       ["connections", "Network"],
       ["connections", "Keys & access"],
+      ["connections", "Devices"],
       ["bottom", "Config file"],
       ["bottom", "About"],
     ]);
@@ -139,6 +140,7 @@ describe("Settings", () => {
       "Updates",
       "Network",
       "Keys & access",
+      "Devices",
       "Where pluxy runs",
       "Sharing",
       "Config file",
@@ -157,6 +159,7 @@ describe("Settings", () => {
       updates: ["updates"],
       network: ["network"],
       access: ["access"],
+      devices: ["devices"],
       "config-file": ["config"],
       about: ["about"],
     });
