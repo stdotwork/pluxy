@@ -112,7 +112,7 @@ func (c *Core) handleTrust(m *server.Management) {
 			}
 		}
 		entry := packages.TrustedKey{Name: k.Name, Key: packages.FormatPublicKey(k)}
-		err = c.writeConfigFor(r, "management API: trusted key "+k.Name+" added", c.edit(func(d *configdoc.Doc) error {
+		err = c.writeConfigFor(r, "trusted the package key "+k.Name, c.edit(func(d *configdoc.Doc) error {
 			keys, err := trustedKeysIn(d)
 			if err != nil {
 				return err
@@ -138,7 +138,7 @@ func (c *Core) handleTrust(m *server.Management) {
 			return
 		}
 		removed := slices.DeleteFunc(c.trustedKeys(), func(k management.TrustedKey) bool { return k.Name != name || k.Official })
-		if err := c.writeConfigFor(r, "management API: trusted key "+name+" removed", c.edit(func(d *configdoc.Doc) error {
+		if err := c.writeConfigFor(r, "stopped trusting the package key "+name, c.edit(func(d *configdoc.Doc) error {
 			keys, err := trustedKeysIn(d)
 			if err != nil {
 				return err

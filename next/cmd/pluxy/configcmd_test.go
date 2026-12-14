@@ -41,8 +41,9 @@ func fakeConfigCore(t *testing.T, replies map[string]string) (*httptest.Server, 
 func TestConfigHistoryAndRestore(t *testing.T) {
 	srv, calls := fakeConfigCore(t, map[string]string{
 		"GET /config/history": `{"entries":[` +
-			`{"id":3,"at":"2026-12-13T10:20:00Z","by":"panel","why":"management API: settings","hash":"h3","sections":["routing"],"current":true},` +
-			`{"id":2,"at":"2026-12-13T10:10:00Z","by":"cli","why":"management API: settings","hash":"h2","current":false}]}`,
+			`{"id":3,"at":"2026-12-13T10:20:00Z","by":"panel","why":"changed routing.strategy","hash":"h3","sections":["routing"],"current":true},` +
+			`{"id":2,"at":"2026-12-13T10:10:00Z","by":"cli","why":"changed usage.keep_days","hash":"h2","current":false},` +
+			`{"id":1,"at":"2026-12-13T10:00:00Z","by":"start","why":"start","hash":"h1","current":false}]}`,
 		"GET /config/history/2":          `{"id":2,"format":"json","content":"{\"listen\":\"x\"}","now":"{}"}`,
 		"POST /config/history/2/restore": `{"restored":2,"changed":true}`,
 		"POST /config/history/3/restore": `{"restored":3,"changed":false}`,
@@ -52,7 +53,7 @@ func TestConfigHistoryAndRestore(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("config history: %d %q %q", code, out, errOut)
 	}
-	for _, want := range []string{"3 *", "panel", "routing", "cli", "management API: settings"} {
+	for _, want := range []string{"3 *", "panel", "routing", "pluxy command", "changed routing.strategy", "file read at start"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("config history output lacks %q:\n%s", want, out)
 		}
