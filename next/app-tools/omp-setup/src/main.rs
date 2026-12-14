@@ -34,9 +34,39 @@ fn env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
+fn windows_device(name: &str) -> bool {
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
+    let base = base.to_ascii_uppercase();
+    let number = |rest: &str| {
+        matches!(rest, "¹" | "²" | "³")
+            || rest.len() == 1 && rest.starts_with(|c: char| c.is_ascii_digit())
+    };
+    match base.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        b => b
+            .strip_prefix("COM")
+            .or_else(|| b.strip_prefix("LPT"))
+            .is_some_and(number),
+    }
+}
+
+fn config_dir_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.ends_with('.')
+        && !name
+            .chars()
+            .any(|c| "/\\:<>\"|?*".contains(c) || c < ' ' || c == '\u{7f}')
+        && !windows_device(name)
+}
+
 fn profile_name(name: &str) -> bool {
     name.len() <= 64
         && !name.ends_with('.')
+        && !windows_device(name)
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
         && name.chars().all(|c| {
             c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-'
@@ -56,7 +86,15 @@ fn agent_dir(var: Var) -> Result<PathBuf, Error> {
     let dir_name = text(var, "PI_CONFIG_DIR")
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| ".omp".to_string());
-    let root = home.join(dir_name);
+    let root = || {
+        if config_dir_name(&dir_name) {
+            Ok(home.join(&dir_name))
+        } else {
+            Err(Error::invalid_request(format!(
+                "PI_CONFIG_DIR is {dir_name:?}, which is not a folder name inside the home folder"
+            )))
+        }
+    };
     let (set, profile) = match text(var, "OMP_PROFILE") {
         Some(p) => ("OMP_PROFILE", p),
         None => ("PI_PROFILE", text(var, "PI_PROFILE").unwrap_or_default()),
@@ -67,15 +105,15 @@ fn agent_dir(var: Var) -> Result<PathBuf, Error> {
                 "{set} is {profile:?}, which is not an Oh My Pi profile name"
             )));
         }
-        return Ok(root.join("profiles").join(profile).join("agent"));
+        return Ok(root()?.join("profiles").join(profile).join("agent"));
     }
     let base = Base {
-        home: Some(home.into_os_string()),
+        home: Some(home.clone().into_os_string()),
         folder: var("PI_CODING_AGENT_DIR"),
     };
     Ok(match base.explicit("PI_CODING_AGENT_DIR", false)? {
         Some(dir) => dir,
-        None => root.join("agent"),
+        None => root()?.join("agent"),
     })
 }
 
