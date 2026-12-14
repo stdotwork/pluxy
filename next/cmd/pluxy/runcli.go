@@ -84,26 +84,28 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	}
 	cmd, rest := find(args)
 	if cmd == nil {
-		if prefix := groupPrefix(args[0]); prefix != "" {
+		group, tail := args[0], args[1:]
+		if len(tail) > 0 && groupPrefix(group+" "+tail[0]) != "" {
+			group, tail = group+" "+tail[0], tail[1:]
+		}
+		if prefix := groupPrefix(group); prefix != "" {
 			switch {
-			case len(args) == 1 || isHelpFlag(args[1]):
+			case len(tail) == 0 || isHelpFlag(tail[0]):
 				groupHelp(stdout, prefix)
 				return exitOK
-			case len(args) == 2 && isJSONFlag(args[1]):
+			case len(tail) == 1 && isJSONFlag(tail[0]):
 				helpJSON(stdout, prefix)
 				return exitOK
 			}
 			var msg string
 			switch {
-			case len(args) > 1 && strings.HasPrefix(args[1], "-"):
-				msg = fmt.Sprintf("%s needs a command before flags, such as pluxy %s", args[0], groupExample(prefix))
-			case len(args) > 1:
-				msg = fmt.Sprintf("unknown %s command %q", args[0], args[1])
+			case strings.HasPrefix(tail[0], "-"):
+				msg = fmt.Sprintf("%s needs a command before flags, such as pluxy %s", group, groupExample(prefix))
 			default:
-				msg = fmt.Sprintf("%s needs a command", args[0])
+				msg = fmt.Sprintf("unknown %s command %q", group, tail[0])
 			}
 			if wantsJSON(args) {
-				printError(stderr, true, usageError{msg + "; pluxy help " + args[0] + " lists them"})
+				printError(stderr, true, usageError{msg + "; pluxy help " + group + " lists them"})
 				return exitUsage
 			}
 			fmt.Fprintf(stderr, "pluxy: %s\n", msg)
