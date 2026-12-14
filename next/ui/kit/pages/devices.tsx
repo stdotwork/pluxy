@@ -98,6 +98,7 @@ const t = strings("devices", {
   neverSeen: "Not connected yet",
   pluxyVersion: "pluxy {version}",
   missing: "Missing on this device: {providers}. Its accounts for them cannot be used there yet.",
+  missingSeen: "Missing as last reported {time}: {providers}. Its accounts for them could not be used there.",
   missingHow:
     "The device installs a provider by itself when it comes with pluxy or from a verified registry. For any other, run {command} on {name}.",
   remove: "Remove",
@@ -511,7 +512,8 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
         {missing.length > 0 && (
           <Notice tone="warn">
             <p>
-              {rich(t("missing"), {
+              {rich(t(d.online ? "missing" : "missingSeen"), {
+                time: <Time value={d.missing_reported_at ?? d.last_seen ?? d.linked_at} />,
                 providers: missing.map((id, i) => (
                   <span key={id}>
                     {i > 0 && ", "}

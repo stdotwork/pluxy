@@ -18,6 +18,7 @@ export interface Device {
   last_seen?: string;
   address?: string;
   missing_providers?: string[];
+  missing_reported_at?: string;
 }
 
 export interface LinkRequest {

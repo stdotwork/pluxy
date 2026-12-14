@@ -35,6 +35,8 @@ type storedDevice struct {
 	LastSeen    *time.Time `json:"last_seen,omitempty"`
 	Address     string     `json:"address,omitempty"`
 	Keys        []LentKey  `json:"keys,omitempty"`
+	Missing     []string   `json:"missing,omitempty"`
+	MissingAt   *time.Time `json:"missing_at,omitempty"`
 }
 
 type devicesFile struct {
@@ -209,6 +211,25 @@ func (h *Home) recordKeys(id string, keys []LentKey) {
 	}
 }
 
+func (h *Home) setMissing(id string, extensions []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	i := h.devices.index(id)
+	if i < 0 || slices.Equal(extensions, h.devices.list[i].Missing) || (len(extensions) == 0 && len(h.devices.list[i].Missing) == 0) {
+		return
+	}
+	devices := slices.Clone(h.devices.list)
+	devices[i].Missing, devices[i].MissingAt = extensions, nil
+	if len(extensions) > 0 {
+		at := h.stamp()
+		devices[i].MissingAt = &at
+	}
+	if err := h.putDevices(devices); err != nil {
+		log.Printf("error: %v", err)
+	}
+	h.changed()
+}
+
 func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -307,8 +328,8 @@ func (h *Home) view(d storedDevice) management.Device {
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
-		v.MissingProviders = c.missingProviders()
 	}
+	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
 	return v
 }
 
@@ -539,6 +560,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	devices[i].Version, devices[i].Address = hello.Version, c.address
 	seen := c.since
 	devices[i].LastSeen = &seen
+	devices[i].Missing, devices[i].MissingAt = nil, nil
 	if err := h.putDevices(devices); err != nil {
 		log.Printf("error: %v", err)
 	}

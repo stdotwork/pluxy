@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 type leaseLog struct {
@@ -150,4 +152,37 @@ func TestTheHomeAnnouncesAChangeInWhatADeviceLacks(t *testing.T) {
 	}
 	p.node.SetMissing(nil)
 	eventually(t, "the home says the list is empty", func() bool { return changes.Load() > before })
+}
+
+func TestTheHomeKeepsWhatADeviceLackedWhileItIsOffline(t *testing.T) {
+	p := newPair(t)
+	p.node.SetMissing([]string{"pluxy/kimi"})
+	p.approve(t, p.link(t).Match)
+	device := func() management.Device { return list(t, p.home).Devices[0] }
+	eventually(t, "the home lists what the device lacks", func() bool { return slices.Equal(device().MissingProviders, []string{"pluxy/kimi"}) })
+	reported := device().MissingReportedAt
+	if reported == nil {
+		t.Fatal("the home does not say when the device reported it")
+	}
+
+	p.node.Stop()
+	eventually(t, "the device is offline", func() bool { return !device().Online })
+	if d := device(); !slices.Equal(d.MissingProviders, []string{"pluxy/kimi"}) || d.MissingReportedAt == nil || !d.MissingReportedAt.Equal(*reported) {
+		t.Fatalf("offline device = %+v, want the last report kept with its time %v", d, reported)
+	}
+
+	reopened := NewHome(p.homeDir+"/devices.json", Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
+	t.Cleanup(reopened.Stop)
+	if got := list(t, reopened).Devices[0].MissingProviders; !slices.Equal(got, []string{"pluxy/kimi"}) {
+		t.Fatalf("after the home restarted the list is %v, want the last report", got)
+	}
+
+	n := newNodeIn(p.nodeDir, Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
+	n.SetIsHome(func() error { return nil })
+	n.Start()
+	t.Cleanup(n.Stop)
+	eventually(t, "a device that connects again with nothing missing clears the list", func() bool {
+		d := device()
+		return d.Online && len(d.MissingProviders) == 0 && d.MissingReportedAt == nil
+	})
 }
