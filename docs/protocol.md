@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.70
+# pluxy extension protocol, version 0.71
 
 This is the contract between the pluxy core and an extension program, and the manifest and
 registry formats of the packages that carry them. The main kind of extension is a **provider**: a
@@ -1926,6 +1926,8 @@ leases), and its ways of signing in in `login_methods`:
 | `access` | Since 0.67, optional, and only from an extension that reports `protocol_minor` 67 or more: `subscription` (the account the method adds is a plan paid by the month) or `key` (a key whose use is paid per request), whichever way the user enters it: a token pasted like a key can still be a subscription's. Core shows it in `pluxy account methods` and the panel groups the ways to add an account by it; a method that does not say, or says another value, is grouped by its `kind` and name. It does not set the account's routing: that follows the `kind` of the credential the login returns ([Accounts](#accounts)), so a method that says `subscription` should return an `oauth` credential. |
 | `label` | For people. |
 | `inputs` | What the user enters when starting the login: `name`, `label`, `secret` (hide it), `optional`. |
+| `about` | Since 0.71, optional, and only from an extension that reports `protocol_minor` 71 or more: one or two sentences for people on what the method is for and how it differs from the extension's other methods, up to 300 bytes (core drops a longer one). The panel shows it under the label; without it, the panel describes the method by its `kind`. |
+| `more` | Since 0.71, optional, as `about`: `true` marks a method most people never need, such as one that copies a sign-in made elsewhere. The panel lists it under the other ways to add an account. |
 | `file` | Since 0.47, optional: the method also takes a credential file, which core reads with [`login_file`](#login_file) before it logs in. `import` names the management route that takes the file (`vertex` is `POST /vertex/import`), `input` is the method's input that gets the file's content, and `options` are values the route takes beside the file (its form fields or query parameters of the same names). |
 
 ### `login`
@@ -3158,7 +3160,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.70. An extension reports the minor version it
+raise the minor version: this document is version 0.71. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3238,4 +3240,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.68 | `token_prefixes` in `credential` ([`describe`](#describe)). |
 | 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
 | 0.70 | A call that is not streamed carries no `header_ms` unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
+| 0.71 | `about` and `more` on a login method ([Login and refresh](#login-and-refresh)). |
 
