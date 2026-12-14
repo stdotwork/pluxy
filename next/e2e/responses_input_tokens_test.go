@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/extensions/xai/xaitest"
 )
 
 func TestResponsesInputTokens(t *testing.T) {
@@ -111,6 +113,36 @@ func TestResponsesInputTokens(t *testing.T) {
 		}
 		if got := requests(); len(got) != 0 {
 			t.Fatalf("the upstream saw %+v, want no request from an account that cannot count", got)
+		}
+	})
+
+	t.Run("estimate for a provider that has no count", func(t *testing.T) {
+		srv := xaitest.New(t)
+		base := runCore(t, map[string]any{
+			"listen":         "127.0.0.1:0",
+			"client_keys":    []string{clientKey},
+			"management_key": managementKeyHash,
+			"extension": map[string]any{
+				"manifest": filepath.Join(binDir, "xai", "pluxy-extension.json"),
+				"accounts": []any{map[string]any{
+					"id":         "grok",
+					"models":     []string{"gpt-test"},
+					"settings":   map[string]any{"base_url": srv.URL + "/v1"},
+					"credential": map[string]any{"kind": "api_key", "api_key": srv.Key()},
+				}},
+			},
+		})
+		const want = `{"input_tokens":27,"object":"response.input_tokens"}`
+		code, reply := clientPost(t, base, "/v1/responses/input_tokens", requestBody, nil)
+		if code != http.StatusOK || reply != want {
+			t.Fatalf("answered %d: %s, want %s", code, reply, want)
+		}
+		if got := srv.Requests(); len(got) != 0 {
+			t.Fatalf("the upstream saw %d requests, want none", len(got))
+		}
+		code, reply = clientPost(t, base, "/v1/responses/input_tokens", `{"model":"no-such-model","input":"hi"}`, nil)
+		if code != http.StatusNotFound {
+			t.Fatalf("a model no account serves answered %d: %s, want 404", code, reply)
 		}
 	})
 }
