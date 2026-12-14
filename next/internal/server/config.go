@@ -763,7 +763,6 @@ func ExpandHome(path string) (string, error) {
 	return filepath.Join(home, rest), nil
 }
 
-// Go's dual-stack tcp listener accepts IPv4 loopback even when the OS reports [::].
 func LocalURL(listen string, tlsEnable bool) (string, error) {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {

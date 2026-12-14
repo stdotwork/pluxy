@@ -36,6 +36,7 @@ type OpenSessionFunc func(ctx context.Context, extension string, account protoco
 const wsQueue = 16
 
 // a close message's payload is at most 125 bytes, two of which are the code.
+// https://www.rfc-editor.org/rfc/rfc6455#section-5.5
 const wsCloseReasonMax = 123
 
 var codexOriginators = []string{"codex desktop", "codex-tui", "codex_cli_rs"}
@@ -53,7 +54,6 @@ func serveResponsesWebSocket(w http.ResponseWriter, r *http.Request, src Source,
 	if ts := r.Header.Get("X-Codex-Turn-State"); ts != "" {
 		w.Header().Set("X-Codex-Turn-State", ts)
 	}
-	// a web page cannot set the key's header on a WebSocket.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionNoContextTakeover,
 		InsecureSkipVerify: len(cfg.ClientKeys) > 0})
 	if err != nil {
