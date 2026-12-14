@@ -737,3 +737,18 @@ fn a_folder_is_flushed_and_a_missing_one_is_an_error_on_unix() {
     assert_eq!(cfg!(windows), sync_dir(&dir.join("missing")).is_ok());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn windows_device_name_answers_the_shared_table() {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../internal/toolenv/testdata/windows_device_names.json"
+    ))
+    .unwrap();
+    let cases = cases.as_array().unwrap();
+    assert!(!cases.is_empty());
+    for c in cases {
+        let name = c["name"].as_str().unwrap();
+        let reserved = c["reserved"].as_bool().unwrap();
+        assert_eq!(windows_device_name(name), reserved, "{name:?}");
+    }
+}

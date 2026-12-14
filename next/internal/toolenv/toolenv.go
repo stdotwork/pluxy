@@ -250,9 +250,10 @@ func configDirName(s string) bool {
 	return true
 }
 
+// https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
 func windowsDevice(s string) bool {
 	base, _, _ := strings.Cut(s, ".")
-	base = strings.ToUpper(strings.TrimRight(base, " "))
+	base = strings.Map(asciiUpper, strings.TrimRight(base, " "))
 	switch base {
 	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
 		return true
@@ -266,8 +267,15 @@ func windowsDevice(s string) bool {
 	return false
 }
 
+func asciiUpper(r rune) rune {
+	if r >= 'a' && r <= 'z' {
+		return r - 'a' + 'A'
+	}
+	return r
+}
+
 func isDeviceNumber(s string) bool {
-	return len(s) == 1 && s[0] >= '0' && s[0] <= '9' || s == "¹" || s == "²" || s == "³"
+	return len(s) == 1 && s[0] >= '1' && s[0] <= '9' || s == "¹" || s == "²" || s == "³"
 }
 
 func profileName(s string) bool {

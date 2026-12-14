@@ -34,39 +34,19 @@ fn env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-fn windows_device(name: &str) -> bool {
-    let base = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end_matches(' ');
-    let base = base.to_ascii_uppercase();
-    let number = |rest: &str| {
-        matches!(rest, "¹" | "²" | "³")
-            || rest.len() == 1 && rest.starts_with(|c: char| c.is_ascii_digit())
-    };
-    match base.as_str() {
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
-        b => b
-            .strip_prefix("COM")
-            .or_else(|| b.strip_prefix("LPT"))
-            .is_some_and(number),
-    }
-}
-
 fn config_dir_name(name: &str) -> bool {
     !name.is_empty()
         && !name.ends_with('.')
         && !name
             .chars()
             .any(|c| "/\\:<>\"|?*".contains(c) || c < ' ' || c == '\u{7f}')
-        && !windows_device(name)
+        && !pluxy_files::windows_device_name(name)
 }
 
 fn profile_name(name: &str) -> bool {
     name.len() <= 64
         && !name.ends_with('.')
-        && !windows_device(name)
+        && !pluxy_files::windows_device_name(name)
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
         && name.chars().all(|c| {
             c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-'

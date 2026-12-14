@@ -7,15 +7,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+pluxy-files = { path = "../lib/files" }
 pluxy-program = { path = "../lib/program" }
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
-
-# Windows' and macOS' launch checks and private folders.
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-pluxy-files = { path = "../lib/files" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [

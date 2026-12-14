@@ -94,6 +94,7 @@ mod wide;
 #[cfg(windows)]
 mod win_acl;
 pub mod window;
+mod windows_names;
 
 pub use command_names::COMMANDS;
 

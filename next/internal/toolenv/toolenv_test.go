@@ -1,7 +1,9 @@
 package toolenv
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -166,6 +168,28 @@ func TestCheckSaysWhyAValueIsRefused(t *testing.T) {
 		err := Check(tc.name, tc.value)
 		if (tc.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("Check(%s, %q) = %v, want %q", tc.name, tc.value, err, tc.want)
+		}
+	}
+}
+
+func TestWindowsDeviceAnswersTheSharedTable(t *testing.T) {
+	b, err := os.ReadFile("testdata/windows_device_names.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name     string `json:"name"`
+		Reserved bool   `json:"reserved"`
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("the table is empty")
+	}
+	for _, c := range cases {
+		if got := windowsDevice(c.Name); got != c.Reserved {
+			t.Errorf("windowsDevice(%q) = %v, want %v", c.Name, got, c.Reserved)
 		}
 	}
 }
