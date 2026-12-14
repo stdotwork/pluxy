@@ -7,7 +7,7 @@ import (
 )
 
 func (c *call) exhausted(e *llm.Error) *llm.Exhausted {
-	if e == nil || e.Code == llm.CodeCancelled || len(c.capable)+len(c.held) == 0 {
+	if e == nil || e.Code == llm.CodeCancelled || e.ProviderCode == providerWaitingForHome || len(c.capable)+len(c.held) == 0 {
 		return nil
 	}
 	r := c.r

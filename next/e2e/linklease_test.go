@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -213,6 +214,7 @@ func TestADeviceAsksItsHomeOnA401AndWaitsWhileItIsAway(t *testing.T) {
 	if n := len(srv.ChatTokens()); n != requests {
 		t.Errorf("the upstream saw %d more chat requests while the device waited for its home, want none", n-requests)
 	}
+	wantWaitingForHomeReply(t, dev)
 
 	life.Store(int64(time.Hour))
 	release()
@@ -235,4 +237,56 @@ func plainChatExplained(t *testing.T, c linkCore) (int, explainBody) {
 	var b explainBody
 	_ = json.Unmarshal(raw, &b)
 	return resp.StatusCode, b
+}
+
+type leaseChatReply struct {
+	status int
+	retry  string
+	body   struct {
+		Error struct {
+			Code, Type, Message string
+		} `json:"error"`
+	}
+}
+
+func leaseChatReplyOf(t *testing.T, c linkCore) leaseChatReply {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	resp := post(t, ctx, c.base, clientKey, plainBody)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	r := leaseChatReply{status: resp.StatusCode, retry: resp.Header.Get("Retry-After")}
+	_ = json.Unmarshal(raw, &r.body)
+	return r
+}
+
+func wantWaitingForHomeReply(t *testing.T, c linkCore) {
+	t.Helper()
+	r := leaseChatReplyOf(t, c)
+	if r.status != http.StatusServiceUnavailable || r.retry == "" || r.body.Error.Code != "waiting_for_home" ||
+		!strings.Contains(r.body.Error.Message, "waiting for your home") {
+		t.Fatalf("a request while the account waits for its home: status %d, Retry-After %q, error %+v; want 503 waiting_for_home with a Retry-After", r.status, r.retry, r.body.Error)
+	}
+}
+
+func TestADeviceWhoseLentTokenIsRefusedWhileItsHomeIsAwayAnswers503Not401(t *testing.T) {
+	srv := oauthtest.New(t)
+	home, dev := startStoppableHome(t), oauthLinkCore(t)
+	deviceLogin(t, home.base, srv, "work")
+	linkDevice(t, home.linkCore, dev)
+	within(t, 10*time.Second, "the device lists the home's account", func() bool {
+		return dev.sources(t)["work"] == "home"
+	})
+	if status := plainChat(t, dev); status != http.StatusOK {
+		t.Fatalf("a chat request to the device: status %d", status)
+	}
+	srv.RevokeAccess(lastChatToken(t, srv))
+	home.stop()
+
+	wantWaitingForHomeReply(t, dev)
+	if h := accountHealth(t, dev.base, "work"); h.State != "waiting_for_home" {
+		t.Errorf("the device's account after the provider refused the lent token = %+v, want waiting_for_home", h)
+	}
+	wantWaitingForHomeReply(t, dev)
 }
