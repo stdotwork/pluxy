@@ -1,0 +1,161 @@
+# Decisions
+
+Choices made while building pluxy that change what a person sees or what pluxy is allowed to do.
+Each entry says what pluxy does, why, and which pull requests made it so. [product.md](product.md)
+says where pluxy is going; this page records the decisions on the way there, as the code carries them
+today. The exact behaviour of each is in the doc it links to.
+
+## Port
+
+pluxy's default port is 7589, so a new config listens on `127.0.0.1:7589`, or on the next free port
+when that one is taken. 8317 is CLIProxyAPI's port; 7589 is not in `/etc/services` and is not a
+common development port. An existing config keeps its `listen` address. Pull request #1532.
+
+A port change takes effect at once. When core opened its own listener and the new port is free, core
+opens the new address, closes the old one and lets running requests finish. When it cannot (a program
+handed core its socket, or the port is in use), the address waits for `pluxy restart`. Coding tools
+still set up for the old address are listed, and one command (`pluxy client connect --all`) or the
+panel's "Update tools" button updates them. pluxy does not rewrite those tools by itself, because it
+edits another program's files only when asked. Pull request #1547.
+See [config.md](../config.md#a-first-config) and [management-api.md](../management-api.md).
+
+## Quota keys
+
+A quota key is a third kind of key, next to client keys and the management key. It works on
+`GET /v0/quota` and nowhere else: every other client route and the management API answer it with 401.
+Outside tools such as T3 Code read pluxy's quota with one, so they never hold a key that can spend.
+The route is on the client API, not the management API, so a tool on another computer can read quota
+without `management_allow_remote`. It is built from readings core already holds and never calls a
+provider. Quota keys are their own list in the config, not a flag on client keys, so no client-key code
+path (routing, usage, lockout, redaction) can reach one by mistake. Pull request #1523.
+See [management-api.md](../management-api.md#quota-for-outside-tools).
+
+## Paid usage and failover
+
+**Paid usage is held back.** `spend_paid_usage` is off by default, and pluxy never turns on paid
+credits or overflow billing by itself ([product.md](product.md#core-or-extension)). Once an account's
+plan limits for a model are used up, pluxy leaves the account out of routing until they reset, unless
+that account allows paid usage. The paid overflow it holds back is Codex credits and spend limit,
+xAI's pay-as-you-go and prepaid balance, and Claude's Extra Usage. The providers bill these
+automatically once the plan runs out, so a provider that keeps serving is a provider that keeps
+charging. The account shows as exhausted, with the fix "allow paid usage". When every account for a
+model is held, the client gets a usage-limit reply with the reset time. The first request that shows
+the plan is used up may already have been billed, and xAI may bill for about a minute until its
+balance is read again. Pull request #1544.
+
+**What counts as a reason to try another account.** A request moves to another account of the same
+provider, or to the next step of a fallback chain, only when the upstream cannot have run it:
+
+- A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
+- A timeout before the first byte is safe to retry, up to two per upstream, and then the request moves
+  to the next step of a fallback chain. A Codex WebSocket turn counts as silent when its first message
+  does not arrive within `header_ms`.
+- An HTTP 200 stream whose first event is an error (Anthropic, OpenRouter and xAI do this) is handled
+  as the same status would be. pluxy holds a stream's start and keep-alive events, for at most 5
+  seconds, 48 events or 1 MiB, until content arrives, so the error comes first and nothing is
+  duplicated for the client.
+- Any other 5xx is not retried, because the upstream may have run the request and billed for it. The
+  request ends there; only a model pool tries the account's next member.
+
+Pull requests #1520 and #1545. See [config.md](../config.md) (`timeouts`, `max_provider_attempts`,
+`spend_paid_usage`).
+
+## Coding tools
+
+**A tool's default model comes from its own provider.** Every coding tool sees the whole pool, so
+"the first matching name" can pick another provider's model. Instead, a tool takes its best match from
+the models its own provider serves: Claude Code and Claude Desktop from `pluxy/claude`, Codex from
+`pluxy/codex`, Grok Build from `pluxy/xai`, Gemini CLI from `pluxy/gemini`. Only when that provider
+serves no chat model does the pool rule apply, and the tools with no provider of their own (OpenCode,
+Pi and the rest) always use it. The provider comes first even where another provider's model would
+rank higher. Pull request #1549.
+
+**Connect refuses a model pluxy does not serve.** `pluxy client connect --model` and the paste text
+answer 422 before writing anything, for every tool, because a tool started on an unserved model fails
+on every request. The exception is the aliases a tool resolves itself: Claude Code's `best`, `opus`,
+`sonnet`, `haiku`, `fable` and `opusplan`, with or without `[1m]`. Pull request #1601.
+See [management-api.md](../management-api.md).
+
+## Settings
+
+A setting has one name, its `config.json` key, in the same unit on every surface: the management API,
+`pluxy settings` and the panel. The old CLIProxyAPI-style names are refused with an error that names
+the new one, or the closest name. One schema in core (`GET /settings/schema`) describes every
+setting, and all three surfaces read it, so a setting cannot be added to one and missed by another.
+Pull request #1540. See [config.md](../config.md).
+
+## Quota wording
+
+The same quota and usage read the same in the CLI, the panel, the tray and the API docs:
+
+- Quota is always the share left, written "N% left". Fields such as `used_percent` keep their meaning
+  in the API.
+- An API key kept aside beside subscriptions is counted as "kept aside", never as serving, and the
+  pooled figures count only the accounts in a provider's serving pool.
+- One set of status words, and one 7-day window (the 168 hours before now).
+- Amounts are written the same way: money with two decimals, "left" for what remains.
+- A paid budget is not the plan's quota. The single figure per account (the CLI's QUOTA column and
+  the tray's glance) skips paid limits, so an account at 63% of its plan with Extra Usage on reads
+  "63% left", not the budget's share. `pluxy account quota` and the quota API still list every limit.
+
+Pull requests #1541, #1572 and #1598. See [cli.md](../cli.md).
+
+## Secrets stay with their address
+
+A kept secret (an API key, headers, an OAuth token, an outbound proxy's password) never follows an
+account's address. When an item's `base_url` or `proxy_url` changes scheme, host or port, its secrets
+are not carried over: a config write that keeps a placeholder there is refused, and an account edit
+must send the secrets again. Otherwise a holder of the management key could point an account at their
+own server and receive its credentials. The same holds for the global `proxy_url`: moving it to
+another proxy is refused while an account that inherits it keeps a secret and uses a plain `http://`
+upstream, since the new proxy would see the secret in clear text. An `https://` account only passes
+through a proxy as a tunnel, so it does not block the move. Pull request #1533.
+See [management-api.md](../management-api.md).
+
+## The CLI reads no `config.json` from the current folder
+
+Without `--config`, every `pluxy` command uses the config in pluxy's home. A `config.json` in the
+current folder is read only when `--config` names it, because a repository someone else controls can
+carry one that points pluxy at their address. When the CLI skips a folder file that looks like
+pluxy's, it says so and says how to use it. Keeping the lookup for files you own was rejected: a
+cloned repository is yours too. Pull request #1553. See [cli.md](../cli.md).
+
+## Updates
+
+**Self-update.** `pluxy update` installs a newer release only when its signature checks against the
+release key and its archive against the signed checksums; anything else is refused and nothing is
+installed. The old files are kept, and `pluxy update --rollback` puts them back. Core restarts in
+place on the socket it already holds, so no connection is refused. pluxy refuses to update itself,
+and says why, when it is a source build, installed by a package manager (Homebrew, Nix, Snap,
+Flatpak, Scoop, Chocolatey, WinGet or a system folder), the desktop app's core (the app updates it),
+a core on a socket another program handed it, or in a container. Until the release workflow ships a
+release key, every update is refused. Pull request #1555.
+
+**The daily check is on by default and installs nothing.** `update.check` asks GitHub once a day
+which release is latest and shows it in the panel and `GET /update`. It is on because someone who
+never learns that a fix is out is worse off ([product.md](product.md#core-or-extension)). Installing
+stays a click or a command. It runs only where pluxy can update itself.
+See [cli.md](../cli.md#pluxy-update) and [config.md](../config.md#update).
+
+**Updates migrate old state.** When core starts, state an earlier pluxy wrote is carried forward and
+logged as `migrate:`, instead of being set aside or ignored. For example, an earlier connect record
+of Claude Code or Codex is handed to the tool's add-on, so disconnect still restores the tool's
+file. A file written by a newer pluxy is left alone. The desktop app keeps one previous build for
+rollback. Pull request #1563.
+
+## Installers ask first
+
+An installer turns on nothing that runs on its own or changes the person's environment unless they
+choose it. Opening pluxy at sign-in, keeping it running in the background, adding it to `PATH` and a
+Desktop shortcut are off until chosen in the Windows setup program, as ticks on its choices page and
+as flags for a silent run. `install.sh` starts a background service only with `--service`, or when a
+person at a terminal answers yes; with no terminal the answer is no. The Start menu shortcut is the
+one choice ticked by default. The first-run setup likewise detects what is on the computer and offers
+the common choices, ticked when something was found, and the person confirms. Pull request #1564 and
+the installer work before it (#455, #1166). See [install.md](../install.md).
+
+## Codex API-key accounts
+
+An OpenAI API key under Codex is sent the request the client wrote, not shaped like a ChatGPT
+subscription. [corpus.md](corpus.md) records which fields this changed and how the corpus pins them.
+Pull request #1525.

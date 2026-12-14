@@ -3,6 +3,7 @@
 - [architecture.md](architecture.md): how the code is laid out today, the path of a request, and
   where the tests and fakes are. Start here before changing code.
 - [design/product.md](design/product.md): what pluxy is meant to become.
+- [design/decisions.md](design/decisions.md): product decisions made on the way, and why.
 - [design/corpus.md](design/corpus.md): what the differential test corpus compares pluxy with.
 - [install.md](install.md): installing, updating and removing pluxy on Linux from a release.
 - [cli.md](cli.md): every `pluxy` command and flag.

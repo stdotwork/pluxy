@@ -4,7 +4,8 @@ This is what pluxy is meant to become, and the direction work on pluxy follows. 
 describe the code; [architecture.md](../architecture.md) describes pluxy as it is today. It is not
 a feature list either: it says what pluxy is for and the principles that decide what goes in. Any
 product, feature or screen named here is an example, never the whole scope or a spec to copy. Work
-out what a good, working product needs, including what this page does not name.
+out what a good, working product needs, including what this page does not name. Choices made on the
+way, with their reasons, are in [decisions.md](decisions.md).
 
 ## What pluxy is
 
