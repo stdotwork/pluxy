@@ -715,10 +715,6 @@
     top: calc(var(--s) * 4);
   }
 
-  html[data-nav="top"][data-detail="side"] .detail {
-    top: calc(var(--s) * 18);
-  }
-
   .detail {
     animation: px-in var(--px-motion-duration-slow, 240ms) var(--px-motion-easing-drawer, ease-out);
   }

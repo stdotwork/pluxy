@@ -108,7 +108,14 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   expect(railBox && railBox.height > railBox.width && railBox.width < 80).toBe(true);
   await page.getByRole("radiogroup", { name: "Navigation" }).getByRole("radio", { name: "Top" }).check();
   await expect(root(page)).toHaveAttribute("data-nav", "top");
-  await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "sidebar");
+  await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", "top");
+  const topBox = await page.locator('[data-part="nav"]').boundingBox();
+  const titleBox = await pageTitle(page).boundingBox();
+  expect(topBox && titleBox && topBox.width > topBox.height && topBox.y + topBox.height <= titleBox.y).toBe(
+    true,
+  );
+  await expect(page.locator('[data-part="sidebar-resize"]')).toHaveCount(0);
+  await expect(page.locator('[data-part="nav"] [data-place="accounts"] .sb-label')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
 
   await page.getByRole("radiogroup", { name: "Lists" }).getByRole("radio", { name: "Cards" }).check();
