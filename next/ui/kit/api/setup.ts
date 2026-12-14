@@ -27,6 +27,13 @@ export interface ClientConnection {
   key_made?: boolean;
   key_removed?: boolean;
   model?: string;
+  replaced?: ClientModelChange[];
+}
+
+export interface ClientModelChange {
+  what: string;
+  from: string;
+  to: string;
 }
 
 export interface SetupSignIn {

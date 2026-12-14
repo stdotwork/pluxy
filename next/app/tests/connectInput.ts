@@ -22,12 +22,13 @@ export function connectInputFor(c: Case): { input: unknown; import_input?: unkno
     return { import_input: codex.importInput(c.served), input: codex.connectInput(f, c.create_folder) };
   }
   let f = claude.fromFile(c.settings as claude.ReadBack);
+  const served = c.served.map((m) => m.id);
+  const own = c.served.filter((m) => m.extension === "pluxy/claude").map((m) => m.id);
   if (c.settings.state === "not-configured" || c.settings.state === "needs-update") {
-    f = claude.withServedModels(
-      f,
-      c.served.map((m) => m.id),
-      c.served.filter((m) => m.extension === "pluxy/claude").map((m) => m.id),
-    );
+    f = claude.withServedModels(f, served, own);
+  }
+  if (c.settings.state !== "not-configured") {
+    f = claude.withUnservedReplaced(f, served, own).form;
   }
   if (c.model) f = { ...f, startup: c.model };
   return { input: claude.connectInput(f, c.create_folder) };
