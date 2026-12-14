@@ -1,0 +1,14 @@
+{
+  "format": 0,
+  "tool": "claude-code",
+  "at": "2026-12-14T01:03:32.361306398Z",
+  "key_id": "f40406d8a489aaf4f8df7fc4",
+  "files": [
+    {
+      "path": "~/.claude/settings.json",
+      "existed": false,
+      "made_folder": true,
+      "applied": "ewogICJlbnYiOiB7CiAgICAiQU5USFJPUElDX0FVVEhfVE9LRU4iOiAic2stRklYVFVSRUtFWU9MREZPUk1BVDAwMDAwMDAwIiwKICAgICJBTlRIUk9QSUNfQkFTRV9VUkwiOiAiaHR0cDovLzEyNy4wLjAuMTo4MzE3IiwKICAgICJDTEFVREVfQ09ERV9BVVRPX01PREVfU0VSVkVSIjogIjAiLAogICAgIkNMQVVERV9DT0RFX0VOQUJMRV9HQVRFV0FZX01PREVMX0RJU0NPVkVSWSI6ICIxIgogIH0KfQo="
+    }
+  ]
+}

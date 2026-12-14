@@ -586,6 +586,79 @@ fn clear_keeps_later_edits_and_restore_puts_the_original_back() {
 }
 
 #[test]
+fn adopt_records_what_an_earlier_apply_kept_so_clear_and_restore_work() {
+    let t = Tmp::new();
+    let settings = t.put(
+        "a/settings.json",
+        "{\"theme\": \"light\", \"model\": \"m\"}\n",
+    );
+    let other = t.put("a/other.json", "{\"x\": 1}\n");
+    let (mem, data) = (Mem::default(), t.at("data"));
+    std::fs::create_dir(&data).unwrap();
+    let tx = Transactions::new(&mem, &data);
+    let sel = [
+        Selection::File(settings.clone()),
+        Selection::File(other.clone()),
+    ];
+    let p = tx.preview("s", &sel).unwrap();
+    let carried = json!([
+        {"original": pluxy_program::base64(b"{\"theme\": \"light\"}\n"), "original_mode": 0o640,
+         "applied": pluxy_program::base64(b"{\"theme\": \"light\", \"model\": \"m\"}\n")},
+        null
+    ]);
+    let o = tx
+        .adopt("s", &json!({"targets": p["targets"], "carried": carried}))
+        .unwrap();
+    assert_eq!(o["outcome"], "adopted");
+    let pv = tx.preview("s", &sel).unwrap();
+    assert_eq!(
+        (pv["applied"].clone(), pv["edited"].clone()),
+        (json!(true), json!([false, false]))
+    );
+    let again = tx
+        .adopt(
+            "s",
+            &json!({"targets": pv["targets"], "carried": [null, null]}),
+        )
+        .unwrap();
+    assert_eq!(again["outcome"], "kept");
+    let p = pins(&tx, "s", &sel);
+    let o = tx.restore("s", &p, &mut none).unwrap();
+    assert_eq!(o["outcome"], "restored");
+    assert_eq!(read(&settings).unwrap(), "{\"theme\": \"light\"}\n");
+    assert_eq!(read(&other).unwrap(), "{\"x\": 1}\n");
+    assert_eq!(tx.status().unwrap()["sets"], json!({}));
+    assert!(
+        mem.backups.borrow().is_empty(),
+        "backups left: {:?}",
+        mem.backups.borrow()
+    );
+}
+
+#[test]
+fn adopt_refuses_bytes_that_are_not_base64_and_a_set_applied_elsewhere() {
+    let t = Tmp::new();
+    let a = t.put("a.json", "{}\n");
+    let b = t.put("b.json", "{}\n");
+    let (mem, data) = (Mem::default(), t.at("data"));
+    std::fs::create_dir(&data).unwrap();
+    let tx = Transactions::new(&mem, &data);
+    let pa = tx.preview("s", &[Selection::File(a.clone())]).unwrap();
+    let e = tx
+        .adopt("s", &json!({"targets": pa["targets"], "carried": [{"original": "not base64!", "original_mode": null, "applied": null}]}))
+        .unwrap_err();
+    assert!(e.message.contains("not base64"), "{}", e.message);
+    assert_eq!(tx.status().unwrap()["sets"], json!({}));
+    tx.adopt("s", &json!({"targets": pa["targets"], "carried": [null]}))
+        .unwrap();
+    let pb = tx.preview("s", &[Selection::File(b)]).unwrap();
+    let e = tx
+        .adopt("s", &json!({"targets": pb["targets"], "carried": [null]}))
+        .unwrap_err();
+    assert!(e.message.contains("other targets"), "{}", e.message);
+}
+
+#[test]
 fn a_failed_write_rolls_back_but_never_over_a_competing_edit() {
     let t = Tmp::new();
     let a = t.put("one/a.json", "{}\n");

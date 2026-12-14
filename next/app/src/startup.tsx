@@ -5,6 +5,7 @@ import { Button, Notice, Switch } from "../../ui/kit/ui";
 import {
   type Background,
   backgroundGet,
+  backgroundRemoveTaken,
   backgroundSet,
   type StartupPreferences,
   type StartupView,
@@ -27,6 +28,10 @@ export const STARTUP = {
   keepRunningAbout:
     "Runs pluxy as a background service of your user, so your coding tools keep working with the app closed. It starts when the computer starts and comes back if it stops.",
   keepRunningLogs: "Its log: {logs}",
+  keepRunningTaken:
+    "Another pluxy already runs in the background on this computer{config}. Only one can, so it has to go before this one can.",
+  keepRunningTakenConfig: ", with the config {config}",
+  keepRunningRemoveTaken: "Remove it",
   reading: "Reading…",
   notRead: "The app could not read this setting. {error}",
   tryAgain: "Try again",
@@ -60,6 +65,7 @@ export interface KeepRunningStore {
   subscribe(listener: () => void): () => void;
   load(): void;
   save(on: boolean): void;
+  removeTaken(): void;
   now(): number;
 }
 
@@ -117,6 +123,23 @@ export function createKeepRunningStore(clock: () => number = Date.now): KeepRunn
       set({ saving: on, saveError: undefined, touchedAt: clock() });
       if (idle) void send();
     },
+    removeTaken() {
+      if (state.saving !== undefined) return;
+      ++version;
+      set({ saving: false, saveError: undefined, touchedAt: clock() });
+      backgroundRemoveTaken().then(
+        (view) => set({ view, saving: undefined, touchedAt: clock(), endedAt: clock() }),
+        (e) => {
+          set({
+            saving: undefined,
+            saveError: e instanceof Error ? e.message : String(e),
+            touchedAt: clock(),
+            endedAt: clock(),
+          });
+          load();
+        },
+      );
+    },
     now: clock,
   };
 }
@@ -154,7 +177,14 @@ function KeepRunningRow() {
   return (
     <SettingRow
       name={STARTUP.keepRunning}
-      description={STARTUP.keepRunningAbout}
+      description={
+        view?.state === "taken"
+          ? STARTUP.keepRunningTaken.replace(
+              "{config}",
+              view.config ? STARTUP.keepRunningTakenConfig.replace("{config}", view.config) : "",
+            )
+          : STARTUP.keepRunningAbout
+      }
       note={on ? STARTUP.keepRunningLogs.replace("{logs}", view.logs) : undefined}
       saving={snap.saving !== undefined}
       error={
@@ -167,7 +197,11 @@ function KeepRunningRow() {
       disabled={view?.state === "unavailable" ? view.reason : undefined}
     >
       <span ref={control}>
-        {view ? (
+        {view?.state === "taken" ? (
+          <Button disabled={snap.saving !== undefined} onClick={() => store.removeTaken()}>
+            {STARTUP.keepRunningRemoveTaken}
+          </Button>
+        ) : view ? (
           <Switch label={STARTUP.keepRunning} checked={snap.saving ?? on} onChange={(v) => store.save(v)} />
         ) : (
           <Unread error={readError} retry={store.load} />

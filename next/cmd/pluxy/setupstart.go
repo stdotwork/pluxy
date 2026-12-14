@@ -136,7 +136,7 @@ func (x *invocation) startAsService(p *startPlan) (coreStart, error) {
 		return st, err
 	}
 	if tip := p.sd.BootTip(); !st.StartsAtBoot && tip != "" {
-		st.Why = "it starts when you sign in; to start it at boot, before anyone signs in: " + tip
+		st.Why = "optional: to start it at boot too, before anyone signs in, run: " + tip
 	}
 	return st, nil
 }
@@ -212,7 +212,7 @@ func (x *invocation) sayStarted(st coreStart) {
 		x.printf("pluxy is running in the background at %s (process %d), until this computer restarts. Its output goes to %s.\n", x.cell(st.URL), st.PID, x.cell(st.Log))
 	}
 	if st.Why != "" && st.How == startService {
-		x.eprintf("%s\n", x.errCell(st.Why))
+		x.printf("%s\n", x.cell(st.Why))
 	}
 }
 

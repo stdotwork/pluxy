@@ -78,6 +78,8 @@ type toolRecord struct {
 	KeyID  string    `json:"key_id,omitempty"`
 
 	AddonInstalled bool `json:"addon_installed,omitempty"`
+
+	Files []legacyToolFile `json:"files,omitempty"`
 }
 
 func connectable(tool string) bool {
@@ -97,6 +99,10 @@ func (m *setupManager) record(tool string) (*toolRecord, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseToolRecord(tool, b)
+}
+
+func parseToolRecord(tool string, b []byte) (*toolRecord, error) {
 	var r toolRecord
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("reading what pluxy kept of connecting %s: %v", tool, err)
@@ -134,20 +140,6 @@ func (m *setupManager) saveRecord(tool string, r *toolRecord) error {
 		return err
 	}
 	return private.Write(root, d.Path, ".tmp-", name, append(b, '\n'), private.WriteOptions{})
-}
-
-func (m *setupManager) setRecordAside(tool string) (string, error) {
-	d := m.toolsDir()
-	root, err := d.OpenRoot(false)
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	aside := tool + ".earlier.json"
-	if err := root.Rename(tool+".json", aside); err != nil {
-		return "", err
-	}
-	return filepath.Join(d.Path, aside), private.SyncDir(root)
 }
 
 func (m *setupManager) refreshClient(ctx context.Context, tool, home, coreURL string) {
@@ -472,6 +464,14 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
+	if rec != nil && rec.Format < toolRecordFormat {
+		if err := c.carryOverOrExplain(ctx, id, client.Name); err != nil {
+			return management.ClientConnection{}, err
+		}
+		if rec, err = c.setup.record(id); err != nil {
+			return management.ClientConnection{}, fileError(err)
+		}
+	}
 	if err := c.requireModel(ctx, id, client.Name, model); err != nil {
 		return management.ClientConnection{}, err
 	}
@@ -490,9 +490,6 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	p, err := previewMaking(ctx, prog, map[string]any{"base_url": baseURL})
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
-	}
-	if rec != nil && rec.Format < toolRecordFormat && !p.Applied {
-		return management.ClientConnection{}, c.forgetConnect(id, client.Name, true)
 	}
 	input, model, err := c.connectInput(ctx, prog, id, model, p)
 	if err != nil {
@@ -589,6 +586,14 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict",
 			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, c.toolFilePath(id))}
 	}
+	if rec.Format < toolRecordFormat {
+		if err := c.carryOverOrExplain(ctx, id, client.Name); err != nil {
+			return management.ClientConnection{}, err
+		}
+		if rec, err = c.setup.record(id); err != nil || rec == nil {
+			return management.ClientConnection{}, fileError(cmp.Or(err, errors.New("the record is gone")))
+		}
+	}
 	home := userHomeDir()
 	prog, err := c.clientTool(ctx, id, client.Name, home, true)
 	if err != nil {
@@ -604,7 +609,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, fileError(err)
 	}
 	if !p.Applied {
-		return management.ClientConnection{}, c.forgetConnect(id, client.Name, rec.Format < toolRecordFormat)
+		return management.ClientConnection{}, c.forgetConnect(id, client.Name)
 	}
 	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
 	if err != nil {
@@ -665,17 +670,11 @@ func (c *Core) toolFilePath(id string) string {
 	return spec.display
 }
 
-func (c *Core) forgetConnect(id, name string, earlier bool) error {
-	why := "its add-on keeps no copy of these files as they were before pluxy connected it"
-	if earlier {
-		kept, err := c.setup.setRecordAside(id)
-		if err != nil {
-			return err
-		}
-		why = fmt.Sprintf("an earlier pluxy connected it and kept the file as it was itself, which this pluxy cannot put back; that copy is kept, base64-encoded in files[].original, in %s", kept)
-	} else if err := c.setup.saveRecord(id, nil); err != nil {
+func (c *Core) forgetConnect(id, name string) error {
+	if err := c.setup.saveRecord(id, nil); err != nil {
 		return err
 	}
+	why := "its add-on keeps no copy of these files as they were before pluxy connected it"
 	log.Printf("setup: %s is no longer counted as connected by pluxy: %s", name, why)
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 		"pluxy cannot put %s back: %s. Change %s by hand, to what it should be without pluxy, before connecting it again; pluxy no longer counts it as connected, and its client key stays until you remove it (pluxy key list)", name, why, c.toolFilePath(id))}

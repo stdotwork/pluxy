@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -28,12 +29,13 @@ import (
 )
 
 const (
-	switchFileName   = "cpa-switch.json"
-	switchBackName   = "cpa-switch-back.json"
-	switchBackupDir  = "cpa-switch-backup"
-	switchFileFormat = 2
-	switchPortWait   = 15 * time.Second
-	switchUndoWait   = 30 * time.Second
+	switchFileName    = "cpa-switch.json"
+	switchBackName    = "cpa-switch-back.json"
+	switchBackupDir   = "cpa-switch-backup"
+	switchFileFormat  = 2
+	switchFirstFormat = 1
+	switchPortWait    = 15 * time.Second
+	switchUndoWait    = 30 * time.Second
 )
 
 type Listeners interface {
@@ -90,7 +92,15 @@ func (c *Core) loadSwitch() (*switchRecord, error) {
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return nil, fmt.Errorf("%s: %w", c.switchPath(), err)
 	}
-	if rec.Format != switchFileFormat {
+	switch rec.Format {
+	case switchFileFormat:
+	case switchFirstFormat:
+		rec.Format = switchFileFormat
+		if err := c.saveSwitch(&rec); err != nil {
+			return nil, err
+		}
+		log.Printf("migrate: %s was written as format %d and is saved as format %d; the sign-ins it linked have no fingerprint to hand back by, so switching back leaves those auth files as CLIProxyAPI has them", c.switchPath(), switchFirstFormat, switchFileFormat)
+	default:
 		return nil, fmt.Errorf("%s has format %d", c.switchPath(), rec.Format)
 	}
 	return &rec, nil

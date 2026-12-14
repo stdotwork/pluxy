@@ -750,6 +750,24 @@ async fn background_set(webview: Webview, on: bool) -> Result<background::View, 
 }
 
 #[tauri::command]
+async fn background_remove_taken(webview: Webview) -> Result<background::View, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<App>();
+        if st.quitting.load(Ordering::SeqCst) {
+            return Err("the app is quitting".to_string());
+        }
+        let (r, _) = long_conn_viewed(&app, |c| c.remove_taken_background())?;
+        r?;
+        let query = st.conn.grab().background_query();
+        Ok(query.background_row())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn share_get(webview: Webview) -> Result<share::View, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
@@ -3108,6 +3126,7 @@ pub fn run() {
             startup_set,
             background_get,
             background_set,
+            background_remove_taken,
             connection_get,
             connection_set,
             core_start,

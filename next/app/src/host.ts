@@ -292,10 +292,12 @@ export const startupSet = (preferences: StartupPreferences) =>
 export type Background =
   | { state: "hidden" }
   | { state: "unavailable"; reason: string }
+  | { state: "taken"; config: string | null }
   | { state: "off" }
   | { state: "on"; logs: string };
 export const backgroundGet = () => invoke<Background>("background_get");
 export const backgroundSet = (on: boolean) => invoke<Background>("background_set", { on });
+export const backgroundRemoveTaken = () => invoke<Background>("background_remove_taken");
 
 export type RemovalOutcome = "done" | "nothing" | "failed";
 export interface RemovalStep {

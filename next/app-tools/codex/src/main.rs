@@ -444,6 +444,20 @@ fn undo(
     Ok(out)
 }
 
+fn adopt(tx: &Transactions, input: &Value) -> Result<Value, Error> {
+    targets::<_, 3>(input, TARGETS, Pin::from_json)?;
+    let first = |key: &str| {
+        input[key]
+            .as_array()
+            .map(|all| Value::from(all.iter().take(AUTH).cloned().collect::<Vec<_>>()))
+            .unwrap_or(Value::Null)
+    };
+    tx.adopt(
+        SET,
+        &json!({"targets": first("targets"), "carried": first("carried")}),
+    )
+}
+
 fn clear(tx: &Transactions, pins: &[Pin; 3]) -> Result<Value, Error> {
     undo(tx, pins, |set, pins, merge| {
         tx.clear(set, pins, merge, &mut |_| {})
@@ -502,6 +516,7 @@ impl Handler for Codex {
                 &Transactions::new(call, data_dir()?),
                 &targets::<_, 3>(input, TARGETS, Pin::from_json)?,
             ),
+            "adopt" => adopt(&Transactions::new(call, data_dir()?), input),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => recipe(
                 input["target"].as_str().unwrap_or("cli"),
