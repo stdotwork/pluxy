@@ -115,7 +115,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			fmt.Fprintf(stderr, "pluxy: %s takes no subcommand %q\n", args[0], args[1])
 			help(stderr, "")
 		} else {
-			return runExtensionName(args, stdout, stderr, getenv)
+			return runExtensionName(args, nil, stdout, stderr, getenv)
 		}
 		return exitUsage
 	}
