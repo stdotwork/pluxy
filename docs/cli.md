@@ -666,6 +666,16 @@ Set up an outside tool on core's machine to read pluxy's quota, with a quota key
 
 Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
 
+### `pluxy client list`
+
+The coding tools pluxy knows, after core looks for them again (as `pluxy setup scan` does; it waits
+up to ten seconds, then shows the last look's result and says so), in a table of `TOOL`, `NAME`, `FOUND` (whether it is on core's computer), `CONNECTED` (`yes`; `yes, set
+up by hand` for a tool pointed at core outside pluxy, which pluxy has no copy to put back for;
+`points elsewhere`; `can't change`; `not checked`; or `no`), `MODEL` (the model a tool pluxy
+connected starts with, read from its file) and `CONFIG` (its config file). With `--json` it prints
+`{"clients": [...]}`, each tool with `id`, `name`, `found`, `connected`, `connected_by_pluxy`,
+`state` (as `GET /setup` gives it), `model` (left out when not known) and `config`.
+
 ### `pluxy client show <tool>`
 
 Print what to paste into a client tool's config to point it at core, for each tool `pluxy client connect` takes. A tool pluxy does not know exits 5 and names the known ones, as `pluxy client connect`, `disconnect` and `test` exit 5 for it. A `--model` core does not serve exits 1 and names `pluxy model list`, as for `pluxy client connect`.

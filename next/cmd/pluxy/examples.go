@@ -376,6 +376,10 @@ var commandExamples = map[string][]example{
 		{"pluxy import cpa ~/cliproxyapi/config.yaml --dry-run", "see what bringing a CLIProxyAPI setup across would do, and change nothing"},
 		{"pluxy import cpa ~/cliproxyapi/config.yaml", "bring its accounts and settings across"},
 	},
+	"client list": {
+		{"pluxy client list", "list the coding tools pluxy knows, whether each is on this computer and connected, and the model it starts with"},
+		{"pluxy client list --json", "the same as JSON, for a script"},
+	},
 	"client show": {
 		{"pluxy client show claude-code", "print what to paste into Claude Code's config to point it at pluxy"},
 		{"pluxy client show codex --model gpt-6.1", "the same for Codex, starting with this model"},

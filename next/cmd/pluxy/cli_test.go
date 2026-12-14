@@ -1648,3 +1648,73 @@ func TestCLISetupShowsPassedOverPicksAndPools(t *testing.T) {
 		t.Errorf("setup --json = %+v (%v)", got, err)
 	}
 }
+
+func TestCLIClientList(t *testing.T) {
+	old := walkScanEvery
+	walkScanEvery = time.Millisecond
+	t.Cleanup(func() { walkScanEvery = old })
+	var pastes []string
+	scans := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v0/management/setup/scan":
+			scans++
+			w.Write([]byte(`{"scanning":true,"found":{"clients":[],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317"}},"picks":[]}`))
+		case "GET /v0/management/setup":
+			w.Write([]byte(`{"scanning":false,"found":{"clients":[` +
+				`{"id":"claude-code","name":"Claude Code","installed":true,"config":"~/.claude/settings.json","state":"configured","can_connect":true,"connected_by_pluxy":true},` +
+				`{"id":"codex","name":"Codex CLI","installed":true,"config":"~/.codex/config.toml","state":"needs-update","can_connect":true},` +
+				`{"id":"opencode","name":"OpenCode","installed":true,"config":"~/.config/opencode/opencode.jsonc","state":"configured"},` +
+				`{"id":"aider","name":"Aider","installed":false,"config":"~/.aider.conf.yml","state":"not-configured","can_connect":true}` +
+				`],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317"}},"picks":[]}`))
+		case "GET /v0/management/setup/clients/claude-code/paste":
+			pastes = append(pastes, r.URL.Path)
+			w.Write([]byte(`{"tool":"claude-code","name":"Claude Code","base_url":"http://127.0.0.1:8317","key":"<client-key>","files":[],"model":"claude-sonnet-5-5"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"error":{"code":"not_found","message":"nope"}}`))
+		}
+	}))
+	defer srv.Close()
+	env := func(k string) string {
+		return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "mgmt-secret"}[k]
+	}
+	var out, errOut bytes.Buffer
+	if code := runCLIWithInput([]string{"client", "list"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("client list: code=%d err=%q", code, errOut.String())
+	}
+	for _, want := range []string{
+		"TOOL         NAME         FOUND  CONNECTED            MODEL              CONFIG\n",
+		"claude-code  Claude Code  yes    yes                  claude-sonnet-5-5  ~/.claude/settings.json\n",
+		"codex        Codex CLI    yes    points elsewhere     -                  ~/.codex/config.toml\n",
+		"opencode     OpenCode     yes    yes, set up by hand  -                  ~/.config/opencode/opencode.jsonc\n",
+		"aider        Aider        no     no                   -                  ~/.aider.conf.yml\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("client list printed:\n%s\nwant a line %q", out.String(), want)
+		}
+	}
+	if scans != 1 {
+		t.Errorf("client list started %d scans, want one", scans)
+	}
+	if !slices.Equal(pastes, []string{"/v0/management/setup/clients/claude-code/paste"}) {
+		t.Errorf("client list read the models of %v, want only the tool pluxy connected", pastes)
+	}
+	out.Reset()
+	if code := runCLIWithInput([]string{"client", "list", "--json"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 {
+		t.Fatalf("client list --json: code=%d err=%q", code, errOut.String())
+	}
+	var reply struct {
+		Clients []map[string]any `json:"clients"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil || len(reply.Clients) != 4 {
+		t.Fatalf("client list --json = %s (%v)", out.String(), err)
+	}
+	if c := reply.Clients[0]; c["id"] != "claude-code" || c["found"] != true || c["connected"] != true || c["connected_by_pluxy"] != true ||
+		c["model"] != "claude-sonnet-5-5" || c["config"] != "~/.claude/settings.json" || c["state"] != "configured" {
+		t.Errorf("client list --json's first tool = %v", c)
+	}
+	if c := reply.Clients[3]; c["found"] != false || c["connected"] != false || c["model"] != nil {
+		t.Errorf("client list --json's tool that is not found = %v", c)
+	}
+}
