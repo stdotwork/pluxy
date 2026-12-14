@@ -705,10 +705,12 @@ fn the_row_reads_systemd_for_the_apps_config() {
     );
     sd.lock().unwrap().logs = None;
     sd.lock().unwrap().unit = Some((p.program(&a), "/home/someone/.pluxy/config.json".into()));
-    assert!(matches!(
+    assert_eq!(
         c.background_query().background_row(),
-        background::View::Unavailable { reason } if reason.contains("/home/someone/.pluxy/config.json")
-    ));
+        background::View::Taken {
+            config: Some("/home/someone/.pluxy/config.json".into())
+        }
+    );
 
     let no_systemd: Runner = Arc::new(|_: &File, _: &Path, _: &[&OsStr], _: Duration| {
         Ok(failed(
@@ -722,6 +724,30 @@ fn the_row_reads_systemd_for_the_apps_config() {
         background::View::Unavailable {
             reason: "there is no systemd user manager for someone to run pluxy's service".into()
         }
+    );
+}
+
+#[test]
+fn another_pluxys_service_is_taken_out_from_the_app_and_the_row_goes_off() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    sd.lock().unwrap().unit = Some((p.program(&a), "/home/someone/.pluxy/config.json".into()));
+    assert!(matches!(
+        c.background_query().background_row(),
+        background::View::Taken { .. }
+    ));
+    c.remove_taken_background().unwrap();
+    assert!(sd.lock().unwrap().unit.is_none());
+    assert_eq!(c.background_query().background_row(), background::View::Off);
+    c.remove_taken_background().unwrap();
+    sd.lock().unwrap().unit = Some((p.program(&a), p.config()));
+    c.remove_taken_background().unwrap();
+    assert!(
+        sd.lock().unwrap().unit.is_some(),
+        "the app's own service is not taken out by this"
     );
 }
 

@@ -1,0 +1,15 @@
+{
+  "format": 0,
+  "tool": "codex",
+  "at": "2026-12-14T01:03:32.395525632Z",
+  "key_id": "94658238951d77da11dd3c6d",
+  "files": [
+    {
+      "path": "~/.codex/config.toml",
+      "existed": true,
+      "mode": 384,
+      "original": "bW9kZWwgPSAiZ3B0LTUiCgpbdHVpXQp0aGVtZSA9ICJkYXJrIgo=",
+      "applied": "bW9kZWwgPSAiZ3B0LTUiCm1vZGVsX3Byb3ZpZGVyID0gInBsdXh5IgoKW3R1aV0KdGhlbWUgPSAiZGFyayIKClttb2RlbF9wcm92aWRlcnMucGx1eHldCm5hbWUgPSAicGx1eHkiCmJhc2VfdXJsID0gImh0dHA6Ly8xMjcuMC4wLjE6ODMxNy92MSIKd2lyZV9hcGkgPSAicmVzcG9uc2VzIgpleHBlcmltZW50YWxfYmVhcmVyX3Rva2VuID0gInNrLUZJWFRVUkVLRVlPTERGT1JNQVQwMDAwMDAwMCIK"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "at": "2026-12-01T03:00:00Z",
+  "config": "/home/person/cliproxyapi/config.yaml",
+  "auth_dir": "/home/person/.cli-proxy-api",
+  "address": "127.0.0.1:8317",
+  "before": "127.0.0.1:8317",
+  "cpa": {
+    "exe": "/usr/local/bin/cli-proxy-api",
+    "args": [
+      "-config",
+      "/home/person/cliproxyapi/config.yaml"
+    ],
+    "cwd": "/home/person/cliproxyapi"
+  },
+  "accounts": [
+    {
+      "file": "codex-a.json",
+      "id": "codex-a"
+    }
+  ]
+}

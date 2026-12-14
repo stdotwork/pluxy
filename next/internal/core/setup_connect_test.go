@@ -781,33 +781,6 @@ func TestDisconnectWithNothingToPutBack(t *testing.T) {
 	}
 }
 
-func TestAnEarlierPluxysConnectIsNotConnectedOver(t *testing.T) {
-	home := connectHome(t)
-	h, cfgPath := startManagementCore(t, servingCore)
-	installClientTools(t, h)
-	settings := filepath.Join(home, ".claude", "settings.json")
-	written := "{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"http://127.0.0.1:8317\"\n  }\n}\n"
-	writeTestFile(t, settings, written)
-	record := filepath.Join(filepath.Dir(cfgPath), "state", "tools", "claude-code.json")
-	writeTestFile(t, record, `{"format":0,"tool":"claude-code","at":"2026-12-01T00:00:00Z","files":[{"path":"~/.claude/settings.json","existed":true,"original":"e30K","applied":"e30K"}]}`)
-	code, _, body := connectCall(t, h, "connect", "claude-code")
-	if code != http.StatusConflict || !strings.Contains(body, "an earlier pluxy connected it") {
-		t.Fatalf("connect over an earlier pluxy's record = %d %s, want 409", code, body)
-	}
-	if b, _ := os.ReadFile(settings); string(b) != written {
-		t.Errorf("the file changed:\n%s", b)
-	}
-	if keys := clientKeys(t, h); len(keys) != 1 {
-		t.Errorf("client keys = %+v, want none made", keys)
-	}
-	if b, err := os.ReadFile(filepath.Join(filepath.Dir(record), "claude-code.earlier.json")); err != nil || !strings.Contains(string(b), `"original":"e30K"`) || !strings.Contains(body, "claude-code.earlier.json") {
-		t.Errorf("the earlier record, with the file as it was, is not kept aside and named: %v %s", err, body)
-	}
-	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
-		t.Errorf("connect once the record is gone = %d %s", code, body)
-	}
-}
-
 func TestConnectCodexBeforeItsFirstRun(t *testing.T) {
 	home := connectHome(t)
 	h, _ := startManagementCore(t, servingCore)
