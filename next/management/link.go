@@ -59,6 +59,35 @@ type DevicesReply struct {
 	Devices  []Device      `json:"devices"`
 	Requests []LinkRequest `json:"requests"`
 	Accounts []LentAccount `json:"accounts"`
+	HomeAddresses
+}
+
+const (
+	AddressTailnet = "tailnet"
+	AddressHome    = "home"
+	AddressOther   = "other"
+)
+
+const (
+	WhyLoopback   = "loopback"
+	WhyNoAddress  = "no_address"
+	WhyNeedsHTTPS = "needs_https"
+)
+
+type HomeAddress struct {
+	URL  string `json:"url"`
+	Kind string `json:"kind"`
+}
+
+type HomeAddresses struct {
+	Addresses []HomeAddress `json:"addresses"`
+	Reachable bool          `json:"reachable"`
+	Why       string        `json:"why,omitempty"`
+}
+
+type LinkingReply struct {
+	Linking
+	HomeAddresses
 }
 
 type LentAccount struct {

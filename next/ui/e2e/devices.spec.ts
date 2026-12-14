@@ -15,6 +15,8 @@ test("Devices lets a device link and stops, and a core on loopback says no other
   await modal.getByRole("button", { name: "Let a device link" }).click();
   await expect(modal.getByText("Taking link requests")).toBeVisible();
   await expect(modal.getByText(/only listens on this computer/)).toBeVisible();
+  await expect(modal.getByRole("link", { name: "Open to other computers" })).toBeVisible();
+  await expect(modal.getByText(/pluxy link http/)).toHaveCount(0);
   const open = await core.mgmt("GET", "/devices");
   expect((open.body as { linking: { open: boolean } }).linking.open).toBe(true);
 

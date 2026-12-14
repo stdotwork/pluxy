@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -98,6 +99,14 @@ func (c *Core) LinkHandler(m *server.Management) http.Handler { return c.home.Ha
 
 func (c *Core) ServeDescriptor(w http.ResponseWriter, r *http.Request) { c.home.ServeDescriptor(w, r) }
 
+func (c *Core) homeAddresses() management.HomeAddresses {
+	listen := c.ListenAddr()
+	if listen == "" {
+		listen, _ = c.setupCoreTarget()
+	}
+	return link.HomeAddresses(listen, c.Config().TLS.Enable, net.InterfaceAddrs, wildcardDualStack())
+}
+
 func (c *Core) handleLink(m *server.Management) {
 	m.Handle("GET /devices", func(w http.ResponseWriter, r *http.Request) {
 		l, err := c.home.List()
@@ -105,6 +114,7 @@ func (c *Core) handleLink(m *server.Management) {
 			return
 		}
 		l.Accounts = c.lender.accounts()
+		l.HomeAddresses = c.homeAddresses()
 		respond.JSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +133,7 @@ func (c *Core) handleLink(m *server.Management) {
 		case err != nil:
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		default:
-			respond.JSON(w, http.StatusOK, l)
+			respond.JSON(w, http.StatusOK, management.LinkingReply{Linking: l, HomeAddresses: c.homeAddresses()})
 		}
 	})
 	m.Handle("DELETE /devices/linking", func(w http.ResponseWriter, r *http.Request) {

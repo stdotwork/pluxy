@@ -97,7 +97,7 @@ func within(t *testing.T, d time.Duration, what string, ok func() bool) {
 
 func linkDevice(t *testing.T, home, dev linkCore) {
 	t.Helper()
-	if r := home.cli(t, "devices", "add"); r.code != 0 || !strings.Contains(r.stdout, "pluxy link") {
+	if r := home.cli(t, "devices", "add"); r.code != 0 || strings.Contains(r.stdout, "on the device, run") || !strings.Contains(r.stderr, "no other computer can reach it") {
 		t.Fatalf("pluxy devices add: %+v", r)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

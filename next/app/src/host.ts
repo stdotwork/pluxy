@@ -190,7 +190,7 @@ export function appHost(
 ): Host {
   let signed = conn.signed_in;
   const core = conn.target ?? null;
-  const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
+  const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement", "sharing"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
   if (conn.mode === "managed") {
     features.add("httpOnly");

@@ -146,14 +146,52 @@ func runDevicesAdd(x *invocation) error {
 	if x.opts.linkFor < 0 {
 		return usageError{"--for must be a positive duration, such as 10m"}
 	}
-	var l management.Linking
+	var l management.LinkingReply
 	return x.call(http.MethodPost, "/devices/linking", nil, management.OpenLinkingRequest{Seconds: int(x.opts.linkFor / time.Second)}, &l, func() {
 		if l.Until != nil {
 			x.printf("devices may ask to link to this pluxy until %s\n", l.Until.Local().Format(time.DateTime))
 		}
-		x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
+		switch {
+		case l.Reachable:
+			x.printf("on the device, run: pluxy link %s (%s)\n", l.Addresses[0].URL, addressKindName(l.Addresses[0].Kind))
+			for _, a := range l.Addresses[1:] {
+				x.printf("or, at another address of this computer: pluxy link %s (%s)\n", a.URL, addressKindName(a.Kind))
+			}
+		case l.Why != "":
+			x.eprintf("warning: %s\n", noAddressWarning(l.Why))
+			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet from the desktop app's Sharing page\n", listenPort(x.target.url))
+		default:
+			x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
+		}
 		x.printf("then approve the match phrase it shows: pluxy device approve <match>\n")
 	})
+}
+
+func addressKindName(kind string) string {
+	switch kind {
+	case management.AddressTailnet:
+		return "tailnet"
+	case management.AddressHome:
+		return "home network"
+	}
+	return "other network"
+}
+
+func noAddressWarning(why string) string {
+	switch why {
+	case management.WhyLoopback:
+		return "this pluxy listens only on this computer, so no other computer can reach it, and no device can link"
+	case management.WhyNeedsHTTPS:
+		return "this pluxy's addresses are on no home network or tailnet, and a device links to those over plain http only when they are: serve https (Settings, Network, Use HTTPS in the panel) so the addresses are https ones"
+	}
+	return "this computer has no network address a device could reach this pluxy at, so no device can link"
+}
+
+func listenPort(core string) string {
+	if u, err := url.Parse(core); err == nil && u.Port() != "" {
+		return u.Port()
+	}
+	return "7589"
 }
 
 func homeAddressHint(core string) string {

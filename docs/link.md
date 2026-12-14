@@ -35,7 +35,9 @@ pluxy device add
 ```
 
 It takes link requests for 10 minutes (`--for 30m` for longer, at most 1 hour; `pluxy devices
-close` stops it early). On the device, give the home's address:
+close` stops it early) and prints the command to run on the device, with the home's best address
+first and its other addresses after it ([below](#addresses-the-home-gives)). On the device, give
+the home's address:
 
 ```bash
 pluxy link http://192.168.1.20:7589
@@ -56,8 +58,14 @@ pluxy device approve amber-otter-maple
 request not answered in 10 minutes expires. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
+A new pluxy listens only on this computer, so no other computer can reach it: `pluxy device add`
+then prints a warning (still exit 0) and the fix, `pluxy settings set listen=0.0.0.0:7589`, or
+sharing on a tailnet from the desktop app's Sharing page. `--json` prints what `POST
+/devices/linking` replies, with `addresses`, `reachable` and `why`.
+
 The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
-command to run on the device and each waiting request with its match phrase, to approve or decline;
+command to run on the device, with the other addresses to pick, and where no other computer can
+reach this pluxy a warning with a way to Settings, Network (and in the app, Sharing) and each waiting request with its match phrase, to approve or decline;
 on the device, Link to a home asks with the home's address and shows the phrase until the home
 answers.
 
@@ -212,6 +220,18 @@ their own address translation, so on such a connection, outside a tailnet, give 
 with a message to use the home's `https://` address. Anything that answers at a plain `http`
 address can read the device's token, so use plain `http` only on a network you trust. Link calls go to the home
 directly, never through `HTTP_PROXY` or `HTTPS_PROXY`, and never follow a redirect.
+
+### Addresses the home gives
+
+The home works out the addresses a device can use from the address it listens on and the scheme it
+serves (`https` when TLS is on, else `http`), and the port. A specific address that is not
+loopback is the one address. `0.0.0.0`, `::` or no host means every non-loopback address of this
+computer's network interfaces (IPv6 link-local addresses are left out). A loopback address means
+none. Each is labelled by kind: `tailnet` (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `home` (the
+home network ranges above, and link-local), or `other`. With plain `http`, an address a device
+would refuse is left out, not listed: only loopback, home network and tailnet addresses are given,
+and when that leaves none, `why` is `needs_https`. Names such as a tailnet's MagicDNS name are not
+given yet.
 
 ## Link routes
 

@@ -951,7 +951,12 @@ does not run, such as a provider it has not installed ([link.md](link.md#account
 ### `pluxy device add`
 
 Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
-device, run `pluxy link` with this pluxy's address, then approve its match phrase here.
+device, run `pluxy link` with this pluxy's address, then approve its match phrase here. It prints
+`pluxy link <address>` for the best address of this computer (a tailnet's, then a home network's)
+and the others after it, each marked with its kind. When no other computer can reach this pluxy (it
+listens only on this computer), it prints a warning and the fix on standard error, `pluxy settings
+set listen=0.0.0.0:7589`, and still exits 0. `--json` prints the reply of [`POST
+/devices/linking`](management-api.md#devices-and-home-link), with `addresses`, `reachable` and `why`.
 
 | Flag | What it does |
 | --- | --- |

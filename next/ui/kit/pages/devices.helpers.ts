@@ -1,8 +1,16 @@
 import type { Account } from "../api/accounts";
-import type { Connection, Device, DevicesReply, LentAccount, LinkHome, LinkStatus } from "../api/devices";
+import type {
+  Connection,
+  Device,
+  DevicesReply,
+  HomeAddress,
+  LentAccount,
+  LinkHome,
+  LinkStatus,
+  NoAddressWhy,
+} from "../api/devices";
 import { isLoopbackHost } from "../loopback";
 import { accountName } from "../parts/account";
-import { parseListen } from "./configAccess.rules";
 
 export type DevicesMode = { kind: "standalone" } | { kind: "home" } | { kind: "device"; link: LinkStatus };
 
@@ -17,22 +25,22 @@ export function devicesMode(devices: DevicesReply, link: LinkStatus): DevicesMod
 }
 
 export type LinkAddress =
+  | { kind: "listed"; addresses: HomeAddress[] }
   | { kind: "reached"; address: string }
-  | { kind: "network"; port: number }
-  | { kind: "local" }
-  | { kind: "unknown" };
+  | { kind: "closed"; why: NoAddressWhy };
 
-export function linkAddress(reachedAt: string | undefined, listen: string | undefined): LinkAddress {
+export function linkAddress(
+  reachedAt: string | undefined,
+  devices: Pick<DevicesReply, "addresses" | "why">,
+): LinkAddress {
+  if (devices.addresses.length > 0) return { kind: "listed", addresses: devices.addresses };
   if (reachedAt) {
     try {
       const u = new URL(reachedAt);
       if (!isLoopbackHost(u.hostname)) return { kind: "reached", address: u.origin };
     } catch {}
   }
-  const parsed = listen ? parseListen(listen) : undefined;
-  if (!parsed) return { kind: "unknown" };
-  if (isLoopbackHost(parsed.host)) return { kind: "local" };
-  return { kind: "network", port: parsed.port };
+  return { kind: "closed", why: devices.why ?? "no_address" };
 }
 
 export const linkCommand = (address: string) => `pluxy link ${address}`;

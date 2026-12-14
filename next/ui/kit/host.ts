@@ -30,7 +30,8 @@ export type Feature =
   | "rotateManagementKey"
   | "confirmsKeyReplacement"
   | "httpOnly"
-  | "followsCoreAddress";
+  | "followsCoreAddress"
+  | "sharing";
 
 export interface NearbyHome {
   name: string;
