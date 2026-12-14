@@ -23,3 +23,16 @@ test("Devices lets a device link and stops, and a core on loopback says no other
   const closed = await core.mgmt("GET", "/devices");
   expect((closed.body as { linking: { open: boolean } }).linking.open).toBe(false);
 });
+
+test("Link to a home says in plain words when nothing answers at the address", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const modal = settingsModal(page);
+  await modal.getByRole("button", { name: "Link to a home" }).click();
+  await modal.getByLabel("Your home's address").fill("http://127.0.0.1:1");
+  await modal.getByRole("button", { name: "Ask to link" }).click();
+  await expect(modal.getByText("Nothing answered at that address.", { exact: false })).toBeVisible();
+  const link = await core.mgmt("GET", "/link");
+  expect((link.body as { state: string }).state).toBe("none");
+});

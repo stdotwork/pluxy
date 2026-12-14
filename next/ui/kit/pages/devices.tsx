@@ -27,6 +27,7 @@ import {
   usePoll,
 } from "../ui";
 import { CopyButton } from "./copyButton";
+import { DeviceView, EndedNotice, LinkToHome, NotToldNotice } from "./deviceLink";
 import {
   type DevicesMode,
   devicesMode,
@@ -53,7 +54,6 @@ const t = strings("devices", {
     "This pluxy becomes their home: it keeps the sign-ins and lends them to each device you approve.",
   becomeDevice: "Link this pluxy to your home",
   becomeDeviceAbout: "Use the accounts of the pluxy on another computer, so you sign in only there.",
-  becomeDeviceHow: "On this computer, run {command} with your home's address.",
   letLink: "Let a device link",
   linking: "Linking",
   letLinkAbout:
@@ -96,9 +96,6 @@ const t = strings("devices", {
   accountsPlace: "Accounts",
   lent: "Lent",
   notLent: "Not lent",
-  device: "This pluxy is a device",
-  deviceLinked: "It is linked to your home, {home}. Run {command} on this computer to unlink it.",
-  deviceWaiting: "It is waiting for {home} to approve it. Match phrase: {match}.",
 });
 
 const POLL_MS = 5000;
@@ -127,6 +124,7 @@ export function DevicesPage() {
   const { toasts } = useKit();
   const state = useDevices();
   const [removed, setRemoved] = useState<DeviceRemoved>();
+  const [notTold, setNotTold] = useState<string>();
   const view = state.data;
   const onRemoved = (r: DeviceRemoved) => {
     if (r.keys && r.keys.length > 0) return setRemoved(r);
@@ -139,6 +137,9 @@ export function DevicesPage() {
       <SettingsColumn class="devices">
         <p class="devices-intro">{t("intro")}</p>
         {removed && <RemovedNotice removed={removed} dismiss={() => setRemoved(undefined)} />}
+        {notTold && (
+          <NotToldNotice home={notTold} dismiss={() => setNotTold(undefined)} dismissLabel={t("dismiss")} />
+        )}
         {!view ? (
           <div class="setting-group-card" data-part="setting-card">
             {state.phase === "failed" ? (
@@ -156,8 +157,10 @@ export function DevicesPage() {
           <DevicesBody
             mode={devicesMode(view.devices, view.link)}
             devices={view.devices}
+            link={view.link}
             reload={state.reload}
             removed={onRemoved}
+            notTold={setNotTold}
           />
         )}
       </SettingsColumn>
@@ -168,16 +171,18 @@ export function DevicesPage() {
 function DevicesBody(props: {
   mode: DevicesMode;
   devices: DevicesReply;
+  link: LinkStatus;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
+  notTold: (home: string) => void;
 }) {
   switch (props.mode.kind) {
     case "standalone":
-      return <Standalone reload={props.reload} />;
+      return <Standalone link={props.link} reload={props.reload} />;
     case "home":
       return <HomeView devices={props.devices} reload={props.reload} removed={props.removed} />;
     case "device":
-      return <DeviceView link={props.mode.link} />;
+      return <DeviceView link={props.mode.link} reload={props.reload} notTold={props.notTold} />;
     default: {
       const _exhaustive: never = props.mode;
       return _exhaustive;
@@ -213,20 +218,22 @@ function LetLinkButton(props: { reload: () => void; variant?: "primary" | "quiet
 
 const code = (text: string) => <code class="mono">{text}</code>;
 
-function Standalone(props: { reload: () => void }) {
+function Standalone(props: { link: LinkStatus; reload: () => void }) {
   return (
-    <SettingGroup title={t("choose")}>
-      <SettingRow name={t("becomeHome")} description={t("becomeHomeAbout")}>
-        <LetLinkButton reload={props.reload} />
-      </SettingRow>
-      <div class="setting-row devices-choice" data-part="setting-row">
-        <span class="setting-name">{t("becomeDevice")}</span>
-        <span class="setting-description">{t("becomeDeviceAbout")}</span>
-        <span class="setting-description">
-          {rich(t("becomeDeviceHow"), { command: code(linkCommand("<home>")) })}
-        </span>
-      </div>
-    </SettingGroup>
+    <>
+      {props.link.ended && <EndedNotice ended={props.link.ended} />}
+      <SettingGroup title={t("choose")}>
+        <SettingRow name={t("becomeHome")} description={t("becomeHomeAbout")}>
+          <LetLinkButton reload={props.reload} variant="quiet" />
+        </SettingRow>
+        <LinkToHome
+          name={t("becomeDevice")}
+          about={t("becomeDeviceAbout")}
+          link={props.link}
+          reload={props.reload}
+        />
+      </SettingGroup>
+    </>
   );
 }
 
@@ -474,22 +481,6 @@ function LentAccountRow(props: { row: LentRow }) {
       </div>
       <StateChip tone={row.lent ? "good" : "muted"}>{row.lent ? t("lent") : t("notLent")}</StateChip>
     </div>
-  );
-}
-
-function DeviceView(props: { link: LinkStatus }) {
-  const l = props.link;
-  const home = l.home?.name || l.home?.address || "";
-  return (
-    <SettingGroup title={t("device")}>
-      <div class="setting-piece">
-        <p class="devices-how">
-          {l.state === "waiting"
-            ? rich(t("deviceWaiting"), { home, match: code(l.match ?? "") })
-            : rich(t("deviceLinked"), { home, command: code("pluxy unlink") })}
-        </p>
-      </div>
-    </SettingGroup>
   );
 }
 

@@ -83,6 +83,11 @@ const t = strings("account", {
   apiKey: "{provider} API key, paid per use",
   otherKind: "{provider} account",
   inFile: "Set in pluxy's settings file",
+  fromHome: "From your home",
+  managedOnHome:
+    "Managed on your home {home}. Sign in again, change or remove it there; here you can turn it off and on.",
+  managedOnYourHome:
+    "Managed on your home. Sign in again, change or remove it there; here you can turn it off and on.",
   said: "{provider} said: “{error}”",
   saidAt: "{provider} said: “{error}”, {when}",
   brokenFix:
@@ -306,7 +311,9 @@ const kindLine = (a: Account) => {
       : a.kind === "api_key"
         ? t("apiKey", { provider })
         : t("otherKind", { provider });
-  return a.source === "config" ? `${kind} · ${t("inFile")}` : kind;
+  if (a.source === "config") return `${kind} · ${t("inFile")}`;
+  if (a.source === "home") return `${kind} · ${t("fromHome")}`;
+  return kind;
 };
 
 function listWords(names: string[]): string {
@@ -419,7 +426,7 @@ function Loaded(props: {
                 </BaseButton>
               ) : null}
             </>
-          ) : a.source === "config" && on ? (
+          ) : (a.source === "config" || a.source === "home") && on ? (
             <BaseButton
               size="small"
               busy={act.busy}
@@ -444,10 +451,12 @@ function Loaded(props: {
               <h2 class="account-hero-name">{props.name}</h2>
               {plan && <PlanPill name={plan.name} step={plan.step} about={plan.about} />}
               <StateChip tone={statusTone(s.group)}>{s.word}</StateChip>
+              {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
             </div>
             <p class="account-hero-kind">{kindLine(a)}</p>
           </div>
         </header>
+        {a.source === "home" && <ManagedOnHome />}
         {act.error && <Notice tone="danger">{p.text(act.error, ids)}</Notice>}
         {notice && <Notice tone="ok">{notice}</Notice>}
         <Callout account={a} status={s} name={props.name} ids={ids} signingIn={signingIn} run={fix} />
@@ -702,6 +711,17 @@ function HowUsed(props: {
   );
 }
 
+function ManagedOnHome() {
+  const { api } = useKit();
+  const link = useLoad(api.linkStatus);
+  const home = link.data?.home?.name || link.data?.home?.address;
+  return (
+    <p class="muted account-managed" data-part="account-managed">
+      {home ? t("managedOnHome", { home }) : t("managedOnYourHome")}
+    </p>
+  );
+}
+
 function More(props: {
   account: Account;
   reader: boolean;
@@ -740,25 +760,27 @@ function More(props: {
           {!props.broken && (
             <>
               <AccountSettings account={a} />
-              <div class="account-change-actions">
-                <AccountEdit
-                  account={a}
-                  name={props.name}
-                  onChanged={() => {
-                    props.onSaved(t("saved"));
-                    props.reload();
-                  }}
-                  disabled={act.busy}
-                />
-                {a.source === "config" && (
-                  <span class="muted">
-                    {a.edit_in_file ? p.text(a.edit_in_file, props.ids) : t("savedInFile")}{" "}
-                    <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
-                      {t("openSettingsFile")}
-                    </a>
-                  </span>
-                )}
-              </div>
+              {a.source !== "home" && (
+                <div class="account-change-actions">
+                  <AccountEdit
+                    account={a}
+                    name={props.name}
+                    onChanged={() => {
+                      props.onSaved(t("saved"));
+                      props.reload();
+                    }}
+                    disabled={act.busy}
+                  />
+                  {a.source === "config" && (
+                    <span class="muted">
+                      {a.edit_in_file ? p.text(a.edit_in_file, props.ids) : t("savedInFile")}{" "}
+                      <a href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
+                        {t("openSettingsFile")}
+                      </a>
+                    </span>
+                  )}
+                </div>
+              )}
             </>
           )}
           {!props.broken && a.source === "login" && !isQuotaOnly(a) && !props.reader && (

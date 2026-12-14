@@ -1096,3 +1096,28 @@ test("a sign-in another client starts after a restart through a proxy is not can
   expect(page.changes().filter((c) => c.path === "/logins/login-cli")).toEqual([]);
   expect(page.text()).toContain("A sign-in for this account is already running.");
 });
+
+test("an account lent by the home says so and where it is managed, offers Turn off, and no edit or remove", async () => {
+  const a = account({ source: "home", kind: "api_key", label: "Team key" });
+  const page = await open(a, `#/accounts/${a.id}`, {
+    reply: (call) =>
+      call.method === "GET" && call.path === "/link"
+        ? {
+            status: 200,
+            body: {
+              state: "linked",
+              core_id: "c".repeat(32),
+              name: "laptop",
+              home: { core_id: "b".repeat(32), name: "server", address: "http://192.168.1.20:7589" },
+            },
+          }
+        : undefined,
+  });
+  await painted();
+  expect(page.text()).toContain("From your home");
+  expect(page.text()).toContain("Managed on your home server.");
+  expect(controls(page.root, "Turn off")).toHaveLength(1);
+  expect(controls(page.root, "Edit settings")).toHaveLength(0);
+  expect(controls(page.root, "Remove…")).toHaveLength(0);
+  expect(controls(page.root, "Rename")).toHaveLength(0);
+});

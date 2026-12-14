@@ -1,5 +1,5 @@
 import type { Account } from "../api/accounts";
-import type { Device, DevicesReply, LentAccount, LinkStatus } from "../api/devices";
+import type { Connection, Device, DevicesReply, LentAccount, LinkHome, LinkStatus } from "../api/devices";
 import { isLoopbackHost } from "../loopback";
 import { accountName } from "../parts/account";
 import { parseListen } from "./configAccess.rules";
@@ -80,3 +80,13 @@ export function lentRows(lent: readonly LentAccount[], accounts: readonly Accoun
     };
   });
 }
+
+export type ConnectionTone = "good" | "warn" | "bad";
+
+export function connectionTone(connection: Connection | undefined): ConnectionTone {
+  if (connection === "online") return "good";
+  if (connection === "connecting") return "warn";
+  return "bad";
+}
+
+export const homeName = (home: LinkHome | undefined): string => home?.name || home?.address || "";

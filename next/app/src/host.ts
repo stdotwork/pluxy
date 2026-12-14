@@ -4,6 +4,7 @@ import { flushSync } from "preact/compat";
 import { type CoreEvent, isCoreEvent } from "../../ui/kit/events";
 import type { CallOptions, Feature, Host, Method, Reply } from "../../ui/kit/host";
 import { plainError } from "./connectionCopy";
+import { nearbyHomes } from "./nearbyHomes";
 
 export type Mode = "managed" | "local" | "remote";
 
@@ -266,6 +267,7 @@ export function appHost(
           }
         : undefined,
     saveFile: (name, text) => invoke<string>("file_save", { name, text }),
+    homesNearby: conn.mode === "remote" ? undefined : async () => nearbyHomes(await tailscalePluxyMachines()),
     events: coreEvents,
   };
 }

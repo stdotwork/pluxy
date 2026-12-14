@@ -749,3 +749,10 @@ test("Sort orders each group by name or puts what needs you first, and the addre
   expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });
+
+test("an account lent by the home is marked From your home in its row; the others are not", async () => {
+  const page = await mount([reply(account("own"), account("lent", { source: "home" }))]);
+  const marked = rows(page.root).filter((r) => r.textContent.includes("From your home"));
+  expect(marked).toHaveLength(1);
+  expect(marked[0]?.textContent).toContain("lent");
+});
