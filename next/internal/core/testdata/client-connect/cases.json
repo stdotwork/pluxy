@@ -1380,6 +1380,72 @@
         "auto_compact_pct": 90,
         "disable_auto_compact": false
       }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves no Claude model: the pool's top tier, newest model",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "gpt-6.1-mini",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "gpt-6.2",
+          "upstream": "",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "grok-5-fast",
+          "upstream": "",
+          "extension": "pluxy/xai",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "gpt-6.2",
+        "opus_1m": false,
+        "sonnet": "gpt-6.2",
+        "sonnet_1m": false,
+        "haiku": "gpt-6.2",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
     }
   ]
 }

@@ -700,12 +700,12 @@ describe("models", () => {
 
     const opusSelect = selectOf("Opus");
     expect(opusSelect).toBeDefined();
-    expect(opusSelect?.value).toBe("walk-model-1");
+    expect(opusSelect?.value).toBe("walk-model-2");
     expect(optionValues(opusSelect)).toContain("walk-model-1");
     expect(optionValues(opusSelect)).toContain("walk-model-2");
 
-    await page.select("Opus", "walk-model-2");
-    expect(selectOf("Opus")?.value).toBe("walk-model-2");
+    await page.select("Opus", "walk-model-1");
+    expect(selectOf("Opus")?.value).toBe("walk-model-1");
 
     const fableSelect = selectOf("Fable");
     expect(fableSelect).toBeDefined();
@@ -740,9 +740,9 @@ describe("models", () => {
     await page.click("Connect Claude Code");
     const input = applies(ch)[0]?.input;
     expect([input?.opus, input?.sonnet, input?.haiku]).toEqual([
-      "walk-model-2",
-      "walk-model-2",
       "walk-model-1",
+      "walk-model-2",
+      "walk-model-2",
     ]);
   });
 

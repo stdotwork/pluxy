@@ -74,12 +74,14 @@ func SuggestClientModel(tool string, names, own []string) string {
 }
 
 func suggestFrom(tool string, names []string) string {
-	var chat []string
-	for _, n := range names {
-		if !route.NonChatName(n) {
-			chat = append(chat, n)
-		}
+	chat := chatNames(names)
+	if best := preferredModel(tool, chat); best != "" {
+		return best
 	}
+	return bestModelName(chat)
+}
+
+func preferredModel(tool string, chat []string) string {
 	for _, word := range clientModelPreferences[tool] {
 		for _, n := range chat {
 			if strings.Contains(strings.ToLower(n), word) {
@@ -87,10 +89,81 @@ func suggestFrom(tool string, names []string) string {
 			}
 		}
 	}
-	if len(chat) > 0 {
-		return chat[0]
-	}
 	return ""
+}
+
+func suggestServed(tool string, served []route.ServedModel) string {
+	tool = toolID(tool)
+	if best := suggestFrom(tool, ownModels(tool, served)); best != "" {
+		return best
+	}
+	chat := chatModels(served)
+	if best := preferredModel(tool, modelIDs(chat)); best != "" {
+		return best
+	}
+	return bestModelName(modelIDs(mainProviderModels(chat)))
+}
+
+var (
+	highTierWords = []string{"fable", "opus", "pro", "max", "ultra", "large"}
+	lowTierWords  = []string{"mini", "nano", "lite", "flash", "fast", "haiku", "small", "tiny", "micro", "air"}
+	bigFour       = []string{"pluxy/claude", "pluxy/codex", "pluxy/xai", "pluxy/antigravity"}
+)
+
+func modelTier(id string) int {
+	lower := strings.ToLower(id)
+	has := func(words []string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return hasAlphaWord(lower, w) })
+	}
+	switch {
+	case has(lowTierWords):
+		return 0
+	case has(highTierWords):
+		return 2
+	}
+	return 1
+}
+
+func bestModelName(names []string) string {
+	best, bestTier := "", -1
+	var bestRank tierRank
+	for _, n := range names {
+		tier, rank := modelTier(n), parseTierRank(n)
+		if best == "" || tier > bestTier || tier == bestTier && betterTierRank(rank, bestRank) {
+			best, bestTier, bestRank = n, tier, rank
+		}
+	}
+	return best
+}
+
+func mainProviderModels(chat []route.ServedModel) []route.ServedModel {
+	accounts := map[string]map[string]bool{}
+	for _, m := range chat {
+		if accounts[m.Extension] == nil {
+			accounts[m.Extension] = map[string]bool{}
+		}
+		for _, a := range m.Accounts {
+			accounts[m.Extension][a] = true
+		}
+	}
+	rank := func(ext string) int {
+		if i := slices.Index(bigFour, ext); i >= 0 {
+			return i
+		}
+		return len(bigFour)
+	}
+	main := ""
+	for ext, accts := range accounts {
+		if main == "" {
+			main = ext
+			continue
+		}
+		a, b := len(accts), len(accounts[main])
+		if a > b || a == b && (rank(ext) < rank(main) || rank(ext) == rank(main) && ext < main) {
+			main = ext
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(chat), func(m route.ServedModel) bool { return m.Extension != main })
 }
 
 func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []string, []management.ClientModelGroup) {
@@ -113,5 +186,5 @@ func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []s
 	if asked != "" {
 		return asked, names, groups
 	}
-	return SuggestClientModel(tool, names, ownModels(tool, served)), names, groups
+	return suggestServed(tool, served), names, groups
 }

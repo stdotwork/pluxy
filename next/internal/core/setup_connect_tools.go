@@ -124,7 +124,7 @@ func modelIDs(models []route.ServedModel) []string {
 	return ids
 }
 
-func chosenModel(tool, asked string, current *string, ids, own []string) string {
+func chosenModel(tool, asked string, current *string, served []route.ServedModel) string {
 	if asked != "" {
 		return asked
 	}
@@ -132,10 +132,10 @@ func chosenModel(tool, asked string, current *string, ids, own []string) string 
 	if current != nil {
 		existing = strings.TrimSpace(*current)
 	}
-	if existing != "" && slices.Contains(ids, existing) {
+	if existing != "" && slices.ContainsFunc(served, func(m route.ServedModel) bool { return m.ID == existing }) {
 		return existing
 	}
-	return cmp.Or(SuggestClientModel(tool, ids, own), existing)
+	return cmp.Or(suggestServed(tool, served), existing)
 }
 
 func (c *Core) requireModel(ctx context.Context, id, name, asked string, connected bool) error {
@@ -164,7 +164,7 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 	usable := usableModels(id, served)
 	ids := modelIDs(usable)
 	own := ownModels(id, usable)
-	chosen := chosenModel(id, model, rb.Model, ids, own)
+	chosen := chosenModel(id, model, rb.Model, usable)
 	input := map[string]any{}
 	switch id {
 	case "opencode", "kilo":

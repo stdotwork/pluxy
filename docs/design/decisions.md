@@ -70,6 +70,13 @@ serves no chat model does the pool rule apply, and the tools with no provider of
 Pi and the rest) always use it. The provider comes first even where another provider's model would
 rank higher. Pull request #1549.
 
+**A tool with no provider of its own starts on the main provider's best model.** The pool rule used to
+take the first chat model by name, which could be any provider's smallest or oldest model. It now keeps
+to the provider whose chat models the most accounts serve, and takes that provider's most capable model
+by its name: a top-tier word (such as `opus` or `pro`) first, a small-tier word (such as `mini` or
+`flash`) last, then the newest version. A person who pays for one provider most is most likely to want
+to start there. See [management-api.md](../management-api.md).
+
 **Connect refuses a model pluxy does not serve.** `pluxy tool connect --model` and the paste text
 answer 422 before writing anything, for every tool, because a tool started on an unserved model fails
 on every request. The exception is the aliases a tool resolves itself: Claude Code's `best`, `opus`,

@@ -80,7 +80,7 @@ func TestToolTestWithKeyIDAndAPIFormats(t *testing.T) {
 		wantAPI   string
 		wantModel string
 	}{
-		{"opencode", "opencode", "chat", "claude-sonnet-5-5"},
+		{"opencode", "opencode", "chat", "gpt-6.1-codex"},
 		{"codex", "codex", "responses", "gpt-6.1-codex"},
 		{"claude", "claude-code", "messages", "claude-sonnet-5-5"},
 	} {
