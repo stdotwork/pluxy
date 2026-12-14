@@ -56,9 +56,60 @@ func usableModel(tool, id string) bool {
 	case "hermes":
 		return !strings.Contains(id, "${")
 	case "claude-desktop":
-		return strings.HasPrefix(strings.ToLower(id), "claude")
+		return claudeDesktopName(id)
 	}
 	return true
+}
+
+var claudeDesktopWords = append([]string{"claude", "anthropic"}, claudeDesktopFamilies...)
+
+func claudeDesktopName(id string) bool {
+	n := strings.ToLower(id)
+	return slices.ContainsFunc(claudeDesktopWords, func(word string) bool { return strings.Contains(n, word) })
+}
+
+var claudeCodeAliases = []string{"best", "opus", "sonnet", "haiku", "fable", "opusplan"}
+
+func (c *Core) checkAskedModel(ctx context.Context, tool, model string) error {
+	if model == "" {
+		return nil
+	}
+	name := model
+	if tool == "claude-code" {
+		name = bareModel(model)
+		if slices.Contains(claudeCodeAliases, strings.ToLower(name)) {
+			return nil
+		}
+	}
+	served := chatModels(c.ServedModels(ctx))
+	i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == name })
+	if i < 0 {
+		return notServed(model)
+	}
+	if tool == "claude-desktop" && !claudeDesktopName(name) {
+		return claudeDesktopRename(served[i])
+	}
+	return nil
+}
+
+func notServed(model string) error {
+	return &editError{http.StatusUnprocessableEntity, "refused",
+		fmt.Sprintf("pluxy does not serve %s: pluxy model list shows the models it serves", model)}
+}
+
+const claudeDesktopExampleName = "claude-sonnet-5-mine"
+
+func claudeDesktopRename(m route.ServedModel) error {
+	upstream, account := cmp.Or(m.Upstream, m.ID), "<account>"
+	if len(m.Accounts) > 0 {
+		account = m.Accounts[0]
+	}
+	return &editError{http.StatusUnprocessableEntity, "refused", fmt.Sprintf(
+		"Claude Desktop takes only Claude model names, and %[1]s is not one. Give it a Claude name first, such as %[4]s, on the account that serves it: "+
+			"in the panel, Accounts, %[3]s, More options, Edit settings, Account model aliases, Add alias, with Keep the original model in listings on; "+
+			"or pluxy account set %[3]s 'model_alias=[{\"name\":\"%[2]s\",\"alias\":\"%[4]s\",\"fork\":true}]', which replaces that account's other aliases. "+
+			"Then connect Claude Desktop with that name: pluxy client connect claude-desktop --model %[4]s",
+		m.ID, upstream, account, claudeDesktopExampleName)}
 }
 
 func usableModels(tool string, served []route.ServedModel) []route.ServedModel {
@@ -94,9 +145,10 @@ func (c *Core) requireModel(ctx context.Context, id, name, asked string, connect
 	if len(usableModels(id, c.ServedModels(ctx))) > 0 {
 		return nil
 	}
-	why := "pluxy serves no model yet, and %s needs one to start with: add an account first, or name a model with --model"
+	why := "pluxy serves no model yet, and %s needs one to start with: add an account first"
 	if id == "claude-desktop" {
-		why = "pluxy serves no Claude model yet, and %s takes only Claude model names: add an account that serves one, or name a model with --model"
+		why = "pluxy serves no Claude model yet, and %s takes only Claude model names: add an account that serves one, or give a model a Claude name " +
+			"(an alias on its account: Accounts, the account, More options, Edit settings in the panel) and name it with --model"
 	}
 	return &editError{http.StatusUnprocessableEntity, "refused", fmt.Sprintf(why, name)}
 }
@@ -149,7 +201,7 @@ func (c *Core) toolConnectInput(id, model string, p toolPreview, served []route.
 func noModelToStart(id string) error {
 	spec, _ := clientSpecByID(id)
 	return &editError{http.StatusUnprocessableEntity, "refused", fmt.Sprintf(
-		"pluxy serves no model %s can start with: add an account first, or name a model with --model", spec.name)}
+		"pluxy serves no model %s can start with: add an account that serves one first", spec.name)}
 }
 
 func shownName(m route.ServedModel) string {

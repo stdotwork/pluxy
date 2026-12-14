@@ -365,6 +365,9 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if verb == "connect" {
 			x.printf("Connected %s. Start it again if it is open, so it reads the new settings.\n", name)
+			if r.Model != "" {
+				x.printf("%s starts with %s.\n", name, x.cell(r.Model))
+			}
 			x.printf("pluxy keeps the file as it was: pluxy client disconnect %s puts it back.\n", x.cell(r.Client.ID))
 			if r.Model == "" {
 				x.eprintf("pluxy serves no chat model yet, so %s's model was left as it was. Connect again after adding an account that serves one, or pass --model <name>.\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)))

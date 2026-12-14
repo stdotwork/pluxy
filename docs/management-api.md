@@ -670,7 +670,13 @@ Optional query parameters:
 
 - `key_id`: a client key ID from `GET /client-keys`; the placeholder then names that key.
 - `model`: the model the tool starts with (trimmed, at most 240 characters of valid UTF-8, no control
-  characters, else 400 `invalid_request`). Without `model`, core chooses the best match among the
+  characters, else 400 `invalid_request`). It is a chat model core serves, else 422 `refused` ("pluxy
+  does not serve ...: pluxy model list shows the models it serves"); for `claude-code` it may also be
+  one of the aliases Claude Code resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`,
+  `opusplan`), and a served model or one of those with Claude Code's `[1m]` suffix. For
+  `claude-desktop`, a served model whose name is not a Claude one (it holds none of `claude`,
+  `anthropic`, `sonnet`, `opus`, `haiku`, `fable` and `mythos`) is 422 `refused` too, and the message
+  says how to give it a Claude name: an alias on the account that serves it. Without `model`, core chooses the best match among the
   models `GET /models` lists (sorted by name): a model made for the tool (for Claude Code, one whose
   name holds `claude-opus`, `claude-sonnet` or `claude`; for Codex, `codex` or
   `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
@@ -699,7 +705,9 @@ back.
 
 - An optional JSON body takes `label` (names the key made for the tool, as `POST /client-keys` does;
   default: the tool's name) and `model` (checked like `paste`'s: trimmed, at most 240 characters of
-  valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
+  valid UTF-8, no control characters, else 400 `invalid_request`; a model core does not serve is 422
+  `refused` before anything is written, with the same exceptions for Claude Code's aliases and the
+  same message for Claude Desktop). For Claude Code, `model` is the
   model it starts with (its `model` setting); the models of its Opus, Sonnet, Haiku and Fable roles are
   not changed by it. Without `model`, the tool keeps the models it has, and a tool not yet pointed at
   pluxy (its file names no address, or another one, such as another proxy's) gets Claude Code's own models; for each role whose model core does not serve, it takes the
@@ -721,7 +729,7 @@ back.
   attachments (`opencode` and `kilo`: by the model's input types, else by its name); `claude-desktop` keeps the
   rows it has and, with none, lists the Claude models core serves (at most 16), the best match first,
   because it takes only Claude model names (422 `refused` when core serves none and `model` names
-  none: an alias is made in the app's page). `pi`, `omp`, `hermes`, `gemini-cli`, `aider` and `crush` start with the one model (`crush` also finds the
+  none: an alias on the account that serves a model gives it a Claude name). `pi`, `omp`, `hermes`, `gemini-cli`, `aider` and `crush` start with the one model (`crush` also finds the
   other models itself, from core's model list, and `gemini-cli` and `aider` take another one with their `-m` or
   `--model` flag; `gemini-cli` is given a Gemini model first when core serves one, and takes only names its
   `.env` file can hold: no spaces, quotes, `#`, `$` or `\`). For
@@ -943,8 +951,8 @@ settings file, so the client key never leaves core.
   else takes the key a `connect` of the tool made; 409 `conflict` when the add-on is not installed,
   422 `refused` for a file it refuses. When no key is found or the file's key is not one core holds:
   422 `invalid_request`.
-- **Model.** When `model` is given, core checks it as `paste` does (400 `invalid_request` when
-  invalid). Otherwise core reads the model from the tool's settings file through its add-on (Claude Code:
+- **Model.** When `model` is given, core checks its form as `paste` does (400 `invalid_request` when
+  invalid); a model core does not serve is still sent, and the result reports the 404. Otherwise core reads the model from the tool's settings file through its add-on (Claude Code:
   `model`; its names `opus` and `best`, `sonnet` and `opusplan`, `haiku`, and `fable`, in any letter
   case, become `ANTHROPIC_DEFAULT_OPUS_MODEL`, `_SONNET_`, `_HAIKU_` or `_FABLE_` when that is set,
   and give no model when it is not; a trailing `[1m]` is dropped, as Claude Code does. Codex:
