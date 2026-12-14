@@ -186,22 +186,28 @@ func installFailure(ext string, err error) string {
 	return fmt.Sprintf("this device does not have the %s extension, and installing it failed: %s", ext, cleanText(err.Error()))
 }
 
-func (l *lentProviders) gap(ext string) (why, action string) {
-	if l == nil || l.c.opts.SafeMode {
+func (l *lentProviders) gap(ext string, lent bool) (why, action string) {
+	if l == nil || l.c.opts.SafeMode || ext == "" {
 		return "", ""
 	}
 	s := l.c.cur.Load()
 	if s == nil || s.exts[ext] != nil {
 		return "", ""
 	}
+	where := "pluxy"
+	if lent {
+		where = "device"
+	}
 	p, installed := s.pkgs[ext]
 	switch {
 	case installed && !p.Enabled:
-		return fmt.Sprintf("the %s extension that serves this account is turned off on this device", ext), route.ActionEnableExtension
+		return fmt.Sprintf("the %s extension that serves this account is turned off on this %s", ext, where), route.ActionEnableExtension
 	case installed && s.failed[ext] != "":
 		return fmt.Sprintf("the %s extension that serves this account did not start: %s", ext, cleanText(s.failed[ext])), route.ActionCheckExtension
 	case installed:
 		return fmt.Sprintf("the %s extension that serves this account is not running", ext), route.ActionCheckExtension
+	case !lent:
+		return fmt.Sprintf("the %s extension that serves this account is not installed on this pluxy", ext), route.ActionInstallExtension
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -226,7 +232,7 @@ func (l *lentProviders) waiting() []route.WaitingAccount {
 		if r.Home == "" {
 			continue
 		}
-		why, action := l.gap(r.Extension)
+		why, action := l.gap(r.Extension, true)
 		if action == "" {
 			continue
 		}

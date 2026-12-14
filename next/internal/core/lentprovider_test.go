@@ -116,7 +116,7 @@ func TestADeviceKeepsAPackageTheUserTurnedOffTurnedOff(t *testing.T) {
 func TestAnInstalledProviderThatDidNotStartIsSaidSo(t *testing.T) {
 	c := &Core{}
 	c.cur.Store(&snapshot{pkgs: packages.State{lentPackage: {ID: lentPackage, Enabled: true}}, failed: map[string]string{lentPackage: "exec: no such file"}})
-	why, action := newLentProviders(c).gap(lentPackage)
+	why, action := newLentProviders(c).gap(lentPackage, true)
 	if action != route.ActionCheckExtension || !strings.Contains(why, "did not start: exec: no such file") {
 		t.Fatalf("gap = %q, %q; want check_extension and why it did not start", why, action)
 	}

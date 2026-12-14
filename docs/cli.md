@@ -1255,7 +1255,7 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files, those of its previous version too, the settings it kept (`pluxy ext settings`) and the data it kept in core's `state/tool-data` folder; its accounts stay. A coding-tool add-on whose tool is still connected keeps that data, which holds the settings that `pluxy tool disconnect` puts back: the command then says so and fails; disconnect the tool, then remove the package again. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
+Remove a package's files, those of its previous version too, the settings it kept (`pluxy ext settings`) and the data it kept in core's `state/tool-data` folder; its accounts stay, and show `no_provider` in `pluxy account list` until the package is installed again. A coding-tool add-on whose tool is still connected keeps that data, which holds the settings that `pluxy tool disconnect` puts back: the command then says so and fails; disconnect the tool, then remove the package again. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
 
 ### `pluxy ext update [id...]`
 
