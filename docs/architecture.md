@@ -58,7 +58,7 @@ Core is one Go process. Its packages under `next/internal/`:
 | `configdoc` | Edits the config file in place (JSON or YAML) and redacts its secrets |
 | `legacy` | Reads a CLIProxyAPI `config.yaml` and auth files into pluxy's config |
 | `cpa` | Finds CLIProxyAPI setups on this machine and the program running each (processes, user services, EasyCLIProxyAPI's folder), for setup and the switch from CLIProxyAPI (`core/setupswitch.go`) |
-| `catalogue` | An embedded models.dev snapshot for context lengths |
+| `catalogue` | An embedded models.dev snapshot for context lengths; `go generate ./internal/catalogue` rewrites it from `https://models.dev/api.json`, or from the address or file `PLUXY_MODELS_DEV_URL` names |
 | `extconfig` | Extension settings: their schema and store |
 | `pkgstate` | Packages' own state for the `state.*` host calls: one file per key under `packages/.state/<publisher>/<name>/`, written atomically, with each package's key count and size kept in memory; deleted with the package |
 | `uipiece` | UI pieces as a manifest declares them: slots, sources, counters and the checks of a declaration |
@@ -700,6 +700,11 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
   the Claude extension, streamed one at a time or unstreamed 16 at a time; `-proxy-model-claude`
   names the model). `-proxy-cmd` with `-proxy-url` lets the bench start another proxy, such as
   CLIProxyAPI, for the same scenarios.
+  `-profile DIR` builds core and the OpenAI-compatible extension with a profiling file added through
+  `go build -overlay` and writes their CPU and heap pprof files into `DIR`. The bench starts core
+  with `PLUXY_BENCH_PROFILE` (the file name prefix of the profiles core writes), `PLUXY_BENCH_PROFILE_SECONDS`
+  (how long the CPU profile runs; 10 when unset or not a positive number) and `PLUXY_BENCH_PROFILE_STOP`
+  (a path whose appearance ends the profile early); a core built without the overlay ignores them.
 - UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
   in `next/app/src-tauri`, and the native test in `next/app/native`.
 - A change that touches files, permissions, processes or paths needs the platform runs (Windows,

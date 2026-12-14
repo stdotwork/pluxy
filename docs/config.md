@@ -714,6 +714,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_INIT_PAGES_LISTEN` | unset: the host of `listen`, a free port | IP address and port the first config `pluxy serve` writes for [`extension_pages.listen`](#extension_pages), such as `0.0.0.0:8401`. A value that is not an IP address and port stops core. The container image sets it, so the pages port is one a container can publish. |
 | `PLUXY_TEST_LOGIN_HOSTS` | unset | For tests: core passes it to every extension program, and when it is exactly `1`, extensions let account settings such as `auth_base_url` or `token_url` point sign-in, token and quota endpoints at a test server. |
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
+| `PLUXY_TEST_CHECK_INTERVAL_MS` | unset: 15 minutes | For tests: the milliseconds that set how often core checks blocked accounts and routes again, and how soon it asks them to be checked, in place of 15 minutes; a value that is not a positive whole number is ignored. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
 
 Pluxy's home also reads `XDG_DATA_HOME` and `HOME` (Linux and other Unix systems), `HOME` (macOS)

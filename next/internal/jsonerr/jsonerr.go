@@ -1,15 +1,22 @@
 package jsonerr
 
 import (
+	"bytes"
 	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 )
 
 var textUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
+
+func EndsEarly(b []byte) bool {
+	err := json.NewDecoder(io.MultiReader(bytes.NewReader(b), strings.NewReader(" "))).Decode(new(any))
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
 
 func Text(err error, target any) string {
 	var typed *json.UnmarshalTypeError
