@@ -289,7 +289,10 @@ test("core's refusal of a fallback shows its message and leaves the editor open"
   await page.getByRole("combobox", { name: "Model, step 2", exact: true }).fill("also-missing");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: "pluxy could not save this fallback: chain no-such-model:" }),
+    page.getByRole("alert").filter({
+      hasText:
+        "pluxy could not save this fallback: step 1, no-such-model: no account serves it. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+    }),
   ).toBeVisible();
   await expect(page.locator('[data-part="fallback-editor"]')).toBeVisible();
   expect(await chains()).toEqual([]);
