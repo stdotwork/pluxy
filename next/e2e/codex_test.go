@@ -127,15 +127,7 @@ func TestCodexClientHeadersAndRemoteCompactionThroughCore(t *testing.T) {
 		"x-codex-exclude", "tools",
 		"x-codex-exclude-stream-fields", "delta.sequence_number,reasoning.added.encrypted_content",
 	}
-	turns := func() []codextest.Request {
-		var out []codextest.Request
-		for _, r := range srv.Requests() {
-			if strings.HasSuffix(r.Path, "/responses") {
-				out = append(out, r)
-			}
-		}
-		return out
-	}
+	turns := func() []codextest.Request { return codexTurns(srv) }
 	arrived := func(when string) {
 		t.Helper()
 		reqs := turns()
@@ -188,4 +180,14 @@ func TestCodexClientHeadersAndRemoteCompactionThroughCore(t *testing.T) {
 		t.Fatalf("%d upstream requests after the socket turn, want %d", len(turns()), before+1)
 	}
 	arrived("WebSocket client")
+}
+
+func codexTurns(srv *codextest.Server) []codextest.Request {
+	var out []codextest.Request
+	for _, r := range srv.Requests() {
+		if strings.HasSuffix(r.Path, "/responses") {
+			out = append(out, r)
+		}
+	}
+	return out
 }
