@@ -128,6 +128,43 @@ fn clear_after_the_persons_edits_keeps_them_and_brings_back_what_apply_took() {
 }
 
 #[test]
+fn clear_after_claude_code_turned_the_model_into_its_1m_form_brings_back_the_original() {
+    let applied = applied();
+    let mut rewritten: Value = serde_json::from_str(&applied).unwrap();
+    let rest = rewritten
+        .as_object_mut()
+        .unwrap()
+        .remove("$schema")
+        .unwrap();
+    rewritten["model"] = json!("opus[1m]");
+    rewritten["$schema"] = rest;
+    let rewritten = serde_json::to_vec_pretty(&rewritten).unwrap();
+    let cleared = Checked
+        .merge(
+            0,
+            Some(ORIGINAL.as_bytes()),
+            Some(applied.as_bytes()),
+            Some(&rewritten),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(String::from_utf8(cleared).unwrap(), ORIGINAL);
+
+    let chosen = applied.replace("\"model\": \"opus\"", "\"model\": \"sonnet[1m]\"");
+    let kept = Checked
+        .merge(
+            0,
+            Some(ORIGINAL.as_bytes()),
+            Some(applied.as_bytes()),
+            Some(chosen.as_bytes()),
+        )
+        .unwrap()
+        .unwrap();
+    let kept: Value = serde_json::from_slice(&kept).unwrap();
+    assert_eq!(kept["model"], "sonnet[1m]");
+}
+
+#[test]
 fn settings_claude_code_would_not_take_are_refused() {
     for (bytes, says) in [
         (
