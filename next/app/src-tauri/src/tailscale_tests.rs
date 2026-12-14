@@ -394,6 +394,7 @@ pub(crate) fn start_core_with_key(name: &str) -> (crate::managed::ManagedCore, P
 fn start_core(name: &str) -> (crate::managed::ManagedCore, PathBuf) {
     let program = crate::managed::real_core();
     let dir = temp(name);
+    crate::managed::first_config_on_a_free_port(&dir);
     let core = crate::managed::ManagedCore::start(
         std::fs::File::open(&program).unwrap(),
         &program,

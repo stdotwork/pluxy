@@ -240,6 +240,24 @@ pub fn ensure_config(dir: &Path) -> Result<PathBuf, String> {
     })
 }
 
+#[cfg(test)]
+pub fn first_config_on_a_free_port(dir: &Path) -> PathBuf {
+    prepare_config(dir, |path| {
+        let out = std::process::Command::new(tests::real_core())
+            .args(["init", "-config"])
+            .arg(path)
+            .args(["-port", "0"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).into_owned())
+        }
+    })
+    .unwrap()
+}
+
 #[cfg(unix)]
 fn core_command(program: &File, name: &Path) -> Result<Command, String> {
     use std::os::unix::process::CommandExt;
@@ -1486,7 +1504,7 @@ mod tests {
     fn the_real_core_is_managed_with_the_local_key_it_writes_at_start() {
         let program = real_core();
         let dir = temp("real-local-key");
-        let config = dir.join("config.json");
+        let config = first_config_on_a_free_port(&dir);
         write_local_key(&config, "stale-from-an-earlier-run");
         let mut core =
             ManagedCore::start(File::open(&program).unwrap(), &program, &dir, None).unwrap();
@@ -1738,6 +1756,7 @@ mod tests {
     fn the_real_core_starts_owns_its_port_and_stops() {
         let program = real_core();
         let dir = temp("real");
+        first_config_on_a_free_port(&dir);
         let mut core =
             ManagedCore::start(File::open(&program).unwrap(), &program, &dir, None).unwrap();
         let base = core.base().to_string();
@@ -1797,6 +1816,7 @@ mod tests {
         }
         let program = real_core();
         let dir = temp("beside");
+        first_config_on_a_free_port(&dir);
         let mut core =
             ManagedCore::start(File::open(&program).unwrap(), &program, &dir, None).unwrap();
         let base = core.base().to_string();
