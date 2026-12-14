@@ -555,3 +555,36 @@ func TestCodexSubscriptionModelsWindowAndCapabilities(t *testing.T) {
 		t.Errorf("/v0/management/models gpt-5.6-luna = %+v, want 272000/128000/account with capabilities", *mfound)
 	}
 }
+
+func TestTheModelsOfATurnedOffAccountAreNeverABadGateway(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	base := runCore(t, map[string]any{
+		"listen":          "127.0.0.1:0",
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	})
+	var l loginReply
+	if code := manage(t, base, "POST", "/accounts", map[string]any{
+		"id": "key", "method": "api_key", "input": map[string]string{"api_key": srv.IssueToken("text")},
+		"settings": map[string]string{"base_url": srv.URL},
+	}, &l); code != http.StatusAccepted {
+		t.Fatalf("starting the API key login: status %d, %+v", code, l.Login)
+	}
+	waitLogin(t, base, l)
+	if code, body := mcall(t, base, managementKey, http.MethodPatch, "/accounts/key", map[string]any{"disabled": true}); code != http.StatusOK {
+		t.Fatalf("turning it off: %d %s", code, body)
+	}
+	code, body := mcall(t, base, managementKey, http.MethodGet, "/accounts/key/models", nil)
+	switch {
+	case code == http.StatusOK:
+	case code == http.StatusConflict && strings.Contains(string(body), "turned off"):
+	default:
+		t.Fatalf("the models of a turned-off account: %d %s, want its last list or 409 saying it is turned off", code, body)
+	}
+}

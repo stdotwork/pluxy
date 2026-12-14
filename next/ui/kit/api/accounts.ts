@@ -52,6 +52,7 @@ export interface Account {
   active_requests?: number;
   health?: AccountHealth;
   quota?: QuotaReply;
+  no_quota?: string;
 }
 
 export interface AccountFailures {
