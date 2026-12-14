@@ -31,14 +31,14 @@ func clientAddOnPrograms(t *testing.T) string {
 		if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
 		}
-		cmd := exec.Command("cargo", "build", "--locked", "-p", "codex-setup", "-p", "claude-code")
+		cmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code")
 		cmd.Dir = filepath.Join("..", "app-tools")
 		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			addOnsErr, addOnsBuilt = err, string(out)
 			return
 		}
-		addOnsBuilt = filepath.Join(target, "debug")
+		addOnsBuilt = filepath.Join(target, "release")
 	})
 	if addOnsErr != nil {
 		t.Fatalf("building the coding-tool add-ons: %v\n%s", addOnsErr, addOnsBuilt)
