@@ -431,6 +431,80 @@
         }
       },
       {
+        "id": "agent-tools-apply",
+        "description": "Add an MCP server (a command and its arguments, never a secret) to settings.json as mcpServers.<server> (its trust setting stays off), and write the policy file policies/pluxy-agent-tools.toml next to it, whose rules let the listed tools of that server run without asking; the server's other tools ask before they run; Gemini CLI's folder must exist. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "args": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "allow": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          },
+          "required": [
+            "server",
+            "command",
+            "args",
+            "allow"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "changed",
+            "targets",
+            "absent",
+            "edited"
+          ]
+        }
+      },
+      {
+        "id": "agent-tools-clear",
+        "description": "Take out the MCP server agent-tools-apply added and the policy file it wrote, keeping every edit made to settings.json since (and a policy file edited since); a file it made goes, and so does the policies folder when that is left empty. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "changed",
+            "targets",
+            "absent",
+            "edited"
+          ]
+        }
+      },
+      {
         "id": "backup-list",
         "description": "List the manual backups: each one's ID, when it was saved, and its files' paths, presence and sizes",
         "effect": "read",

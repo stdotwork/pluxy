@@ -1,3 +1,4 @@
+mod agent;
 mod env;
 mod settings;
 
@@ -219,6 +220,8 @@ impl Handler for Gemini {
                 &targets::<_, 2>(input, TARGETS, Pin::from_json)?,
                 &mut |_| {},
             ),
+            "agent-tools-apply" => agent::apply(call, data_dir()?, input, &env),
+            "agent-tools-clear" => agent::clear(call, data_dir()?, &env),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => Ok(recipe()),
             op => Err(Error::unsupported(format!("no operation {op}"))),

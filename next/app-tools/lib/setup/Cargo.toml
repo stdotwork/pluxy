@@ -15,3 +15,4 @@ serde_json = "1"
 [features]
 yaml = ["pluxy-transactions/yaml"]
 manifest-shape = []
+test-vault = []

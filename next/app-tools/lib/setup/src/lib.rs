@@ -5,6 +5,8 @@ mod folder;
 mod pins;
 #[cfg(feature = "manifest-shape")]
 pub mod shape;
+#[cfg(feature = "test-vault")]
+pub mod test_vault;
 #[cfg(feature = "yaml")]
 pub mod yaml;
 

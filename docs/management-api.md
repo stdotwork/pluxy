@@ -590,7 +590,7 @@ paths of the paste text and of `connect` and `disconnect`, where other systems h
 twelve, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
 was); both are left out when false. It also adds `agent_tools`: `on` when core added `pluxy mcp` to the
 tool ([Agent tools](#agent-tools)), `off`, or `unsupported` for a tool core cannot add it to (all but
-`claude-code` and `codex`).
+`claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`).
 
 `clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
@@ -863,9 +863,9 @@ back.
   `needs-update`.
 - A connect again keeps the client key the last connect made, while core still holds it.
 - The body's optional `agent_tools` (`true` or `false`) says whether the connect also adds pluxy's agent
-  tools ([Agent tools](#agent-tools)); without it, a first connect of `claude-code` or `codex` adds
-  them and a connect again keeps them as they are. `true` for another tool is 422 `unsupported`, before
-  anything is written.
+  tools ([Agent tools](#agent-tools)); without it, a first connect of `claude-code`, `codex`, `opencode`,
+  `pi` or `gemini-cli` adds them and a connect again keeps them as they are. `true` for another tool
+  is 422 `unsupported`, before anything is written.
 
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
 it was before the first connect when nobody changed it since (`restored`), else each setting the
@@ -896,7 +896,7 @@ which files changed, never a key.
 
 ### Agent tools
 
-A connect of `claude-code` or `codex` also adds [`pluxy mcp`](cli.md#pluxy-mcp) to the tool as its MCP
+A connect of `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` or `kilo` also adds [`pluxy mcp`](cli.md#pluxy-mcp) to the tool as its MCP
 server `pluxy`, so the agent in it can ask pluxy about quota, models, routes and failed requests. The
 entry is a command only, never a secret: the absolute path of the pluxy program core runs as, with
 `mcp --config <the absolute path of core's config file>`, so the server reaches this core with core's
@@ -916,6 +916,31 @@ changes a tool's settings.
   `default_tools_approval_mode = "prompt"`, since Codex would otherwise run a tool that changes
   something without asking), and each tool that only reads gets `approval_mode = "approve"` in
   `[mcp_servers.pluxy.tools.<tool>]`.
+- OpenCode: the server is `mcp.pluxy` in OpenCode's config file (`opencode.jsonc`, or `opencode.json`
+  where only that exists, in `$XDG_CONFIG_HOME/opencode`), as `{"type": "local", "command": [<program>,
+  "mcp", "--config", ...], "enabled": true, "codemode": false}`, a form OpenCode 1 and OpenCode 2 both
+  read (OpenCode 2 would otherwise leave the tools out of what it tells the model, reachable only through
+  its `execute` tool, and OpenCode 1 ignores the setting). A file that already has OpenCode 2's own
+  `mcp.servers` gets the entry there as `{"type": "local", "command": [...], "codemode": false}`.
+  In `permission`, `pluxy_*` is `ask` and each tool that only reads is `allow` as `pluxy_<tool>`, after it,
+  because the last matching rule wins; a file with OpenCode 2's own `permissions` list gets the same
+  rules there as `{"action": "pluxy_<tool>", "resource": "*", "effect": "allow"}`. A `permission` that is
+  one word (`"allow"`, `"ask"` or `"deny"`) is left as it is.
+- Kilo CLI: as OpenCode 1: `mcp.pluxy` as `{"type": "local", "command": [...], "enabled": true}` and the
+  `permission` rules `pluxy_*` (`ask`) and `pluxy_<tool>` (`allow`), in `kilo.jsonc` (or `kilo.json` where
+  only that exists) in `$XDG_CONFIG_HOME/kilo`.
+- Pi: the server is `mcpServers.pluxy` in `mcp.json` of Pi's agent folder (`~/.pi/agent`, or
+  `PI_CODING_AGENT_DIR`), as `{"command": ..., "args": [...], "exposure": "direct"}`: Pi leaves a
+  server's tools out of what it tells the model unless the exposure is `direct`. Pi has no setting that
+  makes it ask before a tool runs, so there is nothing to allow, and `set_client_model` runs whenever the
+  model calls it.
+- Gemini CLI: the server is `mcpServers.pluxy` in `settings.json` (`{"command": ..., "args": [...]}`,
+  with Gemini CLI's `trust` left off), and each tool that only reads has a rule with `decision =
+  "allow"` in the policy file `policies/pluxy-agent-tools.toml` beside it (Gemini CLI's policy engine,
+  which replaces its deprecated `tools.allowed`), so Gemini CLI asks before running any other. Taking
+  the agent tools out removes the file, and the `policies` folder when it is left empty; a policy file
+  edited since stays. Gemini CLI turns MCP servers off in a folder it does not trust, user-level ones
+  included, until the person trusts the folder in it.
 
 An entry `pluxy` the person had already is replaced, and comes back when the agent tools are taken
 out. Taking them out removes only what was added and keeps every other change made since; a file
@@ -926,7 +951,7 @@ made for them is removed. `disconnect` takes them out with the rest of the conne
 is the same as connect's, with `files` the files it changed (empty when nothing changed) and
 `client.agent_tools` the new state. 400 `invalid_request` without `on`; 404 `not_found` for a tool
 core has no add-on for; 409 `conflict` when core did not connect the tool (connect it first) or its
-add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code` and `codex`, or an
+add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`, or an
 add-on too old to add them; 422 `refused` for a file the add-on refuses, as for connect. When a connect
 cannot add them (an add-on too old, a file it refuses, a pluxy program run from Go's build cache, which
 Go removes), the tool is still connected, and the reply's `agent_tools_problem` says why. The record in

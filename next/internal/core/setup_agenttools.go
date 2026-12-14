@@ -27,7 +27,7 @@ const (
 	opAgentToolsClear = "agent-tools-clear"
 )
 
-var agentToolClients = []string{"claude-code", "codex"}
+var agentToolClients = []string{"claude-code", "codex", "opencode", "pi", "gemini-cli", "kilo"}
 
 type agentToolsRecord struct {
 	Server  string    `json:"server"`
@@ -95,7 +95,7 @@ func (c *Core) agentToolsEntry() (*agentToolsRecord, error) {
 
 func unsupportedAgentTools(name string) error {
 	return &editError{http.StatusUnprocessableEntity, "unsupported",
-		fmt.Sprintf("pluxy cannot add its agent tools to %s yet; it adds them to %s", name, strings.Join(agentToolClients, " and "))}
+		fmt.Sprintf("pluxy cannot add its agent tools to %s yet; it adds them to %s", name, strings.Join(agentToolClients, ", "))}
 }
 
 func addonLacksAgentTools(prog *host.AppTool, name string) error {

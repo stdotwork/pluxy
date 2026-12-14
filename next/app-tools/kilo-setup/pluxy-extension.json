@@ -459,6 +459,80 @@
         }
       },
       {
+        "id": "agent-tools-apply",
+        "description": "Add an MCP server (a command and its arguments, never a secret) to Kilo's config file as mcp.<server>, and set the permission rule <server>_* to ask with the listed tools set to allow, so those run without asking; a permission setting that is a single word is left as it is. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "args": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "allow": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          },
+          "required": [
+            "server",
+            "command",
+            "args",
+            "allow"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "changed",
+            "targets",
+            "absent",
+            "edited"
+          ]
+        }
+      },
+      {
+        "id": "agent-tools-clear",
+        "description": "Take out the MCP server and the permission rules agent-tools-apply added, keeping every edit made since; a file it made goes. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "changed",
+            "targets",
+            "absent",
+            "edited"
+          ]
+        }
+      },
+      {
         "id": "backup-list",
         "description": "List the manual backups: each one's ID, when it was saved, and its files' paths, presence and sizes",
         "effect": "read",

@@ -16,6 +16,6 @@ pluxy-transactions = { path = "../lib/transactions" }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 
 [dev-dependencies]
-pluxy-setup = { path = "../lib/setup", features = ["manifest-shape"] }
+pluxy-setup = { path = "../lib/setup", features = ["manifest-shape", "test-vault"] }
 # The tests act between the steps of a plugin folder's update or removal (the library's hook).
 pluxy-transactions = { path = "../lib/transactions", features = ["test-hooks"] }

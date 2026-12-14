@@ -1,4 +1,5 @@
 mod adapter;
+mod agent;
 mod pi;
 
 use pi::{PiMerge, Settings};
@@ -705,6 +706,8 @@ impl Handler for Pi {
             "uninstall" => uninstall(call, data_dir()?, input),
             "clear" => clear(call, data_dir()?, input),
             "restore" => restore(call, data_dir()?, input),
+            "agent-tools-apply" => agent::apply(call, data_dir()?, input, &home()?, &env),
+            "agent-tools-clear" => agent::clear(call, data_dir()?, &home()?, &env),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => Ok(recipe(std::env::consts::OS, &home()?)),
             op => Err(Error::unsupported(format!("no operation {op}"))),

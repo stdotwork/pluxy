@@ -164,11 +164,15 @@ current protocol revision and the earlier ones that start with `initialize`, bec
 move to new revisions at different times. A server for agents on other computers, over HTTP with a
 key of its own, is left for later. See [cli.md](../cli.md#pluxy-mcp).
 
-Connecting Claude Code or Codex adds `pluxy mcp` as its MCP server by default, since a connected
+Connecting Claude Code, Codex, OpenCode, Pi, Gemini CLI or Kilo CLI adds `pluxy mcp` as its MCP server by default, since a connected
 tool's agent should not need setting up by hand; the person can leave it out or turn it off alone.
 Its read-only tools are allowed in the tool's own permission settings so the agent is not asked for
 each, while `set_client_model` still asks, and the entry is only the command, so no secret is
-written. See [management-api.md](../management-api.md#agent-tools).
+written. OpenCode gets the form both OpenCode 1 and 2 read, and its own 2.x form only where the file
+already uses it, so a file never gets a section the installed version would not read; Pi has no
+setting to ask before a tool runs, so it runs them all. A tool stays `unsupported` until its
+MCP entry and its read-only pre-approval have both been seen working in the tool itself. See
+[management-api.md](../management-api.md#agent-tools).
 
 ## Installers ask first
 
