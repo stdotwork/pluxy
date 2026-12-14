@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -218,5 +219,43 @@ func TestProviderAPIKeyLogin(t *testing.T) {
 			logs.mu.Unlock()
 			secretFree([]byte(all))
 		})
+	}
+}
+
+func TestOpenAICompatibleChatOnlyHostSignsInAndAnswers(t *testing.T) {
+	var chats atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/chat/completions" {
+			chats.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"id":"c1","object":"chat.completion","model":"local-model","choices":[{"index":0,"message":{"role":"assistant","content":"Hello from a chat-only server"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(up.Close)
+	base := runCore(t, map[string]any{
+		"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash,
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension":       map[string]any{"manifest": filepath.Join(binDir, "pluxy-extension.json"), "accounts": []any{}},
+	})
+	var raw json.RawMessage
+	body := map[string]any{"id": "local", "method": "api_key", "input": map[string]string{"api_key": "made-up-local-key"},
+		"settings": map[string]string{"base_url": up.URL + "/v1", "wire_api": "chat"}}
+	if code := manage(t, base, "POST", "/accounts", body, &raw); code != 202 {
+		t.Fatalf("starting the sign-in: %d %s", code, raw)
+	}
+	var l loginReply
+	_ = json.Unmarshal(raw, &l)
+	for deadline := time.Now().Add(10 * time.Second); l.Login.State == "pending" && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &raw)
+		_ = json.Unmarshal(raw, &l)
+	}
+	if l.Login.State != "done" {
+		t.Fatalf("a host with no /models: sign-in %+v", l.Login)
+	}
+	if reply := askOK(t, base, "local-model"); !strings.Contains(reply, "Hello from a chat-only server") || chats.Load() != 1 {
+		t.Fatalf("chat: %s after %d upstream chats", reply, chats.Load())
 	}
 }
