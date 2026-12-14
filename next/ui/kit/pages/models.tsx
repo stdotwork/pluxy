@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
-import { type Account, type Api, problem, type ServedModel } from "../api";
+import { type Api, problem, type ServedModel } from "../api";
 import type { Reply } from "../host";
-import { accountName, Phases, ProviderMark, providerName, StatePane, tryAgainWord } from "../parts";
-import { useAccountLabels, usePrivacy } from "../privacy";
+import { Phases, ProviderMark, providerName, StatePane, tryAgainWord, useNaming } from "../parts";
+import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, List, Notice, PageHead, useKit, useLoad } from "../ui";
@@ -119,13 +119,6 @@ export async function loadPools(api: Pick<Api, "accounts" | "accountModels">): P
   return { status: 200, body: pools };
 }
 
-export function accountNames(ids: readonly string[], accounts: readonly Account[] | undefined): string[] {
-  return ids.map((id) => {
-    const a = accounts?.find((x) => x.id === id);
-    return a ? accountName(a) : id;
-  });
-}
-
 function usesOf(m: ServedModel, pools: PoolMembers): string[] {
   const uses = [...(pools[m.id] ?? [])];
   if (m.upstream && !uses.includes(m.upstream)) uses.push(m.upstream);
@@ -199,7 +192,7 @@ export function ModelsPage() {
   const pools = useLoad(() => loadPools(api));
   const packages = useLoad(api.packages);
   const accounts = useLoad(api.accounts);
-  const mask = privacy.masker(useAccountLabels(models.data));
+  const naming = useNaming(accounts.data?.accounts);
   const [editingService, setEditingService] = useState<string>();
   const [payloadDialog, setPayloadDialog] = useState<{ editing?: FlatPayloadRule }>();
   const [removeError, setRemoveError] = useState<{ key: string; message: string }>();
@@ -442,8 +435,7 @@ export function ModelsPage() {
                             { label: t("uses"), value: usesText, mono: true },
                             {
                               label: t("accounts"),
-                              value: (r) =>
-                                accountNames(r.accounts, accounts.data?.accounts).map(mask).join(", "),
+                              value: (r) => r.accounts.map((id) => naming.byId(id)).join(", "),
                             },
                           ]}
                         />
