@@ -716,6 +716,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 | `PLUXY_TEST_GITHUB_URL` | unset: `https://github.com` | For tests: the address a `github:owner/repo` install source reads releases from, so a test can serve a fake release. An `https://` URL. |
 | `PLUXY_TEST_CHECK_INTERVAL_MS` | unset: 15 minutes | For tests: the milliseconds that set how often core checks blocked accounts and routes again, and how soon it asks them to be checked, in place of 15 minutes; a value that is not a positive whole number is ignored. |
 | `PLUXY_TEST_GIT_FILE` | unset | For tests: when it is exactly `1`, a git install source may be a `file://` URL as well as `https://`. |
+| `PLUXY_TEST_TIME_SCALE` | unset | For tests: a whole number above 1 that shortens to that fraction the minute core waits after a quiet extension's own limits before it ends the attempt, and how long core keeps the answer of a package's piece. Core passes it on to extensions, such as the cache keeper, which shorten their own waits. |
 
 Pluxy's home also reads `XDG_DATA_HOME` and `HOME` (Linux and other Unix systems), `HOME` (macOS)
 and `LOCALAPPDATA` (Windows). Package registry downloads and the model catalogue refresh (while `models.catalogue_refresh` is on)

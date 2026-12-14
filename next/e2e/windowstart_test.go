@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,11 @@ func (w windowAccounts) extension() map[string]any {
 		accounts = append(accounts, map[string]any{"id": "off", "settings": settings(w.logOff)})
 	}
 	return map[string]any{"manifest": filepath.Join(w.pkg, "pluxy-extension.json"), "accounts": accounts}
+}
+
+func scaledKeeperEnv(t *testing.T) []string {
+	t.Helper()
+	return append(append(os.Environ(), testHomeEnv(t.TempDir())...), protocol.EnvTestTimeScale+"="+strconv.Itoa(timeScale))
 }
 
 func generateLines(t *testing.T, path string) []string {
@@ -266,7 +272,7 @@ func checkKeeperSettings(t *testing.T, base string, want map[string]string, want
 func TestAnOldConfigsWindowIgnitionMovesIntoTheBundledCacheKeeper(t *testing.T) {
 	t.Parallel()
 	index, bin := bundledKeeper(t)
-	w := newWindowAccounts(t, 40*time.Second)
+	w := newWindowAccounts(t, 4*time.Second)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := ignitionConfig(w)
@@ -275,7 +281,10 @@ func TestAnOldConfigsWindowIgnitionMovesIntoTheBundledCacheKeeper(t *testing.T) 
 	if err := os.WriteFile(cfgPath, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base, logs := runCoreBin(t, bin, cfgPath, "-bundled", index)
+	base, logs, _, err := startCoreEnv(t, scaledKeeperEnv(t), bin, "-config", cfgPath, "-bundled", index)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	logs.waitFor(t, "config: routing.ignition is moved into the settings of package pluxy/cache-keeper")
 	keeperInstalledAndOn(t, base)
@@ -407,10 +416,10 @@ plugins:
 func TestACPAConfigsLamplighterMovesIntoTheBundledCacheKeeperAndTheFileStays(t *testing.T) {
 	t.Parallel()
 	index, bin := bundledKeeper(t)
-	w := newWindowAccount(t, "pluxy/claude", 40*time.Second)
+	w := newWindowAccount(t, "pluxy/claude", 4*time.Second)
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
-	env := append(os.Environ(), testHomeEnv(t.TempDir())...)
+	env := scaledKeeperEnv(t)
 	var (
 		base    string
 		logs    *coreLog

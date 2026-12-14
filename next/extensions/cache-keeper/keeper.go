@@ -72,6 +72,7 @@ func newKeeper(now func() time.Time) *keeper {
 func (k *keeper) apply(s settings) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	s.interval /= time.Duration(protocol.TimeScale())
 	k.set = s
 	k.starts.configure(s.windows)
 	if !s.keepWarm {

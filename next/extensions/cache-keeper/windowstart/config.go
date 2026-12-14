@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type Config struct {
@@ -171,8 +173,10 @@ func (c *Config) endHour() int            { return intOr(c.EndHour, DefaultEndHo
 func (c *Config) endGrace() time.Duration { return msOr(c.EndGraceMS, DefaultEndGrace) }
 func (c *Config) grace() time.Duration    { return msOr(c.GraceMS, DefaultGrace) }
 func (c *Config) retry() time.Duration    { return msOr(c.RetryMS, DefaultRetry) }
-func (c *Config) hold() time.Duration     { return msOr(c.HoldMS, DefaultHold) }
-func (c *Config) maxFailures() int        { return intOr(c.MaxFailures, DefaultMaxFailures) }
+func (c *Config) hold() time.Duration {
+	return msOr(c.HoldMS, DefaultHold) / time.Duration(protocol.TimeScale())
+}
+func (c *Config) maxFailures() int { return intOr(c.MaxFailures, DefaultMaxFailures) }
 func (c *Config) backoffMultiplier() float64 {
 	if c.BackoffMultiplier == nil {
 		return DefaultBackoffMultiplier

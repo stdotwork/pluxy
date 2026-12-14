@@ -15,7 +15,7 @@ const (
 )
 
 var (
-	watchdogGrace   = time.Minute
+	watchdogGrace   = time.Minute / time.Duration(protocol.TimeScale())
 	firstFrameGrace = 5 * time.Second
 )
 

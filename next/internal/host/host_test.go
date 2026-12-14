@@ -1002,3 +1002,25 @@ func TestAnExtensionErrorKeepsTheWordsAndLosesTheTokens(t *testing.T) {
 		t.Errorf("check error = %q, want the provider's words kept", e.Message)
 	}
 }
+
+func TestStartPassesTheTestTimeScaleOnlyWhenCoreHoldsIt(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{{"20", true}, {"", false}} {
+		t.Setenv(protocol.EnvTestTimeScale, tc.value)
+		dir := fakePackage(t, "serve")
+		ext, err := Start(filepath.Join(dir, ManifestFile), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ext.Stop()
+		b, err := os.ReadFile(filepath.Join(dir, "env"))
+		if err != nil {
+			t.Fatalf("the fake extension wrote no env file: %v", err)
+		}
+		if got := strings.Contains("\n"+string(b)+"\n", "\n"+protocol.EnvTestTimeScale+"=20\n"); got != tc.want {
+			t.Errorf("with %s=%q in core's environment, extension has it = %v, want %v:\n%s", protocol.EnvTestTimeScale, tc.value, got, tc.want, b)
+		}
+	}
+}
