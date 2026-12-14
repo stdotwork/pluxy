@@ -76,11 +76,13 @@ struct Fixture {
 }
 
 fn dirs(root: &Path) -> Dirs {
-    Dirs {
+    let d = Dirs {
         config: root.join("config"),
         core: root.join("core"),
         cores: root.join("cores"),
-    }
+    };
+    releases::first_config_on_a_free_port(&d.core);
+    d
 }
 
 fn fixture(name: &str) -> Fixture {
