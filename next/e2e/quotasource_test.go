@@ -116,7 +116,7 @@ func TestQuotaSourceForT3Code(t *testing.T) {
 	if err := json.Unmarshal(mg(http.StatusOK, http.MethodPost, "/setup/quota-source/t3code/connect"), &conn); err != nil {
 		t.Fatal(err)
 	}
-	if conn.Change != "changed" || !conn.KeyMade || !conn.Tool.Connected || conn.Tool.Settings != "~/.t3/userdata/settings.json" {
+	if conn.Change != "changed" || !conn.KeyMade || !conn.Tool.Connected || conn.Tool.Settings != homeShown("~/.t3/userdata/settings.json") {
 		t.Errorf("connect = %+v", conn)
 	}
 	got := readT3Settings(t, settings)
