@@ -198,7 +198,7 @@ func printRouteOrder(x *invocation, order []route.PlanStep, strategy string, cha
 		cells := stepRow(chain, s.Step, strconv.Itoa(i+1), cmp.Or(s.Name, s.ID), s.Provider, routeModel(s),
 			dash(pickText(order, s, strategy)), routeQuota(s.Quota))
 		if ranked {
-			cells = append(cells, routeReset(s.Rank))
+			cells = append(cells, routeReset(s))
 		}
 		if noted {
 			cells = append(cells, routeNote(s))
@@ -253,17 +253,12 @@ func routeQuota(q *route.PlanQuota) string {
 	return left + " of " + q.Label + " left"
 }
 
-func routeReset(k *route.Rank) string {
+func routeReset(s route.PlanStep) string {
 	switch {
-	case k == nil:
-	case k.FullUntil != nil:
-		return "used up until " + k.FullUntil.Local().Format(time.DateTime)
-	case k.Reset != nil:
-		reset := k.Reset.Local().Format("2006-01-02 15:04")
-		if k.WindowSeconds > 0 {
-			reset += " (" + windowText(k.WindowSeconds) + " window)"
-		}
-		return reset
+	case s.Rank != nil && s.Rank.FullUntil != nil:
+		return "used up until " + s.Rank.FullUntil.Local().Format(time.DateTime)
+	case s.Quota != nil && s.Quota.ResetsAt != nil:
+		return s.Quota.ResetsAt.Local().Format("2006-01-02 15:04")
 	}
 	return "none known"
 }
@@ -336,15 +331,4 @@ func printProvidersOff(x *invocation, off []route.ProviderOff) {
 		}
 		x.printf("%d "+accounts+" not considered: the provider is %s\n", len(p.Accounts), x.cell(p.Provider), x.cell(cmp.Or(providerOffWords[p.State], p.State)))
 	}
-}
-
-func windowText(seconds int64) string {
-	d := time.Duration(seconds) * time.Second
-	switch {
-	case d%(24*time.Hour) == 0:
-		return strconv.FormatInt(int64(d/(24*time.Hour)), 10) + "d"
-	case d%time.Hour == 0:
-		return strconv.FormatInt(int64(d/time.Hour), 10) + "h"
-	}
-	return d.String()
 }
