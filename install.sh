@@ -15,21 +15,21 @@ work=''
 
 usage() {
   cat <<'EOF'
-Install pluxy for your user on Linux, with no administrator rights.
+Install pluxy for your user on Linux or macOS, with no administrator rights.
 
 usage: install.sh [options]
 
   --version <X.Y.Z>     install this release (default: the release marked latest)
   --bin-dir <folder>    where the pluxy command is linked (default: $XDG_BIN_HOME, else ~/.local/bin)
   --data-dir <folder>   where the program is kept, in the folder pluxy-core (default: $XDG_DATA_HOME, else ~/.local/share)
-  --service             also run pluxy as a background service that starts at boot
+  --service             also run pluxy as a background service that starts at boot (on macOS, when you sign in)
   --no-service          do not ask about the background service
   --yes                 ask nothing; the background service is installed only with --service
   --base-url <url>      download from <url>/<file> instead of the GitHub release (for a mirror)
   --public-key <key>    the release public key, a .pub file or its second line (default: the key in this script)
   --help                show this text
 
-It downloads pluxy-<version>-linux-<amd64 or arm64>.tar.gz and SHA256SUMS with its signature, checks the
+It downloads pluxy-<version>-<linux or darwin>-<amd64 or arm64>.tar.gz and SHA256SUMS with its signature, checks the
 signature and the archive's SHA-256, and puts the files in <data-dir>/pluxy-core with a pluxy link in
 <bin-dir>. It changes no shell file. Run pluxy setup afterwards. pluxy uninstall removes what this script
 placed. Run it again to update.
@@ -108,8 +108,12 @@ parse_arguments() {
   done
 }
 
-detect_arch() {
-  [ "$(uname -s)" = Linux ] || die "this script installs pluxy on Linux only; $(uname -s) is not supported"
+detect_platform() {
+  case $(uname -s) in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    *) die "this script installs pluxy on Linux and macOS only; $(uname -s) is not supported" ;;
+  esac
   case $(uname -m) in
     x86_64 | amd64) arch=amd64 ;;
     aarch64 | arm64) arch=arm64 ;;
@@ -221,6 +225,9 @@ verify_signature() {
   elif openssl_checks_ed25519; then
     verify_with_openssl "$file" "$sigfile" "$key"
   else
+    if [ "$os" = darwin ]; then
+      die "a signature check needs minisign, which macOS does not come with: install it (brew install minisign), then run this again"
+    fi
     die "a signature check needs minisign or OpenSSL 3 or newer, and neither is here: install one of them"
   fi
 }
@@ -267,8 +274,8 @@ write_receipt() {
   for name in $(top_level_names "$folder"); do
     files="$files${files:+,}\"$name\""
   done
-  printf '{"format":1,"version":"%s","platform":"linux/%s","dir":"%s","program":"%s","link":"%s","files":[%s]}\n' \
-    "$version" "$arch" "$install_dir" "$install_dir/pluxy" "$bin_dir/pluxy" "$files" >"$folder/install.json"
+  printf '{"format":1,"version":"%s","platform":"%s/%s","dir":"%s","program":"%s","link":"%s","files":[%s]}\n' \
+    "$version" "$os" "$arch" "$install_dir" "$install_dir/pluxy" "$bin_dir/pluxy" "$files" >"$folder/install.json"
 }
 
 put_in_place() {
@@ -301,7 +308,7 @@ want_service() {
   [ "$assume_yes" = 0 ] || return 1
   [ ! -f "$service_unit" ] || return 1
   have_terminal || return 1
-  printf 'Run pluxy in the background, starting it at boot? [y/N] ' >/dev/tty
+  printf 'Run pluxy in the background, starting it %s? [y/N] ' "$service_starts" >/dev/tty
   answer=''
   read -r answer </dev/tty || return 1
   case $answer in
@@ -312,7 +319,7 @@ want_service() {
 
 main() {
   parse_arguments "$@"
-  detect_arch
+  detect_platform
   choose_folders
   have curl || die "curl is needed to download pluxy: install it"
   have tar || die "tar is needed to unpack pluxy: install it"
@@ -326,8 +333,8 @@ main() {
     base_url=https://github.com/$repo/releases/download/next-v$version
   fi
   base_url=${base_url%/}
-  archive=pluxy-$version-linux-$arch.tar.gz
-  top=pluxy-$version-linux-$arch
+  archive=pluxy-$version-$os-$arch.tar.gz
+  top=pluxy-$version-$os-$arch
 
   mkdir -p "$data_dir" "$bin_dir"
   data_dir=$(cd "$data_dir" && pwd -P)
@@ -340,7 +347,7 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
 
-  printf 'Downloading pluxy %s for linux/%s\n' "$version" "$arch"
+  printf 'Downloading pluxy %s for %s/%s\n' "$version" "$os" "$arch"
   fetch "$base_url/SHA256SUMS" "$work/SHA256SUMS"
   fetch "$base_url/SHA256SUMS.sig" "$work/SHA256SUMS.sig"
   verify_signature "$work/SHA256SUMS" "$work/SHA256SUMS.sig" "$key" || die "the signature of SHA256SUMS is not from the pluxy release key: nothing was installed"
@@ -381,7 +388,13 @@ main() {
   printf 'The command is %s\n' "$bin_dir/pluxy"
 
   status=0
-  service_unit=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/systemd/user/pluxy.service
+  if [ "$os" = darwin ]; then
+    service_unit=${HOME:-/nonexistent}/Library/LaunchAgents/dev.pluxy.core.plist
+    service_starts='when you sign in'
+  else
+    service_unit=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/systemd/user/pluxy.service
+    service_starts='at boot'
+  fi
   if want_service; then
     if "$install_dir/pluxy" service install; then
       printf 'pluxy now runs in the background.\n'

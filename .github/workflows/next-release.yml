@@ -329,7 +329,7 @@ jobs:
       - name: Build the web panel core embeds
         working-directory: next
         run: go generate ./internal/panel
-      - name: Pack core and its bundled packages for Linux and Windows
+      - name: Pack core and its bundled packages for each platform
         working-directory: next
         run: |
           set -euo pipefail
@@ -341,7 +341,7 @@ jobs:
           date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           buildinfo=github.com/stdotwork/pluxy/next/internal/buildinfo
           mkdir -p ../core-archives
-          for platform in linux/amd64 linux/arm64 windows/amd64; do
+          for platform in ${PLATFORMS//,/ }; do
             name="${platform%/*}-${platform#*/}"
             go run ./cmd/pluxy-pack -out "dist-core-$name" -platforms "$platform" -clients ../client-programs \
               -core -core-archive "$version" -core-ldflags "-X $buildinfo.Commit=$GITHUB_SHA -X $buildinfo.Date=$date"
@@ -356,9 +356,14 @@ jobs:
           if-no-files-found: error
 
   install-check:
+    name: install-check (${{ matrix.os }})
     needs: core-archive
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(vars.PLUXY_MACOS_CI == 'on' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -375,12 +380,16 @@ jobs:
           name: core-archives
           path: core-archives
       - name: Lint install.sh and run it under dash and bash
+        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           shellcheck --shell=sh install.sh
           shellcheck .github/scripts/install-check.sh
           dash -n install.sh
           bash --posix -n install.sh
+      - name: Install minisign, which macOS does not come with
+        if: runner.os == 'macOS'
+        run: brew install minisign
       - name: Install from a signed release served on this machine, update it and uninstall it
         run: .github/scripts/install-check.sh core-archives
 
