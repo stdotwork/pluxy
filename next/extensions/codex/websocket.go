@@ -20,7 +20,10 @@ import (
 // openAIBeta is the beta header the Responses WebSocket takes, as the Codex client sends it.
 const openAIBeta = "responses_websockets=2026-02-06"
 
-var wsIdleTimeout = 5 * time.Minute
+var (
+	wsIdleTimeout       = 5 * time.Minute
+	wsFirstFrameTimeout = sdk.DefaultHeaderTimeout
+)
 
 const wsDialTimeout = 30 * time.Second
 
@@ -190,32 +193,46 @@ func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *
 func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
 	dec := openairesponses.NewStreamDecoder()
 	idleLimit := sdk.IdleTimeout(ctx, wsIdleTimeout)
-	var idle *time.Timer
-	var idleC <-chan time.Time
-	if idleLimit > 0 {
-		idle = time.NewTimer(idleLimit)
-		defer idle.Stop()
-		idleC = idle.C
+	firstName, firstLimit := "header", sdk.HeaderTimeout(ctx, wsFirstFrameTimeout)
+	if firstLimit <= 0 {
+		firstName, firstLimit = "idle", idleLimit
+	}
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	if firstLimit > 0 {
+		timer = time.NewTimer(firstLimit)
+		defer timer.Stop()
+		timerC = timer.C
 	}
 	accountID := ""
 	if info, ok := sdk.UpstreamInfo(ctx); ok {
 		accountID = info.AccountID
 	}
+	heard := false
 	for {
 		var data []byte
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-idleC:
-			sdk.LogTimeout("idle", accountID, idleLimit)
+		case <-timerC:
 			s.drop(c)
+			if !heard {
+				return sdk.SilentBeforeReply(ctx, firstName, firstLimit)
+			}
+			sdk.LogTimeout("idle", accountID, idleLimit)
 			return openairesponses.UpstreamWebsocketLost()
 		case data = <-c.msgs:
 		case <-c.ended:
 			return lostError(c.err)
 		}
-		if idle != nil {
-			idle.Reset(idleLimit)
+		heard = true
+		switch {
+		case timer == nil:
+		case idleLimit > 0:
+			timer.Reset(idleLimit)
+		default:
+			timer.Stop()
+			timerC = nil
 		}
 		rep.frameQuota(data)
 		rep.frameTurnState(data)

@@ -142,6 +142,31 @@ func IdleTimeout(ctx context.Context, fallback time.Duration) time.Duration {
 	return idle
 }
 
+// HeaderTimeout returns the header timeout for ctx from its UpstreamInfo, or fallback when none is
+// configured. A returned duration of 0 means the header limit is turned off.
+func HeaderTimeout(ctx context.Context, fallback time.Duration) time.Duration {
+	info, ok := UpstreamInfo(ctx)
+	if !ok || !hasTimeouts(info) {
+		return fallback
+	}
+	header, _, _ := resolvedTimeouts(info)
+	return header
+}
+
+// SilentBeforeReply returns the error for an upstream that sent nothing back for value after a
+// request went to it on a connection that was already open, such as a turn on a WebSocket, which
+// has no response headers of its own. limit names the limit that ran out ("header" or "idle"), as
+// LogTimeout writes it. It logs the timeout, and the error is sent to core as a retry-safe
+// extension_timeout, as a header timeout of an HTTP request is, so core moves the request to
+// another account.
+func SilentBeforeReply(ctx context.Context, limit string, value time.Duration) error {
+	info, _ := UpstreamInfo(ctx)
+	te := &timeoutError{kind: limit, limit: value, account: info.AccountID, retryable: true}
+	timeoutRecordFrom(ctx).note(ctx, te)
+	LogTimeout(limit, info.AccountID, value)
+	return te
+}
+
 func resolvedTimeouts(info Info) (header, idle, total time.Duration) {
 	header = DefaultHeaderTimeout
 	idle = DefaultIdleTimeout

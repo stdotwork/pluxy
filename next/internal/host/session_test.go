@@ -41,6 +41,10 @@ func (f *fakeSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) 
 		b := sdk.ApplyPayload(ctx, []byte(`{"model":"payload","tools":[{"name":"apply_patch","n":1},{"name":"apply_patch","n":2}]}`))
 		return out.Finish(llm.Finish{Reason: llm.FinishStop, RawReason: string(b)}, nil)
 	}
+	if call.Request.Model == "timeouts" {
+		b, _ := json.Marshal(call.Account.Timeouts)
+		return out.Finish(llm.Finish{Reason: llm.FinishStop, RawReason: string(b)}, nil)
+	}
 	if call.Request.Model == "wait" {
 		select {
 		case raw := <-f.interrupts:
@@ -357,6 +361,19 @@ func payloadTurnRules(model, channel string) *payload.Rules {
 	return &payload.Rules{
 		Override: []payload.Rule{{Models: models, Params: map[string]any{"service_tier": "priority"}}},
 		Filter:   []payload.FilterRule{{Models: models, Params: []string{`tools.#(name=="apply_patch")`}}},
+	}
+}
+
+func TestSessionTurnSendsTheHeaderLimitOfAStream(t *testing.T) {
+	g, _ := prepareFake(t, "session", 0)
+	s := openSession(t, g, "a")
+	evs := turnEvents(s, context.Background(), "a", "timeouts")
+	var got protocol.Timeouts
+	if len(evs) != 2 || evs[1].Finish == nil || json.Unmarshal([]byte(evs[1].Finish.RawReason), &got) != nil {
+		t.Fatalf("turn: %+v", evs)
+	}
+	if got.HeaderMS == nil || *got.HeaderMS != defaultHeaderTimeoutMS {
+		t.Errorf("a turn whose request does not ask for a stream got header_ms %v; want the default %d, since an upstream WebSocket turn always streams", got.HeaderMS, defaultHeaderTimeoutMS)
 	}
 }
 

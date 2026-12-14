@@ -128,7 +128,7 @@ func TestStreamFailures(t *testing.T) {
 	}{
 		{"string status first", "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":\"401\",\"message\":\"Invalid API key\"}}\n\n", llm.CodeAuth, true},
 		{"response.failed first", "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"failed\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}}\n\n", llm.CodeQuota, true},
-		{"response.failed after created", created + "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"failed\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}}\n\n", llm.CodeQuota, false},
+		{"response.failed after created, before content", created + "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"failed\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}}\n\n", llm.CodeQuota, true},
 		{"after output", created + text + "event: error\ndata: {\"type\":\"error\",\"error\":{\"code\":429,\"message\":\"Subscription quota exhausted\"}}\n\n", llm.CodeQuota, false},
 	} {
 		err := relay(context.Background(), strings.NewReader(c.body), recorder(func(llm.Event) {}), "muse-spark-1.3")

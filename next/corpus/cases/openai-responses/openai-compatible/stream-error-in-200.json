@@ -133,25 +133,41 @@
   },
   "exceptions": [
     {
-      "path": "client.events[2].data.sequence_number",
+      "path": "client.status",
       "kind": "intended",
-      "reason": "The new core gives the closing error event the next sequence number; today's core repeats the previous event's number. Each Responses stream event's sequence_number is meant to increase.",
-      "want": 3
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": 500
     },
     {
-      "path": "client.events[2].data.code",
+      "path": "client.headers.Content-Type",
       "kind": "intended",
-      "reason": "The new core's error event also carries code, message and param at its top level, where OpenAI's Responses error event has them; it keeps the nested error object today's core writes."
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": "application/json"
     },
     {
-      "path": "client.events[2].data.message",
+      "path": "client.headers.Cache-Control",
       "kind": "intended",
-      "reason": "The new core's error event also carries code, message and param at its top level, where OpenAI's Responses error event has them; it keeps the nested error object today's core writes."
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
     },
     {
-      "path": "client.events[2].data.param",
+      "path": "client.events",
       "kind": "intended",
-      "reason": "The new core's error event also carries code, message and param at its top level, where OpenAI's Responses error event has them; it keeps the nested error object today's core writes."
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "absent": true
+    },
+    {
+      "path": "client.body",
+      "kind": "intended",
+      "reason": "The upstream opened its stream and failed before any content. The new core holds a stream's start until its first content, so a failure before it is the attempt's first event: it fails over to another account when its status would over HTTP, and otherwise reaches the client as that status with the format's error body, as an HTTP error reply does. Today's core sends status 200 and the start, then the error in the stream.",
+      "want": {
+        "error": {
+          "code": "internal_error",
+          "message": "The server had an error while processing your request.",
+          "pluxy": "(volatile)",
+          "type": "server_error"
+        }
+      }
     }
   ]
 }

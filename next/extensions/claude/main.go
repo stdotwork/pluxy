@@ -145,7 +145,8 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	defer resp.Body.Close()
 	send.headers = llm.ExtractRateLimitHeaders(llm.FormatAnthropicMessages, resp.Header)
 	if wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		return sdk.RelayStream(ctx, resp.Body, send, anthropicmessages.NewStreamDecoder(), sdk.ReportLosses(call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true)))
+		return sdk.RelayStream(ctx, resp.Body, send, anthropicmessages.NewStreamDecoder(), sdk.ReportLosses(call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true)),
+			sdk.StreamFailuresAs(streamFailure(resp.Header, call.Request.Model, s.ModelLevelCooling)))
 	}
 	raw, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
