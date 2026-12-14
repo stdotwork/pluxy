@@ -177,6 +177,28 @@ func TestConnectWithNoServedModelTouchesNothing(t *testing.T) {
 	}
 }
 
+func TestReconnectWithNoServedModelKeepsTheToolsModel(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("these are the files of the tools on Linux")
+	}
+	const model = "claude-custom-1"
+	for _, tc := range connectCases {
+		t.Run(tc.tool, func(t *testing.T) {
+			connectHome(t)
+			h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+			installClientTools(t, h, tc.crate)
+			rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", `{"model":"`+model+`"}`)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("connect with a model = %d %s", rec.Code, rec.Body)
+			}
+			code, again, body := connectCall(t, h, "connect", tc.tool)
+			if code != http.StatusOK || again.Model != model || again.KeyMade {
+				t.Errorf("connect again with no served model = %d %+v %s, want the model %q kept", code, again, body, model)
+			}
+		})
+	}
+}
+
 func TestConnectOpenCodeKeepsItsModelsAndTakesTheOneAsked(t *testing.T) {
 	home := connectHome(t)
 	h, _ := startManagementCore(t, servingCore)
