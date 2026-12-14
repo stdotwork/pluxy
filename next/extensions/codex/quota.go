@@ -35,7 +35,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	case a.siwc:
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "a Sign in with ChatGPT (SIWC) account has no usage windows to report", Scope: llm.ScopeCredential}
 	case !a.subscription:
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no ChatGPT plan to report", Scope: llm.ScopeCredential}
+		return nil, sdk.NoPlanQuota()
 	}
 	base := usageBase(s)
 	body, u, err := readUsage(ctx, base, s, a)

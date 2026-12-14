@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	mgmt "github.com/stdotwork/pluxy/next/management"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,5 +69,56 @@ func TestQuotaReadsWithAMaxAgeServeAFreshReadingAndNeverAskTheProviderForNoQuota
 	}
 	if code := quota("none", ""); code != http.StatusUnprocessableEntity || reads("none") != asked+1 {
 		t.Fatalf("a plain read of it: %d, %d provider reads, want 422 and %d: only a read that takes an age is spared", code, reads("none"), asked+1)
+	}
+}
+
+func TestQuotaOfATurnedOffAccountIsItsLastReadingOrHowToTurnItOn(t *testing.T) {
+	pkg := testPackageID(t, "test/quotarefresh", "1.0.0")
+	dir := t.TempDir()
+	log := filepath.Join(dir, "read.log")
+	reads := func() int {
+		b, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return len(strings.Fields(string(b))) / 2
+	}
+	base := runCore(t, map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"extension": map[string]any{
+			"manifest": filepath.Join(pkg, "pluxy-extension.json"),
+			"accounts": []any{
+				map[string]any{"id": "read", "settings": map[string]any{"quota_log": log}},
+				map[string]any{"id": "never", "settings": map[string]any{"quota_log": log, "no_quota": true}},
+			},
+		},
+		"routing": map[string]any{"quota_refresh_ms": 3_600_000},
+	})
+	var before mgmt.QuotaReply
+	if code := manage(t, base, http.MethodGet, "/accounts/read/quota", nil, &before); code != http.StatusOK || before.Quota == nil {
+		t.Fatalf("a read while on: %d %+v", code, before)
+	}
+	asked := reads()
+	if code := manage(t, base, http.MethodPatch, "/accounts/read", map[string]any{"disabled": true}, nil); code != http.StatusOK {
+		t.Fatalf("turning it off: %d", code)
+	}
+	var after mgmt.QuotaReply
+	if code := manage(t, base, http.MethodGet, "/accounts/read/quota", nil, &after); code != http.StatusOK || after.Quota == nil || !after.FetchedAt.Equal(before.FetchedAt) {
+		t.Fatalf("a read while off: %d %+v, want 200 and the reading from %v", code, after, before.FetchedAt)
+	}
+	if got := reads(); got != asked {
+		t.Fatalf("the provider was asked %d times, want it left alone at %d for a turned-off account", got, asked)
+	}
+	if code := manage(t, base, http.MethodPatch, "/accounts/never", map[string]any{"disabled": true}, nil); code != http.StatusOK {
+		t.Fatalf("turning the other off: %d", code)
+	}
+	code, body := mcall(t, base, managementKey, http.MethodGet, "/accounts/never/quota", nil)
+	if code != http.StatusConflict || !strings.Contains(string(body), "is turned off") || !strings.Contains(string(body), "pluxy account enable never") {
+		t.Fatalf("a read of an account turned off with no reading: %d %s, want 409 that says how to turn it on", code, body)
+	}
+	if got := reads(); got != asked {
+		t.Fatalf("the provider was asked %d times, want %d", got, asked)
 	}
 }
