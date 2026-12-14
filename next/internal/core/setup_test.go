@@ -354,7 +354,9 @@ func TestSuggestClientModel(t *testing.T) {
 		{"Codex takes its own provider's first chat model when none is a GPT name", "codex", []string{"alpha-chat", "zeta-chat", "gpt-6.1-sol"}, []string{"zeta-chat"}, "zeta-chat"},
 		{"Claude Code takes its own provider's Sonnet over another provider's Opus", "claude-code", []string{"claude-opus-5-5", "claude-sonnet-5-5"}, []string{"claude-sonnet-5-5"}, "claude-sonnet-5-5"},
 		{"the alias of a tool finds its own provider", "pluxy/codex-setup", []string{"fake-gpt-1", "gpt-6-luna"}, []string{"gpt-6-luna"}, "gpt-6-luna"},
-		{"a tool with no provider of its own takes the pool's first chat model", "opencode", []string{"alpha-chat", "gpt-6-luna"}, nil, "alpha-chat"},
+		{"a tool with no provider of its own takes the pool's newest chat model", "opencode", []string{"alpha-chat", "gpt-6-luna"}, nil, "gpt-6-luna"},
+		{"a high tier comes before a newer version", "opencode", []string{"gpt-7-mini", "gemini-4-pro", "gpt-6.2"}, nil, "gemini-4-pro"},
+		{"a low tier comes last", "pi", []string{"gpt-7-mini", "grok-5-fast", "alpha-chat"}, nil, "alpha-chat"},
 		{"its own provider serves nothing, so the pool rule decides", "codex", []string{"fake-gpt-1", "gpt-6-luna"}, nil, "fake-gpt-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -406,9 +408,9 @@ func TestClientPasteStartsAToolOnItsOwnProvidersModel(t *testing.T) {
 	for tool, want := range map[string]string{
 		"codex":       "gpt-6-luna",
 		"claude-code": "claude-sonnet-5-5",
-		"opencode":    "claude-opus-5-5",
-		"pi":          "claude-opus-5-5",
-		"omp":         "claude-opus-5-5",
+		"opencode":    "claude-sonnet-5-5",
+		"pi":          "claude-sonnet-5-5",
+		"omp":         "claude-sonnet-5-5",
 	} {
 		t.Run(tool, func(t *testing.T) {
 			rec := manageCall(t, h, http.MethodGet, "/setup/clients/"+tool+"/paste", "")
@@ -440,12 +442,12 @@ func TestClientPasteAliasesPickToolModel(t *testing.T) {
 		{"Codex-CLI", "codex", "gpt-6.1-codex"},
 		{"pluxy%2Fcodex-setup", "codex", "gpt-6.1-codex"},
 		{"%20codex-cli%20", "codex", "gpt-6.1-codex"},
-		{"opencode", "opencode", "alpha-chat"},
-		{"pluxy%2Fopencode", "opencode", "alpha-chat"},
-		{"gemini", "gemini-cli", "alpha-chat"},
-		{"kilo-cli", "kilo", "alpha-chat"},
-		{"pluxy%2Faider-setup", "aider", "alpha-chat"},
-		{"crush", "crush", "alpha-chat"},
+		{"opencode", "opencode", "gpt-6.1-codex"},
+		{"pluxy%2Fopencode", "opencode", "gpt-6.1-codex"},
+		{"gemini", "gemini-cli", "gpt-6.1-codex"},
+		{"kilo-cli", "kilo", "gpt-6.1-codex"},
+		{"pluxy%2Faider-setup", "aider", "gpt-6.1-codex"},
+		{"crush", "crush", "gpt-6.1-codex"},
 	} {
 		t.Run(tc.segment, func(t *testing.T) {
 			rec := manageCall(t, h, http.MethodGet, "/setup/clients/"+tc.segment+"/paste", "")

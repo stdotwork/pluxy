@@ -722,12 +722,17 @@ Optional query parameters:
   says how to give it a Claude name: an alias on the account that serves it. Without `model`, core chooses the best match among the
   models `GET /models` lists (sorted by name): a model made for the tool (for Claude Code, one whose
   name holds `claude-opus`, `claude-sonnet` or `claude`; for Codex, `codex` or
-  `gpt-`), else the first chat model by name (not an embedding, image, audio, speech, moderation or
+  `gpt-`), else the most capable chat model (not an embedding, image, audio, speech, moderation or
   realtime model, and not one whose listed `generation_methods` name neither `generateContent` nor
-  `streamGenerateContent`). A tool with a provider of its own takes the best match among the models that
+  `streamGenerateContent`): a name with a top-tier word (`fable`, `opus`, `pro`, `max`, `ultra`,
+  `large`) before one with none, and both before one with a small-tier word (`mini`, `nano`, `lite`,
+  `flash`, `fast`, `haiku`, `small`, `tiny`, `micro`, `air`), then the highest version number. A tool with a provider of its own takes the best match among the models that
   provider's extension serves (Claude Code and Claude Desktop: `pluxy/claude`; Codex: `pluxy/codex`; Grok
   Build: `pluxy/xai`; Gemini CLI: `pluxy/gemini`), and only when that extension serves no chat model does it take the best match among
-  all the models. OpenCode, Pi, Oh My Pi, Hermes, Aider, Crush and Kilo CLI have no provider of their own. When core serves no chat
+  all the models. OpenCode, Pi, Oh My Pi, Hermes, Aider, Crush and Kilo CLI have no provider of their own. Where core knows which
+  accounts serve each model (connect and paste do; a name list alone does not), a tool that takes the best match among
+  all the models first keeps to the provider whose chat models the most accounts serve (on a tie Claude, Codex, xAI,
+  Antigravity, then the others by extension ID). When core serves no chat
   model, `model` is left out and the files hold `<model-id>`.
 
 Errors: 400 `invalid_request` for a caller on another machine whose `Host` header core cannot use.

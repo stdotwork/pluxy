@@ -110,7 +110,7 @@ function preferred(names: readonly string[]): string | undefined {
     const found = chat.find((m) => m.toLowerCase().includes(word));
     if (found) return found;
   }
-  return chat[0];
+  return bestModelName(chat);
 }
 
 export function bestServed(served: readonly string[], own: readonly string[] = []): string | undefined {
@@ -184,6 +184,32 @@ function betterTierRank(a: TierRank, b: TierRank): boolean {
   if ((a.date === 0) !== (b.date === 0)) return a.date === 0;
   if (a.date !== b.date) return a.date > b.date;
   return a.length < b.length;
+}
+
+const HIGH_TIER = ["fable", "opus", "pro", "max", "ultra", "large"];
+const LOW_TIER = ["mini", "nano", "lite", "flash", "fast", "haiku", "small", "tiny", "micro", "air"];
+
+function modelTier(id: string): number {
+  const lower = id.toLowerCase();
+  if (LOW_TIER.some((w) => hasAlphaWord(lower, w))) return 0;
+  if (HIGH_TIER.some((w) => hasAlphaWord(lower, w))) return 2;
+  return 1;
+}
+
+function bestModelName(names: readonly string[]): string | undefined {
+  let best: string | undefined;
+  let bestTier = -1;
+  let bestRank: TierRank | undefined;
+  for (const n of names) {
+    const tier = modelTier(n);
+    const rank = parseTierRank(n);
+    if (!bestRank || tier > bestTier || (tier === bestTier && betterTierRank(rank, bestRank))) {
+      best = n;
+      bestTier = tier;
+      bestRank = rank;
+    }
+  }
+  return best;
 }
 
 function bestTierModel(role: Role, pool: readonly string[]): string | undefined {

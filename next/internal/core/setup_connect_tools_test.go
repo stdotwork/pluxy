@@ -78,10 +78,10 @@ func TestToolConnectInputStartsOnItsOwnProvidersModel(t *testing.T) {
 		"grok-build":     "grok-code-fast-2",
 		"gemini-cli":     "gemini-3.8-flash",
 		"claude-desktop": "claude-sonnet-5-5",
-		"opencode":       "claude-opus-5-5",
-		"pi":             "claude-opus-5-5",
-		"omp":            "claude-opus-5-5",
-		"hermes":         "claude-opus-5-5",
+		"opencode":       "claude-sonnet-5-5",
+		"pi":             "claude-sonnet-5-5",
+		"omp":            "claude-sonnet-5-5",
+		"hermes":         "claude-sonnet-5-5",
 	} {
 		t.Run(id, func(t *testing.T) {
 			_, chosen, err := c.toolConnectInput(id, "", preview, served)
@@ -848,5 +848,35 @@ func TestConnectNamesTheFilesAMovedConnectionLeft(t *testing.T) {
 	plain := connectedFiles(home, previewed[1:2], toolOutcome{Changed: []string{at("settings.json")}})
 	if len(plain) != 1 || plain[0].Change != management.ClientFileChanged {
 		t.Errorf("a connect that stays on its files: %+v", plain)
+	}
+}
+
+func TestToolsWithNoProviderStartOnTheTopModelOfTheProviderWithMostAccounts(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "claude-opus-5-5"}, Extension: "pluxy/claude", Accounts: []string{"c1"}},
+		{Model: protocol.Model{ID: "gpt-6.1-mini"}, Extension: "pluxy/codex", Accounts: []string{"x1", "x2"}},
+		{Model: protocol.Model{ID: "gpt-6.1"}, Extension: "pluxy/codex", Accounts: []string{"x1", "x2"}},
+		{Model: protocol.Model{ID: "gpt-6.2"}, Extension: "pluxy/codex", Accounts: []string{"x1"}},
+		{Model: protocol.Model{ID: "gpt-6.2-pro"}, Extension: "pluxy/codex", Accounts: []string{"x2"}},
+		{Model: protocol.Model{ID: "text-embedding-4"}, Extension: "pluxy/codex", Accounts: []string{"x1", "x2", "x3"}},
+		{Model: protocol.Model{ID: "grok-5"}, Extension: "pluxy/xai", Accounts: []string{"g1"}},
+	}
+	for tool, want := range map[string]string{
+		"opencode":   "gpt-6.2-pro",
+		"hermes":     "gpt-6.2-pro",
+		"gemini-cli": "gpt-6.2-pro",
+		"grok-build": "grok-5",
+	} {
+		if got := suggestServed(tool, served); got != want {
+			t.Errorf("%s starts on %q, want %q", tool, got, want)
+		}
+	}
+	tie := []route.ServedModel{
+		{Model: protocol.Model{ID: "alpha-chat"}, Extension: "pluxy/alpha", Accounts: []string{"a1"}},
+		{Model: protocol.Model{ID: "grok-5"}, Extension: "pluxy/xai", Accounts: []string{"g1"}},
+		{Model: protocol.Model{ID: "gpt-6.2"}, Extension: "pluxy/codex", Accounts: []string{"x1"}},
+	}
+	if got := suggestServed("opencode", tie); got != "gpt-6.2" {
+		t.Errorf("a tie of accounts starts on %q, want the earlier big-four provider's gpt-6.2", got)
 	}
 }
