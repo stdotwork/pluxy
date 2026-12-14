@@ -40,7 +40,10 @@ func extensionPID(t *testing.T, base, id string) int {
 }
 
 func TestExtDevReloadsOnlyTheFolderItWatches(t *testing.T) {
-	work := t.TempDir()
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	pkgDir := filepath.Join(work, "packages")
 	base, _, _ := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
