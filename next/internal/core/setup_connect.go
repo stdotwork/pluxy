@@ -53,22 +53,9 @@ var clientPackages = map[string]string{
 	"kilo":           "pluxy/kilo-setup",
 }
 
-var connectNames = map[string]string{
-	"claude-desktop": "claude-desktop", "pluxy/claude-desktop": "claude-desktop",
-	"grok-build": "grok-build", "grok": "grok-build", "pluxy/grok-setup": "grok-build",
-	"hermes": "hermes", "hermes-agent": "hermes", "pluxy/hermes-setup": "hermes",
-	"gemini-cli": "gemini-cli", "gemini": "gemini-cli", "pluxy/gemini-setup": "gemini-cli",
-	"aider": "aider", "pluxy/aider-setup": "aider",
-	"crush": "crush", "pluxy/crush-setup": "crush",
-	"kilo": "kilo", "kilo-cli": "kilo", "kilocode": "kilo", "pluxy/kilo-setup": "kilo",
-}
-
 func connectToolID(tool string) (string, bool) {
-	if id, ok := clientSnippetID(tool); ok {
-		return id, connectable(id)
-	}
-	id, ok := connectNames[strings.ToLower(strings.TrimSpace(tool))]
-	return id, ok
+	id, ok := clientSnippetID(tool)
+	return id, ok && connectable(id)
 }
 
 type toolRecord struct {
