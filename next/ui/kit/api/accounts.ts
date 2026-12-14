@@ -92,14 +92,6 @@ export function providerMissing(a: Account, running?: ReadonlySet<string>): bool
   return !a.disabled && !!running && !!a.extension && !running.has(a.extension);
 }
 
-export type Standing = "active" | "unavailable" | "disabled";
-
-export function standing(a: Account, running?: ReadonlySet<string>): Standing {
-  if (a.disabled) return "disabled";
-  if (a.state !== "active" || leftOut(a) || providerMissing(a, running)) return "unavailable";
-  return "active";
-}
-
 export interface AccountModelEntry {
   name: string;
   alias?: string;

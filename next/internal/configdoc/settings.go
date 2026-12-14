@@ -196,15 +196,6 @@ var renamed = map[string]string{
 	"model_names":                                       "extensions.<id>.model_alias and extensions.<id>.excluded_models",
 }
 
-func Lookup(name string) (*Setting, bool) {
-	for _, s := range Settings {
-		if s.Name == name {
-			return s, true
-		}
-	}
-	return nil, false
-}
-
 func matches(pattern, path []string) bool {
 	if len(pattern) != len(path) {
 		return false
