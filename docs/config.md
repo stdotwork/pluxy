@@ -102,6 +102,23 @@ Core makes these folders in the config file's folder:
 | `usage` | 0700, files 0600 | The usage record's day files and summaries. |
 | `state` | 0700, files 0600 | `local-management-key` (core's local key, written anew at each start and removed at a clean stop; see [management-api.md](management-api.md#where-the-key-is-kept)), `routing.json` (routing blocks), `account-key` and `key-id.key` (the keys that make account public IDs and client key IDs), `themes`, `appearance.json` (the look every panel and app window follows: light or dark, plan badges, density and layout; see [management-api.md](management-api.md#themes)), `config-history/` (the last 50 versions of the config file, one file each, without the client keys and management key; see [management-api.md](management-api.md#changing-the-config)), `setup.json`, `catalogue.json` (the model catalogue), `extensions.json` (each package's check, kept while it is turned off), `updates.json` (the last check for package updates), `signedtimes.json` (the signing time and key of the newest index read from each registry signed by a trusted key, by the SHA-256 of its URL; see [protocol.md](protocol.md#signed-indexes)), `counters.json` (each package's daily counts behind its UI pieces, for 8 days), `checks.json` (account check results), `devices.json` (on a home: its linked devices, each with its link token's SHA-256; see [link.md](link.md)), `home-link.json` (on a device: its home's address and the link token), `link-ended.json` (on a pluxy that was a device or asked to be one: why its last link or link request ended, until a home accepts a new link request), `quota.json` (each account's last quota reading) and `quota-history.jsonl` (the readings kept for 30 days, at most 64 MiB; see [management-api.md](management-api.md#quota-readings)), `models.json` (each account's last model list), `bindings.json` (which account holds each file, upload, batch, stored response, video and Gemini resource core has seen, so later calls on it go there after a restart too), `turned-off.json` (the accounts set in this config that a person turned off, with `pluxy account disable`, the panel or `PATCH /accounts/{id}`; an account turned off here stays off across a reload and a restart, and `pluxy account enable` turns it on), and while pluxy has taken a CLIProxyAPI setup's place `cpa-switch.json`, with `cpa-switch-back.json` and `cpa-switch-backup/` after switching back ([management-api.md](management-api.md#switch-from-cliproxyapi)). |
 
+### Updating pluxy
+
+A pluxy that is updated starts on the folders the earlier one left, and nothing in them is for a person
+to fix by hand. The files in `state/` that an earlier pluxy wrote in a form this one no longer writes
+are read and saved in the current form when core starts, each logged as `migrate:` in `main.log`:
+
+- `routing.json` written before it carried a version (`"v"`), whose blocks stay.
+- `cpa-switch.json` of format 1. Its linked sign-ins have no fingerprint to hand back by, so switching
+  back leaves those auth files as CLIProxyAPI has them.
+- The record of a Claude Code or Codex connect that an earlier pluxy kept itself (`state/tools/<id>.json`
+  of format 0, or one an earlier core had set aside as `<id>.earlier.json`) is given to the tool's add-on
+  ([management-api.md](management-api.md#connect-and-disconnect-a-coding-tool)), so a disconnect puts the file back as it
+  was. The add-on is installed from the packages that come with pluxy if it is not there.
+
+A file written by a newer pluxy than the one that reads it (after going back to an older version) is left as
+it is, and logged. `setup.json` and `turned-off.json` have had one form only.
+
 ### Secrets on disk
 
 Core keeps only the management key as a hash. These are on disk in clear, readable by your user

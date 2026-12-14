@@ -97,7 +97,9 @@ entries, `bundled\` and `app-tools\` an earlier install or an update left in the
 ## Updating the app
 
 The app downloads a new release, checks its signature and digest, replaces itself and restarts,
-keeping the version it replaced so that it can roll back to it. An update replaces what a fresh
+keeping the version it replaced so that it can roll back to it. It keeps that one build only, in
+`updates/kept/` of the app's data folder, and deletes any other kept build, such as the older ones earlier
+versions of the app kept, when it starts. An update replaces what a fresh
 install puts down, so core, the bundled packages and the coding-tool add-ons (`app-tools`) come
 with it:
 

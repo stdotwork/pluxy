@@ -325,6 +325,7 @@ func Start(opts Options) (*Core, error) {
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()
 	c.startRouting()
+	c.startMigrations()
 	c.startMovedSettings()
 	c.startLink()
 	c.publishCoreStarted(management.CoreStartReasonStart)

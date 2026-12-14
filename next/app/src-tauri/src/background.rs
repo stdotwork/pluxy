@@ -268,6 +268,7 @@ fn said(verb: Verb, code: Option<i32>, stderr: &[u8]) -> String {
 pub enum View {
     Hidden,
     Unavailable { reason: String },
+    Taken { config: Option<String> },
     Off,
     On { logs: String },
 }
@@ -284,13 +285,8 @@ pub fn view_of(status: Result<Status, String>, config: &Path) -> View {
             installed: true,
             config: other,
             ..
-        }) => View::Unavailable {
-            reason: format!(
-                "Another pluxy already runs in the background on this computer{}. Only one can: remove that one first (pluxy service remove).",
-                other
-                    .map(|c| format!(", with the config {}", c.display()))
-                    .unwrap_or_default()
-            ),
+        }) => View::Taken {
+            config: other.map(|c| c.display().to_string()),
         },
         Ok(_) => View::Off,
         Err(reason) => View::Unavailable { reason },
@@ -541,8 +537,8 @@ mod tests {
         let elsewhere = view_of(Ok(running), Path::new("/home/a/.pluxy/config.json"));
         assert_eq!(
             elsewhere,
-            View::Unavailable {
-                reason: "Another pluxy already runs in the background on this computer, with the config /home/a/.config/pluxy/core/config.json. Only one can: remove that one first (pluxy service remove).".into()
+            View::Taken {
+                config: Some("/home/a/.config/pluxy/core/config.json".into())
             }
         );
         assert_eq!(view_of(Ok(Status::default()), ours), View::Off);

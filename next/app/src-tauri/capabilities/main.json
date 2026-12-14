@@ -10,6 +10,7 @@
     "allow-startup-get",
     "allow-startup-set",
     "allow-background-get",
+    "allow-background-remove-taken",
     "allow-background-set",
     "core:event:allow-listen",
     "core:event:allow-unlisten",

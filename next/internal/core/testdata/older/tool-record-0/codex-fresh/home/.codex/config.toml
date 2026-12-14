@@ -1,0 +1,7 @@
+model_provider = "pluxy"
+
+[model_providers.pluxy]
+name = "pluxy"
+base_url = "http://127.0.0.1:8317/v1"
+wire_api = "responses"
+experimental_bearer_token = "sk-FIXTUREKEYOLDFORMAT00000000"

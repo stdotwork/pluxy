@@ -1146,6 +1146,44 @@ test("Keep pluxy running asks the native side to turn the service on or off, and
   expect(keep().node.textContent).not.toContain("journalctl");
 });
 
+test("Keep pluxy running names another pluxy's background service and offers a button that takes it out", async () => {
+  let now: Background = { state: "taken", config: "/home/a/.pluxy/config.json" };
+  const m = await mount(
+    page(running),
+    settings({
+      background_get: () => now,
+      background_remove_taken: () => {
+        now = { state: "off" };
+        return now;
+      },
+    }),
+  );
+  const keep = () => row(m, "Keep pluxy running when the app is closed");
+  expect(keep().node.textContent).toContain(
+    "Another pluxy already runs in the background on this computer, with the config /home/a/.pluxy/config.json.",
+  );
+  expect(keep().node.textContent).not.toContain("pluxy service remove");
+  expect(all(keep().node, "input")).toEqual([]);
+  await m.click("Remove it");
+  expect(m.commands("background_remove_taken").length).toBe(1);
+  expect(keep().node.textContent).toContain("Runs pluxy as a background service of your user");
+  expect(all(keep().node, "input").length).toBe(1);
+});
+
+test("Keep pluxy running shows why removing another pluxy's background service failed", async () => {
+  const m = await mount(
+    page(running),
+    settings({
+      background_get: { state: "taken", config: null },
+      background_remove_taken: () => Promise.reject("the service manager refused"),
+    }),
+  );
+  await m.click("Remove it");
+  expect(row(m, "Keep pluxy running when the app is closed").node.textContent).toContain(
+    "the service manager refused",
+  );
+});
+
 function watchScrolls() {
   const shown: FakeNode[] = [];
   const proto = FakeNode.prototype as unknown as { scrollIntoView?: unknown };

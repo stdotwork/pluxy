@@ -483,6 +483,156 @@
         }
       },
       {
+        "id": "adopt",
+        "description": "Adopt what an earlier pluxy kept of connecting this tool: record, as the original and as what Apply wrote, the bytes it kept for the previewed Claude Code settings file, so Clear and Restore Backup treat them like any other Apply; a target with no kept bytes is recorded as it is now, and an Apply that is already recorded is left as it is. Nothing is written to the tool's files.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "targets": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "selected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "root": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "link": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 4096
+                  },
+                  "target": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "identity": {
+                    "type": "object",
+                    "properties": {
+                      "link": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 41
+                      },
+                      "root": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 41
+                      },
+                      "parent": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 41
+                      },
+                      "file": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 41
+                      }
+                    },
+                    "required": [
+                      "link",
+                      "parent",
+                      "file"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "sha256": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 64,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "selected",
+                  "link",
+                  "target",
+                  "identity",
+                  "sha256"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "carried": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1,
+              "items": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "original": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 349528
+                  },
+                  "original_mode": {
+                    "type": [
+                      "integer",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "applied": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 349528
+                  }
+                },
+                "required": [
+                  "original",
+                  "original_mode",
+                  "applied"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "targets",
+            "carried"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object"
+        }
+      },
+      {
         "id": "backup-list",
         "description": "List the manual backups: each one's ID, when it was saved, and its files' paths, presence and sizes",
         "effect": "read",

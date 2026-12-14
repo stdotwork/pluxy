@@ -1669,6 +1669,26 @@ impl Connection {
         }
     }
 
+    pub fn remove_taken_background(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
+        self.require_managed()?;
+        if !background::SUPPORTED {
+            return Err(background::UNSUPPORTED.into());
+        }
+        let store = self.store()?;
+        let ours = self.config_path();
+        let (id, status) = service_status(&self.service, &store, &ours)?;
+        if !status.installed || status.runs(&ours) {
+            return Ok(());
+        }
+        let program = store.program(&id)?;
+        let name = store.folder(&id).join(cores::PROGRAM);
+        let other = status.config.unwrap_or_default();
+        background::service_call(&self.service, &program, &name, Verb::Remove, &other)
+            .map(|_| ())
+            .map_err(|f| f.message)
+    }
+
     pub fn set_background(&mut self, on: bool) -> Result<(), String> {
         self.ensure_idle()?;
         self.require_managed()?;

@@ -293,7 +293,7 @@ func runServiceInstall(x *invocation) error {
 	default:
 		x.printf("It starts when you sign in, and again within seconds if it stops.\n")
 		if tip := sd.BootTip(); tip != "" {
-			x.eprintf("To start it at boot, before anyone signs in: %s (%v)\n", tip, res.LingerErr)
+			x.printf("Optional: to start it at boot too, before anyone signs in, run: %s\n", tip)
 		}
 	}
 	x.table([][]string{

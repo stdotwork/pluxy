@@ -207,6 +207,7 @@ impl Handler for ClaudeCode {
                 &[one_target(input, TARGETS, Pin::from_json)?],
                 &mut |_| {},
             ),
+            "adopt" => Transactions::new(call, data_dir()?).adopt(SET, input),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => Ok(json!({
                 "client": "Claude Code",

@@ -786,11 +786,15 @@ back.
   be run (the key made for the connect is then removed again), and when it stops, is cancelled or
   answers in a way core cannot read after the call was sent: then whether it wrote is unknown, and
   the key stays.
-- 409 `conflict` when an earlier pluxy connected the tool and kept the file as it was itself: this
-  pluxy cannot put that file back, so it stops counting the tool as connected, keeps that record as
-  `state/tools/<id>.earlier.json` (the file as it was is in its `files[].original`, base64-encoded)
-  and asks for the file to be changed by hand. A connect after that works, and treats the file as it
-  then is as the one to put back.
+- A tool an earlier pluxy connected (Claude Code or Codex, before connecting ran through add-ons) is
+  carried over when core starts, and before a connect or disconnect of it if that comes first: core
+  gives the add-on the copy of the file the earlier pluxy kept, installing the add-on from the packages
+  that come with pluxy if it is not there, and replaces the old record (`state/tools/<id>.json`, or
+  `state/tools/<id>.earlier.json` where an earlier core had set it aside) with a current one. Nothing is
+  written to the tool's files, and a disconnect afterwards puts the file back as it was. 409 `conflict`
+  when core cannot carry it over yet (the add-on cannot be installed or run, or the file the earlier
+  pluxy kept is not one the add-on handles now); the record stays as it was, and core tries again at
+  its next start.
 - A connect again keeps the client key the last connect made, while core still holds it.
 
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
@@ -798,8 +802,8 @@ it was before the first connect when nobody changed it since (`restored`), else 
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
 The client key the connect made goes too, unless another connected tool sends it or it is the last
 client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back, and
-when the add-on keeps no copy of the files as they were (its state was lost or is for other files,
-or an earlier pluxy connected the tool, as above): core then stops counting the tool as connected and
+when the add-on keeps no copy of the files as they were (its state was lost or is for other files):
+core then stops counting the tool as connected and
 changes no file, and the client key stays until it is removed. Change the file by hand before
 connecting again: a connect treats the file as it then is as the one to put back.
 

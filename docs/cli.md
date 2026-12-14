@@ -254,8 +254,9 @@ Installs the service for the config file (`--config`, else the config in pluxy's
 systemd user unit `pluxy.service` in `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user/`
 when that is set), with the `PATH` the command ran with, so the coding tools setup looks for are
 found. To start before anyone signs in it turns on lingering for your user
-(`loginctl enable-linger`); when the system refuses, the service starts at sign-in instead and the
-command prints the `sudo` command that turns lingering on. On Windows it registers the sign-in task
+(`loginctl enable-linger`); when the system refuses, the service starts at sign-in instead, which
+needs nothing more, and the command ends with an optional line naming the `sudo` command that turns
+lingering on. On Windows it registers the sign-in task
 `pluxy-<your user's SID>` for your user only, which runs whether or not the computer is on battery.
 It waits until core answers at the config's `listen` address, or prints the service's last log
 lines and exits 3.
