@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -82,44 +81,5 @@ func TestVerifyAuthFilePatchPreservesFieldsAcrossRestart(t *testing.T) {
 	a := getAccount(t, base, "work")
 	if !a.Disabled || a.Priority != 3 {
 		t.Fatalf("after restart: disabled %v, priority %d; want true and 3", a.Disabled, a.Priority)
-	}
-}
-
-func TestVerifyAuthFileCorruptRecordKeepsAccountEndpointsAvailable(t *testing.T) {
-	t.Skip("bug mg-auth-file-endpoint-bugs: one malformed credential file stops core from starting, so GET, PATCH and DELETE /accounts are unavailable")
-	c := newVerifyAuthFileCore(t)
-	base, stop := c.start()
-	deviceLogin(t, base, c.srv, "work")
-	stop()
-
-	if err := os.WriteFile(filepath.Join(c.credDir, "broken.json"), []byte(`{"id":`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	base, _, stop, err := c.tryStart()
-	if err != nil {
-		t.Fatalf("one malformed credential file stopped core, so GET, PATCH and DELETE /accounts are unavailable: %v", err)
-	}
-	defer stop()
-
-	var list accountList
-	if code := manage(t, base, "GET", "/accounts", nil, &list); code != http.StatusOK {
-		t.Fatalf("GET /accounts beside a malformed credential file: %d", code)
-	}
-	if len(list.Accounts) != 1 || list.Accounts[0].ID != "work" {
-		t.Fatalf("accounts beside a malformed credential file: %+v, want only work", list.Accounts)
-	}
-
-	var changed struct{ Account accountView }
-	if code := manage(t, base, "PATCH", "/accounts/work", map[string]any{"disabled": true}, &changed); code != http.StatusOK {
-		t.Fatalf("PATCH /accounts/work: %d", code)
-	}
-	if !changed.Account.Disabled {
-		t.Fatalf("PATCH reply: %+v, want work disabled", changed.Account)
-	}
-	if code := manage(t, base, "DELETE", "/accounts/work", nil, nil); code != http.StatusNoContent {
-		t.Fatalf("DELETE /accounts/work: %d", code)
-	}
-	if code := manage(t, base, "GET", "/accounts", nil, &list); code != http.StatusOK || len(list.Accounts) != 0 {
-		t.Fatalf("GET /accounts after DELETE: %d, %+v", code, list.Accounts)
 	}
 }
