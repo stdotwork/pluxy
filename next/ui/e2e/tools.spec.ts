@@ -59,50 +59,80 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
   await expect(page.getByRole("link", { name: "Tools", exact: true })).toBeVisible();
 });
 
+async function addServingAccount() {
+  expect(
+    (await core.mgmt("POST", "/packages", { id: "pluxy/claude", registry: "bundled", enable: true })).status,
+  ).toBe(200);
+  const started = await core.mgmt<{ login: { id: string } }>("POST", "/accounts", {
+    id: "tools-a",
+    extension: "pluxy/claude",
+    method: "api_key",
+    input: { api_key: "test-tools-a" },
+  });
+  expect(started.status).toBe(202);
+  await expect
+    .poll(
+      async () =>
+        (await core.mgmt<{ login: { state: string } }>("GET", `/logins/${started.body.login.id}`)).body.login
+          .state,
+    )
+    .toBe("done");
+}
+
+async function removeServingAccount() {
+  expect((await core.mgmt("DELETE", "/accounts/tools-a")).status).toBe(204);
+  expect((await core.mgmt("DELETE", "/packages/pluxy/claude")).status).toBe(204);
+}
+
 test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect puts them back", async ({
   page,
 }) => {
-  const claude = row(page, "Claude Code");
-  await claude.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.");
-  await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveAttribute(
-    "href",
-    "#/tools/claude-code",
-  );
-  await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
-  await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
-  await expect(page.getByText("1 installed · 1 connected", { exact: false })).toBeVisible();
-  await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
-  const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
-  expect(written).not.toContain("<model-id>");
-  expect(written).toContain('"model": "opus"');
-  expect(written).toContain(`"ANTHROPIC_BASE_URL": "${core.base}"`);
-  const read = await core.mgmt<{
-    found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
-  }>("GET", "/setup");
-  expect(read.body.found.clients.find((c) => c.id === "claude-code")).toMatchObject({
-    state: "configured",
-    connected_by_pluxy: true,
-  });
-  await expect(keys(page)).toContainText("Keys (2)");
-  await expect(keyRow(page, "Claude Code")).toBeVisible();
-  await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
+  await addServingAccount();
+  try {
+    const claude = row(page, "Claude Code");
+    await claude.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.");
+    await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveAttribute(
+      "href",
+      "#/tools/claude-code",
+    );
+    await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
+    await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
+    await expect(page.getByText("1 installed · 1 connected", { exact: false })).toBeVisible();
+    await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
+    const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
+    expect(written).not.toContain("<model-id>");
+    expect(written).toContain('"model": "opus"');
+    expect(written).toContain(`"ANTHROPIC_BASE_URL": "${core.base}"`);
+    const read = await core.mgmt<{
+      found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
+    }>("GET", "/setup");
+    expect(read.body.found.clients.find((c) => c.id === "claude-code")).toMatchObject({
+      state: "configured",
+      connected_by_pluxy: true,
+    });
+    await expect(keys(page)).toContainText("Keys (2)");
+    await expect(keyRow(page, "Claude Code")).toBeVisible();
+    await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
 
-  await claude.getByRole("button", { name: "Disconnect", exact: true }).click();
-  await expect(claude).toContainText(
-    "Disconnected. pluxy removed ~/.claude/settings.json, which it had made.",
-  );
-  await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveCount(0);
-  await expect(claude).toContainText("Not connected");
-  await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
-  await expect(claude.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
-  await expect(keys(page)).toContainText("Keys (1)");
-  const after = await core.mgmt<{
-    found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
-  }>("GET", "/setup");
-  const back = after.body.found.clients.find((c) => c.id === "claude-code");
-  expect(back?.state).toBe("not-configured");
-  expect(back?.connected_by_pluxy).toBeUndefined();
+    await claude.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await expect(claude).toContainText(
+      "Disconnected. pluxy removed ~/.claude/settings.json, which it had made.",
+    );
+    await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveCount(0);
+    await expect(claude).toContainText("Not connected");
+    await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
+    await expect(claude.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+    await expect(keys(page)).toContainText("Keys (1)");
+    const after = await core.mgmt<{
+      found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
+    }>("GET", "/setup");
+    const back = after.body.found.clients.find((c) => c.id === "claude-code");
+    expect(back?.state).toBe("not-configured");
+    expect(back?.connected_by_pluxy).toBeUndefined();
+  } finally {
+    await removeServingAccount();
+  }
 });
 
 test("a refused Connect says why under the row and changes nothing", async ({ page }) => {
