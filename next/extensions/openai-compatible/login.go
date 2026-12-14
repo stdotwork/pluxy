@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -102,7 +105,7 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, clean(&llm.Error{Code: llm.CodeUnavailable, Message: "could not reach the model list: " + err.Error(), Retryable: !sent(), Scope: llm.ScopeEndpoint})
+		return nil, clean(&llm.Error{Code: llm.CodeUnavailable, Message: unreachable(set.BaseURL, err), Retryable: !sent(), Scope: llm.ScopeEndpoint})
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -129,4 +132,28 @@ func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) 
 			Message: "this account has no API key to lend: add the server on the device itself"}
 	}
 	return sdk.LeaseKey(call.Account.Credential)
+}
+
+func unreachable(address string, err error) string {
+	return fmt.Sprintf("pluxy could not reach %s: %s. Check the service address, and that the service is running", address, unreachableWhy(err))
+}
+
+func unreachableWhy(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var timeout interface{ Timeout() bool }
+	var op *net.OpError
+	switch {
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return "there is no computer with that name"
+	case errors.As(err, &dns):
+		return "its name could not be looked up"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "it did not answer in time"
+	case errors.As(err, &cert):
+		return "its certificate is not one pluxy can trust"
+	case errors.As(err, &op) && op.Op == "dial":
+		return "nothing answers at that address"
+	}
+	return "the connection failed"
 }
