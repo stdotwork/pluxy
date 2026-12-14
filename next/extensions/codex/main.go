@@ -96,12 +96,10 @@ func (s settings) authBase() string {
 
 func readSettings(raw json.RawMessage) (settings, error) {
 	var s settings
-	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid: " + err.Error(), Scope: llm.ScopeCredential}
-		}
+	if err := sdk.DecodeSettings(raw, &s); err != nil {
+		return s, err
 	}
-	s.BaseURL = strings.TrimSpace(s.BaseURL)
+	s.BaseURL = sdk.BaseURL(s.BaseURL)
 	if strings.ContainsFunc(s.SIWCIdentifier, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid: signin_with_chatgpt_identifier holds a control character", Scope: llm.ScopeCredential}
 	}

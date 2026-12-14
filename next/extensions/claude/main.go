@@ -71,10 +71,9 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	if err := sdk.DecodeSettings(raw, &s); err != nil {
 		return s, err
 	}
-	if s.BaseURL == "" {
+	if s.BaseURL = sdk.BaseURL(s.BaseURL); s.BaseURL == "" {
 		s.BaseURL = defaultBaseURL
 	}
-	s.BaseURL = strings.TrimRight(s.BaseURL, "/")
 	for _, suffix := range []string{"/v1/messages", "/v1"} {
 		if base, ok := strings.CutSuffix(s.BaseURL, suffix); ok {
 			s.BaseURL = base

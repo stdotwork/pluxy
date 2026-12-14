@@ -113,3 +113,22 @@ func TestRequestFailureNamesNoHostOrReply(t *testing.T) {
 		}
 	}
 }
+
+func TestBaseURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                          "",
+		"  ":                        "",
+		"/":                         "",
+		"https://example.test":      "https://example.test",
+		"https://example.test/":     "https://example.test",
+		"https://example.test//":    "https://example.test",
+		"https://example.test/ ":    "https://example.test",
+		" https://example.test/\n":  "https://example.test",
+		"https://example.test/v1/":  "https://example.test/v1",
+		"\thttps://example.test/v1": "https://example.test/v1",
+	} {
+		if got := BaseURL(raw); got != want {
+			t.Errorf("BaseURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

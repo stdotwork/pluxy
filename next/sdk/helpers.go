@@ -20,6 +20,10 @@ func DecodeSettings(raw json.RawMessage, into any) error {
 	return nil
 }
 
+// BaseURL cleans an address typed or pasted into an account's base_url setting: it removes the
+// space around it and the slashes at its end.
+func BaseURL(raw string) string { return strings.TrimRight(strings.TrimSpace(raw), "/") }
+
 func ClampPercent(v float64) float64 { return math.Min(100, math.Max(0, v)) }
 
 func FirstNonBlank(values ...string) string {

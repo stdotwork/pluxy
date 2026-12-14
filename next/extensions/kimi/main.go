@@ -72,13 +72,13 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	default:
 		return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: fmt.Sprintf("account setting domain must be %q or %q", domainCom, domainAI), Scope: llm.ScopeCredential}
 	}
-	if s.BaseURL == "" {
+	if s.BaseURL = sdk.BaseURL(s.BaseURL); s.BaseURL == "" {
 		s.BaseURL = "https://api." + s.Domain + "/coding"
 	}
 	if s.AuthBaseURL = sdk.TestLoginHost(s.AuthBaseURL); s.AuthBaseURL == "" {
 		s.AuthBaseURL = "https://auth." + s.Domain
 	}
-	s.BaseURL = strings.TrimSuffix(strings.TrimRight(s.BaseURL, "/"), "/v1")
+	s.BaseURL = strings.TrimSuffix(s.BaseURL, "/v1")
 	s.AuthBaseURL = strings.TrimRight(s.AuthBaseURL, "/")
 	return s, nil
 }

@@ -66,7 +66,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 		return s, err
 	}
 	trim := func(v, def string) string {
-		if v = strings.TrimRight(strings.TrimSpace(v), "/"); v == "" {
+		if v = sdk.BaseURL(v); v == "" {
 			return def
 		}
 		return v

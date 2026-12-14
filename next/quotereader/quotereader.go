@@ -56,12 +56,7 @@ type settings struct {
 
 func readSettings(raw json.RawMessage) (settings, error) {
 	var s settings
-	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &s); err != nil {
-			return s, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid JSON", Scope: llm.ScopeCredential}
-		}
-	}
-	return s, nil
+	return s, sdk.DecodeSettings(raw, &s)
 }
 
 func (svc Service) login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*protocol.Grant, error) {

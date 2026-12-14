@@ -51,10 +51,9 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	if err := sdk.DecodeSettings(raw, &s); err != nil {
 		return s, err
 	}
-	if s.BaseURL == "" {
+	if s.BaseURL = sdk.BaseURL(s.BaseURL); s.BaseURL == "" {
 		s.BaseURL = defaultBaseURL
 	}
-	s.BaseURL = strings.TrimRight(s.BaseURL, "/")
 	if s.ClientVersion == "" {
 		s.ClientVersion = cliVersion
 	}

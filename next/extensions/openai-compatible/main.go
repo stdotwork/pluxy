@@ -92,10 +92,8 @@ type wireInfo struct{ format, endpoint string }
 
 func account(call sdk.Call) (settings, wireInfo, string, error) {
 	var s settings
-	if len(call.Account.Settings) > 0 {
-		if err := json.Unmarshal(call.Account.Settings, &s); err != nil {
-			return s, wireInfo{}, "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid JSON", Scope: llm.ScopeCredential}
-		}
+	if err := sdk.DecodeSettings(call.Account.Settings, &s); err != nil {
+		return s, wireInfo{}, "", err
 	}
 	if s.BaseURL == "" {
 		return s, wireInfo{}, "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings need base_url", Scope: llm.ScopeCredential}
