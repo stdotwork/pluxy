@@ -60,14 +60,14 @@ func (u *updateTrial) serving(addr string, secure bool) {
 	u.mu.Lock()
 	u.addr, u.secure = addr, secure
 	u.mu.Unlock()
-	u.once.Do(func() { go u.watch() })
+	u.once.Do(func() { go u.watch(trialSettle, trialRetry) })
 }
 
-func (u *updateTrial) watch() {
-	wait := trialSettle
+func (u *updateTrial) watch(settle, retry time.Duration) {
+	wait := settle
 	for {
 		time.Sleep(wait)
-		wait = trialRetry
+		wait = retry
 		u.mu.Lock()
 		addr, secure, ended := u.addr, u.secure, u.ended
 		u.mu.Unlock()
@@ -83,7 +83,7 @@ func (u *updateTrial) watch() {
 				log.Printf("pluxy update: %v", err)
 			} else {
 				u.confirmed = true
-				log.Printf("pluxy %s has run for %s since the update, so it stays", u.version, humanSpan(trialSettle))
+				log.Printf("pluxy %s has run for %s since the update, so it stays", u.version, humanSpan(settle))
 			}
 		}
 		u.mu.Unlock()
