@@ -711,7 +711,7 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | --- | --- |
 | `next/extensions/antigravity/agtest` | Google sign-in, Cloud Code's project, model, quota and generate endpoints |
 | `next/extensions/claude/claudetest` | Anthropic Messages, models, profile and usage, and OAuth |
-| `next/extensions/codex/codextest` | OpenAI PKCE, device and SIWC login, Codex Responses, and usage |
+| `next/extensions/codex/codextest` | OpenAI PKCE, device and SIWC login, Codex Responses, and usage; runs outside a test too (`Start`), refuses one access token, and logs each request with a fingerprint of its token |
 | `next/extensions/devin/devintest` | Devin sign-in, token and self API, and the protobuf chat endpoint |
 | `next/extensions/gemini/geminitest` | Gemini API, Vertex AI, and Google service-account OAuth |
 | `next/extensions/kimi/kimitest` | Kimi device-code OAuth and the Kimi Code API |
@@ -725,4 +725,5 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
 | `next/sdk/testhost.go` | A host for running an extension in a test |
 | `next/internal/service/servicetest` | `systemctl --user`, `loginctl` and `journalctl` for the background service, with hooks on start and stop |
 | `next/e2e/panelcore` | A real core with fake extensions, for the panel's Playwright tests and the app's tests. Its bundled packages carry the coding-tool add-ons, built with cargo, or packed from the programs in the folder `PLUXY_CLIENT_PROGRAMS` names (as `<goos>-<goarch>/<program>`) |
+| `next/e2e/linklab` | A home and `-devices N` device cores (default 2) with the real `pluxy/codex` extension against `codextest`, linked and signed in, on one machine; run it from `next/` with `go run ./e2e/linklab` (`-prepare <folder>` builds the programs once, `-bin <folder>` uses them, `-without-codex 1,2` leaves the extension off those devices). It prints one JSON line (the fake's URL, a control URL, and each core's base URL, keys, config path and PID) and stops everything when its stdin closes. The control URL takes `POST /refuse` (refuse the current access token), `POST /ttl?seconds=N`, `GET /log`, `POST /home/stop` and `POST /home/start` |
 | `next/e2e/testext` | An extension with no upstream that reports its version and PID and has gated and silent streams |
