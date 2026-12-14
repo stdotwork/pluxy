@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -702,7 +703,8 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 		for _, f := range snip.Files {
 			rest, ok := homeRelative(f.Path)
 			if !ok {
-				t.Fatalf("snippet path %q is not below the home folder", f.Path)
+				t.Logf("%s keeps %q outside the home folder on this system", tool, f.Path)
+				continue
 			}
 			writeTestFile(t, filepath.Join(home, rest), f.Content)
 		}
@@ -899,14 +901,54 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 }
 
 func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
-	home := connectHome(t)
-	c, h := startConnectCore(t, servingCore)
-	installClientTools(t, h)
-	snip, _ := ClientSnippetFor("claude-code", connectURL, connectKey, "claude-sonnet-5-5")
-	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"), snip.Files[0].Content)
-	spec, _ := clientSpecByID("claude-code")
-	if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
-		t.Errorf("Claude Code's paste text reads %q, want %q", got, stateConfigured)
+	const model = "claude-sonnet-5-5"
+	tools := []struct{ tool, crate string }{{"claude-code", ""}}
+	for _, tc := range connectCases {
+		if spec, _ := clientSpecByID(tc.tool); spec.inspect == nil {
+			tools = append(tools, struct{ tool, crate string }{tc.tool, tc.crate})
+		}
+	}
+	for _, tc := range tools {
+		t.Run(tc.tool, func(t *testing.T) {
+			home := connectHome(t)
+			c, h := startConnectCore(t, servingCore)
+			if tc.crate == "" {
+				installClientTools(t, h)
+			} else {
+				installClientTools(t, h, tc.crate)
+			}
+			snip, ok := ClientSnippetFor(tc.tool, connectURL, connectKey, model)
+			if !ok || len(snip.Files) == 0 {
+				t.Fatalf("no paste text for %s", tc.tool)
+			}
+			for _, f := range snip.Files {
+				rest, ok := homeRelative(f.Path)
+				if !ok {
+					t.Skipf("%s keeps %s outside the home folder on this system", tc.tool, f.Path)
+				}
+				writeTestFile(t, filepath.Join(home, rest), f.Content)
+			}
+			spec, _ := clientSpecByID(tc.tool)
+			if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
+				t.Errorf("%s's paste text reads %q, want %q:\n%+v", tc.tool, got, stateConfigured, snip.Files)
+			}
+		})
+	}
+}
+
+func TestEveryConnectableToolHasPasteText(t *testing.T) {
+	for _, id := range connectableTools() {
+		if !slices.Contains(ClientSnippetTools, id) {
+			t.Errorf("%s can be connected but is not in ClientSnippetTools", id)
+		}
+		if snip, ok := ClientSnippetFor(id, connectURL, connectKey, ""); !ok || snip.Tool != id || len(snip.Files) == 0 {
+			t.Errorf("%s has no paste text: %+v", id, snip)
+		}
+	}
+	for _, id := range ClientSnippetTools {
+		if !connectable(id) {
+			t.Errorf("%s has paste text but pluxy cannot connect it", id)
+		}
 	}
 }
 

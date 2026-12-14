@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/toolenv"
@@ -47,7 +48,7 @@ type ClientSnippetFile struct {
 	Content string `json:"content"`
 }
 
-var ClientSnippetTools = []string{"claude-code", "codex", "opencode", "pi", "omp"}
+var ClientSnippetTools = []string{"claude-code", "codex", "opencode", "pi", "omp", "claude-desktop", "grok-build", "hermes", "gemini-cli", "aider", "crush", "kilo"}
 
 var clientSnippetNames = map[string]string{
 	"claude-code": "claude-code", "claude": "claude-code", "pluxy/claude-code": "claude-code",
@@ -55,6 +56,13 @@ var clientSnippetNames = map[string]string{
 	"opencode": "opencode", "pluxy/opencode": "opencode",
 	"pi": "pi", "pluxy/pi-setup": "pi",
 	"omp": "omp", "oh-my-pi": "omp", "pluxy/omp-setup": "omp",
+	"claude-desktop": "claude-desktop", "pluxy/claude-desktop": "claude-desktop",
+	"grok-build": "grok-build", "grok": "grok-build", "pluxy/grok-setup": "grok-build",
+	"hermes": "hermes", "hermes-agent": "hermes", "pluxy/hermes-setup": "hermes",
+	"gemini-cli": "gemini-cli", "gemini": "gemini-cli", "pluxy/gemini-setup": "gemini-cli",
+	"aider": "aider", "pluxy/aider-setup": "aider",
+	"crush": "crush", "pluxy/crush-setup": "crush",
+	"kilo": "kilo", "kilo-cli": "kilo", "kilocode": "kilo", "pluxy/kilo-setup": "kilo",
 }
 
 func prettyJSON(v any) string {
@@ -120,18 +128,10 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 		s.Note = codexTOMLNote
 	case "opencode":
 		m := cmp.Or(model, ModelPlaceholder)
-		s.Files = []ClientSnippetFile{{displayPath("~/.config/opencode/opencode.jsonc"), prettyJSON(map[string]any{
-			"$schema": openCodeSchema,
-			"provider": map[string]any{
-				"pluxy": map[string]any{
-					"npm":     "@ai-sdk/openai-compatible",
-					"name":    "pluxy",
-					"options": map[string]string{"baseURL": base + "/v1", "apiKey": key},
-					"models":  openCodeSnippetModels(m, pool),
-				},
-			},
-			"model": "pluxy/" + m,
-		})}}
+		s.Files = []ClientSnippetFile{{displayPath("~/.config/opencode/opencode.jsonc"), openCodeLikeSnippet(openCodeSchema, base, key, m, pool)}}
+	case "kilo":
+		m := cmp.Or(model, ModelPlaceholder)
+		s.Files = []ClientSnippetFile{{displayPath("~/.config/kilo/kilo.jsonc"), openCodeLikeSnippet(kiloSchema, base, key, m, pool)}}
 	case "pi":
 		m := cmp.Or(model, ModelPlaceholder)
 		s.Files = []ClientSnippetFile{
@@ -156,6 +156,18 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 			{displayPath("~/.omp/agent/config.yml"), fmt.Sprintf(`modelRoles:
   default: %q`, "pluxy/"+m)},
 		}
+	case "claude-desktop":
+		s.Files, s.Note = claudeDesktopSnippet(runtime.GOOS, base, key, cmp.Or(model, ModelPlaceholder))
+	case "grok-build":
+		s.Files, s.Note = grokSnippet(base, key, cmp.Or(model, ModelPlaceholder))
+	case "hermes":
+		s.Files = hermesSnippet(runtime.GOOS, base, key, cmp.Or(model, ModelPlaceholder))
+	case "gemini-cli":
+		s.Files = geminiSnippet(base, key, cmp.Or(model, ModelPlaceholder))
+	case "aider":
+		s.Files = aiderSnippet(base, key, cmp.Or(model, ModelPlaceholder))
+	case "crush":
+		s.Files = crushSnippet(base, key, cmp.Or(model, ModelPlaceholder))
 	}
 	return s, true
 }
@@ -185,10 +197,11 @@ func clientSnippetIn(snip ClientSnippet, env toolenv.Env, home, goos string) Cli
 	for i, f := range snip.Files {
 		name := filepath.Base(f.Path)
 		switch {
-		case snip.Tool == "opencode" && name == "opencode.jsonc":
+		case (snip.Tool == "opencode" && name == "opencode.jsonc") || (snip.Tool == "kilo" && name == "kilo.jsonc"):
 			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-				if _, err := os.Stat(filepath.Join(dir, "opencode.json")); err == nil {
-					name = "opencode.json"
+				alt := strings.TrimSuffix(name, "c")
+				if _, err := os.Stat(filepath.Join(dir, alt)); err == nil {
+					name = alt
 				}
 			}
 		case snip.Tool == "omp" && name == "models.yml":

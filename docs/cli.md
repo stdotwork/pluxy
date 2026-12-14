@@ -638,7 +638,7 @@ Take pluxy out of an outside tool's quota sources and remove the quota key made 
 
 ### `pluxy client show <tool>`
 
-Print what to paste into a client tool's config to point it at core. A tool pluxy does not know exits 5 and names the known ones, as `pluxy client connect`, `disconnect` and `test` exit 5 for it.
+Print what to paste into a client tool's config to point it at core, for each tool `pluxy client connect` takes. A tool pluxy does not know exits 5 and names the known ones, as `pluxy client connect`, `disconnect` and `test` exit 5 for it.
 
 | Flag | What it does |
 | --- | --- |

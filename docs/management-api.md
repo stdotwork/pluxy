@@ -575,8 +575,7 @@ Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicCl
   through its add-on, the add-on's own refusal). The pick that would
   write that tool's config is not suggested.
 - `unchecked`: a tool read through its add-on when the add-on cannot be run (see `not-configured`).
-  Core cannot then say whether the tool points at this core. It has no paste text for `claude-desktop`,
-  `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`: only `connect` sets them up.
+  Core cannot then say whether the tool points at this core.
 
 `sign_ins` only says a sign-in exists; core reads no token from it until someone asks it to
 [use the sign-in](#use-a-sign-in-found-on-this-computer). `movable` is true for a sign-in core can
@@ -658,12 +657,14 @@ account of the same kind would share the work with.
 | `models` | The chat models core serves now, to choose `model` from: embeddings, image, audio and other models that do not answer chat are left out |
 | `model_groups` | `models` by the extension that serves each, as `{"extension","models"}`, sorted by extension |
 
-`{tool}` is the tool's ID (`claude-code`, `codex`, `opencode`, `pi`, `omp`) or another name for it
-(`claude`, `oh-my-pi`, `codex-cli`, or a setup package's ID such as `pluxy/pi-setup`, with the `/`
-written `%2F`), in any letter case. Every tool's text names a model: Claude Code's `model` and its
-three `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and
-`ANTHROPIC_DEFAULT_HAIKU_MODEL` settings, Codex's `model`, and the default model of OpenCode, Pi and
-Oh My Pi.
+`{tool}` is the tool's ID (any of the twelve `connect` takes: `claude-code`, `codex`, `opencode`, `pi`,
+`omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush`, `kilo`) or another name
+for it (`claude`, `oh-my-pi`, `codex-cli`, `grok`, `hermes-agent`, `gemini`, `kilo-cli`, `kilocode`, or a
+setup package's ID such as `pluxy/pi-setup`, with the `/` written `%2F`), in any letter case. Every
+tool's text names a model: Claude Code's `model` and its three `ANTHROPIC_DEFAULT_OPUS_MODEL`,
+`ANTHROPIC_DEFAULT_SONNET_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` settings, Codex's `model`, and the
+model each other tool starts with. The text is what a first `connect` of the tool writes, for a tool
+with no settings yet: for a tool that has some, merge it into them.
 
 Optional query parameters:
 
