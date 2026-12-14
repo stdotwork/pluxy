@@ -617,7 +617,9 @@ starts (`selfupdate.Recover`) or before the next update. Core runs it behind
 command does the same itself (`cmd/pluxy/selfupdate.go`). Core then restarts in place (`cmd/pluxy/restart.go`): once no
 request runs it stops, and runs the new program in its own process with the listening socket as `-listen-fd`
 (`-own-listen-fd` when core opened it, so the new core still moves ports and restarts itself), and new connections wait in
-the socket's queue instead of being refused.
+the socket's queue instead of being refused. The update stays pending (`.pluxy-pending.json` beside the program) until the
+new core has answered `/healthz` for a minute (`cmd/pluxy/trial.go`); a start that finds it still pending
+(`selfupdate.Start`) puts the earlier version back, starts it, and records why in `state/self-update.json`.
 The desktop app's "Remove pluxy from this computer" (`removal.rs` in `next/app/src-tauri/src`, also run by the
 Windows uninstaller as `pluxy-app.exe --remove-pluxy`) runs `pluxy uninstall --yes --keep-data` on the pluxy the app
 runs itself, then removes the keys and sign-in entry the app kept and deletes its own folders.

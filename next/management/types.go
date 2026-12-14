@@ -1005,6 +1005,7 @@ type CoreUpdateDone struct {
 	From   string    `json:"from"`
 	To     string    `json:"to"`
 	At     time.Time `json:"at"`
+	Reason string    `json:"reason,omitempty"`
 }
 
 type ClientPaste struct {

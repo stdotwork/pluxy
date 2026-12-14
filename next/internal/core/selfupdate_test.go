@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/selfupdate"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
@@ -163,5 +165,53 @@ func TestSelfUpdateInstalledAwaitingStartCanGoBackButNotInstallAgain(t *testing.
 	}
 	if u.task.From != "1.1.0" {
 		t.Errorf("the rollback goes from %s, want the installed 1.1.0", u.task.From)
+	}
+}
+
+func TestAnUpdateUndoneAtStartIsLoggedOnceAndShownUntilTheNextUpdate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	version, _, _ := buildinfo.Get()
+	at := time.Now().UTC().Truncate(time.Second)
+	RecordUndone(path, selfupdate.Undone{From: "1.1.0", To: version, At: at}, "pluxy 1.1.0 stopped before it had run for 1 minute after the update")
+
+	var logged strings.Builder
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	start := func() *Core {
+		c, err := Start(Options{ConfigPath: path, SafeMode: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := start()
+	var v management.CoreUpdate
+	if err := json.Unmarshal(manageCall(t, c.Management(), http.MethodGet, "/update", "").Body.Bytes(), &v); err != nil {
+		t.Fatal(err)
+	}
+	want := management.CoreUpdateDone{Action: "rollback", From: "1.1.0", To: version, At: at, Reason: "pluxy 1.1.0 stopped before it had run for 1 minute after the update"}
+	if v.Last == nil || *v.Last != want {
+		t.Fatalf("GET /update last = %+v, want %+v", v.Last, want)
+	}
+	notice := "warning: pluxy went back from 1.1.0 to " + version + " by itself on "
+	if n := c.Status().Notices; len(n) != 1 || !strings.HasPrefix(n[0], notice) || !strings.HasSuffix(n[0], want.Reason) {
+		t.Errorf("status notices = %q, want one saying %q... %q", n, notice, want.Reason)
+	}
+	c.Stop()
+	c = start()
+	t.Cleanup(c.Stop)
+	if got := strings.Count(logged.String(), notice); got != 1 {
+		t.Errorf("two starts logged the undone update %d times, want once:\n%s", got, logged.String())
+	}
+	if n := c.Status().Notices; len(n) != 1 {
+		t.Errorf("after another start the status notices are %q, want the undone update still shown", n)
+	}
+
+	c.self.mu.Lock()
+	c.self.rec.Last = &management.CoreUpdateDone{Action: management.CoreUpdateActionUpdate, From: version, To: "1.2.0", At: time.Now().UTC()}
+	c.self.mu.Unlock()
+	if n := c.Status().Notices; len(n) != 0 {
+		t.Errorf("after the next update the status notices are %q, want none", n)
 	}
 }
