@@ -1864,6 +1864,20 @@ function regValue(key: string, name: string): string | undefined {
 
 const regKeyExists = (key: string) => run("reg", ["query", key]).status === 0;
 
+function userPathHas(folder: string): boolean {
+  const norm = (s: string) =>
+    s
+      .trim()
+      .replace(/[\\/]+$/, "")
+      .toLowerCase();
+  const want = norm(folder);
+  const raw = regValue("HKCU\\Environment", "Path") ?? "";
+  return raw
+    .split(";")
+    .filter((p) => p.trim() !== "")
+    .some((p) => norm(p) === want);
+}
+
 /** The template's MANUPRODUCTKEY, `Software\<manufacturer>\<product>`; with no publisher set the manufacturer
  * is the identifier's second part. */
 const SETUP_RECORD = `HKCU\\Software\\pluxy\\${TEST_PRODUCT}`;
@@ -1989,6 +2003,7 @@ async function install() {
     const installed = runSetup(setup);
     say(`setup /S: exit ${installed.status}${installed.out ? `: ${installed.out}` : ""}`);
     check(installed.status === 0, `the setup exited with ${installed.status}: ${installed.out}`);
+    check(!userPathHas(folder), "the default silent setup added the install folder to user PATH");
 
     const files = existsSync(folder) ? readdirSync(folder).sort() : [];
     check(
@@ -2276,8 +2291,9 @@ async function install() {
     );
     check(!regKeyExists(SETUP_RECORD), "the uninstaller left the setup's record of the install folder");
 
-    const reinstalled = runSetup(setup);
+    const reinstalled = runSetup(setup, ["/ADDPATH"]);
     check(reinstalled.status === 0, `the second setup exited with ${reinstalled.status}: ${reinstalled.out}`);
+    check(userPathHas(folder), "setup /ADDPATH did not add the install folder to user PATH");
     outside = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-outside-"));
     const kept = join(outside, "keep.txt");
     writeFileSync(kept, "not the app's\n");
@@ -2317,6 +2333,7 @@ async function install() {
       !existsSync(folder),
       `the install folder is still there, holding ${existsSync(folder) ? readdirSync(folder).join(", ") : ""}`,
     );
+    check(!userPathHas(folder), "the uninstaller left the install folder in user PATH");
   } finally {
     running?.kill();
     for (const l of launches) l.kill("SIGKILL");
@@ -2327,6 +2344,7 @@ async function install() {
       if (proc.exitCode === null) await new Promise((r) => proc.once("exit", r));
     }
     await Bun.sleep(500);
+    if (existsSync(program)) run(program, ["--remove-from-path"]);
     if (existsSync(join(folder, "uninstall.exe"))) runUninstaller(folder);
     if (existsSync(folder)) removeWhenFree(folder, local);
     run("reg", ["delete", RUN_KEY, "/v", TEST_ID, "/f"]);

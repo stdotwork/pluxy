@@ -51,12 +51,22 @@
 Var PluxyStartMenu
 Var PluxySignIn
 Var PluxyBackground
+Var PluxyPath
 Var PluxyStartMenuBox
 Var PluxySignInBox
 Var PluxyBackgroundBox
+Var PluxyPathBox
 Var PluxyWasRunning
 
-Page custom PluxyChoicesPage PluxyChoicesLeave
+!macroundef MUI_PAGE_DIRECTORY
+!macro MUI_PAGE_DIRECTORY
+  !verbose push
+  !verbose ${MUI_VERBOSE}
+  !insertmacro MUI_PAGE_INIT
+  !insertmacro MUI_PAGEDECLARATION_DIRECTORY
+  !verbose pop
+  Page custom PluxyChoicesPage PluxyChoicesLeave
+!macroend
 
 Function PluxyChoicesPage
   ${GetOptions} $CMDLINE "/P" $R0
@@ -85,10 +95,15 @@ Function PluxyChoicesPage
   ${If} $PluxySignIn == 1
     ${NSD_Check} $PluxySignInBox
   ${EndIf}
-  ${NSD_CreateCheckbox} 0 64u 100% 12u "Keep pluxy running in the background, so my coding tools work with the app closed"
+  ${NSD_CreateCheckbox} 0 64u 100% 18u "Keep pluxy running in the background, so my coding tools work with the app closed"
   Pop $PluxyBackgroundBox
   ${If} $PluxyBackground == 1
     ${NSD_Check} $PluxyBackgroundBox
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 86u 100% 18u "Add pluxy to my PATH, so the pluxy command works in terminals"
+  Pop $PluxyPathBox
+  ${If} $PluxyPath == 1
+    ${NSD_Check} $PluxyPathBox
   ${EndIf}
   nsDialogs::Show
 FunctionEnd
@@ -97,6 +112,7 @@ Function PluxyChoicesLeave
   ${NSD_GetState} $PluxyStartMenuBox $PluxyStartMenu
   ${NSD_GetState} $PluxySignInBox $PluxySignIn
   ${NSD_GetState} $PluxyBackgroundBox $PluxyBackground
+  ${NSD_GetState} $PluxyPathBox $PluxyPath
 FunctionEnd
 
 ; Registers path with the Restart Manager session handle when the file exists. Sets $R9 to why
@@ -355,6 +371,16 @@ FunctionEnd
       FileOpen $R0 "$LOCALAPPDATA\${BUNDLEID}\install-choices.json" w
       FileWrite $R0 '{"keep_running":true}'
       FileClose $R0
+    ${EndIf}
+    ${If} $PluxyPath == ""
+      ${GetOptions} $CMDLINE "/ADDPATH" $R0
+      ${IfNot} ${Errors}
+        StrCpy $PluxyPath 1
+      ${EndIf}
+    ${EndIf}
+    ${If} $PluxyPath == 1
+      DetailPrint "Adding ${PRODUCTNAME} to PATH"
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --add-to-path' $R4
     ${EndIf}
     ${If} $PluxyStartMenu == 0
       !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"

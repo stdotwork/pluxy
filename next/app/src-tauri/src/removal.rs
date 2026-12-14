@@ -143,13 +143,14 @@ fn uninstaller() -> Option<PathBuf> {
 }
 
 pub fn integrations(app: &AppHandle) -> Report {
-    Report {
-        steps: vec![
-            take_out_of_pluxy(app),
-            erase_keys(app),
-            remove_sign_in_entry(app),
-        ],
-    }
+    let mut steps = vec![
+        take_out_of_pluxy(app),
+        erase_keys(app),
+        remove_sign_in_entry(app),
+    ];
+    #[cfg(windows)]
+    steps.push(remove_path_entry());
+    Report { steps }
 }
 
 fn take_out_of_pluxy(app: &AppHandle) -> Step {
@@ -234,6 +235,15 @@ fn remove_sign_in_entry(app: &AppHandle) -> Step {
             "The app was not set to open at sign-in.",
         ),
         Err(e) => step("autostart", Outcome::Failed, e),
+    }
+}
+
+#[cfg(windows)]
+fn remove_path_entry() -> Step {
+    match crate::user_path::remove_own() {
+        Ok(true) => step("path", Outcome::Done, "Removed pluxy from your PATH."),
+        Ok(false) => step("path", Outcome::Nothing, "pluxy was not on your PATH."),
+        Err(e) => step("path", Outcome::Failed, e),
     }
 }
 
