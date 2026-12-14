@@ -1837,3 +1837,72 @@ mod windows {
         );
     }
 }
+
+#[cfg(windows)]
+mod desktop_launch {
+    use super::Temp;
+    use crate::owned::windows::{pin_file, Command, Io, Kind};
+    use crate::owned::{term_group, windows::Child};
+    use std::fs::{self, File};
+    use std::path::Path;
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+
+    const HOST: &str = "PLUXY_DESKTOP_LAUNCH_TEST_HOST";
+
+    // The MSVC runtime calls this before main, so before the test harness:
+    // https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-initialization
+    #[used]
+    #[link_section = ".CRT$XCU"]
+    static RUN_HOST: extern "C" fn() = {
+        extern "C" fn run() {
+            if let Some(dir) = std::env::var_os(HOST) {
+                host(Path::new(&dir));
+                std::process::exit(0);
+            }
+        }
+        run
+    };
+
+    fn waiting(dir: &Path) -> Child {
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let exe = dir.join("waits.exe");
+        fs::copy(Path::new(&root).join("System32").join("cmd.exe"), &exe).unwrap();
+        let mut c = Command::new(pin_file(&File::open(&exe).unwrap()).unwrap(), Kind::Tool);
+        c.args(["/d", "/c", "set /p x="]).stdin(Io::Piped);
+        c.spawn().unwrap()
+    }
+
+    fn host(dir: &Path) {
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            unsafe { SetStdHandle(id, std::ptr::null_mut()) };
+        }
+        let mut child = waiting(dir);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let sent = term_group(&child);
+        let after = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+        let _ = child.kill();
+        let _ = child.wait();
+        fs::write(dir.join("result"), format!("sent={sent} stderr={after:?}")).unwrap();
+    }
+
+    #[test]
+    fn a_desktop_launch_keeps_no_standard_handles_after_ending_a_childs_group() {
+        use std::os::windows::process::CommandExt;
+        let t = Temp::new("desktop-launch");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(HOST, &t.0)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(windows_sys::Win32::System::Threading::DETACHED_PROCESS)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        assert_eq!(
+            fs::read_to_string(t.0.join("result")).unwrap(),
+            "sent=true stderr=0x0"
+        );
+    }
+}
