@@ -184,17 +184,19 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    #[cfg(not(windows))]
-    let want: Vec<&str> = CONTRACT_ENV.to_vec();
+    let mut want: Vec<&str> = CONTRACT_ENV.to_vec();
+    want.extend(
+        crate::program::ToolEnv::folders()
+            .into_iter()
+            .map(|(k, _)| k),
+    );
     #[cfg(windows)]
-    let want: Vec<&str> = {
-        let mut w = CONTRACT_ENV.to_vec();
-        w.extend(SYSTEM_ENV.iter().copied().filter(|k| {
+    want.extend(
+        SYSTEM_ENV.iter().copied().filter(|k| {
             std::env::var_os(k).is_some_and(|v| std::path::Path::new(&v).is_absolute())
-        }));
-        w.sort();
-        w
-    };
+        }),
+    );
+    want.sort();
     require(env == want, format!("the tool's environment: {env:?}"))?;
     #[cfg(windows)]
     for k in SYSTEM_ENV {
