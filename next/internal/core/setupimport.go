@@ -150,7 +150,7 @@ func (c *Core) importCPA(req management.SetupImportRequest, taking string, turne
 				return management.ImportReport{}, &editError{http.StatusInternalServerError, "internal", err.Error()}
 			}
 		}
-		if err := c.writeConfigIf(check, "management API: CLIProxyAPI import", merge); err != nil {
+		if err := c.writeConfigIf(check, "imported a CLIProxyAPI setup", merge); err != nil {
 			var ee *editError
 			if errors.As(err, &ee) {
 				return management.ImportReport{}, ee

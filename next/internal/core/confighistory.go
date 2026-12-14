@@ -42,7 +42,29 @@ type historyFile struct {
 }
 
 func (f historyFile) entry() management.ConfigHistoryEntry {
-	return management.ConfigHistoryEntry{ID: f.ID, At: f.At, By: f.By, Why: f.Why, Hash: f.Hash, Sections: f.Sections}
+	why := strings.TrimPrefix(f.Why, "management API: ")
+	if n, ok := strings.CutPrefix(why, "restoring config revision "); ok {
+		why = "restored revision " + n
+	}
+	return management.ConfigHistoryEntry{ID: f.ID, At: f.At, By: f.By, Why: why, Hash: f.Hash, Sections: f.Sections}
+}
+
+const settingsNamedInWhy = 3
+
+func settingsWhy(changes []configdoc.Change) string {
+	var names []string
+	for _, ch := range changes {
+		if n := ch.Name(); !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	switch {
+	case len(names) == 0:
+		return "changed settings"
+	case len(names) > settingsNamedInWhy:
+		return fmt.Sprintf("changed %s and %d more", strings.Join(names[:settingsNamedInWhy], ", "), len(names)-settingsNamedInWhy)
+	}
+	return "changed " + strings.Join(names, ", ")
 }
 
 type configHistory struct {
@@ -244,7 +266,7 @@ func (c *Core) handleConfigHistory(m *server.Management) {
 			return
 		}
 		changed := false
-		err := c.writeConfigFor(r, fmt.Sprintf("restoring config revision %d", f.ID), func(cur []byte) ([]byte, error) {
+		err := c.writeConfigFor(r, fmt.Sprintf("restored revision %d", f.ID), func(cur []byte) ([]byte, error) {
 			old, err := configdoc.Parse([]byte(f.Content), c.isYAML())
 			if err != nil {
 				return nil, &editError{http.StatusInternalServerError, "internal", fmt.Sprintf("revision %d cannot be read: %v", f.ID, err)}
