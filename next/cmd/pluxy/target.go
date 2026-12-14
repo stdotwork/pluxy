@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,7 @@ const fromConfig = "config"
 const fromLocal = "local"
 
 type where struct {
+	command          commandWords
 	configFlag       string
 	urlFlag, keyFlag string
 	urlSet, keySet   bool
@@ -380,6 +382,22 @@ func pickConfig(w where) (string, configSource, error) {
 	if err == nil && exists(path) {
 		return path, src, nil
 	}
+	other := "--url and --key"
+	if w.local {
+		other = "--key"
+	}
+	app, aerr := home.AppCoreConfig(w.getenv)
+	if err == nil && !w.local && aerr == nil && exists(app) {
+		msg := fmt.Sprintf("no core to call: pluxy's home for this terminal, %s, has no pluxy (it holds no %s). "+
+			"The desktop app runs a pluxy of its own; to call it, run: %s. "+
+			"To start that pluxy while the app does not run it: pluxy serve -config %s. "+
+			"To make a separate pluxy in this terminal's home instead: pluxy init; or pass --config <file>, or %s",
+			filepath.Dir(path), filepath.Base(path), withConfig(w.command, app), quoteArg(app), other)
+		if ignored := ignoredFolderConfig(path); ignored != "" {
+			msg += fmt.Sprintf(". %s, in this folder, is not used unless you pass --config config.json", ignored)
+		}
+		return "", 0, noConfigError{path, msg}
+	}
 	var b strings.Builder
 	if w.local {
 		b.WriteString("no management key: none was given with --key or PLUXY_MANAGEMENT_KEY, and ")
@@ -397,11 +415,6 @@ func pickConfig(w where) (string, configSource, error) {
 	if ignored := ignoredFolderConfig(path); ignored != "" {
 		fmt.Fprintf(&b, "; %s, in this folder, is not used unless you pass --config config.json", ignored)
 	}
-	other := "--url and --key"
-	if w.local {
-		other = "--key"
-	}
-	app, aerr := home.AppCoreConfig(w.getenv)
 	if aerr != nil || !exists(app) {
 		if w.local {
 			fmt.Fprintf(&b, ". Start pluxy with pluxy serve, which writes its first config in pluxy's home (pluxy init writes it without starting), or pass --config <file>, or %s", other)
@@ -417,6 +430,34 @@ func pickConfig(w where) (string, configSource, error) {
 		return "", 0, notFoundError{b.String()}
 	}
 	return "", 0, noConfigError{path, b.String()}
+}
+
+type commandWords struct {
+	words string
+	args  []string
+}
+
+func commandLine(cmd *command, pos []string) commandWords {
+	fixed := pos
+	if cmd.verbatimAfter > 0 && len(pos) > cmd.verbatimAfter {
+		fixed = pos[:cmd.verbatimAfter]
+	}
+	args := make([]string, 0, len(pos)+1)
+	if slices.ContainsFunc(fixed, func(a string) bool { return strings.HasPrefix(a, "-") }) {
+		args = append(args, "--")
+	}
+	return commandWords{words: cmd.words, args: append(args, pos...)}
+}
+
+func withConfig(command commandWords, config string) string {
+	if command.words == "" {
+		return "the same command with --config " + quoteArg(config)
+	}
+	line := "pluxy " + command.words + " --config " + quoteArg(config)
+	for _, a := range command.args {
+		line += " " + quoteArg(a)
+	}
+	return line
 }
 
 func quoteArg(s string) string {
