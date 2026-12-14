@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { type Account, type ClientKey, problem, runningExtensions, type Status } from "../api";
+import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
@@ -41,6 +41,7 @@ import {
 } from "./home.helpers";
 import { Activity } from "./homeActivity";
 import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
+import { NotSignedIn, notSignedIn } from "./notSignedIn";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
 
@@ -155,6 +156,7 @@ function useOnce() {
   const { api } = useKit();
   const [setup, setSetup] = useState<Setup>();
   const [keys, setKeys] = useState<ClientKey[]>();
+  const [packages, setPackages] = useState<Package[]>();
   useEffect(() => {
     let live = true;
     api.setup().then((r) => {
@@ -163,11 +165,14 @@ function useOnce() {
     api.clientKeys().then((r) => {
       if (live && problem(r) === undefined) setKeys(r.body?.keys);
     });
+    api.packages().then((r) => {
+      if (live && problem(r) === undefined) setPackages(r.body?.packages);
+    });
     return () => {
       live = false;
     };
   }, [api]);
-  return { setup, keys };
+  return { setup, keys, packages };
 }
 
 function useNow(every = 15_000) {
@@ -368,7 +373,7 @@ export function HomePage() {
   const p = usePrivacy();
   const naming = useNaming();
   const { round, run, again } = useRound();
-  const { setup, keys } = useOnce();
+  const { setup, keys, packages } = useOnce();
   const [view, setView] = usePref<QuotaView>(VIEW_PREF, isQuotaView, "provider");
   const [refreshed, setRefreshed] = useState(0);
   const now = useNow(30_000);
@@ -514,6 +519,7 @@ export function HomePage() {
           )
         )}
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
+        <NotSignedIn services={notSignedIn(packages, list)} />
         <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
           <header class="home-section-head">
             <h2 class="home-section-title">{t("quota")}</h2>
