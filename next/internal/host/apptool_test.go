@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 )
 
 const fakeAppToolSrc = `package main
@@ -598,6 +600,10 @@ func TestAppTool(t *testing.T) {
 
 	t.Run("happy_env_and_stderr", func(t *testing.T) {
 		t.Setenv("PLUXY_HOST_LEAK_CHECK", "should-not-leak")
+		for _, name := range toolenv.Names {
+			t.Setenv(name, "")
+			os.Unsetenv(name)
+		}
 		tool, logBuf := newFakeTool(t, binPath, "test/happy")
 		out, err := tool.Call(context.Background(), "echo", map[string]any{"hello": "world"}, nil)
 		if err != nil {

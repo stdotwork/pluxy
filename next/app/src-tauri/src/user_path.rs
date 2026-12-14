@@ -22,6 +22,7 @@ pub fn parse_action(args: impl IntoIterator<Item = OsString>) -> Option<Action> 
     }
 }
 
+#[cfg(any(windows, test))]
 fn normalize(entry: &str) -> String {
     let trimmed = entry.trim();
     let stripped = if trimmed.len() == 3
@@ -36,6 +37,7 @@ fn normalize(entry: &str) -> String {
     stripped.to_lowercase()
 }
 
+#[cfg(any(windows, test))]
 pub fn add_entry(current: &str, dir: &str) -> Option<String> {
     let want = normalize(dir);
     if want.is_empty() {
@@ -57,6 +59,7 @@ pub fn add_entry(current: &str, dir: &str) -> Option<String> {
     }
 }
 
+#[cfg(any(windows, test))]
 pub fn remove_entry(current: &str, dir: &str) -> Option<String> {
     let want = normalize(dir);
     if want.is_empty() {
