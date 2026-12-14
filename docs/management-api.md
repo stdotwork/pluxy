@@ -1965,6 +1965,13 @@ These are not management calls, but `GET /route` and `GET /usage/events` use the
 - A client request body may be at most 24 MiB (413). On a Responses WebSocket a larger message
   closes the socket (close code 1009), and a turn whose conversation, merged with the socket's earlier
   turns, is larger gets an `error` message with status 413, and the socket stays open.
+- A Responses WebSocket turn that fails after the socket was accepted and gets no `error` message
+  (an upstream or extension failure, a timeout, a rate limit that waiting can fix) sends a
+  `response.failed` event for the turn, with the response `id` of its `response.created` (a new one
+  when the turn failed before any event), `status` `failed` and an `error` of `code`, `message` and,
+  with `routing.explain`, `pluxy`, and then closes the socket with code 1011. The `code` is
+  `rate_limit_exceeded` for a rate limit and `server_error` for every other failure, codes
+  Codex retries; the message ends with pluxy's own code and the trace ID.
 - Once a request has gone to an account, its reply has `X-Pluxy-Account` (its public ID),
   `X-Pluxy-Provider`, `X-Pluxy-Model` (the name sent upstream, left out for an endpoint that takes no
   model) and `X-Pluxy-Attempts`. An error from an account's refusal carries them too, for the last
@@ -2032,7 +2039,7 @@ same lists in its own log line for the error.
   `Retry-After`. On a Responses WebSocket the same error comes as an `error` message, with
   `Retry-After` or `X-Should-Retry` in its `headers`, before the socket closes, and so does a plain 429
   that stops the client, as over HTTP;
-  with `retryable` the socket closes without a message. While any account can still serve the
+  with `retryable` the turn gets a `response.failed` event (see above) and the socket closes. While any account can still serve the
   request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
   stays).

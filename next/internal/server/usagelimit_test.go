@@ -308,8 +308,8 @@ func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T
 			}
 			_, data, err := c.Read(ctx)
 			if !tc.message {
-				if err == nil {
-					t.Fatalf("WebSocket message %s, want the socket closed without one", data)
+				if err != nil || !strings.Contains(string(data), `"type":"response.failed"`) || !strings.Contains(string(data), `"code":"rate_limit_exceeded"`) {
+					t.Fatalf("WebSocket message %s (%v), want a response.failed the client retries", data, err)
 				}
 				return
 			}
