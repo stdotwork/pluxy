@@ -81,6 +81,7 @@ type Server struct {
 	listings    int
 	listHeaders []http.Header
 	siwc        []url.Values
+	siwcTokens  map[string]bool
 	hangs       map[string]chan struct{}
 	block       chan struct{}
 	started     chan struct{}
@@ -133,6 +134,7 @@ func Start() *Server {
 	s := &Server{
 		codes: map[string]codeGrant{}, devices: map[string]*device{}, refresh: map[string]bool{},
 		access: map[string]string{}, redeemed: map[string]string{}, hangs: map[string]chan struct{}{}, started: make(chan struct{}),
+		siwcTokens: map[string]bool{},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/authorize", s.authorize)
@@ -406,6 +408,7 @@ func (s *Server) siwcToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := s.issueLocked()
+	s.siwcTokens[t.AccessToken] = true
 	t.Scope = SIWCScope
 	if s.SIWCGrantScope != "" {
 		t.Scope = s.SIWCGrantScope
@@ -420,6 +423,7 @@ func (s *Server) SIWCGrant() (access, refresh string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.issueLocked()
+	s.siwcTokens[t.AccessToken] = true
 	return t.AccessToken, t.RefreshToken
 }
 
@@ -732,6 +736,7 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	s.listings++
 	s.listHeaders = append(s.listHeaders, r.Header.Clone())
 	behaviour, known := s.access[tok]
+	siwc := s.siwcTokens[tok]
 	s.mu.Unlock()
 	if behaviour == "refused" {
 		refusedToken(w)
@@ -739,6 +744,14 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	}
 	if !known {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "Incorrect API key provided", "type": "invalid_request_error", "code": "invalid_api_key"}})
+		return
+	}
+	if r.URL.Path == "/models" && siwc {
+		catalog := s.Catalog
+		if catalog == nil {
+			catalog = []map[string]any{CatalogEntry("gpt-codextest", 0)}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"models": catalog})
 		return
 	}
 	if r.URL.Path == "/backend-api/codex/models" && s.Catalog != nil {

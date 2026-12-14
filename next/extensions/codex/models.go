@@ -64,6 +64,8 @@ func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, 
 	switch {
 	case a.subscription:
 		fetch = fetchCodexModels
+	case a.siwc:
+		fetch = fetchSIWCModels
 	case call.Account.Credential.Kind == protocol.CredentialAPIKey:
 		fetch = fetchAPIKeyModels
 	default:
@@ -164,7 +166,11 @@ func readModelList(ctx context.Context, endpoint string, query url.Values, s set
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+a.token)
-	setIdentity(req.Header, nil, s, a)
+	if a.siwc {
+		req.Header.Set("User-Agent", siwcUserAgent(s))
+	} else {
+		setIdentity(req.Header, nil, s, a)
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -243,20 +249,49 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 	if failure != "" {
 		return modelReadFailure(ctx, call, failure)
 	}
+	c, err := readCatalog(raw, a.planType, builtin, false)
+	if err != nil {
+		return modelReadFailure(ctx, call, "the reply was not valid JSON")
+	}
+	if len(c.models) == 0 {
+		return modelReadFailure(ctx, call, "the list holds no model for the account")
+	}
+	rememberShapes(call.Account.ID, c.entries)
+	modelLog.OK(call.Account.ID)
+	return withImageModels(c.models, c.seen), true
+}
 
+func fetchSIWCModels(ctx context.Context, call sdk.ModelsCall, s settings, a account, builtin []protocol.Model) ([]protocol.Model, bool) {
+	raw, failure := readModelList(ctx, baseURL(s, a)+"/models", nil, s, a)
+	if failure != "" {
+		return modelReadFailure(ctx, call, failure)
+	}
+	c, err := readCatalog(raw, a.planType, builtin, true)
+	if err != nil {
+		return modelReadFailure(ctx, call, "the reply was not valid JSON")
+	}
+	if len(c.models) == 0 {
+		return modelReadFailure(ctx, call, "the list holds no model for the account")
+	}
+	modelLog.OK(call.Account.ID)
+	return c.models, true
+}
+
+type catalog struct {
+	models  []protocol.Model
+	entries []accountEntry
+	seen    map[string]bool
+}
+
+func readCatalog(raw []byte, plan string, builtin []protocol.Model, siwc bool) (catalog, error) {
 	var payload struct {
 		Models []json.RawMessage `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return modelReadFailure(ctx, call, "the reply was not valid JSON")
+		return catalog{}, err
 	}
-
-	plan := strings.ToLower(strings.TrimSpace(a.planType))
-	var (
-		models  []protocol.Model
-		seen    = make(map[string]bool)
-		entries []accountEntry
-	)
+	plan = strings.ToLower(strings.TrimSpace(plan))
+	c := catalog{seen: make(map[string]bool)}
 	for _, entry := range payload.Models {
 		var item struct {
 			Slug             string   `json:"slug"`
@@ -265,12 +300,16 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 			ContextWindow    int      `json:"context_window"`
 			InputModalities  []string `json:"input_modalities"`
 			AvailableInPlans []string `json:"available_in_plans"`
+			Visibility       string   `json:"visibility"`
 		}
 		if json.Unmarshal(entry, &item) != nil {
 			continue
 		}
 		slug := strings.TrimSpace(item.Slug)
-		if slug == "" || seen[slug] {
+		if slug == "" || c.seen[slug] {
+			continue
+		}
+		if siwc && (item.Visibility != "list" || imageModel(slug) != "") {
 			continue
 		}
 		if plan != "" && len(item.AvailableInPlans) > 0 {
@@ -281,8 +320,8 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 				continue
 			}
 		}
-		seen[slug] = true
-		entries = append(entries, accountEntry{slug: slug, raw: entry})
+		c.seen[slug] = true
+		c.entries = append(c.entries, accountEntry{slug: slug, raw: entry})
 		var modalities []string
 		for _, m := range item.InputModalities {
 			if m = strings.TrimSpace(m); m != "" {
@@ -297,15 +336,10 @@ func fetchCodexModels(ctx context.Context, call sdk.ModelsCall, s settings, a ac
 			ContextLength:   max(item.ContextWindow, 0),
 			InputModalities: modalities,
 		}
-		if native := (protocol.NativeModel{Format: protocol.NativeModelsCodex, Entry: entry}); native.Valid() {
+		if native := (protocol.NativeModel{Format: protocol.NativeModelsCodex, Entry: entry}); !siwc && native.Valid() {
 			m.Native = &native
 		}
-		models = append(models, fillFromBuiltin(m, builtin))
+		c.models = append(c.models, fillFromBuiltin(m, builtin))
 	}
-	if len(models) == 0 {
-		return modelReadFailure(ctx, call, "the list holds no model for the account")
-	}
-	rememberShapes(call.Account.ID, entries)
-	modelLog.OK(call.Account.ID)
-	return withImageModels(models, seen), true
+	return c, nil
 }
