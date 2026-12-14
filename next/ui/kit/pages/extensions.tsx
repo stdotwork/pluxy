@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Package, Registry, UpdatesReply } from "../api";
-import { Button, clockText, Empty, Tabs } from "../base";
+import { Button, clockText, Empty, StateChip, Tabs } from "../base";
 import { AddFromDialog } from "../extensions/addFrom";
 import {
   catalog,
@@ -69,6 +69,7 @@ const t = strings("extensions", {
   listsRead: "Lists: {names}",
   listFailed: "Could not read the list {name}: {error}",
   listsFailed: "Could not read the extension lists: {error}",
+  fromHome: "From your home",
 });
 
 const POLL_MS = 5_000;
@@ -182,7 +183,10 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean }) {
             {t("updateTo", { version: p.update })}
           </Button>
         ) : p ? (
-          <PackageState pkg={p} />
+          <>
+            {p.home && <StateChip tone="info">{t("fromHome")}</StateChip>}
+            <PackageState pkg={p} />
+          </>
         ) : newest ? (
           <>
             <Button

@@ -940,3 +940,33 @@ test("moving to another extension's address shows that extension", async () => {
   await settle();
   expect(title(m.root)).toBe("Sunset themes");
 });
+
+test("an extension its home has is From your home here: its page says where to change it, and offers only pin", async () => {
+  const w = world({
+    hash: CLAUDE,
+    packages: [claude({ home: "Desk home", update: "1.5.0", previous: { version: "1.3.0" } })],
+    registries: [],
+  });
+  const m = await w.mount(<ExtensionPage />);
+  expect(stateOf(m.root)).toBe("On");
+  expect(callout(m.root)?.textContent).toBe(
+    "From your homeManaged on your home Desk home. Turn it on or off, update or remove it there.",
+  );
+  expect(m.text()).toContain("Managed on your home Desk home. Turn it on or off, update or remove it there.");
+  const buttons = all(m.root, "button").map((b) => b.textContent);
+  expect(buttons).toEqual(["Keep this version"]);
+  expect(hasButton(m.root, "Update to 1.5.0")).toBe(false);
+  expect(hasButton(m.root, "Turn off")).toBe(false);
+  expect(hasButton(m.root, "Go back to 1.3.0")).toBe(false);
+  expect(m.text()).not.toContain("Remove it");
+  expect(w.sent("POST", "/packages")).toHaveLength(0);
+  expect(w.sent("DELETE", "/packages")).toHaveLength(0);
+});
+
+test("a device with no home over an extension keeps all its controls", async () => {
+  const w = world({ hash: CLAUDE, packages: [claude({ update: "1.5.0" })], registries: [] });
+  const m = await w.mount(<ExtensionPage />);
+  expect(m.text()).not.toContain("From your home");
+  expect(hasButton(m.root, "Update to 1.5.0")).toBe(true);
+  expect(hasButton(m.root, "Turn off")).toBe(true);
+});

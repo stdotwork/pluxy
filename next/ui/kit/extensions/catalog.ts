@@ -501,7 +501,7 @@ const byTrustThenTitle = (a: Entry, b: Entry) =>
 export function sections(entries: readonly Entry[]): Sections {
   const installed = entries.filter((e) => e.installed);
   return {
-    updates: installed.filter((e) => e.installed?.update).sort(byTitle),
+    updates: installed.filter((e) => e.installed?.update && !e.installed.home).sort(byTitle),
     installed: installed.sort(byTitle),
     available: entries.filter((e) => !e.installed).sort(byTrustThenTitle),
   };

@@ -139,6 +139,7 @@ type Package struct {
 	State         string         `json:"state"`
 	Error         string         `json:"error,omitempty"`
 	Update        string         `json:"update,omitempty"`
+	Home          string         `json:"home,omitempty"`
 }
 
 type PackageUpdate struct {

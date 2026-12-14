@@ -101,6 +101,7 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 		v.Previous = &prev
 	}
 	v.Update = c.offered(p)
+	v.Home = c.homeOfPackage(p.ID)
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 		v.Permissions, v.Settings, v.ReadsPrompt = d.Permissions, d.Settings, d.ReadsPrompt

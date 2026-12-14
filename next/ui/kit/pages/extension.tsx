@@ -118,6 +118,8 @@ const t = strings("extension", {
   kindHooks: "Checks on each request",
   kindCards: "Cards for pluxy's pages",
   kindThemes: "Themes for pluxy's look",
+  fromHome: "From your home",
+  managedOnHome: "Managed on your home {home}. Turn it on or off, update or remove it there.",
   list: "{list} and {last}",
 });
 
@@ -499,6 +501,7 @@ function More(props: { pkg: Package; status?: Status; call: ReturnType<typeof us
   const c = props.call;
   const canPin =
     !p.trial && (p.source?.kind === "registry" || p.source?.kind === "url" || p.source?.kind === "github");
+  const canRollBack = !!p.previous && !p.home;
   return (
     <details class="ext-more card" data-part="ext-more">
       <summary>
@@ -519,7 +522,7 @@ function More(props: { pkg: Package; status?: Status; call: ReturnType<typeof us
             </div>
           ))}
         </dl>
-        {(canPin || p.previous) && (
+        {(canPin || canRollBack) && (
           <div class="ext-more-actions">
             {canPin && (
               <div class="ext-action">
@@ -536,7 +539,7 @@ function More(props: { pkg: Package; status?: Status; call: ReturnType<typeof us
                 <span class="muted">{p.pinned ? t("unpinLine") : t("pinLine")}</span>
               </div>
             )}
-            {p.previous && (
+            {canRollBack && p.previous && (
               <div class="ext-action">
                 <Button
                   size="small"
@@ -606,7 +609,7 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
     version ? t("version", { version }) : "",
   ].filter(Boolean);
 
-  const actions = p ? (
+  const actions = p?.home ? undefined : p ? (
     p.trial ? (
       <>
         <Button
@@ -749,6 +752,7 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
       </header>
       {call.error && <Notice tone="danger">{call.error}</Notice>}
       {installer.error && <Notice tone="danger">{installer.error}</Notice>}
+      {p?.home && <Callout tone="info" title={t("fromHome")} line={t("managedOnHome", { home: p.home })} />}
       {p?.revoked ? (
         <Callout tone="bad" title={t("revokedTitle")} line={p.revoked} />
       ) : p && troubled(p) && problemTitle ? (
@@ -758,13 +762,13 @@ function Loaded(props: { entry: Entry; status?: Status; reload: () => void }) {
           line={
             <>
               {p.error ? `${p.error} ` : ""}
-              {t("troubleFix")}
+              {p.home ? null : t("troubleFix")}
             </>
           }
         />
-      ) : p?.trial ? (
+      ) : p?.trial && !p.home ? (
         <Callout tone="info" title={t("trialTitle")} line={t("trialLine")} />
-      ) : p?.update && !p.pinned ? (
+      ) : p?.update && !p.pinned && !p.home ? (
         <Callout
           tone="info"
           title={t("updateTitle", { version: p.update })}

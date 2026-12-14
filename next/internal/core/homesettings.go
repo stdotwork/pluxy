@@ -180,15 +180,22 @@ func refuseHomeSettingsEdit(home string, before, after *server.Config) error {
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf("routing, fallback chains and model names are managed on your home %s while this pluxy is linked to it: change them there", home)}
 }
 
-func (c *Core) refuseHomePackage(id string) error {
+func (c *Core) homeOfPackage(id string) string {
 	home, linked := c.linkedHome()
 	if !linked {
-		return nil
+		return ""
 	}
 	for _, p := range c.node.HomeSettings().Packages {
 		if p.ID == id {
-			return fmt.Errorf("%w: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, id, home)
+			return home
 		}
+	}
+	return ""
+}
+
+func (c *Core) refuseHomePackage(id string) error {
+	if home := c.homeOfPackage(id); home != "" {
+		return fmt.Errorf("%w: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, id, home)
 	}
 	return nil
 }

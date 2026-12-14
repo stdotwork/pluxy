@@ -312,6 +312,11 @@ enable, disable or remove it. An extension the device has that the home never ha
 device's own, on or off as it was. The device never removes an extension because of the home. When
 the link ends, each extension keeps the on or off state it has then.
 
+On the device, the panel and the app list an extension the home has as From your home, and its page
+says it is managed on the home: they offer no turn on or off, update, remove, keep or rollback for it,
+and only pin and unpin, which stay the device's own. `GET /packages` gives such a package `home`, the
+home's name.
+
 ## Addresses and transport
 
 A device sends its token over `https` with the usual certificate checks, or over plain `http` only

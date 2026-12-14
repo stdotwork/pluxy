@@ -269,6 +269,12 @@ func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
 		p, ok := devicePackage(t, dev.base, extra)
 		return ok && p.Enabled
 	}
+	if p, ok := devicePackage(t, dev.base, extra); !ok || p.Home != homeName {
+		t.Errorf("GET /packages on the device names %q as the extension's home = %+v, want %q", p.Home, p, homeName)
+	}
+	if p, ok := devicePackage(t, home.base, extra); !ok || p.Home != "" {
+		t.Errorf("GET /packages on the home names %q as the extension's home, want none", p.Home)
+	}
 
 	if r := home.cli(t, "ext", "disable", extra); r.code != 0 {
 		t.Fatalf("pluxy ext disable %s on the home: %+v", extra, r)
@@ -297,6 +303,9 @@ func TestADeviceFollowsItsHomesPackagesEvenWhenItAlreadyRunsThem(t *testing.T) {
 		p, ok := devicePackage(t, dev.base, extra)
 		return ok && !p.Enabled
 	})
+	if p, _ := devicePackage(t, dev.base, extra); p.Home != "" {
+		t.Errorf("the device still names %q as the home of an extension its home removed", p.Home)
+	}
 	if r := dev.cli(t, "ext", "enable", extra); r.code != 0 {
 		t.Errorf("pluxy ext enable %s on the device after its home removed it: %+v, want it to be the device's own", extra, r)
 	}
