@@ -286,6 +286,9 @@ type Account struct {
 	Check *AccountCheck `json:"check,omitempty"`
 
 	Quota *QuotaReply `json:"quota,omitempty"`
+	// NoQuota is why the account has no quota reading to give, when its provider said so on a
+	// recent read: an account with it set is not worth asking GET /accounts/{id}/quota for.
+	NoQuota string `json:"no_quota,omitempty"`
 }
 
 const (
