@@ -125,10 +125,12 @@ export function reasonCounts(events: UsageEvent[]): { group: FailureGroup; count
 
 const SHOW = 50;
 
-export function endWhen(time: string, now: number = Date.now()): string {
+export function endWhen(time: string, now: number = Date.now(), locale?: string): string {
   const at = Date.parse(time);
   if (Number.isNaN(at)) return time;
-  return daysFrom(at, now) === 0 ? t("endToday", { time: formatTime(at, "clock") }) : clockText(at, now);
+  return daysFrom(at, now) === 0
+    ? t("endToday", { time: formatTime(at, "clock", locale) })
+    : clockText(at, now, locale);
 }
 
 interface List {

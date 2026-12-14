@@ -23,8 +23,11 @@ key in a window of its own. With "Keep the key on this device" ticked, the key g
 computer's keyring: the Secret Service on Linux (such as GNOME Keyring or KWallet), the Keychain on
 macOS, the Credential Manager on Windows, as an item named after the core's mode and address, of a
 service named after the app's identifier (`dev.pluxy.desktop`, or `dev.pluxy.desktop.local` for
-the local build), so the two never share a key. `connection.json` in the app's config folder then
-says only that the key is in the keyring.
+the local build), so the two never share a key. `connection.json` then says only that the key is in
+the keyring. It sits in a folder named after that identifier: `$XDG_CONFIG_HOME/dev.pluxy.desktop/`
+on Linux (`~/.config/dev.pluxy.desktop/` when `XDG_CONFIG_HOME` is not set),
+`~/Library/Application Support/dev.pluxy.desktop/` on macOS and `%LOCALAPPDATA%\dev.pluxy.desktop\`
+on Windows.
 
 Where there is no keyring the app can use (on Linux: no session bus, no Secret Service on it, or a
 Secret Service with no keyring to keep keys in), the key goes into `connection.json` itself, a file
