@@ -925,24 +925,20 @@ func (c *call) attempts() llm.Event {
 	}
 }
 
-func (c *call) usageLimit(e *llm.Error) *llm.Error {
-	r := c.r
-	if r.cfg.QuotaResponseMode == QuotaRetryable || e == nil || len(c.capable) == 0 ||
+func (c *call) quotaOutUntil(e *llm.Error, now time.Time) (reset time.Time, window int64, cause *llm.Error, provider string, ok bool) {
+	if e == nil || len(c.capable) == 0 ||
 		e.Code != llm.CodeQuota && e.Code != llm.CodeRateLimit && e.Status != http.StatusTooManyRequests {
-		return nil
+		return
 	}
-	now := r.now()
-	var reset time.Time
-	var window int64
-	var cause *llm.Error
-	provider, serving := "", false
+	r := c.r
+	serving := false
 	for _, t := range c.capable {
 		if r.state.IsBanned(t.a.ID) {
 			continue
 		}
-		until, w, why, ok := r.state.quotaOut(t.a, t.model, now)
-		if !ok {
-			return nil
+		until, w, why, out := r.state.quotaOut(t.a, t.model, now)
+		if !out {
+			return time.Time{}, 0, nil, "", false
 		}
 		if reset.IsZero() || until.Before(reset) {
 			reset, window, cause = until, w, why
@@ -953,7 +949,17 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 			provider = ""
 		}
 	}
-	if !serving {
+	return reset, window, cause, provider, serving
+}
+
+func (c *call) usageLimit(e *llm.Error) *llm.Error {
+	r := c.r
+	if r.cfg.QuotaResponseMode == QuotaRetryable {
+		return nil
+	}
+	now := r.now()
+	reset, window, cause, provider, ok := c.quotaOutUntil(e, now)
+	if !ok {
 		return nil
 	}
 	wait := (reset.Sub(now) + time.Millisecond - 1).Milliseconds()

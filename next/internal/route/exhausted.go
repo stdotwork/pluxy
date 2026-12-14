@@ -37,7 +37,11 @@ func (c *call) exhausted(e *llm.Error) *llm.Exhausted {
 			soonest = until
 		}
 	}
-	return &llm.Exhausted{At: now, Until: soonest}
+	retryable := false
+	if r.cfg.QuotaResponseMode == QuotaRetryable && !soonest.IsZero() {
+		_, _, _, _, retryable = c.quotaOutUntil(e, now)
+	}
+	return &llm.Exhausted{At: now, Until: soonest, Retryable: retryable}
 }
 
 func WaitCannotHelp(e *llm.Error) bool {
@@ -45,5 +49,12 @@ func WaitCannotHelp(e *llm.Error) bool {
 		return false
 	}
 	x := e.Exhausted
-	return x.Until.IsZero() || x.Until.Sub(x.At) > usageLimitMinReset
+	return !x.Retryable && (x.Until.IsZero() || x.Until.Sub(x.At) > usageLimitMinReset)
+}
+
+func RetryableUntil(e *llm.Error) (time.Time, bool) {
+	if e == nil || e.Exhausted == nil || !e.Exhausted.Retryable {
+		return time.Time{}, false
+	}
+	return e.Exhausted.Until, true
 }

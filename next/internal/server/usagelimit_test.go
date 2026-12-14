@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func usageLimitError() *llm.Error {
@@ -250,6 +251,83 @@ func TestQuotaResetOnWebSocketLeavesRetryAfterOutWhenWaitingCannotHelp(t *testin
 	chatFormat.writeError(w, e)
 	if w.Header().Get("Retry-After") != "" || w.Header().Get("X-Should-Retry") != "false" {
 		t.Errorf("HTTP headers = %v, want the same rule as the WebSocket", w.Header())
+	}
+}
+
+func retryableFarError(until time.Duration, retryable bool) *llm.Error {
+	at := time.Now()
+	x := &llm.Exhausted{At: at, Retryable: retryable}
+	if until > 0 {
+		x.Until = at.Add(until)
+	}
+	return &llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "model_cooldown", Message: "every account is cooling down",
+		RetryAfterMS: until.Milliseconds(), Exhausted: x}
+}
+
+func TestRetryableQuotaModeRepliesAllowRetryOnEveryFormat(t *testing.T) {
+	for name, f := range map[string]clientFormat{"chat": chatFormat, "responses": responsesFormat, "gemini": geminiFormat, "messages": messagesFormat} {
+		for _, tc := range []struct {
+			what                 string
+			e                    *llm.Error
+			wantRetry, wantAfter string
+		}{
+			{"retryable, reset 3 hours away", retryableFarError(3*time.Hour, true), "true", "10800"},
+			{"retryable, reset 90 seconds away", retryableFarError(90*time.Second, true), "true", "90"},
+			{"retryable, a person must act", retryableFarError(0, false), "false", ""},
+			{"usage-limit, reset 3 hours away", retryableFarError(3*time.Hour, false), "false", ""},
+		} {
+			w := httptest.NewRecorder()
+			f.writeError(w, tc.e)
+			if w.Code != 429 || w.Header().Get("X-Should-Retry") != tc.wantRetry || w.Header().Get("Retry-After") != tc.wantAfter {
+				t.Errorf("%s, %s: status %d, X-Should-Retry %q, Retry-After %q; want 429, %q and %q", name, tc.what, w.Code,
+					w.Header().Get("X-Should-Retry"), w.Header().Get("Retry-After"), tc.wantRetry, tc.wantAfter)
+			}
+			if strings.Contains(w.Body.String(), "resets_at") {
+				t.Errorf("%s, %s: body names a reset: %s", name, tc.what, w.Body)
+			}
+		}
+	}
+}
+
+func TestRetryableQuotaModeClampsAnAbsurdlyFarReset(t *testing.T) {
+	e := retryableFarError(0, true)
+	e.Exhausted.Until = time.Unix(1<<62, 0)
+	w := httptest.NewRecorder()
+	chatFormat.writeError(w, e)
+	if got, want := w.Header().Get("Retry-After"), strconv.FormatInt(int64(sdk.MaxRetryAfter/time.Second), 10); got != want {
+		t.Errorf("Retry-After = %q, want %q (sdk.MaxRetryAfter)", got, want)
+	}
+}
+
+func TestServerErrorGetsNoRetryHeadersInRetryableMode(t *testing.T) {
+	attempt := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}}}}
+	}
+	cfg := route.Config{QuotaResponseMode: route.QuotaRetryable}
+	router, err := route.New(cfg, []route.Account{{ID: "a"}}, attempt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}, Routing: cfg}, Router: router, Attempt: attempt}}, nil))
+	t.Cleanup(srv.Close)
+	for range 2 {
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Authorization", "Bearer k")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.Header.Get("X-Should-Retry") == "true" {
+			t.Errorf("status %d, headers %v, want no X-Should-Retry true on a server error", resp.StatusCode, resp.Header)
+		}
+	}
+}
+
+func TestRetryableQuotaModeRepliesAllowRetryOnWebSocket(t *testing.T) {
+	m := sendWebSocketError(t, retryableFarError(3*time.Hour, true))
+	if m.Status != 429 || m.Headers["Retry-After"] != "10800" || m.Headers["X-Should-Retry"] != "true" {
+		t.Errorf("retryable, reset 3 hours away: message %s, want 429, Retry-After 10800 and X-Should-Retry true", m.raw)
 	}
 }
 

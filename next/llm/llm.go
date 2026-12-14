@@ -745,9 +745,11 @@ type Error struct {
 // error of a request none could take. Until is when the soonest of them is eligible again; the
 // zero time when none will be until a person acts, because every one is turned off, waits for a
 // new sign-in, was closed by its provider or has no running provider. At is when routing found
-// it.
+// it. Retryable is set when routing's quota response mode is retryable, Until is known and every
+// account is out of quota until then: the client is told to retry at Until, whatever the wait.
 type Exhausted struct {
 	At, Until time.Time
+	Retryable bool
 }
 
 // Explain is the `pluxy` member of a client's error: what routing did for the request. It holds
