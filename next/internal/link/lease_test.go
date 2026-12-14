@@ -2,9 +2,11 @@ package link
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 type leaseLog struct {
@@ -86,11 +88,43 @@ func TestTheHomeListsTheProvidersADeviceSaysItLacks(t *testing.T) {
 	p.node.SetMissing([]string{"pluxy/kimi", "pluxy/codex", "pluxy/codex", "bad\x07", ""})
 	p.approve(t, p.link(t).Match)
 	missing := func() []string { return list(t, p.home).Devices[0].MissingProviders }
-	eventually(t, "the home lists what the device lacked when it connected", func() bool {
-		return slices.Equal(missing(), []string{"bad", "pluxy/codex", "pluxy/kimi"})
+	eventually(t, "the home lists what the device lacked when it connected, without the IDs it cannot take", func() bool {
+		return slices.Equal(missing(), []string{"pluxy/codex", "pluxy/kimi"})
 	})
 	p.node.SetMissing([]string{"pluxy/kimi"})
 	eventually(t, "the home lists the change", func() bool { return slices.Equal(missing(), []string{"pluxy/kimi"}) })
 	p.node.SetMissing(nil)
 	eventually(t, "the home lists nothing once the device lacks nothing", func() bool { return len(missing()) == 0 })
+}
+
+func TestTheHomeEndsWithTheLatestListWhenTheDeviceChangesItQuickly(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	for i := range 200 {
+		p.node.SetMissing([]string{fmt.Sprintf("pluxy/p%03d", i)})
+	}
+	want := []string{"pluxy/p199"}
+	missing := func() []string { return list(t, p.home).Devices[0].MissingProviders }
+	eventually(t, "the home lists the latest list", func() bool { return slices.Equal(missing(), want) })
+	time.Sleep(200 * time.Millisecond)
+	if got := missing(); !slices.Equal(got, want) {
+		t.Fatalf("the home lists %q after the device's last change, want %q", got, want)
+	}
+}
+
+func TestTheDeviceSendsAtMostSixtyFourProvidersInOrder(t *testing.T) {
+	p := newPair(t)
+	var ids []string
+	for i := range 70 {
+		ids = append(ids, fmt.Sprintf("pluxy/p%02d", 69-i))
+	}
+	p.node.SetMissing(ids)
+	p.approve(t, p.link(t).Match)
+	var want []string
+	for i := range maxMissing {
+		want = append(want, fmt.Sprintf("pluxy/p%02d", i))
+	}
+	eventually(t, "the home lists the first 64 IDs in order", func() bool {
+		return slices.Equal(list(t, p.home).Devices[0].MissingProviders, want)
+	})
 }

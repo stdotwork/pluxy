@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 const (
@@ -290,7 +291,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 		msgMissing: on(func(_ context.Context, m missingMessage) error {
 			var kept []string
 			for _, e := range m.Extensions {
-				if e = cleanTo(e, 128); e != "" && len(kept) < maxMissing && !slices.Contains(kept, e) {
+				if protocol.ValidPackageID(e) && len(kept) < maxMissing && !slices.Contains(kept, e) {
 					kept = append(kept, e)
 				}
 			}

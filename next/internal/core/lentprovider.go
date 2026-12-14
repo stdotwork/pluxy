@@ -22,9 +22,10 @@ type lentProviders struct {
 	c    *Core
 	wake chan struct{}
 
-	mu       sync.Mutex
-	failed   map[string]lentFailure
-	reported []string
+	mu         sync.Mutex
+	failed     map[string]lentFailure
+	installing string
+	reported   []string
 }
 
 type lentFailure struct {
@@ -145,24 +146,34 @@ func (l *lentProviders) report(missing []string) {
 	}
 }
 
-func (l *lentProviders) install(ctx context.Context, ext string) bool {
+func (l *lentProviders) install(ctx context.Context, ext string) (installed bool) {
 	log.Printf("link: the home lends accounts of the %s extension, which this device does not have; installing it from the packages pluxy vouches for", ext)
+	l.mu.Lock()
+	l.installing = ext
+	l.mu.Unlock()
 	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
 	defer cancel()
 	_, err := l.c.Install(ictx, InstallRequest{ID: ext, Enable: true})
 	if err == nil {
 		log.Printf("link: installed the %s extension for the accounts the home lends", ext)
-		l.mu.Lock()
-		delete(l.failed, ext)
-		l.mu.Unlock()
-		return false
+		l.done(ext, nil)
+		return true
 	}
 	why := installFailure(ext, err)
 	log.Printf("error: link: the %s extension the home's accounts need is not installed: %s; pluxy ext install %s installs it by hand, and this device tries again in %s", ext, why, ext, lentInstallRetry)
+	l.done(ext, &lentFailure{why: why, at: time.Now()})
+	return false
+}
+
+func (l *lentProviders) done(ext string, f *lentFailure) {
 	l.mu.Lock()
-	l.failed[ext] = lentFailure{why: why, at: time.Now()}
-	l.mu.Unlock()
-	return true
+	defer l.mu.Unlock()
+	l.installing = ""
+	if f == nil {
+		delete(l.failed, ext)
+		return
+	}
+	l.failed[ext] = *f
 }
 
 func installFailure(ext string, err error) string {
@@ -194,8 +205,32 @@ func (l *lentProviders) gap(ext string) (why, action string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if f, ok := l.failed[ext]; ok {
-		return f.why, route.ActionInstallExtension
+	f, failed := l.failed[ext]
+	switch {
+	case l.installing == ext:
+		return fmt.Sprintf("this device does not have the %s extension yet: installing it now", ext), route.ActionInstallExtension
+	case failed && time.Now().Before(f.at.Add(lentInstallRetry)):
+		return fmt.Sprintf("%s; it tries again at %s", f.why, f.at.Add(lentInstallRetry).Local().Format("2006-01-02 15:04 MST")), route.ActionInstallExtension
+	case failed:
+		return f.why + "; it tries again now", route.ActionInstallExtension
 	}
-	return fmt.Sprintf("this device does not have the %s extension yet: installing it", ext), route.ActionInstallExtension
+	return fmt.Sprintf("this device does not have the %s extension yet: it is queued to be installed", ext), route.ActionInstallExtension
+}
+
+func (l *lentProviders) waiting() []route.WaitingAccount {
+	if l == nil {
+		return nil
+	}
+	var out []route.WaitingAccount
+	for _, r := range l.c.creds.Records() {
+		if r.Home == "" {
+			continue
+		}
+		why, action := l.gap(r.Extension)
+		if action == "" {
+			continue
+		}
+		out = append(out, route.WaitingAccount{ID: r.ID, Why: why, Fix: route.ExtensionFix(action, r.Extension)})
+	}
+	return out
 }

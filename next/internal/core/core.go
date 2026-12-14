@@ -811,6 +811,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		return g.Hold(ctx)
 	})
+	router.UseWaiting(c.lentProviders.waiting)
 	router.UseContributions(next.Contributions)
 	router.UseCredentials(c.creds)
 	router.UseReadings(readings{c})

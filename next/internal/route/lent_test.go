@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -272,5 +273,50 @@ func TestOnceGoesOnPastALentAccountWaitingForItsHome(t *testing.T) {
 			}
 			h.wantAttempts(tc.want...)
 		})
+	}
+}
+
+func waitingFor(accounts ...WaitingAccount) func() []WaitingAccount {
+	return func() []WaitingAccount { return accounts }
+}
+
+func TestALentAccountWaitingForItsProviderIsNamedWhenNothingServesTheModel(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "b", QuotaOnly: true})
+	h.r.UseWaiting(waitingFor(WaitingAccount{ID: "work", Why: "this device does not have the acme/x extension yet", Fix: "pluxy ext install acme/x"}))
+	e := lastError(t, h.run(h.req("m")))
+	if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" {
+		t.Fatalf("error %+v, want not_found with model_not_found", e)
+	}
+	want := `no account serves model "m" (account work waits for its provider: this device does not have the acme/x extension yet; pluxy ext install acme/x).`
+	if e.Message != want {
+		t.Fatalf("message %q, want %q", e.Message, want)
+	}
+}
+
+func TestAPinnedLentAccountWaitingForItsProviderSaysSo(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "b"})
+	h.r.UseWaiting(waitingFor(WaitingAccount{ID: "work", Why: "it is turned off on this device", Fix: "pluxy ext enable acme/x"}))
+	req := h.req("m")
+	req.Pin = "work"
+	e := lastError(t, h.run(req))
+	want := `account "work" cannot serve model "m": it waits for its provider: it is turned off on this device; pluxy ext enable acme/x`
+	if e.Code != llm.CodeNotFound || e.ProviderCode != "model_not_found" || e.Message != want {
+		t.Fatalf("error %+v, want not_found with %q", e, want)
+	}
+}
+
+func TestWaitingLentAccountsAreNamedUpToACap(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "b", QuotaOnly: true})
+	var waiting []WaitingAccount
+	for i := range maxLeftOutNamed + 2 {
+		waiting = append(waiting, WaitingAccount{ID: fmt.Sprintf("w%d", i), Why: "why", Fix: "fix"})
+	}
+	h.r.UseWaiting(waitingFor(waiting...))
+	e := lastError(t, h.run(h.req("m")))
+	if n := strings.Count(e.Message, "waits for its provider"); n != maxLeftOutNamed {
+		t.Fatalf("message names %d waiting accounts, want %d: %q", n, maxLeftOutNamed, e.Message)
+	}
+	if !strings.Contains(e.Message, "2 more accounts wait for their providers") {
+		t.Fatalf("message %q does not count the accounts it leaves out", e.Message)
 	}
 }

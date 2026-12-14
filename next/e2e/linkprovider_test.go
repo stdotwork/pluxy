@@ -1,9 +1,11 @@
 package e2e
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -89,6 +91,16 @@ func TestADeviceInstallsTheBundledProviderOfAnAccountItsHomeLends(t *testing.T) 
 	})
 }
 
+func plainChatText(t *testing.T, c linkCore) (int, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	resp := post(t, ctx, c.base, clientKey, plainBody)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw)
+}
+
 func TestADeviceThatCannotInstallALentProviderSaysSoAndTheHomeKnows(t *testing.T) {
 	srv := oauthtest.New(t)
 	home := oauthLinkCore(t)
@@ -97,9 +109,9 @@ func TestADeviceThatCannotInstallALentProviderSaysSoAndTheHomeKnows(t *testing.T
 	dev := startDeviceWithoutProvider(t, filepath.Join(binDir, "pluxy"), bundledRegistry(t, map[string]string{oauthProvider: "oauth/oauth"}))
 	linkDevice(t, home, dev)
 
-	within(t, 15*time.Second, "the device says why it cannot serve the account", func() bool {
-		state, _, _ := dev.healthOf(t, "work")
-		return state == "no_provider"
+	within(t, 15*time.Second, "the device says why it cannot install the account's provider", func() bool {
+		state, _, why := dev.healthOf(t, "work")
+		return state == "no_provider" && strings.Contains(why, "vouch")
 	})
 	state, action, why := dev.healthOf(t, "work")
 	if action != "install_extension" || !strings.Contains(why, oauthProvider) || !strings.Contains(why, "vouch") {
@@ -112,8 +124,10 @@ func TestADeviceThatCannotInstallALentProviderSaysSoAndTheHomeKnows(t *testing.T
 	if pkgs := installedPackages(t, dev.base); len(pkgs) != 0 {
 		t.Fatalf("the device installed what pluxy does not vouch for: %+v", pkgs)
 	}
-	if status := plainChat(t, dev); status == http.StatusOK {
-		t.Error("the device answers a request without the provider")
+	status, reply := plainChatText(t, dev)
+	t.Logf("the device's reply to a request without the provider: %d %s", status, reply)
+	if status != http.StatusNotFound || !strings.Contains(reply, "account work waits for its provider") || !strings.Contains(reply, "pluxy ext install "+oauthProvider) {
+		t.Errorf("the device's reply: %d %s, want 404 naming account work and pluxy ext install %s", status, reply, oauthProvider)
 	}
 
 	within(t, 10*time.Second, "the home lists the provider the device lacks", func() bool {

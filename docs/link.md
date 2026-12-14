@@ -98,7 +98,7 @@ side sends JSON messages:
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
-| `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, at most 64) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The home shows them as `missing_providers` of the device while it is online |
+| `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, and shows them as `missing_providers` of the device while it is online |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -159,16 +159,23 @@ minutes before it expires, and refuses to sign in to, edit or remove it (409 `co
 one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
 lent account only with the same extension installed. A device gets the providers it is lent: when a
 lent account's extension is not installed, the device installs that package, as `pluxy ext install`
-would, but only a package pluxy vouches for: one that comes with pluxy, or one from a verified
-registry the device trusts, never an unverified package without a person's consent. It tries once
-at a time, logs it (`link: installing`, `link: installed`), and after a failure (no registry has it,
-the registry cannot be reached, the install failed) tries again 10 minutes later. An extension that
-is installed but turned off stays off, and one that fails to start is not reinstalled. While the
-extension does not run, the account is `no_provider` (`pluxy account list`, the health
-[management-api.md](management-api.md#accounts) shows) and says why and what fixes it: `pluxy ext
-install <id>` (which asks for consent to an unverified package), `pluxy ext enable <id>` or `pluxy
-ext list`. The device tells its home which extensions it lacks (`providers.missing`), and `pluxy
-device list` shows them for each online device. When the link ends the device removes every
+would. The home's lease decides which provider IDs a device installs: the extension named by each
+lent account, and nothing else. Only packages that come with pluxy, or that come from a verified
+registry the device trusts, are installed. An unverified package is never installed by the device,
+so pluxy never installs one without a person's consent (`pluxy ext install <id>` asks for it). A
+provider the person turned off on the device stays off, and an extension that fails to start is not
+reinstalled. The device tries one install at a time. It logs `link: the home lends accounts of the
+<id> extension, which this device does not have; installing it from the packages pluxy vouches for`
+when it starts, and `link: installed the <id> extension for the accounts the home lends` when it
+succeeds. After a failure (no registry has it, the registry cannot be reached, the install failed)
+it tries again 10 minutes later. While the extension does not run, the account is `no_provider`
+(`pluxy account list`, the health [management-api.md](management-api.md#accounts) shows). Its
+reason says whether an install is running now, when the next try is, or which of these fixes
+applies: `pluxy ext install <id>` (which asks for consent to an unverified package), `pluxy ext
+enable <id>` or `pluxy ext list`. A request for a model that only such an account would serve gets
+a 404 `model_not_found` that names the account, its reason and that fix. The device tells its home
+which extensions it lacks (`providers.missing`), and `pluxy device list` shows them for each online
+device. When the link ends the device removes every
 lent account, and at start it removes those of any home it is no longer linked to.
 
 A lent account the device cannot use waits for its home instead of counting as failing. When the

@@ -112,3 +112,23 @@ func TestADeviceKeepsAPackageTheUserTurnedOffTurnedOff(t *testing.T) {
 		t.Errorf("health = %+v, want no_provider with enable_extension and that it is turned off", got)
 	}
 }
+
+func TestAnInstalledProviderThatDidNotStartIsSaidSo(t *testing.T) {
+	c := &Core{}
+	c.cur.Store(&snapshot{pkgs: packages.State{lentPackage: {ID: lentPackage, Enabled: true}}, failed: map[string]string{lentPackage: "exec: no such file"}})
+	why, action := newLentProviders(c).gap(lentPackage)
+	if action != route.ActionCheckExtension || !strings.Contains(why, "did not start: exec: no such file") {
+		t.Fatalf("gap = %q, %q; want check_extension and why it did not start", why, action)
+	}
+}
+
+func TestADeviceTriesToInstallAProviderAgainAfterTheRetryWait(t *testing.T) {
+	restore := lentInstallRetry
+	t.Cleanup(func() { lentInstallRetry = restore })
+	h, _, logged := startLentDevice(t, func(*bundledBuild) string { return "" })
+	lentInstallRetry = 100 * time.Millisecond
+	lendTo(t, h.c, lentPackage)
+	waitUntil(t, "the device to try installing the package a second time", func() bool {
+		return strings.Count(logged.String(), "installing it from the packages pluxy vouches for") >= 2
+	})
+}
