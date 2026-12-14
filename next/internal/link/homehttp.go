@@ -175,10 +175,14 @@ func (c *homeConn) missingProviders() []string {
 	return slices.Clone(c.missing)
 }
 
-func (c *homeConn) setMissing(extensions []string) {
+func (c *homeConn) setMissing(extensions []string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if slices.Equal(c.missing, extensions) {
+		return false
+	}
 	c.missing = extensions
+	return true
 }
 
 func (c *homeConn) poke() {
@@ -296,7 +300,11 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 				}
 			}
 			slices.Sort(kept)
-			c.setMissing(kept)
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if c.setMissing(kept) {
+				h.changed()
+			}
 			return nil
 		}),
 		msgLeaseAsk: on(func(_ context.Context, m leaseAsk) error {

@@ -97,6 +97,9 @@ const t = strings("devices", {
   lastSeen: "Last seen {time}",
   neverSeen: "Not connected yet",
   pluxyVersion: "pluxy {version}",
+  missing: "Missing on this device: {providers}. Its accounts for them cannot be used there yet.",
+  missingHow:
+    "The device installs a provider by itself when it comes with pluxy or from a verified registry. For any other, run {command} on {name}.",
   remove: "Remove",
   removeQuestion: "Unlink {name}? It stops using this pluxy's accounts at once.",
   removed: "{name} is unlinked.",
@@ -484,6 +487,7 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
     else setError(r.error?.message ?? `HTTP ${r.status}`);
     props.reload();
   };
+  const missing = d.missing_providers ?? [];
   const seen = d.online
     ? d.since && rich(t("connected"), { time: <Time value={d.since} /> })
     : d.last_seen
@@ -504,6 +508,26 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
             ["address", d.address && p.text(d.address)],
           ]}
         />
+        {missing.length > 0 && (
+          <Notice tone="warn">
+            <p>
+              {rich(t("missing"), {
+                providers: missing.map((id, i) => (
+                  <span key={id}>
+                    {i > 0 && ", "}
+                    <code class="mono">{id}</code>
+                  </span>
+                )),
+              })}
+            </p>
+            <p>
+              {rich(t("missingHow"), {
+                command: <code class="mono">pluxy ext install &lt;id&gt;</code>,
+                name: d.name,
+              })}
+            </p>
+          </Notice>
+        )}
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
       <div class="devices-actions">
