@@ -111,7 +111,7 @@ func TestCallbackCatchesTheRedirect(t *testing.T) {
 	}
 
 	status, page := browse(t, port, "/auth/callback", "code=the-code&state="+signInState+"&scope=x")
-	if status != http.StatusOK || page != "Signed in. You can close this window and go back to pluxy.\n" {
+	if status != http.StatusOK || page != "Sign-in received. Go back to pluxy to see how it ended.\n" {
 		t.Errorf("the sign-in's result got %d %q", status, page)
 	}
 	a := result(t, done)
@@ -310,5 +310,76 @@ func TestCallbackListensOnLoopbackOnly(t *testing.T) {
 	if resp, err := client.Get("http://127.0.0.2:" + strconv.Itoa(port) + "/callback"); err == nil {
 		resp.Body.Close()
 		t.Error("the listener answers on 127.0.0.2")
+	}
+}
+
+func TestCallbackPageSaysHowTheSignInEnded(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		end  *protocol.LoginEnd
+		want []string
+	}{
+		{"signed in", &protocol.LoginEnd{State: "done"}, []string{"Signed in. You can close this window"}},
+		{"already added", &protocol.LoginEnd{State: "failed", Code: "same_account", Message: `this sign-in is for account "work", which pluxy already has, so no account was added`},
+			[]string{"Not added:", `account "work"`, "--update-existing", "Update its sign-in"}},
+		{"failed", &protocol.LoginEnd{State: "failed", Code: "different_account", Message: "that is another account"}, []string{"did not finish", "that is another account"}},
+		{"cancelled", &protocol.LoginEnd{State: "cancelled"}, []string{"cancelled"}},
+		{"no outcome", nil, []string{"Sign-in received", "see how it ended"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			port := sdktest.FreePort(t)
+			l := listen(t, sdk.Callback{Host: "localhost", Path: "/callback", Ports: []int{port}})
+			s := sdktest.NewEndingLoginSession()
+			done := make(chan awaited, 1)
+			go func() {
+				res, err := l.Await(context.Background(), s, "https://login.example.test/authorize", "Open the URL.")
+				done <- awaited{res, err}
+			}()
+			s.NextPrompt(t)
+			type shown struct {
+				status int
+				page   string
+			}
+			page := make(chan shown, 1)
+			go func() {
+				status, body := browse(t, port, "/callback", "code=c&state="+signInState)
+				page <- shown{status, body}
+			}()
+			if a := result(t, done); a.err != nil || a.res.Code != "c" {
+				t.Fatalf("result %+v, err %v", a.res, a.err)
+			}
+			select {
+			case p := <-page:
+				t.Fatalf("the page was shown before core decided: %q", p.page)
+			case <-time.After(200 * time.Millisecond):
+			}
+			if sdktest.PortFree(port) {
+				t.Fatal("the listener let go of its port before the login ended")
+			}
+			s.End(c.end)
+			select {
+			case p := <-page:
+				if p.status != http.StatusOK {
+					t.Errorf("status %d", p.status)
+				}
+				for _, w := range c.want {
+					if !strings.Contains(p.page, w) {
+						t.Errorf("page %q lacks %q", p.page, w)
+					}
+				}
+				if c.end != nil && c.end.State != "done" && strings.Contains(p.page, "Signed in.") {
+					t.Errorf("page %q says signed in for %+v", p.page, c.end)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("no page after the login ended")
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for !sdktest.PortFree(port) && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if !sdktest.PortFree(port) {
+				t.Error("the listener still holds its port after the login ended")
+			}
+		})
 	}
 }

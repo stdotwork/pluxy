@@ -250,6 +250,7 @@ func (m *Manager) runLogin(l *login) {
 	defer m.wg.Done()
 	defer l.cancel()
 	defer l.call.Close()
+	var end *protocol.LoginEnd
 	for {
 		r := l.call.Next()
 		switch r.Type {
@@ -279,6 +280,10 @@ func (m *Manager) runLogin(l *login) {
 					l.name = rec.Name()
 				}
 			}
+			end = &protocol.LoginEnd{State: string(l.state)}
+			if l.err != nil {
+				end.Code, end.Message = l.err.Code, l.err.Message
+			}
 		default:
 			m.mu.Lock()
 			l.state, l.err = LoginFailed, r.Error
@@ -290,6 +295,11 @@ func (m *Manager) runLogin(l *login) {
 		l.ended = m.now()
 		l.notifyFirst()
 		m.mu.Unlock()
+		if end != nil {
+			if e, ok := l.call.(interface{ End(protocol.LoginEnd) }); ok {
+				e.End(*end)
+			}
+		}
 		return
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -102,5 +103,33 @@ func WaitPortFree(t testing.TB, port int, what string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("port %d is still held %s", port, what)
 		}
+	}
+}
+
+// EndingLoginSession is a LoginSession that also takes OnEnd hooks, as a login served by core
+// does: End runs them, as core's login.end frame does.
+type EndingLoginSession struct {
+	*LoginSession
+	mu    sync.Mutex
+	hooks []func(*protocol.LoginEnd)
+}
+
+func NewEndingLoginSession() *EndingLoginSession {
+	return &EndingLoginSession{LoginSession: NewLoginSession()}
+}
+
+func (s *EndingLoginSession) OnEnd(f func(*protocol.LoginEnd)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hooks = append(s.hooks, f)
+}
+
+// End tells the login how it ended; nil stands for a core that sent no outcome.
+func (s *EndingLoginSession) End(end *protocol.LoginEnd) {
+	s.mu.Lock()
+	hooks := s.hooks
+	s.mu.Unlock()
+	for _, f := range hooks {
+		f(end)
 	}
 }

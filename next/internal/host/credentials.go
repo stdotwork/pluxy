@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -70,7 +71,9 @@ type LoginCall struct {
 	redact   *liveRedactor
 	final    *protocol.Reply
 	onClose  func()
-	release  func(minted bool)
+
+	awaitingEnd bool
+	release     func(minted bool)
 
 	pieces       pieces
 	secretInputs map[string]bool
@@ -250,6 +253,10 @@ func (l *LoginCall) Next() protocol.Reply {
 		}
 		done := protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginDone}, Grant: r.Grant}
 		l.final = &done
+		if l.ext.info.ProtocolMinor >= protocol.LoginEndMinor {
+			l.awaitingEnd = true
+			return done
+		}
 		l.Close()
 		return done
 	case r.Type == llm.EventError && r.Error != nil:
@@ -275,6 +282,19 @@ func (l *LoginCall) Send(input map[string]string) error {
 	}
 	return err
 }
+
+func (l *LoginCall) End(e protocol.LoginEnd) {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	if !l.awaitingEnd || l.conn == nil {
+		return
+	}
+	l.awaitingEnd = false
+	_ = l.conn.SetWriteDeadline(time.Now().Add(loginEndWrite))
+	_ = protocol.WriteFrame(l.conn, protocol.Call{Type: protocol.TypeLoginEnd, LoginEnd: &e})
+}
+
+const loginEndWrite = 2 * time.Second
 
 func (l *LoginCall) whenClosed(f func()) {
 	l.rmu.Lock()

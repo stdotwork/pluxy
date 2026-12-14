@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -92,7 +93,14 @@ type CallbackListener struct {
 	failed  *CallbackPortError
 	results chan CallbackResult
 	once    sync.Once
+
+	holding atomic.Bool
+	kept    atomic.Bool
+	outcome chan *protocol.LoginEnd
+	closing chan struct{}
 }
+
+const callbackPageHold = 60 * time.Second
 
 // ListenCallback starts listening for c's redirect, before the extension builds the authorize
 // URL, which carries RedirectURI. It tries each of c.Ports in turn on 127.0.0.1. It returns a
@@ -103,7 +111,7 @@ func ListenCallback(c Callback) (*CallbackListener, error) {
 	if len(c.Ports) == 0 {
 		c.Ports = []int{0}
 	}
-	l := &CallbackListener{c: c, results: make(chan CallbackResult, 1)}
+	l := &CallbackListener{c: c, results: make(chan CallbackResult, 1), outcome: make(chan *protocol.LoginEnd, 1), closing: make(chan struct{})}
 	for _, p := range c.Ports {
 		if p != 0 {
 			l.port = p
@@ -161,9 +169,14 @@ func (l *CallbackListener) RedirectURI() string {
 }
 
 // Close stops the listener and frees its port, letting a page it is answering finish first.
-// It may be called more than once.
+// It may be called more than once. A listener that Await keeps up for the page's sake closes
+// when the login is over, whatever Close was called before.
 func (l *CallbackListener) Close() {
+	if l.kept.Load() {
+		return
+	}
 	l.once.Do(func() {
+		close(l.closing)
 		if l.srv == nil {
 			return
 		}
@@ -188,9 +201,20 @@ func (l *CallbackListener) Close() {
 // with an error ends it as a refusal: CallbackResult.Error is set.
 //
 // Await returns an error only when ctx ends or a prompt cannot be sent. It closes the listener
-// before it returns, and is called once.
+// before it returns, and is called once. When the result came from the browser and s is a
+// *LoginSession, the listener stays up until the login is over, so the page the browser is
+// showing can say how the sign-in ended, which core decides after Await returns.
 func (l *CallbackListener) Await(ctx context.Context, s LoginPrompter, authURL, message string) (CallbackResult, error) {
-	defer l.Close()
+	hooked := false
+	defer func() {
+		if !hooked {
+			l.Close()
+		}
+	}()
+	session, canHook := s.(interface {
+		OnEnd(func(*protocol.LoginEnd))
+	})
+	l.holding.Store(canHook && l.Listening())
 	expiry := l.c.ExpiresIn
 	if expiry <= 0 {
 		expiry = DefaultCallbackExpiry
@@ -226,6 +250,15 @@ func (l *CallbackListener) Await(ctx context.Context, s LoginPrompter, authURL, 
 		case <-ctx.Done():
 			return CallbackResult{}, ctx.Err()
 		case res := <-l.results:
+			if l.holding.Load() {
+				hooked = true
+				l.kept.Store(true)
+				session.OnEnd(func(end *protocol.LoginEnd) {
+					l.outcome <- end
+					l.kept.Store(false)
+					l.Close()
+				})
+			}
 			return res, nil
 		case pasted := <-pastes:
 			if trimPaste(pasted) == "" {
@@ -375,7 +408,35 @@ func (l *CallbackListener) serveCallback(w http.ResponseWriter, r *http.Request)
 		fmt.Fprintln(w, "Sign-in was refused. You can close this window and go back to pluxy.")
 		return
 	}
-	fmt.Fprintln(w, "Signed in. You can close this window and go back to pluxy.")
+	var end *protocol.LoginEnd
+	if l.holding.Load() {
+		select {
+		case end = <-l.outcome:
+		case <-time.After(callbackPageHold):
+		case <-l.closing:
+			select {
+			case end = <-l.outcome:
+			default:
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
+	fmt.Fprintln(w, outcomePage(end))
+}
+
+func outcomePage(end *protocol.LoginEnd) string {
+	switch {
+	case end == nil:
+		return "Sign-in received. Go back to pluxy to see how it ended."
+	case end.State == "done":
+		return "Signed in. You can close this window and go back to pluxy."
+	case end.State == "cancelled":
+		return "The sign-in was cancelled. You can close this window."
+	case end.Code == "same_account":
+		return "Not added: " + LoginText(end.Message) + "\n\nGo back to pluxy to put this sign-in on that account: the panel offers \"Update its sign-in\", and on the command line run the sign-in again with --update-existing."
+	}
+	return "The sign-in did not finish: " + LoginText(end.Message) + "\n\nGo back to pluxy for details."
 }
 
 func trimPaste(s string) string {

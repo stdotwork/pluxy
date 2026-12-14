@@ -108,7 +108,7 @@ func TestBrowserLoginMovesOffABusyDefaultPort(t *testing.T) {
 		p.Message != "Open the link and sign in with the Google account you use in Antigravity. If the page you end on does not load, paste its address here." {
 		t.Fatalf("redirect port %d with %d busy, prompt %+v", port, busy, p)
 	}
-	if status, page := browseBack(t, signInAt(t, p.URL)); status != http.StatusOK || !strings.HasPrefix(page, "Signed in.") {
+	if status, page := browseBack(t, signInAt(t, p.URL)); status != http.StatusOK || !strings.HasPrefix(page, "Sign-in received.") {
 		t.Errorf("the callback answered %d %q", status, page)
 	}
 	if r := ended(t, done); r.err != nil || r.grant.Credential.AccessToken == "" {
