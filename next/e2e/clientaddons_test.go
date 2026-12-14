@@ -12,6 +12,12 @@ import (
 	"testing"
 )
 
+var clientAddOnPackages = map[string]string{
+	"aider-setup": "aider-setup", "claude-code": "claude-code", "claude-desktop": "claude-desktop", "codex": "codex-setup",
+	"crush-setup": "crush-setup", "gemini-setup": "gemini-setup", "grok-setup": "grok-setup", "hermes-setup": "hermes-setup",
+	"kilo-setup": "kilo-setup", "omp-setup": "omp-setup", "opencode": "opencode", "pi-setup": "pi-setup",
+}
+
 var (
 	addOnsOnce  sync.Once
 	addOnsBuilt string
@@ -31,7 +37,11 @@ func clientAddOnPrograms(t *testing.T) string {
 		if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
 		}
-		cmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code")
+		args := []string{"build", "--release", "--locked"}
+		for _, pkg := range clientAddOnPackages {
+			args = append(args, "-p", pkg)
+		}
+		cmd := exec.Command("cargo", args...)
 		cmd.Dir = filepath.Join("..", "app-tools")
 		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -46,10 +56,13 @@ func clientAddOnPrograms(t *testing.T) string {
 	return addOnsBuilt
 }
 
-func installClientAddOns(t *testing.T, base string) {
+func installClientAddOns(t *testing.T, base string, crates ...string) {
 	t.Helper()
 	built := clientAddOnPrograms(t)
-	for _, crate := range []string{"claude-code", "codex"} {
+	if len(crates) == 0 {
+		crates = []string{"claude-code", "codex"}
+	}
+	for _, crate := range crates {
 		manifest, err := os.ReadFile(filepath.Join("..", "app-tools", crate, "pluxy-extension.json"))
 		if err != nil {
 			t.Fatal(err)
