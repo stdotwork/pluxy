@@ -95,8 +95,8 @@ curl http://127.0.0.1:7589/v1/chat/completions \
 ./pluxy usage
 ```
 
-To keep pluxy running without a terminal on Linux or Windows, stop the `./pluxy serve` above (Ctrl-C) and
-install it as your background service, which starts at boot (on Windows, when you sign in) and comes back if it stops:
+To keep pluxy running without a terminal on Linux, macOS or Windows, stop the `./pluxy serve` above (Ctrl-C) and
+install it as your background service, which starts at boot (on macOS and Windows, when you sign in) and comes back if it stops:
 
 ```bash
 ./pluxy service install

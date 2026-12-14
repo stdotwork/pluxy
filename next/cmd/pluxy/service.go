@@ -21,7 +21,7 @@ import (
 
 var serviceCommands = []command{
 	{words: "service install", noCore: true,
-		summary: "keep this pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (Windows), and again if it stops",
+		summary: "keep this pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (macOS, Windows), and again if it stops",
 		run:     runServiceInstall},
 	{words: "service status", noCore: true, readOnly: true,
 		summary: "whether pluxy's background service is installed, running and answering",
@@ -30,7 +30,7 @@ var serviceCommands = []command{
 	{words: "service stop", noCore: true, summary: "stop pluxy's background service until the next start or boot", run: serviceControl("stop")},
 	{words: "service restart", noCore: true, summary: "restart pluxy's background service", run: serviceControl("restart")},
 	{words: "service run", noCore: true,
-		summary: "what pluxy's background service runs on Windows: core, started again within seconds whenever it stops, until pluxy service stop",
+		summary: "what pluxy's background service runs on macOS and Windows: core, started again within seconds whenever it stops, until pluxy service stop",
 		run:     runServiceRun},
 	{words: "service remove", noCore: true,
 		summary: "stop pluxy's background service and take it out; the config, accounts and logs stay",

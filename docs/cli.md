@@ -255,6 +255,10 @@ pluxy can run as your own user's background service, with no administrator right
   sign out. A sign-in task in Task Scheduler runs [`pluxy service run`](#pluxy-service-run) with the
   program that installed it, without a window. Starting at boot, before anyone signs in, would need
   an administrator, so pluxy does not offer it.
+- **On macOS** it starts when you sign in, comes back 2 seconds after it stops, and stops when you
+  sign out. A launch agent, `dev.pluxy.core`, runs [`pluxy service run`](#pluxy-service-run) with the
+  program that installed it. As on Windows, starting at boot would need an administrator, so pluxy
+  does not offer it.
 
 These commands work on this computer's own pluxy, found through its config file, so they take only
 `--config` and `--json`. With `--json` each prints the service's state as the object
@@ -270,34 +274,38 @@ found. To start before anyone signs in it turns on lingering for your user
 needs nothing more, and the command ends with an optional line naming the `sudo` command that turns
 lingering on. On Windows it registers the sign-in task
 `pluxy-<your user's SID>` for your user only, which runs whether or not the computer is on battery.
+On macOS it writes the launch agent `~/Library/LaunchAgents/dev.pluxy.core.plist`, with the `PATH`
+the command ran with, and loads it into your sign-in session (`launchctl bootstrap gui/<uid>`, or
+`user/<uid>` when nobody is signed in at the screen, as over SSH); launchd's own messages about it go
+to `logs/launchd.log` beside the config.
 It waits until core answers at the config's `listen` address, or prints the service's last log
 lines and exits 3.
 
 It refuses with exit 1, changing nothing, a config whose `listen` port is `0` (a service needs a
 port that stays the same), a port another program holds (such as `pluxy serve` in a terminal), and
 a program run from Go's build cache. On Windows it also refuses a program or config path holding a
-`"` or a `%`, which a sign-in task cannot carry. Run again for the same config, it rewrites the unit
-or task when the program (or, on Linux, `PATH`) changed and restarts the service; for another config
+`"` or a `%`, which a sign-in task cannot carry. Run again for the same config, it rewrites the unit,
+task or launch agent when the program (or, on Linux and macOS, `PATH`) changed and restarts the service; for another config
 it exits 6, since one service runs one pluxy: `pluxy service remove` it first.
 
 ### `pluxy service status`
 
 Whether the service is installed, running and answering: its address, process, when it starts,
-config, program, unit file or sign-in task, and where its logs are (`journalctl --user -u
-pluxy.service` on Linux; on Windows `logs/service.log` beside the config, core's output with the
+config, program, unit file, sign-in task or launch agent, and where its logs are (`journalctl --user -u
+pluxy.service` on Linux; on macOS and Windows `logs/service.log` beside the config, core's output with the
 time of each line, cut to its last megabyte when it passes 8 MB). It exits 0 when core answers, 3 when the service is
 installed but core does not answer (with its last log lines), and 5 when no service is installed.
 
 | `--json` field | What it holds |
 | --- | --- |
-| `installed` | Whether the service (`pluxy.service`, or the sign-in task on Windows) is installed. |
-| `unit` | The unit file's path, or on Windows the sign-in task's name. |
+| `installed` | Whether the service (`pluxy.service`, the launch agent on macOS, or the sign-in task on Windows) is installed. |
+| `unit` | The unit file's path, on macOS the launch agent's file, or on Windows the sign-in task's name. |
 | `program`, `config` | The program the service runs and its config file. |
-| `state`, `detail` | The service's state (`active`, `activating`, `inactive`, `failed`; `not-installed`) and its detail (`running`, `dead`, `auto-restart`; on Windows also `start` while core starts). On Linux both are systemd's. |
+| `state`, `detail` | The service's state (`active`, `activating`, `inactive`, `failed`; `not-installed`) and its detail (`running`, `dead`, `auto-restart`; on macOS and Windows also `start` while core starts). On Linux both are systemd's. |
 | `pid`, `since`, `restarts` | Core's process, when it started, and how many times it was started again after it stopped. |
 | `enabled`, `starts_at_boot` | Whether it starts by itself, and whether that is at boot (lingering is on) rather than at sign-in. |
 | `url`, `answering` | Core's address from the config, and whether `GET /healthz` answered there. |
-| `logs` | Where its log is: the `journalctl` command on Linux, the file on Windows. |
+| `logs` | Where its log is: the `journalctl` command on Linux, the file on macOS and Windows. |
 
 ### `pluxy service start`, `pluxy service stop`, `pluxy service restart`
 
@@ -307,14 +315,14 @@ service starts again at the next boot or sign-in. With no service installed they
 
 ### `pluxy service run`
 
-What the Windows service runs: it starts `pluxy serve -config <file>`, writes its output to
+What the service runs on macOS and Windows: it starts `pluxy serve -config <file>`, writes its output to
 `logs/service.log` beside the config, and starts it again 2 seconds after it stops, until
 `pluxy service stop` (or Ctrl-C, or signing out) stops it. Only one runs for a config; a second
 exits 1. It works on Linux too, though there systemd does this job.
 
 ### `pluxy service remove`
 
-Stops the service, disables it, deletes its unit file (and, on Linux, the folders `~/.config/systemd/user` and `~/.config/systemd` when that leaves them empty) and turns lingering off again when `pluxy
+Stops the service, disables it, deletes its unit file, task or launch agent (and, on Linux, the folders `~/.config/systemd/user` and `~/.config/systemd` when that leaves them empty) and turns lingering off again when `pluxy
 service install` turned it on. The config, accounts, usage and logs stay ([`pluxy uninstall`](#pluxy-uninstall) takes them out too). With no service installed
 it exits 0 and says so; with `--config` naming another config than the service's it exits 6 and
 changes nothing.
@@ -537,8 +545,8 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 
 **Starting pluxy.** When no pluxy is running on this computer (no config yet, a config whose core has never started, or nothing answering at its address), the walk says so and asks `Start pluxy now? [Y/n]`, and `--yes` starts it without asking. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
 
-- `service` (the default where a systemd user service manager runs, and on Windows): installs and starts pluxy's [background service](#background-service), which starts at boot (on Windows, when you sign in) and again if it stops.
-- `process` (the default anywhere else, such as a container or macOS): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts or [`pluxy stop`](#pluxy-stop) stops it; `pluxy serve` starts it again.
+- `service` (the default where a systemd user service manager runs, on macOS and on Windows): installs and starts pluxy's [background service](#background-service), which starts at boot (on macOS and Windows, when you sign in) and again if it stops.
+- `process` (the default anywhere else, such as a container): starts `pluxy serve` as a background process of its own, with its output in `logs/background.log` beside the config. It runs until the computer restarts or [`pluxy stop`](#pluxy-stop) stops it; `pluxy serve` starts it again.
 
 `--start no` starts nothing. Setup never starts a core when `--url` or `PLUXY_URL` names one, and waits up to 30 seconds for the new core to answer. Without a terminal and without `--yes`, a missing core stops `pluxy setup` with exit 5 and names `pluxy setup --yes`.
 
@@ -557,7 +565,7 @@ Without terminals and without `--yes`, `pluxy setup` prints what core found and 
 | Flag | What it does |
 | --- | --- |
 | `--yes` | ask nothing and take each step's usual answer: start pluxy when it is not running, install the suggested picks, connect the coding tools found once an account works, and finish setup when nothing is left. A sign-in needs you, so it stops there (exit 7) and names the `pluxy account add` command for each kind of account, which opens a sign-in page or reads an API key; run it, then `pluxy setup --yes` again |
-| `--start <how>` | how to start pluxy when it is not running on this computer: `service`, `process` or `no` (default: `service` where systemd runs and on Windows, else `process`) |
+| `--start <how>` | how to start pluxy when it is not running on this computer: `service`, `process` or `no` (default: `service` where systemd runs, on macOS and on Windows, else `process`) |
 | `--cpa <what>` | with `--yes`, what to do with a CLIProxyAPI setup found on this computer: `switch` (bring it across, stop it and answer at its address), `copy` (bring its accounts, keys and settings across only) or `skip` (stop suggesting it); default: leave it |
 | `--pick <id>` | with `--yes`, install this pick instead of the suggested ones, such as `pluxy/claude`, or `pluxy/openai-compatible` for any service you reach with a base URL and an API key (may be repeated) |
 | `--tool <id>` | with `--yes`, connect only this coding tool, such as `claude-code`, or `none` to connect none (may be repeated; default: every one found) |
