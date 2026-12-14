@@ -161,6 +161,13 @@ func TestConfigHistoryRecordsEveryChangeWithWhoAndRestoresOne(t *testing.T) {
 			t.Errorf("GET %s = %d, want %d", target, rec.Code, want)
 		}
 	}
+	rec = h.do(http.MethodPost, "/config/history/999/restore", "", "")
+	var missing struct {
+		Error struct{ Message string } `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &missing); err != nil || missing.Error.Message != "no config revision 999 is kept" {
+		t.Errorf("restoring a revision not kept says %q (%v), want the plain message: the CLI adds its own next step and the panel needs none", missing.Error.Message, err)
+	}
 }
 
 func TestConfigHistoryKeepsTheLastFiftyAndReadsThemBack(t *testing.T) {
