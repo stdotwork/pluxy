@@ -25,8 +25,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Console::{
-    AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, GetStdHandle, CTRL_BREAK_EVENT,
-    STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, GetStdHandle, SetStdHandle,
+    CTRL_BREAK_EVENT, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JobObjectExtendedLimitInformation,
@@ -924,12 +924,20 @@ pub(crate) fn term_group(child: &Child) -> bool {
         return true;
     }
     let _held = CONSOLE.lock().unwrap_or_else(|e| e.into_inner());
+    let ids = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+    let before = ids.map(|id| unsafe { GetStdHandle(id) });
     if unsafe { AttachConsole(child.pid) } == 0 {
         return false;
     }
     // The group is the one CREATE_NEW_PROCESS_GROUP made, on the console only it uses.
     let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.pid) } != 0;
     unsafe { FreeConsole() };
+    // AttachConsole sets the standard handles of a program started without them, and FreeConsole
+    // leaves them naming the freed console:
+    // https://learn.microsoft.com/en-us/windows/console/attachconsole
+    for (id, h) in ids.into_iter().zip(before) {
+        unsafe { SetStdHandle(id, h) };
+    }
     sent
 }
 
