@@ -17,6 +17,7 @@ const FILES: [&str; 2] = [".env", "settings.json"];
 const CHANGED: &str = "a configuration file";
 const TARGETS: &str = "targets holds the .env file and settings.json";
 const MODEL_MAX: usize = 240;
+const HELPERS_MAX: usize = 64;
 
 struct Gemini;
 
@@ -122,6 +123,48 @@ struct Connection {
     base_url: String,
     key: Secret,
     model: String,
+    helpers: Option<settings::Helpers>,
+}
+
+fn plain_model(v: &Value, what: &str) -> Result<String, Error> {
+    let m = v.as_str().unwrap_or_default();
+    if m.is_empty() || m.chars().count() > MODEL_MAX || !env::plain(m) {
+        return Err(Error::invalid_request(format!(
+            "{what} is a model ID of 1 to {MODEL_MAX} characters, without spaces, quotes, # or $"
+        )));
+    }
+    Ok(m.to_string())
+}
+
+fn helpers(input: &Value) -> Result<Option<settings::Helpers>, Error> {
+    let (Some(bases), Some(rows)) = (input.get("helper_bases"), input.get("helpers")) else {
+        return Ok(None);
+    };
+    let list = |v: &Value, what: &str| -> Result<Vec<Value>, Error> {
+        v.as_array()
+            .filter(|a| a.len() <= HELPERS_MAX)
+            .cloned()
+            .ok_or_else(|| {
+                Error::invalid_request(format!("{what} is a list of at most {HELPERS_MAX}"))
+            })
+    };
+    let bases = list(bases, "helper_bases")?
+        .iter()
+        .map(|b| plain_model(b, "a helper base"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let rows = list(rows, "helpers")?
+        .iter()
+        .map(|r| {
+            let base = plain_model(&r["model"], "a helper's model")?;
+            if !bases.contains(&base) {
+                return Err(Error::invalid_request(
+                    "a helper's model is one of helper_bases",
+                ));
+            }
+            Ok((base, plain_model(&r["use"], "a helper's use")?))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(settings::Helpers { bases, rows }))
 }
 
 fn connection(input: &Value, key: &str) -> Result<Connection, Error> {
@@ -138,6 +181,7 @@ fn connection(input: &Value, key: &str) -> Result<Connection, Error> {
         base_url: base.trim_end_matches('/').to_string(),
         key: Secret::new(key),
         model: model.to_string(),
+        helpers: helpers(input)?,
     })
 }
 
@@ -202,7 +246,7 @@ impl Handler for Gemini {
                             ],
                         )
                         .map(Some),
-                        _ => settings::apply(before).map(Some),
+                        _ => settings::apply(before, c.helpers.as_ref()).map(Some),
                     },
                     &Checked,
                     &mut |_| {},

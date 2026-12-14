@@ -1,8 +1,10 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -187,4 +189,41 @@ func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []s
 		return asked, names, groups
 	}
 	return suggestServed(tool, served), names, groups
+}
+
+var geminiHelperModels = map[string][]string{
+	"flash-lite":             {"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"},
+	"gemini-3-flash-preview": {"gemini-3.8-flash", "gemini-3.5-flash"},
+	"gemini-3-pro-preview":   {"gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools", "gemini-2.5-pro"},
+	"gemini-3.1-flash-lite":  nil,
+	"gemini-2.5-pro":         nil,
+	"gemini-2.5-flash":       nil,
+	"gemini-2.5-flash-lite":  nil,
+}
+
+func geminiHelperBases() []string {
+	bases := slices.Collect(maps.Keys(geminiHelperModels))
+	slices.Sort(bases)
+	return bases
+}
+
+func geminiHelpers(chosen string, candidates, served []string) []map[string]string {
+	if chosen == "" || chosen == ModelPlaceholder {
+		return []map[string]string{}
+	}
+	var small []string
+	for _, n := range chatNames(candidates) {
+		if modelTier(n) == 0 {
+			small = append(small, n)
+		}
+	}
+	target := cmp.Or(bestModelName(small), chosen)
+	rows := []map[string]string{}
+	for _, base := range geminiHelperBases() {
+		if slices.Contains(served, base) && !slices.ContainsFunc(geminiHelperModels[base], func(m string) bool { return !slices.Contains(served, m) }) {
+			continue
+		}
+		rows = append(rows, map[string]string{"model": base, "use": target})
+	}
+	return rows
 }

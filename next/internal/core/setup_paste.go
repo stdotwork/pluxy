@@ -166,7 +166,7 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 	case "hermes":
 		s.Files = hermesSnippet(runtime.GOOS, base, key, cmp.Or(model, ModelPlaceholder))
 	case "gemini-cli":
-		s.Files = geminiSnippet(base, key, cmp.Or(model, ModelPlaceholder))
+		s.Files = geminiSnippet(base, key, cmp.Or(model, ModelPlaceholder), pool)
 	case "aider":
 		s.Files = aiderSnippet(base, key, cmp.Or(model, ModelPlaceholder))
 	case "crush":

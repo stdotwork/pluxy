@@ -79,13 +79,25 @@ func hermesSnippet(goos, base, key, model string) []ClientSnippetFile {
 	return []ClientSnippetFile{{hermesConfigDisplay(goos), text}}
 }
 
-func geminiSnippet(base, key, model string) []ClientSnippetFile {
+func geminiSnippet(base, key, model string, pool []string) []ClientSnippetFile {
+	settings := map[string]any{
+		"security": map[string]any{"auth": map[string]string{"selectedType": geminiAuthType}},
+	}
+	if overrides := geminiOverrides(geminiHelpers(model, pool, pool)); len(overrides) > 0 {
+		settings["modelConfigs"] = map[string]any{"customOverrides": overrides}
+	}
 	return []ClientSnippetFile{
 		{displayPath("~/.gemini/.env"), fmt.Sprintf("GEMINI_API_KEY=%s\nGOOGLE_GEMINI_BASE_URL=%s\nGEMINI_MODEL=%s", key, piBaseURL(base), model)},
-		{displayPath("~/.gemini/settings.json"), prettyJSON(map[string]any{
-			"security": map[string]any{"auth": map[string]string{"selectedType": geminiAuthType}},
-		})},
+		{displayPath("~/.gemini/settings.json"), prettyJSON(settings)},
 	}
+}
+
+func geminiOverrides(helpers []map[string]string) []map[string]any {
+	var out []map[string]any
+	for _, h := range helpers {
+		out = append(out, map[string]any{"match": map[string]string{"model": h["model"]}, "modelConfig": map[string]string{"model": h["use"]}})
+	}
+	return out
 }
 
 func aiderSnippet(base, key, model string) []ClientSnippetFile {

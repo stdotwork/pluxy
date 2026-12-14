@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -878,5 +879,60 @@ func TestToolsWithNoProviderStartOnTheTopModelOfTheProviderWithMostAccounts(t *t
 	}
 	if got := suggestServed("opencode", tie); got != "gpt-6.2" {
 		t.Errorf("a tie of accounts starts on %q, want the earlier big-four provider's gpt-6.2", got)
+	}
+}
+
+func TestGeminiCLIHelperModelsGoToASmallServedModel(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "gpt-6.2"}, Extension: "pluxy/codex", Accounts: []string{"x1"}},
+		{Model: protocol.Model{ID: "gpt-6.2-mini"}, Extension: "pluxy/codex", Accounts: []string{"x1"}},
+		{Model: protocol.Model{ID: "gemini-3-pro-preview"}, Extension: "pluxy/fake", Accounts: []string{"f1"}},
+		{Model: protocol.Model{ID: "gemini-3.1-flash-lite"}, Extension: "pluxy/fake", Accounts: []string{"f1"}},
+		{Model: protocol.Model{ID: "grok-5"}, Extension: "pluxy/xai", Accounts: []string{"g1"}},
+	}
+	preview := toolPreview{Config: json.RawMessage(`{"state":"not-configured"}`), Settings: json.RawMessage(`{"state":"not-configured"}`)}
+	input, chosen, err := (&Core{}).toolConnectInput("gemini-cli", "gpt-6.2", preview, served)
+	if err != nil || chosen != "gpt-6.2" {
+		t.Fatalf("connect gemini-cli: %q, %v", chosen, err)
+	}
+	want := []map[string]string{
+		{"model": "flash-lite", "use": "gpt-6.2-mini"},
+		{"model": "gemini-2.5-flash", "use": "gpt-6.2-mini"},
+		{"model": "gemini-2.5-flash-lite", "use": "gpt-6.2-mini"},
+		{"model": "gemini-2.5-pro", "use": "gpt-6.2-mini"},
+		{"model": "gemini-3-flash-preview", "use": "gpt-6.2-mini"},
+		{"model": "gemini-3-pro-preview", "use": "gpt-6.2-mini"},
+	}
+	if got := input["helpers"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("helpers = %v, want %v (the pool serves gemini-3.1-flash-lite itself, but not every model Gemini CLI may turn the 3 Pro preview into)", got, want)
+	}
+	all := append(slices.Clone(served),
+		route.ServedModel{Model: protocol.Model{ID: "gemini-3.1-pro-preview"}, Extension: "pluxy/fake"},
+		route.ServedModel{Model: protocol.Model{ID: "gemini-3.1-pro-preview-customtools"}, Extension: "pluxy/fake"},
+		route.ServedModel{Model: protocol.Model{ID: "gemini-2.5-pro"}, Extension: "pluxy/fake"})
+	input, _, _ = (&Core{}).toolConnectInput("gemini-cli", "gpt-6.2", preview, all)
+	for _, row := range input["helpers"].([]map[string]string) {
+		if row["model"] == "gemini-3-pro-preview" || row["model"] == "gemini-2.5-pro" {
+			t.Errorf("a helper model the pool serves with every model it may become is mapped: %v", row)
+		}
+	}
+	if got := input["helper_bases"]; !reflect.DeepEqual(got, geminiHelperBases()) {
+		t.Errorf("helper_bases = %v", got)
+	}
+	input, _, _ = (&Core{}).toolConnectInput("gemini-cli", "grok-5", preview, served)
+	if rows := input["helpers"].([]map[string]string); len(rows) != 6 || rows[0]["use"] != "grok-5" {
+		t.Errorf("with no small model of its provider, the helpers use the chosen model: %v", rows)
+	}
+}
+
+func TestGeminiCLIPasteMapsTheHelperModels(t *testing.T) {
+	snip, _ := ClientSnippetForPool("gemini-cli", connectURL, connectKey, "gpt-6.2", []string{"gpt-6.2", "gpt-6.2-mini"})
+	if len(snip.Files) != 2 || !strings.Contains(snip.Files[1].Content, `"customOverrides"`) ||
+		!strings.Contains(snip.Files[1].Content, `"model": "flash-lite"`) || !strings.Contains(snip.Files[1].Content, `"model": "gpt-6.2-mini"`) {
+		t.Errorf("paste:\n%+v", snip.Files)
+	}
+	snip, _ = ClientSnippetForPool("gemini-cli", connectURL, connectKey, "", nil)
+	if strings.Contains(snip.Files[1].Content, "customOverrides") {
+		t.Errorf("a paste with no model maps no helper:\n%s", snip.Files[1].Content)
 	}
 }

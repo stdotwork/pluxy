@@ -797,7 +797,11 @@ back.
   `.json`), `pi` `~/.pi/agent` (`pluxy.json`, `settings.json`, `pluxy-models.json`, and pluxy's Pi plugin in `pluxy-provider`), `omp`
   `~/.omp/agent` (`models.yml`, `config.yml`), `hermes` `~/.hermes/config.yaml` (the active profile's
   folder when one is chosen), `grok-build` `~/.grok/config.toml`, `gemini-cli` `~/.gemini/.env` (its address, key and
-  model as `GOOGLE_GEMINI_BASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL`) and `~/.gemini/settings.json` (the API key sign-in), `aider`
+  model as `GOOGLE_GEMINI_BASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL`) and `~/.gemini/settings.json` (the API key sign-in, and
+  `modelConfigs.customOverrides` that send the fixed Gemini models of Gemini CLI's helpers, such as its classifier, web search and
+  chat compression, to a served model unless core serves the model and each one Gemini CLI may turn it into: the newest small model, such as one named `mini` or `flash`, of
+  the provider of the model Gemini CLI starts with, else that model; the person's own override for one of those models is kept and
+  wins), `aider`
   `~/.aider.conf.yml` (`openai-api-base`, `openai-api-key` and `model: openai/<model>`), `crush`
   `~/.config/crush/crush.json`, `kilo` `~/.config/kilo/kilo.jsonc` (or `.json`), `claude-desktop` its
   `claude_desktop_config.json` and gateway profile in `~/.config/Claude-3p` (the folders of macOS and
