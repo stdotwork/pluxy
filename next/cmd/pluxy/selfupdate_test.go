@@ -88,3 +88,43 @@ func TestUpdateGivesUpAfterTheRestartWaitWhenCoreGoesAwayBeforeItSaysItRestarts(
 		t.Errorf("exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+func TestUpdateCheckAndRestartSayTheInstalledVersionRunsOnlyAfterAStopAndStart(t *testing.T) {
+	for _, tc := range []struct{ restart, how string }{
+		{management.CoreRestartManual, "Stop pluxy and start it again to run 1.1.0"},
+		{management.CoreRestartService, "pluxy service restart runs 1.1.0."},
+	} {
+		t.Run(tc.restart, func(t *testing.T) {
+			now := time.Now()
+			v := management.CoreUpdate{Version: "1.0.0", Installed: "1.1.0", Latest: "1.1.0", CheckedAt: &now, Restart: tc.restart,
+				Install: management.CoreInstall{Updatable: true, Kind: "folder"}}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + strings.TrimPrefix(r.URL.Path, management.Prefix) {
+				case "GET /update", "POST /update/check":
+					json.NewEncoder(w).Encode(v)
+				case "GET /status":
+					json.NewEncoder(w).Encode(management.Status{Version: "1.0.0"})
+				case "POST /restart":
+					w.WriteHeader(http.StatusAccepted)
+					json.NewEncoder(w).Encode(management.RestartReply{Restarting: true, Listen: "127.0.0.1:18317"})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			out, errOut, code := runBounded(t, srv, "update", "--check")
+			want := "pluxy 1.1.0 is installed, but pluxy 1.0.0 still runs. " + tc.how
+			if code != exitOK || !strings.Contains(out, want) || strings.Contains(out, "pluxy update installs it") {
+				t.Errorf("update --check: exit %d\n%s%s\nwant it to say %q, and not offer the update again", code, out, errOut, want)
+			}
+
+			out, errOut, code = runBounded(t, srv, "restart")
+			want = "It restarts as pluxy 1.0.0, not as pluxy 1.1.0, which is installed. " + tc.how
+			if code != exitOK || !strings.Contains(out, want) {
+				t.Errorf("restart: exit %d\n%s%s\nwant it to say %q", code, out, errOut, want)
+			}
+		})
+	}
+}

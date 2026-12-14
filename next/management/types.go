@@ -984,6 +984,7 @@ type CoreUpdate struct {
 	CheckedAt  *time.Time      `json:"checked_at,omitempty"`
 	CheckError string          `json:"check_error,omitempty"`
 	Previous   string          `json:"previous,omitempty"`
+	Installed  string          `json:"installed,omitempty"`
 	Restart    string          `json:"restart"`
 	Task       *CoreUpdateTask `json:"task,omitempty"`
 	Last       *CoreUpdateDone `json:"last,omitempty"`
