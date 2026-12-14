@@ -365,6 +365,19 @@ func TestAStaleIfMatchExitsAsARefusedChange(t *testing.T) {
 	}
 }
 
+func TestQuotaSourceDisconnectSaysTheSettingsFileChangedNotRemoved(t *testing.T) {
+	out, errOut, code, got := runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json"},"change":"removed","key_removed":true}`, "quota-source", "disconnect", "t3code")
+	if code != exitOK || errOut != "" || len(got) != 1 || got[0].path != "/setup/quota-source/t3code/disconnect" {
+		t.Fatalf("quota-source disconnect: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+	if !strings.Contains(out, "~/.t3/userdata/settings.json: changed\n") || strings.Contains(out, "settings.json: removed") {
+		t.Errorf("quota-source disconnect said %q, want the settings file named as changed, not removed", out)
+	}
+	if !strings.Contains(out, "T3 Code no longer reads pluxy's quota.") || !strings.Contains(out, "The quota key pluxy made for it is removed.") {
+		t.Errorf("quota-source disconnect said %q", out)
+	}
+}
+
 func TestQuotaKeySetAndIfMatch(t *testing.T) {
 	out, errOut, code, got := runRecording(t, `{"id":"qk1","masked":"pq-***xx","label":"T3 Code"}`, "key", "quota", "set", "qk1", "label=T3 Code", "--if-match", "sha256:abc")
 	if code != exitOK || errOut != "" || !strings.Contains(out, "qk1") || len(got) != 1 || got[0].method != http.MethodPatch || got[0].path != "/quota-keys/qk1" || got[0].ifMatch != `"sha256:abc"` || got[0].body != `{"label":"T3 Code"}` {
