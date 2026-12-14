@@ -266,28 +266,28 @@ func TestConfigYAMLPayloadNonJSONLikeOldCore(t *testing.T) {
 	}
 }
 
-func TestLoginDefaults(t *testing.T) {
+func TestAccountDefaults(t *testing.T) {
 	x := ExtensionConfig{
 		ModelAlias:     []route.ModelAlias{{Name: "m1", Alias: "one", ForceMapping: true}, {Name: "m2", Alias: "TWO"}},
 		ExcludedModels: []string{"x-*"},
 	}
-	got := x.LoginDefaults(Account{ID: "a", ModelAlias: []route.ModelAlias{{Name: "m3", Alias: "two"}}}, protocol.CredentialOAuth)
+	got := x.AccountDefaults(Account{ID: "a", ModelAlias: []route.ModelAlias{{Name: "m3", Alias: "two"}}})
 	if want := []route.ModelAlias{{Name: "m3", Alias: "two"}, {Name: "m1", Alias: "one", ForceMapping: true}}; !reflect.DeepEqual(got.ModelAlias, want) {
 		t.Errorf("aliases = %+v, want %+v", got.ModelAlias, want)
 	}
 	if !reflect.DeepEqual(got.ExcludedModels, []string{"x-*"}) {
 		t.Errorf("excluded = %v, want the extension's", got.ExcludedModels)
 	}
-	own := x.LoginDefaults(Account{ID: "b", ExcludedModels: []string{"y"}}, protocol.CredentialOAuth)
+	own := x.AccountDefaults(Account{ID: "b", ExcludedModels: []string{"y"}})
 	if !reflect.DeepEqual(own.ExcludedModels, []string{"y"}) || len(own.ModelAlias) != 2 {
 		t.Errorf("account with its own exclusions: %+v", own)
 	}
 	if len(x.ModelAlias) != 2 {
-		t.Error("LoginDefaults changed the extension's aliases")
+		t.Error("AccountDefaults changed the extension's aliases")
 	}
-	key := x.LoginDefaults(Account{ID: "c"}, protocol.CredentialAPIKey)
-	if len(key.ModelAlias) != 0 || len(key.ExcludedModels) != 0 {
-		t.Errorf("account added with an API key: %+v, want no extension aliases or exclusions", key)
+	key := x.AccountDefaults(Account{ID: "c", Kind: protocol.CredentialAPIKey})
+	if len(key.ModelAlias) != 2 || !reflect.DeepEqual(key.ExcludedModels, []string{"x-*"}) {
+		t.Errorf("account added with an API key: %+v, want the extension's aliases and exclusions", key)
 	}
 }
 

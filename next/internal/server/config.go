@@ -31,7 +31,6 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/upheader"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
-	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
 
@@ -266,10 +265,7 @@ type ExtensionConfig struct {
 	ExcludedModels []string           `json:"excluded_models,omitempty"`
 }
 
-func (x ExtensionConfig) LoginDefaults(a Account, kind string) Account {
-	if kind == protocol.CredentialAPIKey {
-		return a
-	}
+func (x ExtensionConfig) AccountDefaults(a Account) Account {
 	if len(a.ExcludedModels) == 0 {
 		a.ExcludedModels = x.ExcludedModels
 	}
