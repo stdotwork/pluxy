@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 )
 
 type pluxyHome struct {
@@ -20,7 +22,7 @@ type pluxyHome struct {
 func newPluxyHome(t *testing.T) pluxyHome {
 	t.Helper()
 	root := t.TempDir()
-	data := filepath.Join(root, "data")
+	data := testenv.DataHome(root)
 	env := []string{"HOME=" + root, "XDG_DATA_HOME=" + data, "PLUXY_INIT_PORT=0", "PATH=" + os.Getenv("PATH")}
 	if runtime.GOOS == "windows" {
 		env = append(env, "LOCALAPPDATA="+data)
@@ -104,7 +106,10 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 		t.Errorf("status with the old key: %s, want exit 4", r)
 	}
 
-	own := t.TempDir()
+	own, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	ownCfg := filepath.Join(own, "config.json")
 	if err := os.WriteFile(ownCfg, []byte(`{"listen": "127.0.0.1:1", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -132,7 +137,10 @@ func TestPluxysHomeFromAnyFolder(t *testing.T) {
 
 func TestServeIgnoresAConfigJSONInTheFolder(t *testing.T) {
 	h := newPluxyHome(t)
-	folder := t.TempDir()
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	folderCfg := filepath.Join(folder, "config.json")
 	body := `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`
 	if err := os.WriteFile(folderCfg, []byte(body), 0o600); err != nil {
@@ -171,14 +179,21 @@ func TestPluxysHomeNotFound(t *testing.T) {
 		t.Errorf("the refused serve made pluxy's home: %v", err)
 	}
 	r = h.run(t, t.TempDir(), nil, "status")
-	if r.code != 5 || !strings.Contains(r.stderr, "--config "+h.appCfg) || !strings.Contains(r.stderr, "pluxy init") {
+	if r.code != 5 || !strings.Contains(r.stderr, "--config "+shellArg(h.appCfg)) || !strings.Contains(r.stderr, "pluxy init") {
 		t.Errorf("status beside the app's own core: %s", r)
 	}
 	if strings.Count(r.stderr, "pluxy serve") != strings.Count(r.stderr, "pluxy serve -config ") {
 		t.Errorf("status beside the app's own core offers a plain pluxy serve, which refuses: %s", r)
 	}
 	r = h.run(t, t.TempDir(), nil, "key", "management")
-	if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "--config "+h.appCfg) {
+	if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "--config "+shellArg(h.appCfg)) {
 		t.Errorf("key management beside the app's own core: %s", r)
 	}
+}
+
+func shellArg(s string) string {
+	if strings.ContainsAny(s, " \t") {
+		return `"` + s + `"`
+	}
+	return s
 }

@@ -27,12 +27,13 @@ type testHome struct {
 	env     map[string]string
 	homeCfg string
 	appCfg  string
+	appArg  string
 }
 
 func newTestHome(t *testing.T) *testHome {
 	t.Helper()
 	root := t.TempDir()
-	data := filepath.Join(root, "data")
+	data := testenv.DataHome(root)
 	env := map[string]string{"HOME": root, "XDG_DATA_HOME": data}
 	if runtime.GOOS == "windows" {
 		env["LOCALAPPDATA"] = data
@@ -41,6 +42,7 @@ func newTestHome(t *testing.T) *testHome {
 		env:     env,
 		homeCfg: filepath.Join(data, "pluxy", "config.json"),
 		appCfg:  filepath.Join(data, "dev.pluxy.desktop", "core", "config.json"),
+		appArg:  quoteArg(filepath.Join(data, "dev.pluxy.desktop", "core", "config.json")),
 	}
 }
 
@@ -123,7 +125,7 @@ func TestFindCoreOrder(t *testing.T) {
 		if err == nil {
 			t.Fatal("the app's own core was called without --config")
 		}
-		mustContain(t, "app's core", err.Error(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "desktop app", "the same command with --config "+h.appCfg, "pluxy init", "pluxy serve -config "+h.appCfg)
+		mustContain(t, "app's core", err.Error(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "desktop app", "the same command with --config "+h.appArg, "pluxy init", "pluxy serve -config "+h.appArg)
 		if n, withConfig := strings.Count(err.Error(), "pluxy serve"), strings.Count(err.Error(), "pluxy serve -config "); n != withConfig {
 			t.Errorf("app's core: %v offers a plain pluxy serve, which refuses here", err)
 		}
@@ -132,13 +134,13 @@ func TestFindCoreOrder(t *testing.T) {
 		if code != exitNotFound || out.Len() != 0 {
 			t.Errorf("account list: %d %q %q", code, out.String(), errOut.String())
 		}
-		mustContain(t, "account list", errOut.String(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "to call it, run: pluxy account list --config "+h.appCfg+".")
+		mustContain(t, "account list", errOut.String(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "to call it, run: pluxy account list --config "+h.appArg+".")
 		for _, c := range []struct {
 			args []string
 			want string
 		}{
-			{[]string{"account", "set", "acct-1", "label=a b"}, `run: pluxy account set --config ` + h.appCfg + ` acct-1 "label=a b".`},
-			{[]string{"account", "remove", "--", "-acct"}, "run: pluxy account remove --config " + h.appCfg + " -- -acct."},
+			{[]string{"account", "set", "acct-1", "label=a b"}, `run: pluxy account set --config ` + h.appArg + ` acct-1 "label=a b".`},
+			{[]string{"account", "remove", "--", "-acct"}, "run: pluxy account remove --config " + h.appArg + " -- -acct."},
 		} {
 			errOut.Reset()
 			runCLIWithInput(c.args, strings.NewReader(""), &out, &errOut, h.getenv, false)
@@ -279,7 +281,7 @@ func TestNoSecondPluxyBesideTheApp(t *testing.T) {
 	if err == nil {
 		t.Fatal("a first start in pluxy's home wrote a config beside the app's own core")
 	}
-	mustContain(t, "refusal", err.Error(), h.homeCfg, h.appCfg, "none was written", "pluxy serve -config "+h.appCfg, "pluxy init")
+	mustContain(t, "refusal", err.Error(), h.homeCfg, h.appCfg, "none was written", "pluxy serve -config "+h.appArg, "pluxy init")
 	if _, err := os.Stat(filepath.Dir(h.homeCfg)); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the refused first start made pluxy's home: %v", err)
 	}
@@ -741,7 +743,7 @@ func TestKeyManagementSaysWhyThereIsNoKey(t *testing.T) {
 		if code != exitNotFound || out != "" || strings.Contains(out+errOut, "fake-app-core-key") {
 			t.Errorf("%d %q %q", code, out, errOut)
 		}
-		mustContain(t, "only the app's core", errOut, h.homeCfg, "--config "+h.appCfg, "pluxy init")
+		mustContain(t, "only the app's core", errOut, h.homeCfg, "--config "+h.appArg, "pluxy init")
 		if out, errOut, code := run(h, "--config", h.appCfg, "--show-key"); code != exitOK || out != "fake-app-core-key\n" {
 			t.Errorf("--config of the app's core: %d %q %q", code, out, errOut)
 		}
