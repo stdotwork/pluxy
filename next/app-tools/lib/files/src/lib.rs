@@ -874,12 +874,12 @@ mod imp {
             unsafe { GetTokenInformation(token, class, null_mut(), 0, &mut len) };
             // u64s keep the structure's pointer field aligned.
             let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
-            let ok = unsafe {
+            let got = unsafe {
                 GetTokenInformation(token, class, buf.as_mut_ptr().cast(), len, &mut len)
             };
             let err = io::Error::last_os_error();
             unsafe { CloseHandle(token) };
-            if ok == 0 {
+            if got == 0 {
                 return Err(err);
             }
             Ok(TokenSid(buf))
@@ -911,17 +911,14 @@ mod imp {
         fn sid() -> io::Result<System> {
             let mut s = System([0; SECURITY_MAX_SID_SIZE.div_ceil(8) as usize]);
             let mut len = SECURITY_MAX_SID_SIZE;
-            let ok = unsafe {
+            ok(unsafe {
                 CreateWellKnownSid(
                     WinLocalSystemSid,
                     null_mut(),
                     s.0.as_mut_ptr().cast(),
                     &mut len,
                 )
-            };
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
+            })?;
             Ok(s)
         }
 
@@ -939,13 +936,22 @@ mod imp {
     }
 
     fn private_acl(user: &TokenSid, system: &System, folder: bool) -> io::Result<Local<ACL>> {
+        acl_of(user, system, folder, FILE_ALL_ACCESS)
+    }
+
+    fn acl_of(
+        user: &TokenSid,
+        system: &System,
+        folder: bool,
+        access: u32,
+    ) -> io::Result<Local<ACL>> {
         let inheritance = if folder {
             SUB_CONTAINERS_AND_OBJECTS_INHERIT
         } else {
             NO_INHERITANCE
         };
         let entry = |sid: PSID, kind| EXPLICIT_ACCESS_W {
-            grfAccessPermissions: FILE_ALL_ACCESS,
+            grfAccessPermissions: access,
             grfAccessMode: SET_ACCESS,
             grfInheritance: inheritance,
             Trustee: TRUSTEE_W {
