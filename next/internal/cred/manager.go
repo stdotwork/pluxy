@@ -376,7 +376,7 @@ func (m *Manager) renewalFor(r Record) *renewal {
 }
 
 func (m *Manager) Refreshable(r Record) bool {
-	if r.Home != "" || r.Credential.Kind == protocol.CredentialAPIKey || tokenOnly(r.Credential) {
+	if r.Home != "" || r.Moving != nil || r.Credential.Kind == protocol.CredentialAPIKey || tokenOnly(r.Credential) {
 		return false
 	}
 	p := m.provs.Provider(r.Extension)

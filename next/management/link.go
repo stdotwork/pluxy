@@ -1,6 +1,7 @@
 package management
 
 import (
+	"encoding/json"
 	"net/url"
 	"time"
 )
@@ -192,4 +193,19 @@ func DevicePath(id string) string { return "/devices/" + url.PathEscape(id) }
 
 func LinkRequestPath(id, verb string) string {
 	return "/devices/requests/" + url.PathEscape(id) + "/" + verb
+}
+
+type MoveToHomeReply struct {
+	Account string   `json:"account"`
+	Home    LinkHome `json:"home"`
+}
+
+type TakeOverRequest struct {
+	Accounts []json.RawMessage `json:"accounts"`
+}
+
+type TakeOverReply struct {
+	Accounts []string `json:"accounts"`
+	Unlinked bool     `json:"unlinked"`
+	HomeTold bool     `json:"home_told"`
 }

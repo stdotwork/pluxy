@@ -2,16 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -35,6 +39,7 @@ func init() {
 	}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
+	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
 	for _, words := range []string{"device approve", "device decline", "device remove"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
@@ -76,6 +81,9 @@ func deviceCommands() []command {
 				var s management.LinkStatus
 				return x.call(http.MethodGet, "/link", nil, nil, &s, func() { printLinkStatus(x, s) })
 			}},
+		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
+			summary: "make this pluxy the home after its old home is gone for good: unlink from the old home, and take the sign-ins in the backup folder (a copy of the old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
+			run:     runHomeTakeOver},
 		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it can be reached",
 			run: func(x *invocation) error {
 				var r management.UnlinkReply
@@ -384,4 +392,49 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 	}
 	x.printf("this pluxy: %s, core id %s\n", x.cell(s.Name), s.CoreID)
+}
+
+func runHomeTakeOver(x *invocation) error {
+	accounts, err := readBackupAccounts(x.args[0])
+	if err != nil {
+		return err
+	}
+	var r management.TakeOverReply
+	return x.call(http.MethodPost, "/home/take-over", nil, management.TakeOverRequest{Accounts: accounts}, &r, func() {
+		if r.Unlinked {
+			if r.HomeTold {
+				x.printf("unlinked from the old home\n")
+			} else {
+				x.printf("unlinked from the old home, which could not be told\n")
+			}
+		}
+		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
+		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
+	})
+}
+
+func readBackupAccounts(dir string) ([]json.RawMessage, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
+	}
+	var out []json.RawMessage
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".json") {
+			continue
+		}
+		b, err := private.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(b, &obj); err != nil {
+			return nil, fmt.Errorf("%s is not an account record: %v", e.Name(), err)
+		}
+		out = append(out, json.RawMessage(b))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no account records (.json files) in %s", dir)
+	}
+	return out, nil
 }

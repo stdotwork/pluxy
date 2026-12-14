@@ -125,6 +125,7 @@ side sends JSON messages:
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
+| `{"type": "leases.again"}` | device | the device has taken one of the home's accounts into its own copy or removed its own copy of one: the home sends its accounts again, whole, as it does when the device connects |
 | `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -236,6 +237,59 @@ other state stays. What routing knows of it (a session kept on it, a used-up lim
 while it waits. When the connection to the home comes back, the device asks again about each account
 still refused. A request already running on a lent account when the link ends goes
 on to its end.
+
+## Moving a sign-in to the home
+
+A sign-in a device made itself stays its own. To give it to the home, run `pluxy account move-to-home
+<account>` on the device (or Move to home on the account's page in the panel). The move:
+
+1. checks that the home is online, then marks the account as moving: a moving account is not
+   refreshed by the device, so only one copy of its refresh token is ever used;
+2. sends the sign-in, refresh token included, to the home: `POST /v0/link/moves` with the device's
+   link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
+   is the account as the home lends one, plus its credential with the refresh token;
+3. the home keeps it as its own account, with the same ID, and answers `{"account"}`, the ID it
+   has there. A move the home already took from this device under the same `move` ID gets the same
+   answer and no second account;
+4. the device then deletes its own copy and tells the home (`leases.again`) to send its accounts
+   again, so the account comes back to the device as a lent one, with no refresh token. From then
+   on only the home refreshes it.
+
+A move the home refuses (409 `conflict`: it already has that account ID, or that refresh token
+under another ID; 400 `invalid_request` for a record it cannot read) leaves the device's copy as it
+was, refreshing again. With the home offline the move is not started: `move-to-home` fails with 502
+`home_unreachable` and nothing changes. When the connection drops after the home may have taken
+the account, the account stays moving (no refresh) and the device finishes the move the next time
+it connects to that home, with the same `move` ID, so the home takes nothing twice. `pluxy unlink`
+does not cancel such a move: the account stays moving until the device links to the same home again.
+A moving account whose access token runs out meanwhile cannot refresh until that move finishes.
+
+A move sends a refresh token, which keeps a sign-in alive for as long as the provider allows, so it
+goes only where it cannot be read on the way: over `https`, or over plain `http` to this computer
+(loopback) or to a tailnet's address (WireGuard encrypts it). Over plain `http` to a home network
+address the move is refused, with a message to give the home's `https://` address. The home gives its
+own public ID to the moved account, so usage shown from before the move keeps the device's public ID.
+
+## When the home is gone for good
+
+No device refreshes a lent account by itself, not even when its home is gone: a provider that
+rotates refresh tokens on each use would be broken by a second refresh. When a home is gone for good,
+a person makes one device the new home from a backup, with one explicit action:
+
+1. Keep a copy of the home's credentials folder (`credentials_dir`, `credentials` beside its config by
+   default). A copy holds each sign-in's refresh token as it was when copied: a sign-in the old home
+   refreshed after the copy cannot be used from that copy, and that account asks for a new sign-in
+   when the new home refreshes it.
+2. On the device that will be the home, run `pluxy home take-over <backup folder>`. If the device is
+   linked, it unlinks from the old home first (the old home cannot be told; the command says so). It
+   then takes each account record in the folder as its own sign-in, under the same ID. It refuses
+   when this pluxy is a home already (devices linked, requests waiting or linking open) or when one of
+   the IDs is used here, and then adds nothing. Settings, client keys and usage are not in the copy:
+   the new home keeps its own.
+3. On each other device, run `pluxy unlink`, then `pluxy link <new home>`, and approve it on the new
+   home (`pluxy device approve`). Its lent accounts then come from the new home.
+
+The panel's Devices page does the same as step 2 with a confirmation that says what happens.
 
 ## Keys a home shares
 
@@ -438,6 +492,7 @@ under `/v0/link/` that is no call (404 `not_found`) and for a call made with ano
 | `DELETE /v0/link/requests/{id}` | the device that asked, with its secret | Withdraws the request. After an approval, before the device first connects, it also removes the device that approval linked. 204; 500 `internal` when the home cannot save its devices file |
 | `GET /v0/link/connect` | a device, with `Authorization: Bearer <link token>` | The WebSocket above |
 | `DELETE /v0/link/device` | a device, with its link token | The home forgets the device. 204 |
+| `POST /v0/link/moves` | a device, with its link token | `{"move", "account"}`: takes a sign-in the device moves to its home ([Moving a sign-in](#moving-a-sign-in-to-the-home)). 200 `{"account"}`, the ID the home keeps it under; 409 `conflict` when the home already has the account ID or refresh token, 400 `invalid_request` for a record it cannot read |
 
 A wrong secret or link token is 401 `unauthorized` and counts toward the same per-address lockout
 as a wrong management key from another machine ([management-api.md](management-api.md#where-a-call-comes-from)):

@@ -1421,6 +1421,13 @@ func runAccountRefresh(x *invocation) error {
 	})
 }
 
+func runAccountMoveToHome(x *invocation) error {
+	var r management.MoveToHomeReply
+	return x.call(http.MethodPost, accountPath(x.args[0])+"/move-to-home", nil, nil, &r, func() {
+		x.printf("account %s moved to your home %s as %s; it is lent back to this pluxy\n", x.args[0], r.Home.Name, r.Account)
+	})
+}
+
 func sourceShown(keyID, label, pkg string) string {
 	if pkg != "" {
 		return "package " + pkg

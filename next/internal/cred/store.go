@@ -43,6 +43,8 @@ type Record struct {
 	Account       route.Account       `json:"account"`
 	Credential    protocol.Credential `json:"credential"`
 	Renewing      *Renewing           `json:"renewing,omitempty"`
+	Moving        *Moving             `json:"moving,omitempty"`
+	MovedFrom     *MovedFrom          `json:"moved_from,omitempty"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
 	IssuedAt      time.Time           `json:"issued_at,omitzero"`
@@ -50,6 +52,18 @@ type Record struct {
 
 type Renewing struct {
 	Since time.Time `json:"since"`
+}
+
+type Moving struct {
+	Home  string    `json:"home"`
+	Move  string    `json:"move"`
+	Since time.Time `json:"since"`
+}
+
+type MovedFrom struct {
+	Device string    `json:"device"`
+	Move   string    `json:"move"`
+	At     time.Time `json:"at"`
 }
 
 func (r Record) cleanReason() string {

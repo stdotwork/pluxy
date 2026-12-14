@@ -29,8 +29,9 @@ import (
 )
 
 var (
-	ErrLinked  = errors.New("this pluxy is already linked to a home; pluxy unlink first")
-	ErrWaiting = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
+	ErrLinked    = errors.New("this pluxy is already linked to a home; pluxy unlink first")
+	ErrWaiting   = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
+	ErrNotLinked = errors.New("this pluxy is not linked to a home")
 )
 
 type HomeError struct {

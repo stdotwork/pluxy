@@ -905,6 +905,10 @@ Remove an account and its credential.
 
 Renew an account's credential now.
 
+### `pluxy account move-to-home <id>`
+
+Move a sign-in this pluxy signed in to itself to its home: the home keeps it, refresh token included, and lends it back to this pluxy, which then deletes its own copy and never refreshes it again ([link.md](link.md#moving-a-sign-in-to-the-home)). The home must be online, and the move is refused over a plain `http` address that is not on this computer or a tailnet. Prints the home's name and the ID it keeps the account under.
+
 ### `pluxy account set <id> <name=value>...`
 
 Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or `api_key=-` (reads a new API key from standard input, with echo off on a terminal; a key on the command line is refused with exit 2).
@@ -1071,6 +1075,10 @@ Whether this pluxy is linked to a home, and its connection to it.
 
 Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
 can be reached.
+
+### `pluxy home take-over <backup>`
+
+Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): this unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. It refuses when this pluxy is a home already or an account ID is used here, and then adds nothing. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
 
 ## Routing and models
 
