@@ -67,7 +67,11 @@ The panel and the app do the same in Settings, Devices: on the home, Let a devic
 command to run on the device, with the other addresses to pick, and where no other computer can
 reach this pluxy a warning with a way to Settings, Network (and in the app, Sharing) and each waiting request with its match phrase, to approve or decline;
 on the device, Link to a home asks with the home's address and shows the phrase until the home
-answers.
+answers. The home shows its devices as a map, a timeline, cards or a list, and remembers the
+choice in that browser or app: each device online, offline (with when it was last seen) or not
+connected yet, the waiting requests, the providers a device lacks and the accounts the home lends.
+Choosing a device opens the same Remove and missing-provider details the list shows. A device does
+not tell its home its requests yet, so the map keeps a place for them and shows none.
 
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.

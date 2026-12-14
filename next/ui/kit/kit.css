@@ -33,6 +33,7 @@
 @import "./pages/models.css";
 @import "./pages/network.css";
 @import "./pages/devices.css";
+@import "./pages/devicesMap.css";
 @import "./pages/accountTools.css";
 @import "./pages/accountSettings.css";
 @import "./pages/setup.css";
