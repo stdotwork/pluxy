@@ -127,9 +127,18 @@ func TestCodexClientHeadersAndRemoteCompactionThroughCore(t *testing.T) {
 		"x-codex-exclude", "tools",
 		"x-codex-exclude-stream-fields", "delta.sequence_number,reasoning.added.encrypted_content",
 	}
+	turns := func() []codextest.Request {
+		var out []codextest.Request
+		for _, r := range srv.Requests() {
+			if strings.HasSuffix(r.Path, "/responses") {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
 	arrived := func(when string) {
 		t.Helper()
-		reqs := srv.Requests()
+		reqs := turns()
 		if len(reqs) == 0 {
 			t.Fatalf("%s: no request reached the upstream", when)
 		}
@@ -166,17 +175,17 @@ func TestCodexClientHeadersAndRemoteCompactionThroughCore(t *testing.T) {
 			t.Errorf("stream %v: status %d, body %s; want the compaction item", stream, resp.StatusCode, body)
 		}
 		arrived("HTTP")
-		input, _ := srv.Requests()[len(srv.Requests())-1].Body["input"].([]any)
+		input, _ := turns()[len(turns())-1].Body["input"].([]any)
 		if len(input) != 2 || !reflect.DeepEqual(input[1], map[string]any{"type": "compaction_trigger"}) {
 			t.Errorf("stream %v: input upstream = %v, want the trigger last and unchanged", stream, input)
 		}
 	}
 
-	before := len(srv.Requests())
+	before := len(turns())
 	c := dialResponses(t, base, sent...)
 	wsTurn(t, c, map[string]any{"type": "response.create", "model": "gpt-6.1-sol", "input": []any{}})
-	if len(srv.Requests()) != before+1 {
-		t.Fatalf("%d upstream requests after the socket turn, want %d", len(srv.Requests()), before+1)
+	if len(turns()) != before+1 {
+		t.Fatalf("%d upstream requests after the socket turn, want %d", len(turns()), before+1)
 	}
 	arrived("WebSocket client")
 }
