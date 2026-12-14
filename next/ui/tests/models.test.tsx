@@ -665,6 +665,40 @@ test("YAML config disables Model names with Config file link, but leaves Changes
   expect(isDisabled(buttonByText(root, "Add a rule"))).toBe(false);
 });
 
+test("the models your tools can ask for name each account by its name, not its ID", async () => {
+  const w = world({
+    models: [
+      {
+        id: "fake-model",
+        upstream: "fake-model",
+        extension: "pluxy/openai-compatible",
+        accounts: ["acc_fa49bf33", "acc_unnamed"],
+      },
+    ],
+    answer: (c) =>
+      c.method === "GET" && c.path === "/accounts"
+        ? {
+            status: 200,
+            body: {
+              accounts: [
+                {
+                  id: "acc_fa49bf33",
+                  name: "API key …984d",
+                  label: "Work OpenRouter",
+                  extension: "pluxy/openai-compatible",
+                },
+                { id: "acc_unnamed", extension: "pluxy/openai-compatible" },
+              ],
+            },
+          }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const group = descend(root).find((n) => attr(n, "data-part") === "model-group");
+  expect(group?.textContent).toContain("Work OpenRouter, acc_unnamed");
+  expect(group?.textContent).not.toContain("acc_fa49bf33");
+});
+
 test("Model names lists every installed AI service, also one that serves no model yet", async () => {
   const w = world({
     packages: [
