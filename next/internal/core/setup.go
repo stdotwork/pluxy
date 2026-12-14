@@ -32,6 +32,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -61,6 +62,7 @@ type setupManager struct {
 	timeout    time.Duration
 
 	inspectAddon clientInspector
+	toolEnv      func() toolenv.Env
 
 	toolsMu sync.Mutex
 
@@ -238,6 +240,23 @@ func (m *setupManager) markDone() error {
 	defer m.mu.Unlock()
 	m.firstRun = false
 	return m.saveLocked()
+}
+
+func (m *setupManager) refreshClients(listen string, tlsEnable bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.scannedAt == nil {
+		return
+	}
+	m.statesFor = coreAddress(listen, tlsEnable)
+	refreshed := refreshCoreState(m.ctx, m.found, listen, tlsEnable, m.inspectClient)
+	if slices.Equal(refreshed.Clients, m.found.Clients) && refreshed.Core == m.found.Core {
+		return
+	}
+	m.found = refreshed
+	if err := m.saveLocked(); err != nil {
+		log.Printf("error: setup: saving %s: %v", m.statePath, err)
+	}
 }
 
 func (m *setupManager) listening(listen string, tlsEnable bool) {
@@ -684,6 +703,9 @@ func (c *Core) handleSetup(m *server.Management) {
 		}
 		model, names, groups := c.clientModel(r.Context(), id, model)
 		snip, _ := ClientSnippetForPool(id, baseURL, key, model, names)
+		if server.FromThisMachine(r) {
+			snip = clientSnippetIn(snip, c.toolEnv(), userHomeDir(), runtime.GOOS)
+		}
 		reply := management.ClientPaste{Tool: snip.Tool, Name: snip.Name, BaseURL: baseURL, Key: key, Note: snip.Note,
 			Model: model, Models: names, ModelGroups: groups}
 		for _, f := range snip.Files {
@@ -842,12 +864,22 @@ func coreAddress(listen string, tlsEnable bool) string {
 
 type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string)
 
+func (m *setupManager) env() toolenv.Env {
+	if m.toolEnv == nil {
+		return toolenv.New(nil)
+	}
+	return m.toolEnv()
+}
+
 func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+	env := m.env()
 	switch {
 	case spec.inspect != nil:
-		return spec.inspect(home, coreURL)
+		return spec.inspect(env, home, coreURL)
+	case spec.badFolder(env, home):
+		return spec.display, stateRefused
 	case m.inspectAddon == nil:
-		return spec.display, stateNotConfigured
+		return spec.shown(env, home), stateNotConfigured
 	}
 	return m.inspectAddon(ctx, spec, home, coreURL)
 }
@@ -882,7 +914,27 @@ type clientProbeSpec struct {
 	apps      func(home string) []string
 	noVersion bool
 	display   string
-	inspect   func(home, coreURL string) (cfg string, state string)
+	file      string
+	inspect   func(env toolenv.Env, home, coreURL string) (cfg string, state string)
+}
+
+func (s clientProbeSpec) shown(env toolenv.Env, home string) string {
+	if s.file == "" {
+		return s.display
+	}
+	folder, err := toolenv.Folder(s.id, env, home, runtime.GOOS)
+	if err != nil {
+		return s.display
+	}
+	return homePath(home, filepath.Join(folder, s.file))
+}
+
+func (s clientProbeSpec) badFolder(env toolenv.Env, home string) bool {
+	if s.file == "" {
+		return false
+	}
+	_, err := toolenv.Folder(s.id, env, home, runtime.GOOS)
+	return err != nil
 }
 
 var clientSpecs = []clientProbeSpec{
@@ -898,6 +950,7 @@ var clientSpecs = []clientProbeSpec{
 			}
 		},
 		display: displayPath("~/.claude/settings.json"),
+		file:    "settings.json",
 	},
 	{
 		id:      "codex",
@@ -907,6 +960,7 @@ var clientSpecs = []clientProbeSpec{
 			return []string{filepath.Join(home, ".local", "bin", exeName("codex"))}
 		},
 		display: displayPath("~/.codex/config.toml"),
+		file:    "config.toml",
 	},
 	{
 		id:      "opencode",
@@ -963,6 +1017,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "grok",
 		paths:   func(home string) []string { return grokPaths(runtime.GOOS, home) },
 		display: displayPath("~/.grok/config.toml"),
+		file:    "config.toml",
 	},
 	{
 		id:      "hermes",
@@ -970,6 +1025,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "hermes",
 		paths:   func(home string) []string { return hermesPaths(runtime.GOOS, home, os.Getenv("LOCALAPPDATA")) },
 		display: hermesConfigDisplay(runtime.GOOS),
+		file:    "config.yaml",
 	},
 	{
 		id:      "gemini-cli",
@@ -977,6 +1033,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "gemini",
 		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "gemini") },
 		display: displayPath("~/.gemini/.env"),
+		file:    ".env",
 	},
 	{
 		id:      "aider",
@@ -990,7 +1047,8 @@ var clientSpecs = []clientProbeSpec{
 		name:    "Crush",
 		program: "crush",
 		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "crush") },
-		display: crushConfigDisplay(runtime.GOOS),
+		display: displayPath("~/.config/crush/crush.json"),
+		file:    "crush.json",
 	},
 	{
 		id:      "kilo",
@@ -998,6 +1056,7 @@ var clientSpecs = []clientProbeSpec{
 		program: "kilo",
 		paths:   func(home string) []string { return homeBinPaths(runtime.GOOS, home, "kilo") },
 		display: displayPath("~/.config/kilo/kilo.jsonc"),
+		file:    "kilo.jsonc",
 	},
 }
 
@@ -1009,13 +1068,6 @@ func homeBinPaths(goos, home, name string) []string {
 		name += ".exe"
 	}
 	return []string{filepath.Join(home, ".local", "bin", name)}
-}
-
-func crushConfigDisplay(goos string) string {
-	if goos == "windows" {
-		return `%LOCALAPPDATA%\crush\crush.json`
-	}
-	return "~/.config/crush/crush.json"
 }
 
 func claudeDesktopApps(goos, home, localAppData string) []string {

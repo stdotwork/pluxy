@@ -225,7 +225,7 @@ function ChangesSection(props: {
   }, [paste.data?.model]);
   const heading = byPluxy ? t("changedHeading") : t("changesHeading");
   const data = paste.data;
-  const path = shownPath(data?.files[0]?.path ?? props.client.config, p.on);
+  const path = shownPath(props.client.config || data?.files[0]?.path || "", p.on);
   const activeModel = props.model ?? data?.model;
   const models = data?.models ?? [];
   const groups = data?.model_groups ?? [];

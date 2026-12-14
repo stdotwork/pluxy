@@ -4,7 +4,7 @@ use config::{Checked, Settings};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{
-    check_base_url, check_key, make_folder, one_target, pinned_read, require_folder,
+    check_base_url, check_key, make_folder, one_target, pinned_read, require_folder, Base,
 };
 use pluxy_transactions::{
     backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions,
@@ -27,35 +27,25 @@ fn env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-fn absolute(var: Var, name: &str) -> Option<PathBuf> {
-    var(name)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-}
-
-fn home_of(var: Var) -> Result<PathBuf, Error> {
-    var("HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
-}
-
-fn crush_folder(os: &str, var: Var) -> Result<PathBuf, Error> {
-    if os == "windows" {
-        let local = match absolute(var, "LOCALAPPDATA") {
-            Some(l) => l,
-            None => home_of(var)?.join("AppData").join("Local"),
-        };
-        return Ok(local.join("crush"));
+fn crush_folder(var: Var) -> Result<PathBuf, Error> {
+    let moved = Base {
+        home: var("HOME"),
+        folder: var("CRUSH_GLOBAL_CONFIG"),
+    };
+    if let Some(folder) = moved.explicit("CRUSH_GLOBAL_CONFIG", false)? {
+        return Ok(folder);
     }
-    Ok(home_of(var)?.join(".config").join("crush"))
+    let base = Base {
+        home: var("HOME"),
+        folder: var("XDG_CONFIG_HOME"),
+    };
+    Ok(base.folder("XDG_CONFIG_HOME", ".config")?.join("crush"))
 }
 
 fn selection(input: &Value) -> Result<Selection, Error> {
     match input.get("targets") {
         None => {
-            let folder = crush_folder(std::env::consts::OS, &env)?;
+            let folder = crush_folder(&env)?;
             require_folder(&folder, "Crush's config folder")?;
             Ok(Selection::File(folder.join(CONFIG)))
         }
@@ -112,7 +102,7 @@ impl Handler for Crush {
                 Ok(v)
             }
             "folders" => {
-                let folder = crush_folder(std::env::consts::OS, &env)?;
+                let folder = crush_folder(&env)?;
                 let created = make_folder(&folder)
                     .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
                 Ok(json!({"created": created, "folder": folder}))

@@ -4,10 +4,11 @@ use config::{Checked, Model, Settings};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{
-    check_base_url, check_key, make_folder, one_target, pinned_read, require_folder,
+    check_base_url, check_key, make_folder, one_target, pinned_read, require_folder, Base,
 };
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const SET: &str = "grok";
@@ -16,11 +17,22 @@ const TEXT_MAX: usize = 240;
 
 struct Grok;
 
+type Var<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+fn env(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+fn config_in(var: Var) -> Result<PathBuf, Error> {
+    let base = Base {
+        home: var("HOME"),
+        folder: var("GROK_HOME"),
+    };
+    Ok(base.folder("GROK_HOME", ".grok")?.join("config.toml"))
+}
+
 fn default_file() -> Result<PathBuf, Error> {
-    std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(|h| PathBuf::from(h).join(".grok").join("config.toml"))
-        .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
+    config_in(&env)
 }
 
 const CHANGED: &str = "the config";

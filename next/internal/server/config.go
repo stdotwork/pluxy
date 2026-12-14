@@ -64,6 +64,7 @@ type Config struct {
 	Usage                 UsageConfig `json:"usage"`
 	Logs                  LogsConfig  `json:"logs"`
 	Pprof                 PprofConfig `json:"pprof"`
+	Tools                 ToolsConfig `json:"tools,omitzero"`
 
 	Notices []string             `json:"-"`
 	AuthDir string               `json:"-"`
@@ -693,6 +694,9 @@ func ParseConfig(b []byte, path string) (*Config, error) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	if err := c.Pprof.prepare(); err != nil {
+		return nil, err
+	}
+	if err := c.Tools.prepare(); err != nil {
 		return nil, err
 	}
 	if c.Logs.MaxTotalSizeMB < 0 || c.Logs.MaxTotalSizeMB > 1<<20 {

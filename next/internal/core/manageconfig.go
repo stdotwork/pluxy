@@ -311,6 +311,7 @@ func settings(cfg *server.Config) settingsView {
 			ProxyURL:              proxyurl.Redact(cfg.ProxyURL),
 			TrustedProxies:        orEmpty(cfg.TrustedProxies),
 			CORS:                  management.CORSSettings{AllowedOrigins: orEmpty(cfg.CORS.AllowedOrigins)},
+			Tools:                 management.ToolsSettings{Env: toolsEnv(cfg.Tools.Env)},
 			Extensions:            modelNames,
 			Payload:               cfg.Payload,
 			ManagementAllowRemote: cfg.ManagementAllowRemote,
@@ -887,4 +888,11 @@ func (c *Core) handleConfig(m *server.Management) {
 		w.Header().Set("ETag", etag(v.Hash))
 		respond.JSON(w, http.StatusOK, v)
 	})
+}
+
+func toolsEnv(env map[string]string) map[string]string {
+	if env == nil {
+		return map[string]string{}
+	}
+	return maps.Clone(env)
 }

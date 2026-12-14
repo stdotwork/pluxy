@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/sdk/payload"
 )
@@ -245,6 +246,41 @@ func (d *Doc) applyPrices(raw json.RawMessage) error {
 	}
 	blockStyle(n.Content[0])
 	return d.Set(n.Content[0], "models", "prices")
+}
+
+func (d *Doc) applyToolsEnv(raw json.RawMessage) error {
+	if d.YAML {
+		return fmt.Errorf("%w: a config.yaml has no key for tools.env; only pluxy's JSON config can hold it", ErrYAMLConflict)
+	}
+	var env map[string]string
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&env); err != nil {
+		return fmt.Errorf("%w: tools.env takes an object of variable names and values: %v", ErrInvalid, err)
+	}
+	for name, value := range env {
+		if err := toolenv.Check(name, value); err != nil {
+			return fmt.Errorf("%w: tools.env: %v", ErrInvalid, err)
+		}
+		env[name] = strings.TrimSpace(value)
+	}
+	if len(env) == 0 {
+		d.Delete("tools", "env")
+		if t := d.Get("tools"); t != nil && t.Kind == yaml.MappingNode && len(t.Content) == 0 {
+			d.Delete("tools")
+		}
+		return nil
+	}
+	b, err := json.Marshal(env)
+	if err != nil {
+		return fmt.Errorf("%w: tools.env: %v", ErrInvalid, err)
+	}
+	var n yaml.Node
+	if err := yaml.Unmarshal(b, &n); err != nil || n.Kind != yaml.DocumentNode || len(n.Content) != 1 {
+		return fmt.Errorf("%w: tools.env: %v", ErrInvalid, err)
+	}
+	blockStyle(n.Content[0])
+	return d.Set(n.Content[0], "tools", "env")
 }
 
 func (d *Doc) pruneEmptyExtension(id string) {

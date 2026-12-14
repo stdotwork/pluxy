@@ -21,7 +21,7 @@ func TestMain(m *testing.M) {
 	for k, v := range map[string]string{
 		"HOME":              home,
 		"USERPROFILE":       home,
-		"XDG_CONFIG_HOME":   filepath.Join(xdg, "config"),
+		"XDG_CONFIG_HOME":   filepath.Join(home, ".config"),
 		"XDG_DATA_HOME":     filepath.Join(xdg, "data"),
 		"XDG_STATE_HOME":    filepath.Join(xdg, "state"),
 		"XDG_CACHE_HOME":    filepath.Join(xdg, "cache"),

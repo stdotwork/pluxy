@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
 
@@ -56,6 +57,7 @@ type AppTool struct {
 	App           AppContribution
 	Home          string
 	Data          string
+	Folders       []string
 	Log           io.Writer
 
 	startupTimeout time.Duration
@@ -828,8 +830,6 @@ func parseAppError(raw json.RawMessage, redactor *protocol.Redactor) (string, st
 	return e.Code, e.Message
 }
 
-var appToolFolderVars = []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR"}
-
 func appToolEnv(t *AppTool, dataDir string) []string {
 	env := []string{
 		"PLUXY_APP_CONTRACT_VERSIONS=0",
@@ -838,11 +838,11 @@ func appToolEnv(t *AppTool, dataDir string) []string {
 		"HOME=" + t.Home,
 		"PLUXY_TOOL_DATA_DIR=" + dataDir,
 	}
-	for _, k := range appToolFolderVars {
-		if v := os.Getenv(k); v != "" {
-			env = append(env, k+"="+v)
-		}
+	folders := t.Folders
+	if folders == nil {
+		folders = toolenv.New(nil).Pairs()
 	}
+	env = append(env, folders...)
 	if runtime.GOOS == "windows" {
 		for _, k := range []string{"SystemRoot", "APPDATA", "LOCALAPPDATA"} {
 			if v, ok := os.LookupEnv(k); ok && filepath.IsAbs(v) {

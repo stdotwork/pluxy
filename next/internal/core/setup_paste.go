@@ -5,7 +5,11 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 )
 
 const openCodeSchema = "https://opencode.ai/config.json"
@@ -167,4 +171,36 @@ func openCodeSnippetModels(chosen string, pool []string) map[string]any {
 		}
 	}
 	return models
+}
+
+func clientSnippetIn(snip ClientSnippet, env toolenv.Env, home, goos string) ClientSnippet {
+	if home == "" {
+		return snip
+	}
+	dir, err := toolenv.Folder(snip.Tool, env, home, goos)
+	if err != nil || dir == "" {
+		return snip
+	}
+	files := make([]ClientSnippetFile, len(snip.Files))
+	for i, f := range snip.Files {
+		name := filepath.Base(f.Path)
+		switch {
+		case snip.Tool == "opencode" && name == "opencode.jsonc":
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				if _, err := os.Stat(filepath.Join(dir, "opencode.json")); err == nil {
+					name = "opencode.json"
+				}
+			}
+		case snip.Tool == "omp" && name == "models.yml":
+			name, _ = ompFile(dir, "models.json", "models.yml", "models.yaml")
+		case snip.Tool == "omp" && name == "config.yml":
+			name, _ = ompFile(dir, "settings.json", "config.yml", "config.yaml")
+		}
+		files[i] = ClientSnippetFile{Path: homePath(home, filepath.Join(dir, name)), Content: f.Content}
+	}
+	snip.Files = files
+	if snip.Tool == "pi" {
+		snip.Note = "Pi also needs pluxy's adapter in " + homePath(home, filepath.Join(dir, piAdapterFolder)) + ", which the desktop app installs."
+	}
+	return snip
 }

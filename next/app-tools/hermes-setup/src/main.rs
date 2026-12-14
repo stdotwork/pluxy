@@ -5,7 +5,7 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::yaml::Product;
 use pluxy_setup::{
-    check_base_url_with, check_key_with, make_folder, pinned_read, require_folder, targets,
+    check_base_url_with, check_key_with, make_folder, pinned_read, require_folder, targets, Base,
 };
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
@@ -63,6 +63,13 @@ fn profile_id(name: &str) -> bool {
 }
 
 fn default_home(os: &str, var: Var) -> Result<PathBuf, Error> {
+    let moved = Base {
+        home: var("HOME"),
+        folder: var("HERMES_HOME").map(|v| OsString::from(v.to_string_lossy().trim())),
+    };
+    if let Some(home) = moved.explicit("HERMES_HOME", true)? {
+        return Ok(home);
+    }
     let root = hermes_root(os, var)?;
     let name = match std::fs::read(root.join("active_profile")) {
         Ok(b) => String::from_utf8_lossy(&b)

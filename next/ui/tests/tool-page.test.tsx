@@ -638,3 +638,19 @@ test("the model select groups the pool's chat models by provider", async () => {
   expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
   expect(groups[2]?.textContent).toBe("grok-4");
 });
+
+test("changes list shows the client's moved config path when its folder was moved", async () => {
+  const moved = client("claude-code", "Claude Code", {
+    config: "/srv/claude/settings.json",
+    can_connect: true,
+  });
+  const w = world({ clients: [moved], baseUrl: "http://127.0.0.1:8317" });
+  const m = await open("#/tools/claude-code", w);
+  expect(byPart(m.root, "tool-hero")[0]?.textContent).toContain("/srv/claude/settings.json");
+  expect(m.root.textContent).toContain(
+    "Writes pluxy's address, http://127.0.0.1:8317, and a key into /srv/claude/settings.json.",
+  );
+  expect(m.root.textContent).toContain(
+    "Keeps a copy of /srv/claude/settings.json as it was. Disconnect puts it back.",
+  );
+});

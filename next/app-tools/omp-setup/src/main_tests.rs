@@ -120,3 +120,69 @@ fn the_recipe_starts_the_first_installed_omp_this_system_runs_else_the_one_on_pa
     assert_eq!(program("windows", Some(&local)), json!(bun_exe));
     std::fs::remove_dir_all(d).unwrap();
 }
+
+fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+    let pairs: Vec<(String, std::ffi::OsString)> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), std::ffi::OsString::from(v)))
+        .collect();
+    move |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+}
+
+#[test]
+fn the_agent_folder_follows_oh_my_pi_s_own_variables() {
+    let home = tmp();
+    let h = home.to_str().unwrap();
+    let moved = tmp().join("agent-moved");
+    let m = moved.to_str().unwrap();
+    let agent = |pairs: &[(&str, &str)]| crate::agent_dir(&vars(pairs));
+    assert_eq!(
+        agent(&[("HOME", h)]).unwrap(),
+        home.join(".omp").join("agent")
+    );
+    assert_eq!(
+        agent(&[("HOME", h), ("PI_CONFIG_DIR", ".omp-work")]).unwrap(),
+        home.join(".omp-work").join("agent")
+    );
+    assert_eq!(
+        agent(&[("HOME", h), ("PI_CODING_AGENT_DIR", m)]).unwrap(),
+        moved
+    );
+    assert_eq!(
+        agent(&[("HOME", h), ("OMP_PROFILE", "work")]).unwrap(),
+        home.join(".omp")
+            .join("profiles")
+            .join("work")
+            .join("agent")
+    );
+    assert_eq!(
+        agent(&[("HOME", h), ("PI_PROFILE", "legacy")]).unwrap(),
+        home.join(".omp")
+            .join("profiles")
+            .join("legacy")
+            .join("agent")
+    );
+    assert_eq!(
+        agent(&[("HOME", h), ("OMP_PROFILE", ""), ("PI_PROFILE", "legacy")]).unwrap(),
+        home.join(".omp").join("agent")
+    );
+    assert_eq!(
+        agent(&[
+            ("HOME", h),
+            ("OMP_PROFILE", "work"),
+            ("PI_CODING_AGENT_DIR", m)
+        ])
+        .unwrap(),
+        home.join(".omp")
+            .join("profiles")
+            .join("work")
+            .join("agent")
+    );
+    assert!(agent(&[("HOME", h), ("OMP_PROFILE", "../x")]).is_err());
+    let e = agent(&[("HOME", h), ("PI_CODING_AGENT_DIR", "agent")]).unwrap_err();
+    assert!(
+        e.message
+            .contains("PI_CODING_AGENT_DIR must be an absolute path"),
+        "{e}"
+    );
+}

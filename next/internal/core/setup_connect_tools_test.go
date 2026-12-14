@@ -1,16 +1,19 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -291,14 +294,14 @@ func TestConnectCrushSelectsTheModelAndLeavesTheListToCrush(t *testing.T) {
 
 func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
 	connectHome(t)
-	h, _ := startManagementCore(t, servingCore)
+	c, h := startConnectCore(t, servingCore)
 	for _, tc := range connectCases {
 		spec, _ := clientSpecByID(tc.tool)
 		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/disconnect", "")
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "keeps nothing to put back") {
 			t.Errorf("disconnect %s that pluxy never connected = %d %s, want 409 conflict", tc.tool, rec.Code, rec.Body)
 		}
-		if shown := toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
+		if shown := c.toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
 			t.Errorf("toolFilePath(%s) = %q", tc.tool, shown)
 		}
 	}
@@ -326,4 +329,258 @@ func TestUsableModelsFollowWhatEachToolCanHold(t *testing.T) {
 			t.Errorf("usableModel(%q, %q) = %v, want %v", tc.tool, tc.id, got, tc.want)
 		}
 	}
+}
+
+type movedFolder struct {
+	tool   string
+	crate  string
+	vars   map[string]string
+	folder string
+	exists bool
+	main   string
+}
+
+func movedFolders(root, home string) []movedFolder {
+	return []movedFolder{
+		{tool: "opencode", crate: "opencode", vars: map[string]string{"XDG_CONFIG_HOME": filepath.Join(root, "xdg")},
+			folder: filepath.Join(root, "xdg", "opencode"), main: "opencode.jsonc"},
+		{tool: "pi", crate: "pi-setup", vars: map[string]string{"PI_CODING_AGENT_DIR": filepath.Join(root, "pi-agent")},
+			folder: filepath.Join(root, "pi-agent"), exists: true, main: "settings.json"},
+		{tool: "omp", crate: "omp-setup", vars: map[string]string{"PI_CODING_AGENT_DIR": filepath.Join(root, "omp-agent")},
+			folder: filepath.Join(root, "omp-agent"), main: "models.yml"},
+		{tool: "omp", crate: "omp-setup", vars: map[string]string{"PI_CONFIG_DIR": ".omp-work"},
+			folder: filepath.Join(home, ".omp-work", "agent"), main: "models.yml"},
+		{tool: "omp", crate: "omp-setup", vars: map[string]string{"OMP_PROFILE": "work"},
+			folder: filepath.Join(home, ".omp", "profiles", "work", "agent"), main: "models.yml"},
+		{tool: "hermes", crate: "hermes-setup", vars: map[string]string{"HERMES_HOME": filepath.Join(root, "hermes")},
+			folder: filepath.Join(root, "hermes"), main: "config.yaml"},
+		{tool: "grok-build", crate: "grok-setup", vars: map[string]string{"GROK_HOME": filepath.Join(root, "grok")},
+			folder: filepath.Join(root, "grok"), main: "config.toml"},
+		{tool: "gemini-cli", crate: "gemini-setup", vars: map[string]string{"GEMINI_CLI_HOME": filepath.Join(root, "gemini-home")},
+			folder: filepath.Join(root, "gemini-home", ".gemini"), main: ".env"},
+		{tool: "crush", crate: "crush-setup", vars: map[string]string{"CRUSH_GLOBAL_CONFIG": filepath.Join(root, "crush-global")},
+			folder: filepath.Join(root, "crush-global"), main: "crush.json"},
+		{tool: "crush", crate: "crush-setup", vars: map[string]string{"XDG_CONFIG_HOME": filepath.Join(root, "xdg")},
+			folder: filepath.Join(root, "xdg", "crush"), main: "crush.json"},
+		{tool: "kilo", crate: "kilo-setup", vars: map[string]string{"XDG_CONFIG_HOME": filepath.Join(root, "xdg")},
+			folder: filepath.Join(root, "xdg", "kilo"), main: "kilo.jsonc"},
+	}
+}
+
+func homeExpanded(home, p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		return filepath.Join(home, filepath.FromSlash(rest))
+	}
+	return p
+}
+
+func TestConnectFollowsTheFolderEachToolReads(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("these are the files of the tools on Linux")
+	}
+	shape, _ := filepath.EvalSymlinks(os.TempDir())
+	for i := range movedFolders(shape, shape) {
+		t.Run(movedFolders(shape, shape)[i].tool+"/"+strconv.Itoa(i), func(t *testing.T) {
+			home := connectHome(t)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc := movedFolders(root, home)[i]
+			for k, v := range tc.vars {
+				t.Setenv(k, v)
+			}
+			if tc.exists {
+				if err := os.MkdirAll(tc.folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c, h := startConnectCore(t, servingCore)
+			installClientTools(t, h, tc.crate)
+			spec, _ := clientSpecByID(tc.tool)
+			if cfg, _ := c.setup.inspectClient(context.Background(), spec, home, connectURL); !strings.HasPrefix(homeExpanded(home, cfg), tc.folder) {
+				t.Errorf("before the connect, detection shows %q, want a file in %s", cfg, tc.folder)
+			}
+
+			code, reply, body := connectCall(t, h, "connect", tc.tool)
+			if code != http.StatusOK || reply.Client.State != stateConfigured {
+				t.Fatalf("connect = %d %s", code, body)
+			}
+			if len(reply.Files) == 0 {
+				t.Fatalf("connect changed no file: %s", body)
+			}
+			for _, f := range reply.Files {
+				if p := homeExpanded(home, f.Path); filepath.Dir(p) != tc.folder {
+					t.Errorf("connect changed %s, not a file in %s", f.Path, tc.folder)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(tc.folder, tc.main)); err != nil {
+				t.Errorf("%s was not written: %v", tc.main, err)
+			}
+			if got := homeExpanded(home, reply.Client.Config); filepath.Dir(got) != tc.folder {
+				t.Errorf("client.config = %q, want a file in %s", reply.Client.Config, tc.folder)
+			}
+			for _, rel := range []string{".config/opencode", ".pi", ".omp/agent", ".hermes", ".grok", ".gemini", ".config/crush", ".config/kilo"} {
+				if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+					t.Errorf("~/%s exists although %v moved the folder: %v", rel, tc.vars, err)
+				}
+			}
+
+			code, off, body := connectCall(t, h, "disconnect", tc.tool)
+			if code != http.StatusOK || off.Client.State != stateNotConfigured {
+				t.Fatalf("disconnect = %d %s", code, body)
+			}
+			if _, err := os.Stat(filepath.Join(tc.folder, tc.main)); !os.IsNotExist(err) {
+				t.Errorf("%s after disconnect: %v", tc.main, err)
+			}
+		})
+	}
+}
+
+func TestConnectFollowsTheToolsEnvSettingOverTheEnvironment(t *testing.T) {
+	home := connectHome(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromEnv, fromSetting := filepath.Join(root, "from-the-process"), filepath.Join(root, "from-the-setting")
+	t.Setenv("CODEX_HOME", fromEnv)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	config := `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","tools":{"env":{"CODEX_HOME":` +
+		strconvQuote(fromSetting) + `,"CLAUDE_CONFIG_DIR":` + strconvQuote(filepath.Join(root, "claude")) + `,"XDG_CONFIG_HOME":` + strconvQuote(filepath.Join(root, "xdg")) +
+		`}},"extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":["fake-gpt-1","claude-sonnet-5-5","gpt-6.1-sol"],"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`
+	c, h := startConnectCore(t, config)
+	installClientTools(t, h, "opencode")
+
+	cases := []struct{ tool, want string }{
+		{"codex", filepath.Join(fromSetting, "config.toml")},
+		{"claude-code", filepath.Join(root, "claude", "settings.json")},
+		{"opencode", filepath.Join(root, "xdg", "opencode", "opencode.jsonc")},
+	}
+	for _, tc := range cases {
+		spec, _ := clientSpecByID(tc.tool)
+		if cfg, state := c.setup.inspectClient(context.Background(), spec, home, connectURL); cfg != tc.want || state != stateNotConfigured {
+			t.Errorf("before the connect, %s reads %q %q, want %s %s", tc.tool, cfg, state, tc.want, stateNotConfigured)
+		}
+		code, reply, body := connectCall(t, h, "connect", tc.tool)
+		if code != http.StatusOK || reply.Client.Config != tc.want || reply.Client.State != stateConfigured {
+			t.Fatalf("connect %s = %d %s, want %s", tc.tool, code, body, tc.want)
+		}
+		if _, err := os.Stat(tc.want); err != nil {
+			t.Errorf("%s: %v", tc.want, err)
+		}
+	}
+	for _, p := range []string{fromEnv, filepath.Join(home, ".claude"), filepath.Join(home, ".codex"), filepath.Join(home, ".config", "opencode")} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s exists although the setting named other folders: %v", p, err)
+		}
+	}
+}
+
+func strconvQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func TestToolsEnvSettingRefusesWhatNoToolReads(t *testing.T) {
+	h, _ := startManagementCore(t, servingCore)
+	for body, want := range map[string]string{
+		`{"tools":{"env":{"PATH":"/bin"}}}`:               "PATH is not a variable",
+		`{"tools":{"env":{"CODEX_HOME":"relative/dir"}}}`: "CODEX_HOME must be an absolute path",
+		`{"tools":{"env":{"CODEX_HOME":""}}}`:             "CODEX_HOME is empty",
+	} {
+		rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("PATCH /settings %s = %d %s, want 400 naming %q", body, rec.Code, rec.Body, want)
+		}
+	}
+	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{"CODEX_HOME":"/srv/codex"}}}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"CODEX_HOME":"/srv/codex"`) {
+		t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
+	}
+	rec = manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{}}}`)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "CODEX_HOME") {
+		t.Fatalf("PATCH /settings with an empty object = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestT3CodeHomeFollowsTheToolsEnvSetting(t *testing.T) {
+	home := connectHome(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromEnv, fromSetting := filepath.Join(root, "env-t3"), filepath.Join(root, "setting-t3")
+	for _, dir := range []string{fromEnv, fromSetting} {
+		if err := os.MkdirAll(filepath.Join(dir, "userdata"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("T3CODE_HOME", fromEnv)
+	c, _ := startConnectCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","tools":{"env":{"T3CODE_HOME":`+strconvQuote(fromSetting)+`}}}`)
+	if got := c.t3CodeState(); !got.Installed || got.Settings != filepath.Join(fromSetting, "userdata", "settings.json") {
+		t.Errorf("T3 Code reads %+v, want the folder tools.env names", got)
+	}
+	if got := t3CodeHome(toolenv.New(nil)); got != fromEnv {
+		t.Errorf("T3CODE_HOME of the process = %q, want %q", got, fromEnv)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".t3")); !os.IsNotExist(err) {
+		t.Errorf("~/.t3: %v", err)
+	}
+}
+
+func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
+	home := connectHome(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexDir := filepath.Join(root, "codex-home")
+	piDir := filepath.Join(root, "pi-agent")
+	c, h := startConnectCore(t, servingCore)
+	c.setup.mu.Lock()
+	now := c.setup.scannedAt
+	if now == nil {
+		t0 := c.active.At
+		c.setup.scannedAt = &t0
+	}
+	c.setup.found.Clients = []management.SetupClient{
+		{ID: "codex", Name: "Codex CLI", Installed: true, Config: "~/.codex/config.toml", State: stateNotConfigured},
+		{ID: "pi", Name: "Pi", Installed: true, Config: "~/.pi/agent/settings.json", State: stateNotConfigured},
+	}
+	c.setup.mu.Unlock()
+
+	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{"CODEX_HOME":`+strconvQuote(codexDir)+`,"PI_CODING_AGENT_DIR":`+strconvQuote(piDir)+`}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
+	}
+	_, _, _, found := c.setup.snapshot()
+	for _, want := range []struct{ id, cfg string }{
+		{"codex", filepath.Join(codexDir, "config.toml")},
+		{"pi", filepath.Join(piDir, "settings.json")},
+	} {
+		i := slices.IndexFunc(found.Clients, func(cl management.SetupClient) bool { return cl.ID == want.id })
+		if i < 0 || found.Clients[i].Config != want.cfg {
+			t.Errorf("after PATCH tools.env, %s config = %+v, want %q", want.id, found.Clients, want.cfg)
+		}
+	}
+
+	pasteRec := manageCall(t, h, http.MethodGet, "/setup/clients/codex/paste", "")
+	var p management.ClientPaste
+	if pasteRec.Code != http.StatusOK || json.Unmarshal(pasteRec.Body.Bytes(), &p) != nil {
+		t.Fatalf("GET paste codex = %d %s", pasteRec.Code, pasteRec.Body)
+	}
+	if len(p.Files) < 2 || p.Files[0].Path != filepath.Join(codexDir, "config.toml") || p.Files[1].Path != filepath.Join(codexDir, "auth.json") {
+		t.Errorf("codex paste files = %+v, want files in %s", p.Files, codexDir)
+	}
+
+	piPasteRec := manageCall(t, h, http.MethodGet, "/setup/clients/pi/paste", "")
+	var pp management.ClientPaste
+	if piPasteRec.Code != http.StatusOK || json.Unmarshal(piPasteRec.Body.Bytes(), &pp) != nil {
+		t.Fatalf("GET paste pi = %d %s", piPasteRec.Code, piPasteRec.Body)
+	}
+	if len(pp.Files) < 2 || pp.Files[0].Path != filepath.Join(piDir, "cliproxyapi.json") || !strings.Contains(pp.Note, filepath.Join(piDir, piAdapterFolder)) {
+		t.Errorf("pi paste = %+v, want files and adapter note in %s", pp, piDir)
+	}
+	_ = home
 }

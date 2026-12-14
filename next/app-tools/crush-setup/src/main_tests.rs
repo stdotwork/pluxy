@@ -48,40 +48,38 @@ fn env(vars: &[(&str, &Path)]) -> impl Fn(&str) -> Option<OsString> {
 }
 
 #[test]
-fn the_folder_is_dot_config_crush_and_on_windows_crush_in_the_local_application_data_folder() {
-    let (home, local) = if cfg!(windows) {
-        (Path::new(r"C:\h"), Path::new(r"C:\l"))
+fn the_folder_follows_crush_global_config_then_xdg_config_home_then_dot_config_on_every_system() {
+    let (home, global, xdg) = if cfg!(windows) {
+        (Path::new(r"C:\h"), Path::new(r"C:\g"), Path::new(r"C:\x"))
     } else {
-        (Path::new("/h"), Path::new("/l"))
+        (Path::new("/h"), Path::new("/g"), Path::new("/x"))
     };
-    let plain = env(&[("HOME", home)]);
     assert_eq!(
-        crush_folder("linux", &plain).unwrap(),
+        crush_folder(&env(&[("HOME", home)])).unwrap(),
         home.join(".config").join("crush")
     );
     assert_eq!(
-        crush_folder("macos", &plain).unwrap(),
-        home.join(".config").join("crush")
+        crush_folder(&env(&[("HOME", home), ("XDG_CONFIG_HOME", xdg)])).unwrap(),
+        xdg.join("crush")
     );
     assert_eq!(
-        crush_folder("windows", &plain).unwrap(),
-        home.join("AppData").join("Local").join("crush")
+        crush_folder(&env(&[
+            ("HOME", home),
+            ("XDG_CONFIG_HOME", xdg),
+            ("CRUSH_GLOBAL_CONFIG", global)
+        ]))
+        .unwrap(),
+        global
     );
-    let with_local = env(&[("HOME", home), ("LOCALAPPDATA", local)]);
-    assert_eq!(
-        crush_folder("windows", &with_local).unwrap(),
-        local.join("crush")
-    );
-    assert_eq!(
-        crush_folder("linux", &with_local).unwrap(),
-        home.join(".config").join("crush")
-    );
-    let relative = env(&[("HOME", home), ("LOCALAPPDATA", Path::new("rel"))]);
-    assert_eq!(
-        crush_folder("windows", &relative).unwrap(),
-        home.join("AppData").join("Local").join("crush")
-    );
-    assert!(crush_folder("linux", &env(&[])).is_err());
+    for name in ["XDG_CONFIG_HOME", "CRUSH_GLOBAL_CONFIG"] {
+        let e = crush_folder(&env(&[("HOME", home), (name, Path::new("rel"))])).unwrap_err();
+        assert!(
+            e.message
+                .contains(&format!("{name} must be an absolute path")),
+            "{e}"
+        );
+    }
+    assert!(crush_folder(&env(&[])).is_err());
 }
 
 #[test]

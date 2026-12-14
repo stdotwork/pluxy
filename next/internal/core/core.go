@@ -320,6 +320,7 @@ func Start(opts Options) (*Core, error) {
 	inUse := len(snap.pkgs) > 0 || len(snap.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
 	c.setup.inspectAddon = c.inspectAddon
+	c.setup.toolEnv = c.toolEnv
 	c.cpaCtl = systemCPA{}
 	c.creds.OnCredentialChange(c.credentialChanged)
 	c.startModelRefresh()
@@ -1078,6 +1079,9 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		c.loadRouting(c.routing)
 	}
 	swapPprof(next, prev)
+	if prev != nil && c.setup != nil && !maps.Equal(prev.Config.Tools.Env, next.Config.Tools.Env) {
+		c.setup.refreshClients(c.setupCoreTarget())
+	}
 	c.checkAccounts(next, inService(accounts))
 	c.logUnservedSteps(next)
 	for _, g := range old {

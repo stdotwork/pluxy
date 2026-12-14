@@ -71,6 +71,29 @@ fn the_folder_is_kilo_in_dot_config() {
 }
 
 #[test]
+fn xdg_config_home_holds_the_kilo_folder_as_kilo_reads_it() {
+    let (home, xdg) = if cfg!(windows) {
+        (Path::new(r"C:\h"), Path::new(r"C:\xdg"))
+    } else {
+        (Path::new("/h"), Path::new("/xdg"))
+    };
+    assert_eq!(
+        config_folder(&env(&[("HOME", home), ("XDG_CONFIG_HOME", xdg)])).unwrap(),
+        xdg.join("kilo")
+    );
+    let e = config_folder(&env(&[
+        ("HOME", home),
+        ("XDG_CONFIG_HOME", Path::new("rel")),
+    ]))
+    .unwrap_err();
+    assert!(
+        e.message
+            .contains("XDG_CONFIG_HOME must be an absolute path"),
+        "{e}"
+    );
+}
+
+#[test]
 fn the_file_is_kilo_jsonc_unless_only_kilo_json_exists() {
     let d: PathBuf = std::env::temp_dir().join(format!("kilo-main-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);

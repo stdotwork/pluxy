@@ -77,3 +77,34 @@ fn reasoning_efforts_keep_their_order_and_refuse_unknown_or_repeated_ones() {
         assert!(e.message.contains("reasoning_efforts"), "{bad}: {e}");
     }
 }
+
+fn vars(pairs: &[(&str, &std::path::Path)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+    let pairs: Vec<(String, std::ffi::OsString)> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.as_os_str().to_owned()))
+        .collect();
+    move |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+}
+
+#[test]
+fn the_config_file_follows_grok_home() {
+    let home = std::env::temp_dir().join("grok-home");
+    let moved = std::env::temp_dir().join("grok-moved");
+    assert_eq!(
+        crate::config_in(&vars(&[("HOME", &home)])).unwrap(),
+        home.join(".grok").join("config.toml")
+    );
+    assert_eq!(
+        crate::config_in(&vars(&[("HOME", &home), ("GROK_HOME", &moved)])).unwrap(),
+        moved.join("config.toml")
+    );
+    let e = crate::config_in(&vars(&[
+        ("HOME", &home),
+        ("GROK_HOME", std::path::Path::new("g")),
+    ]))
+    .unwrap_err();
+    assert!(
+        e.message.contains("GROK_HOME must be an absolute path"),
+        "{e}"
+    );
+}
