@@ -303,9 +303,43 @@ func runInstalledCLI(t *testing.T, env []string, program string, args ...string)
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	r, err := execInstalledCLI(ctx, t.TempDir(), env, program, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logInstalledCLI(t, r, args)
+	return r
+}
+
+func startInstalledCLI(t *testing.T, env []string, program string, args ...string) <-chan cliResult {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	dir := t.TempDir()
+	result := make(chan cliResult, 1)
+	finished := make(chan struct{})
+	var r cliResult
+	var runErr error
+	go func() {
+		defer close(finished)
+		r, runErr = execInstalledCLI(ctx, dir, env, program, args)
+		result <- r
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-finished
+		if runErr != nil {
+			t.Error(runErr)
+			return
+		}
+		logInstalledCLI(t, r, args)
+	})
+	return result
+}
+
+func execInstalledCLI(ctx context.Context, dir string, env []string, program string, args []string) (cliResult, error) {
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Env = env
-	cmd.Dir = t.TempDir()
+	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -313,10 +347,14 @@ func runInstalledCLI(t *testing.T, env []string, program string, args ...string)
 	if exit, ok := err.(*exec.ExitError); ok {
 		code = exit.ExitCode()
 	} else if err != nil {
-		t.Fatal(err)
+		return cliResult{}, err
 	}
-	t.Logf("pluxy %s: exit %d\nstdout: %s\nstderr: %s", strings.Join(args, " "), code, stdout.String(), stderr.String())
-	return cliResult{stdout.String(), stderr.String(), code}
+	return cliResult{stdout.String(), stderr.String(), code}, nil
+}
+
+func logInstalledCLI(t *testing.T, r cliResult, args []string) {
+	t.Helper()
+	t.Logf("pluxy %s: exit %d\nstdout: %s\nstderr: %s", strings.Join(args, " "), r.code, r.stdout, r.stderr)
 }
 
 func fileDigest(t *testing.T, path string) string {
@@ -402,8 +440,7 @@ func TestSelfUpdateChecksUpdatesRestartsAndRollsBack(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	updated := make(chan cliResult, 1)
-	go func() { updated <- runInstalledCLI(t, cli, in.link, "update") }()
+	updated := startInstalledCLI(t, cli, in.link, "update")
 	deadline = time.Now().Add(2 * time.Minute)
 	for {
 		var v mgmt.CoreUpdate
@@ -561,8 +598,7 @@ func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	updating := make(chan cliResult, 1)
-	go func() { updating <- runInstalledCLI(t, cli, in.link, "update") }()
+	startInstalledCLI(t, cli, in.link, "update")
 	deadline = time.Now().Add(2 * time.Minute)
 	for {
 		var v mgmt.CoreUpdate
@@ -575,8 +611,7 @@ func TestSelfUpdateStopWhileCoreWaitsToRestartStopsIt(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	stopped := make(chan cliResult, 1)
-	go func() { stopped <- runInstalledCLI(t, cli, in.link, "stop") }()
+	stopped := startInstalledCLI(t, cli, in.link, "stop")
 	core.logs.waitFor(t, "stop asked for")
 	close(u.release)
 	r := <-stopped
