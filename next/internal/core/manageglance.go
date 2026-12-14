@@ -57,7 +57,7 @@ func glanceLimits(limits []protocol.QuotaLimit) []protocol.QuotaLimit {
 	var plain, grouped []protocol.QuotaLimit
 	for _, l := range limits {
 		switch {
-		case l.ID == "" || l.Feature:
+		case l.ID == "" || l.Feature || l.Paid:
 		case len(l.Models) > 0:
 			if l.WindowSeconds > 0 {
 				grouped = append(grouped, l)

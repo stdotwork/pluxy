@@ -780,7 +780,7 @@ Every account and its state, or those that fit `--provider <extension ID>`, `--h
 as `healthy` or `needs_login`) and `--kind <access>` (`subscription`, `key`, or the credential's own
 kind); the filters go to core, so `--json` prints the filtered reply. `ACCESS` is `subscription` for an account whose credential is `oauth` (a
 sign-in, including a Claude setup token), `key` for one that is `api_key`, the credential's own kind
-for any other, and `-` when it has none. `QUOTA` is the tightest window of the account's last quota reading as `{n}% left (<label>)`,
+for any other, and `-` when it has none. `QUOTA` is the tightest window of the account's last quota reading as `{n}% left (<label>)`, leaving out paid usage such as Claude's Extra usage,
 which replies keep current (see [management-api.md](management-api.md#quota-readings)); listing
 reads nothing from providers. `WHY` says what the provider said and, after refusals, how many in a row
 since when; `UNTIL` is when a cooldown ends or when pluxy next tries an account it took out; `FIX` is
