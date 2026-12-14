@@ -59,6 +59,7 @@ func TestFolderIsWhereEachToolReadsItsSettings(t *testing.T) {
 		{"hermes default", "hermes", nil, nil, "linux", in(".hermes")},
 		{"hermes default on windows", "hermes", map[string]string{"LOCALAPPDATA": filepath.Join(home, "AppData", "Local")}, nil, "windows", in("AppData", "Local", "hermes")},
 		{"hermes moved", "hermes", map[string]string{HermesHome: moved}, nil, "windows", moved},
+		{"hermes expands the home folder", "hermes", map[string]string{HermesHome: "~/my-hermes"}, nil, "linux", in("my-hermes")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,6 +118,7 @@ func TestCheckSaysWhyAValueIsRefused(t *testing.T) {
 		{PiConfigDir, "/abs", "folder name"},
 		{OMPProfile, "work", ""},
 		{OMPProfile, "a/b", "profile name"},
+		{HermesHome, "~/my-hermes", ""},
 		{T3CodeHome, "~/.t3", ""},
 	} {
 		err := Check(tc.name, tc.value)

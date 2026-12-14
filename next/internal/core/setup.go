@@ -242,6 +242,23 @@ func (m *setupManager) markDone() error {
 	return m.saveLocked()
 }
 
+func (m *setupManager) refreshClients(listen string, tlsEnable bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.scannedAt == nil {
+		return
+	}
+	m.statesFor = coreAddress(listen, tlsEnable)
+	refreshed := refreshCoreState(m.ctx, m.found, listen, tlsEnable, m.inspectClient)
+	if slices.Equal(refreshed.Clients, m.found.Clients) && refreshed.Core == m.found.Core {
+		return
+	}
+	m.found = refreshed
+	if err := m.saveLocked(); err != nil {
+		log.Printf("error: setup: saving %s: %v", m.statePath, err)
+	}
+}
+
 func (m *setupManager) listening(listen string, tlsEnable bool) {
 	m.mu.Lock()
 	if m.scannedAt == nil {
@@ -686,6 +703,9 @@ func (c *Core) handleSetup(m *server.Management) {
 		}
 		model, names, groups := c.clientModel(r.Context(), id, model)
 		snip, _ := ClientSnippetForPool(id, baseURL, key, model, names)
+		if server.FromThisMachine(r) {
+			snip = clientSnippetIn(snip, c.toolEnv(), userHomeDir(), runtime.GOOS)
+		}
 		reply := management.ClientPaste{Tool: snip.Tool, Name: snip.Name, BaseURL: baseURL, Key: key, Note: snip.Note,
 			Model: model, Models: names, ModelGroups: groups}
 		for _, f := range snip.Files {
