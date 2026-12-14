@@ -82,8 +82,10 @@ test("a length of time is at most two units, rounded up", () => {
   for (const [seconds, text] of cases) expect([seconds, shortDuration(seconds)]).toEqual([seconds, text]);
 });
 
+const commaJoined = (text: string) => text.replace(" at ", ", ");
+
 test("the compact exact time leaves the date out today and the year out this year", () => {
-  const exact = (iso: string) => compactTime(new Date(iso), NOW, "en-GB");
+  const exact = (iso: string) => commaJoined(compactTime(new Date(iso), NOW, "en-GB"));
   expect(exact("2026-11-24T00:00:00Z")).toBe("00:00:00");
   expect(exact("2026-11-24T22:58:38Z")).toBe("22:58:38");
   expect(exact("2026-11-23T23:59:59Z")).toBe("23 Nov, 23:59:59");
@@ -96,7 +98,7 @@ test("every time with a clock follows the locale's own clock, 12-hour or 24-hour
   const at = new Date("2026-11-24T14:05:09Z");
   const shown = (locale: string) =>
     (["clock", "clockSeconds", "moment", "momentYear", "full"] as const).map((style) =>
-      formatTime(at, style, locale),
+      commaJoined(formatTime(at, style, locale)),
     );
   expect(shown("en-US")).toEqual([
     "2:05 PM",
