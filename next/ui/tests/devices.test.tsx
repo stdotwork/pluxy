@@ -458,6 +458,28 @@ test("a device row lists the providers it lacks and what to do", async () => {
   expect(text.split("Missing on this device").length).toBe(2);
 });
 
+test("a device row lists the providers it lacks, an offline one as last reported", async () => {
+  const lacking = { ...laptop, missing_providers: ["pluxy/codex"], missing_reported_at: EARLIER };
+  const attic = {
+    ...laptop,
+    id: "f".repeat(32),
+    name: "attic",
+    online: false,
+    since: undefined,
+    missing_providers: ["acme/other"],
+    missing_reported_at: EARLIER,
+  };
+  const fine = { ...laptop, id: "a".repeat(32), name: "den" };
+  const w = world({ devices: { ...standalone(), devices: [lacking, attic, fine] } });
+  const m = await w.mount();
+  const text = m.text();
+  expect(text).toContain("Missing on this device: pluxy/codex");
+  expect(text).toContain("Missing as last reported 5m ago: acme/other");
+  expect(text).toContain("pluxy ext install <id> on work laptop");
+  expect(text).toContain("pluxy ext install <id> on attic");
+  expect(text.split("Missing").length).toBe(3);
+});
+
 test("keys the removed device was lent are listed to replace", async () => {
   const w = world({
     devices: { ...standalone(), devices: [laptop] },

@@ -111,7 +111,7 @@ side sends JSON messages:
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
-| `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, and shows them as `missing_providers` of the device while it is online |
+| `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -187,8 +187,8 @@ reason says whether an install is running now, when the next try is, or which of
 applies: `pluxy ext install <id>` (which asks for consent to an unverified package), `pluxy ext
 enable <id>` or `pluxy ext list`. A request for a model that only such an account would serve gets
 a 404 `model_not_found` that names the account, its reason and that fix. The device tells its home
-which extensions it lacks (`providers.missing`), and `pluxy device list` shows them for each online
-device. When the link ends the device removes every
+which extensions it lacks (`providers.missing`), and `pluxy device list` shows them for each
+device: an offline one's are what it last reported. When the link ends the device removes every
 lent account, and at start it removes those of any home it is no longer linked to.
 
 A lent account the device cannot use waits for its home instead of counting as failing. When the
