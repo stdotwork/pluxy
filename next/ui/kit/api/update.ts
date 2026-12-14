@@ -23,6 +23,7 @@ export interface CoreUpdateDone {
   from: string;
   to: string;
   at: string;
+  reason?: string;
 }
 
 export interface CoreUpdate {

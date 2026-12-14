@@ -1432,7 +1432,11 @@ func (c *Core) Status() Status {
 		s.Listen, _ = c.setupCoreTarget()
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
-		if notices := slices.Concat(cur.Config.Notices, late); len(notices) > 0 {
+		var undone []string
+		if n := c.self.undoneNotice(); n != "" {
+			undone = []string{n}
+		}
+		if notices := slices.Concat(cur.Config.Notices, late, undone); len(notices) > 0 {
 			s.Notices = notices
 		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {
