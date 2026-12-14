@@ -312,6 +312,30 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(out)
 }
 
+// Claude Code turns a `model` alias into its 1M-context form (`opus` becomes `opus[1m]`) on its
+// first run, so that value is still the one pluxy wrote, not one the person chose.
+fn without_claude_codes_1m_rewrite(
+    applied: Option<&[u8]>,
+    current: Option<&[u8]>,
+) -> Result<Option<Vec<u8>>, Error> {
+    let (Some(applied), Some(current)) = (applied, current) else {
+        return Ok(None);
+    };
+    let Some(written) = Json::parse(applied)?
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return Ok(None);
+    };
+    let mut now = Json::parse(current)?;
+    if now.get("model").and_then(Value::as_str) != Some(&format!("{written}{ONE_M}")) {
+        return Ok(None);
+    }
+    now["model"] = Value::String(written);
+    Json::render_like(&now, Some(current)).map(Some)
+}
+
 pub struct Checked;
 
 impl Merge for Checked {
@@ -337,7 +361,9 @@ impl Merge for Checked {
                 }
             })
         }
-        let Some(merged) = Json.merge(target, norm(original), norm(applied), norm(current))? else {
+        let own_rewrite_undone = without_claude_codes_1m_rewrite(norm(applied), norm(current))?;
+        let current_body = own_rewrite_undone.as_deref().or(norm(current));
+        let Some(merged) = Json.merge(target, norm(original), norm(applied), current_body)? else {
             return Ok(None);
         };
         if has_bom && !merged.starts_with(UTF8_BOM) {
