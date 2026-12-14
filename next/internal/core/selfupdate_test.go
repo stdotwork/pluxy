@@ -7,10 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/selfupdate"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -103,6 +107,44 @@ func TestSelfUpdateUndoneRestartForgetsTheUpdate(t *testing.T) {
 	}
 	if saved.Last == nil || saved.Last.To != "1.0.0" {
 		t.Errorf("after the new version did not start and the old one went back, the saved last update is %+v, want the earlier %+v", saved.Last, earlier)
+	}
+}
+
+func TestSelfUpdateAfterARestartOnTheOldProgramKeepsTheVersionToGoBackTo(t *testing.T) {
+	c := selfUpdateCore(t)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, selfupdate.BundledName, "index.json"), `{"registry_version":1,"packages":{}}`)
+	program := filepath.Join(dir, testenv.Program(t, dir, "pluxy", "CORETEST_TOOL_SAYS=pluxy 1.1.0"))
+	previous := filepath.Join(dir, selfupdate.PreviousName)
+	if err := os.MkdirAll(previous, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Program(t, previous, "pluxy", "CORETEST_TOOL_SAYS=pluxy 1.0.0")
+	var asked atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		http.Redirect(w, r, "/o/pluxy/releases/tag/next-v1.1.0", http.StatusFound)
+	}))
+	t.Cleanup(site.Close)
+	u := c.self
+	u.program, u.version = program, "1.0.0"
+	u.client = &selfupdate.Client{Site: site.URL + "/o/pluxy", Platform: runtime.GOOS + "/" + runtime.GOARCH}
+
+	rec := manageCall(t, c.Management(), http.MethodPost, "/update", "")
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "busy" || !strings.Contains(rec.Body.String(), "1.1.0 is installed") {
+		t.Errorf("POST /update from core 1.0.0 while 1.1.0 is already installed = %d %s, want 409 busy naming 1.1.0: installing again would put 1.1.0 in previous/ in place of 1.0.0", rec.Code, rec.Body)
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("the refused update asked the release site %d times", n)
+	}
+
+	rec = manageCall(t, c.Management(), http.MethodPost, "/update/rollback", "")
+	var v management.CoreUpdate
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatal(rec.Code, rec.Body, err)
+	}
+	if rec.Code != http.StatusAccepted || v.Task == nil || v.Task.From != "1.1.0" || v.Task.To != "1.0.0" {
+		t.Errorf("POST /update/rollback = %d %+v, want 202 going from the installed 1.1.0 to 1.0.0", rec.Code, v.Task)
 	}
 }
 
