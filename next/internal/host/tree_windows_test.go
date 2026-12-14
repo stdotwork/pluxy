@@ -276,7 +276,7 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 			var children []syscall.Handle
 			deadline := time.Now().Add(15 * time.Second)
 			for time.Now().Before(deadline) {
-				if children = extensionsBornTo(parent.Process, filepath.Base(exe)); len(children) > 0 {
+				if children = extensionsBornTo(parent.Process, testenv.Exe("ext")); len(children) > 0 {
 					break
 				}
 			}
