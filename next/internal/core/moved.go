@@ -126,21 +126,25 @@ func isJSONNull(raw json.RawMessage) bool {
 
 func movedIn(body []byte) (movedSetting, bool) {
 	for _, m := range settingsMovedToPackages {
-		raw := json.RawMessage(body)
-		for _, k := range m.path {
-			var obj map[string]json.RawMessage
-			if json.Unmarshal(raw, &obj) != nil {
-				break
-			}
-			if raw = obj[k]; raw == nil {
-				break
-			}
-		}
-		if raw != nil {
+		if namesPath(body, m.path) {
 			return m, true
 		}
 	}
 	return movedSetting{}, false
+}
+
+func namesPath(body []byte, path []string) bool {
+	raw := json.RawMessage(body)
+	for _, k := range path {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(raw, &obj) != nil {
+			return false
+		}
+		if raw = obj[k]; raw == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func valueAt(doc []byte, path []string) (json.RawMessage, bool) {

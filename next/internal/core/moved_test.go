@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -131,6 +132,9 @@ func TestMovedInFindsAMovedKeyInASettingsPatch(t *testing.T) {
 		`{"routing":{"strategy":"fill-first"}}`:     false,
 		`{"routing":null}`:                          false,
 		`{"proxy_url":"http://127.0.0.1:1"}`:        false,
+		`{bad`:                                      false,
+		`{"routing":5}`:                             false,
+		`[]`:                                        false,
 	} {
 		m, found := movedIn([]byte(body))
 		if found != want {
@@ -143,6 +147,28 @@ func TestMovedInFindsAMovedKeyInASettingsPatch(t *testing.T) {
 	}
 	if !slices.Contains(settingsMovedToPackages[0].settingNames(), "window_choices") {
 		t.Error("window_choices is not among the moved settings")
+	}
+}
+
+func TestPatchSettingsRefusesAMovedKeyOnlyWhenTheBodyNamesIt(t *testing.T) {
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	for body, want := range map[string]string{
+		`{"routing":{"ignition":{"enabled":true}}}`: "routing.ignition moved out of core into package pluxy/cache-keeper",
+		`{bad`:                             "send the settings as one JSON object",
+		`{"routing":5}`:                    "",
+		`{"token_count_estimate":false} x`: "send the settings as one JSON object",
+	} {
+		rec := manageCall(t, h, http.MethodPatch, "/settings", body)
+		if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" {
+			t.Errorf("PATCH /settings %s = %d (%s), want 400 invalid_request", body, rec.Code, rec.Body)
+			continue
+		}
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("PATCH /settings %s = %s, want a message with %q", body, rec.Body, want)
+		}
+		if strings.Contains(rec.Body.String(), "moved out of core") != strings.Contains(want, "moved out of core") {
+			t.Errorf("PATCH /settings %s = %s: the moved-setting message is wrong for this body", body, rec.Body)
+		}
 	}
 }
 
