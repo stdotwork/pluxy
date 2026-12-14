@@ -3,7 +3,7 @@ import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import type { Host, Method, Reply } from "../kit/host";
 import { LogsPage } from "../kit/pages/logs";
-import { failedRequest, fileSize } from "../kit/pages/logs.helpers";
+import { bodiesOf, failedRequest, fileSize } from "../kit/pages/logs.helpers";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -470,6 +470,82 @@ test("a failed request opens its log, which can be downloaded and its trace copi
   expect(hasButton(detail, "Copy trace ID")).toBe(true);
   await press(buttonIn(detail, "Download"));
   expect(w.saved).toEqual([{ name: FAILED, text: "=== REQUEST INFO ===\nTrace ID: x" }]);
+});
+
+const FULL_LOG = [
+  "=== REQUEST INFO ===",
+  "URL: /v1/chat/completions",
+  "Trace ID: x",
+  "",
+  "=== HEADERS ===",
+  "Authorization: Bearer [redacted]",
+  "",
+  "=== REQUEST BODY ===",
+  '{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}',
+  "",
+  "=== UPSTREAM REQUEST ===",
+  "URL: https://example.test/v1",
+  "",
+  "=== RESPONSE ===",
+  "Status: 404",
+  "Content-Type: application/json",
+  "",
+  '{"error":{"message":"no such model"}}',
+  "",
+].join("\n");
+
+test("the bodies of a request log are cut out as they are written, without their headers", () => {
+  expect(bodiesOf(FULL_LOG)).toEqual({
+    request: '{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}',
+    response: '{"error":{"message":"no such model"}}',
+  });
+  expect(bodiesOf("=== REQUEST INFO ===\nTrace ID: x")).toEqual({});
+  expect(bodiesOf("=== REQUEST BODY ===\n\n\n=== RESPONSE ===\nStatus: 200\n\n")).toEqual({});
+});
+
+test("a request log's request and response bodies each have a Copy button that copies what is shown", async () => {
+  const written: string[] = [];
+  const clipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void written.push(text) },
+  });
+  try {
+    const w = world((c) => {
+      if (c.path === "/request-error-logs") return failedList;
+      if (c.path === `/request-error-logs/${FAILED}?format=json`)
+        return { status: 200, body: { name: FAILED, size: 300, content: FULL_LOG } };
+      return undefined;
+    });
+    const m = await w.mount();
+    await openFailed(m);
+    await press(buttonIn(m.root, "v1-chat-completions"));
+    const detail = withPart(m.root, "detail")[0] as FakeNode;
+    await press(buttonIn(detail, "Copy request body"));
+    await press(buttonIn(detail, "Copy response body"));
+    expect(written).toEqual([
+      '{"model":"gpt-5","messages":[{"role":"user","content":"hi"}]}',
+      '{"error":{"message":"no such model"}}',
+    ]);
+  } finally {
+    if (clipboard) Object.defineProperty(globalThis.navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(globalThis.navigator, "clipboard");
+  }
+});
+
+test("a log with no bodies has no body Copy buttons", async () => {
+  const w = world((c) => {
+    if (c.path === "/request-error-logs") return failedList;
+    if (c.path === `/request-error-logs/${FAILED}?format=json`)
+      return { status: 200, body: { name: FAILED, size: 30, content: "=== REQUEST INFO ===\nTrace ID: x" } };
+    return undefined;
+  });
+  const m = await w.mount();
+  await openFailed(m);
+  await press(buttonIn(m.root, "v1-chat-completions"));
+  const detail = withPart(m.root, "detail")[0] as FakeNode;
+  expect(hasButton(detail, "Copy request body")).toBe(false);
+  expect(hasButton(detail, "Copy response body")).toBe(false);
 });
 
 test("the list says when no request failed, and when it could not be read", async () => {

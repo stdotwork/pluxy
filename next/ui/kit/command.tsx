@@ -14,6 +14,8 @@ import {
   pushRecent,
   RECENTS_PREF,
   readRecents,
+  SHORTCUTS_KEY,
+  shortcutsLabel,
   step,
 } from "./commands";
 import { Icon } from "./icons";
@@ -80,6 +82,7 @@ export interface CommandMenuProps {
   address?: string;
   onRefresh?: () => void;
   onRunCommand: (command: ExtensionCommand) => void;
+  onShortcuts: () => void;
   onClose: () => void;
 }
 
@@ -174,6 +177,19 @@ export function CommandMenu(props: CommandMenuProps) {
         },
       });
     }
+    actions.push({
+      id: "action:shortcuts",
+      suggested: true,
+      kind: "action",
+      label: shortcutsLabel(),
+      keywords: ["keys", "keyboard", "hotkeys", "help"],
+      icon: "info",
+      shortcut: [SHORTCUTS_KEY],
+      run: () => {
+        props.onShortcuts();
+        return undefined;
+      },
+    });
     const theme = themes.current.theme;
     if (theme.appearance === "both") {
       const dark = themes.resolved.appearance === "dark";

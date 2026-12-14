@@ -31,6 +31,24 @@
     white-space: nowrap;
   }
 
+  .activity-find {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    color: var(--px-color-text-muted);
+  }
+
+  .activity-find > .icon {
+    position: absolute;
+    inset-inline-start: calc(var(--s) * 2.5);
+    pointer-events: none;
+  }
+
+  .activity-find input {
+    width: 15rem;
+    padding-inline-start: calc(var(--s) * 8);
+  }
+
   .filter-menu {
     position: relative;
   }

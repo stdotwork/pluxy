@@ -6,7 +6,7 @@ import { AppFrame, FlowFrame, type FrameHead } from "./appFrame";
 import { Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu, canRefresh } from "./command";
 import { CommandRun } from "./commandRun";
-import { isApple, openKeys, opensMenu, pageCommands } from "./commands";
+import { isApple, openKeys, opensMenu, opensShortcuts, pageCommands, shortcutRows } from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
 import { createEventHub } from "./events";
@@ -37,6 +37,7 @@ import { SettingRow } from "./parts";
 import { expireWindows } from "./parts/hooks";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { SettingsModal } from "./settingsModal";
+import { ShortcutsDialog } from "./shortcuts";
 import type { CoreStatus, NavLink } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -649,6 +650,19 @@ export function Shell(props: {
     return () => document.removeEventListener("keydown", onKey);
   }, [signedIn, framed]);
   useGoKeys(signedIn && framed && menu === undefined, nav);
+  const [shortcuts, setShortcuts] = useState(false);
+  useEffect(() => {
+    if (!signedIn || !framed) return setShortcuts(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensShortcuts(e)) return;
+      if (e.defaultPrevented || e.repeat || e.isComposing || isTyping(e.target)) return;
+      if (document.querySelector('dialog[open], [data-part="dialog"], [data-part="command"]')) return;
+      e.preventDefault();
+      setShortcuts(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [signedIn, framed]);
 
   const [shownAgain, setShownAgain] = useState(0);
   const refreshPage = useCallback(() => {
@@ -661,6 +675,7 @@ export function Shell(props: {
   }, []);
 
   const commands = useMemo(() => pageCommands(nav), [nav]);
+  const shortcutList = useMemo(() => shortcutRows(commands), [commands]);
   const settingsCommands = useMemo(() => commands.filter((c) => c.kind === "setting"), [commands]);
 
   if (!signedIn) {
@@ -830,9 +845,11 @@ export function Shell(props: {
           address={host.address}
           onRefresh={canRefresh(pageId) ? refreshPage : undefined}
           onRunCommand={setRunning}
+          onShortcuts={() => setShortcuts(true)}
           onClose={() => setMenu(undefined)}
         />
       )}
+      {shortcuts && <ShortcutsDialog rows={shortcutList} onClose={() => setShortcuts(false)} />}
       {running && <CommandRun command={running} onClose={() => setRunning(undefined)} />}
     </>,
   );

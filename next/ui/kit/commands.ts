@@ -4,6 +4,13 @@ import type { IconName } from "./icons";
 import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
 import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS } from "./searchWords";
+import { strings } from "./strings";
+
+const t = strings("commands", {
+  goTo: "Go to {place}",
+  openMenu: "Search pluxy and run actions",
+  showShortcuts: "Show keyboard shortcuts",
+});
 
 export type CommandKind = "page" | "account" | "action" | "setting" | "extension";
 
@@ -284,4 +291,30 @@ export function opensMenu(
 ): boolean {
   if (e.key.toLowerCase() !== "k" || e.altKey || e.shiftKey) return false;
   return apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
+
+export const SHORTCUTS_KEY = "?";
+
+export const opensShortcuts = (e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }) =>
+  e.key === SHORTCUTS_KEY && !e.ctrlKey && !e.metaKey && !e.altKey;
+
+export const shortcutsLabel = (): string => t("showShortcuts");
+
+export interface ShortcutRow {
+  id: string;
+  label: string;
+  keys: string[];
+  sequence: boolean;
+}
+
+export function shortcutRows(commands: Command[], apple = isApple()): ShortcutRow[] {
+  return [
+    { id: "menu", label: t("openMenu"), keys: openKeys(apple), sequence: false },
+    { id: "shortcuts", label: t("showShortcuts"), keys: [SHORTCUTS_KEY], sequence: false },
+    ...commands.flatMap((c) =>
+      c.shortcut
+        ? [{ id: c.id, label: t("goTo", { place: c.label }), keys: c.shortcut, sequence: true }]
+        : [],
+    ),
+  ];
 }

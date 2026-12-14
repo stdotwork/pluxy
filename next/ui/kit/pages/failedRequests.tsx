@@ -4,7 +4,7 @@ import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { Button, Detail, Empty, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
-import { failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
+import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
 
 export interface OpenTrace {
@@ -94,6 +94,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     ? files.data?.files.find((f) => failedRequest(f.name).trace === view.trace)?.name
     : undefined;
   const text = view?.content ? mask(view.content.content) : "";
+  const bodies = bodiesOf(text);
   return (
     <>
       <div class="logs-failed-head">
@@ -197,6 +198,12 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                       {t("download")}
                     </Button>
                     {view.trace && <CopyButton value={view.trace} label={t("copyTrace")} />}
+                    {bodies.request !== undefined && (
+                      <CopyButton value={bodies.request} label={t("copyRequest")} />
+                    )}
+                    {bodies.response !== undefined && (
+                      <CopyButton value={bodies.response} label={t("copyResponse")} />
+                    )}
                   </div>
                   <LogText content={text} label={t("logOf", { trace: view.title })} />
                 </>

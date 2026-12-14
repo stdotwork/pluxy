@@ -127,6 +127,40 @@ export function queryOf(f: Filters, trace?: string): string {
 
 export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "");
 
+export const searchOf = (query: URLSearchParams): string => query.get("q") ?? "";
+
+export function withSearch(query: string, search: string): string {
+  const q = new URLSearchParams(query);
+  if (search.trim() !== "") q.set("q", search);
+  return q.toString();
+}
+
+export function matchesSearch(
+  event: UsageEvent,
+  search: string,
+  shown: { model: string; account?: string; source?: string },
+  providerName: (extension: string) => string,
+): boolean {
+  const terms = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+  const text = [
+    event.id,
+    shown.model,
+    shown.account,
+    shown.source,
+    event.provider,
+    event.provider ? providerName(event.provider) : undefined,
+    event.endpoint,
+    event.failed ? failureWord(event) : undefined,
+    event.failed ? event.error_code : undefined,
+    event.status,
+  ]
+    .filter((v) => v !== undefined && v !== "")
+    .join("\n")
+    .toLowerCase();
+  return terms.every((term) => text.includes(term));
+}
+
 export function accountValue(value: string, accounts: Account[] | undefined): string {
   return accounts?.find((x) => x.id === value || x.public_id === value)?.id ?? value;
 }

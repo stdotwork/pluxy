@@ -22,3 +22,29 @@ export function fileSize(bytes: number): string {
   const n = bytes / unit.size;
   return `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10} ${unit.name}`;
 }
+
+const SECTION = /^=== [A-Z][A-Z ]* ===$/;
+
+function section(lines: string[], title: string): string[] | undefined {
+  const at = lines.indexOf(`=== ${title} ===`);
+  if (at < 0) return undefined;
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((line) => SECTION.test(line));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+const trimmed = (lines: string[]): string | undefined => {
+  const text = lines.join("\n").replace(/^\n+|\s+$/g, "");
+  return text === "" ? undefined : text;
+};
+
+export function bodiesOf(log: string): { request?: string; response?: string } {
+  const lines = log.split("\n");
+  const request = section(lines, "REQUEST BODY");
+  const reply = section(lines, "RESPONSE") ?? section(lines, "WEBSOCKET MESSAGES");
+  const blank = reply?.indexOf("");
+  return {
+    request: request && trimmed(request),
+    response: reply && blank !== undefined && blank >= 0 ? trimmed(reply.slice(blank + 1)) : undefined,
+  };
+}
