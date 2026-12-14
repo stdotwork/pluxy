@@ -13,7 +13,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub use swap::Swap;
@@ -455,29 +455,7 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> Result<Option<String>, String> {
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    #[cfg(not(windows))]
-    let made = {
-        let mut o = fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        o.open(&tmp)
-    };
-    #[cfg(windows)]
-    let made = {
-        let _ = fs::remove_file(&tmp);
-        crate::private_windows::create_new_private(&tmp)
-    };
-    let mut f = made.map_err(|e| format!("{}: {e}", tmp.display()))?;
-    f.write_all(bytes)
-        .and_then(|_| f.sync_all())
-        .map_err(|e| format!("{}: {e}", tmp.display()))?;
-    drop(f);
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })?;
+    crate::managed::write_private(path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(sync_dir(path.parent().unwrap_or(Path::new(".")))
         .err()
         .map(|e| format!("{} was saved, but not flushed to disk: {e}", path.display())))
