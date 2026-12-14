@@ -387,7 +387,11 @@ func TestCLISetupAndClientShow(t *testing.T) {
 			w.Write([]byte(`{"keys":[{"id":"k1","masked":"sk******ab"}]}`))
 		case "GET /v0/management/setup/clients/claude-code/paste", "GET /v0/management/setup/clients/claude/paste", "GET /v0/management/setup/clients/codex/paste",
 			"GET /v0/management/setup/clients/opencode/paste", "GET /v0/management/setup/clients/pi/paste",
-			"GET /v0/management/setup/clients/omp/paste":
+			"GET /v0/management/setup/clients/omp/paste", "GET /v0/management/setup/clients/claude-desktop/paste",
+			"GET /v0/management/setup/clients/grok-build/paste", "GET /v0/management/setup/clients/hermes/paste",
+			"GET /v0/management/setup/clients/gemini-cli/paste", "GET /v0/management/setup/clients/gemini/paste",
+			"GET /v0/management/setup/clients/aider/paste", "GET /v0/management/setup/clients/crush/paste",
+			"GET /v0/management/setup/clients/kilo/paste":
 			key := "<client-key>"
 			switch r.URL.Query().Get("key_id") {
 			case "":
@@ -460,7 +464,7 @@ func TestCLISetupAndClientShow(t *testing.T) {
 
 	const placeholderHint = "Replace <client-key> with a client key: core's config file holds them, and \"pluxy key add\" makes another.\n"
 	const modelHint = "Replace <model-id> with the name of a model your accounts serve: \"pluxy model list\" lists them.\n"
-	for _, tool := range []string{"claude-code", "codex", "opencode", "pi", "omp"} {
+	for _, tool := range []string{"claude-code", "codex", "opencode", "pi", "omp", "claude-desktop", "grok-build", "hermes", "gemini-cli", "aider", "crush", "kilo"} {
 		want := placeholderHint + modelHint
 		out, errOut, code := runWith("", false, "client", "show", tool)
 		if code != 0 || errOut != want || !strings.Contains(out, srv.URL) || strings.Contains(out, "mgmt-secret") || strings.Contains(out, "Replace") {
@@ -470,8 +474,10 @@ func TestCLISetupAndClientShow(t *testing.T) {
 			t.Errorf("client show %s called the paste route as %q, want %q", tool, got, want)
 		}
 	}
-	if out, errOut, code := runWith("", false, "client", "show", "claude"); code != 0 || !strings.Contains(out, srv.URL) {
-		t.Errorf("client show claude: code=%d err=%q out=%q", code, errOut, out)
+	for _, alias := range []string{"claude", "gemini"} {
+		if out, errOut, code := runWith("", false, "client", "show", alias); code != 0 || !strings.Contains(out, srv.URL) {
+			t.Errorf("client show %s: code=%d err=%q out=%q", alias, code, errOut, out)
+		}
 	}
 	takePasteCalls()
 	if out, errOut, code := runWith("", false, "client", "show"); code != 2 || out != "" ||

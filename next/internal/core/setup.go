@@ -1098,13 +1098,7 @@ func claudeDesktopApps(goos, home, localAppData string) []string {
 }
 
 func claudeDesktopConfigDisplay(goos string) string {
-	switch goos {
-	case "darwin":
-		return "~/Library/Application Support/Claude-3p/claude_desktop_config.json"
-	case "windows":
-		return `%LOCALAPPDATA%\Claude-3p\claude_desktop_config.json`
-	}
-	return "~/.config/Claude-3p/claude_desktop_config.json"
+	return claudeDesktopDisplay(goos, "claude_desktop_config.json")
 }
 
 func grokPaths(goos, home string) []string {
