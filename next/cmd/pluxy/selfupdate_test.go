@@ -64,3 +64,27 @@ func TestUpdateSaysSoWhenCoreCameBackAsTheOldVersion(t *testing.T) {
 		t.Errorf("exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+func TestUpdateGivesUpAfterTheRestartWaitWhenCoreGoesAwayBeforeItSaysItRestarts(t *testing.T) {
+	wait := selfUpdateRestartWait
+	selfUpdateRestartWait = 300 * time.Millisecond
+	t.Cleanup(func() { selfUpdateRestartWait = wait })
+	task := management.CoreUpdateTask{Action: management.CoreUpdateActionUpdate, From: "1.0.0", To: "1.1.0", State: management.CoreUpdateInstalling}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(management.CoreUpdate{Version: task.From, Task: &task})
+			return
+		}
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	out, errOut, code := runBounded(t, srv, "update")
+	if code != exitWaiting || !strings.Contains(errOut, "core has not come back as pluxy 1.1.0 yet") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}

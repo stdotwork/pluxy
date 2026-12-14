@@ -128,6 +128,8 @@ func followCoreUpdate(x *invocation, task *management.CoreUpdateTask) error {
 					x.printf("Updated pluxy from %s to %s, and it runs again.\n", x.cell(task.From), x.cell(task.To))
 				}
 			})
+		case err != nil && management.IsUnreachable(err) && task != nil && !restarting:
+			restarting, deadline = true, time.Now().Add(selfUpdateRestartWait)
 		case err != nil && !management.IsUnreachable(err) && task == nil:
 			return err
 		}
