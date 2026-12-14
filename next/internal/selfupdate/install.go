@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,6 +131,11 @@ func Find(program, version string) (*Install, error) {
 		return nil, not
 	}
 	dir := filepath.Dir(resolved)
+	if current, kept := keptBy(resolved); kept {
+		if _, err := Find(current, version); err == nil {
+			return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("%s is the version the last update kept in %s: pluxy update --rollback run with it puts it back in place", resolved, dir)}
+		}
+	}
 	receipt, err := ReadReceipt(resolved)
 	if err != nil {
 		return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("the install in %s cannot be updated: %v", dir, err)}
@@ -144,6 +150,28 @@ func Find(program, version string) (*Install, error) {
 		return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("an update of %s was cut off part way: pluxy update finishes or undoes it", dir)}
 	}
 	return nil, &NotUpdatable{ReasonLayout, fmt.Sprintf("pluxy updates itself only where install.sh put it, or in a folder unpacked from a release archive (the program with %s beside it), and %s is neither: update it the way it was installed", BundledName, resolved)}
+}
+
+func FindForRollback(ctx context.Context, program, version string) (*Install, error) {
+	if current, ok := keptBy(program); ok {
+		if in, err := Find(current, version); err == nil {
+			if v, err := ProgramVersion(ctx, current); err == nil && ReleaseVersion(v) {
+				in.Version = v
+			} else if in.Receipt != nil && ReleaseVersion(in.Receipt.Version) {
+				in.Version = in.Receipt.Version
+			}
+			return in, nil
+		}
+	}
+	return Find(program, version)
+}
+
+func keptBy(program string) (string, bool) {
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil || filepath.Base(filepath.Dir(resolved)) != PreviousName {
+		return "", false
+	}
+	return filepath.Join(filepath.Dir(filepath.Dir(resolved)), filepath.Base(resolved)), true
 }
 
 func Recover(program, version string) error {

@@ -36,7 +36,7 @@ func (u *uninstaller) removeProgram() {
 	if r.Link != "" {
 		u.removeLink(r)
 	}
-	for _, name := range slices.Concat(r.Files, []string{installReceiptName}) {
+	for _, name := range slices.Concat(r.Files, []string{installReceiptName, selfupdate.PendingName}) {
 		path := filepath.Join(r.Dir, name)
 		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 			continue

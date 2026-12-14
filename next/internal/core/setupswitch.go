@@ -506,7 +506,7 @@ func (c *Core) planTake(run *switchRun, p *switchPlan, st *switchState) *switchS
 			c.setTaken(st.before, c.boundFor(st.before))
 			_ = c.setListen(st.before)
 		})
-		return checkAnswers(ctx, bound, c.Config().TLS.Enable)
+		return CheckAnswers(ctx, bound, c.Config().TLS.Enable)
 	}}
 }
 
@@ -874,7 +874,7 @@ func sameAddress(a, b string) bool {
 	return hostKey(ha) == hostKey(hb)
 }
 
-func checkAnswers(ctx context.Context, bound string, secure bool) error {
+func CheckAnswers(ctx context.Context, bound string, secure bool) error {
 	host, port, err := net.SplitHostPort(bound)
 	if err != nil {
 		return err

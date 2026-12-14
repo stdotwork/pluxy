@@ -720,3 +720,31 @@ test("Updates: a second press while the first update request is on its way sends
     },
   });
 });
+
+test("Updates: an update pluxy undid by itself says so, and why", async () => {
+  const view = {
+    version: "1.0.0",
+    install: { updatable: true, kind: "installer" },
+    check: true,
+    latest: "1.1.0",
+    newer: true,
+    previous: "1.1.0",
+    restart: "in_place",
+    last: {
+      action: "rollback",
+      from: "1.1.0",
+      to: "1.0.0",
+      at: "2026-12-01T00:00:00Z",
+      reason: "pluxy 1.1.0 stopped before it had run for 1 minute after the update",
+    },
+  };
+  const w = world({
+    answer: (c) => (c.method === "GET" && c.path === "/update" ? { status: 200, body: view } : undefined),
+  });
+  const { root } = await w.updates();
+  expect(root.textContent).toContain("pluxy went back from 1.1.0 to 1.0.0 by itself");
+  expect(root.textContent).toContain(
+    ": pluxy 1.1.0 stopped before it had run for 1 minute after the update.",
+  );
+  expect(root.textContent).not.toContain("Went back from 1.1.0 to 1.0.0");
+});

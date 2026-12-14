@@ -45,3 +45,7 @@ func (p *restartPlan) exec() error {
 	runtime.KeepAlive(p.keep)
 	return err
 }
+
+func relaunch(program, _ string) error {
+	return syscall.Exec(program, os.Args, os.Environ())
+}

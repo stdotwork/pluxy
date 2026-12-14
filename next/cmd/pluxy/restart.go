@@ -82,7 +82,12 @@ func planRestart(r core.Restart, o serveOptions, ln net.Listener) *restartPlan {
 }
 
 func serveAndRestart(o serveOptions) error {
-	err := run(o)
+	trial, err := startUpdateTrial(o)
+	if err != nil {
+		return err
+	}
+	o.trial = trial
+	err = run(o)
 	var p *restartPlan
 	if !errors.As(err, &p) {
 		return err

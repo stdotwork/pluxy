@@ -80,6 +80,7 @@ type serveOptions struct {
 	ownsListenFD bool
 	tries        []string
 	listen       listenFlag
+	trial        *updateTrial
 }
 
 type serveFlags struct {
@@ -777,6 +778,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	listeners := newListenerSet(srv, tlsConfig != nil, errc)
 	listeners.serve(ln)
 	c.SetListeners(listeners)
+	o.trial.serving(ln.Addr().String(), tlsConfig != nil)
 	c.SetCanRestart(listenFD < 0 || o.ownsListenFD)
 	if len(tries) > 0 {
 		go tryOnStart(ctx, c, tries)
@@ -796,6 +798,9 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		if waitQuiet(ctx, c, restartQuietWait) {
 			update = planRestart(r, o, listeners.listener(c.ListenAddr(), ln))
 		}
+	}
+	if !restart {
+		o.trial.stopped()
 	}
 	log.Print("shutting down")
 	drain := 10 * time.Second
