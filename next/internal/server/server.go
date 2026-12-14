@@ -573,19 +573,20 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if continuesResponse(f.format, body) {
 		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
 	}
-	var served atomic.Pointer[route.Attempt]
-	rr.Attempting = func(a route.Attempt) {
-		served.Store(&a)
-		t.attempt(a)
-		m.attempt(a, t.id)
-	}
-	rr.AttemptFailed = m.attemptFailed
 	var open *openReply
 	if every := g.Config.Routing.NonstreamKeepalive(); !req.Stream && every > 0 {
 		open = keepOpen(w, every)
 		defer open.stop()
 		w = open
 	}
+	var served atomic.Pointer[route.Attempt]
+	rr.Attempting = func(a route.Attempt) {
+		served.Store(&a)
+		t.attempt(a)
+		m.attempt(a, t.id)
+		open.lastChance(a.LastChance)
+	}
+	rr.AttemptFailed = m.attemptFailed
 	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
 	if pinned {
@@ -620,6 +621,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
+	open.lastChance(true)
 	if a := served.Load(); a != nil {
 		bindAll(bindings, used, resources.Owner{Account: a.Public})
 	}

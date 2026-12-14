@@ -211,6 +211,19 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 	return true
 }
 
+func (s *State) pausesOnNextFailure(a *Account, after int) bool {
+	if after <= 0 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fails := 0
+	if p := s.pauses[a.upstreamKey()]; p != nil {
+		fails = p.fails
+	}
+	return fails+1 >= after
+}
+
 func (s *State) pausedUntil(a *Account, now time.Time) (time.Time, *pause) {
 	if len(s.pauses) == 0 {
 		return time.Time{}, nil

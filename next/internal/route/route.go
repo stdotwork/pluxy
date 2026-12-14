@@ -184,6 +184,7 @@ type Attempt struct {
 	Step               int
 	Why                string
 	ReplyModel         string
+	LastChance         bool
 }
 
 const (
@@ -480,6 +481,7 @@ type call struct {
 	stay     target
 	poolOnly *llm.Event
 	starts   []poolStart
+	last     bool
 
 	failedUpstream map[string]bool
 }
@@ -661,6 +663,36 @@ func (c *call) attempts() llm.Event {
 	perProvider, providerCap := map[string]int{}, r.cfg.ProviderAttempts()
 	budget := r.cfg.MaxWait()
 	var last *llm.Error
+	movesOnFrom := func(t target) bool {
+		if c.req.Once || r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts || timeouts+1 >= maxTimeoutsPerRequest {
+			return false
+		}
+		now, up := r.now(), t.a.upstreamKey()
+		pauses := r.state.pausesOnNextFailure(t.a, r.cfg.PauseAfter())
+		other, preferred, preferBusy := false, false, false
+		for _, u := range capable {
+			key, failing := u.a.upstreamKey(), 0
+			if key == up {
+				failing = 1
+			}
+			st := r.standing(u, now, true)
+			if st.banned || timedOut[key]+failing >= maxTimeoutsPerUpstream || rounded && limit(u.a) < rounds {
+				continue
+			}
+			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID]
+			if st.busy {
+				preferBusy = preferBusy || prefer && st.until.IsZero()
+				continue
+			}
+			if !st.until.IsZero() || tried[u.key()] || u.a.endpoint() == t.a.endpoint() || key == up && pauses ||
+				r.cfg.MaxAccounts > 0 && len(used) >= r.cfg.MaxAccounts && !used[u.a.ID] ||
+				providerCap > 0 && perProvider[key]+failing >= providerCap {
+				continue
+			}
+			other, preferred = true, preferred || prefer
+		}
+		return preferred || other && !preferBusy
+	}
 	for {
 		now := r.now()
 		var cands []target
@@ -752,6 +784,7 @@ func (c *call) attempts() llm.Event {
 			usedBefore := used[a.ID]
 			attempts++
 			tried[t.key()], used[a.ID] = true, true
+			c.last = !movesOnFrom(t)
 			ev, started := c.try(t, seq)
 			if started {
 				return ev
@@ -1114,7 +1147,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	c.sent = false
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why, LastChance: c.last})
 	}
 	call := a.call()
 	var version uint64

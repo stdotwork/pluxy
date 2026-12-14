@@ -51,7 +51,7 @@ const t = strings("routing.rules", {
     "Failures at one AI service (an overload, a timeout, no answer) before a request moves on to its fallback, or fails. An account's own refusal, such as a used-up limit, does not count. 0: no limit.",
   keepalive: "Keep a waiting answer open (seconds)",
   keepaliveAbout:
-    "For a tool that does not stream, pluxy sends a blank line this often while the AI service works, so the tool does not give up. 0 sends nothing until the answer.",
+    "For a tool that does not stream, pluxy sends a blank line this often while the last account it can try works, so the tool does not give up. While another account could still take over, it sends nothing, so the tool gets the real error if they all fail. 0 sends nothing until the answer.",
   headerTimeout: "Wait for an AI service to start answering (seconds)",
   headerTimeoutAbout:
     "Default for every account before pluxy tries another. Until you change it, requests that do not stream have no start limit. 0 turns the limit off.",
