@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -79,13 +80,18 @@ func printJSONOr(x *invocation, v any, show func()) error {
 }
 
 func printCoreUpdate(x *invocation, v management.CoreUpdate) {
+	onDisk := "this is " + x.cell(v.Version)
+	if v.Installed != "" {
+		x.printf("pluxy %s is installed, but pluxy %s still runs. %s\n", x.cell(v.Installed), x.cell(v.Version), runInstalled(v.Restart, x.cell(v.Installed), x.cell(v.Version)))
+		onDisk = x.cell(v.Installed) + " is installed"
+	}
 	switch {
 	case v.CheckError != "":
 		x.eprintf("could not check: %s\n", x.errCell(v.CheckError))
 	case v.Newer:
-		x.printf("pluxy %s is out; this is %s.\n", x.cell(v.Latest), x.cell(v.Version))
+		x.printf("pluxy %s is out; %s.\n", x.cell(v.Latest), onDisk)
 	case v.Latest != "":
-		x.printf("pluxy %s is up to date (checked %s).\n", x.cell(v.Version), checkedText(v.CheckedAt))
+		x.printf("pluxy %s is up to date (checked %s).\n", x.cell(cmp.Or(v.Installed, v.Version)), checkedText(v.CheckedAt))
 	}
 	switch {
 	case !v.Install.Updatable:
@@ -118,7 +124,7 @@ func followCoreUpdate(x *invocation, task *management.CoreUpdateTask) error {
 				return changeRefused{task.Error}
 			case management.CoreUpdateInstalled:
 				return printJSONOr(x, v, func() {
-					x.printf("Installed pluxy %s. Start pluxy again to run it.\n", x.cell(task.To))
+					x.printf("Installed pluxy %s. %s\n", x.cell(task.To), runInstalled(v.Restart, x.cell(task.To), x.cell(v.Version)))
 				})
 			}
 		case err == nil && task != nil && v.Version != task.To:
@@ -149,6 +155,16 @@ func followCoreUpdate(x *invocation, task *management.CoreUpdateTask) error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+func runInstalled(restart, installed, running string) string {
+	if restart == management.CoreRestartService {
+		return "pluxy service restart runs " + installed + "."
+	}
+	if running == "" {
+		return "Stop pluxy and start it again to run " + installed + "."
+	}
+	return "Stop pluxy and start it again to run " + installed + " (pluxy restart keeps " + running + " running)."
 }
 
 func taskTo(t *management.CoreUpdateTask) string {

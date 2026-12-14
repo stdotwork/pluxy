@@ -682,6 +682,41 @@ test("Updates: the pluxy section shows the version, installs the newer one, offe
   expect(buttonIn(brewRoot, "Check now")).toBeDefined();
 });
 
+test("Updates: after an update that has not run yet, the pluxy section says which version is installed and how to run it", async () => {
+  const view = {
+    version: "1.0.0",
+    installed: "1.1.0",
+    install: { updatable: true, kind: "folder", dir: "C:/pluxy" },
+    check: true,
+    latest: "1.1.0",
+    newer: false,
+    checked_at: "2026-12-01T00:00:00Z",
+    previous: "1.0.0",
+    restart: "manual",
+  };
+  const w = world({
+    answer: (c) => (c.method === "GET" && c.path === "/update" ? { status: 200, body: view } : undefined),
+  });
+  const { root } = await w.updates();
+  expect(row(root, "This pluxy").textContent).toContain("1.1.0 is installed");
+  expect(row(root, "This pluxy").textContent).not.toContain("Up to date");
+  expect(root.textContent).toContain(
+    "pluxy 1.1.0 is installed, but pluxy 1.0.0 still runs. Stop pluxy and start it again to run 1.1.0 (a restart keeps 1.0.0 running).",
+  );
+  expect(buttonIn(root, "Update to 1.1.0")).toBeUndefined();
+
+  const serviced = world({
+    answer: (c) =>
+      c.method === "GET" && c.path === "/update"
+        ? { status: 200, body: { ...view, restart: "service" } }
+        : undefined,
+  });
+  const { root: serviceRoot } = await serviced.updates();
+  expect(serviceRoot.textContent).toContain(
+    "still runs. Restart pluxy's background service to run 1.1.0: pluxy service restart.",
+  );
+});
+
 test("Updates: a second press while the first update request is on its way sends nothing", async () => {
   const view = {
     version: "1.0.0",
