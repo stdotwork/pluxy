@@ -12,6 +12,8 @@ import {
 
 const core = useCore();
 
+const midday = Date.UTC(2026, 5, 15, 12, 0, 0);
+
 async function addAccount(id: string, method = "api_key") {
   const r = await core.mgmt<{ login: { id: string } }>("POST", "/accounts", {
     id,
@@ -238,67 +240,72 @@ test("an address of an account pluxy does not have says so and leads back", asyn
   await expect(page).toHaveURL(/#\/accounts$/);
 });
 
-test("the account page shows mark, plan pill, full-width limits with reset times and pace, and fits narrow windows", async ({
-  page,
-}) => {
-  const now = Date.now();
-  const quota = {
-    fetched_at: new Date(now).toISOString(),
-    quota: {
-      plan: "Ultra",
-      plan_tier: "200",
-      limits: [
-        {
-          id: "5h",
-          window_seconds: 5 * 3600,
-          resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-          used_percent: 82,
-        },
-        {
-          id: "wk",
-          window_seconds: 7 * 86400,
-          resets_at: Math.floor((now + 3 * 86_400_000) / 1000),
-          used_percent: 18,
-        },
-        { id: "credits", label: "API credit", remaining: 42.1, unit: "usd" },
-      ],
-    },
-  };
-  await page.route("**/v0/management/accounts", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    const reply = await route.fetch();
-    const body = (await reply.json()) as { accounts: Record<string, unknown>[] };
-    for (const a of body.accounts) if (a.id === "alpha-1") a.quota = quota;
-    await route.fulfill({ response: reply, json: body });
+test.describe("with the clock fixed at midday", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("the account page shows mark, plan pill, full-width limits with reset times and pace, and fits narrow windows", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(midday);
+    const now = midday;
+    const quota = {
+      fetched_at: new Date(now).toISOString(),
+      quota: {
+        plan: "Ultra",
+        plan_tier: "200",
+        limits: [
+          {
+            id: "5h",
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor((now + 2 * 3600_000) / 1000),
+            used_percent: 82,
+          },
+          {
+            id: "wk",
+            window_seconds: 7 * 86400,
+            resets_at: Math.floor((now + 3 * 86_400_000) / 1000),
+            used_percent: 18,
+          },
+          { id: "credits", label: "API credit", remaining: 42.1, unit: "usd" },
+        ],
+      },
+    };
+    await page.route("**/v0/management/accounts", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const reply = await route.fetch();
+      const body = (await reply.json()) as { accounts: Record<string, unknown>[] };
+      for (const a of body.accounts) if (a.id === "alpha-1") a.quota = quota;
+      await route.fulfill({ response: reply, json: body });
+    });
+    await page.route("**/v0/management/accounts/alpha-1/quota*", (route) => route.fulfill({ json: quota }));
+    await openPanel(page, core);
+    await signIn(page, core);
+    await openAccount(page, "alpha-1");
+
+    const header = hero(page);
+    await expect(header.locator('[data-part="provider-mark"]')).toBeVisible();
+    const pill = header.locator('[data-part="plan-pill"]');
+    const about = "Ultra: a subscription of about US$200 a month";
+    await expect(pill.locator('[aria-hidden="true"]')).toHaveText("Ultra");
+    await expect(pill.locator(".sr-only")).toHaveText(about);
+    await expect(pill).toHaveAttribute("title", about);
+    await expect(pill).toHaveAttribute("data-tier", "200");
+
+    const limits = page.getByRole("region", { name: "Quota" });
+    await expect(limits).toContainText(/18%\s*left/);
+    await expect(limits).toContainText(/82%\s*left/);
+    await expect(limits).toContainText(/resets in 2h · \d{1,2}:\d\d(?:\s?[AP]M)?/);
+    await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
+    await expect(limits).not.toContainText("At this pace it lasts until reset.");
+    await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
+    await expect(limits).toContainText("$42.10 left");
+    await expect(limits.locator(".b-bar-tick")).toHaveCount(2);
+
+    for (const width of [1440, 820, 560]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+    }
   });
-  await page.route("**/v0/management/accounts/alpha-1/quota*", (route) => route.fulfill({ json: quota }));
-  await openPanel(page, core);
-  await signIn(page, core);
-  await openAccount(page, "alpha-1");
-
-  const header = hero(page);
-  await expect(header.locator('[data-part="provider-mark"]')).toBeVisible();
-  const pill = header.locator('[data-part="plan-pill"]');
-  const about = "Ultra: a subscription of about US$200 a month";
-  await expect(pill.locator('[aria-hidden="true"]')).toHaveText("Ultra");
-  await expect(pill.locator(".sr-only")).toHaveText(about);
-  await expect(pill).toHaveAttribute("title", about);
-  await expect(pill).toHaveAttribute("data-tier", "200");
-
-  const limits = page.getByRole("region", { name: "Quota" });
-  await expect(limits).toContainText(/18%\s*left/);
-  await expect(limits).toContainText(/82%\s*left/);
-  await expect(limits).toContainText(/resets in 2h · \d{1,2}:\d\d(?:\s?[AP]M)?/);
-  await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
-  await expect(limits).not.toContainText("At this pace it lasts until reset.");
-  await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
-  await expect(limits).toContainText("$42.10 left");
-  await expect(limits.locator(".b-bar-tick")).toHaveCount(2);
-
-  for (const width of [1440, 820, 560]) {
-    await page.setViewportSize({ width, height: 900 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-  }
 });
 
 test("Settings opened over an account's page asks core nothing about an account called after the section", async ({
