@@ -193,7 +193,11 @@ function OpenToOtherComputersRow(props: {
   );
 }
 
-function StaleToolsNotice(props: { stale: readonly StaleClient[]; address: string; onUpdated: () => void }) {
+export function StaleToolsNotice(props: {
+  stale: readonly StaleClient[];
+  address: string;
+  onUpdated: () => void;
+}) {
   const { api } = useKit();
   const [busy, setBusy] = useState(false);
   const [updated, setUpdated] = useState<string[]>([]);
@@ -293,6 +297,7 @@ export function NetworkPage() {
             !host.features.has("followsCoreAddress") && !settings.listen_after_restart
               ? movedOrigin(host.address, settings.listen)
               : undefined;
+          const answersAt = moved ?? host.address;
           return (
             <>
               {moved && (
@@ -346,10 +351,10 @@ export function NetworkPage() {
                 title={t("addresses")}
                 about={rich(t("addressesText"), { tools: <a href="#/tools">{t("tools")}</a> })}
               >
-                {host.address ? (
+                {answersAt ? (
                   <List<ProgramAddress>
                     label={t("addresses")}
-                    items={programAddresses(host.address)}
+                    items={programAddresses(answersAt)}
                     id={(a) => a.id}
                     columns={[
                       { label: t("speaks"), value: (a) => a.name },
