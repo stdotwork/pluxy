@@ -6,7 +6,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// Gemini's model is in the path, not the body.
 func TakeThinkingSuffix(req *llm.Request) {
 	model, suffix := llm.SplitThinkingSuffix(req.Model)
 	if suffix == "" {

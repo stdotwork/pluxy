@@ -25,48 +25,28 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-// endpoint is a client route served by endpoint calls (protocol minor version 7): a provider
-// endpoint beyond generation, whose reply the account's extension writes.
 type endpoint struct {
-	// format names the endpoint in the call (llm.Native.Format).
-	format string
-	// headers are the client's request headers that travel with the body.
-	headers []string
-	// modelOptional makes a request that names no model go to any account (route.Request.AnyModel).
+	format        string
+	headers       []string
 	modelOptional bool
-	// form, when set, also takes a multipart/form-data body (or one without a Content-Type),
-	// read into its JSON form (formJSON); any other body but JSON is refused.
-	form bool
-	// defaultModel is the model of a request that names none.
-	defaultModel string
-	// check refuses a request the endpoint does not take, before it is routed. fromForm is true
-	// for a body that came as multipart/form-data.
-	check func(body map[string]json.RawMessage, fromForm bool) *llm.Error
-	// notJSON, when set, is the message that refuses a body that is not a JSON object.
-	notJSON string
-	// modelPrefix is a prefix the body's model may carry that is not part of the model's name;
-	// routing reads the model without it.
-	modelPrefix string
-	// googleKeys accepts the client key where Google's clients send it (clientFormat.googleKeys).
-	googleKeys bool
-	// errorBody returns the status and body of an error reply; nil means the OpenAI shape.
-	errorBody func(e *llm.Error) (int, []byte)
-	// estimate builds the endpoint's reply when no account can serve it. It is called with the
-	// client's body after every capable account has answered unsupported.
-	estimate   func(body []byte) ([]byte, *llm.Error)
-	tidy       func(body []byte) []byte
-	lookup     string
-	continues  bool
-	binds      func(reply []byte) []binding
-	bindings   *resources.Store
-	geminiOnly bool
-	videoURLs  bool
-	creates    bool
+	form          bool
+	defaultModel  string
+	check         func(body map[string]json.RawMessage, fromForm bool) *llm.Error
+	notJSON       string
+	modelPrefix   string
+	googleKeys    bool
+	errorBody     func(e *llm.Error) (int, []byte)
+	estimate      func(body []byte) ([]byte, *llm.Error)
+	tidy          func(body []byte) []byte
+	lookup        string
+	continues     bool
+	binds         func(reply []byte) []binding
+	bindings      *resources.Store
+	geminiOnly    bool
+	videoURLs     bool
+	creates       bool
 }
 
-// compactEndpoint is OpenAI's Responses compaction, which the Codex CLI calls to shorten a long
-// conversation. Its reply is one JSON object, so a request that asks for a stream is refused, as
-// today's core refuses it.
 var compactEndpoint = endpoint{
 	format:  llm.FormatOpenAIResponsesCompact,
 	headers: openairesponses.Headers,
@@ -80,12 +60,8 @@ var compactEndpoint = endpoint{
 	},
 }
 
-// embeddingsEndpoint is OpenAI's Embeddings API. Its body and reply are the upstream's own; the
-// extension that serves it makes the call.
 var embeddingsEndpoint = endpoint{format: llm.FormatOpenAIEmbeddings, headers: openaichat.Headers}
 
-// geminiEmbedContentEndpoint is Gemini's single-content embedding route,
-// POST /v1beta/models/{model}:embedContent.
 var geminiEmbedContentEndpoint = endpoint{
 	format:      llm.FormatGeminiEmbedContent,
 	modelPrefix: "models/",
@@ -93,8 +69,6 @@ var geminiEmbedContentEndpoint = endpoint{
 	errorBody:   geminigenerate.ErrorResponse,
 }
 
-// geminiBatchEmbedContentsEndpoint is Gemini's batch embedding route,
-// POST /v1beta/models/{model}:batchEmbedContents.
 var geminiBatchEmbedContentsEndpoint = endpoint{
 	format:      llm.FormatGeminiBatchEmbedContents,
 	modelPrefix: "models/",
@@ -102,8 +76,6 @@ var geminiBatchEmbedContentsEndpoint = endpoint{
 	errorBody:   geminigenerate.ErrorResponse,
 }
 
-// alphaSearchEndpoint is Codex's search endpoint. Its body is Codex's own shape, which core passes
-// on as it came; the model is optional. The headers are those today's core passes on.
 var alphaSearchEndpoint = endpoint{
 	format:        llm.FormatCodexAlphaSearch,
 	headers:       []string{"version", "user-agent", "session_id", "x-client-request-id"},
@@ -160,9 +132,6 @@ var interactionsEndpoint = endpoint{
 	},
 }
 
-// interactionsError writes an Interactions error as today's core does: an upstream's Google error
-// in Google's shape (geminigenerate.ErrorResponse keeps its code, message, status and details),
-// and an error core or the extension raised itself in the OpenAI shape.
 func interactionsError(e *llm.Error) (int, []byte) {
 	if len(e.Raw) > 0 && e.ProviderCode != "" {
 		return geminigenerate.ErrorResponse(e)
@@ -170,9 +139,6 @@ func interactionsError(e *llm.Error) (int, []byte) {
 	return openaichat.ErrorResponse(e)
 }
 
-// endpointRoutes are the client routes endpoint calls serve, by path. /backend-api/codex is where
-// the Codex CLI sends a ChatGPT sign-in's requests (its chatgpt_base_url), as today's core serves
-// it.
 var endpointRoutes = map[string]endpoint{
 	"/v1/responses/compact":                compactEndpoint,
 	"/v1/responses/input_tokens":           inputTokensEndpoint,
@@ -192,19 +158,13 @@ var endpointRoutes = map[string]endpoint{
 	"/v1/interactions":                     interactionsEndpoint,
 }
 
-// serveEndpoint serves a client request to a provider endpoint: the body, a JSON object, goes to
-// an account that serves its model as an endpoint call, and the account's extension writes the
-// reply. Routing moves on to another account until a reply starts, as for a generate request.
 func serveEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint) {
 	serveEndpointWithModel(w, r, g, ep, "")
 }
 
-// serveEndpointWithModel is serveEndpoint with an explicit model taken from the URL path (as for
-// Gemini's /v1beta/models/{model}:embedContent and :batchEmbedContents). When pathModel is set,
-// it takes precedence over any model field in the JSON body.
 func serveEndpointWithModel(w http.ResponseWriter, r *http.Request, g *Generation, ep endpoint, pathModel string) {
 	arrived := time.Now()
-	f := clientFormat{errorBody: ep.errorBody} // OpenAI-shaped errors unless the endpoint has its own
+	f := clientFormat{errorBody: ep.errorBody}
 	if g.Endpoint == nil {
 		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
 		return
@@ -447,13 +407,10 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, videoBase, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 
-// writeEndpointReply checks and writes an endpoint's events. A nil meter records nothing.
 func writeEndpointReply(w http.ResponseWriter, r *http.Request, stream Stream, format string, f clientFormat, m *meter, explain bool) {
 	writeEndpointReplyFor(w, r, stream, endpoint{format: format}, f, m, nil, "", nil, false, explain)
 }
 
-// writeEndpointReplyFor is writeEndpointReply with the endpoint's estimate fallback. A nil cannot
-// means the endpoint has no estimate.
 func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream, ep endpoint, f clientFormat, m *meter, body []byte, videoBase string, cannot *atomic.Bool, estimateOn, explain bool) {
 	r, t := requestTrace(r)
 	defer stream.Close()
@@ -496,7 +453,6 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	}
 	noBody := status == http.StatusNoContent
 	if ev.Response.Format != ep.format {
-		// A reply for another endpoint must not reach this one's client.
 		fail(&llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("the extension answered a %s request with a %s reply", ep.format, ev.Response.Format)})
 		return
 	}
@@ -519,7 +475,6 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	}
 	renamed := newReplyBody(t.replyModel, videoBase, reply.ContentType)
 	rc := http.NewResponseController(w)
-	// out is where the body goes: through keep-alive comments on a non-Gemini stream.
 	var out io.Writer = w
 	flush := rc.Flush
 	var ka *keepAlive
@@ -586,8 +541,6 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			m.finish(ev)
 			return
 		case llm.EventError:
-			// The reply has started: a stream gets the error as its last event; any other body
-			// ends where it broke off.
 			if ka != nil {
 				ka.finish()
 			}
@@ -603,7 +556,6 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 			m.fail(ev.Error, status)
 			return
 		default:
-			// Items have no place in an endpoint's reply; the extension broke the protocol.
 			e := &llm.Error{Code: llm.CodeExtensionProtocol, Message: fmt.Sprintf("an endpoint reply carries a %s event", ev.Type)}
 			logFailure(r, e)
 			m.fail(e, status)

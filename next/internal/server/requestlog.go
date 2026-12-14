@@ -148,7 +148,6 @@ func (w *recorder) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-// Unwrap lets http.ResponseController reach the client's writer to flush it.
 func (w *recorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 type requestEntry struct {
@@ -428,7 +427,7 @@ func sensitiveName(name string) bool {
 	if n == "upload_id" || n == "x-goog-upload-url" {
 		return true
 	}
-	return n == "key" // Google's key parameter
+	return n == "key"
 }
 
 func secretLogName(name string) bool {

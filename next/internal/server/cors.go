@@ -48,7 +48,6 @@ func (c *CORSConfig) perOrigin() bool {
 	return len(c.AllowedOrigins) > 0 && !slices.Contains(c.AllowedOrigins, "*")
 }
 
-// browsers send no credentials with a preflight.
 func withCORS(src Source, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g, release := src.Acquire()
@@ -57,7 +56,6 @@ func withCORS(src Source, next http.Handler) http.Handler {
 		release()
 		h := w.Header()
 		if perOrigin {
-			// a shared cache must not give one origin's reply to another.
 			h.Add("Vary", "Origin")
 		}
 		if allow == "" {

@@ -34,58 +34,36 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-// MaxRequestBody limits a client request body. The request travels to the extension in one
-// frame, as parsed items plus the original body. JSON escaping can make the parsed items longer
-// than the body (U+2028 takes six bytes escaped, three raw), so a body under this limit can
-// still exceed protocol.MaxFrame; the host then fails the request with status 413.
 const MaxRequestBody = 24 << 20
 
 const MaxResponseBody = llm.MaxNonStreamedReplyBytes
 
-// Stream is the reply to a generate call: events until one terminal event.
 type Stream interface {
 	Next() llm.Event
 	Close()
 }
 
-// GenerateFunc starts a generate call on the provider extension.
 type GenerateFunc func(ctx context.Context, account protocol.Account, req llm.Request) Stream
 
-// clientFormat is a client API core serves: how to read its requests and write its replies.
 type clientFormat struct {
-	// format is the client's canonical wire format (such as llm.FormatOpenAIChat), used to
-	// decide which upstream rate-limit response headers belong to this client's format.
-	format    string
-	parse     func(r *http.Request, body []byte) (llm.Request, error)
-	stream    func(w io.Writer, req llm.Request) eventWriter
-	aggregate func(req llm.Request) aggregator
-	// errorBody returns the status and body of an error reply; nil means the OpenAI shape.
-	errorBody func(e *llm.Error) (int, []byte)
-	// headers are client request headers that belong to the format's body; they travel with
-	// the native body.
-	headers    []string
-	streamType string
-	// googleKeys accepts the client key where Google's clients send it: in x-goog-api-key or
-	// the key query parameter.
+	format       string
+	parse        func(r *http.Request, body []byte) (llm.Request, error)
+	stream       func(w io.Writer, req llm.Request) eventWriter
+	aggregate    func(req llm.Request) aggregator
+	errorBody    func(e *llm.Error) (int, []byte)
+	headers      []string
+	streamType   string
 	googleKeys   bool
 	uploadChunks bool
-	// noKeepAlive keeps keep-alive comments off the format's streams: Google's clients read
-	// every SSE line as JSON, and Google's API never sends a comment.
-	noKeepAlive bool
+	noKeepAlive  bool
 }
 
-// markParsed records that req's items, tools and origin are what its native body parses to
-// (llm.Native.Parsed), as they are right after a format's parser made req: core may then leave
-// them out of a generate call to an extension that parses the body itself. Every parser a
-// clientFormat or the Responses WebSocket reads a generate request with keeps the body it parsed
-// as the native body; the legacy completions parser keeps the Chat body it parsed.
 func markParsed(req *llm.Request) {
 	if req.Native != nil {
 		req.Native.Parsed = req.Native.Body
 	}
 }
 
-// bodyOnly adapts a parser for a format whose request is all in its body.
 func bodyOnly(parse func(body []byte) (llm.Request, error)) func(*http.Request, []byte) (llm.Request, error) {
 	return func(_ *http.Request, body []byte) (llm.Request, error) { return parse(body) }
 }
@@ -98,7 +76,6 @@ type aggregator interface {
 	Response() ([]byte, error)
 }
 
-// lossReporter is a writer or aggregator that reports what the client format could not carry.
 type lossReporter interface{ Losses() []llm.Loss }
 
 var chatFormat = clientFormat{
@@ -111,8 +88,6 @@ var chatFormat = clientFormat{
 	headers:   openaichat.Headers,
 }
 
-// completionsFormat serves OpenAI's legacy text completions as Chat Completions (see
-// openaichat.ParseCompletionsRequest).
 var completionsFormat = clientFormat{
 	format: llm.FormatOpenAIChat,
 	parse:  bodyOnly(openaichat.ParseCompletionsRequest),
@@ -147,7 +122,6 @@ var geminiFormat = clientFormat{
 		switch method {
 		case "generateContent", "streamGenerateContent":
 		default:
-			// countTokens is served apart (geminiAction); any other method is not served.
 			return llm.Request{}, &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeRequest,
 				Message: fmt.Sprintf("method %q is not supported on models/%s", method, model)}
 		}
@@ -167,34 +141,21 @@ var geminiArrayFormat = func() clientFormat {
 	return f
 }()
 
-// Generation is what one request runs on from start to end: a config snapshot and the router
-// built for it, bound to the extension generation that config named. A reload publishes a new
-// one; requests that started on the old one keep it.
 type Generation struct {
-	Config *Config
-	Router *route.Router
-	// Attempt runs one attempt as the router does (a WebSocket turn routes with its own).
-	Attempt route.AttemptFunc
-	// Count runs one count_tokens attempt; nil when counting is not served.
-	Count route.AttemptFunc
-	// Endpoint runs one endpoint attempt (a provider endpoint beyond generation, such as
-	// Responses compaction); nil when endpoints are not served.
-	Endpoint route.AttemptFunc
-	// OpenSession opens a session on an extension; nil when sessions are not served.
+	Config      *Config
+	Router      *route.Router
+	Attempt     route.AttemptFunc
+	Count       route.AttemptFunc
+	Endpoint    route.AttemptFunc
 	OpenSession OpenSessionFunc
 	Info        func(extension string) protocol.Info
-	// RequestLog writes request logs; nil: none.
-	RequestLog *RequestLog
-	// Usage is the usage record requests are added to; nil while usage statistics are off.
-	Usage     *usage.Store
-	Finished  func(usage.Event)
-	Listening func() bool
-	Price     PriceFunc
-	// KeyID returns the ID the management API lists a client key under.
-	KeyID func(key string) string
-	// Requests lists the requests being served; nil: none are listed. Every generation of one
-	// core has the same one.
-	Requests *Requests
+	RequestLog  *RequestLog
+	Usage       *usage.Store
+	Finished    func(usage.Event)
+	Listening   func() bool
+	Price       PriceFunc
+	KeyID       func(key string) string
+	Requests    *Requests
 
 	Contributions *contrib.Registry
 	Quota         func() quotasource.Reply
@@ -207,13 +168,10 @@ func (g *Generation) info(extension string) protocol.Info {
 	return g.Info(extension)
 }
 
-// Source hands out the current generation. The request holds it until release is called.
 type Source interface {
 	Acquire() (g *Generation, release func())
 }
 
-// NewHandler returns core's client API handler. Each request takes the current generation from
-// src when it starts and keeps it until it ends.
 func NewHandler(src Source, bindings *resources.Store) http.Handler {
 	if bindings == nil {
 		bindings = NewBindings()
@@ -237,10 +195,6 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 				f.writeError(w, e)
 				return
 			}
-			// Every reply to a request that may use the API has the trace ID, also one sent before
-			// the request reaches routing (a body that does not parse, no account for the model).
-			// From here until the handler returns, also by a panic, the request is listed as being
-			// served, and its context is one the management API can cancel.
 			r, t, e := g.Requests.begin(r, g, f)
 			defer g.Requests.end(e)
 			w.Header().Set(TraceHeader, t.id)
@@ -259,9 +213,6 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	handle := func(path string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
 		serveClient("POST "+path, f, h)
 	}
-	// The Codex CLI sends its requests to /backend-api/codex/responses when its chatgpt_base_url
-	// points at core; as in today's core, that path is an alias of /v1/responses. Droid's OpenAI
-	// provider posts to the bare /responses, which is the same route.
 	for path, f := range map[string]clientFormat{"/v1/chat/completions": chatFormat, "/v1/completions": completionsFormat,
 		"/v1/responses": responsesFormat, "/responses": responsesFormat, "/backend-api/codex/responses": responsesFormat, "/v1/messages": messagesFormat} {
 		handle(path, f, func(w http.ResponseWriter, r *http.Request, g *Generation) { serve(w, r, g, f, bindings) })
@@ -316,18 +267,13 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	for pattern, google := range googleV1 {
 		mux.HandleFunc(pattern, forGoogleClients(google, http.NotFound))
 	}
-	// The WebSocket, on /v1/responses and on its aliases (see above).
 	for _, path := range []string{"/v1/responses", "/responses", "/backend-api/codex/responses"} {
 		mux.HandleFunc("GET "+path, accessLog(func(w http.ResponseWriter, r *http.Request) { serveResponsesWebSocket(w, r, src, keys) }))
 	}
 	serveModels(mux, src, keys)
 	serveQuota(mux, src, newThrottle("quota API"))
-	// Claude Code probes its configured Anthropic endpoint before sending Messages. Answer the
-	// routes locally: the hello probe needs no account, and telemetry is accepted and dropped.
 	mux.HandleFunc("GET /api/hello", serveClaudeCodeProbe)
 	mux.HandleFunc("POST /api/event_logging/batch", serveClaudeCodeProbe)
-	// The health probe a container or load balancer sends. It takes no key and reads no config,
-	// so it is not refused, counted or logged as a client request.
 	mux.HandleFunc("GET /healthz", serveHealthz)
 	return withCORS(src, mux)
 }
@@ -342,26 +288,17 @@ func forGoogleClients(google, other http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// serveClaudeCodeProbe answers a Claude Code probe with the status it expects. A GET pattern
-// also matches HEAD; net/http sends HEAD's headers and no body.
 func serveClaudeCodeProbe(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = io.WriteString(w, `{"status":"ok"}`)
 }
 
-// serveHealthz answers 200 with the text "ok". A GET pattern also matches HEAD; net/http sends
-// HEAD's headers and no body.
 func serveHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, "ok")
 }
 
-// refused returns the error that answers a request that may not use the client API, or nil when
-// it may: a request that carries no configured client key is refused as unauthorized; one that
-// does is refused as forbidden while a client key is one of the example config's public ones.
-// Today's core does the same (its example API-key safe mode), and the config's notices say so
-// at every load. Only a request with a configured key learns of the state.
 func refused(cfg *Config, r *http.Request, googleKeys bool) *llm.Error {
 	return checkClientKey(cfg, r, googleKeys, nil, cfg.isClientKey)
 }
@@ -409,13 +346,8 @@ func keysBlocked(left time.Duration) *llm.Error {
 		Message: fmt.Sprintf("too many failed client keys from this address; try again in %s", wait), RetryAfterMS: wait.Milliseconds()}
 }
 
-// errClientKey is the refusal of a missing or wrong client key. writeError and the WebSocket's
-// sendError tell it by identity, since an upstream's 401 can have the same code and status. It is
-// shared between requests, so nothing may change it.
 var errClientKey = &llm.Error{Code: llm.CodeAuth, Message: "missing or invalid API key", Status: http.StatusUnauthorized, ProviderCode: "invalid_api_key"}
 
-// ExampleKeyCode is the provider code of the error that refuses requests while a client key is
-// one of the example config's.
 const ExampleKeyCode = "unsafe_example_api_key"
 
 func (c *Config) isClientKey(token string) bool {
@@ -437,8 +369,6 @@ func (c *Config) matches(token string, digests [][sha256.Size]byte) bool {
 	return match == 1
 }
 
-// clientToken returns the key the client sent: a bearer token, or else x-api-key; with
-// googleKeys (Gemini clients), else x-goog-api-key or the key query parameter.
 func clientToken(r *http.Request, googleKeys bool) string {
 	token, ok := wirecase.Bearer(r.Header.Get("Authorization"))
 	if !ok {
@@ -453,8 +383,6 @@ func clientToken(r *http.Request, googleKeys bool) string {
 	return token
 }
 
-// writeRateLimitHeaders writes the subset of headers that are documented rate-limit headers for
-// f.format. Headers outside f.format's allowlist are ignored.
 func (f clientFormat) writeRateLimitHeaders(w http.ResponseWriter, headers map[string]string) {
 	if f.format == "" || len(headers) == 0 {
 		return
@@ -474,7 +402,6 @@ func (f clientFormat) writeRateLimitHeaders(w http.ResponseWriter, headers map[s
 	}
 }
 
-// writeError writes e as the format's error reply and returns its status.
 func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	errorBody := f.errorBody
 	if errorBody == nil {
@@ -491,7 +418,6 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	retry := retryableReset(e)
 	switch {
 	case e.UsageLimit != nil:
-		// The usage-limit reply tells the client to stop until the reset, not when to retry.
 		headers := e.UsageLimit.Headers()
 		if f.format == llm.FormatAnthropicMessages {
 			headers = append(headers, e.UsageLimit.AnthropicHeaders()...)
@@ -500,20 +426,14 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 			w.Header().Set(h[0], h[1])
 		}
 	case e == errClientKey:
-		// Trying again with the same key cannot succeed.
 		w.Header().Set("X-Should-Retry", "false")
 	case retry != nil:
 		for k, v := range retry {
 			w.Header().Set(k, v)
 		}
 	case route.WaitCannotHelp(e):
-		// No account can serve the request for longer than the usage-limit reply's threshold, or
-		// none will until a person acts: the client stops at once with this message instead of
-		// retrying in silence, or sleeping through a long Retry-After.
 		w.Header().Set("X-Should-Retry", "false")
 	case (status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable || status == 529) && e.RetryAfterMS > 0:
-		// Tell a rate-limited or overloaded client when to try again, in whole seconds rounded up
-		// (RFC 9110 section 10.2.3, RFC 6585 section 4).
 		w.Header().Set("Retry-After", retryAfter(e.RetryAfterMS))
 	}
 	w.WriteHeader(status)
@@ -663,10 +583,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		}
 		for {
 			agg.Add(ev)
-			// The terminal event counts too: it can carry content, such as a Responses
-			// upstream's final Response object.
 			if agg.Size() > MaxResponseBody {
-				// Returning closes the stream, which cancels the call and the upstream request.
 				tooLarge()
 				return
 			}
@@ -694,7 +611,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			m.sent = http.StatusOK
 		}
 		if _, err := w.Write(out); err != nil {
-			m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK) // the client went away
+			m.fail(&llm.Error{Code: llm.CodeCancelled}, http.StatusOK)
 			return
 		}
 		m.finish(ev)
@@ -722,8 +639,6 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	sw := f.stream(out, req)
 	defer func() { logTranslation(r, request, sw) }()
 	for {
-		// Writes block while the client is slow, and the next event is not read until the
-		// write is done: that is the backpressure path to the extension.
 		if ev.Terminal() && ka != nil {
 			ka.finish()
 		}
@@ -754,20 +669,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 var errBodyStalled = &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestTimeout, Scope: llm.ScopeRequest,
 	Message: "the request body stopped arriving before it ended"}
 
-// readRequestBody reads a client request body within MaxRequestBody after undoing gzip content
-// encoding. A gzip body that expands past the limit is refused before it can reach the parser.
-// It returns false when the read ended before the body did: the client went away, or the
-// request's context ended.
 func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error, bool) {
-	// The read ends when the request's context does (the management API cancelled the request):
-	// the read deadline moves to now, which fails a read that waits for the client.
-	//
-	// That deadline must not outlive the request. On HTTP/1 it is the connection's, and net/http
-	// reads the connection in the background once the body has ended: a deadline set as the body
-	// ends would fail that read, end the connection's context, and so cancel every later request
-	// on the connection. So when the deadline was set, the reply closes the connection. The
-	// request is ending as cancelled anyway; its client reconnects once. An HTTP/2 deadline is the
-	// stream's alone.
 	set := make(chan struct{})
 	stop := context.AfterFunc(r.Context(), func() {
 		defer close(set)
@@ -775,7 +677,7 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	})
 	defer func() {
 		if stop() {
-			return // the context is live: no deadline was set, and none will be
+			return
 		}
 		<-set
 		if r.ProtoMajor == 1 {
@@ -795,7 +697,7 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 			return nil, errBodyStalled, true
 		}
 		if err != nil && r.Context().Err() != nil {
-			return nil, nil, false // the read was cut short before the gzip header arrived
+			return nil, nil, false
 		}
 		if err != nil {
 			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
@@ -817,15 +719,13 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
 				Message: "request body is not valid gzip"}, true
 		}
-		return nil, nil, false // the client went away
+		return nil, nil, false
 	}
 	r.Header.Del("Content-Encoding")
 	r.ContentLength = int64(len(body))
 	return body, nil, true
 }
 
-// requestContentEncoding returns the one content coding core decodes or the name to refuse.
-// Repeated identity codings add nothing, and one gzip coding is supported.
 func requestContentEncoding(h http.Header) (string, bool) {
 	var codings []string
 	for _, value := range h.Values("Content-Encoding") {
@@ -853,13 +753,10 @@ func asLLMError(err error) *llm.Error {
 	return &llm.Error{Code: llm.CodeInternal, Message: err.Error()}
 }
 
-// logLossLimit is how many losses one translation log line names; the rest are counted.
 const logLossLimit = 20
 
-// logFieldLimit is how many bytes of a loss's path or detail a translation log line keeps.
 const logFieldLimit = 200
 
-// logField cuts s to logFieldLimit bytes, on a UTF-8 boundary, and adds an ellipsis when it cuts.
 func logField(s string) string {
 	if len(s) <= logFieldLimit {
 		return s
@@ -871,11 +768,6 @@ func logField(s string) string {
 	return s[:cut] + "…"
 }
 
-// logTranslation logs what translation lost on the way to the upstream (request) and back to
-// the client (reply), when anything was lost. A passthrough request can lose something too: its
-// endpoint's repairs (Codex's history repairs, an effort clamp, a thinking fit) change the body
-// the client sent. The line names at most logLossLimit losses, with their paths and details cut
-// by logField, and says how many more there were.
 func logTranslation(r *http.Request, request *llm.Translation, reply any) {
 	var parts []string
 	n := 0
@@ -914,18 +806,8 @@ func logFailure(r *http.Request, e *llm.Error) {
 	log.Printf("%s: %s%s", logPrefix(r), e.Error(), routedSummary(e.Routed))
 }
 
-// logRoutedLimit is how many accounts a failure line names under tried, and under left_out; the
-// rest are counted.
 const logRoutedLimit = 8
 
-// routedSummary returns what a failure line adds to the error's own message when routing ended
-// the request: the model asked for, each account tried with how it ended, and each account left
-// out with why, as " model=m tried=[acc_1(p): rate_limit; ...] left_out=[acc_2: cooling until
-// 2026-11-09T12:03:10Z; ...]". It is empty for an error routing did not end. It holds what the
-// client's `pluxy` member holds (providers, models, result codes, health states and times) and
-// never an upstream's words, so it is logged whether or not routing.explain shows it to the
-// client. It names each account by its config ID, as the line's prefix and the other log lines do,
-// where the client's member has the public ID.
 func routedSummary(x *llm.Explain) string {
 	if x == nil {
 		return ""
@@ -951,8 +833,6 @@ func routedSummary(x *llm.Explain) string {
 	return b.String()
 }
 
-// routedTarget is "(provider)", or "(provider model)" when the model sent upstream is not the one
-// asked for; it is empty when the entry names no provider.
 func routedTarget(provider, model, asked string) string {
 	if provider == "" {
 		return ""
@@ -963,7 +843,6 @@ func routedTarget(provider, model, asked string) string {
 	return "(" + logToken(provider) + ")"
 }
 
-// routedList joins entries as "[a; b]", naming the first logRoutedLimit and counting the rest.
 func routedList(entries []string) string {
 	more := ""
 	if len(entries) > logRoutedLimit {
@@ -973,8 +852,6 @@ func routedList(entries []string) string {
 	return "[" + strings.Join(entries, "; ") + more + "]"
 }
 
-// logToken is logField(s), quoted when it holds a space, a quote, a bracket, a semicolon or a
-// control character, so one field cannot pass for two or end the line.
 func logToken(s string) string {
 	s = logField(s)
 	if strings.ContainsFunc(s, func(r rune) bool {

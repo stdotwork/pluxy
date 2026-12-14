@@ -104,7 +104,6 @@ func remoteAddr(r *http.Request) netip.Addr {
 	return ap.Addr().Unmap()
 }
 
-// http.LocalAddrContextKey, which net/http sets for each connection, HTTP/2 over TLS included
 func localAddrPort(r *http.Request) netip.AddrPort {
 	a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if !ok || a == nil {
@@ -120,11 +119,8 @@ func localAddrPort(r *http.Request) netip.AddrPort {
 func localAddr(r *http.Request) netip.Addr { return localAddrPort(r).Addr() }
 
 type client struct {
-	addr      netip.Addr
-	forwarded bool
-	// addr is the connection's peer and the same address the connection arrived at. Only a
-	// program on this machine can open such a connection: the other end of a TCP handshake sends
-	// its replies to the source address, which here is this machine's own.
+	addr       netip.Addr
+	forwarded  bool
 	ownAddress bool
 	proxied    bool
 }

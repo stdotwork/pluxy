@@ -19,9 +19,7 @@ const (
 	lockoutClients       = 10000
 )
 
-// An IPv6 client is counted by its /64, the block one host is usually given, so it cannot start
-// afresh by changing address within it. Tailscale gives every device one address of its own in
-// fd7a:115c:a1e0::/48, so a /64 there holds many devices.
+// Tailscale gives every device one address of its own in fd7a:115c:a1e0::/48, so a /64 there holds many devices.
 // https://tailscale.com/kb/1033/ip-and-dns-addresses
 var tailscaleIPv6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 

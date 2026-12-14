@@ -9,8 +9,6 @@ import (
 
 var keepAliveAfter = 15 * time.Second
 
-// The SSE format makes a line that starts with a colon a comment, which readers that follow it
-// skip; Google's Python Gemini SDK does not.
 const keepAliveComment = ": keep-alive\n\n"
 
 type keepAlive struct {
@@ -88,7 +86,6 @@ func (k *keepAlive) stop() {
 	k.timer.Stop()
 }
 
-// The rule follows OmniRoute's sseHeartbeat.ts; see THIRD_PARTY_NOTICES.md.
 type sseFraming struct {
 	inside    bool
 	lineBytes bool
