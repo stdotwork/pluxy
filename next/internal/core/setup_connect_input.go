@@ -384,7 +384,7 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 	if rb.AutoCompactPct != nil && *rb.AutoCompactPct != 0 {
 		pct = *rb.AutoCompactPct
 	}
-	if rb.State == "not-configured" {
+	if rb.State != "configured" {
 		nearestServed(models, served, own)
 	}
 	if model != "" {
