@@ -1,3 +1,5 @@
+import type { ServedModel } from "../../ui/kit/api/system";
+import { providerName } from "../../ui/kit/parts/account";
 import { inHome } from "./environment";
 
 export const MODELS = [
@@ -291,8 +293,27 @@ export function withUnservedReplaced(
   return { form: { ...f, models, startup, subagent }, replaced };
 }
 
-export const connectInput = (f: Form, createFolder?: unknown) => ({
+export interface PickerRow {
+  model: string;
+  label: string;
+  provider: string;
+}
+
+const PICKER_MAX = 256;
+const MODEL_MAX = 240;
+
+const discovered = (id: string) => /claude|anthropic/i.test(id);
+const pickable = (id: string) => id !== "" && [...id].length <= MODEL_MAX && !/[\s\p{Cc}]/u.test(id);
+
+export const pickerRows = (models: readonly ServedModel[]): PickerRow[] =>
+  models
+    .filter((m) => m.chat !== false && pickable(m.id) && !discovered(m.id))
+    .slice(0, PICKER_MAX)
+    .map((m) => ({ model: m.id, label: m.display_name || m.id, provider: providerName(m.extension) }));
+
+export const connectInput = (f: Form, createFolder?: unknown, picker?: PickerRow[]) => ({
   ...(createFolder ? { create_folder: createFolder } : {}),
+  ...(picker ? { picker } : {}),
   ...Object.fromEntries(
     ROLES.flatMap((r) => [
       [r, f.models[r].trim()],

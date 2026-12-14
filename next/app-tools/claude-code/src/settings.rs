@@ -25,6 +25,17 @@ const ONE_M: &str = "[1m]";
 
 pub const ROLES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
+const PICKER_MARK: &str = " via pluxy";
+const LABEL_MAX: usize = 200;
+const PICKER_MAX: usize = 256;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickerRow {
+    pub model: String,
+    pub label: String,
+    pub provider: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Role {
     pub model: String,
@@ -51,6 +62,7 @@ pub struct Settings {
     pub max_context_tokens: u64,
     pub auto_compact_pct: u64,
     pub disable_auto_compact: bool,
+    pub picker: Option<Vec<PickerRow>>,
 }
 
 pub fn split_one_m(model: &str) -> (String, bool) {
@@ -85,6 +97,39 @@ fn model(input: &Value, field: &str, may_be_empty: bool) -> Result<String, Error
         )));
     }
     Ok(m.to_string())
+}
+
+fn short_text(row: &Value, field: &str) -> Result<String, Error> {
+    let raw = text(row, field)?;
+    let t = raw.trim();
+    if t.is_empty() || t.chars().count() > LABEL_MAX || raw.chars().any(char::is_control) {
+        return Err(Error::invalid_request(format!(
+            "picker {field} is 1 to {LABEL_MAX} characters, with no control characters"
+        )));
+    }
+    Ok(t.to_string())
+}
+
+fn picker(input: &Value) -> Result<Option<Vec<PickerRow>>, Error> {
+    let Some(rows) = input.get("picker") else {
+        return Ok(None);
+    };
+    let rows = rows
+        .as_array()
+        .filter(|r| r.len() <= PICKER_MAX)
+        .ok_or_else(|| {
+            Error::invalid_request(format!("picker is a list of at most {PICKER_MAX} rows"))
+        })?;
+    rows.iter()
+        .map(|row| {
+            Ok(PickerRow {
+                model: model(row, "model", false)?,
+                label: short_text(row, "label")?,
+                provider: short_text(row, "provider")?,
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()
+        .map(Some)
 }
 
 fn number(input: &Value, field: &str, min: u64, max: u64) -> Result<u64, Error> {
@@ -123,6 +168,7 @@ impl Settings {
             max_context_tokens: number(input, "max_context_tokens", WINDOW_MIN, WINDOW_MAX)?,
             auto_compact_pct: number(input, "auto_compact_pct", 1, 100)?,
             disable_auto_compact: input["disable_auto_compact"].as_bool().unwrap_or(false),
+            picker: picker(input)?,
         })
     }
 
@@ -261,6 +307,9 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     } else {
         root.insert("model".into(), Value::String(s.startup_model.clone()));
     }
+    if let Some(rows) = &s.picker {
+        apply_picker(&mut root, rows);
+    }
     root.insert("autoCompactWindow".into(), json!(s.max_context_tokens));
     root.insert("autoCompactEnabled".into(), json!(!s.disable_auto_compact));
     let out = Json::render_like(&Value::Object(root), before.map(strip_bom))?;
@@ -268,6 +317,50 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         Ok(prepend_bom(out))
     } else {
         Ok(out)
+    }
+}
+
+fn pluxys_row(row: &Value) -> bool {
+    row.get("description")
+        .and_then(Value::as_str)
+        .is_some_and(|d| d.ends_with(PICKER_MARK))
+}
+
+fn apply_picker(root: &mut Map<String, Value>, rows: &[PickerRow]) {
+    let mut picker = match root.get("modelPicker") {
+        None => Map::new(),
+        Some(Value::Object(p)) => p.clone(),
+        Some(_) => return,
+    };
+    let mut options = match picker.get("options") {
+        None => Vec::new(),
+        Some(Value::Array(o)) => o.clone(),
+        Some(_) => return,
+    };
+    options.retain(|row| !pluxys_row(row));
+    let listed: Vec<String> = options
+        .iter()
+        .filter_map(|row| row.get("model").and_then(Value::as_str).map(str::to_owned))
+        .collect();
+    for r in rows {
+        if listed.contains(&r.model) {
+            continue;
+        }
+        options.push(json!({
+            "model": r.model,
+            "label": r.label,
+            "description": format!("{}{PICKER_MARK}", r.provider),
+        }));
+    }
+    if options.is_empty() {
+        picker.shift_remove("options");
+    } else {
+        picker.insert("options".into(), Value::Array(options));
+    }
+    if picker.is_empty() {
+        root.shift_remove("modelPicker");
+    } else {
+        root.insert("modelPicker".into(), Value::Object(picker));
     }
 }
 

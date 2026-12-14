@@ -83,3 +83,26 @@ func TestConnectInputMatchesTheApp(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeCodePickerListsThePoolsModelsDiscoveryHides(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "claude-opus-5-5"}, Extension: "pluxy/claude"},
+		{Model: protocol.Model{ID: "us.anthropic.claude-sonnet-5"}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "gpt-6.2-sol", DisplayName: "GPT-6.2 Sol"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "grok-5"}, Extension: "pluxy/xai"},
+		{Model: protocol.Model{ID: "text-embedding-4"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "has space"}, Extension: "pluxy/fake"},
+	}
+	title := func(ext string) string { return "title of " + ext }
+	got := claudeCodePicker(served, title)
+	want := []map[string]any{
+		{"model": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "provider": "title of pluxy/codex"},
+		{"model": "grok-5", "label": "grok-5", "provider": "title of pluxy/xai"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("picker rows:\n got %v\nwant %v", got, want)
+	}
+	if got := claudeCodePicker(served[:2], title); got == nil || len(got) != 0 {
+		t.Errorf("a pool of Claude models gives %#v, want an empty list so earlier rows go", got)
+	}
+}

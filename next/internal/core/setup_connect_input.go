@@ -446,6 +446,26 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 	return input, changes, nil
 }
 
+func claudeCodeDiscovers(id string) bool {
+	n := strings.ToLower(id)
+	return strings.Contains(n, "claude") || strings.Contains(n, "anthropic")
+}
+
+func claudeCodePicker(served []route.ServedModel, title func(ext string) string) []map[string]any {
+	rows := []map[string]any{}
+	for _, m := range usableModels("claude-code", served) {
+		if claudeCodeDiscovers(m.ID) || len(rows) >= maxToolModels {
+			continue
+		}
+		label := m.DisplayName
+		if label == "" {
+			label = m.ID
+		}
+		rows = append(rows, map[string]any{"model": m.ID, "label": label, "provider": title(m.Extension)})
+	}
+	return rows
+}
+
 func codexConnectModel(m route.ServedModel) connectModel {
 	c := connectModel{ID: m.ID, Upstream: m.Upstream, DisplayName: m.DisplayName, Extension: m.Extension}
 	if m.Extension == codexExtension {

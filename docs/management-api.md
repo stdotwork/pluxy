@@ -756,7 +756,11 @@ back.
   role's model core does not serve takes a served one by the same tier rule, and a start or subagent model
   core does not serve becomes the alias of its tier (`opus` for a name with `opus` in it) or the best
   match, each listed in the reply's `replaced`. When core serves no chat model, the models stay as they
-  are. For Codex, `model` is any
+  are. Every connect of Claude Code also lists, in its `/model` picker (the `modelPicker` setting,
+  Claude Code 2.1.242 and later), each chat model core serves whose name holds neither `claude` nor
+  `anthropic`, which Claude Code's own model discovery leaves out, labelled with its name and
+  described as `<provider> via pluxy`. It keeps the picker rows the person wrote, replaces the rows an
+  earlier connect wrote, and disconnect takes them back out. For Codex, `model` is any
   model core serves (422 `refused` when it serves none: "add an account first", or when it does not serve
   the one asked); without it, the tool keeps its model when core serves it or the file's own model catalog
   lists it, else core picks the best match, a model that `pluxy/codex` serves first.

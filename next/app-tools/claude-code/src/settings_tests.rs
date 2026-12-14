@@ -327,3 +327,100 @@ fn bom_is_accepted_on_read_and_kept_on_write_and_merge() {
         .unwrap();
     assert_eq!(restored, with_bom);
 }
+
+fn with_picker(rows: Value) -> Value {
+    let mut i = input();
+    i["picker"] = rows;
+    i
+}
+
+fn picker_of(bytes: &[u8]) -> Value {
+    serde_json::from_slice::<Value>(bytes).unwrap()["modelPicker"].clone()
+}
+
+#[test]
+fn apply_lists_the_pools_other_models_in_the_picker() {
+    let rows = json!([
+        {"model": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "provider": "ChatGPT (Codex)"},
+        {"model": "grok-5", "label": "grok-5", "provider": "xAI"},
+    ]);
+    let out = apply(Some(ORIGINAL.as_bytes()), &settings(&with_picker(rows))).unwrap();
+    assert_eq!(
+        picker_of(&out),
+        json!({"options": [
+            {"model": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "description": "ChatGPT (Codex) via pluxy"},
+            {"model": "grok-5", "label": "grok-5", "description": "xAI via pluxy"},
+        ]})
+    );
+}
+
+#[test]
+fn apply_keeps_the_persons_picker_rows_and_replaces_only_its_own() {
+    let before = r#"{
+  "modelPicker": {
+    "replaceBuiltInOptions": false,
+    "options": [
+      {"model": "us.anthropic.claude-opus-4-8", "label": "Opus (production)"},
+      {"model": "old-model", "label": "old-model", "description": "Gone via pluxy"},
+      {"model": "grok-5", "label": "Mine"}
+    ]
+  }
+}
+"#;
+    let rows = json!([
+        {"model": "grok-5", "label": "grok-5", "provider": "xAI"},
+        {"model": "gemini-4-neon", "label": "Gemini 4 Neon", "provider": "Gemini"},
+    ]);
+    let out = apply(Some(before.as_bytes()), &settings(&with_picker(rows))).unwrap();
+    assert_eq!(
+        picker_of(&out),
+        json!({"replaceBuiltInOptions": false, "options": [
+            {"model": "us.anthropic.claude-opus-4-8", "label": "Opus (production)"},
+            {"model": "grok-5", "label": "Mine"},
+            {"model": "gemini-4-neon", "label": "Gemini 4 Neon", "description": "Gemini via pluxy"},
+        ]})
+    );
+}
+
+#[test]
+fn apply_removes_the_picker_it_made_when_the_pool_has_no_other_models() {
+    let rows = json!([{"model": "grok-5", "label": "grok-5", "provider": "xAI"}]);
+    let first = apply(Some(ORIGINAL.as_bytes()), &settings(&with_picker(rows))).unwrap();
+    let again = apply(Some(&first), &settings(&with_picker(json!([])))).unwrap();
+    assert_eq!(picker_of(&again), Value::Null);
+}
+
+#[test]
+fn apply_leaves_the_picker_alone_without_rows_or_when_it_cannot_read_it() {
+    let before = r#"{"modelPicker": {"options": [{"model": "x", "description": "a via pluxy"}]}}"#;
+    let out = apply(Some(before.as_bytes()), &settings(&input())).unwrap();
+    assert_eq!(picker_of(&out)["options"][0]["model"], "x");
+    let odd = r#"{"modelPicker": "not an object"}"#;
+    let rows = json!([{"model": "grok-5", "label": "grok-5", "provider": "xAI"}]);
+    let out = apply(Some(odd.as_bytes()), &settings(&with_picker(rows))).unwrap();
+    assert_eq!(picker_of(&out), json!("not an object"));
+}
+
+#[test]
+fn picker_rows_are_checked() {
+    for rows in [
+        json!("grok-5"),
+        json!([{"model": "", "label": "x", "provider": "xAI"}]),
+        json!([{"model": "grok-5", "label": "", "provider": "xAI"}]),
+        json!([{"model": "grok-5", "label": "x\n", "provider": "xAI"}]),
+        json!([{"model": "grok-5", "label": "x"}]),
+    ] {
+        assert!(Settings::from_input(&with_picker(rows), "the-key").is_err());
+    }
+}
+
+#[test]
+fn disconnect_takes_the_picker_back_out() {
+    let rows = json!([{"model": "grok-5", "label": "grok-5", "provider": "xAI"}]);
+    let applied = apply(Some(ORIGINAL.as_bytes()), &settings(&with_picker(rows))).unwrap();
+    let back = Checked
+        .merge(0, Some(ORIGINAL.as_bytes()), Some(&applied), Some(&applied))
+        .unwrap()
+        .unwrap();
+    assert_eq!(String::from_utf8(back).unwrap(), ORIGINAL);
+}
