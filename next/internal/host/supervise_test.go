@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -342,6 +343,61 @@ func TestStartRemovesStaleExtensionFolders(t *testing.T) {
 		dir  string
 		gone bool
 	}{{empty, true}, {dead, true}, {live, false}, {young, false}, {other, false}, {notes, false}, {ext.dir, false}} {
+		_, err := os.Stat(tc.dir)
+		if gone := errors.Is(err, os.ErrNotExist); gone != tc.gone {
+			t.Errorf("%s: removed %t, want %t", filepath.Base(tc.dir), gone, tc.gone)
+		}
+	}
+}
+
+func TestRemoveLeftoversTakesOnlyTheFoldersOfExtensionsThatNoLongerRun(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "leftovers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(v, tmp)
+	}
+	minutesAgo := time.Now().Add(-2 * time.Minute)
+	mk := func(name string) string {
+		d := filepath.Join(tmp, name)
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	empty := mk("pluxy-ext-1111")
+	dead := mk("pluxy-ext-2222")
+	ln, err := net.Listen("unix", filepath.Join(dead, "ext.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
+	live := mk("pluxy-ext-3333")
+	ln, err = net.Listen("unix", filepath.Join(live, "ext.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	starting := mk("pluxy-ext-4444")
+	other := mk("pluxy-ext-notes")
+	for _, d := range []string{empty, dead, live, other} {
+		if err := os.Chtimes(d, minutesAgo, minutesAgo); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removed := RemoveLeftovers()
+	slices.Sort(removed)
+	if want := []string{empty, dead}; !slices.Equal(removed, want) {
+		t.Errorf("RemoveLeftovers() = %q, want %q", removed, want)
+	}
+	for _, tc := range []struct {
+		dir  string
+		gone bool
+	}{{empty, true}, {dead, true}, {live, false}, {starting, false}, {other, false}} {
 		_, err := os.Stat(tc.dir)
 		if gone := errors.Is(err, os.ErrNotExist); gone != tc.gone {
 			t.Errorf("%s: removed %t, want %t", filepath.Base(tc.dir), gone, tc.gone)
