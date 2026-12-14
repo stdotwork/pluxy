@@ -117,7 +117,7 @@ fn go_step(app: &AppHandle, step: &str) -> bool {
     )
 }
 
-const CONNECTED: &str = "Connected. Start Claude Code again so it reads the new settings.";
+const REFUSED: &str = "Could not connect Claude Code. pluxy serves no model yet, and Claude Code needs one to start with: add an account first";
 const FOCUSED: &str = "location.hash === '#/setup' && document.querySelector('[data-part=setup-focus] [data-part=page-title]')?.textContent === 'Set up pluxy' && document.querySelector('[data-part=nav]') === null";
 
 fn press_any(app: &AppHandle, label: &str) -> bool {
@@ -285,19 +285,19 @@ fn first(c: &mut Checks, app: &AppHandle) {
         format!("Claude Code's row on Tools offers Connect and nothing else ({row})"),
     );
     shot("tool");
-    let ((pressed, connected), asked) = super::transactions::unasked(|| {
+    let ((pressed, refused), asked) = super::transactions::unasked(|| {
         let pressed = until(
             app,
             10,
             &format!("(() => {{ const b = [...({TOOL_ROW}?.querySelectorAll('button') ?? [])].find((b) => b.textContent.trim() === 'Connect'); if (!b || b.disabled) return false; b.click(); return true; }})()"),
         );
-        let connected = pressed
+        let refused = pressed
             && until(
                 app,
                 30,
-                &format!("(() => {{ const row = {TOOL_ROW}; return row?.querySelector('[data-part=tool-note]')?.textContent.trim() === '{CONNECTED}' && [...row.querySelectorAll('button')].map((b) => b.textContent.trim()).join() === 'Disconnect'; }})()"),
+                &format!("(() => {{ const row = {TOOL_ROW}; return row?.querySelector('[data-part=tool-note]')?.textContent.trim() === '{REFUSED}' && [...row.querySelectorAll('button')].map((b) => b.textContent.trim()).join() === 'Connect'; }})()"),
             );
-        (pressed, connected)
+        (pressed, refused)
     });
     c.check(pressed, "Connect is pressed");
     let note = main_eval(
@@ -306,8 +306,8 @@ fn first(c: &mut Checks, app: &AppHandle) {
     )
     .unwrap_or(Value::Null);
     c.check(
-        connected && !asked,
-        format!("Connect connects Claude Code in place, with no native confirmation, and its row says \"{CONNECTED}\" and offers Disconnect (note: {note}, row: {}, a native confirmation shown: {asked})", tool_row(app)),
+        refused && !asked,
+        format!("with Accounts skipped, Connect is refused in place, with no native confirmation: the row says \"{REFUSED}\" and still offers Connect (note: {note}, row: {}, a native confirmation shown: {asked})", tool_row(app)),
     );
     let r = core(app, "GET", "/setup");
     let claude = r["body"]["found"]["clients"]
@@ -317,11 +317,13 @@ fn first(c: &mut Checks, app: &AppHandle) {
         .unwrap_or(Value::Null);
     c.check(
         r["status"] == 200
-            && claude["state"] == "configured"
-            && claude["connected_by_pluxy"] == true,
-        format!("GET /setup through the app's host has Claude Code connected by pluxy ({claude})"),
+            && claude["state"] == "not-configured"
+            && claude["connected_by_pluxy"] != true,
+        format!(
+            "GET /setup through the app's host has Claude Code still not configured ({claude})"
+        ),
     );
-    shot("connected");
+    shot("refused");
 
     let _ = main_eval(app, "(location.hash = '#/tools/claude-code', true)");
     c.check(
@@ -376,9 +378,9 @@ fn first(c: &mut Checks, app: &AppHandle) {
             == Some(json!([
                 ["Install", "done"],
                 ["Accounts", "todo"],
-                ["Coding tools", "done"]
+                ["Coding tools", "todo"]
             ])),
-        "the card lists Install done, Accounts still to do, and Coding tools done",
+        "the card lists Install done, and Accounts and Coding tools still to do",
     );
     shot("later");
     let r = core(app, "GET", "/setup");
