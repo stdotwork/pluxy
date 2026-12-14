@@ -66,6 +66,17 @@ command exits 5 and says to start core or to give a key with `--key` or `PLUXY_M
 
 - Output is aligned columns with no colour. Help goes to standard output and exits 0; errors go to
   standard error.
+- When a client command reaches a core whose management API number (the `X-Pluxy-Management-API`
+  header of its replies, [management-api.md](management-api.md#rules-every-call-follows)) is outside what this
+  `pluxy` speaks, it prints one line on standard error before going on, naming both versions and
+  which to update: `pluxy: warning: the core at <address> (pluxy <version>, management API <n>) is
+  newer than this pluxy (pluxy <version>, management API <n>), so some commands may not work. Update
+  this pluxy.`, or, when core is the older one, `... Update the core: pluxy update, or the desktop app
+  for the core it runs.` The command then runs as usual and its exit code is unchanged. With `--json`
+  the warning is one JSON object on a line of its own on standard error,
+  `{"warning":{"code":"management_api_mismatch","message":"..."}}`, before the error object when the
+  command fails, and standard output stays the command's JSON. A core that sends no header (one older than this check) gets no
+  warning.
 - On a terminal, control characters in text that came from a client or an upstream are shown
   escaped (such as `\x1b`).
 - Nothing asks a question unless standard input is a terminal. Commands that ask take `--yes`.
@@ -382,7 +393,7 @@ With `--json` it prints core's reply unchanged.
 
 ### `pluxy status`
 
-Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
+Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build (and, on a line of its own, this `pluxy`'s version when it is not core's), and each package rule with how often it ran,
 matched, refused a request and ran past its package's time budget, and whether core has paused the
 package's rules after repeated overruns. Each program hook follows: its phase and mode, how often it
 was called, refused, ran past its budget, found no free connection in time, failed and, for a reply

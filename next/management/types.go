@@ -22,6 +22,13 @@ const Prefix = "/v0/management"
 
 const APIVersion = 2
 
+const OldestAPIVersion = 2
+
+const (
+	APIHeader     = "X-Pluxy-Management-API"
+	VersionHeader = "X-Pluxy-Version"
+)
+
 type ErrorBody struct {
 	Error ErrorDetail `json:"error"`
 }

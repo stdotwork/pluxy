@@ -1,4 +1,8 @@
+import type { ComponentChildren } from "preact";
+import type { Status } from "../api/status";
 import { BrandLockup } from "../brand";
+import { MANAGEMENT_API, mismatchOf } from "../compat";
+import type { Reply } from "../host";
 import { Phases, SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
@@ -13,6 +17,10 @@ const t = strings("about", {
   safeMode:
     "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
   version: "Version",
+  pluxy: "pluxy",
+  thisApp: "This app",
+  managementApi: "Management API",
+  apiDiffers: "pluxy speaks {core}; this app speaks {app}.",
   built: "Built",
   address: "Address",
   settingsFile: "Settings file",
@@ -37,13 +45,41 @@ const SERVICE_INSTALL = "pluxy service install";
 
 export interface AboutOptions {
   startWithComputer?: "command" | "app" | "hidden";
+  appVersion?: () => Promise<string | undefined>;
 }
+
+const apiRange = () =>
+  MANAGEMENT_API.oldest === MANAGEMENT_API.newest
+    ? String(MANAGEMENT_API.newest)
+    : `${MANAGEMENT_API.oldest} to ${MANAGEMENT_API.newest}`;
+
+const appRows = (app: string | undefined, core: Status): [string, ComponentChildren][] =>
+  app
+    ? [
+        [t("thisApp"), <span class="mono">{app}</span>],
+        ...(mismatchOf(core)
+          ? ([
+              [
+                t("managementApi"),
+                t("apiDiffers", { core: core.management_api ?? t("unknown"), app: apiRange() }),
+              ],
+            ] as [string, ComponentChildren][])
+          : []),
+      ]
+    : [];
+
+const appVersionLoad =
+  (read: AboutOptions["appVersion"]) => async (): Promise<Reply<{ version: string | undefined }>> => ({
+    status: 200,
+    body: { version: await read?.().catch(() => undefined) },
+  });
 
 export function AboutPage(props: { options?: AboutOptions }) {
   const { api, host } = useKit();
   const privacy = usePrivacy();
   const status = useLoad(api.status);
   const s = status.data;
+  const app = useLoad(appVersionLoad(props.options?.appVersion)).data?.version;
   const startRow = props.options?.startWithComputer ?? "command";
   return (
     <>
@@ -73,7 +109,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
                 <Facts
                   rows={[
                     [
-                      t("version"),
+                      app ? t("pluxy") : t("version"),
                       <>
                         <span class="mono">{d.version}</span>
                         {d.commit && d.commit !== "unknown" && (
@@ -84,6 +120,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
                         )}
                       </>,
                     ],
+                    ...appRows(app, d),
                     [t("built"), when(d.built, "exact") ?? t("unknown")],
                     [
                       t("address"),

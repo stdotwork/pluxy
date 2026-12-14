@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -235,6 +236,8 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	defer stop()
 	x := &invocation{ctx: ctx, client: &management.Client{URL: t.url, Key: t.key, HTTP: t.http, IfMatch: ifMatchHeader(o.ifMatch)}, args: pos, opts: o, json: *jsonOut, stdin: stdin, stdout: stdout, stderr: stderr, tty: tty, target: t,
 		configFlag: *configPath, getenv: getenv, urlGiven: urlGiven, notRunning: notRunning}
+	x.ownVersion, _, _ = buildinfo.Get()
+	x.client.Seen = warnOnOtherAPI(stderr, *jsonOut, t.url)
 	err = cmd.run(x)
 	if fw != nil {
 		err = fw.settle(err)
