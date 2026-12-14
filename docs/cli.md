@@ -921,7 +921,9 @@ How a home and its devices link is in [link.md](link.md).
 
 ### `pluxy device list`
 
-The devices linked to this pluxy, its home, and the link requests waiting for an answer.
+The devices linked to this pluxy, its home, and the link requests waiting for an answer. For a
+device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
+does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
 
 ### `pluxy device add`
 

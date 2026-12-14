@@ -26,7 +26,23 @@ const (
 	ActionTurnOn        = "turn_on"
 	ActionCheckHome     = "check_home"
 	ActionAllowPaid     = "allow_paid_usage"
+
+	ActionInstallExtension = "install_extension"
+	ActionEnableExtension  = "enable_extension"
+	ActionCheckExtension   = "check_extension"
 )
+
+func ExtensionFix(action, extension string) string {
+	switch action {
+	case ActionInstallExtension:
+		return "pluxy ext install " + extension
+	case ActionEnableExtension:
+		return "pluxy ext enable " + extension
+	case ActionCheckExtension:
+		return "pluxy ext list shows why " + extension + " does not run"
+	}
+	return ""
+}
 
 type Failures struct {
 	Count  int       `json:"count"`

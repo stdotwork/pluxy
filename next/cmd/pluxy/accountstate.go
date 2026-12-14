@@ -41,7 +41,7 @@ func runAccountList(x *invocation) error {
 				until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 			}
 			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accessOf(a.Kind), accountSource(a.Source), health, quotaCell(a.Quota), until,
-				healthWhy(a.Health), healthFix(a.ID, a.Health.Action)})
+				healthWhy(a.Health), healthFix(a.ID, a.Extension, a.Health.Action)})
 		}
 		x.table(rows)
 	})
@@ -80,8 +80,14 @@ func healthWhy(h management.Health) string {
 	return fmt.Sprintf("%s (failed %s, since %s)", why, times, f.Since.Local().Format(time.DateTime))
 }
 
-func healthFix(id, action string) string {
+func healthFix(id, extension, action string) string {
 	switch action {
+	case management.ActionInstallExtension:
+		return "pluxy ext install " + extension
+	case management.ActionEnableExtension:
+		return "pluxy ext enable " + extension
+	case management.ActionCheckExtension:
+		return "pluxy ext list shows why " + extension + " does not run"
 	case management.ActionSignIn:
 		return "sign in again: pluxy account login " + id
 	case management.ActionNewKey:

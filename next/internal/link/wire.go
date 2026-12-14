@@ -37,6 +37,7 @@ const (
 	maxBody         = 4 << 10
 	maxMessage      = 64 << 10
 	maxLeases       = 4 << 20
+	maxMissing      = 64
 	MaxLent         = maxLeases - 64<<10
 	MaxLentAccounts = 1000
 )
@@ -48,6 +49,7 @@ const (
 	msgUnlinked = "unlinked"
 	msgLeases   = "leases"
 	msgLeaseAsk = "lease.ask"
+	msgMissing  = "providers.missing"
 )
 
 type Self struct {
@@ -75,6 +77,11 @@ type leasesMessage struct {
 type leaseAsk struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
+}
+
+type missingMessage struct {
+	Type       string   `json:"type"`
+	Extensions []string `json:"extensions"`
 }
 
 type peer struct {

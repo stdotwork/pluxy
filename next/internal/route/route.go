@@ -224,6 +224,7 @@ type Router struct {
 	routers   *Routers
 	orders    orders
 	hold      HoldFunc
+	waiting   func() []WaitingAccount
 	same      func(old, cur *Account) bool
 
 	now           func() time.Time
@@ -341,6 +342,26 @@ func (r *Router) Accounts() []Account {
 }
 
 func (r *Router) UseContributions(c *contrib.Registry) { r.contrib = c }
+
+type WaitingAccount struct {
+	ID, Why, Fix string
+}
+
+func (r *Router) UseWaiting(f func() []WaitingAccount) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.waiting = f
+}
+
+func (r *Router) waitingAccounts() []WaitingAccount {
+	r.mu.RLock()
+	f := r.waiting
+	r.mu.RUnlock()
+	if f == nil {
+		return nil
+	}
+	return f()
+}
 
 func (r *Router) UseCredentials(c Credentials) {
 	r.mu.Lock()
@@ -616,6 +637,7 @@ func (c *call) attempts() llm.Event {
 	capable := c.capable
 	if len(capable) == 0 {
 		var msg string
+		waiting := r.waitingAccounts()
 		switch {
 		case len(c.held) != 0:
 			msg = heldMessage(c.held, model, c.req.Pin)
@@ -631,6 +653,10 @@ func (c *call) attempts() llm.Event {
 		case c.req.Pin != "":
 			msg = fmt.Sprintf("account %q does not exist or does not serve model %q", c.req.Pin, model)
 			if !slices.ContainsFunc(accounts, c.pinned) {
+				if w, ok := pinnedWaiting(waiting, c.req.Pin, r.state); ok {
+					return errorEvent(&llm.Error{Code: llm.CodeNotFound, ProviderCode: "model_not_found",
+						Message: fmt.Sprintf("account %q cannot serve model %q: %s", c.req.Pin, model, waitingWhy(w))})
+				}
 				return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound})
 			}
 			if c.req.Only != "" && c.req.Extensions != nil && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.Extensions(a.Extension) }) {
@@ -641,7 +667,7 @@ func (c *call) attempts() llm.Event {
 		case c.req.Only != "":
 			msg = "no account can take this request: " + c.req.Only
 		default:
-			msg = r.notServed(c.ctx, model, c.leftOut)
+			msg = r.notServed(c.ctx, model, c.leftOut, waiting)
 		}
 		return errorEvent(&llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"})
 	}
@@ -1377,16 +1403,35 @@ func (r *Router) namedOut(steps []Step, accounts []*Account, served map[string][
 	return r.droppedLeftOut(drops, nil, func(target) int { return 0 })
 }
 
-func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeftOut) string {
+func pinnedWaiting(waiting []WaitingAccount, pin string, state *State) (WaitingAccount, bool) {
+	for _, w := range waiting {
+		if w.ID == pin || state.PublicID(w.ID) == pin {
+			return w, true
+		}
+	}
+	return WaitingAccount{}, false
+}
+
+func waitingWhy(w WaitingAccount) string {
+	return fmt.Sprintf("it waits for its provider: %s; %s", w.Why, w.Fix)
+}
+
+func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeftOut, waiting []WaitingAccount) string {
 	msg := fmt.Sprintf("no account serves model %q", model)
-	if len(leftOut) > 0 {
-		var why []string
-		for _, l := range leftOut[:min(len(leftOut), maxLeftOutNamed)] {
-			why = append(why, fmt.Sprintf("account %s: %s", l.Account, l.Why))
-		}
-		if more := len(leftOut) - maxLeftOutNamed; more > 0 {
-			why = append(why, fmt.Sprintf("%d more (pluxy route %q shows them)", more, model))
-		}
+	var why []string
+	for _, w := range waiting[:min(len(waiting), maxLeftOutNamed)] {
+		why = append(why, fmt.Sprintf("account %s waits for its provider: %s; %s", w.ID, w.Why, w.Fix))
+	}
+	if more := len(waiting) - maxLeftOutNamed; more > 0 {
+		why = append(why, fmt.Sprintf("%d more accounts wait for their providers", more))
+	}
+	for _, l := range leftOut[:min(len(leftOut), maxLeftOutNamed)] {
+		why = append(why, fmt.Sprintf("account %s: %s", l.Account, l.Why))
+	}
+	if more := len(leftOut) - maxLeftOutNamed; more > 0 {
+		why = append(why, fmt.Sprintf("%d more (pluxy route %q shows them)", more, model))
+	}
+	if len(why) > 0 {
 		msg += " (" + strings.Join(why, "; ") + ")"
 	}
 	var names []string
@@ -1394,7 +1439,7 @@ func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeft
 		names = append(names, m.ID)
 	}
 	switch {
-	case len(names) == 0 && len(leftOut) > 0:
+	case len(names) == 0 && (len(leftOut) > 0 || len(waiting) > 0):
 		return msg + "."
 	case len(names) == 0 && r.onlyQuotaOnly():
 		return msg + ". pluxy serves no models yet: every account only shows its quota and takes no requests, so add one that does."

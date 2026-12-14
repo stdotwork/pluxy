@@ -258,6 +258,7 @@ func (h *Home) view(d storedDevice) management.Device {
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
+		v.MissingProviders = c.missingProviders()
 	}
 	return v
 }

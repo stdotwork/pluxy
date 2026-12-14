@@ -59,6 +59,11 @@ func (c *Core) startLink() {
 		defer c.bgWG.Done()
 		c.lender.run(c.bgCtx)
 	}()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.lentProviders.run(c.bgCtx)
+	}()
 }
 
 func (c *Core) setLeaseHome(home string) {

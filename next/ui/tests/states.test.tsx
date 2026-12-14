@@ -18,7 +18,17 @@ test("every account and health state core can send has plain words", () => {
     "reauth_required",
   ]);
   expect(coreStates("internal/route/health.go", "Health").sort()).toEqual(
-    ["banned", "broken", "cooling", "disabled", "exhausted", "needs_login", "ok", "waiting_for_home"].sort(),
+    [
+      "banned",
+      "broken",
+      "cooling",
+      "disabled",
+      "exhausted",
+      "needs_login",
+      "no_provider",
+      "ok",
+      "waiting_for_home",
+    ].sort(),
   );
   const words = (state: string) => [stateText(state, "account"), stateTone(state, "account")];
   expect(words("active")).toEqual(["Serving", "ok"]);
@@ -92,6 +102,7 @@ test("an account's condition word: turned off first, then what keeps requests aw
   expect(badge({ health: { state: "broken" } })).toBe("Cannot be read");
   expect(badge({ disabled: true, health: { state: "banned" } })).toBe("Turned off");
   expect(badge({}, new Set(["test/other"]))).toBe("Provider stopped");
+  expect(badge({ health: { state: "no_provider" } })).toBe("Provider stopped");
   const tone = (fields: Partial<Account>, running?: ReadonlySet<string>) =>
     stateTone(conditionState(accountCondition(account(fields), running)), "account");
   expect(tone({})).toBe("ok");

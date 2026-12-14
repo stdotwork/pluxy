@@ -103,7 +103,7 @@ func runDevices(x *invocation) error {
 			return
 		}
 		if len(r.Devices) > 0 {
-			rows := [][]string{{"NAME", "STATE", "VERSION", "OS", "LAST SEEN", "ADDRESS", "ID"}}
+			rows := [][]string{{"NAME", "STATE", "VERSION", "OS", "LAST SEEN", "ADDRESS", "MISSING PROVIDERS", "ID"}}
 			for _, d := range r.Devices {
 				state, seen := "offline", "-"
 				if d.Online {
@@ -112,7 +112,7 @@ func runDevices(x *invocation) error {
 				if d.LastSeen != nil {
 					seen = d.LastSeen.Local().Format(time.DateTime)
 				}
-				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(d.OS)), seen, dash(d.Address), d.ID})
+				rows = append(rows, []string{x.cell(d.Name), state, dash(x.cell(d.Version)), dash(x.cell(d.OS)), seen, dash(d.Address), dash(x.cell(strings.Join(d.MissingProviders, ", "))), d.ID})
 			}
 			x.table(rows)
 		}
