@@ -256,12 +256,12 @@ type OpenAIRESTRaw struct {
 
 // EndpointBodyIsBase64 reports whether the body pieces of an endpoint reply of this format and
 // content type are base64 of the body's bytes rather than its text: openai.audio.speech's audio,
-// and an openai.rest reply that is neither JSON nor text.
+// and an openai.rest or gemini.rest reply that is neither JSON nor text.
 func EndpointBodyIsBase64(format, contentType string) bool {
 	switch format {
 	case FormatOpenAIAudioSpeech:
 		return !wirecase.IsEventStream(contentType)
-	case FormatOpenAIREST:
+	case FormatOpenAIREST, FormatGeminiREST:
 		return !wirecase.IsJSON(contentType) && !wirecase.HasTopType(contentType, "text")
 	}
 	return false

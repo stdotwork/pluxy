@@ -112,6 +112,9 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if rc.Upload == nil && wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
 		return relayEvents(ctx, resp.Body, send, llm.FormatGeminiREST, false)
 	}
+	if ct := resp.Header.Get("Content-Type"); rc.Upload == nil && ct != "" && llm.EndpointBodyIsBase64(llm.FormatGeminiREST, ct) {
+		return relayBytes(ctx, resp, ct, out)
+	}
 	reply, err := sdk.ReadReply(ctx, resp)
 	if err != nil {
 		return err
@@ -140,6 +143,31 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	return send.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
+}
+
+func relayBytes(ctx context.Context, resp *http.Response, contentType string, out *sdk.Stream) error {
+	reply := llm.EndpointReply{ContentType: contentType}
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		reply.Headers = map[string]string{"content-disposition": cd}
+	}
+	if err := out.StartReply(llm.FormatGeminiREST, reply); err != nil {
+		return err
+	}
+	bw := out.BodyWriter()
+	enc := base64.NewEncoder(base64.StdEncoding, bw)
+	if _, err := io.Copy(enc, resp.Body); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &llm.Error{Code: llm.CodeUpstream, Message: "reading the upstream's reply: " + err.Error(), Scope: llm.ScopeEndpoint}
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
+	if err := bw.Close(); err != nil {
+		return err
+	}
+	return out.Finish(llm.Finish{Reason: llm.FinishStop}, nil)
 }
 
 func restInvalid(msg string) *llm.Error {
