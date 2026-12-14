@@ -85,6 +85,21 @@ func waitForRecordFormat(t *testing.T, path string, format int) {
 	}
 }
 
+func waitForNoFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, err := os.Stat(path)
+		if os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s is still there: %v", path, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestToolRecordsOfAnEarlierPluxyAreCarriedOverOnStart(t *testing.T) {
 	cases := []struct {
 		name, tool, file string
@@ -220,9 +235,7 @@ func TestARecordSetAsideByAnEarlierPluxyIsCarriedOver(t *testing.T) {
 	}
 	t.Cleanup(c.Stop)
 	waitForRecordFormat(t, filepath.Join(tools, "codex.json"), toolRecordFormat)
-	if _, err := os.Stat(filepath.Join(tools, "codex"+earlierRecordSuffix)); !os.IsNotExist(err) {
-		t.Errorf("the set-aside record is still there: %v", err)
-	}
+	waitForNoFile(t, filepath.Join(tools, "codex"+earlierRecordSuffix))
 	code, _, body := connectCall(t, c.Management(), "disconnect", "codex")
 	original, _ := os.ReadFile(filepath.Join(fixture, "before", ".codex", "config.toml"))
 	after, _ := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
