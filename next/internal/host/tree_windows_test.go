@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -111,7 +112,26 @@ func windowsMustNotRun() {
 	select {}
 }
 
-func childPIDsOf(parentPID int) []int {
+const processQueryLimitedInformation = 0x1000
+
+func processBirth(h syscall.Handle) (int64, bool) {
+	var created, exited, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return 0, false
+	}
+	return created.Nanoseconds(), true
+}
+
+func extensionsBornTo(parent *os.Process, image string) []syscall.Handle {
+	ph, err := syscall.OpenProcess(processQueryLimitedInformation, false, uint32(parent.Pid))
+	if err != nil {
+		return nil
+	}
+	parentBorn, ok := processBirth(ph)
+	_ = syscall.CloseHandle(ph)
+	if !ok {
+		return nil
+	}
 	snap, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil
@@ -122,10 +142,17 @@ func childPIDsOf(parentPID int) []int {
 	if err := syscall.Process32First(snap, &pe); err != nil {
 		return nil
 	}
-	var out []int
+	var out []syscall.Handle
 	for {
-		if int(pe.ParentProcessID) == parentPID {
-			out = append(out, int(pe.ProcessID))
+		if int(pe.ParentProcessID) == parent.Pid && strings.EqualFold(syscall.UTF16ToString(pe.ExeFile[:]), image) {
+			h, err := syscall.OpenProcess(syscall.SYNCHRONIZE|syscall.PROCESS_TERMINATE|processQueryLimitedInformation, false, pe.ProcessID)
+			if err == nil {
+				if born, ok := processBirth(h); ok && born >= parentBorn {
+					out = append(out, h)
+				} else {
+					_ = syscall.CloseHandle(h)
+				}
+			}
 		}
 		if err := syscall.Process32Next(snap, &pe); err != nil {
 			break
@@ -245,12 +272,11 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 			if err := parent.Start(); err != nil {
 				t.Fatal(err)
 			}
-			parentPID := parent.Process.Pid
 
-			var children []int
+			var children []syscall.Handle
 			deadline := time.Now().Add(15 * time.Second)
 			for time.Now().Before(deadline) {
-				if children = childPIDsOf(parentPID); len(children) > 0 {
+				if children = extensionsBornTo(parent.Process, filepath.Base(exe)); len(children) > 0 {
 					break
 				}
 			}
@@ -258,14 +284,15 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 			_ = parent.Wait()
 
 			if len(children) == 0 {
-				t.Fatalf("trial %d: never saw child process of parent %d before timeout", i, parentPID)
+				t.Fatalf("trial %d: never saw an extension of parent %d before timeout", i, parent.Process.Pid)
 			}
 			observed++
-			for _, pid := range children {
-				if !waitForExit(pid, 2*time.Second) {
+			for _, h := range children {
+				if ev, _ := syscall.WaitForSingleObject(h, 2000); ev != syscall.WAIT_OBJECT_0 {
 					survivors++
-					_ = testenv.KillProcess(pid)
+					_ = syscall.TerminateProcess(h, 1)
 				}
+				_ = syscall.CloseHandle(h)
 			}
 		}
 		t.Logf("kill_at_child_birth: observed=%d/%d survivors=%d", observed, trials, survivors)
