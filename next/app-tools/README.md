@@ -7,7 +7,7 @@ folder is a Cargo workspace of its own (its own `Cargo.lock`) and is never linke
 - Session, launch, usage and WSL tools: `execution`, `codex-sessions`, `agent-usage` ([README](agent-usage/README.md)), `usage-*`, `wsl`.
 - Shared libraries in `lib/`: `files`, `program`, `transactions`, `usage`, `sqlite-ro`, `pi-sessions`, `secret`, `setup`.
 
-`claude-code` and `codex` also add an MCP server to their tool, and let the tools of it that core
+`claude-code`, `codex`, `opencode`, `pi-setup`, `gemini-setup` and `kilo-setup` also add an MCP server to their tool, and let the tools of it that core
 lists run without asking (`agent-tools-apply`, `agent-tools-clear`); `lib/setup` holds the part every
 setup tool can share.
 

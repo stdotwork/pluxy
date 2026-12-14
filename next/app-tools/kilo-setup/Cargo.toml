@@ -15,4 +15,4 @@ pluxy-transactions = { path = "../lib/transactions" }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 
 [dev-dependencies]
-pluxy-setup = { path = "../lib/setup", features = ["manifest-shape"] }
+pluxy-setup = { path = "../lib/setup", features = ["manifest-shape", "test-vault"] }
