@@ -16,7 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 )
 
-func TestLoginDefaultsSkipAPIKeys(t *testing.T) {
+func TestServiceModelNamesReachEveryAccount(t *testing.T) {
 	t.Parallel()
 	srv := oauthtest.New(t)
 	base := runCore(t, map[string]any{
@@ -53,7 +53,7 @@ func TestLoginDefaultsSkipAPIKeys(t *testing.T) {
 	}
 	waitLogin(t, base, l)
 
-	want := []string{"k/m1", "k/x-2", "s/one"}
+	want := []string{"k/one", "s/one"}
 	var got []string
 	deadline := time.Now().Add(10 * time.Second)
 	for {

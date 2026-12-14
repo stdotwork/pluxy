@@ -312,6 +312,8 @@ var rules = map[string]rule{
 
 const openAPILater = "built when someone calls Vertex partner models (Claude, Llama, Mistral) through a key"
 
+const alsoAPIKeys = "pluxy applies it to the service's API keys too, where CLIProxyAPI applied it to sign-ins only"
+
 type tree = map[string]any
 
 type literal struct {
@@ -1949,6 +1951,7 @@ func (x *translator) oauthModels() error {
 			x.notes = append(x.notes, "config.yaml: "+item+": "+w)
 		}
 		why = append(why, repeated...)
+		why = append(why, alsoAPIKeys)
 		have, _ := e["model_alias"].([]any)
 		e["model_alias"] = append(have, rules...)
 		var names []string
@@ -1960,7 +1963,7 @@ func (x *translator) oauthModels() error {
 		if len(why) > 0 {
 			l = Changed
 		}
-		x.pending = append(x.pending, Entry{List: l, Item: item, Row: Row{As: pkg + " model_alias (" + plural(len(rules), "1 alias", fmt.Sprintf("%d aliases", len(rules))) + ") for sign-in accounts", Why: joinWhy(why)}})
+		x.pending = append(x.pending, Entry{List: l, Item: item, Row: Row{As: pkg + " model_alias (" + plural(len(rules), "1 alias", fmt.Sprintf("%d aliases", len(rules))) + ") for every account", Why: joinWhy(why)}})
 	}
 
 	excluded, names, err := read("oauth.excluded-models")
@@ -1988,7 +1991,7 @@ func (x *translator) oauthModels() error {
 			x.mark(NotBrought, item, Row{Why: "no pluxy extension serves CLIProxyAPI's " + ch + " accounts"})
 			continue
 		}
-		x.mark(Brought, item, Row{As: pkg + " excluded_models for sign-in accounts"})
+		x.mark(Changed, item, Row{As: pkg + " excluded_models for every account", Why: alsoAPIKeys})
 		e, err := section(pkg)
 		if err != nil {
 			return err
