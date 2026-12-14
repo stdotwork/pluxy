@@ -30,6 +30,8 @@ export const STARTUP = {
   keepRunningLogs: "Its log: {logs}",
   keepRunningTaken:
     "Another pluxy already runs in the background on this computer{config}. Only one can, so it has to go before this one can.",
+  keepRunningTakenAsked:
+    "The setup asked to keep pluxy running in the background, but another pluxy already runs there{config}. Only one can: remove it, and this pluxy takes its place.",
   keepRunningTakenConfig: ", with the config {config}",
   keepRunningRemoveTaken: "Remove it",
   reading: "Reading…",
@@ -179,7 +181,7 @@ function KeepRunningRow() {
       name={STARTUP.keepRunning}
       description={
         view?.state === "taken"
-          ? STARTUP.keepRunningTaken.replace(
+          ? (view.asked ? STARTUP.keepRunningTakenAsked : STARTUP.keepRunningTaken).replace(
               "{config}",
               view.config ? STARTUP.keepRunningTakenConfig.replace("{config}", view.config) : "",
             )

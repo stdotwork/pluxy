@@ -708,7 +708,8 @@ fn the_row_reads_systemd_for_the_apps_config() {
     assert_eq!(
         c.background_query().background_row(),
         background::View::Taken {
-            config: Some("/home/someone/.pluxy/config.json".into())
+            config: Some("/home/someone/.pluxy/config.json".into()),
+            asked: false
         }
     );
 
@@ -781,5 +782,62 @@ fn turning_it_on_lets_go_of_the_apps_socket_and_turning_it_off_runs_pluxy_in_the
     assert_eq!((core.state, core.background), ("running", false));
     assert_eq!(answers(&c), 200);
     assert!(c.quit_stops_core());
+    c.stop_core();
+}
+
+#[test]
+fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_runs_once_it_is_removed(
+) {
+    let p = place();
+    let a = p.adopt(&crate::managed::real_core());
+    p.select(&a);
+    let sd = Fake::default();
+    let elsewhere = PathBuf::from("/home/someone/.pluxy/config.json");
+    sd.lock().unwrap().unit = Some((p.program(&a), elsewhere.clone()));
+    let choices = p.dirs.config.join("install-choices.json");
+    fs::write(&choices, br#"{"keep_running":true}"#).unwrap();
+    let mut c = p.open(&sd, true);
+    assert!(c.core_pid().is_some(), "the app runs its pluxy");
+
+    let waiting = InstallChoicesApplied::Waiting {
+        config: Some(elsewhere.display().to_string()),
+        tell: true,
+    };
+    assert_eq!(c.apply_install_choices().unwrap(), waiting);
+    assert!(
+        !sd.lock().unwrap().verbs().contains(&"install"),
+        "{:?}",
+        sd.lock().unwrap().verbs()
+    );
+    assert!(
+        c.core_pid().is_some(),
+        "the app's pluxy was stopped for nothing"
+    );
+    assert!(choices.exists(), "the setup's choice was dropped");
+    assert_eq!(
+        c.apply_install_choices().unwrap(),
+        InstallChoicesApplied::Waiting {
+            config: Some(elsewhere.display().to_string()),
+            tell: false,
+        },
+        "the choice is told once"
+    );
+    assert_eq!(
+        c.background_query().background_row(),
+        background::View::Taken {
+            config: Some(elsewhere.display().to_string()),
+            asked: true
+        }
+    );
+
+    c.remove_taken_background().unwrap();
+    assert_eq!(sd.lock().unwrap().unit, Some((p.program(&a), p.config())));
+    assert!(!choices.exists());
+    assert!(core_of(&mut c).background);
+    assert!(matches!(
+        c.background_query().background_row(),
+        background::View::On { .. }
+    ));
+    c.set_background(false).unwrap();
     c.stop_core();
 }

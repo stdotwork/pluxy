@@ -292,7 +292,7 @@ export const startupSet = (preferences: StartupPreferences) =>
 export type Background =
   | { state: "hidden" }
   | { state: "unavailable"; reason: string }
-  | { state: "taken"; config: string | null }
+  | { state: "taken"; config: string | null; asked: boolean }
   | { state: "off" }
   | { state: "on"; logs: string };
 export const backgroundGet = () => invoke<Background>("background_get");
