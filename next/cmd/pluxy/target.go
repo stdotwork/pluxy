@@ -48,6 +48,7 @@ type configSource int
 const (
 	fromFlag configSource = iota + 1
 	fromHome
+	fromApp
 )
 
 const fromConfig = "config"
@@ -61,6 +62,7 @@ type where struct {
 	urlSet, keySet   bool
 	getenv           func(string) string
 	local            bool
+	useApp           bool
 }
 
 func exists(path string) bool {
@@ -231,16 +233,16 @@ func (t *target) useLocalKey(config string) {
 	switch {
 	case errors.As(err, &refused):
 		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is refused: %s. "+
-			"Core writes that file at each start, readable and writable by your user only: remove it and start core again (pluxy serve -config %s), "+
+			"Core writes that file at each start, readable and writable by your user only: remove it and %s, "+
 			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
-			absPath(config), path, refused.why, quoteArg(config))
+			absPath(config), path, refused.why, t.restartHint(config))
 		return
 	case err != nil:
 		t.notStarted = errors.Is(err, fs.ErrNotExist)
 		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is not there (%v). "+
-			"Core is not running on this config, or has not started since this version of pluxy: start it (pluxy serve -config %s), "+
+			"Core is not running on this config, or has not started since this version of pluxy: %s, "+
 			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
-			absPath(config), path, localKeyProblem(err), quoteArg(config))
+			absPath(config), path, localKeyProblem(err), t.startHint(config))
 		return
 	}
 	t.key, t.keyFrom = key, fromLocal
@@ -258,6 +260,24 @@ func withoutProxy(rt http.RoundTripper) http.RoundTripper {
 	tr = tr.Clone()
 	tr.Proxy = nil
 	return tr
+}
+
+func (t target) startHint(config string) string {
+	if t.configFrom == fromApp {
+		return "start the desktop app, which runs it (or, without the app: pluxy serve -config " + quoteArg(config) + ")"
+	}
+	return "start it (pluxy serve -config " + quoteArg(config) + ")"
+}
+
+func (t target) restartHint(config string) string {
+	if t.configFrom == fromApp {
+		return "restart the desktop app, which runs that core (or, without the app: pluxy serve -config " + quoteArg(config) + ")"
+	}
+	return "start core again (pluxy serve -config " + quoteArg(config) + ")"
+}
+
+func (t target) usingAppNotice() string {
+	return fmt.Sprintf("using the desktop app's pluxy at %s (%s), as this terminal's pluxy home has no config; pass --config, --url or PLUXY_URL to call another", dash(t.url), t.config)
 }
 
 func (t target) missingKey() error {
@@ -387,6 +407,9 @@ func pickConfig(w where) (string, configSource, error) {
 		other = "--key"
 	}
 	app, aerr := home.AppCoreConfig(w.getenv)
+	if err == nil && w.useApp && !w.local && aerr == nil && w.getenv(home.Env) == "" && exists(app) {
+		return app, fromApp, nil
+	}
 	if err == nil && !w.local && aerr == nil && exists(app) {
 		msg := fmt.Sprintf("no core to call: pluxy's home for this terminal, %s, has no pluxy (it holds no %s). "+
 			"The desktop app runs a pluxy of its own; to call it, run: %s. "+
@@ -471,6 +494,8 @@ func (t target) configName() string {
 	switch t.configFrom {
 	case fromHome:
 		return t.config + " (pluxy's home)"
+	case fromApp:
+		return t.config + " (the desktop app's core)"
 	}
 	return t.config + " (--config)"
 }

@@ -20,7 +20,7 @@ Core's own index of its API calls is `GET /v0/management/` ([management-api.md](
 | --- | --- |
 | `--url <address>` | Core's address, such as `http://127.0.0.1:7589`. It must start with `http://` or `https://` (an empty `--url ""` exits 2 instead of falling back to `PLUXY_URL` or the config). |
 | `--key <key>` | The management key (an empty `--key ""` exits 2 instead of falling back to `PLUXY_MANAGEMENT_KEY` or the config). |
-| `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. |
+| `--config <file>` | The config file to read core's address from, and the management key for a core on this computer: the config's while it is in clear, else core's local key beside it. Without it: the config in pluxy's home, else the desktop app's core when pluxy's home has none. |
 | `--json` | Print the API's reply body unchanged on standard output (`{}` for an empty reply). Errors go to standard error as the API's error object, `{"error": {"code": "...", "message": "..."}}`; see [the error codes](#error-codes). |
 | `--verbose` | Say on standard error which core is called and where its address and key came from. With `--json`, write that line as `{"core":{"url":"...","url_from":"...","key_from":"...","config":"..."}}` (omitting empty fields). |
 | `--fields <names>` | With `--json`: print only these names of the reply, separated by commas, with a dot going into an object (`id,health.state`); a name that goes through an array applies to each item (`accounts.id`). Without `--json` it exits 2. A name the reply lacks exits 2 and says which. The output comes when the command ends, so a command that streams (`pluxy events`) prints nothing until then. |
@@ -38,7 +38,19 @@ Flags may come before, between or after a command's arguments, with one dash or 
 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
 `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in
-pluxy's home; see [config.md](config.md)). A `config.json` that merely sits in the current folder is
+pluxy's home; see [config.md](config.md)); and last, when pluxy's home has no config and neither
+`PLUXY_HOME`, `--url` nor `PLUXY_URL` was given, the config of the pluxy the desktop app runs
+(`dev.pluxy.desktop/core/config.json` in the user data folder: `~/.local/share` or `$XDG_DATA_HOME` on
+Linux, `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows). The command then calls
+that core and says so on standard error, one line, `pluxy: using the desktop app's pluxy at <address>
+(<config>), ...`; with `--json` the line is `{"notice":{"code":"app_core","message":"..."}}`, and
+standard output holds the reply alone. `--verbose` names that config as the desktop app's core instead.
+A key given with `--key` or `PLUXY_MANAGEMENT_KEY` and no address goes to that core too. Every client
+command takes this step, `pluxy stop` and `pluxy restart` included, which then stop or restart the
+app's core. When the app's core is not running, the command says to start the desktop app.
+`pluxy serve`, `pluxy init`, `pluxy setup`, `pluxy update`, `pluxy service`, `pluxy uninstall`,
+`pluxy key management` and extension commands do not take this step: they act on pluxy's home, or on
+the config `--config` names. A `config.json` that merely sits in the current folder is
 never used: a folder you work in, such as a repository someone else controls, cannot stand in for
 your own config. Only to word a hint, pluxy looks at it when it is a regular file (not a link) of
 at most 1 MiB; when it is a JSON object with at least one key of a pluxy config (`listen`,
