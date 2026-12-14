@@ -238,6 +238,8 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 			h[kv[0]] = kv[1]
 		}
 		m["headers"] = h
+	} else if h := retryableReset(e); h != nil {
+		m["headers"] = h
 	} else if s.quotaStops(e) {
 		m["headers"] = map[string]string{"X-Should-Retry": "false"}
 	} else if !e.QuotaResetsAt.IsZero() && e.RetryAfterMS > 0 {
@@ -843,7 +845,7 @@ func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error, sw *openairesponses
 		_ = s.conn.Close(websocket.StatusMessageTooBig, cutReason(e.Message))
 		return false
 	}
-	if exposed(e) || !e.QuotaResetsAt.IsZero() || s.quotaStops(e) {
+	if exposed(e) || !e.QuotaResetsAt.IsZero() || retryableReset(e) != nil || s.quotaStops(e) {
 		_ = s.sendError(e)
 		return false
 	}
@@ -891,12 +893,7 @@ func (s *wsSocket) quotaStops(e *llm.Error) bool {
 	if !e.QuotaResetsAt.IsZero() {
 		return true
 	}
-	if e.Status != http.StatusTooManyRequests || s.src == nil {
-		return false
-	}
-	g, release := s.src.Acquire()
-	defer release()
-	return g.Config.Routing.QuotaResponseMode != route.QuotaRetryable
+	return e.Status == http.StatusTooManyRequests
 }
 
 func exposed(e *llm.Error) bool {

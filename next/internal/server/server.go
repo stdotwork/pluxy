@@ -485,6 +485,7 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	if e != nil && e.RefusedBy != "" {
 		w.Header().Set(refusedByHeader, e.RefusedBy)
 	}
+	retry := retryableReset(e)
 	switch {
 	case e.UsageLimit != nil:
 		// The usage-limit reply tells the client to stop until the reset, not when to retry.
@@ -498,6 +499,10 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	case e == errClientKey:
 		// Trying again with the same key cannot succeed.
 		w.Header().Set("X-Should-Retry", "false")
+	case retry != nil:
+		for k, v := range retry {
+			w.Header().Set(k, v)
+		}
 	case route.WaitCannotHelp(e):
 		// No account can serve the request for longer than the usage-limit reply's threshold, or
 		// none will until a person acts: the client stops at once with this message instead of
@@ -511,6 +516,14 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 	return status
+}
+
+func retryableReset(e *llm.Error) map[string]string {
+	until, ok := route.RetryableUntil(e)
+	if !ok {
+		return nil
+	}
+	return map[string]string{"Retry-After": retryAfter(time.Until(until).Milliseconds()), "X-Should-Retry": "true"}
 }
 
 func retryAfter(ms int64) string {

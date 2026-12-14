@@ -253,11 +253,61 @@ func TestQuotaResetOnWebSocketLeavesRetryAfterOutWhenWaitingCannotHelp(t *testin
 	}
 }
 
-func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T) {
+func retryableFarError(until time.Duration, retryable bool) *llm.Error {
+	at := time.Now()
+	x := &llm.Exhausted{At: at, Retryable: retryable}
+	if until > 0 {
+		x.Until = at.Add(until)
+	}
+	return &llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "model_cooldown", Message: "every account is cooling down",
+		RetryAfterMS: until.Milliseconds(), Exhausted: x}
+}
+
+func TestRetryableQuotaModeRepliesAllowRetryOnEveryFormat(t *testing.T) {
+	for name, f := range map[string]clientFormat{"chat": chatFormat, "responses": responsesFormat, "gemini": geminiFormat, "messages": messagesFormat} {
+		for _, tc := range []struct {
+			what                 string
+			e                    *llm.Error
+			wantRetry, wantAfter string
+		}{
+			{"retryable, reset 3 hours away", retryableFarError(3*time.Hour, true), "true", "10800"},
+			{"retryable, reset 90 seconds away", retryableFarError(90*time.Second, true), "true", "90"},
+			{"retryable, a person must act", retryableFarError(0, false), "false", ""},
+			{"usage-limit, reset 3 hours away", retryableFarError(3*time.Hour, false), "false", ""},
+		} {
+			w := httptest.NewRecorder()
+			f.writeError(w, tc.e)
+			if w.Code != 429 || w.Header().Get("X-Should-Retry") != tc.wantRetry || w.Header().Get("Retry-After") != tc.wantAfter {
+				t.Errorf("%s, %s: status %d, X-Should-Retry %q, Retry-After %q; want 429, %q and %q", name, tc.what, w.Code,
+					w.Header().Get("X-Should-Retry"), w.Header().Get("Retry-After"), tc.wantRetry, tc.wantAfter)
+			}
+			if strings.Contains(w.Body.String(), "resets_at") {
+				t.Errorf("%s, %s: body names a reset: %s", name, tc.what, w.Body)
+			}
+		}
+	}
+}
+
+func TestRetryableQuotaModeRepliesAllowRetryOnWebSocket(t *testing.T) {
+	m := sendWebSocketError(t, retryableFarError(3*time.Hour, true))
+	if m.Status != 429 || m.Headers["Retry-After"] != "10800" || m.Headers["X-Should-Retry"] != "true" {
+		t.Errorf("retryable, reset 3 hours away: message %s, want 429, Retry-After 10800 and X-Should-Retry true", m.raw)
+	}
+	m = sendWebSocketError(t, retryableFarError(0, false))
+	if _, ok := m.Headers["Retry-After"]; ok || m.Status != 429 || m.Headers["X-Should-Retry"] != "false" {
+		t.Errorf("a person must act: message %s, want 429, X-Should-Retry false and no Retry-After", m.raw)
+	}
+	m = sendWebSocketError(t, retryableFarError(3*time.Hour, false))
+	if _, ok := m.Headers["Retry-After"]; ok || m.Headers["X-Should-Retry"] != "false" {
+		t.Errorf("usage-limit mode: message %s, want X-Should-Retry false and no Retry-After", m.raw)
+	}
+}
+
+func TestLongModelLimitOverShortQuotaTellsTheClientOnEveryTransport(t *testing.T) {
 	for _, tc := range []struct {
-		mode    string
-		message bool
-	}{{"", true}, {route.QuotaUsageLimit, true}, {route.QuotaRetryable, false}} {
+		mode  string
+		retry bool
+	}{{"", false}, {route.QuotaUsageLimit, false}, {route.QuotaRetryable, true}} {
 		t.Run("mode "+tc.mode, func(t *testing.T) {
 			attempt := func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
 				e := llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: (4 * time.Minute).Milliseconds(), Message: "used up"}
@@ -291,8 +341,13 @@ func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T
 			chat("m")
 			chat("other")
 			resp := chat("m")
-			if resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != "false" || resp.Header.Get("Retry-After") != "" {
-				t.Fatalf("HTTP: status %d, headers %v, want 429, X-Should-Retry false and no Retry-After", resp.StatusCode, resp.Header)
+			wantRetry, wantAfter := "false", ""
+			if tc.retry {
+				wantRetry, wantAfter = "true", "10800"
+			}
+			if after, _ := strconv.Atoi(resp.Header.Get("Retry-After")); resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != wantRetry ||
+				tc.retry && (after < 10795 || after > 10800) || !tc.retry && resp.Header.Get("Retry-After") != wantAfter {
+				t.Fatalf("HTTP: status %d, headers %v, want 429, X-Should-Retry %s and Retry-After %q", resp.StatusCode, resp.Header, wantRetry, wantAfter)
 			}
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -307,12 +362,6 @@ func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T
 				t.Fatal(err)
 			}
 			_, data, err := c.Read(ctx)
-			if !tc.message {
-				if err != nil || !strings.Contains(string(data), `"type":"response.failed"`) || !strings.Contains(string(data), `"code":"rate_limit_exceeded"`) {
-					t.Fatalf("WebSocket message %s (%v), want a response.failed the client retries", data, err)
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("WebSocket: %v, want an error message as over HTTP", err)
 			}
@@ -320,8 +369,9 @@ func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T
 			if err := json.Unmarshal(data, &m); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := m.Headers["Retry-After"]; m.Status != 429 || ok || m.Headers["X-Should-Retry"] != "false" {
-				t.Errorf("WebSocket message %s, want 429, X-Should-Retry false and no Retry-After", data)
+			after, _ := strconv.Atoi(m.Headers["Retry-After"])
+			if m.Status != 429 || m.Headers["X-Should-Retry"] != wantRetry || tc.retry && (after < 10795 || after > 10800) || !tc.retry && m.Headers["Retry-After"] != "" {
+				t.Errorf("WebSocket message %s, want 429, X-Should-Retry %s and Retry-After %q", data, wantRetry, wantAfter)
 			}
 		})
 	}

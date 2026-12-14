@@ -93,3 +93,27 @@ func TestExhaustedWhenTheProviderDoesNotRun(t *testing.T) {
 	h.on("a", fail(llm.Error{Code: llm.CodeExtensionUnavailable, Message: "extension x crashed; restarting in 2s", RetryAfterMS: 2000}))
 	wantExhausted(t, lastError(t, h.run(h.req("m"))), h.now, 2*time.Second, false)
 }
+
+func TestRetryableModeMarksAKnownResetRetryable(t *testing.T) {
+	h := newHarness(t, Config{QuotaResponseMode: QuotaRetryable}, accts("a", "b")...)
+	h.on("a", rateLimited(6831*time.Second))
+	h.on("b", rateLimited(2*time.Hour))
+	e := lastError(t, h.run(h.req("m")))
+	until, ok := RetryableUntil(e)
+	if !ok || !until.Equal(h.now.Add(6831*time.Second)) || WaitCannotHelp(e) {
+		t.Errorf("retryable mode, reset in 6831s: until %v, retryable %v, WaitCannotHelp %v; want the soonest reset, retryable and not stopped", until, ok, WaitCannotHelp(e))
+	}
+
+	h = newHarness(t, Config{QuotaResponseMode: QuotaRetryable}, Account{ID: "h", Held: HealthNeedsLogin})
+	e = lastError(t, h.run(h.req("m")))
+	if _, ok := RetryableUntil(e); ok || !WaitCannotHelp(e) {
+		t.Errorf("retryable mode, needs sign-in: retryable %v, WaitCannotHelp %v; want not retryable and stopped", ok, WaitCannotHelp(e))
+	}
+
+	h = newHarness(t, Config{QuotaResponseMode: QuotaUsageLimit}, accts("a")...)
+	h.on("a", rateLimited(2*time.Hour))
+	e = lastError(t, h.run(h.req("m")))
+	if _, ok := RetryableUntil(e); ok || !WaitCannotHelp(e) {
+		t.Errorf("usage-limit mode: retryable %v, WaitCannotHelp %v; want not retryable and stopped", ok, WaitCannotHelp(e))
+	}
+}

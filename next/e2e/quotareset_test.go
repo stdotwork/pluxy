@@ -151,23 +151,19 @@ func TestEveryAccountOutNearItsResetSaysWhenToRetry(t *testing.T) {
 	}
 }
 
-func TestRetryableQuotaModeLeavesTheResetOut(t *testing.T) {
+func TestRetryableQuotaModeLeavesTheResetOutAndLetsTheClientRetry(t *testing.T) {
 	for _, c := range quotaClients {
 		t.Run(c.name, func(t *testing.T) {
-			base, _ := quotaOutCore(t, map[string]any{"quota_response_mode": "retryable"}, 3*time.Hour)
+			base, resetAt := quotaOutCore(t, map[string]any{"quota_response_mode": "retryable"}, 3*time.Hour)
 			for i := range 2 {
 				r := c.ask(t, base)
-				if c.name == "responses websocket" {
-					if r.status != 0 {
-						t.Errorf("request %d: %s, want the socket closed without a message, as before", i+1, r.raw)
-					}
-					continue
-				}
 				_, at := r.error["resets_at"]
 				_, secs := r.error["reset_seconds"]
-				if r.status != http.StatusTooManyRequests || at || secs || r.error["type"] == "usage_limit_reached" ||
-					r.headers.Get("Retry-After") != "" || r.headers.Get("X-Codex-Primary-Reset-At") != "" {
-					t.Errorf("request %d: status %d, headers %v, body %s, want today's retryable reply without the reset", i+1, r.status, r.headers, r.raw)
+				wait, err := strconv.ParseInt(r.headers.Get("Retry-After"), 10, 64)
+				if left := time.Until(resetAt).Seconds(); r.status != http.StatusTooManyRequests || at || secs || r.error["type"] == "usage_limit_reached" ||
+					err != nil || float64(wait) < left-5 || float64(wait) > left+5 || r.headers.Get("X-Should-Retry") != "true" ||
+					r.headers.Get("X-Codex-Primary-Reset-At") != "" {
+					t.Errorf("request %d: status %d, headers %v, body %s, want the plain 429 without the reset, X-Should-Retry true and Retry-After about %.0f", i+1, r.status, r.headers, r.raw, left)
 				}
 			}
 		})
