@@ -20,6 +20,7 @@ const t = strings("parts.accountLine", {
   checked: "Checked just now",
   resetsTitle: "Resets {when}",
   paidPerUse: "Paid per use",
+  fromHome: "From your home",
   requestsWeek: { one: "{n} request this week", other: "{n} requests this week" },
   noRequestsWeek: "No requests this week",
   notRead: "Quota not read yet",
@@ -278,6 +279,7 @@ export function AccountLine(props: {
         )}
       </span>
       <span class="al-act">
+        {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
         {s.fix && (
           <FixButton account={a} fix={s.fix} name={props.name} quiet={props.quietFix} run={props.run} />
         )}

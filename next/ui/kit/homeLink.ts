@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { api } from "./api";
+import { LINK_CHANGED, type LinkStatus } from "./api/devices";
+import type { EventHub } from "./events";
+import type { Host } from "./host";
+import { homeName } from "./pages/devices.helpers";
+import type { CoreState, CoreStatus } from "./sidebar";
+import { strings } from "./strings";
+import { usePoll } from "./ui";
+
+const t = strings("homeLink", {
+  deviceOf: "Device of {home}",
+  waitingFor: "Asked {home} to link",
+  approveThere: "Approve it there",
+  online: "Online",
+  connecting: "Connecting…",
+  offline: "Offline",
+});
+
+export const DEVICES_ADDRESS = "#/settings/devices";
+
+export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
+  if (!link || link.state === "none") return undefined;
+  const home = homeName(link.home);
+  if (link.state === "waiting")
+    return {
+      state: "unknown",
+      word: t("waitingFor", { home }),
+      where: t("approveThere"),
+      href: DEVICES_ADDRESS,
+    };
+  const connection = link.connection ?? "offline";
+  const state: CoreState =
+    connection === "online" ? "running" : connection === "offline" ? "down" : "unknown";
+  return {
+    state,
+    word: t("deviceOf", { home }),
+    where: t(connection),
+    address: link.home?.address,
+    href: DEVICES_ADDRESS,
+  };
+}
+
+const POLL_MS = 15_000;
+
+export function useHomeLink(host: Host, events: EventHub, signedIn: boolean): CoreStatus | undefined {
+  const [link, setLink] = useState<LinkStatus>();
+  const [following, setFollowing] = useState(false);
+  const asked = useRef(0);
+  const read = useCallback(async () => {
+    const n = ++asked.current;
+    const r = await api(host).linkStatus();
+    if (n === asked.current) setLink(r.status === 200 ? r.body : undefined);
+  }, [host]);
+  useEffect(() => {
+    if (!signedIn) {
+      asked.current++;
+      setLink(undefined);
+      return;
+    }
+    void read();
+    return events.subscribe([LINK_CHANGED], () => void read(), setFollowing);
+  }, [signedIn, events, read]);
+  usePoll(read, POLL_MS, signedIn && !following);
+  return homeLinkStatus(link);
+}

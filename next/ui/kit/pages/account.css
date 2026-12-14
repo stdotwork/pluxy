@@ -494,6 +494,11 @@
     filter: grayscale(1);
   }
 
+  .account-managed {
+    margin: 0;
+    font-size: var(--px-font-size-small);
+  }
+
   .account-hero-kind {
     margin: 0;
     color: var(--px-color-text-muted);

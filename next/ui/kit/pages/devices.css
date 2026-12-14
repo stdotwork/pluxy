@@ -42,7 +42,60 @@
 
   .devices-choice {
     display: grid;
+    gap: calc(var(--s) * 3);
+  }
+
+  .devices-choice-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--s) * 3);
+  }
+
+  .devices-choice-text {
+    display: grid;
+    flex: 1 1 18rem;
     gap: calc(var(--s) * 0.5);
+    min-width: 0;
+  }
+
+  .devices-link-form {
+    display: grid;
+    gap: calc(var(--s) * 3);
+    max-width: 34rem;
+  }
+
+  .devices-nearby {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .devices-nearby > legend {
+    padding: 0;
+    margin-bottom: calc(var(--s) * 1.5);
+  }
+
+  .devices-nearby-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 2);
+  }
+
+  .devices-waiting {
+    display: grid;
+    justify-items: start;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .devices-error {
+    color: var(--px-tone-bad-text);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
   }
 
   .devices-open {

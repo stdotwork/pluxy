@@ -16,6 +16,7 @@ const t = strings("accounts.words", {
   signInWith: "a sign-in with {provider}",
   apiKey: "an API key",
   inSettingsFile: "{kind}, set in pluxy's settings file",
+  fromHome: "{kind}, from your home",
   first: "First among {provider} accounts",
   backup: "Backup {count}",
   tooLong: "Use at most 64 characters.",
@@ -61,7 +62,7 @@ export type BatchAction = "turnOn" | "turnOff" | "clearCooldown" | "remove";
 
 export function batchTargets(selected: Account[], action: BatchAction): Account[] {
   if (action !== "remove") return selected;
-  return selected.filter((a) => a.source !== "config");
+  return selected.filter((a) => a.source === "login");
 }
 
 export function orderWord(a: Account, all: Account[]): string {
@@ -78,7 +79,9 @@ export function signsInWith(a: Account): string {
       : a.kind === "api_key"
         ? t("apiKey")
         : (a.kind ?? "");
-  return a.source === "config" ? t("inSettingsFile", { kind }) : kind;
+  if (a.source === "config") return t("inSettingsFile", { kind });
+  if (a.source === "home") return t("fromHome", { kind });
+  return kind;
 }
 
 export interface Line {

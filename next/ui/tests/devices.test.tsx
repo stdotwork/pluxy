@@ -3,7 +3,9 @@ import { act } from "preact/test-utils";
 import { type Account, api, type DeviceRemoved, type DevicesReply, type LinkStatus } from "../kit/api";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
-import type { Feature, Host, Method, Reply } from "../kit/host";
+import { homeLinkStatus } from "../kit/homeLink";
+import type { Feature, Host, Method, NearbyHome, Reply } from "../kit/host";
+import { endedText } from "../kit/pages/deviceLink";
 import { DevicesPage } from "../kit/pages/devices";
 import {
   devicesMode,
@@ -47,6 +49,24 @@ const laptop = {
   address: "192.168.1.30",
 };
 
+const server = {
+  core_id: "b".repeat(32),
+  name: "server",
+  address: "http://192.168.1.20:7589",
+  version: "1.4.0",
+};
+
+const linked: LinkStatus = {
+  state: "linked",
+  core_id: "c".repeat(32),
+  name: "laptop",
+  home: server,
+  match: "amber-otter-maple",
+  linked_at: EARLIER,
+  connection: "online",
+  since: EARLIER,
+};
+
 const request = {
   id: "req1",
   core_id: "e".repeat(32),
@@ -72,6 +92,9 @@ function world(opts: {
   listen?: string;
   removed?: DeviceRemoved;
   accounts?: Account[];
+  linkError?: { status: number; code: string; message: string };
+  homeTold?: boolean;
+  nearby?: NearbyHome[];
 }) {
   const calls: Call[] = [];
   const state = { devices: opts.devices, link: opts.link ?? none };
@@ -101,6 +124,30 @@ function world(opts: {
         state.devices = { ...state.devices, requests: [] };
         return reply<T>(204);
       }
+      if (method === "POST" && path === "/link") {
+        if (opts.linkError) {
+          const e = opts.linkError;
+          return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
+        }
+        state.link = {
+          ...state.link,
+          state: "waiting",
+          home: server,
+          match: "amber-otter-maple",
+          expires_at: LATER,
+        };
+        return reply<T>(202, state.link);
+      }
+      if (method === "DELETE" && path === "/link") {
+        const was = state.link;
+        state.link = {
+          state: "none",
+          core_id: was.core_id,
+          name: was.name,
+          ended: { why: "unlinked", at: new Date().toISOString(), home: server, message: "unlinked here" },
+        };
+        return reply<T>(200, { ...state.link, home_told: opts.homeTold ?? true });
+      }
       if (method === "DELETE" && path.startsWith("/devices/")) {
         state.devices = { ...state.devices, devices: [] };
         return reply<T>(200, opts.removed ?? { device: laptop });
@@ -113,6 +160,7 @@ function world(opts: {
     prefs: { get: () => null, set: () => {} },
     features: new Set<Feature>(),
     address: opts.address ?? "http://192.168.1.20:7589",
+    homesNearby: opts.nearby ? async () => opts.nearby ?? [] : undefined,
     events: (_types, on) => {
       stream.on = on;
       return () => {
@@ -152,7 +200,19 @@ function world(opts: {
     await settle();
   };
   const reads = (path: string) => calls.filter((c) => c.method === "GET" && c.path === path).length;
-  return { calls, state, mount, emit, click, reads, toasts };
+  const type = async (node: FakeNode, value: string) => {
+    node.value = value;
+    await act(async () => {
+      node.dispatchEvent(new Event("input"));
+    });
+  };
+  const submit = async (node: FakeNode) => {
+    await act(async () => {
+      node.dispatchEvent(new Event("submit"));
+    });
+    await settle();
+  };
+  return { calls, state, mount, emit, click, reads, toasts, type, submit };
 }
 
 test("a pluxy is a device once it asked a home, a home once it takes requests or has devices, else standalone", () => {
@@ -364,4 +424,149 @@ test("a home with devices and no accounts says there is nothing to lend yet", as
   const w = world({ devices: { ...standalone(), devices: [laptop] } });
   const m = await w.mount();
   expect(m.text()).toContain("This pluxy has no accounts to lend yet.");
+});
+
+test("linking to a home asks with the address and name, then shows the phrase while it waits", async () => {
+  const w = world({ devices: standalone(), link: { ...none, name: "laptop" } });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const [address, name] = all(m.root, "input");
+  await w.submit(all(m.root, "form")[0] as FakeNode);
+  expect(m.text()).toContain("Give your home's address.");
+  expect(w.calls.some((c) => c.method === "POST" && c.path === "/link")).toBe(false);
+  expect(name?.attributes.find((a) => a.name === "placeholder")?.value).toBe("laptop");
+  await w.type(address as FakeNode, " 192.168.1.20 ");
+  await w.type(name as FakeNode, "work laptop");
+  await w.submit(all(m.root, "form")[0] as FakeNode);
+  expect(w.calls.find((c) => c.method === "POST" && c.path === "/link")?.body).toEqual({
+    address: "192.168.1.20",
+    name: "work laptop",
+  });
+  expect(m.text()).toContain("amber-otter-maple");
+  expect(m.text()).toContain("Waiting for server to approve");
+  expect(m.text()).toContain("pluxy device approve amber-otter-maple");
+  await w.click(button(m.root, "Cancel request"));
+  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
+  expect(m.text()).toContain("This pluxy was unlinked from server");
+});
+
+test("a home that takes no requests, or that nothing answers at, is said in plain words", async () => {
+  for (const [code, says] of [
+    ["link_closed", "That pluxy is not taking link requests now."],
+    ["home_unreachable", "Nothing answered at that address."],
+    ["invalid_request", "plain http goes only to this computer"],
+  ] as const) {
+    const w = world({
+      devices: standalone(),
+      linkError: {
+        status: code === "home_unreachable" ? 502 : 400,
+        code,
+        message: "plain http goes only to this computer",
+      },
+    });
+    const m = await w.mount();
+    await w.click(button(m.root, "Link to a home"));
+    await w.type(all(m.root, "input")[0] as FakeNode, "example.com");
+    await w.submit(all(m.root, "form")[0] as FakeNode);
+    expect(m.text()).toContain(says);
+    await m.unmount();
+  }
+});
+
+test("the app offers the pluxy machines it finds on the tailnet as the address", async () => {
+  const w = world({
+    devices: standalone(),
+    nearby: [{ name: "server", address: "https://server.tail1234.ts.net" }],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Look on Tailscale"));
+  await w.click(button(m.root, "server"));
+  expect(all(m.root, "input")[0]?.value).toBe("https://server.tail1234.ts.net");
+});
+
+test("the panel offers no tailnet lookup", async () => {
+  const w = world({ devices: standalone() });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  expect(m.text()).not.toContain("Look on Tailscale");
+});
+
+test("a linked device shows its home, the connection and when it linked, and Unlink asks first", async () => {
+  const w = world({ devices: standalone(), link: linked });
+  const m = await w.mount();
+  expect(m.text()).toContain("Your home");
+  expect(m.text()).toContain("server");
+  expect(m.text()).toContain("Online");
+  expect(m.text()).toContain("At http://192.168.1.20:7589");
+  expect(m.text()).toContain("Linked 5m ago");
+  expect(m.text()).not.toContain("Let your other computers link");
+  await w.click(button(m.root, "Unlink"));
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await w.click(button(m.root, "Yes, unlink"));
+  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
+  expect(m.text()).toContain("Let your other computers link");
+  expect(m.text()).not.toContain("could not be reached");
+});
+
+test("an offline device says the last error, and an unlink the home did not hear says so", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline", last_error: "the home cannot be reached: connection refused" },
+    homeTold: false,
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Offline");
+  expect(m.text()).toContain("Last error: the home cannot be reached: connection refused");
+  await w.click(button(m.root, "Unlink"));
+  await w.click(button(m.root, "Yes, unlink"));
+  expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
+});
+
+test("why the last link ended is said on a standalone pluxy", () => {
+  const at = EARLIER;
+  const cases = [
+    [{ why: "unlinked_by_home", at, home: server }, "endedUnlinkedByHome"],
+    [{ why: "unlinked", at, home: server, message: "the link request was withdrawn here" }, "endedWithdrawn"],
+    [{ why: "unlinked", at, home: server, message: "unlinked here" }, "endedUnlinked"],
+    [{ why: "declined", at, home: server }, "endedDeclined"],
+    [{ why: "expired", at, home: server }, "endedExpired"],
+    [{ why: "failed", at, home: server, message: "disk full" }, "endedFailed"],
+  ] as const;
+  for (const [ended, key] of cases) expect(endedText(ended).key).toBe(key);
+  expect(endedText({ why: "failed", at, message: "disk full" })).toEqual({
+    home: "",
+    key: "endedFailed",
+    message: "disk full",
+  });
+});
+
+test("a standalone pluxy that a home declined shows it", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...none, ended: { why: "declined", at: EARLIER, home: server } },
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("server declined the link request 5m ago.");
+});
+
+test("the sidebar says this pluxy is a device of its home, with the connection", () => {
+  expect(homeLinkStatus(none)).toBeUndefined();
+  expect(homeLinkStatus(undefined)).toBeUndefined();
+  expect(homeLinkStatus(linked)).toEqual({
+    state: "running",
+    word: "Device of server",
+    where: "Online",
+    address: "http://192.168.1.20:7589",
+    href: "#/settings/devices",
+  });
+  expect(homeLinkStatus({ ...linked, connection: "connecting" })?.state).toBe("unknown");
+  expect(homeLinkStatus({ ...linked, connection: "offline" })).toMatchObject({
+    state: "down",
+    where: "Offline",
+  });
+  expect(homeLinkStatus({ ...none, state: "waiting", home: server })).toMatchObject({
+    word: "Asked server to link",
+    where: "Approve it there",
+  });
 });

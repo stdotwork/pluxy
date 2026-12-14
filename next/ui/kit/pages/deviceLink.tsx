@@ -1,0 +1,333 @@
+import { useState } from "preact/hooks";
+import type { LinkEnded, LinkStatus, UnlinkReply } from "../api/devices";
+import { StateChip } from "../base";
+import type { NearbyHome, Reply } from "../host";
+import { usePrivacy } from "../privacy";
+import { rich, strings } from "../strings";
+import { Button, ConfirmButton, Notice, Time, useKit } from "../ui";
+import { connectionTone, homeName } from "./devices.helpers";
+import { SettingGroup } from "./settingGroup";
+
+const t = strings("deviceLink", {
+  linkTo: "Link to a home",
+  address: "Your home's address",
+  addressAbout:
+    "As pluxy link takes it: http://host:port, https://host, or host:port, where http and port 7589 are the default.",
+  addressPlaceholder: "http://192.168.1.20:7589",
+  name: "Name for this computer",
+  nameAbout: "How your home lists it. Leave empty to use {name}.",
+  ask: "Ask to link",
+  cancel: "Cancel",
+  nearby: "pluxy on your tailnet",
+  look: "Look on Tailscale",
+  noneNearby: "No other pluxy on your tailnet answered. Type your home's address.",
+  lookFailed: "Could not look on Tailscale. Type your home's address.",
+  nearbyUse: "Use {name}",
+  needsAddress: "Give your home's address.",
+  closed:
+    "That pluxy is not taking link requests now. On it, open Settings, Devices, choose Let a device link, then ask again.",
+  unreachable:
+    "Nothing answered at that address. Check it, and that your home runs and this computer can reach it.",
+  waitingTitle: "Waiting for your home",
+  waitingFor: "Waiting for {home} to approve",
+  waitingHow:
+    "On {home}, open Settings, Devices and check that it shows the same three words, then approve it. Or run {command} there.",
+  expires: "Expires {time}",
+  cancelRequest: "Cancel request",
+  yourHome: "Your home",
+  homeAt: "At {address}",
+  online: "Online",
+  connecting: "Connecting",
+  offline: "Offline",
+  since: "since {time}",
+  linkedSince: "Linked {time}",
+  lastError: "Last error: {error}",
+  homeVersion: "pluxy {version}",
+  usesAccounts: "This pluxy uses your home's accounts and sends its requests straight to the providers.",
+  unlink: "Unlink",
+  unlinkQuestion: "Unlink from {home}? This pluxy stops using its accounts at once.",
+  notTold:
+    "{home} could not be reached, so it still lists this pluxy as a device. Remove it there in Settings, Devices.",
+  endedUnlinkedByHome: "{home} unlinked this pluxy {time}.",
+  endedUnlinked: "This pluxy was unlinked from {home} {time}.",
+  endedWithdrawn: "The link request to {home} was withdrawn {time}.",
+  endedDeclined: "{home} declined the link request {time}.",
+  endedExpired: "The link request to {home} expired {time}, before anyone approved it.",
+  endedFailed: "Linking to {home} failed {time}: {message}",
+});
+
+type Run = (call: () => Promise<Reply<unknown>>) => Promise<Reply<unknown> | undefined>;
+
+function useLinkRun(reload: () => void): { error?: string; busy: boolean; run: Run; clear(): void } {
+  const { unauthorized } = useKit();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const run: Run = async (call) => {
+    setError(undefined);
+    setBusy(true);
+    const r = await call();
+    setBusy(false);
+    if (r.status === 401) {
+      unauthorized();
+      return undefined;
+    }
+    if (r.status >= 300 || r.status === 0) setError(linkErrorText(r));
+    reload();
+    return r;
+  };
+  return { error, busy, run, clear: () => setError(undefined) };
+}
+
+const isUnlinkReply = (body: unknown): body is UnlinkReply =>
+  typeof body === "object" && body !== null && "home_told" in body && typeof body.home_told === "boolean";
+
+export function linkErrorText(r: Reply<unknown>): string {
+  switch (r.error?.code) {
+    case "link_closed":
+      return t("closed");
+    case "home_unreachable":
+      return t("unreachable");
+    default:
+      return r.error?.message ?? `HTTP ${r.status}`;
+  }
+}
+
+export function endedText(e: LinkEnded): { home: string; message?: string; key: Parameters<typeof t>[0] } {
+  const home = homeName(e.home);
+  switch (e.why) {
+    case "unlinked_by_home":
+      return { home, key: "endedUnlinkedByHome" };
+    case "unlinked":
+      return { home, key: e.message?.includes("withdrawn") ? "endedWithdrawn" : "endedUnlinked" };
+    case "declined":
+      return { home, key: "endedDeclined" };
+    case "expired":
+      return { home, key: "endedExpired" };
+    case "failed":
+      return { home, key: "endedFailed", message: e.message };
+    default: {
+      const _exhaustive: never = e.why;
+      return _exhaustive;
+    }
+  }
+}
+
+export function EndedNotice(props: { ended: LinkEnded }) {
+  const p = usePrivacy();
+  const e = endedText(props.ended);
+  const tone = props.ended.why === "failed" || props.ended.why === "declined" ? "warn" : "muted";
+  return (
+    <Notice tone={tone}>
+      {rich(t(e.key, { home: e.home, message: p.text(e.message ?? "") }), {
+        time: <Time value={props.ended.at} />,
+      })}
+    </Notice>
+  );
+}
+
+type Look =
+  | { phase: "idle" }
+  | { phase: "looking" }
+  | { phase: "done"; homes: NearbyHome[] }
+  | { phase: "failed" };
+
+function NearbyHomes(props: { find: () => Promise<NearbyHome[]>; pick: (address: string) => void }) {
+  const [look, setLook] = useState<Look>({ phase: "idle" });
+  const run = async () => {
+    setLook({ phase: "looking" });
+    try {
+      setLook({ phase: "done", homes: await props.find() });
+    } catch {
+      setLook({ phase: "failed" });
+    }
+  };
+  return (
+    <fieldset class="devices-nearby">
+      <legend class="label">{t("nearby")}</legend>
+      <div class="devices-nearby-list">
+        {look.phase === "done" &&
+          look.homes.map((h) => (
+            <Button
+              key={h.address}
+              label={t("nearbyUse", { name: h.name })}
+              onClick={() => props.pick(h.address)}
+            >
+              {h.name}
+            </Button>
+          ))}
+        {look.phase !== "done" && (
+          <Button variant="ghost" busy={look.phase === "looking"} onClick={run}>
+            {t("look")}
+          </Button>
+        )}
+      </div>
+      {look.phase === "done" && look.homes.length === 0 && (
+        <span class="devices-muted">{t("noneNearby")}</span>
+      )}
+      {look.phase === "failed" && <span class="devices-muted">{t("lookFailed")}</span>}
+    </fieldset>
+  );
+}
+
+export function LinkToHome(props: { name: string; about: string; link: LinkStatus; reload: () => void }) {
+  const { api, host } = useKit();
+  const [open, setOpen] = useState(false);
+  const [address, setAddress] = useState("");
+  const [name, setName] = useState("");
+  const [missing, setMissing] = useState(false);
+  const act = useLinkRun(props.reload);
+  const head = (
+    <div class="devices-choice-head">
+      <div class="devices-choice-text">
+        <span class="setting-name">{props.name}</span>
+        <span class="setting-description">{props.about}</span>
+      </div>
+      {!open && <Button onClick={() => setOpen(true)}>{t("linkTo")}</Button>}
+    </div>
+  );
+  if (!open) return <div class="setting-piece devices-choice">{head}</div>;
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (!address.trim()) return setMissing(true);
+    setMissing(false);
+    await act.run(() => api.linkToHome(address.trim(), name.trim() || undefined));
+  };
+  return (
+    <div class="setting-piece devices-choice">
+      {head}
+      <form class="devices-link-form" onSubmit={submit}>
+        {host.homesNearby && <NearbyHomes find={host.homesNearby} pick={setAddress} />}
+        <label class="field" data-part="field">
+          <span class="label">{t("address")}</span>
+          <input
+            type="text"
+            spellcheck={false}
+            autocomplete="off"
+            value={address}
+            placeholder={t("addressPlaceholder")}
+            aria-invalid={missing ? "true" : undefined}
+            onInput={(e) => setAddress(e.currentTarget.value)}
+          />
+          <span class="devices-muted">{t("addressAbout")}</span>
+        </label>
+        <label class="field" data-part="field">
+          <span class="label">{t("name")}</span>
+          <input
+            type="text"
+            maxLength={64}
+            value={name}
+            placeholder={props.link.name}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+          <span class="devices-muted">{t("nameAbout", { name: props.link.name })}</span>
+        </label>
+        {missing && <Notice tone="danger">{t("needsAddress")}</Notice>}
+        {act.error && <Notice tone="danger">{act.error}</Notice>}
+        <div class="devices-actions">
+          <Button variant="primary" type="submit" busy={act.busy}>
+            {t("ask")}
+          </Button>
+          <Button
+            onClick={() => {
+              setOpen(false);
+              act.clear();
+              setMissing(false);
+            }}
+          >
+            {t("cancel")}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function NotToldNotice(props: { home: string; dismiss: () => void; dismissLabel: string }) {
+  return (
+    <div class="notice devices-removed" data-tone="warn" role="alert">
+      <span class="devices-removed-text">{t("notTold", { home: props.home })}</span>
+      <Button variant="ghost" onClick={props.dismiss}>
+        {props.dismissLabel}
+      </Button>
+    </div>
+  );
+}
+
+export function DeviceView(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
+  return props.link.state === "waiting" ? (
+    <Waiting link={props.link} reload={props.reload} />
+  ) : (
+    <Linked link={props.link} reload={props.reload} notTold={props.notTold} />
+  );
+}
+
+function Waiting(props: { link: LinkStatus; reload: () => void }) {
+  const { api } = useKit();
+  const act = useLinkRun(props.reload);
+  const l = props.link;
+  const home = homeName(l.home);
+  return (
+    <SettingGroup title={t("waitingTitle")}>
+      <div class="setting-piece devices-waiting">
+        <span class="devices-match">{l.match}</span>
+        <span class="devices-name">{t("waitingFor", { home })}</span>
+        <p class="devices-muted devices-how">
+          {rich(t("waitingHow", { home }), {
+            command: <code class="mono">{`pluxy device approve ${l.match ?? ""}`}</code>,
+          })}
+        </p>
+        {l.expires_at && (
+          <span class="devices-muted">{rich(t("expires"), { time: <Time value={l.expires_at} /> })}</span>
+        )}
+        {act.error && <Notice tone="danger">{act.error}</Notice>}
+        <div class="devices-actions">
+          <Button busy={act.busy} onClick={() => act.run(() => api.unlink())}>
+            {t("cancelRequest")}
+          </Button>
+        </div>
+      </div>
+    </SettingGroup>
+  );
+}
+
+function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
+  const { api } = useKit();
+  const p = usePrivacy();
+  const act = useLinkRun(props.reload);
+  const l = props.link;
+  const home = homeName(l.home);
+  const connection = l.connection ?? "offline";
+  const unlink = async () => {
+    const r = await act.run(() => api.unlink());
+    if (r && r.status < 300 && isUnlinkReply(r.body) && !r.body.home_told) props.notTold(home);
+  };
+  return (
+    <SettingGroup title={t("yourHome")} about={t("usesAccounts")}>
+      <div class="setting-piece devices-device">
+        <div class="devices-device-main">
+          <div class="devices-device-head">
+            <span class="devices-name">{home}</span>
+            <StateChip tone={connectionTone(l.connection)}>{t(connection)}</StateChip>
+            {l.since && (
+              <span class="devices-muted">{rich(t("since"), { time: <Time value={l.since} /> })}</span>
+            )}
+          </div>
+          <span class="devices-meta">
+            {l.home?.address && <span>{t("homeAt", { address: p.text(l.home.address) })}</span>}
+            {l.home?.version && <span>{t("homeVersion", { version: l.home.version })}</span>}
+            {l.linked_at && <span>{rich(t("linkedSince"), { time: <Time value={l.linked_at} /> })}</span>}
+          </span>
+          {connection !== "online" && l.last_error && (
+            <span class="devices-error">{t("lastError", { error: p.text(l.last_error) })}</span>
+          )}
+          {act.error && <Notice tone="danger">{act.error}</Notice>}
+        </div>
+        <div class="devices-actions">
+          <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
+            {t("unlink")}
+          </ConfirmButton>
+        </div>
+      </div>
+    </SettingGroup>
+  );
+}

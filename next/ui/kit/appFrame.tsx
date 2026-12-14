@@ -170,6 +170,7 @@ export function AppFrame(props: {
   extensions: NavLink[];
   extensionsLabel: string;
   status?: CoreStatus;
+  link?: CoreStatus;
   settings?: NavLink;
   head: FrameHead;
   page: string;
@@ -238,6 +239,7 @@ export function AppFrame(props: {
           extensions={props.extensions}
           extensionsLabel={props.extensionsLabel}
           status={props.status}
+          link={props.link}
           settings={props.settings}
           icons={icons}
         />

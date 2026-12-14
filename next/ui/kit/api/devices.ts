@@ -89,6 +89,10 @@ export interface LinkStatus {
   ended?: LinkEnded;
 }
 
+export interface UnlinkReply extends LinkStatus {
+  home_told: boolean;
+}
+
 export const DEVICES_CHANGED = "devices.changed";
 export const LINK_CHANGED = "link.changed";
 
@@ -102,4 +106,7 @@ export const devicesApi = (host: Host) => ({
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
+  linkToHome: (address: string, name?: string) =>
+    host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),
+  unlink: () => host.call<UnlinkReply>("DELETE", "/link"),
 });

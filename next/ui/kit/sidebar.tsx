@@ -115,6 +115,7 @@ export function Sidebar(props: {
   extensions: NavLink[];
   extensionsLabel: string;
   status?: CoreStatus;
+  link?: CoreStatus;
   settings?: NavLink;
   icons: boolean;
 }) {
@@ -172,6 +173,7 @@ export function Sidebar(props: {
         )}
       </div>
       <div class="sb-foot">
+        {props.link && <StatusRow status={props.link} icons={props.icons} />}
         {props.status && <StatusRow status={props.status} icons={props.icons} />}
         {props.settings && (
           <ul class="sb-list">

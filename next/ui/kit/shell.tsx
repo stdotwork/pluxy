@@ -12,6 +12,7 @@ import type { PageDef } from "./destinations";
 import { createEventHub } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
+import { useHomeLink } from "./homeLink";
 import { type Host, markCurrentHost, type Reply } from "./host";
 import { Icon } from "./icons";
 import {
@@ -447,6 +448,7 @@ export function Shell(props: {
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host), [host]);
+  const homeLink = useHomeLink(host, events, signedIn);
 
   const unauthorized = useCallback(() => {
     host.signOut();
@@ -765,6 +767,7 @@ export function Shell(props: {
         extensions={extensionLinks(nav, shown?.kind === "extension" ? shown.entry.page.id : undefined)}
         extensionsLabel={extensionPagesLabel()}
         status={props.status}
+        link={homeLink}
         notice={
           <>
             {mismatch && (

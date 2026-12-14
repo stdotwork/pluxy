@@ -56,6 +56,11 @@ pluxy device approve amber-otter-maple
 request not answered in 10 minutes expires. `pluxy device decline <match>` turns one down, and
 `pluxy link` then exits 6. Ctrl-C while `pluxy link` waits withdraws the request.
 
+The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
+command to run on the device and each waiting request with its match phrase, to approve or decline;
+on the device, Link to a home asks with the home's address and shows the phrase until the home
+answers.
+
 The match phrase is how you tell your device's request from anyone else's: anyone who can reach
 the home while it takes requests can ask, and the home links nothing without a person's approval.
 The home keeps at most 16 requests waiting, at most 4 from one address. A request that carries the

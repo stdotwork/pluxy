@@ -32,6 +32,11 @@ export type Feature =
   | "httpOnly"
   | "followsCoreAddress";
 
+export interface NearbyHome {
+  name: string;
+  address: string;
+}
+
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>>;
   signedIn(): boolean;
@@ -46,6 +51,7 @@ export interface Host {
   address?: string;
   restartCore?(): Promise<void>;
   saveFile?(name: string, text: string): Promise<string>;
+  homesNearby?(): Promise<NearbyHome[]>;
   upload?<T>(path: string, data: Blob): Promise<Reply<T>>;
   stream?(path: string, body: unknown, on: (line: unknown) => void, signal: AbortSignal): Promise<StreamEnd>;
   events?(
