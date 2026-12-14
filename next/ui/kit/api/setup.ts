@@ -4,6 +4,8 @@ import { one } from "./path";
 
 export type SetupClientState = "not-configured" | "configured" | "needs-update" | "refused" | "unchecked";
 
+export type AgentToolsState = "on" | "off" | "unsupported";
+
 export interface SetupClient {
   id: string;
   name: string;
@@ -13,6 +15,7 @@ export interface SetupClient {
   state: SetupClientState;
   can_connect?: boolean;
   connected_by_pluxy?: boolean;
+  agent_tools?: AgentToolsState;
 }
 
 export interface ClientConnectionFile {
@@ -28,6 +31,7 @@ export interface ClientConnection {
   key_removed?: boolean;
   model?: string;
   replaced?: ClientModelChange[];
+  agent_tools_problem?: string;
 }
 
 export interface ClientModelChange {
@@ -241,10 +245,11 @@ export const setupApi = (host: Host) => ({
     const query = [keyId && `key_id=${one(keyId)}`, model && `model=${one(model)}`].filter(Boolean).join("&");
     return host.call<ClientPaste>("GET", `/setup/clients/${one(id)}/paste${query ? `?${query}` : ""}`);
   },
-  connectClient: (id: string, label?: string, model?: string) => {
-    const body: { label?: string; model?: string } = {};
-    if (label) body.label = label;
-    if (model) body.model = model;
+  connectClient: (id: string, o: { label?: string; model?: string; agentTools?: boolean } = {}) => {
+    const body: { label?: string; model?: string; agent_tools?: boolean } = {};
+    if (o.label) body.label = o.label;
+    if (o.model) body.model = o.model;
+    if (o.agentTools !== undefined) body.agent_tools = o.agentTools;
     return host.call<ClientConnection>(
       "POST",
       `/setup/clients/${one(id)}/connect`,
@@ -253,6 +258,8 @@ export const setupApi = (host: Host) => ({
   },
   claudeCodeModels: (settings: unknown) =>
     host.call<ClaudeCodeModels>("POST", "/setup/clients/claude-code/models", { settings }),
+  setAgentTools: (id: string, on: boolean) =>
+    host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/agent-tools`, { on }),
   useSignIn: (from: string) => host.call<SignInMoved>("POST", `/setup/sign-ins/${one(from)}/use`),
   disconnectClient: (id: string) =>
     host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/disconnect`),

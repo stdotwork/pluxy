@@ -78,3 +78,11 @@ export function withKey(content: string, placeholder: string, value?: string): s
 }
 
 export const MODEL_PLACEHOLDER = "<model-id>";
+
+export type AgentTools = { kind: "none" } | { kind: "choice" } | { kind: "set"; on: boolean };
+
+export function agentToolsOf(client: Pick<SetupClient, "agent_tools" | "connected_by_pluxy">): AgentTools {
+  if (client.agent_tools !== "on" && client.agent_tools !== "off") return { kind: "none" };
+  if (client.connected_by_pluxy === true) return { kind: "set", on: client.agent_tools === "on" };
+  return { kind: "choice" };
+}

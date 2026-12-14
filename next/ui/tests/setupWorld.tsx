@@ -146,6 +146,10 @@ export function world(init: WorldInit = {}) {
       if (!found) return { status: 404, error: { code: "not_found", message: "no such tool" } };
       found.state = "configured";
       found.connected_by_pluxy = true;
+      if (found.agent_tools === "on" || found.agent_tools === "off") {
+        const asked = (call.body as { agent_tools?: boolean } | undefined)?.agent_tools;
+        found.agent_tools = (asked ?? true) ? "on" : "off";
+      }
       return ok({ client: structuredClone(found), files: [{ path: found.config, change: "changed" }] });
     }
     if (method === "POST" && path === "/setup/done") {
