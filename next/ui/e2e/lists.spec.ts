@@ -50,7 +50,7 @@ const event = (n: number) => ({
 const NAV_LAYOUTS: [string, string][] = [
   ["sidebar", "sidebar"],
   ["rail", "rail"],
-  ["top", "sidebar"],
+  ["top", "top"],
 ];
 
 for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
