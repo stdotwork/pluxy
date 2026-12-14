@@ -133,7 +133,11 @@ func TestConnectDisconnectEveryTool(t *testing.T) {
 			h, _ := startManagementCore(t, servingCore)
 			installClientTools(t, h, tc.crate)
 			for rel, content := range tc.original {
-				writeTestFile(t, filepath.Join(home, filepath.FromSlash(rel)), content)
+				p := filepath.Join(home, filepath.FromSlash(rel))
+				writeTestFile(t, p, content)
+				if err := os.Chmod(p, 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if code, _, body := connectCall(t, h, "connect", tc.tool); code != http.StatusOK {
 				t.Fatalf("connect = %d %s", code, body)
@@ -147,8 +151,12 @@ func TestConnectDisconnectEveryTool(t *testing.T) {
 				t.Fatalf("disconnect = %d %s", code, body)
 			}
 			for rel, content := range tc.original {
-				if now, _ := os.ReadFile(filepath.Join(home, filepath.FromSlash(rel))); string(now) != content {
+				p := filepath.Join(home, filepath.FromSlash(rel))
+				if now, _ := os.ReadFile(p); string(now) != content {
 					t.Errorf("%s after disconnect = %q, want %q", rel, now, content)
+				}
+				if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o644 {
+					t.Errorf("%s after disconnect has mode %v (%v), want -rw-r--r-- as it had", rel, fi.Mode().Perm(), err)
 				}
 			}
 		})

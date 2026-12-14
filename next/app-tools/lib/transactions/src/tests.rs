@@ -1095,7 +1095,7 @@ fn modes_are_masked_and_kept_through_removal() {
 }
 
 #[test]
-fn apply_makes_the_file_owner_only_and_clear_keeps_that() {
+fn apply_makes_the_file_owner_only_and_clear_puts_the_mode_back() {
     let t = Tmp::new();
     let (a, _, mem, data) = two(&t);
     chmod(&a, 0o644);
@@ -1114,7 +1114,15 @@ fn apply_makes_the_file_owner_only_and_clear_keeps_that() {
     let o = tx.clear("s", &p, &Json, &mut none).unwrap();
     assert_eq!(o["outcome"], "cleared");
     assert!(!read(&a).unwrap().contains("\"key\""));
+    let put_back = if cfg!(unix) { 0o644 } else { 0o600 };
+    assert_eq!(mode_of(&a), put_back);
+    let p = pins(&tx, "s", &[Selection::File(a.clone())]);
+    tx.apply("s", &p, &values(json!({"key": "k"})), &Json, &mut none)
+        .unwrap();
     assert_eq!(mode_of(&a), 0o600);
+    let p = pins(&tx, "s", &[Selection::File(a.clone())]);
+    tx.restore("s", &p, &mut none).unwrap();
+    assert_eq!(mode_of(&a), put_back);
     let p = pins(&tx, "s", &[Selection::File(a.clone())]);
     tx.apply("s", &p, &values(json!({"key": "k"})), &Json, &mut none)
         .unwrap();
