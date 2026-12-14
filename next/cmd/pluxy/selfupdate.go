@@ -93,6 +93,9 @@ func printCoreUpdate(x *invocation, v management.CoreUpdate) {
 	case v.Newer:
 		x.printf("pluxy update installs it.\n")
 	}
+	if v.Last != nil && v.Last.Reason != "" && v.Last.To == v.Version {
+		x.printf("pluxy went back from %s to %s by itself on %s: %s.\n", x.cell(v.Last.From), x.cell(v.Last.To), v.Last.At.Local().Format("2006-01-02 15:04"), x.cell(v.Last.Reason))
+	}
 	if v.Previous != "" {
 		x.printf("pluxy update --rollback goes back to %s.\n", x.cell(v.Previous))
 	}
@@ -119,7 +122,11 @@ func followCoreUpdate(x *invocation, task *management.CoreUpdateTask) error {
 				})
 			}
 		case err == nil && task != nil && v.Version != task.To:
-			return changeRefused{fmt.Sprintf("core came back as pluxy %s, not %s: the new version did not start, so the earlier one runs again", v.Version, task.To)}
+			why := "the new version did not start"
+			if v.Last != nil && v.Last.Reason != "" && v.Last.From == task.To {
+				why = v.Last.Reason
+			}
+			return changeRefused{fmt.Sprintf("core came back as pluxy %s, not %s: %s, so the earlier one runs again", v.Version, task.To, why)}
 		case err == nil && task != nil:
 			return printJSONOr(x, v, func() {
 				if task.Action == management.CoreUpdateActionRollback {
@@ -162,7 +169,13 @@ func localSelfUpdate(x *invocation) error {
 			return changeRefused{err.Error()}
 		}
 	}
-	in, err := selfupdate.Find(program, version)
+	find := selfupdate.Find
+	if x.opts.rollback {
+		find = func(program, version string) (*selfupdate.Install, error) {
+			return selfupdate.FindForRollback(x.ctx, program, version)
+		}
+	}
+	in, err := find(program, version)
 	var not *selfupdate.NotUpdatable
 	if errors.As(err, &not) && !x.opts.check {
 		return &management.APIError{Status: http.StatusConflict, Code: string(not.Reason), Message: not.Why}
@@ -176,7 +189,7 @@ func localSelfUpdate(x *invocation) error {
 		if err != nil {
 			return changeRefused{err.Error()}
 		}
-		return localDone(x, management.CoreUpdateActionRollback, version, to)
+		return localDone(x, management.CoreUpdateActionRollback, in.Version, to)
 	}
 	if !selfupdate.ReleaseVersion(version) {
 		return &management.APIError{Status: http.StatusConflict, Code: string(selfupdate.ReasonSourceBuild), Message: "this pluxy is version " + version + ", built from source, not a release: there is no release to compare it with"}

@@ -38,6 +38,7 @@ type selfUpdateRecord struct {
 	Latest     string                     `json:"latest,omitempty"`
 	CheckError string                     `json:"check_error,omitempty"`
 	Last       *management.CoreUpdateDone `json:"last,omitempty"`
+	Note       string                     `json:"note,omitempty"`
 }
 
 type selfUpdater struct {
@@ -72,6 +73,43 @@ func newSelfUpdater(stateDir, program string) *selfUpdater {
 	}
 	u.file.load(&u.rec)
 	return u
+}
+
+func RecordUndone(configPath string, u selfupdate.Undone, reason string) {
+	f := &stateFile{path: filepath.Join(StateDir(configPath), selfUpdateFileName), version: 1, what: "pluxy update check"}
+	var rec selfUpdateRecord
+	f.load(&rec)
+	rec.Last = &management.CoreUpdateDone{Action: management.CoreUpdateActionRollback, From: u.From, To: u.To, At: u.At, Reason: reason}
+	rec.Note = undoneText(*rec.Last)
+	f.save(rec)
+}
+
+func undoneText(d management.CoreUpdateDone) string {
+	return "warning: pluxy went back from " + d.From + " to " + d.To + " by itself on " + d.At.Local().Format("2006-01-02 15:04") + ": " + d.Reason
+}
+
+func (u *selfUpdater) undoneNotice() string {
+	if u == nil {
+		return ""
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if d := u.rec.Last; d != nil && d.Reason != "" && d.To == u.version {
+		return undoneText(*d)
+	}
+	return ""
+}
+
+func (u *selfUpdater) logNote() {
+	u.mu.Lock()
+	note := u.rec.Note
+	u.rec.Note = ""
+	rec := u.rec
+	u.mu.Unlock()
+	if note != "" {
+		log.Print(note)
+		u.file.save(rec)
+	}
 }
 
 func (c *Core) UpdateRestartAsked() <-chan Restart { return c.self.restart }
@@ -212,6 +250,7 @@ func (c *Core) startSelfUpdate() {
 	if err := selfupdate.Recover(c.self.program, c.self.version); err != nil {
 		log.Printf("pluxy update: %v", err)
 	}
+	c.self.logNote()
 	if c.opts.SafeMode {
 		return
 	}

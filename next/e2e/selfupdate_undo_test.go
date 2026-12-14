@@ -1,0 +1,265 @@
+//go:build unix
+
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	mgmt "github.com/stdotwork/pluxy/next/management"
+)
+
+const exitsAfterStart = "1.3.0"
+
+const exitsAfterStartSource = `package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+func init() {
+	if !slices.Contains(os.Args[1:], "serve") {
+		return
+	}
+	exe, _ := os.Executable()
+	pending := filepath.Join(filepath.Dir(exe), ".pluxy-pending.json")
+	started := func() (bool, bool) {
+		b, err := os.ReadFile(pending)
+		return err == nil, err == nil && !strings.Contains(string(b), ` + "`\"starts\":0`" + `)
+	}
+	there, already := started()
+	switch {
+	case !there:
+		go func() { time.Sleep(2 * time.Second); os.Exit(1) }()
+	case !already:
+		go func() {
+			for {
+				if _, now := started(); now {
+					os.Exit(1)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+	}
+}
+`
+
+var exitsAfterStartBuild sync.Once
+
+func (s *releaseSite) buildExitsAfterStart(t *testing.T) {
+	t.Helper()
+	var err error
+	exitsAfterStartBuild.Do(func() {
+		dir := filepath.Join(s.dir, exitsAfterStart)
+		src := filepath.Join(dir, "exits.go")
+		if err = os.MkdirAll(dir, 0o755); err != nil {
+			return
+		}
+		if err = os.WriteFile(src, []byte(exitsAfterStartSource), 0o644); err != nil {
+			return
+		}
+		var pkg string
+		if pkg, err = filepath.Abs("../cmd/pluxy"); err != nil {
+			return
+		}
+		overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(pkg, "zz_exits_after_start.go"): src}})
+		if err = os.WriteFile(filepath.Join(dir, "overlay.json"), overlay, 0o644); err != nil {
+			return
+		}
+		_, public, _ := strings.Cut(strings.TrimSpace(s.key.Public), "\n")
+		out := filepath.Join(dir, "pluxy")
+		ldflags := "-X github.com/stdotwork/pluxy/next/internal/buildinfo.Version=" + exitsAfterStart +
+			" -X github.com/stdotwork/pluxy/next/internal/selfupdate.Site=" + s.URL + "/o/pluxy" +
+			" -X github.com/stdotwork/pluxy/next/internal/selfupdate.ReleaseKey=" + public
+		cmd := exec.Command("go", "build", "-buildvcs=false", "-overlay", filepath.Join(dir, "overlay.json"), "-ldflags", ldflags, "-o", out, "../cmd/pluxy")
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err = cmd.Run(); err != nil {
+			err = fmt.Errorf("building pluxy %s: %w", exitsAfterStart, err)
+			return
+		}
+		s.mu.Lock()
+		s.builds[exitsAfterStart] = out
+		s.mu.Unlock()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.builds[exitsAfterStart] == "" {
+		t.Fatal("pluxy " + exitsAfterStart + " was not built")
+	}
+}
+
+func undoConfig(t *testing.T) (config, base string) {
+	t.Helper()
+	port := freePort(t)
+	config = filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, config, map[string]any{
+		"listen":         fmt.Sprintf("127.0.0.1:%d", port),
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+	})
+	return config, fmt.Sprintf("http://127.0.0.1:%d", port)
+}
+
+func answersAs(t *testing.T, base, version string, within time.Duration) {
+	t.Helper()
+	c := &runningCore{base: base}
+	deadline := time.Now().Add(within)
+	for {
+		resp, err := http.Get(base + "/healthz")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK && c.version(t) == version {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("core at %s did not answer as pluxy %s within %s", base, version, within)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func checkUndone(t *testing.T, in coreInstall, base string, cli []string, update cliResult) {
+	t.Helper()
+	reason := "pluxy " + exitsAfterStart + " stopped before it had run for 1 minute after the update"
+	if update.code != 6 || !strings.Contains(update.stderr, "core came back as pluxy 1.0.0, not "+exitsAfterStart+": "+reason+", so the earlier one runs again") {
+		t.Errorf("pluxy update to a version that exits after it starts: exit %d\n%s%s", update.code, update.stdout, update.stderr)
+	}
+	if got := programSays(t, in.program); got != "pluxy 1.0.0" {
+		t.Errorf("after the update was undone the install runs %q, want pluxy 1.0.0", got)
+	}
+	if got := programSays(t, filepath.Join(in.dir, "previous", "pluxy")); got != "pluxy "+exitsAfterStart {
+		t.Errorf("after the update was undone previous/ holds %q, want pluxy %s", got, exitsAfterStart)
+	}
+	if _, err := os.Stat(filepath.Join(in.dir, ".pluxy-pending.json")); !os.IsNotExist(err) {
+		t.Errorf("the undone update is still pending: %v", err)
+	}
+	var v mgmt.CoreUpdate
+	(&runningCore{base: base}).get(t, "/update", &v)
+	if v.Last == nil || v.Last.Action != "rollback" || v.Last.From != exitsAfterStart || v.Last.To != "1.0.0" || v.Last.Reason != reason {
+		t.Errorf("GET /update last after the update was undone: %+v", v.Last)
+	}
+	r := runInstalledCLI(t, cli, in.link, "status")
+	if r.code != 0 || !strings.Contains(r.stdout, "warning: pluxy went back from "+exitsAfterStart+" to 1.0.0 by itself on ") || !strings.Contains(r.stdout, reason) {
+		t.Errorf("pluxy status after the update was undone: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	r = runInstalledCLI(t, cli, in.link, "update", "--check")
+	if r.code != 0 || !strings.Contains(r.stdout, "pluxy went back from "+exitsAfterStart+" to 1.0.0 by itself on ") {
+		t.Errorf("pluxy update --check after the update was undone: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
+func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
+	s := fakeReleases(t)
+	s.buildExitsAfterStart(t)
+	in := installRelease(t, s, "1.0.0")
+	s.publish(t, exitsAfterStart, s.archive(t, exitsAfterStart), s.key)
+	t.Cleanup(func() { s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key) })
+	config, base := undoConfig(t)
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+
+	sup := exec.Command(in.link, "service", "run", "--config", config)
+	sup.Env = env
+	if err := sup.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = sup.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		_ = sup.Process.Signal(os.Interrupt)
+		select {
+		case <-exited:
+		case <-time.After(40 * time.Second):
+			_ = sup.Process.Kill()
+			<-exited
+		}
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(config), "logs", "service.log")); err == nil {
+			t.Logf("service.log:\n%s", b)
+		}
+	})
+	answersAs(t, base, "1.0.0", time.Minute)
+	cli := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+
+	update := runInstalledCLI(t, cli, in.link, "update")
+	answersAs(t, base, "1.0.0", time.Minute)
+	checkUndone(t, in, base, cli, update)
+	serviceLog, err := os.ReadFile(filepath.Join(filepath.Dir(config), "logs", "service.log"))
+	if err != nil || !strings.Contains(string(serviceLog), "so pluxy put 1.0.0 back in place and starts it") {
+		t.Errorf("service.log does not say why the update was undone (%v)", err)
+	}
+	var state struct {
+		Restarts int `json:"restarts"`
+	}
+	b, _ := os.ReadFile(filepath.Join(filepath.Dir(config), "logs", "service.json"))
+	if json.Unmarshal(b, &state) != nil || state.Restarts != 1 {
+		t.Errorf("the service started core again %d times (%s), want once: the start after the one that exited goes back", state.Restarts, b)
+	}
+}
+
+func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *testing.T) {
+	s := fakeReleases(t)
+	s.buildExitsAfterStart(t)
+	in := installRelease(t, s, "1.0.0")
+	s.publish(t, exitsAfterStart, s.archive(t, exitsAfterStart), s.key)
+	t.Cleanup(func() { s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key) })
+	config, base := undoConfig(t)
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+	core := startInstalledCore(t, env, in.link, config)
+	cli := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+
+	updated := make(chan cliResult, 1)
+	go func() { updated <- runInstalledCLI(t, cli, in.link, "update") }()
+	deadline := time.Now().Add(2 * time.Minute)
+	for core.cmd.Process.Signal(syscall.Signal(0)) == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the updated core did not exit")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	again := startInstalledCore(t, env, in.link, config)
+	again.logs.waitFor(t, "warning: pluxy "+exitsAfterStart+" stopped before it had run for 1 minute after the update, so pluxy put 1.0.0 back in place and starts it")
+	answersAs(t, base, "1.0.0", time.Minute)
+	checkUndone(t, in, base, cli, <-updated)
+	again.logs.waitFor(t, "warning: pluxy went back from "+exitsAfterStart+" to 1.0.0 by itself on ")
+}
+
+func TestRollbackRunWithTheKeptVersionPutsItBack(t *testing.T) {
+	s := fakeReleases(t)
+	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
+	in := installRelease(t, s, "1.0.0")
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+	env = append(env, "PLUXY_HOME="+t.TempDir())
+	if r := runInstalledCLI(t, env, in.link, "update"); r.code != 0 {
+		t.Fatalf("pluxy update with no core: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	kept := filepath.Join(in.dir, "previous", "pluxy")
+	r := runInstalledCLI(t, env, kept, "update")
+	if r.code != 6 || !strings.Contains(r.stderr, "pluxy update --rollback run with it puts it back in place") {
+		t.Errorf("previous/pluxy update: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	r = runInstalledCLI(t, env, kept, "update", "--rollback")
+	if r.code != 0 || !strings.Contains(r.stdout, "Rolled back pluxy from 1.1.0 to 1.0.0") {
+		t.Fatalf("previous/pluxy update --rollback: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if got := programSays(t, in.link); got != "pluxy 1.0.0" {
+		t.Errorf("the link runs %q after the rollback from previous/, want pluxy 1.0.0", got)
+	}
+	if got := programSays(t, filepath.Join(in.dir, "previous", "pluxy")); got != "pluxy 1.1.0" {
+		t.Errorf("previous/ holds %q after the rollback, want pluxy 1.1.0", got)
+	}
+}

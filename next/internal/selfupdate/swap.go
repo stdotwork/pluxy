@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/private"
 )
@@ -203,6 +204,9 @@ func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
 	if err == nil {
 		err = writePlan(st, p)
 	}
+	if err == nil {
+		err = writePending(in.Dir, pending{From: in.Version, To: r.Version, At: time.Now().UTC()})
+	}
 	if err != nil {
 		return err
 	}
@@ -211,7 +215,7 @@ func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
 			s.kept = true
 			return fmt.Errorf("%w; putting the earlier files back failed too (%v): pluxy update --rollback or the next pluxy update finishes it", err, uerr)
 		}
-		return err
+		return errors.Join(err, clearPending(in.Dir))
 	}
 	return finish(in.Dir, st)
 }
@@ -274,7 +278,10 @@ func Rollback(ctx context.Context, in *Install) (string, error) {
 		}
 		return putBack(err)
 	}
-	return version, finish(in.Dir, st)
+	if err := finish(in.Dir, st); err != nil {
+		return "", err
+	}
+	return version, clearPending(in.Dir)
 }
 
 var ErrNoPrevious = errors.New("no earlier version is kept to go back to")

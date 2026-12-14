@@ -32,6 +32,7 @@ const t = strings("updates.checks", {
   failed: "The {action} did not finish: {error}",
   updated: "Updated from {from} to {to} {when}.",
   rolledBack: "Went back from {from} to {to} {when}.",
+  undone: "pluxy went back from {from} to {to} by itself {when}: {reason}.",
   coreCheck: "Check for new pluxy versions every day",
   coreCheckAbout:
     "Once a day pluxy asks GitHub which release is the newest, and shows it here. It installs nothing until you press Update.",
@@ -175,16 +176,18 @@ function PluxyVersion(props: { children: ComponentChildren }) {
       )}
     </>
   );
+  const last = view.last;
   const lastNotice =
-    !task && view.last ? (
-      <Notice tone="muted">
+    !task && last ? (
+      <Notice tone={last.reason ? "warn" : "muted"}>
         {rich(
-          t(view.last.action === "rollback" ? "rolledBack" : "updated", {
-            from: view.last.from,
-            to: view.last.to,
+          t(last.reason ? "undone" : last.action === "rollback" ? "rolledBack" : "updated", {
+            from: last.from,
+            to: last.to,
+            reason: last.reason ?? "",
             when: "{when}",
           }),
-          { when: when(view.last.at) },
+          { when: when(last.at) },
         )}
       </Notice>
     ) : null;
