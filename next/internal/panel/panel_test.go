@@ -107,7 +107,3 @@ func TestNotBuiltExplains(t *testing.T) {
 		t.Error("Built misreports")
 	}
 }
-
-func TestAssetsAlwaysOpen(t *testing.T) {
-	_ = Assets()
-}

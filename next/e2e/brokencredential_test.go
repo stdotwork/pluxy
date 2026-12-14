@@ -128,6 +128,21 @@ func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
 		!strings.Contains(r.stdout, "broken") || !strings.Contains(r.stdout, badPath) {
 		t.Fatalf("pluxy account list: %s\nwant the broken account with its file", r)
 	}
+	good, err := os.ReadFile(filepath.Join(c.credDir, "work.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changed struct{ Account accountView }
+	if code := manage(t, base, "PATCH", "/accounts/work", map[string]any{"disabled": true}, &changed); code != http.StatusOK || !changed.Account.Disabled {
+		t.Fatalf("PATCH /accounts/work beside a malformed credential file: %d, %+v, want work disabled", code, changed.Account)
+	}
+	if code := manage(t, base, "DELETE", "/accounts/work", nil, nil); code != http.StatusNoContent {
+		t.Fatalf("DELETE /accounts/work beside a malformed credential file: %d", code)
+	}
+	list.Accounts = nil
+	if code := manage(t, base, "GET", "/accounts", nil, &list); code != http.StatusOK || len(list.Accounts) != 1 || list.Accounts[0].ID != "broken" {
+		t.Fatalf("GET /accounts after DELETE of work: %d, %+v, want only broken", code, list.Accounts)
+	}
 	if code := manage(t, base, "DELETE", "/accounts/broken", nil, nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE /accounts/broken: %d", code)
 	}
@@ -136,10 +151,6 @@ func TestBrokenCredentialFileDoesNotStopCore(t *testing.T) {
 	}
 
 	stop()
-	good, err := os.ReadFile(filepath.Join(c.credDir, "work.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fixed := strings.Replace(string(good), `"id": "work"`, `"id": "broken"`, 1)
 	if fixed == string(good) {
 		t.Fatalf("the record file has no id field to rename: %s", good)
