@@ -27,6 +27,7 @@ var laterCommands []string
 var noCommand = []string{
 	"GET /ui",
 	"POST /management-key/rotate",
+	"POST /setup/clients/{id}/models",
 	"PUT /themes/{publisher}/{name}/{theme}",
 	"GET /extensions/{publisher}/{name}/pieces/{piece}",
 }

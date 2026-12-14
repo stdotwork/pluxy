@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  bestServed,
   connectInput,
   fresh,
   fromFile,
@@ -9,9 +8,9 @@ import {
   settingsNote,
   WINDOW_1M,
   WINDOW_DEFAULT,
+  withCoreModels,
   withRoleModel,
   withRoleOneM,
-  withServedModels,
 } from "../src/claudeCodeForm";
 
 describe("form from the file", () => {
@@ -104,123 +103,45 @@ describe("apply allowed", () => {
   });
 });
 
+describe("models core chose", () => {
+  const core = (models: Partial<Record<"opus" | "sonnet" | "haiku" | "fable", string>>, more = {}) => ({
+    models: {
+      opus: "claude-opus-5-5",
+      sonnet: "claude-sonnet-5-5",
+      haiku: "claude-haiku-5-5",
+      fable: "",
+      ...models,
+    },
+    startup_model: "opus",
+    subagent_model: "",
+    ...more,
+  });
+
+  test("the form takes the models core returns", () => {
+    const next = withCoreModels(
+      fresh(),
+      core({ opus: "fake-gpt-1", sonnet: "fake-gpt-1", haiku: "fake-gpt-1" }),
+    );
+    expect(next.models).toEqual({ opus: "fake-gpt-1", sonnet: "fake-gpt-1", haiku: "fake-gpt-1", fable: "" });
+    expect(next.startup).toBe("opus");
+  });
+
+  test("the start and subagent models core returns replace the form's", () => {
+    const next = withCoreModels(fresh(), core({}, { startup_model: "sonnet [1m]", subagent_model: "haiku" }));
+    expect([next.startup, next.subagent]).toEqual(["sonnet [1m]", "haiku"]);
+  });
+
+  test("the form is the same object when core returns what it holds, spaces apart", () => {
+    const f = withRoleModel(fresh(), "opus", " claude-opus-5-5 ");
+    expect(withCoreModels(f, core({}))).toBe(f);
+  });
+});
+
 describe("the settings file in the selected environment", () => {
   test("Claude Code's user settings are in the home of the WSL user, or ~ on this computer", () => {
     expect(settingsNote()).toBe("~/.claude/settings.json");
     expect(settingsNote("/home/alice")).toBe("/home/alice/.claude/settings.json");
     expect(settingsNote("/root")).toBe("/root/.claude/settings.json");
-  });
-});
-
-describe("models pluxy serves", () => {
-  test("the best served model is a Claude one when there is one (Opus first), else the first chat model", () => {
-    expect(bestServed([])).toBeUndefined();
-    expect(bestServed(["fake-gpt-1", "fake-gpt-mini"])).toBe("fake-gpt-1");
-    expect(bestServed(["text-embedding-3", "gpt-image-2", "fake-gpt-1"])).toBe("fake-gpt-1");
-    expect(bestServed(["text-embedding-3"])).toBeUndefined();
-    expect(bestServed(["gpt-6.1-sol", "claude-sonnet-5-5", "claude-opus-5-5"])).toBe("claude-opus-5-5");
-    expect(bestServed(["gpt-6.1-sol", "claude-haiku-5-5", "claude-sonnet-5-5"])).toBe("claude-sonnet-5-5");
-  });
-
-  test("a model of Claude Code's own provider comes before a better match of another provider", () => {
-    expect(bestServed(["claude-opus-5-5", "claude-sonnet-5-5"], ["claude-sonnet-5-5"])).toBe(
-      "claude-sonnet-5-5",
-    );
-    expect(bestServed(["alpha-chat", "claude-opus-5-5"], ["zeta-chat"])).toBe("zeta-chat");
-    expect(bestServed(["claude-opus-5-5", "fake-gpt-1"], [])).toBe("claude-opus-5-5");
-    expect(bestServed(["claude-opus-5-5"], ["text-embedding-3"])).toBe("claude-opus-5-5");
-  });
-
-  test("Claude Code's own names that no account serves are replaced by the best served model", () => {
-    const next = withServedModels(fresh(), ["fake-gpt-1", "fake-gpt-mini"]);
-    expect(next.models).toEqual({ opus: "fake-gpt-1", sonnet: "fake-gpt-1", haiku: "fake-gpt-1", fable: "" });
-    expect(next.startup).toBe("opus");
-  });
-
-  test("a tier no account serves takes the nearest served tier, the more capable one on a tie", () => {
-    const only = (...served: string[]) => withServedModels(fresh(), served).models;
-    expect(only("claude-sonnet-5-5", "fake-gpt-1")).toEqual({
-      opus: "claude-sonnet-5-5",
-      sonnet: "claude-sonnet-5-5",
-      haiku: "claude-sonnet-5-5",
-      fable: "",
-    });
-    expect(only("claude-haiku-5-5")).toEqual({
-      opus: "claude-haiku-5-5",
-      sonnet: "claude-haiku-5-5",
-      haiku: "claude-haiku-5-5",
-      fable: "",
-    });
-    expect(only("claude-opus-5-5", "claude-haiku-5-5")).toEqual({
-      opus: "claude-opus-5-5",
-      sonnet: "claude-opus-5-5",
-      haiku: "claude-haiku-5-5",
-      fable: "",
-    });
-  });
-
-  test("each tier matches the newest served Claude model of that tier, even on a 4.x pool", () => {
-    const only = (...served: string[]) => withServedModels(fresh(), served).models;
-    expect(only("claude-haiku-4-5", "claude-opus-4-6", "claude-sonnet-4-6")).toEqual({
-      opus: "claude-opus-4-6",
-      sonnet: "claude-sonnet-4-6",
-      haiku: "claude-haiku-4-5",
-      fable: "",
-    });
-    expect(
-      only(
-        "claude-3-5-haiku-20241022",
-        "claude-haiku-4-5",
-        "claude-opus-4-5",
-        "claude-opus-4-6-20260115",
-        "claude-opus-4-6",
-        "claude-opus-4-6-thinking",
-        "claude-sonnet-4-5",
-        "claude-sonnet-4-6",
-      ),
-    ).toEqual({
-      opus: "claude-opus-4-6",
-      sonnet: "claude-sonnet-4-6",
-      haiku: "claude-haiku-4-5",
-      fable: "",
-    });
-    expect(only("claude-opus-4-6", "claude-haiku-4-5")).toEqual({
-      opus: "claude-opus-4-6",
-      sonnet: "claude-opus-4-6",
-      haiku: "claude-haiku-4-5",
-      fable: "",
-    });
-  });
-
-  test("tiers prefer models from Claude's own provider when pluxy serves them", () => {
-    const got = withServedModels(
-      fresh(),
-      ["claude-opus-4-6", "claude-sonnet-4-6"],
-      ["claude-sonnet-4-6"],
-    ).models;
-    expect(got).toEqual({
-      opus: "claude-sonnet-4-6",
-      sonnet: "claude-sonnet-4-6",
-      haiku: "claude-sonnet-4-6",
-      fable: "",
-    });
-  });
-
-  test("a model the file names itself stays, served or not", () => {
-    const f = withRoleModel(fresh(), "opus", "my-opus");
-    expect(withServedModels(f, ["claude-sonnet-5-5"]).models).toEqual({
-      opus: "my-opus",
-      sonnet: "claude-sonnet-5-5",
-      haiku: "claude-sonnet-5-5",
-      fable: "",
-    });
-  });
-
-  test("the form is left as it is when an account serves all of its models, or nothing is served", () => {
-    const f = fresh();
-    expect(withServedModels(f, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])).toBe(f);
-    expect(withServedModels(f, [])).toBe(f);
-    expect(withServedModels(f, ["text-embedding-3"])).toBe(f);
   });
 });
 

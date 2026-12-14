@@ -773,6 +773,14 @@ type ClientConnection struct {
 	Replaced   []ClientModelChange    `json:"replaced,omitempty"`
 }
 
+type ClaudeCodeModels struct {
+	Models        map[string]string   `json:"models"`
+	StartupModel  string              `json:"startup_model"`
+	SubagentModel string              `json:"subagent_model"`
+	Replaced      []ClientModelChange `json:"replaced,omitempty"`
+	Preselected   string              `json:"preselected,omitempty"`
+}
+
 type ClientModelChange struct {
 	What string `json:"what"`
 	From string `json:"from"`

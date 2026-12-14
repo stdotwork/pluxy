@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
-import { Notice, PageHead, Switch } from "../../ui/kit/ui";
+import { Notice, PageHead, Switch, useKit } from "../../ui/kit/ui";
 import type { AgentPage } from "./addonItems";
 import { Backups } from "./backups";
 import {
@@ -10,6 +10,7 @@ import {
   type Form,
   fresh,
   fromFile,
+  isRole,
   PACKAGE,
   pickerRows,
   type ReadBack,
@@ -20,10 +21,9 @@ import {
   settingsNote,
   WINDOW_1M,
   WINDOW_DEFAULT,
+  withCoreModels,
   withRoleModel,
   withRoleOneM,
-  withServedModels,
-  withUnservedReplaced,
 } from "./claudeCodeForm";
 import {
   chatGroups,
@@ -32,7 +32,6 @@ import {
   fileDefault,
   ModelInput,
   NumberInput,
-  ownModelNames,
   SaveButton,
   Section,
   StartSection,
@@ -135,30 +134,55 @@ export function ClaudeCodePage() {
   const start = useStart({ s, client: CLIENT, folder: true });
   const shown = useShown();
   const served = servedNames(s);
-  const own = ownModelNames(s, "pluxy/claude");
   const [preselected, setPreselected] = useState<string>();
   const [replaced, setReplaced] = useState<Replaced[]>([]);
-  const servedKey = served ? `${[...served].join("\n")}\0${own.join("\n")}` : "";
+  const { api } = useKit();
+  const servedKey = served ? [...served].join("\n") : "";
+  const [answered, setAnswered] = useState<typeof s.settings>();
+  const asking = !!served && !!s.settings && s.settings.state !== "refused" && answered !== s.settings;
   useEffect(() => {
-    const state = s.settings?.state;
-    if (!served || !state || state === "refused" || JSON.stringify(form) !== JSON.stringify(read)) return;
-    const first = state === "configured" ? form : withServedModels(form, [...served], own);
-    const swap =
-      state === "not-configured"
-        ? { form: first, replaced: [] }
-        : withUnservedReplaced(first, [...served], own);
-    if (swap.form === form) return;
-    setForm(swap.form);
-    setReplaced(swap.replaced);
-    if (state === "configured") return;
-    setRead(swap.form);
-    if (first !== form) setPreselected(first.models.opus);
-  }, [servedKey, s.settings?.state, read]);
+    const settings = s.settings;
+    if (!served || !settings || settings.state === "refused" || form !== read) return;
+    let live = true;
+    api.claudeCodeModels(settings).then(
+      (r) => {
+        if (!live) return;
+        setAnswered(settings);
+        if (!r.body) return;
+        const core = r.body;
+        const next = withCoreModels(form, core);
+        if (next === form) return;
+        setForm((now) => (now === form ? next : now));
+        setReplaced(core.replaced ?? []);
+        if (settings.state === "configured") return;
+        setRead((now) => (now === form ? next : now));
+        if (core.preselected !== undefined) setPreselected(core.preselected);
+      },
+      () => {
+        if (live) setAnswered(settings);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [servedKey, s.settings]);
   const shownAs = (r: Replaced) =>
-    r.what === "startup" ? form.startup : r.what === "subagent" ? form.subagent : form.models[r.what];
+    r.what === "startup"
+      ? form.startup
+      : r.what === "subagent"
+        ? form.subagent
+        : isRole(r.what)
+          ? form.models[r.what]
+          : "";
   const stillReplaced = replaced.filter((r) => shownAs(r) === r.to);
   const whatLabel = (r: Replaced) =>
-    r.what === "startup" ? t("startup") : r.what === "subagent" ? t("subagent") : LABELS[r.what];
+    r.what === "startup"
+      ? t("startup")
+      : r.what === "subagent"
+        ? t("subagent")
+        : isRole(r.what)
+          ? LABELS[r.what]
+          : r.what;
   const edit = (patch: Partial<Form>) => {
     s.setDone(false);
     setForm((f) => ({ ...f, ...patch }));
@@ -197,6 +221,7 @@ export function ClaudeCodePage() {
         facts={[s.found?.version]}
         paths={[path]}
         held={held}
+        choosing={asking}
         form={input}
         lines={
           <>

@@ -362,13 +362,26 @@ func abs(n int) int {
 	return n
 }
 
-func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, own []string, model string) (map[string]any, []management.ClientModelChange, error) {
+type claudeChoice struct {
+	models       map[string]string
+	oneM         map[string]bool
+	startup      string
+	subagent     string
+	window       int
+	pct          int
+	disable      bool
+	changes      []management.ClientModelChange
+	preselected  string
+	preselecting bool
+}
+
+func claudeCodeChoice(settings json.RawMessage, served, own []string, model string) (claudeChoice, error) {
 	var rb claudeReadBack
 	if err := json.Unmarshal(settings, &rb); err != nil {
-		return nil, nil, fmt.Errorf("reading what Claude Code's add-on read back: %w", err)
+		return claudeChoice{}, fmt.Errorf("reading what Claude Code's add-on read back: %w", err)
 	}
 	if rb.State == "refused" {
-		return nil, nil, &errNotOurs{why: rb.Reason}
+		return claudeChoice{}, &errNotOurs{why: rb.Reason}
 	}
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(settings, &fields)
@@ -402,23 +415,27 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 	if rb.AutoCompactPct != nil && *rb.AutoCompactPct != 0 {
 		pct = *rb.AutoCompactPct
 	}
+	choice := claudeChoice{models: models, oneM: oneM, window: window, pct: pct, disable: rb.DisableAutoCompact}
 	if rb.State != "configured" {
+		before := maps.Clone(models)
 		nearestServed(models, served, own, func(r string) bool { return models[r] == claudeDefaultModels[r] })
+		if !maps.Equal(before, models) {
+			choice.preselected, choice.preselecting = models["opus"], true
+		}
 	}
-	var changes []management.ClientModelChange
 	if rb.State != "not-configured" && len(chatNames(served)) > 0 {
 		kept := maps.Clone(models)
 		nearestServed(models, served, own, func(r string) bool { return !claudeServes(served, kept[r]) })
 		for _, r := range claudeRoles {
 			if models[r] != kept[r] {
 				models[r] += strings.TrimPrefix(strings.TrimSpace(kept[r]), bareModel(kept[r]))
-				changes = append(changes, management.ClientModelChange{What: r, From: kept[r], To: models[r]})
+				choice.changes = append(choice.changes, management.ClientModelChange{What: r, From: kept[r], To: models[r]})
 			}
 		}
 		replace := func(what string, m *string) {
 			if !claudeServes(served, *m) {
 				to := keptInPlaceOf(*m, served, own)
-				changes = append(changes, management.ClientModelChange{What: what, From: *m, To: to})
+				choice.changes = append(choice.changes, management.ClientModelChange{What: what, From: *m, To: to})
 				*m = to
 			}
 		}
@@ -430,20 +447,29 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 	if model != "" {
 		startup = model
 	}
+	choice.startup, choice.subagent = startup, subagent
+	return choice, nil
+}
+
+func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, own []string, model string) (map[string]any, []management.ClientModelChange, error) {
+	choice, err := claudeCodeChoice(settings, served, own, model)
+	if err != nil {
+		return nil, nil, err
+	}
 	input := map[string]any{}
 	if createFolder != nil {
 		input["create_folder"] = createFolder
 	}
 	for _, r := range claudeRoles {
-		input[r] = strings.TrimSpace(models[r])
-		input[r+"_1m"] = (r != "fable" || strings.TrimSpace(models[r]) != "") && oneM[r]
+		input[r] = strings.TrimSpace(choice.models[r])
+		input[r+"_1m"] = (r != "fable" || strings.TrimSpace(choice.models[r]) != "") && choice.oneM[r]
 	}
-	input["startup_model"] = strings.TrimSpace(startup)
-	input["subagent_model"] = strings.TrimSpace(subagent)
-	input["max_context_tokens"] = window
-	input["auto_compact_pct"] = pct
-	input["disable_auto_compact"] = rb.DisableAutoCompact
-	return input, changes, nil
+	input["startup_model"] = strings.TrimSpace(choice.startup)
+	input["subagent_model"] = strings.TrimSpace(choice.subagent)
+	input["max_context_tokens"] = choice.window
+	input["auto_compact_pct"] = choice.pct
+	input["disable_auto_compact"] = choice.disable
+	return input, choice.changes, nil
 }
 
 func claudeCodeDiscovers(id string) bool {
