@@ -27,7 +27,11 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 71
+const Minor = 72
+
+// LoginEndMinor is the minor version that adds the login.end frame: core keeps a login's
+// connection open after login.done until it has decided, and sends it how the login ended.
+const LoginEndMinor = 72
 
 // LoginAccessMinor is the minor version that adds what kind of access a login method gives
 // (LoginMethod.Access).
@@ -154,9 +158,13 @@ const (
 	TypeDescribeResult = "describe.result"
 	// TypeLoginInput is a frame core sends during a login call, after the call frame: what the
 	// user entered for the extension's last prompt.
-	TypeLoginInput   = "login.input"
-	TypeLoginPrompt  = "login.prompt"
-	TypeLoginDone    = "login.done"
+	TypeLoginInput  = "login.input"
+	TypeLoginPrompt = "login.prompt"
+	TypeLoginDone   = "login.done"
+	// TypeLoginEnd is a frame core sends after login.done (minor version 72): how the login ended
+	// once core had decided on the grant, in LoginEnd. It is the last frame; core then closes the
+	// connection.
+	TypeLoginEnd     = "login.end"
 	TypeRefreshDone  = "refresh.done"
 	TypeSessionReady = "session.ready"
 	// TypeSessionTurn is a frame core sends on a session: one request, answered with events.
@@ -200,15 +208,16 @@ type SessionInfo struct {
 
 // Call is the first frame core sends on a connection.
 type Call struct {
-	Type    string            `json:"type"`
-	ID      string            `json:"id"`
-	Op      string            `json:"op"`
-	Account *Account          `json:"account,omitempty"`
-	Request *llm.Request      `json:"request,omitempty"`
-	Login   *Login            `json:"login,omitempty"`
-	Input   map[string]string `json:"input,omitempty"`
-	Session *SessionInfo      `json:"session,omitempty"`
-	Raw     json.RawMessage   `json:"raw,omitempty"`
+	Type     string            `json:"type"`
+	ID       string            `json:"id"`
+	Op       string            `json:"op"`
+	Account  *Account          `json:"account,omitempty"`
+	Request  *llm.Request      `json:"request,omitempty"`
+	Login    *Login            `json:"login,omitempty"`
+	Input    map[string]string `json:"input,omitempty"`
+	Session  *SessionInfo      `json:"session,omitempty"`
+	Raw      json.RawMessage   `json:"raw,omitempty"`
+	LoginEnd *LoginEnd         `json:"login_end,omitempty"`
 	// Capture asks a generate, count_tokens or endpoint call, or a session.turn, to report its
 	// upstream exchanges in a diagnostic frame before its terminal event (minor version 13).
 	Capture bool `json:"capture,omitempty"`
@@ -264,6 +273,16 @@ type AttachFrame struct {
 	Result json.RawMessage `json:"result,omitempty"`
 	// Piece is the piece a ui.data frame asks for (minor version 44); its Params are PieceParams.
 	Piece string `json:"piece,omitempty"`
+}
+
+// LoginEnd is how a login ended. State is done (the account is signed in), failed or cancelled.
+// For a failed login Code and Message say why, as the management API's login error does: Code
+// is same_account when the sign-in is for an account core already has, and different_account
+// when it is not for the account being signed in again.
+type LoginEnd struct {
+	State   string `json:"state"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type Login struct {

@@ -935,13 +935,21 @@ func (s *server) login(conn net.Conn, call protocol.Call) {
 	defer cancel()
 	ctx, _ = withUpstreamInfo(ctx, call)
 	ctx = withRedaction(ctx, newRedaction(nil))
-	sess := &LoginSession{inputs: make(chan map[string]string, 1), w: conn}
+	sess := &LoginSession{inputs: make(chan map[string]string, 1), w: conn, ended: make(chan protocol.LoginEnd, 1), closed: make(chan struct{})}
 	go func() {
 		defer cancel()
+		defer close(sess.closed)
 		for {
 			var f protocol.Call
 			if err := protocol.ReadFrame(conn, &f); err != nil {
 				return
+			}
+			if f.Type == protocol.TypeLoginEnd && f.LoginEnd != nil {
+				select {
+				case sess.ended <- *f.LoginEnd:
+				default:
+				}
+				continue
 			}
 			if f.Type != protocol.TypeLoginInput {
 				continue
@@ -975,10 +983,13 @@ func (s *server) login(conn net.Conn, call protocol.Call) {
 		err = &llm.Error{Code: llm.CodeInternal, Message: "the extension's login returned no credential"}
 	}
 	if err != nil {
-		_ = sess.write(protocol.Reply{Event: errorEvent(ctx, err)})
+		ev := errorEvent(ctx, err)
+		_ = sess.write(protocol.Reply{Event: ev})
+		sess.failLogin(ev.Error)
 		return
 	}
 	_ = sess.write(protocol.Reply{Event: llm.Event{Type: protocol.TypeLoginDone}, Grant: grant})
+	sess.finish()
 }
 
 func runLogin(ctx context.Context, h LoginHandler, c LoginCall, s *LoginSession) (g *protocol.Grant, err error) {
@@ -1302,6 +1313,60 @@ type LoginSession struct {
 	w        io.Writer
 	broken   bool
 	tooLarge *llm.Error
+	ended    chan protocol.LoginEnd
+	closed   chan struct{}
+	onEnd    []func(*protocol.LoginEnd)
+}
+
+// loginEndWait is how long a login that has hooks waits for core's login.end frame after
+// login.done.
+const loginEndWait = 10 * time.Second
+
+// OnEnd registers f to run once the login is over: with how core says it ended once core has
+// decided on the grant, or with nil when core sent no outcome (an older core or no answer in time); a login that
+// ended on an error before a grant gets that error as the outcome. A login with a hook keeps its connection to core open
+// after login.done until then, so the hook can still tell the person the outcome. Hooks run in
+// the order registered, on the goroutine that serves the login.
+func (s *LoginSession) OnEnd(f func(*protocol.LoginEnd)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onEnd = append(s.onEnd, f)
+}
+
+func (s *LoginSession) finish() {
+	s.mu.Lock()
+	hooks := s.onEnd
+	s.mu.Unlock()
+	if len(hooks) == 0 {
+		return
+	}
+	var end *protocol.LoginEnd
+	timer := time.NewTimer(loginEndWait)
+	defer timer.Stop()
+	select {
+	case e := <-s.ended:
+		end = &e
+	case <-s.closed:
+	case <-timer.C:
+	}
+	for _, f := range hooks {
+		f(end)
+	}
+}
+
+// failLogin runs the hooks of a login that ended without a grant, with the error it ended on.
+func (s *LoginSession) failLogin(e *llm.Error) {
+	s.mu.Lock()
+	hooks := s.onEnd
+	s.onEnd = nil
+	s.mu.Unlock()
+	end := &protocol.LoginEnd{State: "failed", Code: e.Code, Message: LoginText(e.Message)}
+	if e.Code == llm.CodeCancelled {
+		end.State = "cancelled"
+	}
+	for _, f := range hooks {
+		f(end)
+	}
 }
 
 // Prompt tells the user what to do next. A later prompt replaces an earlier one.

@@ -150,7 +150,7 @@ func TestSubscriptionLoginCatchesRedirect(t *testing.T) {
 	}
 
 	status, page = browse(t, port, redirect, nil)
-	if status != http.StatusOK || page != "Signed in. You can close this window and go back to pluxy.\n" {
+	if status != http.StatusOK || page != "Sign-in received. Go back to pluxy to see how it ended.\n" {
 		t.Errorf("the redirect got %d %q", status, page)
 	}
 	wantSignedIn(t, done)

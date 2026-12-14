@@ -444,3 +444,48 @@ func TestClaudeGatewayKeySignedInAgainStaysAtTheGateway(t *testing.T) {
 		}
 	}
 }
+
+func TestSignInPageSaysWhenTheAccountIsAlreadyAdded(t *testing.T) {
+	srv := claudetest.New(t)
+	base := startClaudeCore(t)
+	subscriptionLogin(t, base, srv, "max")
+
+	var settings map[string]any
+	if err := json.Unmarshal(srv.Settings(""), &settings); err != nil {
+		t.Fatal(err)
+	}
+	delete(settings, "callback_listen")
+	var l struct {
+		Login struct {
+			ID     string `json:"id"`
+			State  string `json:"state"`
+			SameAs string `json:"same_as"`
+			Prompt *struct {
+				URL string `json:"url"`
+			} `json:"prompt"`
+			Error *struct{ Code, Message string } `json:"error"`
+		} `json:"login"`
+	}
+	if code := manage(t, base, "POST", "/accounts", map[string]any{"id": "again", "method": "subscription", "settings": settings}, &l); code != http.StatusAccepted || l.Login.Prompt == nil {
+		t.Fatalf("starting the second sign-in: status %d, %+v", code, l.Login)
+	}
+	redirect := claudetest.SignIn(t, l.Login.Prompt.URL)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Get(redirect)
+	if err != nil {
+		t.Fatalf("the browser could not reach pluxy's callback: %v", err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	manage(t, base, "GET", "/logins/"+l.Login.ID, nil, &l)
+	if l.Login.State != "failed" || l.Login.Error == nil || l.Login.Error.Code != "same_account" || l.Login.SameAs != "max" {
+		t.Fatalf("the second sign-in: %+v, want it failed as the same account as max; page %q", l.Login, page)
+	}
+	for _, want := range []string{"Not added:", "which pluxy already has", "--update-existing", "Update its sign-in"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("the page the browser got is %q, want it to say %q", page, want)
+		}
+	}
+	if strings.Contains(string(page), "Signed in.") {
+		t.Errorf("the page the browser got says signed in: %q", page)
+	}
+}

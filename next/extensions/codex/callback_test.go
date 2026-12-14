@@ -119,7 +119,7 @@ func TestBrowserLoginFallsToTheSecondPort(t *testing.T) {
 		t.Errorf("prompt %+v", p)
 	}
 	back := signInAt(t, p.URL)
-	if status, page := browseBack(t, back); status != http.StatusOK || !strings.HasPrefix(page, "Signed in.") {
+	if status, page := browseBack(t, back); status != http.StatusOK || !strings.HasPrefix(page, "Sign-in received.") {
 		t.Errorf("the callback answered %d %q", status, page)
 	}
 	if r := ended(t, done); r.err != nil || r.grant.Label != codextest.Email {
