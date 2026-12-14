@@ -819,7 +819,7 @@ Send one small request through an account. An account that only shows its quota 
 
 An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now unless `--max-age` lets core return a recent kept reading.
 
-An account with no plan or balance to read, such as an API key of a provider that has plans, has nothing to report: the command prints `no usage to report: <why>` and exits 0 (with `--json`, `{"quota":null,"message":"<why>"}`). A turned-off account is not asked: the command shows the last reading kept, as its `fetched:` line dates it, and with none kept exits 1 saying the account is turned off and giving `pluxy account enable <id>`.
+An account with no plan or balance to read, such as an API key of a provider that has plans, has nothing to report: the command prints `no usage to report: <why>` and exits 0 (with `--json`, `{"quota":null,"message":"<why>"}`). An amount left reads `12.5 credits left` or `$25.00 left`, like the panel's. A turned-off account is not asked: the command shows the last reading kept, as its `fetched:` line dates it, and with none kept exits 1 saying the account is turned off and giving `pluxy account enable <id>`.
 
 | Flag | What it does |
 | --- | --- |
@@ -1279,8 +1279,8 @@ requests packages make through core); `--by account` adds `(no account)` and `--
 `(no provider)` for requests no account or provider took, so the rows add up to the totals; in `--json`
 those requests stay in the totals and in no breakdown group. A second line gives the
 cost: what requests on API keys cost, what requests on subscriptions (sign-in accounts) would have
-cost at the provider's API prices, which the subscription did not charge, how many requests have no
-known price, and the average time to first token. The table has `COST`, `SUB AT API PRICES` and
+cost at the provider's API prices (`$3.10 at API prices, covered by your subscriptions`: the subscription did not charge it), how many requests have no
+known price, and the average time to first token. Money reads as in the panel: `$25.00` with two decimals, more digits only below a cent (`$0.0042`, and `<$0.0001` under that). The table has `COST`, `SUB AT API PRICES` and
 `FIRST TOKEN` (the average) for each row; `COST` says `no price` when no request of the row had a
 known price, and adds how many had none when only some did. Prices and how a cost is worked out:
 [management-api.md](management-api.md#usage).

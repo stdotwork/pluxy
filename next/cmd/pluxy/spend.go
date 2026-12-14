@@ -10,10 +10,19 @@ import (
 )
 
 func usd(v float64) string {
-	if v >= 1 {
-		return fmt.Sprintf("$%.2f", v)
+	switch {
+	case v < 0:
+		return "-" + usd(-v)
+	case v == 0:
+		return "$0.00"
+	case v < 0.0001:
+		return "<$0.0001"
+	case v < 0.01:
+		decimals := 1 - int(math.Floor(math.Log10(v)))
+		return "$" + strconv.FormatFloat(v, 'f', decimals, 64)
 	}
-	return "$" + strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64)
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(v, 'f', 2, 64), ".")
+	return "$" + groupThousands(whole) + "." + frac
 }
 
 func millis(ms *int64) string {
@@ -54,7 +63,7 @@ func priceCell(usdSum float64, unpriced int64) string {
 }
 
 func costLine(t usage.Totals) string {
-	parts := []string{fmt.Sprintf("cost %s on API keys, %s of subscription use at API prices (not charged)", usd(t.CostUSD), usd(t.SubscriptionCostUSD))}
+	parts := []string{fmt.Sprintf("cost %s on API keys, %s at API prices, covered by your subscriptions", usd(t.CostUSD), usd(t.SubscriptionCostUSD))}
 	if t.Unpriced > 0 {
 		verb := "requests have"
 		if t.Unpriced == 1 {

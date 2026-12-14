@@ -17,7 +17,6 @@ const t = strings("parts.cost", {
 const usd = (digits: Intl.NumberFormatOptions) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", ...digits });
 
-const whole = usd({ maximumFractionDigits: 0 });
 const cents = usd({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const small = usd({ maximumSignificantDigits: 2 });
 const smallMoney = (amount: number) =>
@@ -30,10 +29,8 @@ const SMALLEST = 0.0001;
 export function money(amount: number): string {
   if (amount === 0) return cents.format(0);
   if (amount < SMALLEST) return t("under", { amount: smallMoney(SMALLEST) });
-  if (amount >= 1000) return whole.format(amount);
-  if (amount >= 1) return cents.format(amount);
-  const shown = smallMoney(amount);
-  return shown.includes(".") ? shown : cents.format(amount);
+  if (amount >= 0.01) return cents.format(amount);
+  return smallMoney(amount);
 }
 
 export const exactMoney = (amount: number): string => exact.format(amount);
