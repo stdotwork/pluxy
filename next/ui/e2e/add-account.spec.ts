@@ -68,8 +68,12 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
     await expect(tiles).toHaveCount(listed);
   }
   await expect(page.getByRole("main")).not.toContainText("test/alpha");
-  await expect(page.getByText("Have auth files from CLIProxyAPI?")).toBeVisible();
-  await expect(page.getByText("Or bring them from CLIProxyAPI")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("Or bring accounts from CLIProxyAPI")).toBeVisible();
 
   await tile(page, "test/alpha").focus();
   await page.keyboard.press("Enter");
@@ -87,7 +91,11 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
   await expect(start(page, "Test browser")).toHaveAccessibleName("Start: Test browser (Recommended)");
   await expect(start(page, "Test device")).not.toHaveAttribute("data-variant", "primary");
   await expect(start(page, "Test device")).toHaveAccessibleName("Start: Test device");
-  await expect(page.getByText("Have auth files from CLIProxyAPI?")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+    ),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "All AI services" }).click();
   await expect(page.getByText("Which AI service is this account for?")).toBeVisible();

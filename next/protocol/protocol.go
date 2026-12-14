@@ -27,11 +27,18 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 70
+const Minor = 71
 
 // LoginAccessMinor is the minor version that adds what kind of access a login method gives
 // (LoginMethod.Access).
 const LoginAccessMinor = 67
+
+// LoginAboutMinor is the minor version that adds what a login method is for (LoginMethod.About)
+// and whether most people need it (LoginMethod.More).
+const LoginAboutMinor = 71
+
+// MaxLoginAbout is the longest LoginMethod.About core keeps, in bytes; core drops a longer one.
+const MaxLoginAbout = 300
 
 // TokenPrefixesMinor is the minor version that adds CredentialShape.TokenPrefixes.
 const TokenPrefixesMinor = 68
@@ -464,6 +471,12 @@ type LoginMethod struct {
 	Access string `json:"access,omitempty"`
 	// File, when set, says the method also takes a credential file (minor version 47).
 	File *LoginFile `json:"file,omitempty"`
+	// About says, for people, what the method is for and how it differs from the extension's
+	// other methods, in one or two sentences (minor version 71). Empty: the method does not say.
+	About string `json:"about,omitempty"`
+	// More marks a method most people never need, such as one for a setup they already have
+	// elsewhere (minor version 71): the panel lists it under the other ways to add an account.
+	More bool `json:"more,omitempty"`
 }
 
 // LoginFile is how a login method takes a credential file: core reads the file with a

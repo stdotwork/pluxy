@@ -1655,7 +1655,8 @@ test("Model names: a rename's display name and Show the new name in replies are 
   const { root } = await w.mount();
   await press(buttonByText(rowByName(root, "Claude"), "Edit"));
   const dialog = must(all(root, "dialog")[0], "dialog");
-  expect(dialog.textContent).toContain("force-mapping");
+  expect(dialog.textContent).toContain("Show the new name in replies");
+  expect(dialog.textContent).not.toContain("CLIProxyAPI");
   await typeIn(inputByLabel(dialog, "Display name"), " Opus ");
   await flip(must(checkboxesLabelled(dialog, "Show the new name in replies")[0]), true);
   await press(buttonByText(dialog, "Save"));

@@ -13,6 +13,8 @@ export interface LoginMethod {
   kind: "browser" | "device" | "api_key" | string;
   access?: "subscription" | "key" | string;
   label?: string;
+  about?: string;
+  more?: boolean;
   inputs?: LoginInput[];
 }
 

@@ -169,6 +169,26 @@
     padding-inline: var(--px-size-card-padding);
   }
 
+  .method-more {
+    margin-top: calc(var(--s) * 2);
+  }
+
+  .method-more > summary {
+    width: fit-content;
+    padding-block: calc(var(--s) * 1);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    cursor: pointer;
+  }
+
+  .method-more > summary:hover {
+    color: var(--px-color-text);
+  }
+
+  .method-more[open] > summary {
+    margin-bottom: calc(var(--s) * 2);
+  }
+
   .method + .method {
     border-top: var(--px-shape-border) solid var(--px-color-border);
   }
