@@ -74,8 +74,8 @@ function pluxy(trailing: boolean): string {
   return trailing ? lines : `${lines.replace(/,(\n\s*[}\]])/g, "$1").replace(/,$/, "")}`;
 }
 
-function configs(home: string, login: string) {
-  const folder = join(home, ".config", "opencode");
+function configs(home: string, xdgConfig: string, login: string) {
+  const folder = join(xdgConfig, "opencode");
   const jsonc = join(folder, "opencode.jsonc");
   const json = join(folder, "opencode.json");
   const auth = join(home, ".local", "share", "opencode", "auth.json");
@@ -116,6 +116,7 @@ function configs(home: string, login: string) {
     `${head}  "theme": "${theme}", /* their theme */\n${anthropic}${pluxy(true)}\n  },\n  "model": "${model}",\n${tail}`;
   return {
     home,
+    folder,
     jsonc,
     json,
     auth,
@@ -166,6 +167,7 @@ function packed(manifest: string, program: string): [Package, string] | undefine
 export function buildOpenCodeFixtures(
   root: string,
   home: string,
+  xdgConfig: string,
   tool: string,
   toolManifest: string,
   execution: string,
@@ -211,7 +213,7 @@ export function buildOpenCodeFixtures(
       installed_at: join(home, ".opencode", "bin", "opencode"),
       desktop: "/opt/OpenCode/ai.opencode",
       override: join(root, "override", "ai.opencode"),
-      ...configs(home, login),
+      ...configs(home, xdgConfig, login),
     }),
   );
   const nonce = writeTrustProfile(home, [curatedFile], publicKey);

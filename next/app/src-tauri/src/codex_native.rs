@@ -142,20 +142,22 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let w = PACKAGE;
     let home = p(&x["home"]);
     let (config, catalog, auth) = (p(&x["config"]), p(&x["catalog"]), p(&x["auth"]));
-    let (stow_link, stow_text, stow_target, stow_folder, stow_catalog) = (
+    let (stow_link, stow_text, stow_target, stow_folder, stow_catalog, stow_auth) = (
         p(&x["stow"]["link"]),
         s(&x["stow"]["text"]),
         p(&x["stow"]["target"]),
         p(&x["stow"]["folder"]),
         p(&x["stow"]["catalog"]),
+        p(&x["stow"]["auth"]),
     );
-    let (root_link, root_text, root_config, root_catalog) = (
+    let (root_link, root_text, root_config, root_catalog, root_auth) = (
         p(&x["root"]["link"]),
         s(&x["root"]["text"]),
         p(&x["root"]["config"]),
         p(&x["root"]["catalog"]),
+        p(&x["root"]["auth"]),
     );
-    let (broken, unknown, badcat) = (p(&x["broken"]), p(&x["unknown"]), p(&x["badcat"]));
+    let (broken, keyring, badcat) = (p(&x["broken"]), p(&x["keyring"]), p(&x["badcat"]));
     let records = p(&x["records"]);
     let canon = |q: PathBuf| std::fs::canonicalize(q).map_err(|e| e.to_string());
     let work = canon(p(&x["work"]))?;
@@ -175,12 +177,22 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
     let step = |name: &str, r: Result<(), String>| r.map_err(|e| format!("{name}: {e}"));
-    let files = |a: &Path, b: &Path| json!({"targets": [{"file": a}, {"file": b}]});
+    let files =
+        |a: &Path, b: &Path, c: &Path| json!({"targets": [{"file": a}, {"file": b}, {"file": c}]});
     let pins = |v: &Value| json!({"targets": v["targets"]});
     let untouched = || -> Result<(), String> {
         require(
             read(&auth) == Some(bytes("auth")),
-            "Codex's login file changed",
+            "Codex's sign-in file is not as the person had it",
+        )
+    };
+    let signed_in = || -> Result<(), String> {
+        require(
+            read(&auth) == Some(bytes("applied_auth")) && mode(&auth) == 0o600,
+            format!(
+                "Codex's sign-in file is not in API-key mode with its ChatGPT sign-in kept: {:?}",
+                read(&auth).map(|a| a.replace(&key, "@KEY@").replace(&login, "@LOGIN@"))
+            ),
         )
     };
 
@@ -237,17 +249,19 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "unknown",
         (|| {
             let cat_of = |q: &Path| q.parent().unwrap().join("pluxy-model-catalog.json");
+            let auth_of = |q: &Path| q.parent().unwrap().join("auth.json");
             let bad_config = badcat.join("config.toml");
             for (q, says) in [
                 (&broken, "not TOML"),
-                (&unknown, "wire_api"),
+                (&keyring, "keyring"),
                 (&bad_config, "no models list"),
             ] {
-                let v = read_op(main, &seen, "preview", files(q, &cat_of(q)))?;
+                let v = read_op(main, &seen, "preview", files(q, &cat_of(q), &auth_of(q)))?;
                 let st = &v["settings"];
                 require(
                     v["targets"][0]["target"] == json!(txt(q))
                         && v["targets"][1]["target"] == json!(txt(&cat_of(q)))
+                        && v["targets"][2]["target"] == json!(txt(&auth_of(q)))
                         && st["state"] == "refused"
                         && st["reason"].as_str().is_some_and(|r| r.contains(says)),
                     format!("the preview of {} should report it refused: {v}", txt(q)),
@@ -255,7 +269,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             }
             require(
                 read(&broken) == Some(bytes("broken"))
-                    && read(&unknown) == Some(bytes("unknown"))
+                    && read(&keyring) == Some(bytes("keyring"))
                     && read(&badcat.join("pluxy-model-catalog.json"))
                         == Some(bytes("badcat_catalog")),
                 "a refused file changed",
@@ -264,6 +278,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             require(
                 v["targets"][0]["selected"] == json!(txt(&config))
                     && v["targets"][1]["selected"] == json!(txt(&catalog))
+                    && v["targets"][2]["selected"] == json!(txt(&auth))
                     && v["applied"] == false,
                 format!("the default preview: {v}"),
             )?;
@@ -279,7 +294,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             require(
                 read(&config) == Some(bytes("original")) && !catalog.exists(),
                 "a preview changed the files",
-            )
+            )?;
+            untouched()
         })(),
     )?;
     passed("unknown");
@@ -324,7 +340,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "apply",
         (|| {
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             let o = written(
                 app,
                 main,
@@ -351,13 +367,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     mode(&catalog)
                 ),
             )?;
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             let st = &v["settings"];
             require(
                 v["applied"] == true
                     && st["state"] == "configured"
                     && st["key_set"] == true
-                    && st["provider"] == "pluxy"
+                    && st["provider"] == "openai"
                     && st["model"] == "gpt-6-luna"
                     && st["base_url"] == "http://127.0.0.1:41999/v1"
                     && st["approval_model"] == "gpt-6-luna"
@@ -367,7 +383,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && st["models"][0]["context_window"] == 200000,
                 format!("the applied settings read back: {v}"),
             )?;
-            untouched()
+            signed_in()
         })(),
     )?;
     passed("apply");
@@ -377,9 +393,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let (from, to) = pair("edited_policy");
             edit(&config, &from, &to)?;
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             require(
-                v["edited"] == json!([true, false]),
+                v["edited"] == json!([true, false, false]),
                 format!("the edit is not seen: {v}"),
             )?;
             let o = written(
@@ -405,7 +421,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "clear",
         (|| {
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             written(
                 app,
                 main,
@@ -416,11 +432,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &hidden,
             )?;
             require(read(&config) == Some(bytes("applied")), "the second apply")?;
-            for k in ["edited_model", "edited_retries"] {
+            signed_in()?;
+            for k in ["edited_model", "edited_own"] {
                 let (from, to) = pair(k);
                 edit(&config, &from, &to)?;
             }
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             let o = written(
                 app,
                 main,
@@ -444,7 +461,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "corrupt",
         (|| {
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             written(
                 app,
                 main,
@@ -457,7 +474,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let (from, to) = pair("corrupt");
             edit(&config, &from, &to)?;
             let corrupt = read(&config);
-            let v = read_op(main, &seen, "preview", files(&config, &catalog))?;
+            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
             let st = &v["settings"];
             require(
                 v["applied"] == true
@@ -485,6 +502,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&config) == corrupt && read(&catalog) == Some(bytes("catalog")),
                 "the refused clear changed a file",
             )?;
+            signed_in()?;
             let o = written(
                 app,
                 main,
@@ -509,7 +527,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "stow",
         (|| {
             let (inode, _) = link(&stow_link)?;
-            let sel = files(&stow_link, &stow_catalog);
+            let sel = files(&stow_link, &stow_catalog, &stow_auth);
             let v = read_op(main, &seen, "preview", sel.clone())?;
             require(
                 v["targets"][0]["target"] == json!(txt(&stow_target))
@@ -532,6 +550,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             require(
                 read(&stow_catalog) == Some(bytes("catalog")),
                 "the stow catalog differs",
+            )?;
+            require(
+                read(&stow_auth) == Some(bytes("new_auth")),
+                "the stow sign-in file is not the key alone",
             )?;
             require(
                 link(&stow_link)? == (inode, PathBuf::from(&stow_text)),
@@ -576,7 +598,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &hidden,
             )?;
             require(
-                read(&stow_target) == Some(bytes("stow")) && !stow_catalog.exists(),
+                read(&stow_target) == Some(bytes("stow"))
+                    && !stow_catalog.exists()
+                    && !stow_auth.exists(),
                 format!("the stow files after restore: {:?}", read(&stow_target)),
             )?;
             require(
@@ -592,7 +616,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let (inode, _) = link(&root_link)?;
             let sel = json!({"targets": [{"root": root_link, "path": "config.toml"},
-                {"root": root_link, "path": "pluxy-model-catalog.json"}]});
+                {"root": root_link, "path": "pluxy-model-catalog.json"},
+                {"root": root_link, "path": "auth.json"}]});
             let v = read_op(main, &seen, "preview", sel.clone())?;
             written(
                 app,
@@ -611,6 +636,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&root_catalog) == Some(bytes("catalog")),
                 "the root's catalog differs",
             )?;
+            require(
+                read(&root_auth) == Some(bytes("new_auth")),
+                "the root's sign-in file is not the key alone",
+            )?;
             let v = read_op(main, &seen, "preview", sel)?;
             written(
                 app,
@@ -622,7 +651,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &hidden,
             )?;
             require(
-                !root_config.exists() && !root_catalog.exists(),
+                !root_config.exists() && !root_catalog.exists() && !root_auth.exists(),
                 "clear left the files it created",
             )?;
             require(
@@ -636,7 +665,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "backups",
         (|| {
-            let sel = files(&config, &catalog);
+            let sel = files(&config, &catalog, &auth);
             let list = || -> Result<Vec<Value>, String> {
                 Ok(read_op(main, &seen, "backup-list", json!({}))?["backups"]
                     .as_array()
@@ -679,7 +708,9 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                             {"selected": txt(&config), "path": null, "target": txt(&config),
                                 "exists": true, "size": bytes("cleared").len()},
                             {"selected": txt(&catalog), "path": null, "target": txt(&catalog),
-                                "exists": false, "size": 0}
+                                "exists": false, "size": 0},
+                            {"selected": txt(&auth), "path": null, "target": txt(&auth),
+                                "exists": true, "size": bytes("auth").len()}
                         ]),
                 format!("the list after Create backup: {l:?}"),
             )?;
@@ -689,7 +720,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             require(
                 d["same"] == false
                     && d["files"][0]["changes"] == b["diff"]
-                    && d["files"][1]["same"] == true,
+                    && d["files"][1]["same"] == true
+                    && d["files"][2]["same"] == true,
                 format!("the diff after the edit: {d}"),
             )?;
             for value in b["values"].as_array().into_iter().flatten() {
@@ -922,7 +954,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             untouched()?;
             require(
                 read(&broken) == Some(bytes("broken"))
-                    && read(&unknown) == Some(bytes("unknown"))
+                    && read(&keyring) == Some(bytes("keyring"))
                     && read(&badcat.join("config.toml")) == Some(bytes("badcat_config")),
                 "a refused file changed",
             )

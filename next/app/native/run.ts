@@ -631,6 +631,7 @@ async function runApp(
       const f = buildOpenCodeFixtures(
         opencodeDir,
         dirs.home,
+        dirs.config,
         opencodeProgram,
         opencodeManifest,
         executionProgram,
