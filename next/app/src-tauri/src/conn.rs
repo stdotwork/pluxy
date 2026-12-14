@@ -316,10 +316,19 @@ pub enum CoreChange {
 
 const INSTALL_CHOICES: &str = "install-choices.json";
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 struct InstallChoices {
     #[serde(default)]
     keep_running: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    told: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum InstallChoicesApplied {
+    Nothing,
+    KeptRunning,
+    Waiting { config: Option<String>, tell: bool },
 }
 
 const MISSING: &str =
@@ -506,6 +515,7 @@ pub struct BackgroundQuery {
     cores: PathBuf,
     config: PathBuf,
     managed: bool,
+    asked: bool,
 }
 
 impl BackgroundQuery {
@@ -516,7 +526,7 @@ impl BackgroundQuery {
         let status = Store::open(&self.cores)
             .and_then(|store| service_status(&self.service, &store, &self.config))
             .map(|(_, s)| s);
-        background::view_of(status, &self.config)
+        background::view_of(status, &self.config, self.asked)
     }
 }
 
@@ -1666,7 +1676,15 @@ impl Connection {
             cores: self.dirs.cores.clone(),
             config: self.config_path(),
             managed: self.settings.mode == Some(Mode::Managed),
+            asked: self.install_choices().keep_running,
         }
+    }
+
+    fn install_choices(&self) -> InstallChoices {
+        fs::read(self.dirs.config.join(INSTALL_CHOICES))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     pub fn remove_taken_background(&mut self) -> Result<(), String> {
@@ -1685,8 +1703,16 @@ impl Connection {
         let name = store.folder(&id).join(cores::PROGRAM);
         let other = status.config.unwrap_or_default();
         background::service_call(&self.service, &program, &name, Verb::Remove, &other)
-            .map(|_| ())
-            .map_err(|f| f.message)
+            .map_err(|f| f.message)?;
+        self.apply_install_choices().map(|_| ())
+    }
+
+    fn taken_by_another(&self) -> Result<Option<Option<String>>, String> {
+        let store = self.store()?;
+        let ours = self.config_path();
+        let (_, status) = service_status(&self.service, &store, &ours)?;
+        Ok((status.installed && !status.runs(&ours))
+            .then(|| status.config.map(|c| c.display().to_string())))
     }
 
     pub fn set_background(&mut self, on: bool) -> Result<(), String> {
@@ -1734,25 +1760,33 @@ impl Connection {
         &self.dirs
     }
 
-    pub fn apply_install_choices(&mut self) -> Result<bool, String> {
+    pub fn apply_install_choices(&mut self) -> Result<InstallChoicesApplied, String> {
         let path = self.dirs.config.join(INSTALL_CHOICES);
         let Ok(bytes) = fs::read(&path) else {
-            return Ok(false);
+            return Ok(InstallChoicesApplied::Nothing);
         };
-        let choices: InstallChoices = serde_json::from_slice(&bytes).unwrap_or_default();
-        if choices.keep_running && (self.settings.mode != Some(Mode::Managed) || !self.runs_core())
-        {
-            return Ok(false);
+        let mut choices: InstallChoices = serde_json::from_slice(&bytes).unwrap_or_default();
+        if !choices.keep_running {
+            let _ = fs::remove_file(&path);
+            return Ok(InstallChoicesApplied::Nothing);
         }
-        let applied = if choices.keep_running {
-            self.set_background(true).map(|()| true)
-        } else {
-            Ok(false)
-        };
-        if applied.is_ok() || applied.as_ref().err().map(String::as_str) != Some(BUSY) {
+        if self.settings.mode != Some(Mode::Managed) || !self.runs_core() {
+            return Ok(InstallChoicesApplied::Nothing);
+        }
+        if let Some(config) = self.taken_by_another()? {
+            let tell = !choices.told;
+            if tell {
+                choices.told = true;
+                let bytes = serde_json::to_vec(&choices).map_err(|e| e.to_string())?;
+                write_private(&path, &bytes).map_err(|e| e.to_string())?;
+            }
+            return Ok(InstallChoicesApplied::Waiting { config, tell });
+        }
+        let applied = self.set_background(true);
+        if applied.as_ref().err().map(String::as_str) != Some(BUSY) {
             let _ = fs::remove_file(&path);
         }
-        applied
+        applied.map(|()| InstallChoicesApplied::KeptRunning)
     }
 
     pub fn uninstall_core(&mut self) -> Result<Option<background::Uninstalled>, String> {
