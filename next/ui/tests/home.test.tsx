@@ -473,8 +473,19 @@ async function mount(
           ok({
             slot: "home.card",
             pieces: [],
-            suggestions_error: "no registry could be read",
-            registries_read: 0,
+            suggestions: [
+              {
+                id: "pluxy/secret-guard",
+                title: "Secret guard",
+                summary: "Removes API keys from your requests before they leave this computer.",
+                registry: "bundled",
+                version: "0.1.0",
+                sha256: "ab".repeat(32),
+                tier: "bundled",
+                permissions: [],
+              },
+            ],
+            registries_read: 1,
           })
         );
       if (method === "PATCH") return once.patch ?? ok({});
@@ -1005,7 +1016,7 @@ describe("the page", () => {
 
   test("the extension suggestions can be hidden, and stay hidden", async () => {
     const page = await mount([good]);
-    expect(parts(page.root, "slot-suggestion")).toHaveLength(3);
+    expect(parts(page.root, "slot-suggestion")).toHaveLength(1);
     expect(page.calls).toContain("GET /pieces?slot=home.card");
     await page.click(button(page.root, "Hide suggestions"));
     expect(parts(page.root, "slot-suggestion")).toHaveLength(0);

@@ -8,13 +8,12 @@ import { rich, strings } from "../strings";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { useInstaller } from "./consent";
 import { PieceCard } from "./pieces";
-import { offlineSuggestions, type Slot as SlotId, SUGGESTIONS_SHOWN, type Suggestion } from "./slots";
+import { type Slot as SlotId, SUGGESTIONS_SHOWN } from "./slots";
 
 const t = strings("extensions.slot", {
   install: "Install",
   installing: "Installing…",
   installName: "Install {name}",
-  find: "Find in Extensions",
   more: "More in Extensions",
   moreCount: { one: "1 more in Extensions", other: "{count} more in Extensions" },
   hide: "Hide suggestions",
@@ -28,7 +27,6 @@ const t = strings("extensions.slot", {
   verified: "Verified",
   verifiedBy: "Verified by {signer}",
   unverified: "Unverified",
-  offline: "pluxy could not read its extension lists, so these are only ideas to look for in Extensions.",
   failed: "Could not install {name}: {reason}",
 });
 
@@ -80,34 +78,19 @@ function tierText(s: SlotSuggestion): string {
   }
 }
 
-export type Offer =
-  | { kind: "registry"; suggestion: SlotSuggestion }
-  | { kind: "offline"; suggestion: Suggestion };
-
 export interface Offers {
-  offers: Offer[];
+  offers: SlotSuggestion[];
   more: number;
-  offline: boolean;
 }
 
-const NO_OFFERS: Offers = { offers: [], more: 0, offline: false };
+const NO_OFFERS: Offers = { offers: [], more: 0 };
 
-export function offersOf(slot: SlotId, reply: SlotReply | undefined): Offers {
+export function offersOf(reply: SlotReply | undefined): Offers {
   if (reply === undefined) return NO_OFFERS;
   const fromRegistry = reply.suggestions ?? [];
-  if (fromRegistry.length === 0 && reply.registries_read === 0) {
-    return {
-      offers: offlineSuggestions(slot)
-        .slice(0, SUGGESTIONS_SHOWN)
-        .map((suggestion) => ({ kind: "offline", suggestion })),
-      more: 0,
-      offline: true,
-    };
-  }
   return {
-    offers: fromRegistry.slice(0, SUGGESTIONS_SHOWN).map((suggestion) => ({ kind: "registry", suggestion })),
+    offers: fromRegistry.slice(0, SUGGESTIONS_SHOWN),
     more: (reply.more ?? 0) + Math.max(0, fromRegistry.length - SUGGESTIONS_SHOWN),
-    offline: false,
   };
 }
 
@@ -143,20 +126,6 @@ function RegistryOffer(props: { suggestion: SlotSuggestion; onInstalled: () => v
         </p>
       )}
       {installer.dialog}
-    </li>
-  );
-}
-
-function OfflineOffer(props: { suggestion: Suggestion }) {
-  const s = props.suggestion;
-  return (
-    <li class="slot-offer" data-part="slot-suggestion" data-shape={s.shape}>
-      <span class="slot-offer-kind">{t("extension")}</span>
-      <span class="slot-offer-title">{s.title}</span>
-      <span class="slot-offer-line">{s.line}</span>
-      <a class="slot-offer-link" href="#/extensions">
-        {t("find")}
-      </a>
     </li>
   );
 }
@@ -222,9 +191,9 @@ export function Slot(props: {
   usePoll(() => setNow(Date.now()), 30_000);
   const reply = loaded.data;
   const pieces = reply?.pieces ?? [];
-  const all = shown && props.suggest !== false ? offersOf(props.slot, reply) : NO_OFFERS;
-  const { more, offline } = all;
-  const offers = props.fits ? all.offers.filter((o) => props.fits?.(o.suggestion.id)) : all.offers;
+  const all = shown && props.suggest !== false ? offersOf(reply) : NO_OFFERS;
+  const { more } = all;
+  const offers = props.fits ? all.offers.filter((o) => props.fits?.(o.id)) : all.offers;
   const hiddenNote = justHidden && !shown;
   if (pieces.length === 0 && offers.length === 0 && !hiddenNote) return null;
   const hasCards = pieces.length > 0 || offers.length > 0;
@@ -248,7 +217,6 @@ export function Slot(props: {
           )}
         </header>
       )}
-      {offline && offers.length > 0 && <p class="slot-offline">{t("offline")}</p>}
       {hasCards && (
         <ul class="slot-grid">
           {pieces.map((p) => (
@@ -261,13 +229,9 @@ export function Slot(props: {
               />
             </li>
           ))}
-          {offers.map((o) =>
-            o.kind === "registry" ? (
-              <RegistryOffer key={o.suggestion.id} suggestion={o.suggestion} onInstalled={loaded.reload} />
-            ) : (
-              <OfflineOffer key={o.suggestion.id} suggestion={o.suggestion} />
-            ),
-          )}
+          {offers.map((o) => (
+            <RegistryOffer key={o.id} suggestion={o} onInstalled={loaded.reload} />
+          ))}
         </ul>
       )}
       {offers.length > 0 && (

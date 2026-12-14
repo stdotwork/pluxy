@@ -1867,7 +1867,7 @@ the rest. `extension.detail` never has suggestions. Core keeps what it read from
 10 minutes (1 minute when one failed), reads each for at most 5 seconds, and reads again after a
 package is installed or removed or the registries or trusted keys change. A registry that cannot be
 read puts its error in `suggestions_error`, and the others still count; `registries_read` says how
-many were read, so 0 means no suggestion could be looked up at all.
+many were read, so 0 means no suggestion could be looked up at all, and the panel then shows none.
 
 ## Commands
 
