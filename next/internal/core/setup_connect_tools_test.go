@@ -360,7 +360,7 @@ func TestDisconnectAToolPointedAtPluxyByHandSaysHowToStopIt(t *testing.T) {
 func TestConnectingEachToolWritesOnlyInsideTheTestHome(t *testing.T) {
 	for _, tc := range connectCases {
 		t.Run(tc.tool, func(t *testing.T) {
-			connectHome(t)
+			home := connectHome(t)
 			h, _ := startManagementCore(t, servingCore)
 			installClientTools(t, h, tc.crate)
 			rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", "")
@@ -372,12 +372,25 @@ func TestConnectingEachToolWritesOnlyInsideTheTestHome(t *testing.T) {
 				t.Fatalf("connect %s named no files", tc.tool)
 			}
 			for _, f := range reply.Files {
-				if filepath.IsAbs(f.Path) {
-					t.Errorf("connecting %s wrote %s, outside the test home: a test run would change this computer's own tool settings", tc.tool, f.Path)
+				written := shownPathOnDisk(home, f.Path)
+				if rel, err := filepath.Rel(home, written); err != nil || !filepath.IsLocal(rel) {
+					t.Errorf("connecting %s wrote %s (%s), outside the test home %s: a test run would change this computer's own tool settings", tc.tool, f.Path, written, home)
 				}
 			}
 		})
 	}
+}
+
+func shownPathOnDisk(home, shown string) string {
+	if rest, ok := strings.CutPrefix(shown, "~/"); ok {
+		return filepath.Join(home, filepath.FromSlash(rest))
+	}
+	for _, name := range []string{"USERPROFILE", "LOCALAPPDATA", "APPDATA"} {
+		if rest, ok := strings.CutPrefix(shown, "%"+name+"%"); ok {
+			return filepath.Join(os.Getenv(name), rest)
+		}
+	}
+	return shown
 }
 
 func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
