@@ -1,7 +1,9 @@
 package cpa
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -250,5 +252,21 @@ func TestSetupFillsUnitAutostartAndTLS(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOneConfigUnderTwoNamesIsOneSetup(t *testing.T) {
+	f := newFixture(t)
+	first := f.write("cliproxyapi/config.yaml", "port: 8318\n")
+	second := filepath.Join(f.home, "CLIProxyAPI", "config.yaml")
+	if err := os.MkdirAll(filepath.Dir(second), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(first, second); err != nil && !errors.Is(err, fs.ErrExist) {
+		t.Fatal(err)
+	}
+	setup := only(t, Find(f.env()))
+	if setup.Config != first || setup.Address != ":8318" {
+		t.Fatalf("got %+v, want %s on :8318", setup, first)
 	}
 }
