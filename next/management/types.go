@@ -500,7 +500,10 @@ type ClientKey struct {
 	ID     string `json:"id"`
 	Masked string `json:"masked"`
 	Label  string `json:"label,omitempty"`
+	Source string `json:"source,omitempty"`
 }
+
+const KeySourceHome = "home"
 
 type ClientKeysReply struct {
 	Keys []ClientKey `json:"keys"`

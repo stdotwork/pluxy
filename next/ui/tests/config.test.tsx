@@ -315,6 +315,39 @@ test("each Settings page shows its own rows and each setting's place in the file
   ]);
 });
 
+test("a device lists its home's keys as From your home, with no controls, and counts only its own", async () => {
+  const acc = await world((c) =>
+    c.path === "/client-keys"
+      ? {
+          status: 200,
+          body: {
+            keys: [
+              { id: "k1", masked: "sk******11", label: "Claude" },
+              { id: "h1", masked: "sk******99", label: "Home tools", source: "home" },
+              { id: "h2", masked: "sk******88", source: "home" },
+            ],
+          },
+        }
+      : undefined,
+  ).access();
+  expect(rowNames(acc.root)).toEqual([
+    "Keys for coding tools",
+    "Home tools",
+    "sk******88",
+    "Let other computers manage pluxy",
+    "Management key",
+  ]);
+  expect(row(acc.root, "Keys for coding tools").textContent).toContain("1 key.");
+  for (const name of ["Home tools", "sk******88"]) {
+    const home = row(acc.root, name);
+    expect(home.textContent).toContain("From your home");
+    expect(home.textContent).toContain("Change or remove it on your home.");
+    expect(all(home, "button")).toHaveLength(0);
+    expect(all(home, "input")).toHaveLength(0);
+  }
+  expect(row(acc.root, "Home tools").textContent).toContain("sk******99");
+});
+
 test("Keys for coding tools uses singular for 1 key and falls back when keys cannot be read", async () => {
   const one = await world((c) =>
     c.path === "/client-keys"

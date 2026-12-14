@@ -129,6 +129,7 @@ func (l *lender) run(ctx context.Context) {
 }
 
 func (l *lender) pass(ctx context.Context) time.Duration {
+	l.c.shareKeys(l.c.Config())
 	creds := l.c.creds
 	now := time.Now()
 	next := now.Add(time.Hour)

@@ -198,7 +198,7 @@ export function AnotherToolPage() {
   const remote = !onThisMachine(host.address);
   const shell: Shell = found?.found.core.os === "windows" ? windowsShell : "posix";
 
-  const existingKeys = keys.data?.keys ?? [];
+  const existingKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
   const selectedId =
     pickedId && existingKeys.some((k) => k.id === pickedId) ? pickedId : (existingKeys[0]?.id ?? "");
 

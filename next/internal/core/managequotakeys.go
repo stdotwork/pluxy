@@ -16,9 +16,11 @@ import (
 func (c *Core) handleQuotaKeys(m *server.Management) {
 	m.Handle("GET /quota-keys", func(w http.ResponseWriter, r *http.Request) {
 		keys := []clientKeyView{}
-		for _, k := range c.Config().QuotaKeys {
+		own := c.Config().QuotaKeys
+		for _, k := range own {
 			keys = append(keys, c.keyView(k))
 		}
+		keys = append(keys, homeKeyViews(c.homeKeys().Quota, own)...)
 		c.setLoadedETag(w)
 		respond.JSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
 	})
@@ -45,6 +47,9 @@ func (c *Core) handleQuotaKeys(m *server.Management) {
 	m.Handle("POST /quota-keys/{id}/reveal", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		key, ok := c.quotaKey(id)
+		if !ok && c.refuseHomeKey(w, c.homeKeys().Quota, c.Config().QuotaKeys, id, "quota key") {
+			return
+		}
 		if !ok {
 			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no quota key %q", id))
 			return
@@ -55,6 +60,9 @@ func (c *Core) handleQuotaKeys(m *server.Management) {
 
 	m.Handle("PATCH /quota-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if c.refuseHomeKey(w, c.homeKeys().Quota, c.Config().QuotaKeys, id, "quota key") {
+			return
+		}
 		var req struct {
 			Label json.RawMessage `json:"label"`
 		}
@@ -94,6 +102,12 @@ func (c *Core) handleQuotaKeys(m *server.Management) {
 	})
 
 	m.Handle("DELETE /quota-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if c.refuseHomeKey(w, c.homeKeys().Quota, c.Config().QuotaKeys, r.PathValue("id"), "quota key") {
+			return
+		}
+		if c.refuseSharedKeyRemoval(w, c.homeKeys().Quota, c.Config().QuotaKeys, r.PathValue("id")) {
+			return
+		}
 		if err := c.removeQuotaKey(r, r.PathValue("id")); err != nil {
 			c.writeChangeError(w, err)
 			return

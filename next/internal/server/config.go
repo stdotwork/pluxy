@@ -60,6 +60,7 @@ type Config struct {
 	Payload               *payload.Rules `json:"payload,omitempty"`
 	keyDigests            [][sha256.Size]byte
 	quotaDigests          [][sha256.Size]byte
+	shared                *SharedKeys
 	keyHash               func([]byte) [sha256.Size]byte
 	managementDigest      *[sha256.Size]byte
 	Usage                 UsageConfig `json:"usage"`

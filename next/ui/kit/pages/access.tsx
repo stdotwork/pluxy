@@ -1,5 +1,8 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
+import { StateChip } from "../base";
+import { SettingRow } from "../parts";
+import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { PageHead, useKit, useLoad } from "../ui";
@@ -19,6 +22,8 @@ const t = strings("access", {
   },
   clientKeysAbout: "Each coding tool you connect gets its own key; they are made and removed in Tools.",
   openTools: "Open Tools",
+  fromHome: "From your home",
+  homeKey: "A key of your home: it works here too. Change or remove it on your home.",
   managing: "Managing pluxy",
   remote: "Let other computers manage pluxy",
   remoteAbout:
@@ -46,7 +51,9 @@ export function AccessPage() {
   const left = useRef(keys.left);
   left.current = keys.left;
   useEffect(() => () => left.current(), []);
-  const keyCount = clientKeys.data?.keys.length;
+  const p = usePrivacy();
+  const homeKeys = clientKeys.data?.keys.filter((k) => k.source === "home") ?? [];
+  const keyCount = clientKeys.data && clientKeys.data.keys.length - homeKeys.length;
   const clientKeysAbout =
     keyCount !== undefined ? t("clientKeysAboutCount", { count: keyCount }) : t("clientKeysAbout");
 
@@ -69,6 +76,16 @@ export function AccessPage() {
                   label={t("openTools")}
                   href="#/tools"
                 />
+                {homeKeys.map((k) => (
+                  <SettingRow
+                    key={k.id}
+                    name={k.label?.trim() ? p.id(k.label.trim()) : k.masked}
+                    description={t("homeKey")}
+                    note={k.label?.trim() ? k.masked : undefined}
+                  >
+                    <StateChip tone="info">{t("fromHome")}</StateChip>
+                  </SettingRow>
+                ))}
               </SettingGroup>
               <SettingGroup title={t("managing")}>
                 <SwitchRow

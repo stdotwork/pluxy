@@ -8,6 +8,7 @@ import {
   type Setup,
   type SetupClient,
 } from "../api";
+import { StateChip } from "../base";
 import { Slot } from "../extensions/slot";
 import type { Reply, Tagged } from "../host";
 import { Icon } from "../icons";
@@ -127,6 +128,7 @@ const t = strings("tools", {
   noKeys: "No keys. Until there is one, any program that reaches pluxy can use it.",
   requests: { one: "{count} request this week", other: "{count} requests this week" },
   unused: "Not used this week",
+  fromHome: "From your home",
   keyActions: "Actions for {name}",
   rename: "Rename",
   show: "Show key",
@@ -410,7 +412,8 @@ export function Steps(props: {
     paste.reload();
   }, [model, paste.reload]);
   const keys = useLoad(api.clientKeys);
-  const earlier = (keys.data?.keys ?? []).filter((k) => k.label?.trim() === tool).length;
+  const ownKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
+  const earlier = ownKeys.filter((k) => k.label?.trim() === tool).length;
   const key = props.made.list.find((k) => k.tool === props.client.id);
   const [error, setError] = useState<string>();
   const done = useRef<HTMLParagraphElement>(null);
@@ -419,7 +422,7 @@ export function Steps(props: {
     if (key && justMade.current) done.current?.focus();
   }, [key?.id]);
   const reuse = async () => {
-    const existing = (keys.data?.keys ?? []).find((k) => k.label?.trim() === tool);
+    const existing = ownKeys.find((k) => k.label?.trim() === tool);
     if (!existing) return;
     setError(undefined);
     const reply = await api.revealClientKey(existing.id);
@@ -1076,6 +1079,29 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
   );
 }
 
+const weekText = (used: number | undefined) =>
+  used === undefined ? undefined : used > 0 ? t("requests", { count: used }) : t("unused");
+
+function HomeKeyRow(props: { item: ClientKey; owners?: ReadonlyMap<string, string>; used?: number }) {
+  const p = usePrivacy();
+  const name = toolKeyName(props.item, props.owners, p.id);
+  return (
+    <li class="tool-key" data-part="tool-key" data-source="home">
+      <span class="tool-key-icon" aria-hidden="true">
+        <Icon name="key" size={14} />
+      </span>
+      <span class="tool-key-name">
+        <span class="tool-key-label">{name.text}</span>
+        {name.named && <span class="mono muted tool-key-masked">{props.item.masked}</span>}
+      </span>
+      <span class="tool-key-used muted num">{weekText(props.used)}</span>
+      <div class="tool-key-actions">
+        <StateChip tone="info">{t("fromHome")}</StateChip>
+      </div>
+    </li>
+  );
+}
+
 function KeyRow(props: {
   item: ClientKey;
   etag?: string;
@@ -1276,12 +1302,7 @@ function KeyRow(props: {
     items[next]?.focus();
   };
 
-  const week =
-    props.used === undefined
-      ? undefined
-      : props.used > 0
-        ? t("requests", { count: props.used })
-        : t("unused");
+  const week = weekText(props.used);
   const question = name.named ? t("askNamed", { name: name.text }) : t("askUnnamed");
 
   return (
@@ -1519,25 +1540,34 @@ function KeysSection(props: {
         {(data) => (
           <>
             <ul class="tool-keys">
-              {data.keys.map((item) => (
-                <KeyRow
-                  key={item.id}
-                  item={item}
-                  etag={data.etag}
-                  owners={props.owners}
-                  used={props.week && (props.week.get(item.id) ?? 0)}
-                  only={data.keys.length === 1}
-                  canRename={!noRename}
-                  onRenamed={props.onChanged}
-                  onNoRename={() => setNoRename(true)}
-                  onDeleted={(id) => {
-                    props.made.close(id);
-                    props.onChanged();
-                  }}
-                  onStale={props.onChanged}
-                  onShown={props.made.add}
-                />
-              ))}
+              {data.keys.map((item) =>
+                item.source === "home" ? (
+                  <HomeKeyRow
+                    key={item.id}
+                    item={item}
+                    owners={props.owners}
+                    used={props.week && (props.week.get(item.id) ?? 0)}
+                  />
+                ) : (
+                  <KeyRow
+                    key={item.id}
+                    item={item}
+                    etag={data.etag}
+                    owners={props.owners}
+                    used={props.week && (props.week.get(item.id) ?? 0)}
+                    only={data.keys.filter((k) => k.source !== "home").length === 1}
+                    canRename={!noRename}
+                    onRenamed={props.onChanged}
+                    onNoRename={() => setNoRename(true)}
+                    onDeleted={(id) => {
+                      props.made.close(id);
+                      props.onChanged();
+                    }}
+                    onStale={props.onChanged}
+                    onShown={props.made.add}
+                  />
+                ),
+              )}
             </ul>
             <p class="muted tools-once">{t("once")}</p>
           </>

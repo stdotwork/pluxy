@@ -155,3 +155,14 @@ test("a disconnect that removed no key does not say it did, and a settings probl
   expect(m.root.textContent).not.toContain("Its quota key is removed.");
   await m.unmount();
 });
+
+test("a quota key from the home says so and offers no Show key or Delete", async () => {
+  const w = world();
+  w.keys.push({ id: "q-home", masked: "pq***hh", label: "Home quota", source: "home" });
+  const m = await w.mount();
+  await settle();
+  const row = all(m.root, "li").find((li) => li.textContent.includes("Home quota"));
+  expect(row?.textContent).toContain("From your home");
+  expect(row && all(row, "button")).toHaveLength(0);
+  await m.unmount();
+});

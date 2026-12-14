@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type QuotaSourceTool } from "../api";
+import { StateChip } from "../base";
 import { Icon } from "../icons";
 import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -8,6 +9,7 @@ import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
 import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
 
 const t = strings("outsideTools", {
+  fromHome: "From your home",
   title: "Outside tools",
   hint: "Tools that show pluxy's quota, such as T3 Code. Their keys read the quota and nothing else.",
   connected: "Shows pluxy's quota",
@@ -250,7 +252,12 @@ function QuotaKeyRow(props: {
         <span class="tool-key-label">{name}</span>
         <span class="mono muted tool-key-masked">{key.masked}</span>
       </span>
-      {!confirming && (
+      {key.source === "home" && (
+        <div class="tool-key-actions">
+          <StateChip tone="info">{t("fromHome")}</StateChip>
+        </div>
+      )}
+      {key.source !== "home" && !confirming && (
         <div class="tool-key-actions">
           <Button onClick={show}>{t("show")}</Button>
           <Button onClick={() => setConfirming(true)}>{t("delete")}</Button>
