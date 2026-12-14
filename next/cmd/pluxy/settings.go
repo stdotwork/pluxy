@@ -69,6 +69,20 @@ func settingRows(schema []management.Setting, values map[string]any) []settingRo
 	return rows
 }
 
+func unsetExtensionSetting(schema []management.Setting, name string) (settingRow, bool) {
+	path, err := settingPath(name)
+	if err != nil {
+		return settingRow{}, false
+	}
+	s := findSetting(schema, path)
+	if s == nil || !slices.Contains(strings.Split(s.Name, "."), anyExtension) {
+		return settingRow{}, false
+	}
+	row := settingRow{Setting: *s, Value: json.RawMessage("null")}
+	row.Name = name
+	return row, true
+}
+
 func sortedNames(m map[string]any) []string {
 	names := make([]string, 0, len(m))
 	for k := range m {
@@ -180,11 +194,15 @@ func runSettingsGet(x *invocation) error {
 	var picked []settingRow
 	for _, name := range x.args {
 		i := slices.IndexFunc(rows, func(r settingRow) bool { return r.Name == name })
-		if i < 0 {
-			unknown = append(unknown, name)
+		if i >= 0 {
+			picked = append(picked, rows[i])
 			continue
 		}
-		picked = append(picked, rows[i])
+		if row, ok := unsetExtensionSetting(schema, name); ok {
+			picked = append(picked, row)
+			continue
+		}
+		unknown = append(unknown, name)
 	}
 	if len(unknown) > 0 {
 		return usageError{configdoc.UnknownSettings(unknown)}
