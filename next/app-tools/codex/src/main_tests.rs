@@ -694,6 +694,38 @@ fn connecting_keeps_the_chatgpt_sign_in_and_disconnecting_gives_every_file_back_
 }
 
 #[test]
+fn a_refused_clear_changes_neither_the_config_nor_the_sign_in() {
+    for (file, broken, says) in [
+        ("config.toml", "model = \n", "not TOML"),
+        (auth::FILE, "[1]\n", "not a JSON object"),
+    ] {
+        let (home, data) = (tmp(), tmp_named("-data"));
+        let folder = codex_folder(&home);
+        let vault = Mem::default();
+        let h = || Some(home.clone().into());
+        let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+        let (input, secrets) = connect(&v);
+        apply(&vault, data.clone(), &input, &secrets, h()).unwrap();
+        std::fs::write(folder.join(file), broken).unwrap();
+        let before = [
+            std::fs::read(folder.join("config.toml")).unwrap(),
+            std::fs::read(folder.join(catalog::FILE)).unwrap(),
+            std::fs::read(folder.join(auth::FILE)).unwrap(),
+        ];
+        let v = preview(&vault, data.clone(), &json!({}), h()).unwrap();
+        let e = clear(&Transactions::new(&vault, data), &pins_of(&v)).unwrap_err();
+        assert!(e.message.contains(says), "{file}: {e}");
+        let after = [
+            std::fs::read(folder.join("config.toml")).unwrap(),
+            std::fs::read(folder.join(catalog::FILE)).unwrap(),
+            std::fs::read(folder.join(auth::FILE)).unwrap(),
+        ];
+        assert!(after == before, "a clear refused for {file} changed a file");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[test]
 fn restore_puts_the_original_sign_in_back_too() {
     let (home, data) = (tmp(), tmp_named("-data"));
     let folder = codex_folder(&home);
