@@ -91,14 +91,26 @@ A silent (`/S`) or passive (`/P`) uninstall deletes them unless it is given `/KE
 | setup | `/NS`, `/DESKTOP`, `/SIGNIN`, `/BACKGROUND`, `/ADDPATH`, `/NORESTART` | Silent or passive setup: no shortcut at all, a Desktop shortcut too (the Start menu one is made without it), open at sign-in, keep pluxy running in the background, add the install folder to the user's `Path`, do not start pluxy again after closing a running copy |
 | uninstaller | `/KEEPDATA`, `/APPREMOVED` | Silent or passive uninstall: keep the sign-ins and settings; the app has done steps 1 and 2 |
 
+Setup installs into `%LOCALAPPDATA%\Programs\pluxy` for the user. It refuses
+`%LOCALAPPDATA%\pluxy` (and the folder `PLUXY_HOME` names), which is pluxy's home, where the
+`pluxy` command keeps its config and sign-ins. An install that an earlier version put there moves
+to `%LOCALAPPDATA%\Programs\pluxy`: setup takes its program files out of the old folder, points the
+Start menu and Desktop shortcuts, open at sign-in and `PATH` at the new one, removes the old folder
+only when nothing else is left in it, and never touches the home's `config.json`, `credentials`,
+`state`, `logs` or other files.
+
 The setup program asks what to set up after choosing the install folder: the Start menu shortcut
 (ticked), open at sign-in, keep pluxy running in the background, and add pluxy to `PATH` (all three
-unticked); the finish page's Desktop shortcut starts unticked as well. The background choice is a
-file, `install-choices.json`, which the app reads once it runs its own pluxy. When another pluxy's
-background service already holds the place, the app keeps the file, says so once, and shows the
-request with that pluxy's config and a Remove it button under Settings > Where pluxy runs; once
-that service is removed, the app turns its own background service on. Removing pluxy also removes
-the install folder from `PATH`. When setup closes a running pluxy before installing, a
+unticked on a first install); the finish page's Desktop shortcut starts unticked as well. Over an
+earlier install the page ticks what that install has on, and unticking one turns it off: it
+removes the shortcut, the sign-in entry, the app's background service or the `PATH` entry. The
+background choice is a file, `install-choices.json`, which the app reads once it runs its own pluxy.
+When another pluxy's background service already holds the place, the app keeps the file, says so
+once, and shows the request with that pluxy's config and a Remove it button under Settings > Where
+pluxy runs; once that service is removed, the app turns its own background service on. Removing
+pluxy also removes the install folder from `PATH`. Setup reads a version with the same number and
+another build suffix (`+local.<hash>`) as a reinstall of the installed one. When setup closes a
+running pluxy before installing, a
 silent or passive run starts it again afterwards unless `/NORESTART` or `/R` is given (interactive
 setup offers to run it on the finish page). Before it writes files, setup removes the `.pluxy-*`
 entries, `bundled\` and `app-tools\` an earlier install or an update left in the install folder.
