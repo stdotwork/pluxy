@@ -416,6 +416,58 @@ func TestQuotaSourceDisconnectSaysTheSettingsFileChangedNotRemoved(t *testing.T)
 	}
 }
 
+func TestQuotaSourceConnectSendsWhetherToAddAgentToolsAndSaysWhatCameOfIt(t *testing.T) {
+	const tool = `"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json","agent_tools":"on"}`
+	out, errOut, code, got := runRecording(t, `{`+tool+`,"change":"changed","key_made":true}`, "quota-source", "connect", "t3code")
+	if code != exitOK || errOut != "" || len(got) != 1 || got[0].path != "/setup/quota-source/t3code/connect" || got[0].body != "" {
+		t.Fatalf("connect: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+	if !strings.Contains(out, "T3 Code's agents can ask pluxy about quota, models, routes and failed requests") {
+		t.Errorf("connect said %q", out)
+	}
+	_, _, code, got = runRecording(t, `{`+tool+`,"change":"changed"}`, "quota-source", "connect", "t3code", "--agent-tools=false")
+	if code != exitOK || len(got) != 1 || got[0].body != `{"agent_tools":false}` {
+		t.Errorf("--agent-tools=false: exit %d, calls %+v", code, got)
+	}
+	out, errOut, code, _ = runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","agent_tools":"off"},"change":"changed","agent_tools_problem":"this pluxy runs from Go's build cache"}`, "quota-source", "connect", "t3code")
+	if code != exitOK || !strings.Contains(errOut, "could not add its agent tools: this pluxy runs from Go's build cache") || strings.Contains(out, "agents can ask") {
+		t.Errorf("a problem: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestQuotaSourceAgentToolsOnAndOff(t *testing.T) {
+	const tool = `"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json","agent_tools":"on"}`
+	out, errOut, code, got := runRecording(t, `{`+tool+`,"change":"changed"}`, "quota-source", "agent-tools", "t3code", "on")
+	if code != exitOK || errOut != "" || len(got) != 1 || got[0].method != http.MethodPost || got[0].path != "/setup/quota-source/t3code/agent-tools" || got[0].body != `{"on":true}` {
+		t.Fatalf("on: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+	if !strings.Contains(out, "~/.t3/userdata/settings.json: changed\n") || !strings.Contains(out, "T3 Code's agents can ask pluxy") {
+		t.Errorf("on said %q", out)
+	}
+	out, _, code, got = runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json","agent_tools":"off"},"change":"removed"}`, "quota-source", "agent-tools", "t3code", "off")
+	if code != exitOK || len(got) != 1 || got[0].body != `{"on":false}` {
+		t.Fatalf("off: exit %d, calls %+v", code, got)
+	}
+	if !strings.Contains(out, "settings.json: changed\n") || !strings.Contains(out, "pluxy's agent tools are out of T3 Code's MCP servers") {
+		t.Errorf("off said %q", out)
+	}
+	_, errOut, code, got = runRecording(t, `{}`, "quota-source", "agent-tools", "t3code", "maybe")
+	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
+		t.Errorf("maybe: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+}
+
+func TestQuotaSourceShowsWhetherT3CodesAgentsHavePluxysTools(t *testing.T) {
+	out, _, code, _ := runRecording(t, `{"url":"http://127.0.0.1:8317/v0/quota","tools":[{"id":"t3code","name":"T3 Code","installed":true,"connected":true,"settings":"~/s.json","agent_tools":"on"}]}`, "quota-source")
+	if code != exitOK || !strings.Contains(out, "pluxy quota-source agent-tools t3code off takes them out") {
+		t.Errorf("on: exit %d, %q", code, out)
+	}
+	out, _, _, _ = runRecording(t, `{"url":"http://127.0.0.1:8317/v0/quota","tools":[{"id":"t3code","name":"T3 Code","installed":true,"connected":false,"agent_tools":"off"}]}`, "quota-source")
+	if !strings.Contains(out, "pluxy quota-source agent-tools t3code on adds them") {
+		t.Errorf("off: %q", out)
+	}
+}
+
 func TestQuotaKeySetAndIfMatch(t *testing.T) {
 	out, errOut, code, got := runRecording(t, `{"id":"qk1","masked":"pq-***xx","label":"T3 Code"}`, "key", "quota", "set", "qk1", "label=T3 Code", "--if-match", "sha256:abc")
 	if code != exitOK || errOut != "" || !strings.Contains(out, "qk1") || len(got) != 1 || got[0].method != http.MethodPatch || got[0].path != "/quota-keys/qk1" || got[0].ifMatch != `"sha256:abc"` || got[0].body != `{"label":"T3 Code"}` {

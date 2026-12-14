@@ -765,20 +765,22 @@ type QuotaSource struct {
 }
 
 type QuotaSourceTool struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Installed bool       `json:"installed"`
-	Connected bool       `json:"connected"`
-	Settings  string     `json:"settings,omitempty"`
-	Key       *ClientKey `json:"key,omitempty"`
-	Problem   string     `json:"problem,omitempty"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Installed  bool       `json:"installed"`
+	Connected  bool       `json:"connected"`
+	Settings   string     `json:"settings,omitempty"`
+	Key        *ClientKey `json:"key,omitempty"`
+	Problem    string     `json:"problem,omitempty"`
+	AgentTools string     `json:"agent_tools"`
 }
 
 type QuotaSourceConnection struct {
-	Tool       QuotaSourceTool `json:"tool"`
-	Change     string          `json:"change"`
-	KeyMade    bool            `json:"key_made,omitempty"`
-	KeyRemoved bool            `json:"key_removed,omitempty"`
+	Tool              QuotaSourceTool `json:"tool"`
+	Change            string          `json:"change"`
+	KeyMade           bool            `json:"key_made,omitempty"`
+	KeyRemoved        bool            `json:"key_removed,omitempty"`
+	AgentToolsProblem string          `json:"agent_tools_problem,omitempty"`
 }
 
 const (

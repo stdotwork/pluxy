@@ -152,7 +152,8 @@ caller that sends no forwarding header counts as from this machine (above).
   `PATCH /settings`, `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
   `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`,
   `POST /client-keys`, `PATCH /client-keys/{id}`, `POST /quota-keys`, `PATCH /quota-keys/{id}`,
-  `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/disconnect`,
+  `POST /setup/quota-source/{tool}/connect`, `POST /setup/quota-source/{tool}/agent-tools`,
+  `POST /setup/quota-source/{tool}/disconnect`,
   `POST /management-key/rotate/commit` and `PATCH /accounts/{id}`. The other calls that read a JSON body ignore the fields they do not know.
   `PUT /themes/{publisher}/{name}` stores any valid JSON object.
 - **Errors.** Every failure is `{"error": {"code": "...", "message": "..."}}` with the HTTP status that
@@ -1015,14 +1016,16 @@ with `Cache-Control: no-store`:
 own for a caller on core's machine, else the address the caller reached core by, as
 [Client paste text](#client-paste-text) gives it), and `tools` the outside tools core can set up on
 its machine. Today that is T3 Code: `{"id": "t3code", "name", "installed", "connected", "settings",
-"key", "problem"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
+"key", "problem", "agent_tools"}`. `installed` is true when T3 Code's state folder exists: `$T3CODE_HOME/userdata`,
 or `~/.t3/userdata` when `T3CODE_HOME` is not set, in the environment core runs in or as the setting `tools.env` gives it. `connected` is
 true when its `settings.json` there holds `usageLimitSources.pluxy` of kind `http`, at core's own
 `/v0/quota` address, not turned off (`enabled` `false`; left out, it counts as on); `settings` is
 that file's path, from the home folder; `key` is the quota key core made for it, with `id`,
 `masked` and `label`, while it still exists; `problem` says why core could not read that file (T3
 Code reads comments and trailing commas, core does not) or its own record of the connect, and is
-left out when there is none. The call answers 200 with `url` whatever the file holds.
+left out when there is none; `agent_tools` is `on` when `mcpServers.pluxy` in that file is the entry pluxy
+adds ([below](#agent-tools-in-t3-code)) and not switched off, else `off`. The call answers 200 with `url`
+whatever the file holds.
 
 `POST /setup/quota-source/t3code/connect` (also `t3-code`, in any letter case) makes a quota key
 labelled `T3 Code` and writes the source into T3 Code's `settings.json`, as T3 Code's own Settings,
@@ -1035,22 +1038,63 @@ between core reading and replacing it, core reads it again and tries once more. 
 file again when it changes, moves the key into its own secret store (leaving a mark in its place)
 and starts reading quota at once. A connect again keeps the key it made while core still holds it,
 turns a source that was turned off back on, and changes nothing when the file already holds the
-same source. It replies `{"tool", "change", "key_made"}`, `change` being `created`, `changed` or
-`unchanged`. 422 `refused` when T3 Code is not installed on core's machine (give it the address and
-a quota key by hand) or its `settings.json` is not a JSON object core can change, such as one with
-comments. 409 `conflict` when `usageLimitSources.pluxy` is a source pluxy did not set up (core has
+same source. It replies `{"tool", "change", "key_made", "agent_tools_problem"}`, `change` being `created`,
+`changed` or `unchanged`. The body's optional `agent_tools` (`true` or `false`) says whether the call also
+adds pluxy's agent tools to T3 Code ([Agent tools in T3 Code](#agent-tools-in-t3-code)); without it, a
+first connect adds them and a connect again leaves them as they are. When they cannot be added the quota
+source is still connected, and `agent_tools_problem` says why (left out otherwise). 422 `refused` when T3
+Code is not installed on core's machine (give it the address and a quota key by hand) or its
+`settings.json` is not a JSON object core can change, such as one with comments. 409 `conflict` when `usageLimitSources.pluxy` is a source pluxy did not set up (core has
 no record of a connect and it does not point at core's own address) or takes its key from one of
 T3 Code's secret providers: core leaves it as it is. On any refusal no key is left behind. Core
 keeps which key it made in `state/quota-sources/t3code.json`.
 
 `POST /setup/quota-source/t3code/disconnect` takes `usageLimitSources.pluxy` out of T3 Code's
 settings when it is pluxy's (core has a record of the connect, or it points at core's own
-address), and removes the quota key the connect made, or the quota key the source holds. It replies
+address), and removes the quota key the connect made, or the quota key the source holds. It takes
+pluxy's agent tools out of T3 Code too ([Agent tools in T3 Code](#agent-tools-in-t3-code)). It replies
 `{"tool", "change", "key_removed"}`, `change` being `removed` or `unchanged`, `key_removed` true
 only when a key was removed. When the key cannot be removed, the call fails and core keeps its
 record, so a disconnect again removes it. 409 `conflict` when there is nothing of pluxy's to take
 out, including a source named `pluxy` that pluxy did not set up, which stays. Any other tool is 404
-`not_found` on both calls.
+`not_found` on all three calls.
+
+#### Agent tools in T3 Code
+
+T3 Code runs coding agents (Claude, Codex, OpenCode and the ACP agents; not Pi) and gives each session the
+MCP servers listed in its `settings.json`, next to the ones the agent loads from its own files. Core adds
+[`pluxy mcp`](cli.md#pluxy-mcp) there as `mcpServers.pluxy`, so the agents T3 Code runs can ask pluxy
+about quota, models, routes and failed requests. This is separate from
+[Agent tools](#agent-tools) of a connected coding tool, which write that tool's own files, and works for
+an agent pluxy does not connect. The entry is `{"command": "<the absolute path of the pluxy program core
+runs as>", "args": ["mcp", "--config", "<the absolute path of core's config file>"], "enabled": true}`, with
+`--url <core's address>` added for a config whose port is `0`, as for a coding tool, and never a secret:
+the server reaches this core with core's local key. T3 Code does not pre-approve a user server's tools,
+so its agent's permission mode decides whether each runs, `set_client_model` included. T3 Code reads the file again when it is saved and starts the server in sessions that start after.
+
+`POST /setup/quota-source/t3code/agent-tools` with `{"on": true}` adds the entry and `{"on": false}` takes
+it out, each in one change to `settings.json` that keeps every other setting, handled as the quota source is:
+core writes the file in the folder a link in its path leads to, keeps an existing file's permissions,
+makes a new file readable by your user only, reads the file again and retries once when it changed
+meanwhile, and refuses a file T3 Code would read differently (comments, trailing commas, `mcpServers` that
+is not an object), which T3 Code would answer by falling back to its default settings. It replies
+`{"tool", "change"}` as the other two calls do, `change` being `created`, `changed`, `removed` or
+`unchanged`, and `tool.agent_tools` the new state. An entry T3 Code rewrote into its own form
+(`{"enabled": true, "transport": {"type": "stdio", "command": ..., "args": [...], "env": []}}`) still counts
+as pluxy's when it starts the same program with the same arguments, and an `on` again leaves it as it is;
+one switched off in T3 Code (`enabled` `false`) is turned back on. The entry that counts as pluxy's is the one
+that starts this program with these arguments, or the program and arguments core noted in
+`state/agent-tools/t3code.json`, readable by core's user alone, when it added them. 400 `invalid_request`
+without `on`; 404 `not_found` for another tool; 409 `conflict` when `mcpServers.pluxy` is an entry pluxy did
+not add (on or off: core leaves it as it is) or core's own program cannot be started later (a pluxy run from
+Go's build cache); 422 `refused` when T3 Code is not installed on core's machine or its `settings.json` is
+one core refuses. An `off` when there is nothing of pluxy's to take out is 200 with `unchanged`.
+
+The entry names the program core runs as, so when core starts from another path (the desktop app's core
+changes folder with each update) it moves the entry to the program it runs now, with the coding tools'
+entries and logged as `migrate:`, once it knows its address if it was given port `0`. An entry switched off
+in T3 Code stays switched off, one the person removed stays removed, and one that is no longer pluxy's is left
+as it is, with the log saying so.
 
 ### Use a sign-in found on this computer
 

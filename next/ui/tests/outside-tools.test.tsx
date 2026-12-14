@@ -17,7 +17,16 @@ interface Call {
 function world(tool: Partial<QuotaSourceTool> = {}) {
   const calls: Call[] = [];
   const keys: ClientKey[] = [];
-  const t3: QuotaSourceTool = { id: "t3code", name: "T3 Code", installed: true, connected: false, ...tool };
+  const t3: QuotaSourceTool = {
+    id: "t3code",
+    name: "T3 Code",
+    installed: true,
+    connected: false,
+    agent_tools: "off",
+    ...tool,
+  };
+  let connectProblem: string | undefined;
+  let agentToolsError: string | undefined;
   let made = 0;
   const answer = (call: Call): Reply<unknown> => {
     calls.push(call);
@@ -30,11 +39,27 @@ function world(tool: Partial<QuotaSourceTool> = {}) {
       keys.push(key);
       t3.connected = true;
       t3.settings = "~/.t3/userdata/settings.json";
-      return { status: 200, body: { tool: { ...t3, key }, change: "changed", key_made: true } };
+      if (!connectProblem) t3.agent_tools = "on";
+      return {
+        status: 200,
+        body: {
+          tool: { ...t3, key },
+          change: "changed",
+          key_made: true,
+          agent_tools_problem: connectProblem,
+        },
+      };
+    }
+    if (method === "POST" && path === "/setup/quota-source/t3code/agent-tools") {
+      if (agentToolsError) return { status: 409, error: { code: "conflict", message: agentToolsError } };
+      const on = (call.body as { on: boolean }).on;
+      t3.agent_tools = on ? "on" : "off";
+      return { status: 200, body: { tool: { ...t3 }, change: on ? "changed" : "removed" } };
     }
     if (method === "POST" && path === "/setup/quota-source/t3code/disconnect") {
       const removed = keys.splice(0).length > 0;
       t3.connected = false;
+      t3.agent_tools = "off";
       return { status: 200, body: { tool: { ...t3 }, change: "removed", key_removed: removed } };
     }
     if (method === "GET" && path === "/quota-keys")
@@ -76,7 +101,17 @@ function world(tool: Partial<QuotaSourceTool> = {}) {
         <OutsideTools />
       </KitContext.Provider>,
     );
-  return { calls, keys, mount };
+  return {
+    calls,
+    keys,
+    mount,
+    failToConnectAgentTools: (why: string) => {
+      connectProblem = why;
+    },
+    failAgentTools: (why: string) => {
+      agentToolsError = why;
+    },
+  };
 }
 
 const button = (root: FakeNode, label: string) => {
@@ -153,5 +188,80 @@ test("a disconnect that removed no key does not say it did, and a settings probl
   await press(button(m.root, "Disconnect"));
   expect(m.root.textContent).toContain("Disconnected. T3 Code no longer reads pluxy's quota.");
   expect(m.root.textContent).not.toContain("Its quota key is removed.");
+  await m.unmount();
+});
+
+const agentSwitch = (root: FakeNode) => {
+  const found = all(root, "input").find((i) =>
+    i.attributes.some((a) => a.name === "role" && a.value === "switch"),
+  );
+  if (!found) throw new Error(`no agent tools switch in ${root.textContent.slice(0, 300)}`);
+  return found;
+};
+const flip = async (node: FakeNode, checked: boolean) => {
+  await act(async () => {
+    node.checked = checked;
+    node.dispatchEvent(new Event("change"));
+  });
+  await settle();
+};
+
+test("T3 Code's agent tools come with the first connect and have a switch of their own", async () => {
+  const w = world();
+  const m = await w.mount();
+  await settle();
+  expect(m.root.textContent).toContain("Agent tools");
+  expect(m.root.textContent).toContain(
+    "T3 Code's agents can ask pluxy about quota, models, routes and failed requests.",
+  );
+  expect(agentSwitch(m.root).checked).toBe(false);
+  await press(button(m.root, "Connect"));
+  expect(w.calls.filter((c) => c.path === "/setup/quota-source/t3code/connect")[0]?.body).toBeUndefined();
+  expect(agentSwitch(m.root).checked).toBe(true);
+
+  await flip(agentSwitch(m.root), false);
+  expect(w.calls.find((c) => c.path === "/setup/quota-source/t3code/agent-tools")?.body).toEqual({
+    on: false,
+  });
+  expect(agentSwitch(m.root).checked).toBe(false);
+  expect(m.root.textContent).toContain("Agent tools are off.");
+  expect(m.root.textContent).toContain("Shows pluxy's quota");
+
+  await flip(agentSwitch(m.root), true);
+  expect(w.calls.filter((c) => c.path === "/setup/quota-source/t3code/agent-tools")[1]?.body).toEqual({
+    on: true,
+  });
+  expect(m.root.textContent).toContain("Start a new T3 Code session so its agent reads the change.");
+  await m.unmount();
+});
+
+test("agent tools that could not be added at connect say why, and a refused switch says why", async () => {
+  const w = world();
+  w.failToConnectAgentTools("this pluxy runs from Go's build cache");
+  const m = await w.mount();
+  await settle();
+  await press(button(m.root, "Connect"));
+  expect(m.root.textContent).toContain("Connected. T3 Code picks up the change by itself");
+  expect(m.root.textContent).toContain(
+    "Its agent tools could not be added: this pluxy runs from Go's build cache",
+  );
+  expect(agentSwitch(m.root).checked).toBe(false);
+
+  w.failAgentTools("T3 Code already has an MCP server named pluxy");
+  await flip(agentSwitch(m.root), true);
+  expect(m.root.textContent).toContain(
+    "Could not turn on agent tools for T3 Code. T3 Code already has an MCP server named pluxy",
+  );
+  expect(agentSwitch(m.root).checked).toBe(false);
+  await m.unmount();
+});
+
+test("T3 Code that is not installed has no agent tools switch", async () => {
+  const w = world({ installed: false });
+  const m = await w.mount();
+  await settle();
+  expect(
+    all(m.root, "input").some((i) => i.attributes.some((a) => a.name === "role" && a.value === "switch")),
+  ).toBe(false);
   await m.unmount();
 });

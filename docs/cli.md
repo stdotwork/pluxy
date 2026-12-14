@@ -713,9 +713,19 @@ The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quot
 
 Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`; a core that does not see your shell takes `T3CODE_HOME` from the setting `tools.env`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
 
+A first connect also adds [`pluxy mcp`](#pluxy-mcp) to T3 Code as its MCP server `pluxy` (`mcpServers.pluxy` in the same file), started as this pluxy program with `mcp --config <the config core runs on>`, so the agents T3 Code runs (Claude, Codex, OpenCode and the ACP agents) can ask pluxy about quota, models, routes and failed requests, with no key in T3 Code's files. A session that is already open reads it when it starts again. Connecting again keeps them as they are; `--agent-tools=false` leaves them out, and `--agent-tools` puts them in. When they cannot be added the quota source is still connected, and the command says why on standard error. When core later starts from another path (the desktop app's core does after an update), it moves the entry to the program it runs now. [`pluxy quota-source agent-tools`](#pluxy-quota-source-agent-tools-tool-onoff) turns them off and on alone.
+
+| Flag | What it does |
+| --- | --- |
+| `--agent-tools` | also add pluxy mcp as T3 Code's MCP server (default: on for a first connect, else as it was; `--agent-tools=false` leaves it out) |
+
+### `pluxy quota-source agent-tools <tool> on|off`
+
+Add [`pluxy mcp`](#pluxy-mcp) to T3 Code as its MCP server (`on`), or take it out again (`off`); the quota source stays as it is. The command prints the settings file it changed and, for `on`, that the agents can ask pluxy. Exits 6 when T3 Code is not installed on core's computer, when its `settings.json` is one core refuses (comments, trailing commas), or when `mcpServers.pluxy` is an entry pluxy did not add, which stays as it is.
+
 ### `pluxy quota-source disconnect <tool>`
 
-Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
+Take pluxy out of an outside tool's quota sources and MCP servers and remove the quota key made for it. A source or server pluxy did not set up stays; when nothing of pluxy's is there to take out, the command exits 6.
 
 ### `pluxy client list`
 

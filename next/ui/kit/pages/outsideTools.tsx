@@ -5,6 +5,7 @@ import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
+import { agentToolsProblemText } from "./agentTools";
 import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
 
 const t = strings("outsideTools", {
@@ -20,6 +21,13 @@ const t = strings("outsideTools", {
     "Connected. {tool} picks up the change by itself: its Usage page shows pluxy's quota under Limits.",
   disconnectedNote: "Disconnected. {tool} no longer reads pluxy's quota.",
   keyRemoved: "Its quota key is removed.",
+  agentLabel: "Agent tools",
+  agentHint:
+    "{tool}'s agents can ask pluxy about quota, models, routes and failed requests. No key goes in its settings.",
+  agentOn: "Agent tools are on. Start a new {tool} session so its agent reads the change.",
+  agentOff: "Agent tools are off.",
+  agentFailedOn: "Could not turn on agent tools for {tool}. {reason}",
+  agentFailedOff: "Could not turn off agent tools for {tool}. {reason}",
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
   other: "Any other tool",
@@ -62,6 +70,10 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
   const tool = props.tool;
   const [busy, setBusy] = useState<"connect" | "disconnect">();
   const [note, setNote] = useState<RowNote>();
+  const [asked, setAsked] = useState<boolean>();
+  const agentLabelId = useId();
+  const agentHintId = useId();
+  const agentOn = asked ?? tool.agent_tools === "on";
   const status = toolStatus(tool);
   const run = async (verb: "connect" | "disconnect") => {
     if (busy) return;
@@ -70,6 +82,7 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
     const reply =
       verb === "connect" ? await api.connectQuotaSource(tool.id) : await api.disconnectQuotaSource(tool.id);
     const keyRemoved = reply.body?.key_removed === true;
+    const toolsProblem = verb === "connect" ? reply.body?.agent_tools_problem : undefined;
     setBusy(undefined);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
@@ -83,15 +96,38 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
       });
     } else {
       setNote({
-        tone: "ok",
+        tone: toolsProblem ? "warn" : "ok",
         text:
           verb === "connect"
-            ? t("connectedNote", { tool: tool.name })
+            ? [
+                t("connectedNote", { tool: tool.name }),
+                ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem))] : []),
+              ].join(" ")
             : [t("disconnectedNote", { tool: tool.name }), keyRemoved ? t("keyRemoved") : ""]
                 .join(" ")
                 .trim(),
         verb,
       });
+    }
+    props.onChanged();
+  };
+  const turnAgentTools = async (on: boolean) => {
+    if (asked !== undefined) return;
+    setAsked(on);
+    setNote(undefined);
+    const reply = await api.setQuotaSourceAgentTools(tool.id, on);
+    setAsked(undefined);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    if (why) {
+      const reason = p.text(why);
+      setNote({
+        tone: "danger",
+        text: t(on ? "agentFailedOn" : "agentFailedOff", { tool: tool.name, reason }),
+        reason,
+      });
+    } else {
+      setNote({ tone: "ok", text: t(on ? "agentOn" : "agentOff", { tool: tool.name }) });
     }
     props.onChanged();
   };
@@ -134,6 +170,34 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
           )}
         </span>
       </div>
+      {tool.installed && (
+        <div class="tools-row-extra">
+          <div class="tool-agent" data-part="tool-agent" data-state={agentOn ? "on" : "off"}>
+            <label class="field switch tool-agent-control" data-part="field">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-labelledby={agentLabelId}
+                aria-describedby={agentHintId}
+                aria-checked={agentOn}
+                aria-busy={asked !== undefined ? "true" : undefined}
+                checked={agentOn}
+                disabled={asked !== undefined}
+                onChange={(e) => void turnAgentTools(e.currentTarget.checked)}
+              />
+              <span class="track" data-slot="switch" aria-hidden="true" />
+              <span class="tool-agent-text">
+                <span id={agentLabelId} class="tool-agent-label">
+                  {t("agentLabel")}
+                </span>
+                <span id={agentHintId} class="tool-agent-hint">
+                  {t("agentHint", { tool: tool.name })}
+                </span>
+              </span>
+            </label>
+          </div>
+        </div>
+      )}
       {note && (
         <div class="tool-more">
           <NoteLine note={note} />

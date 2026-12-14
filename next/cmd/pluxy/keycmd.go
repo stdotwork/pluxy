@@ -314,13 +314,23 @@ func runQuotaSource(x *invocation) error {
 			default:
 				x.printf("%s is not installed on core's computer: add the address and a quota key in its settings, under Usage providers.\n", x.cell(t.Name))
 			}
+			switch {
+			case t.Installed && t.AgentTools == management.AgentToolsOn:
+				x.printf("%s's agents can use pluxy's agent tools (pluxy mcp): pluxy quota-source agent-tools %s off takes them out.\n", x.cell(t.Name), x.cell(t.ID))
+			case t.Installed:
+				x.printf("%s's agents have no pluxy agent tools: pluxy quota-source agent-tools %s on adds them.\n", x.cell(t.Name), x.cell(t.ID))
+			}
 		}
 	})
 }
 
 func runQuotaSourceConnect(x *invocation, verb string) error {
 	var r management.QuotaSourceConnection
-	return x.call(http.MethodPost, "/setup/quota-source/"+url.PathEscape(x.args[0])+"/"+verb, nil, nil, &r, func() {
+	var body any
+	if verb == "connect" && x.opts.agentTools.set {
+		body = map[string]bool{"agent_tools": x.opts.agentTools.on}
+	}
+	return x.call(http.MethodPost, "/setup/quota-source/"+url.PathEscape(x.args[0])+"/"+verb, nil, body, &r, func() {
 		name := x.cell(r.Tool.Name)
 		if r.Tool.Settings != "" {
 			change := r.Change
@@ -331,11 +341,46 @@ func runQuotaSourceConnect(x *invocation, verb string) error {
 		}
 		if verb == "connect" {
 			x.printf("%s reads pluxy's quota now, with a key that can only read it. It picks up the change by itself.\n", name)
+			printQuotaSourceAgentTools(x, r)
 			return
 		}
 		x.printf("%s no longer reads pluxy's quota.\n", name)
+		x.printf("pluxy's agent tools are out of its MCP servers.\n")
 		if r.KeyRemoved {
 			x.printf("The quota key pluxy made for it is removed.\n")
 		}
+	})
+}
+
+func printQuotaSourceAgentTools(x *invocation, r management.QuotaSourceConnection) {
+	name := x.cell(r.Tool.Name)
+	switch {
+	case r.AgentToolsProblem != "":
+		x.eprintf("%s reads pluxy's quota, but pluxy could not add its agent tools: %s\n", x.errCell(r.Tool.Name), x.errCell(r.AgentToolsProblem))
+	case r.Tool.AgentTools == management.AgentToolsOn:
+		x.printf("%s's agents can ask pluxy about quota, models, routes and failed requests (pluxy mcp, an MCP server in its settings). A session already open reads it when it starts again.\n", name)
+	}
+}
+
+func runQuotaSourceAgentTools(x *invocation) error {
+	tool, word := x.args[0], x.args[1]
+	if word != "on" && word != "off" {
+		return usageError{fmt.Sprintf("agent tools are on or off, not %q", word)}
+	}
+	on := word == "on"
+	var r management.QuotaSourceConnection
+	return x.call(http.MethodPost, "/setup/quota-source/"+url.PathEscape(tool)+"/agent-tools", nil, map[string]bool{"on": on}, &r, func() {
+		if r.Tool.Settings != "" {
+			change := r.Change
+			if change == management.ClientFileRemoved {
+				change = management.ClientFileChanged
+			}
+			x.printf("%s: %s\n", x.cell(r.Tool.Settings), x.cell(change))
+		}
+		if on {
+			printQuotaSourceAgentTools(x, r)
+			return
+		}
+		x.printf("pluxy's agent tools are out of %s's MCP servers; its quota source stays.\n", x.cell(r.Tool.Name))
 	})
 }

@@ -267,7 +267,7 @@ func TestListenChangeReportsT3CodeAndConnectingAgainFollowsTheAddress(t *testing
 		t.Fatal(err)
 	}
 	e := startListenEnv(t, nil)
-	if _, err := e.c.ConnectT3Code(); err != nil {
+	if _, err := e.c.ConnectT3Code(nil); err != nil {
 		t.Fatal(err)
 	}
 	stale := func() []management.StaleClient { return e.settings(t).StaleClients }

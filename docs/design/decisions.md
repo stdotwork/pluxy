@@ -191,6 +191,10 @@ undo the connection. Core publishes `client.changed` when a tool is connected, d
 agent tools change, so the panel and the app show a change made from the CLI or the other window
 without waiting for focus.
 
+T3 Code runs agents of its own and lists their MCP servers in its settings file, so the Outside
+tools connect adds the same server there as well (on a first connect, with a switch of its own
+after), written as carefully as T3 Code's quota source, and its disconnect takes both out.
+
 ## Installers ask first
 
 An installer turns on nothing that runs on its own or changes the person's environment unless they
