@@ -794,21 +794,28 @@ func buildSetupPicks(regs []management.Registry, installed packages.State, found
 	return picks
 }
 
-var setupSuggestions = []struct {
+type setupSuggestion struct {
 	pick, client, signIn, because string
 	setsUp                        bool
-}{
+}
+
+var setupSuggestions = append([]setupSuggestion{
 	{pick: "pluxy/claude", client: "claude-code", signIn: "pluxy/claude", because: "Claude Code is installed and signed in on this computer"},
 	{pick: "pluxy/claude", client: "claude-code", because: "Claude Code is installed on this computer"},
 	{pick: "pluxy/claude", signIn: "pluxy/claude", because: "Claude Code is signed in on this computer"},
-	{pick: "pluxy/claude-code", client: "claude-code", because: "Claude Code is installed on this computer", setsUp: true},
 	{pick: "pluxy/codex", client: "codex", signIn: "pluxy/codex", because: "Codex CLI is installed and Codex is signed in on this computer"},
 	{pick: "pluxy/codex", client: "codex", because: "Codex CLI is installed on this computer"},
 	{pick: "pluxy/codex", signIn: "pluxy/codex", because: "Codex is signed in on this computer"},
-	{pick: "pluxy/codex-setup", client: "codex", because: "Codex CLI is installed on this computer", setsUp: true},
-	{pick: "pluxy/opencode", client: "opencode", because: "OpenCode is installed on this computer", setsUp: true},
-	{pick: "pluxy/pi-setup", client: "pi", because: "Pi is installed on this computer", setsUp: true},
-	{pick: "pluxy/omp-setup", client: "omp", because: "Oh My Pi is installed on this computer", setsUp: true},
+}, addOnSuggestions()...)
+
+func addOnSuggestions() []setupSuggestion {
+	var out []setupSuggestion
+	for _, spec := range clientSpecs {
+		if pkg, ok := clientPackages[spec.id]; ok {
+			out = append(out, setupSuggestion{pick: pkg, client: spec.id, because: spec.name + " is installed on this computer", setsUp: true})
+		}
+	}
+	return out
 }
 
 func suggestPick(id string, clients map[string]string, signIns map[string]bool) (bool, string) {
