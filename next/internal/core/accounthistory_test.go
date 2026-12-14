@@ -3,13 +3,17 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -50,20 +54,25 @@ func (h historyHarness) ofKind(t *testing.T, kind string) []management.ConfigHis
 func (h historyHarness) noSecretKept(t *testing.T) {
 	t.Helper()
 	dir := filepath.Join(StateDir(h.path), configHistoryFolder)
-	names, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range names {
-		b, err := os.ReadFile(filepath.Join(dir, n.Name()))
+	files := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files++
+		b, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		for _, secret := range append([]string{"fake-client-key-1", "mgmt-key"}, accountSecrets...) {
 			if strings.Contains(string(b), secret) {
-				t.Errorf("%s holds %q:\n%s", n.Name(), secret, b)
+				t.Errorf("%s holds %q:\n%s", path, secret, b)
 			}
 		}
+		return nil
+	})
+	if err != nil || files == 0 {
+		t.Fatalf("reading the history: %d files, %v", files, err)
 	}
 }
 
@@ -170,6 +179,9 @@ func TestRestoringAnAccountThatIsGoneChangesNothingAndSaysSo(t *testing.T) {
 	}
 
 	addSignedIn(t, h, "gone")
+	if v := h.version(t, before.ID); !v.Gone {
+		t.Errorf("a revision of an account removed and added again with the same ID = %+v, want gone", v)
+	}
 	code, _, body = h.restore(t, before.ID, "")
 	if rec, _ := h.core.creds.Record("gone"); code != http.StatusConflict || rec.Account.Priority != 10 {
 		t.Errorf("restore onto an account added again with the same ID = %d (%s), priority %d; want 409 and the new account untouched", code, body, rec.Account.Priority)
@@ -191,6 +203,16 @@ func TestRestoringAnAccountNeverMovesItsKeyToAnotherAddress(t *testing.T) {
 	rec, _ := h.core.creds.Record("keyed")
 	if code != http.StatusConflict || !strings.Contains(string(rec.Account.Settings), "two.example") || rec.Credential.APIKey != "fake-api-key-4e1a" {
 		t.Errorf("restore = %d (%s), settings %s; want 409 and nothing changed", code, body, rec.Account.Settings)
+	}
+	var refused struct {
+		Error struct{ Message string } `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &refused); err != nil {
+		t.Fatal(err)
+	}
+	if msg := refused.Error.Message; strings.HasPrefix(msg, "invalid request") || strings.Contains(msg, "send the key again") ||
+		!strings.Contains(msg, "another address") || !strings.Contains(msg, "pluxy account set keyed") || !strings.Contains(msg, "api_key=-") {
+		t.Errorf("the refusal says %q; want what was refused and how to move the account with its key", msg)
 	}
 }
 
@@ -254,24 +276,194 @@ func TestHistoryKeepsFiftyConfigRevisionsAndFiftyOtherEntries(t *testing.T) {
 		t.Errorf("config revisions pushed out appearance entries: %d left, want %d", n, configHistoryKeep)
 	}
 	dir := filepath.Join(StateDir(h.path), configHistoryFolder)
-	names, err := os.ReadDir(dir)
-	if err != nil || len(names) != 2*configHistoryKeep {
-		t.Fatalf("history folder holds %d files, %v; want %d", len(names), err, 2*configHistoryKeep)
-	}
-	if runtime.GOOS != "windows" {
-		fi, err := os.Stat(dir)
-		if err != nil || fi.Mode().Perm() != 0o700 {
-			t.Errorf("the history folder's mode = %v, %v; want 0700", fi.Mode(), err)
+	files := 0
+	for _, folder := range []string{dir, filepath.Join(dir, settingsHistoryFolder)} {
+		names, err := os.ReadDir(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" {
+			fi, err := os.Stat(folder)
+			if err != nil || fi.Mode().Perm() != 0o700 {
+				t.Errorf("%s's mode = %v, %v; want 0700", folder, fi.Mode(), err)
+			}
 		}
 		for _, n := range names {
-			fi, err := os.Stat(filepath.Join(dir, n.Name()))
-			if err != nil || fi.Mode().Perm() != 0o600 {
+			if n.IsDir() {
+				continue
+			}
+			files++
+			fi, err := os.Stat(filepath.Join(folder, n.Name()))
+			if runtime.GOOS != "windows" && (err != nil || fi.Mode().Perm() != 0o600) {
 				t.Errorf("%s's mode = %v, %v; want 0600", n.Name(), fi.Mode(), err)
 			}
 		}
+	}
+	if files != 2*configHistoryKeep {
+		t.Fatalf("history folders hold %d files; want %d", files, 2*configHistoryKeep)
 	}
 	again := openConfigHistory(StateDir(h.path))
 	if list := again.list(func(string, string) string { return "" }); len(list) != 2*configHistoryKeep {
 		t.Errorf("reading the folder again gives %d entries, want %d", len(list), 2*configHistoryKeep)
 	}
+}
+
+func baseLoaderIDs(t *testing.T, dir string) []uint64 {
+	t.Helper()
+	names, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []uint64
+	for _, n := range names {
+		id, err := strconv.ParseUint(strings.TrimSuffix(n.Name(), ".json"), 10, 64)
+		if err != nil || !strings.HasSuffix(n.Name(), ".json") || n.Name() != fmt.Sprintf("%08d.json", id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func TestAnOlderPluxyReadsOnlyTheConfigVersionsAndTheNewEntriesSurviveIt(t *testing.T) {
+	h := newHistoryHarness(t)
+	addSignedIn(t, h, "work-max")
+	h.mark(t, "cli", "one")
+	for i := range 10 {
+		if rec := h.do(http.MethodPatch, "/accounts/work-max", fmt.Sprintf(`{"priority": %d}`, i+1), "cli"); rec.Code != http.StatusOK {
+			t.Fatalf("PATCH = %d (%s)", rec.Code, rec.Body)
+		}
+	}
+	config := h.ofKind(t, management.HistoryConfig)
+	dir := filepath.Join(StateDir(h.path), configHistoryFolder)
+	older := baseLoaderIDs(t, dir)
+	if len(older) != len(config) {
+		t.Fatalf("an older pluxy would read %d versions from %s, want only the %d config versions", len(older), dir, len(config))
+	}
+	for _, id := range older {
+		b, err := os.ReadFile(filepath.Join(dir, historyName(id)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f historyFile
+		if err := json.Unmarshal(b, &f); err != nil || f.Kind != "" {
+			t.Errorf("an older pluxy would read %s as a config version: kind %q, %v", historyName(id), f.Kind, err)
+		}
+	}
+
+	accounts := h.ofKind(t, management.HistoryAccount)
+	clash := config[0].ID + 1
+	if !slices.ContainsFunc(accounts, func(e management.ConfigHistoryEntry) bool { return e.ID == clash }) {
+		t.Fatalf("no account entry has ID %d to clash with", clash)
+	}
+	byOlder := historyFile{ID: clash, At: time.Now().UTC(), By: "cli", Why: "marker older", Hash: "sha256:older", Format: "json", Content: `{"marker":"older"}`}
+	b, err := json.Marshal(byOlder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, historyName(clash)), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again := openConfigHistory(StateDir(h.path))
+	list := again.list(func(string, string) string { return "" })
+	seen := map[uint64]bool{}
+	kinds := map[string]int{}
+	for _, e := range list {
+		if seen[e.ID] {
+			t.Errorf("ID %d is listed twice", e.ID)
+		}
+		seen[e.ID] = true
+		kinds[e.Kind]++
+		if _, ok := again.get(e.ID); !ok {
+			t.Errorf("entry %d (%s) is listed but cannot be read", e.ID, e.Kind)
+		}
+	}
+	if kinds[management.HistoryConfig] != len(config)+1 || kinds[management.HistoryAccount] != len(accounts) {
+		t.Errorf("after an older pluxy wrote version %d, kinds = %v; want %d config and %d account entries", clash, kinds, len(config)+1, len(accounts))
+	}
+	if f, ok := again.get(clash); !ok || f.Why != "marker older" {
+		t.Errorf("version %d = %+v, want the one the older pluxy wrote", clash, f)
+	}
+}
+
+func TestAnAccountNowSetInTheConfigFileIsNotRestored(t *testing.T) {
+	h := newHistoryHarness(t)
+	addSignedIn(t, h, "dup")
+	if rec := h.do(http.MethodPatch, "/accounts/dup", `{"priority": 3}`, "cli"); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d (%s)", rec.Code, rec.Body)
+	}
+	before := h.ofKind(t, management.HistoryAccount)[1]
+	err := h.core.writeConfigAs("cli", "add dup", func(cur []byte) ([]byte, error) {
+		var doc map[string]any
+		if err := json.Unmarshal(cur, &doc); err != nil {
+			return nil, err
+		}
+		doc["extensions"] = map[string]any{"test/sign-in": map[string]any{"accounts": []any{map[string]any{"id": "dup", "credential": map[string]any{"kind": "api_key", "api_key": "fake-config-key-6b2d"}}}}}
+		return json.Marshal(doc)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := h.version(t, before.ID); !v.Gone {
+		t.Errorf("a revision of an account now set in the config file = %+v, want gone", v)
+	}
+	code, _, body := h.restore(t, before.ID, "")
+	if rec, _ := h.core.creds.Record("dup"); code != http.StatusConflict || !strings.Contains(body, "set in the config file now") || rec.Account.Priority != 3 {
+		t.Errorf("restore = %d (%s), priority %d; want 409 and nothing changed", code, body, rec.Account.Priority)
+	}
+}
+
+func TestRestoringALentAccountPutsBackOnlyWhetherItIsOff(t *testing.T) {
+	h := newHistoryHarness(t)
+	const home = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if err := h.core.creds.SetLeaseHome(home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.core.creds.PutLeased(home, cred.Record{ID: "lent", Extension: "test/sign-in", Home: home, State: cred.StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-lent-token-4c1e", ExpiresAt: time.Now().Add(time.Hour).Unix()},
+		Account:    route.Account{ID: "lent", Priority: 4}}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := h.do(http.MethodPatch, "/accounts/lent", `{"disabled": true}`, "panel"); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d (%s)", rec.Code, rec.Body)
+	}
+	got := h.ofKind(t, management.HistoryAccount)
+	if len(got) != 2 {
+		t.Fatalf("entries = %+v", got)
+	}
+	shown := h.version(t, got[1].ID)
+	if code, _, body := h.restore(t, got[1].ID, `"sha256:0000"`); code != http.StatusPreconditionFailed {
+		t.Errorf("restore with a stale If-Match = %d (%s), want 412", code, body)
+	}
+	if rec, _ := h.core.creds.Record("lent"); !rec.Disabled {
+		t.Errorf("a refused restore turned the account on")
+	}
+	code, out, body := h.restore(t, got[1].ID, `"`+shown.NowHash+`"`)
+	rec, _ := h.core.creds.Record("lent")
+	if code != http.StatusOK || !out.Changed || rec.Disabled || len(out.Notes) != 1 || !strings.Contains(out.Notes[0], "lent by its home") {
+		t.Errorf("restore = %d (%s), disabled %v; want it on again and a note", code, body, rec.Disabled)
+	}
+	h.noSecretKept(t)
+}
+
+func TestRestoringSettingsWithAListSecretThatIsGoneStillPutsBackTheRest(t *testing.T) {
+	h := newHistoryHarness(t)
+	if _, err := h.core.creds.Create(cred.Record{ID: "pooled", Extension: "test/sign-in", State: cred.StateActive,
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access-token-7f3a"},
+		Account:    route.Account{ID: "pooled", Settings: json.RawMessage(`{"region":"eu","pool":[{"api_key":"fake-setting-secret-5e8c"}]}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := h.do(http.MethodPatch, "/accounts/pooled", `{"settings": null}`, "cli"); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d (%s)", rec.Code, rec.Body)
+	}
+	before := h.ofKind(t, management.HistoryAccount)[1]
+	code, out, body := h.restore(t, before.ID, "")
+	rec, _ := h.core.creds.Record("pooled")
+	if code != http.StatusOK || !out.Changed || string(rec.Account.Settings) != `{"region":"eu"}` {
+		t.Errorf("restore = %d (%s), settings %s; want region back", code, body, rec.Account.Settings)
+	}
+	if len(out.Notes) != 1 || !strings.Contains(out.Notes[0], "setting pool") || !strings.Contains(out.Notes[0], "list stays out") {
+		t.Errorf("notes = %q, want one saying the pool list stays out", out.Notes)
+	}
+	h.noSecretKept(t)
 }

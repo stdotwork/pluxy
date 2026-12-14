@@ -43,8 +43,6 @@ type AccountSettings struct {
 	Settings       json.RawMessage    `json:"settings,omitempty"`
 }
 
-var ErrAccountGone = errors.New("the account is gone")
-
 func (m *Management) AccountSettings(r cred.Record) (AccountSettings, error) {
 	a := r.Account
 	s := AccountSettings{Account: r.ID, Extension: r.Extension, Added: r.CreatedAt.UTC(), Disabled: r.Disabled,
@@ -100,46 +98,70 @@ func (m *Management) accountChanged(r *http.Request, before, after cred.Record) 
 	}
 }
 
+type NotPutBack struct{ Reason string }
+
+func (e *NotPutBack) Error() string { return e.Reason }
+
+func goneError(id string) error {
+	return &NotPutBack{fmt.Sprintf("account %q was removed after this revision was kept, so nothing was put back", id)}
+}
+
+func movedError(id string, c protocol.Credential) error {
+	how := fmt.Sprintf("to move it, change the address with pluxy account set %s and write its secret headers and settings out again", id)
+	switch {
+	case c.Kind == protocol.CredentialAPIKey && holdsSecret(&c):
+		how = fmt.Sprintf("to move it, change the address and give its key again in one command: pluxy account set %s with the new address and api_key=-", id)
+	case holdsSecret(&c):
+		how = "to move it, remove the account and sign in again at the new address"
+	}
+	return &NotPutBack{fmt.Sprintf("account %q was not put back: this revision has another address (base_url or proxy_url), and a restore never takes the account's key, sign-in or other secrets to another address; %s", id, how)}
+}
+
+func (m *Management) AccountGone(kept AccountSettings) bool {
+	if _, ok := configured(m.cfg(), kept.Account); ok {
+		return true
+	}
+	cur, ok := m.creds.Record(kept.Account)
+	return !ok || !cur.CreatedAt.Equal(kept.Added)
+}
+
 func (m *Management) RestoreAccountSettings(kept AccountSettings, check func(now AccountSettings) error) (before, after cred.Record, notes []string, err error) {
 	id := kept.Account
 	if _, ok := configured(m.cfg(), id); ok {
-		return before, after, nil, fmt.Errorf("%w: account %q is set in the config file now, so its settings go back with a config revision", ErrAccountGone, id)
+		return before, after, nil, &NotPutBack{fmt.Sprintf("account %q is set in the config file now, so its settings go back with a config revision", id)}
 	}
 	cur, ok := m.creds.Record(id)
-	if !ok || !cur.CreatedAt.Equal(kept.Added) {
-		return before, after, nil, fmt.Errorf("%w: account %q was removed after this revision was kept, so nothing was put back", ErrAccountGone, id)
+	if !ok {
+		return before, after, nil, goneError(id)
+	}
+	same := func(rec cred.Record) error {
+		if !rec.CreatedAt.Equal(kept.Added) {
+			return goneError(id)
+		}
+		if check != nil {
+			return m.checkSettings(rec, check)
+		}
+		return nil
 	}
 	label, disabled := kept.Label, kept.Disabled
 	if cur.Home != "" {
-		if check != nil {
-			if err := m.checkSettings(cur, check); err != nil {
-				return before, after, nil, err
-			}
-		}
-		after, err = m.creds.SetAccountWith(id, nil, &disabled, nil)
+		before, after, err = m.creds.UpdateAccount(id, same, nil, &disabled, nil)
 		if err != nil {
-			return cur, after, nil, err
+			return before, after, nil, err
 		}
-		return cur, after, []string{"it is lent by its home, which keeps its other settings, so only whether it is turned off went back"}, nil
+		return before, after, []string{"it is lent by its home, which keeps its other settings, so only whether it is turned off went back"}, nil
 	}
-	before = cur
 	change := func(a *route.Account, rec cred.Record) error {
-		before, notes = rec, nil
-		if !rec.CreatedAt.Equal(kept.Added) {
-			return fmt.Errorf("%w: account %q was removed after this revision was kept, so nothing was put back", ErrAccountGone, id)
-		}
-		if check != nil {
-			if err := m.checkSettings(rec, check); err != nil {
-				return err
-			}
-		}
 		was := cloneAccount(*a)
 		notes = m.restoreAccount(a, kept)
-		return m.movedSecrets(was, *a, &rec.Credential, storedAccount, map[string]json.RawMessage{})
+		if m.movedSecrets(was, *a, &rec.Credential, storedAccount, map[string]json.RawMessage{}) != nil {
+			return movedError(id, rec.Credential)
+		}
+		return nil
 	}
-	after, err = m.creds.SetAccountWith(id, change, &disabled, &label)
+	before, after, err = m.creds.UpdateAccount(id, same, change, &disabled, &label)
 	if errors.Is(err, cred.ErrNotFound) {
-		err = fmt.Errorf("%w: account %q was removed after this revision was kept, so nothing was put back", ErrAccountGone, id)
+		err = goneError(id)
 	}
 	return before, after, notes, err
 }
@@ -166,14 +188,14 @@ func (m *Management) restoreAccount(a *route.Account, kept AccountSettings) []st
 		a.ProxyURL = kept.ProxyURL
 	}
 	var headerNotes []string
-	a.Headers, headerNotes = restoredHeaders(kept.Headers, a.Headers)
+	a.Headers, headerNotes = m.restoredHeaders(kept.Headers, a.Headers)
 	notes = append(notes, headerNotes...)
 	var settingNotes []string
 	a.Settings, settingNotes = m.restoredSettings(kept.Settings, a.Settings)
 	return append(notes, settingNotes...)
 }
 
-func restoredHeaders(kept, cur map[string]string) (map[string]string, []string) {
+func (m *Management) restoredHeaders(kept, cur map[string]string) (map[string]string, []string) {
 	var out map[string]string
 	put := func(k, v string) {
 		if out == nil {
@@ -183,10 +205,14 @@ func restoredHeaders(kept, cur map[string]string) (map[string]string, []string) 
 	}
 	var notes []string
 	for _, k := range slices.Sorted(maps.Keys(kept)) {
-		if !upheader.Secret(k) {
-			put(k, kept[k])
-		} else if _, ok := cur[k]; !ok {
+		switch _, now := cur[k]; {
+		case upheader.Secret(k) && !now:
 			notes = append(notes, fmt.Sprintf("header %s held a secret that is not there now, so it stays out", k))
+		case upheader.Secret(k):
+		case m.Redactor != nil && m.Redactor.IsPlaceholder(kept[k]):
+			notes = append(notes, fmt.Sprintf("header %s holds a redacted value, so it stays out", k))
+		default:
+			put(k, kept[k])
 		}
 	}
 	for k, v := range cur {
@@ -342,52 +368,52 @@ func placeSecrets(isPlaceholder func(string) bool, kept any, leaves []secretLeaf
 		now[pathKey(l.path)] = l.value
 	}
 	placed := map[string]bool{}
-	var walk func(v any, at []any) (any, bool, bool)
-	walk = func(v any, at []any) (any, bool, bool) {
+	type dropped struct{}
+	var walk func(v any, at []any) (any, bool)
+	walk = func(v any, at []any) (any, bool) {
 		switch t := v.(type) {
 		case map[string]any:
 			out := map[string]any{}
+			lostAny := false
 			for _, k := range slices.Sorted(maps.Keys(t)) {
-				c, keep, ok := walk(t[k], append(slices.Clone(at), k))
-				if !ok {
-					return nil, false, false
-				}
-				if keep {
+				c, lost := walk(t[k], append(slices.Clone(at), k))
+				lostAny = lostAny || lost
+				if _, gone := c.(dropped); !gone {
 					out[k] = c
 				}
 			}
-			return out, true, true
+			return out, lostAny
 		case []any:
 			out := make([]any, 0, len(t))
+			noted := len(*notes)
 			for i, c := range t {
-				c, keep, ok := walk(c, append(slices.Clone(at), i))
-				if !ok || !keep {
-					return nil, false, false
+				c, lost := walk(c, append(slices.Clone(at), i))
+				if lost {
+					*notes = append((*notes)[:noted], fmt.Sprintf("setting %s held a secret in a list that is not there now, so the list stays out", settingPath(at)))
+					return dropped{}, true
 				}
 				out = append(out, c)
 			}
-			return out, true, true
+			return out, false
 		case string:
 			if !isPlaceholder(t) {
-				return t, true, true
+				return t, false
 			}
 			key := pathKey(at)
 			if value, ok := now[key]; ok {
 				placed[key] = true
-				return value, true, true
+				return value, false
 			}
 			*notes = append(*notes, fmt.Sprintf("setting %s held a secret that is not there now, so it stays out", settingPath(at)))
-			return nil, false, true
+			return dropped{}, true
 		}
-		return v, true, true
+		return v, false
 	}
-	out, keep, ok := walk(kept, nil)
-	if !ok {
-		return nil, false
-	}
-	if !keep {
+	out, _ := walk(kept, nil)
+	if _, gone := out.(dropped); gone {
 		out = nil
 	}
+	var ok bool
 	for _, l := range leaves {
 		if placed[pathKey(l.path)] {
 			continue

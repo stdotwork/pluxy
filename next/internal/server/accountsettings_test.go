@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -156,5 +157,61 @@ func TestKeptAccountSettingsCoverEverySettingAnAccountHolds(t *testing.T) {
 		if !kept[name] {
 			t.Errorf("route.Account.%s (%q) is not kept in config history: add it to AccountSettings and restoreAccount, or to notSettings when it is not a setting", f.Name, name)
 		}
+	}
+}
+
+type racingRedactor struct {
+	*configdoc.Redactor
+	race func()
+}
+
+func (r *racingRedactor) RestoreSettings(sent, current []byte) ([]byte, error) {
+	if r.race != nil {
+		race := r.race
+		r.race = nil
+		race()
+	}
+	return r.Redactor.RestoreSettings(sent, current)
+}
+
+func TestPatchKeepsTheRecordItReplacedAsBefore(t *testing.T) {
+	m, creds := movedStoreWith(t, protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fake-access-token-7f3a"}, `{"region":"eu"}`)
+	red := &racingRedactor{Redactor: configdoc.NewRedactor()}
+	red.race = func() {
+		if _, err := creds.SetAccount("a", func(a *route.Account) error { a.Priority = 3; return nil }, nil, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	m.Redactor = red
+	var before, after cred.Record
+	m.AccountChanged = func(_ *http.Request, b, a cred.Record) { before, after = b, a }
+	if w := patchAccount(m, `{"settings": {"region": "us"}, "weight": 2}`); w.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d (%s)", w.Code, w.Body)
+	}
+	if before.Account.Priority != 3 || before.Version+1 != after.Version {
+		t.Errorf("history was handed before = priority %d, version %d (after: version %d); want the record the PATCH replaced, with the change made while it ran", before.Account.Priority, before.Version, after.Version)
+	}
+}
+
+func TestRestoredHeadersNeverWriteAPlaceholder(t *testing.T) {
+	m := NewManagement(func() *Config { return &Config{} }, nil, nil)
+	red := configdoc.NewRedactor()
+	m.Redactor = red
+	kept := map[string]string{"X-Team": "red", "X-Note": red.Placeholder("typed by hand")}
+	got, notes := m.restoredHeaders(kept, map[string]string{"Authorization": "Bearer fake-header-secret-2b6f"})
+	want := map[string]string{"X-Team": "red", "Authorization": "Bearer fake-header-secret-2b6f"}
+	if !reflect.DeepEqual(got, want) || len(notes) != 1 || !strings.Contains(notes[0], "X-Note") {
+		t.Errorf("restored headers = %v, notes %v; want %v and a note for X-Note", got, notes, want)
+	}
+}
+
+func TestRestoredSettingsDropOnlyTheListWhoseSecretIsGone(t *testing.T) {
+	m := NewManagement(func() *Config { return &Config{} }, nil, nil)
+	red := configdoc.NewRedactor()
+	m.Redactor = red
+	kept := json.RawMessage(`{"region":"eu","pool":[{"name":"one","api_key":"` + red.Placeholder("fake-secret-then") + `"}],"tags":["a","b"]}`)
+	got, notes := m.restoredSettings(kept, nil)
+	if string(got) != `{"region":"eu","tags":["a","b"]}` || len(notes) != 1 || !strings.Contains(notes[0], "setting pool held a secret in a list") {
+		t.Errorf("restored settings = %s, notes %v", got, notes)
 	}
 }

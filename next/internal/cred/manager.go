@@ -997,29 +997,39 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 }
 
 func (m *Manager) SetAccountWith(id string, change func(*route.Account, Record) error, disabled *bool, label *string) (Record, error) {
+	_, next, err := m.UpdateAccount(id, nil, change, disabled, label)
+	return next, err
+}
+
+func (m *Manager) UpdateAccount(id string, check func(Record) error, change func(*route.Account, Record) error, disabled *bool, label *string) (replaced, next Record, err error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
-			return Record{}, noAccount(id)
+			return Record{}, Record{}, noAccount(id)
 		}
 		if cur.Home != "" && (change != nil || label != nil || disabled == nil) {
-			return cur, leasedError(id)
+			return Record{}, cur, leasedError(id)
+		}
+		if check != nil {
+			if err := check(cur); err != nil {
+				return Record{}, Record{}, err
+			}
 		}
 		a := cur.Account
 		newKey := ""
 		if change != nil {
 			if err := change(&a, cur); err != nil {
-				return Record{}, err
+				return Record{}, Record{}, err
 			}
 			if a.Credential != nil {
 				if cur.Credential.Kind != protocol.CredentialAPIKey {
-					return Record{}, fmt.Errorf("%w: account %q does not sign in with an API key", ErrInvalid, id)
+					return Record{}, Record{}, fmt.Errorf("%w: account %q does not sign in with an API key", ErrInvalid, id)
 				}
 				newKey = a.Credential.APIKey
 			}
 			a.ID, a.Credential = cur.Account.ID, nil
 			if err := a.Check(); err != nil {
-				return Record{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+				return Record{}, Record{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 			}
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
@@ -1045,8 +1055,9 @@ func (m *Manager) SetAccountWith(id string, change func(*route.Account, Record) 
 				m.mu.Unlock()
 				m.credentialChanged(id)
 			}
+			return cur, next, nil
 		}
-		return next, err
+		return Record{}, next, err
 	}
 }
 

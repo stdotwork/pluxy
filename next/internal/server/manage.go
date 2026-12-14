@@ -852,14 +852,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
-	rec, err := m.creds.SetAccountWith(id, change, disabled, label)
+	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, disabled, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
 	}
-	if i >= 0 {
-		m.accountChanged(r, recs[i], rec)
-	}
+	m.accountChanged(r, replaced, rec)
 	if disabled != nil && !*disabled && m.state != nil {
 		m.state.Unban(id)
 	}

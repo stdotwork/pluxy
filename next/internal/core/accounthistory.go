@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/route"
@@ -74,11 +73,12 @@ func (c *Core) restoreAccount(m *server.Management, r *http.Request, f historyFi
 	}
 	before, after, notes, err := m.RestoreAccountSettings(kept, check)
 	out.Notes = notes
+	var refused *server.NotPutBack
 	switch {
 	case errors.Is(err, errChangedSinceRead):
 		return out, &editError{http.StatusPreconditionFailed, "conflict", err.Error()}
-	case errors.Is(err, server.ErrAccountGone):
-		return out, &editError{http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), server.ErrAccountGone.Error()+": ")}
+	case errors.As(err, &refused):
+		return out, &editError{http.StatusConflict, "conflict", refused.Reason}
 	case errors.Is(err, cred.ErrInvalid), errors.Is(err, cred.ErrConflict), errors.Is(err, cred.ErrNotFound):
 		return out, &editError{http.StatusConflict, "conflict", fmt.Sprintf("account %q's settings were not put back: %v", f.Account, err)}
 	case err != nil:
@@ -110,4 +110,12 @@ func indentedJSON(s string) string {
 	}
 	out.WriteByte('\n')
 	return out.String()
+}
+
+func (c *Core) historyGone(m *server.Management, f historyFile) bool {
+	if f.kind() != management.HistoryAccount {
+		return false
+	}
+	var kept server.AccountSettings
+	return json.Unmarshal([]byte(f.Content), &kept) != nil || m.AccountGone(kept)
 }
