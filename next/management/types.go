@@ -347,11 +347,12 @@ type LoginReply struct {
 }
 
 type AddAccountRequest struct {
-	ID            string            `json:"id"`
+	ID            string            `json:"id,omitempty"`
 	Extension     string            `json:"extension,omitempty"`
 	Method        string            `json:"method"`
 	Label         string            `json:"label,omitempty"`
 	Input         map[string]string `json:"input,omitempty"`
+	QuotaOnly     bool              `json:"quota_only,omitempty"`
 	ProxyURL      string            `json:"proxy_url,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
 }

@@ -113,6 +113,57 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
+func TestConfigApply(t *testing.T) {
+	var gotIfMatch, gotBody string
+	status := http.StatusOK
+	reply := `{"format":"json","hash":"sha256:def456","content":"{\"listen\":\"127.0.0.1:7589\"}"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != mgmt+"/config" {
+			t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		gotIfMatch, gotBody = r.Header.Get("If-Match"), string(b)
+		w.WriteHeader(status)
+		w.Write([]byte(reply + "\n"))
+	}))
+	t.Cleanup(srv.Close)
+
+	file := t.TempDir() + "/config.json"
+	if err := os.WriteFile(file, []byte(`{"listen":"127.0.0.1:7589"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := runWithTerminals(srv, false, false, nil, "config", "apply", file, "--if-match", "sha256:abc")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("config apply: exit %d, out %q, err %q", code, out, errOut)
+	}
+	if gotIfMatch != `"sha256:abc"` {
+		t.Errorf("If-Match = %q, want %q", gotIfMatch, `"sha256:abc"`)
+	}
+	var sent struct{ Content string }
+	if err := json.Unmarshal([]byte(gotBody), &sent); err != nil || sent.Content != `{"listen":"127.0.0.1:7589"}` {
+		t.Errorf("sent body = %q, %v", gotBody, err)
+	}
+	mustContain(t, "config apply", out, "config applied (sha256:def456)")
+
+	out, errOut, code = runWithTerminals(srv, false, false, strings.NewReader(`{"listen":"127.0.0.1:9999"}`), "config", "apply", "-", "--json")
+	if code != exitOK || errOut != "" || !strings.Contains(out, `"hash":"sha256:def456"`) {
+		t.Fatalf("config apply -: exit %d, out %q, err %q", code, out, errOut)
+	}
+	if err := json.Unmarshal([]byte(gotBody), &sent); err != nil || sent.Content != `{"listen":"127.0.0.1:9999"}` {
+		t.Errorf("stdin body = %q, %v", gotBody, err)
+	}
+
+	if _, _, code := runWithTerminals(srv, false, false, nil, "config", "apply", file+".missing"); code != exitUsage {
+		t.Errorf("missing file = exit %d, want %d", code, exitUsage)
+	}
+
+	status = http.StatusPreconditionFailed
+	reply = apiError("conflict", "the config file changed since it was read")
+	if _, errOut, code := runWithTerminals(srv, false, false, nil, "config", "apply", file, "--if-match", "sha256:old"); code != exitChange || !strings.Contains(errOut, "changed since it was read") {
+		t.Errorf("stale If-Match: exit %d, err %q, want exit %d", code, errOut, exitChange)
+	}
+}
+
 func TestAppearanceSet(t *testing.T) {
 	srv, calls := fakeConfigCore(t, map[string]string{
 		"GET /appearance":   `{"theme":"pluxy/paper","mode":"dark","plans":"","density":"","layout":{"list":"cards"},"saved":true}`,

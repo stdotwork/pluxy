@@ -22,11 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-var laterCommands = []string{
-	"PUT /config",
-	"PATCH /quota-keys/{id}",
-	"GET /pieces",
-}
+var laterCommands []string
 
 var noCommand = []string{
 	"GET /ui",

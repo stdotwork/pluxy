@@ -70,6 +70,10 @@ var commandExamples = map[string][]example{
 		{"pluxy config validate ./config.json", "check a config file without saving it"},
 		{"pluxy config show | pluxy config validate -", "check what core shows now, read from standard input"},
 	},
+	"config apply": {
+		{"pluxy config apply ./config.json", "replace core's config file with this one and reload"},
+		{"pluxy config apply ./config.json --if-match sha256:<hash>", "save only while the config still has the hash pluxy config show --json printed"},
+	},
 	"appearance": {
 		{"pluxy appearance", "the theme, light or dark, plan badges, density and layout every window follows"},
 	},
@@ -114,6 +118,10 @@ var commandExamples = map[string][]example{
 	},
 	"key quota show": {
 		{"pluxy key quota show <id>", "print a quota key in full; <id> is from pluxy key quota list"},
+	},
+	"key quota set": {
+		{"pluxy key quota set <id> label=\"T3 Code on my laptop\"", "name a quota key"},
+		{"pluxy key quota set <id> label=null", "take the name off"},
 	},
 	"key quota remove": {
 		{"pluxy key quota remove <id>", "delete a quota key so the tool that reads with it stops; <id> is from pluxy key quota list"},
@@ -245,6 +253,10 @@ var commandExamples = map[string][]example{
 	},
 	"glance": {
 		{"pluxy glance", "how many accounts need you, and the quota left in each provider's pool"},
+	},
+	"pieces": {
+		{"pluxy pieces home.card", "pieces extensions contribute to the home cards, and suggested packages"},
+		{"pluxy pieces account.detail --account acc_3f2a9c1b --json", "pieces for one account as JSON"},
 	},
 	"account list": {
 		{"pluxy account list --health needs_login --json --fields accounts.id", "the IDs of the accounts that need a sign-in, for a script"},
