@@ -143,13 +143,17 @@ fn uninstaller() -> Option<PathBuf> {
 }
 
 pub fn integrations(app: &AppHandle) -> Report {
-    let mut steps = vec![
+    let steps = vec![
         take_out_of_pluxy(app),
         erase_keys(app),
         remove_sign_in_entry(app),
     ];
     #[cfg(windows)]
-    steps.push(remove_path_entry());
+    let steps = {
+        let mut steps = steps;
+        steps.push(remove_path_entry());
+        steps
+    };
     Report { steps }
 }
 
