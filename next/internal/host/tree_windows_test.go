@@ -167,8 +167,19 @@ func waitForExit(pid int, limit time.Duration) bool {
 	}
 }
 
+func killedCoreTemp(t *testing.T) string {
+	t.Helper()
+	tmp, err := os.MkdirTemp("", "kc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	return tmp
+}
+
 func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 	t.Run("during_handshake", func(t *testing.T) {
+		tmp := killedCoreTemp(t)
 		dir := fakePackage(t, "windows-hold-start")
 		childPIDPath := filepath.Join(dir, "child.pid")
 		grandchildPIDPath := filepath.Join(dir, "grandchild.pid")
@@ -185,6 +196,7 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 		parent.Env = append(os.Environ(),
 			protocol.EnvExtensionID+"=hosttest/windows-orphan-parent",
 			"PLUXY_TEST_MANIFEST="+filepath.Join(dir, ManifestFile),
+			"TMP="+tmp, "TEMP="+tmp,
 		)
 		if err := parent.Start(); err != nil {
 			t.Fatal(err)
@@ -217,6 +229,7 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		tmp := killedCoreTemp(t)
 		dir := fakePackage(t, "windows-hold-start-only")
 		manifest := filepath.Join(dir, ManifestFile)
 
@@ -227,6 +240,7 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 			parent.Env = append(os.Environ(),
 				protocol.EnvExtensionID+"=hosttest/windows-orphan-parent",
 				"PLUXY_TEST_MANIFEST="+manifest,
+				"TMP="+tmp, "TEMP="+tmp,
 			)
 			if err := parent.Start(); err != nil {
 				t.Fatal(err)
