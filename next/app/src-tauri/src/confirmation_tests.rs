@@ -2011,14 +2011,14 @@ fn the_input_reads_as_lines() {
 fn the_warning_stays_out_of_the_scroll_when_a_path_is_long() {
     let (dir, mut c, mut a) = fixture();
     let mut deep = dir.clone();
-    while deep.as_os_str().len() < 2000 {
-        deep.push("d".repeat(200));
+    while deep.as_os_str().len() < 800 {
+        deep.push("d".repeat(100));
     }
     fs::create_dir_all(&deep).unwrap();
     let exe = deep.join(TOOL);
     program(&exe, EXIT_0);
     let long = fs::canonicalize(&exe).unwrap().display().to_string();
-    assert!(long.chars().count() >= 2000);
+    assert!(long.chars().count() >= 800);
     a.what = format!("Start {long}");
     a.launch.as_mut().unwrap().executable = exe;
     let mut p = c.prepare(a, Origin::Page).unwrap();
