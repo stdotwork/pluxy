@@ -26,14 +26,7 @@ pub fn plain(p: &str) -> Result<String, String> {
                 "{p} has a name Windows would change in its plain form ({name})"
             ));
         }
-        let stem = name.split('.').next().unwrap_or("").trim_end();
-        let device = matches!(
-            stem.to_ascii_uppercase().as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        ) || (stem.len() == 4
-            && ["COM", "LPT"].contains(&stem[..3].to_ascii_uppercase().as_str())
-            && stem.as_bytes()[3].is_ascii_digit()
-            && stem.as_bytes()[3] != b'0');
+        let device = pluxy_files::windows_device_name(name);
         if device {
             return Err(format!("{p} names a device name ({name})"));
         }

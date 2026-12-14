@@ -30,11 +30,7 @@ pub fn file_name(name: &str) -> String {
     if out.is_empty() {
         return "file".into();
     }
-    let stem = out.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.ends_with(|c: char| c.is_ascii_digit()));
+    let device = crate::windows_names::windows_device(&out);
     if device {
         out.insert(0, '_');
     }
@@ -103,6 +99,9 @@ mod tests {
         assert_eq!(file_name(""), "file");
         assert_eq!(file_name("nul.json"), "_nul.json");
         assert_eq!(file_name("COM1"), "_COM1");
+        assert_eq!(file_name("COM¹"), "_COM¹");
+        assert_eq!(file_name("conout$.txt"), "_conout$.txt");
+        assert_eq!(file_name("com0.txt"), "com0.txt");
         assert_eq!(file_name("common.json"), "common.json");
         assert!(file_name(&"x".repeat(500)).len() <= 200);
     }
