@@ -44,11 +44,14 @@ fn temp(name: &str) -> Temp {
 }
 
 fn dirs(root: &Path) -> Dirs {
-    Dirs {
+    let d = Dirs {
         config: root.join("config"),
         core: root.join("core"),
         cores: root.join("cores"),
-    }
+    };
+    #[cfg(target_os = "linux")]
+    releases::first_config_on_a_free_port(&d.core);
+    d
 }
 
 fn echo_stderr(stderr: std::process::ChildStderr) -> (Arc<Mutex<Vec<String>>>, JoinHandle<()>) {

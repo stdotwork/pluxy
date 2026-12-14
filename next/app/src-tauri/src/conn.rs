@@ -5032,6 +5032,7 @@ mod tests {
             core: dir.join("core"),
             cores: dir.join("cores"),
         };
+        crate::managed::first_config_on_a_free_port(&dirs.core);
         let real = crate::managed::real_core();
         let program = dir.join("program").join(real.file_name().unwrap());
         fs::create_dir_all(program.parent().unwrap()).unwrap();
