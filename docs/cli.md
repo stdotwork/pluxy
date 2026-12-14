@@ -34,7 +34,7 @@ the file changed since, core refuses it, nothing is written, and the command exi
 reads, decides and writes without overwriting another writer's change
 ([management-api.md](management-api.md#changing-the-config)).
 
-Flags may come before, between or after a command's arguments, with one dash or two. `--` ends flag parsing: every word after `--` is taken as a plain argument (so `--json` after `--` is not treated as a flag). Extra arguments name the first unexpected word and exit 2.
+Flags may come before, between or after a command's arguments, with one dash or two. The flags every client command takes (`--json`, `--verbose`, `--config`, `--url`, `--key`) may also come before the command, as with `git` and `kubectl`: `pluxy --url http://127.0.0.1:7589 --key <key> status` is `pluxy status --url http://127.0.0.1:7589 --key <key>`, and so are `pluxy --json account list` and `pluxy --config <file> key list`. This holds when the flags are followed by a command word (a pluxy command, a group or an extension command); a command line of flags only, such as `pluxy --config <file>` or `pluxy -port 0`, still runs `pluxy serve`. A flag only `pluxy serve` takes (`--port`, `--listen`, ...) before a client command exits 2 and says to put it after `serve`; before `serve`, `init`, `version` or `completion` the flags move to that command. `--` ends flag parsing: every word after `--` is taken as a plain argument (so `--json` after `--` is not treated as a flag). Extra arguments name the first unexpected word and exit 2.
 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
 `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in
@@ -1265,7 +1265,7 @@ Run the extension command `<name>`, when `<name>` is not one of pluxy's own comm
 goes to the command unchanged, including `--json`, `--help`, `--` and flags that look like
 pluxy's own such as `--url`; the command's flags are its own. Because no word is pluxy's, the core is
 found as a command with no flags finds it: `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, else the config file.
-To pass `--url`, `--key` or `--config`, use `pluxy ext run`.
+To pass `--url`, `--key` or `--config` after the name, use `pluxy ext run`; before the name they are pluxy's, as for any command (`pluxy --url <address> --key <key> <name> [args]...`), and `--json` before the name is passed to the command as its first word.
 
 If two packages have a command of this name, pluxy exits 2 and the message names the packages; run
 the one you want with `pluxy ext run <package> <name>`.
@@ -1302,7 +1302,7 @@ If no config or address can be found, pluxy says it could not look for an extens
 Run `<command>` of the package with this ID, the way `pluxy <name>` does, but naming the package.
 Use it when two packages have the same command name, when a package's command has the name of one of
 pluxy's own, or to pass pluxy's flags. pluxy's own flags (`--url`, `--key`, `--config`, `--verbose`,
-`--json`) go before `<package>`; every word after `<command>` goes to the command unchanged, including a
+`--json`) go before `<package>` or before `ext run`; every word after `<command>` goes to the command unchanged, including a
 `--` and flags with pluxy's names. With `--json` before the package, or among the command's words, pluxy's
 own errors are JSON.
 

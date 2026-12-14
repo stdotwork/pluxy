@@ -185,12 +185,27 @@ func commandWriter(w io.Writer, terminal bool) (io.Writer, func() error) {
 	return e, e.flush
 }
 
-func runExtensionName(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+func runExtensionName(args, lead []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	name, rest := args[0], args[1:]
+	g, err := parseGlobalFlags(lead)
+	if err != nil {
+		printError(stderr, wantsJSON(lead), err)
+		return exitUsage
+	}
+	if g.json && !wantsJSON(rest) {
+		rest = append([]string{"--json"}, rest...)
+	}
 	asJSON := wantsJSON(rest)
-	t, err := findCore(where{getenv: getenv})
+	t, err := findCore(where{configFlag: g.config, urlFlag: g.url, keyFlag: g.key, urlSet: g.urlSet, keySet: g.keySet, getenv: getenv})
 	if err == nil {
 		err = t.missingKey()
+	}
+	if err == nil && g.verbose {
+		if asJSON {
+			fmt.Fprintf(stderr, "%s\n", t.describeJSON())
+		} else {
+			printError(stderr, false, errors.New(t.describe()))
+		}
 	}
 	if err != nil {
 		var ue usageError

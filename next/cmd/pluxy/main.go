@@ -37,7 +37,10 @@ func main() {
 	log.SetPrefix("pluxy: ")
 	log.SetFlags(0)
 	args := os.Args[1:]
+	args, code, handled := runLeadingFlags(args, os.Stdin, os.Stdout, os.Stderr, os.Getenv, isInteractive(os.Stdin))
 	switch {
+	case handled:
+		os.Exit(code)
 	case len(args) > 0 && isHelpFlag(args[0]):
 		os.Exit(runHelp(args[1:], os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 && isInteractive(os.Stdin) && stdoutIsTerminal(os.Stdout):

@@ -120,7 +120,7 @@ func welcome(w io.Writer) {
 func help(w io.Writer, prefix string) {
 	fmt.Fprintln(w, "usage: pluxy serve [--config file] [flags]           run core (pluxy with no subcommand does too, except on a terminal, where it says how to start)")
 	fmt.Fprintln(w, "       pluxy init [--config file] [--port n] [--json]  write a first config (pluxy serve does when there is none)")
-	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
+	fmt.Fprintln(w, "       pluxy [--json] [--verbose] [--config file | --url address --key key] <command>   (these flags also go after the command)")
 	fmt.Fprintln(w, "       pluxy version [--json]                         print the build's version, commit and build date")
 	fmt.Fprintln(w, "       pluxy completion <bash|zsh|fish|powershell>    print the script that completes pluxy in that shell")
 	if prefix == "" {

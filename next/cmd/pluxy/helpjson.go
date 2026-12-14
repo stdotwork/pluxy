@@ -74,9 +74,10 @@ func standaloneCommands() []helpCommand {
 func helpJSON(w io.Writer, prefix string) {
 	globalNames, global := globalFlagSet()
 	out := struct {
-		GlobalFlags []helpFlag    `json:"global_flags"`
-		Commands    []helpCommand `json:"commands"`
-	}{GlobalFlags: global, Commands: []helpCommand{}}
+		GlobalFlags          []helpFlag    `json:"global_flags"`
+		GlobalFlagsPlacement string        `json:"global_flags_placement"`
+		Commands             []helpCommand `json:"commands"`
+	}{GlobalFlags: global, GlobalFlagsPlacement: "--json, --verbose, --config, --url and --key go before or after the command: pluxy --url A --key K status and pluxy status --url A --key K are the same; fields and a command's own flags go after it", Commands: []helpCommand{}}
 	for _, hc := range standaloneCommands() {
 		if strings.HasPrefix(hc.Command+" ", prefix) {
 			out.Commands = append(out.Commands, hc)
