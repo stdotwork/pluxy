@@ -84,6 +84,7 @@ func pullModels(ctx context.Context, call sdk.ModelsCall, embedded []protocol.Mo
 			return fail(reason)
 		}
 		pulled, aliases = apiModels(list.Data, typedModels(ctx, tg, s), embedded)
+		pulled = withEmbeddingModels(pulled, embeddingModels(ctx, tg, s))
 	}
 	if len(pulled) == 0 {
 		return fail("the list holds no models")
@@ -198,6 +199,28 @@ func typedModels(ctx context.Context, tg target, s settings) map[string]typedMod
 		}
 	}
 	return out
+}
+
+func embeddingModels(ctx context.Context, tg target, s settings) []typedModel {
+	var list struct {
+		Models []typedModel `json:"models"`
+	}
+	if getJSON(ctx, tg, s, "/embedding-models", &list) != "" {
+		return nil
+	}
+	return list.Models
+}
+
+func withEmbeddingModels(pulled []protocol.Model, list []typedModel) []protocol.Model {
+	for _, t := range list {
+		id := strings.TrimSpace(t.ID)
+		if id == "" || slices.ContainsFunc(pulled, func(m protocol.Model) bool { return m.ID == id }) {
+			continue
+		}
+		pulled = append(pulled, protocol.Model{ID: id, Name: id, OwnedBy: "xai", Version: strings.TrimSpace(t.Version),
+			InputModalities: t.InputModalities, OutputModalities: t.OutputModalities})
+	}
+	return pulled
 }
 
 func apiModels(list []apiModel, typed map[string]typedModel, embedded []protocol.Model) ([]protocol.Model, map[string]string) {

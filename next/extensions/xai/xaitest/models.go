@@ -8,6 +8,7 @@ var modelListPaths = map[string]bool{
 	"/v1/language-models":         true,
 	"/v1/image-generation-models": true,
 	"/v1/video-generation-models": true,
+	"/v1/embedding-models":        true,
 }
 
 func modelListBody(r *http.Request) string {
@@ -21,6 +22,8 @@ func modelListBody(r *http.Request) string {
 		return ImageModelsBody
 	case "/v1/video-generation-models":
 		return VideoModelsBody
+	case "/v1/embedding-models":
+		return EmbeddingModelsBody
 	}
 	return APIModelsBody
 }
@@ -52,6 +55,9 @@ const (
 		`"capabilities":{"reasoning_effort":[]}}]}`
 
 	ImageModelsBody = `{"models":[{"id":"grok-imagine-image","aliases":[],"object":"model","owned_by":"xai","version":"1.0.0","input_modalities":["text","image"],"output_modalities":["image"]}]}`
+
+	EmbeddingModelsBody = `{"models":[{"id":"grok-embedding-1","fingerprint":"fp_xaitest","created":1775606400,"object":"model","owned_by":"xai","version":"1.0.0",` +
+		`"input_modalities":["text"],"output_modalities":["embedding"],"prompt_text_token_price":100,"prompt_image_token_price":0,"aliases":["grok-embedding-latest"]}]}`
 
 	VideoModelsBody = `{"models":[{"id":"grok-imagine-video","aliases":[],"object":"model","owned_by":"xai","version":"1.0.0","input_modalities":["text","image"],"output_modalities":["video"]}]}`
 )

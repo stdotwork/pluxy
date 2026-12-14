@@ -169,6 +169,9 @@ func TestAPIKeyPullsTheKeysModels(t *testing.T) {
 	for _, id := range []string{"grok-imagine-video", "grok-tts", "grok-voice-transcribe-2.0"} {
 		modelByID(t, list, id)
 	}
+	if e := modelByID(t, list, "grok-embedding-1"); e.Version != "1.0.0" || !slices.Equal(e.InputModalities, []string{"text"}) || e.ContextLength != 0 {
+		t.Errorf("grok-embedding-1 = %+v, want the embedding list's entry", e)
+	}
 	var paths []string
 	for _, c := range srv.ListRequests() {
 		paths = append(paths, c.Path)
@@ -176,7 +179,7 @@ func TestAPIKeyPullsTheKeysModels(t *testing.T) {
 			t.Errorf("%s was sent with %v, want the key alone", c.Path, c.Header)
 		}
 	}
-	if want := []string{"/v1/models", "/v1/language-models", "/v1/image-generation-models", "/v1/video-generation-models"}; !slices.Equal(paths, want) {
+	if want := []string{"/v1/models", "/v1/language-models", "/v1/image-generation-models", "/v1/video-generation-models", "/v1/embedding-models"}; !slices.Equal(paths, want) {
 		t.Errorf("list requests = %v, want %v", paths, want)
 	}
 }
