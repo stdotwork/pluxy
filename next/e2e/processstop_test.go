@@ -5,6 +5,7 @@ package e2e
 import (
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -52,5 +53,48 @@ func TestSetupInAProcessThenStatusAndStopNeedNoPIDFile(t *testing.T) {
 	if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second); err == nil {
 		c.Close()
 		t.Errorf("port %d still answers after pluxy stop", port)
+	}
+}
+
+func TestUninstallOfARunningCoreLeavesNoHome(t *testing.T) {
+	for i := range 3 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			home := t.TempDir()
+			pluxyHome := filepath.Join(home, "pluxy")
+			config := filepath.Join(pluxyHome, "config.json")
+			env := []string{
+				"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "c"), "XDG_DATA_HOME=" + filepath.Join(home, "d"),
+				"XDG_RUNTIME_DIR=" + filepath.Join(home, "r"), "PLUXY_HOME=" + pluxyHome, "PATH=" + home,
+			}
+			run := func(args ...string) cliResult {
+				return runCLIIn(t, home, env, append(args, "--config", config)...)
+			}
+			if r := runCLIIn(t, home, env, "init", "-config", config, "-port", strconv.Itoa(freePort(t))); r.code != 0 {
+				t.Fatalf("init: %s", r)
+			}
+			r := run("setup", "--yes", "--start", "process")
+			m := regexp.MustCompile(`\(process (\d+)\)`).FindStringSubmatch(r.stdout)
+			if m == nil {
+				t.Fatalf("setup --yes --start process: %s", r)
+			}
+			pid, _ := strconv.Atoi(m[1])
+			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+			if r := run("uninstall", "--yes"); r.code != 0 || !strings.Contains(r.stdout, "Stopped pluxy") {
+				t.Fatalf("uninstall: %s", r)
+			}
+			deadline := time.Now().Add(15 * time.Second)
+			for syscall.Kill(pid, 0) == nil {
+				if time.Now().After(deadline) {
+					t.Fatalf("process %d still runs after pluxy uninstall", pid)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if left, err := filepath.Glob(filepath.Join(pluxyHome, "*", "*")); err != nil || len(left) > 0 {
+				t.Errorf("pluxy's home after uninstall holds %v (%v)", left, err)
+			}
+			if _, err := os.Stat(pluxyHome); !os.IsNotExist(err) {
+				t.Errorf("pluxy's home %s is still there after uninstall: %v", pluxyHome, err)
+			}
+		})
 	}
 }
