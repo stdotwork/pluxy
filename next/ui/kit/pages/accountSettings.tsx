@@ -47,12 +47,12 @@ const t = strings("accountSettings", {
   websockets: "WebSockets (websockets)",
   websocketsHint:
     "Send turns over the Responses API WebSocket. On by default for OpenAI's own hosts, off for any other base URL; turns go over HTTP when the upstream refuses the upgrade.",
-  retry: "Credential request retries",
+  retry: "Extra rounds when every account fails (request_retry)",
   inherit: "Inherit",
   custom: "Custom",
   retryCount: "Retry count",
   retryHint:
-    "Inherit uses the global request-retry setting. Custom 0 explicitly disables request retries for this credential.",
+    "Rounds after the first that try every eligible account again. Inherit uses the Routing setting; Custom 0 means none for this account.",
   maxConcurrency: "Max concurrency (max_concurrency)",
   maxConcurrencyHint: "Requests the account runs at once. Empty means no limit.",
   noLimit: "No limit",

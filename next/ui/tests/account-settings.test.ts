@@ -351,6 +351,35 @@ test("spend_paid_usage is a switch that is written only when it changes", () => 
   });
 });
 
+test("request_retry is Inherit or a whole number, and is written only when it changes", () => {
+  const a = account(`{}`);
+  expect(draftOf(a)).toMatchObject({ retry: "inherit", retryCount: "" });
+  expect(accountChange(a, draftOf(a))).toEqual({ change: {} });
+  expect(accountChange(a, { ...draftOf(a), retry: "custom", retryCount: "0" })).toEqual({
+    change: { request_retry: 0 },
+  });
+  expect(accountChange(a, { ...draftOf(a), retry: "custom", retryCount: " 3 " })).toEqual({
+    change: { request_retry: 3 },
+  });
+  for (const bad of ["", "-1", "1.5", "two"]) {
+    expect(accountChange(a, { ...draftOf(a), retry: "custom", retryCount: bad })).toEqual({
+      invalid: "retryCount",
+    });
+  }
+  const set = { ...a, request_retry: 2 };
+  expect(draftOf(set)).toMatchObject({ retry: "custom", retryCount: "2" });
+  expect(accountChange(set, draftOf(set))).toEqual({ change: {} });
+  expect(accountChange(set, { ...draftOf(set), retry: "inherit" })).toEqual({
+    change: { request_retry: null },
+  });
+});
+
+test("an account's summary names request_retry in plain words, as Routing does", () => {
+  const shown = renderToString(h(AccountSettings, { account: { ...plain, request_retry: 2 } }));
+  expect(shown).toContain("Extra rounds when every account fails");
+  expect(shown).not.toContain("Credential request retries");
+});
+
 test("a change of address asks for the key again, and sends it with the change", () => {
   const a: Account = { ...account(`{"base_url":"https://one.example/v1"}`), kind: "api_key" };
   const moved = { ...draftOf(a), settings: `{"base_url":"https://two.example/v1"}` };
