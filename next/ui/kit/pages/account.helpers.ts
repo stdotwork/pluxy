@@ -98,18 +98,25 @@ export function isBalanceLimit(l: QuotaLimit): boolean {
     !l.feature &&
     !l.models?.length &&
     !(l.window_seconds && l.window_seconds > 0) &&
-    l.unit?.toLowerCase() === "usd" &&
+    !!l.unit?.trim() &&
     l.remaining !== undefined &&
     leftPercent(l) === undefined
   );
 }
 
 const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const AMOUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+function balanceAmount(l: QuotaLimit): string {
+  const unit = l.unit?.trim() ?? "";
+  if (unit.toLowerCase() === "usd") return USD.format(l.remaining ?? 0);
+  return `${AMOUNT.format(l.remaining ?? 0)} ${unit}`;
+}
 
 export function balanceLabel(l: QuotaLimit): { title: string; value: string } {
   return {
     title: l.label?.trim() || t("balanceTitle"),
-    value: t("balanceLeft", { amount: USD.format(l.remaining ?? 0) }),
+    value: t("balanceLeft", { amount: balanceAmount(l) }),
   };
 }
 
