@@ -231,6 +231,18 @@ func (c *Core) startSelfUpdate() {
 	}()
 }
 
+func awaitingStart(version string) string {
+	return "pluxy " + version + " is installed and runs once pluxy starts again: start it first, or go back with pluxy update --rollback"
+}
+
+func (u *selfUpdater) installedNotRunning(ctx context.Context, in *selfupdate.Install) string {
+	v, err := selfupdate.ProgramVersion(ctx, in.Program)
+	if err != nil || v == u.version {
+		return ""
+	}
+	return v
+}
+
 func (u *selfUpdater) begin(t management.CoreUpdateTask) (bool, string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -240,7 +252,7 @@ func (u *selfUpdater) begin(t management.CoreUpdateTask) (bool, string) {
 		case u.task.State == management.CoreUpdateInstalled && t.Action == management.CoreUpdateActionRollback:
 			t.From = u.task.To
 		case u.task.State == management.CoreUpdateInstalled:
-			return false, "pluxy " + u.task.To + " is installed and runs once pluxy starts again: start it first, or go back with pluxy update --rollback"
+			return false, awaitingStart(u.task.To)
 		default:
 			return false, "pluxy is already updating itself: GET /update shows how far it got"
 		}
@@ -350,9 +362,14 @@ func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, actio
 		return
 	}
 	task := management.CoreUpdateTask{Action: action, From: u.version, State: management.CoreUpdateInstalling, StartedAt: time.Now().UTC()}
+	installed := u.installedNotRunning(r.Context(), in)
 	var release *selfupdate.Release
 	switch action {
 	case management.CoreUpdateActionUpdate:
+		if installed != "" {
+			respond.Error(w, http.StatusConflict, "busy", awaitingStart(installed))
+			return
+		}
 		latest, err := u.check(r.Context())
 		if err != nil {
 			respond.Error(w, http.StatusBadGateway, "check_failed", "could not check for a newer pluxy: "+err.Error())
@@ -380,6 +397,9 @@ func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, actio
 		if task.To = u.previousVersion(r.Context(), in); task.To == "" {
 			respond.Error(w, http.StatusConflict, "no_previous", selfupdate.ErrNoPrevious.Error())
 			return
+		}
+		if installed != "" {
+			task.From = installed
 		}
 	}
 	if ok, why := u.begin(task); !ok {
