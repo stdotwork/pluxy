@@ -87,6 +87,7 @@ pub mod trust;
 mod update_native;
 mod updater;
 mod updates;
+mod user_path;
 pub mod vault;
 #[cfg(windows)]
 mod wide;
@@ -3095,6 +3096,9 @@ pub fn run() {
     if startup::refused_launch(!cfg!(feature = "local-build"), std::env::args_os()) {
         eprintln!("pluxy-app: {}: not opening at sign-in", startup::NO_SIGN_IN);
         return;
+    }
+    if let Some(code) = user_path::run_cli(std::env::args_os()) {
+        std::process::exit(code);
     }
     let context = tauri::generate_context!();
     let updater_gate = trust::updater_gate(

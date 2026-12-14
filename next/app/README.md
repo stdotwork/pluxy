@@ -79,17 +79,20 @@ A silent (`/S`) or passive (`/P`) uninstall deletes them unless it is given `/KE
 
 | Program | Argument | What it does |
 | --- | --- | --- |
+| `pluxy-app` | `--add-to-path` | Windows: adds the app's install folder to the user's `Path` environment variable |
+| `pluxy-app` | `--remove-from-path` | Windows: removes the app's install folder from the user's `Path` environment variable |
 | `pluxy-app` | `--quit-running` | Asks the running app to quit, waits until it has, and exits 0 (1 when it did not within a minute) |
 | `pluxy-app` | `--remove-pluxy` | Steps 1 to 3 with no window, after asking a running app to quit; exits 1 when a step failed, and lists what it left in `<identifier>-removal.txt` in the temporary folder |
 | `pluxy-app` | `--keep-sign-ins` | With `--remove-pluxy`: keeps what "Keep my sign-ins and settings" keeps |
 | `pluxy-app` | `--data-only` | With `--remove-pluxy`: skips steps 1 and 2 (the app did them already) |
-| setup | `/NS`, `/DESKTOP`, `/SIGNIN`, `/BACKGROUND`, `/NORESTART` | Silent or passive setup: no shortcut at all, a Desktop shortcut too (the Start menu one is made without it), open at sign-in, keep pluxy running in the background, do not start pluxy again after closing a running copy |
+| setup | `/NS`, `/DESKTOP`, `/SIGNIN`, `/BACKGROUND`, `/ADDPATH`, `/NORESTART` | Silent or passive setup: no shortcut at all, a Desktop shortcut too (the Start menu one is made without it), open at sign-in, keep pluxy running in the background, add the install folder to the user's `Path`, do not start pluxy again after closing a running copy |
 | uninstaller | `/KEEPDATA`, `/APPREMOVED` | Silent or passive uninstall: keep the sign-ins and settings; the app has done steps 1 and 2 |
 
-The setup program asks what to set up on its first page: the Start menu shortcut (ticked), open at
-sign-in and keep pluxy running in the background (both unticked); the finish page's Desktop
-shortcut starts unticked as well. The background choice is a file, `install-choices.json`, which
-the app reads once it runs its own pluxy. When setup closes a running pluxy before installing, a
+The setup program asks what to set up after choosing the install folder: the Start menu shortcut
+(ticked), open at sign-in, keep pluxy running in the background, and add pluxy to `PATH` (all three
+unticked); the finish page's Desktop shortcut starts unticked as well. The background choice is a
+file, `install-choices.json`, which the app reads once it runs its own pluxy; removing pluxy also
+removes the install folder from `PATH`. When setup closes a running pluxy before installing, a
 silent or passive run starts it again afterwards unless `/NORESTART` or `/R` is given (interactive
 setup offers to run it on the finish page). Before it writes files, setup removes the `.pluxy-*`
 entries, `bundled\` and `app-tools\` an earlier install or an update left in the install folder.
