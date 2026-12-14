@@ -225,7 +225,7 @@ func TestOutboundProxyTunnelsHTTPS(t *testing.T) {
 		t.Fatalf("the proxy saw no CONNECT %s with the proxy's credentials: %v", target, seen)
 	}
 	sawServerCertificate := "x509: certificate is valid for example.com, *.example.com, not " + proxiedHost
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		sawServerCertificate = "x509: certificate signed by unknown authority"
 	}
 	if resp.StatusCode != http.StatusServiceUnavailable || errorCode(t, raw) != "unavailable" || !strings.Contains(string(raw), sawServerCertificate) {

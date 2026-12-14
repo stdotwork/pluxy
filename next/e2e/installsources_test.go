@@ -143,7 +143,7 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		{"pluxy/codex", "folder " + filepath.Join(work, "codex"), []string{"./codex"}, "folder", "idle"},
 		{"acme/file-themes", "an uploaded package file", []string{"./file-themes.tar.gz"}, "file", "active"},
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		sources = slices.DeleteFunc(sources, func(s struct {
 			id, from string
 			args     []string
@@ -251,8 +251,8 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if runtime.GOOS == "windows" {
-		t.Skip("the url and github sources were left out: on Windows, Go checks a server's certificate against the system store and ignores SSL_CERT_FILE, so pluxy cannot be made to trust the test's HTTPS server (https://pkg.go.dev/crypto/x509#SystemCertPool)")
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("the url and github sources were left out: on Windows and macOS, Go checks a server's certificate against the system store and ignores SSL_CERT_FILE, so pluxy cannot be made to trust the test's HTTPS server (https://pkg.go.dev/crypto/x509#SystemCertPool)")
 	}
 }
 
