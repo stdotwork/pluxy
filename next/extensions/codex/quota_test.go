@@ -201,8 +201,8 @@ func TestQuotaFollowsCodexIdentitySetting(t *testing.T) {
 func TestQuotaAPIKeyIsUnsupported(t *testing.T) {
 	srv := codextest.New(t)
 	_, e := readQuota(t, testAccount(srv, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"}))
-	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error = %+v, want code unsupported, scope credential", e)
+	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || e.Message != sdk.NoPlanQuotaMessage {
+		t.Errorf("error = %+v, want code unsupported, scope credential, the shared no-plan wording", e)
 	}
 	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("the fake saw %d requests, want none", n)

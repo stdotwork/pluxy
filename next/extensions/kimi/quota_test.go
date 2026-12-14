@@ -86,8 +86,8 @@ func TestQuotaAPIKeyIsUnsupported(t *testing.T) {
 	access, _ := srv.Grant()
 	acct := protocol.Account{ID: "kimi", Settings: srv.Settings(), Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: access}}
 	_, err := readQuota(srv, acct)
-	if e := asLLMError(t, err); e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("err = %+v, want unsupported with scope credential", e)
+	if e := asLLMError(t, err); e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || e.Message != sdk.NoPlanQuotaMessage {
+		t.Errorf("err = %+v, want unsupported with scope credential and the shared no-plan wording", e)
 	}
 	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("an API key account made %d requests, want none", n)

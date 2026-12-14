@@ -26,7 +26,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	}
 	c := call.Account.Credential
 	if c != nil && c.Kind == protocol.CredentialAPIKey {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "a Meta API key has no plan to report; only a Muse Code login has", Scope: llm.ScopeCredential}
+		return nil, sdk.NoPlanQuota()
 	}
 	if c == nil || c.Kind != protocol.CredentialOAuth || !strings.HasPrefix(c.RefreshToken, "dca:") {
 		return nil, &llm.Error{Code: llm.CodeAuth, Message: "the account has no Muse Code device token; log in again", Scope: llm.ScopeCredential}

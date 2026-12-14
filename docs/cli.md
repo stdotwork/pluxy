@@ -819,6 +819,8 @@ Send one small request through an account. An account that only shows its quota 
 
 An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now unless `--max-age` lets core return a recent kept reading.
 
+An account with no plan or balance to read, such as an API key of a provider that has plans, has nothing to report: the command prints `no usage to report: <why>` and exits 0 (with `--json`, `{"quota":null,"message":"<why>"}`). A turned-off account is not asked: the command shows the last reading kept, as its `fetched:` line dates it, and with none kept exits 1 saying the account is turned off and giving `pluxy account enable <id>`.
+
 | Flag | What it does |
 | --- | --- |
 | `--max-age <duration>` | return core's kept reading when it is at most this old, such as `2m` or `120s`, without asking the provider |

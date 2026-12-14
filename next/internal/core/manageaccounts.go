@@ -78,7 +78,16 @@ func (c *Core) handleAccounts(m *server.Management) {
 		if !ok {
 			return
 		}
-		reply, err := c.accountQuota(r.Context(), s, r.PathValue("id"), maxAge)
+		id := r.PathValue("id")
+		if v, ok := m.View(id); ok && v.Disabled {
+			if v.Quota != nil && v.Quota.Quota != nil {
+				respond.JSON(w, http.StatusOK, v.Quota)
+				return
+			}
+			respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is turned off and has no usage reading kept; turn it on (pluxy account enable %s) to read its usage", id, id))
+			return
+		}
+		reply, err := c.accountQuota(r.Context(), s, id, maxAge)
 		if err != nil {
 			writeAccountError(w, err)
 			return
