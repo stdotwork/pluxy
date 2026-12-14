@@ -547,12 +547,7 @@ pub(crate) fn run(app: &tauri::AppHandle, main: &Webview, page: &Webview) -> Res
         Ok(())
     })();
     #[cfg(windows)]
-    if let Ok(m) = fs::metadata(dir.join("old")) {
-        let mut p = m.permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        p.set_readonly(false);
-        let _ = fs::set_permissions(dir.join("old"), p);
-    }
+    crate::removal::clear_read_only(&dir.join("old"));
     let _ = fs::remove_dir_all(dir);
     checked
 }

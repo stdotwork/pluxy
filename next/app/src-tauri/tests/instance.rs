@@ -45,10 +45,9 @@ fn holder() {
         true
     })
     .unwrap();
-    #[allow(clippy::zombie_processes)]
-    let child = Command::new("sleep").arg("120").spawn().unwrap();
+    let mut child = Command::new("sleep").arg("120").spawn().unwrap();
     println!("held {}", child.id());
-    std::thread::sleep(Duration::from_secs(120));
+    child.wait().unwrap();
 }
 
 struct Holder(Child);
