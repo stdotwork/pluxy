@@ -1,7 +1,7 @@
-# Install pluxy on Linux
+# Install pluxy from a release
 
 How to put pluxy on a Linux computer from a release, with nothing to build and no administrator
-rights, and how to update and remove it. To build pluxy from source, use the quick start in the
+rights, and how to update and remove it; and how to run core on Windows from a release. To build pluxy from source, use the quick start in the
 [README](../README.md#quick-start).
 
 A release (`next-vX.Y.Z` on GitHub) holds these downloads for x86_64 (`amd64`) and aarch64
@@ -10,6 +10,7 @@ A release (`next-vX.Y.Z` on GitHub) holds these downloads for x86_64 (`amd64`) a
 | File | What it is |
 | --- | --- |
 | `pluxy-<version>-linux-<amd64 or arm64>.tar.gz` | core: the `pluxy` program, its bundled packages (every provider and coding-tool add-on) and the notices. What `install.sh` installs |
+| `pluxy-<version>-windows-amd64.tar.gz` | core for Windows on x86_64, the same parts with `pluxy.exe`: see [Core on Windows](#core-on-windows) |
 | `pluxy-app-<version>-linux-<amd64 or arm64>.AppImage`, `.deb`, `.rpm` | the desktop app, with its desktop entry and icons |
 | `SHA256SUMS` and `SHA256SUMS.sig` | the SHA-256 of each download above, and its signature |
 | `install.sh` | the installer |
@@ -65,6 +66,16 @@ version. If pluxy runs as a service, restart it with `pluxy service restart`.
 `pluxy uninstall` takes pluxy off the computer ([cli.md](cli.md#pluxy-uninstall)): after the
 coding tools, extensions, service and data, it removes the link and the program folder that
 `install.sh` placed, as `install.json` lists them, and nothing it did not place.
+
+## Core on Windows
+
+`install.sh` is for Linux. On Windows, check the archive and its signature as [Check a download by hand](#check-a-download-by-hand) shows (in PowerShell, `Get-FileHash -Algorithm SHA256 <file>` prints the SHA-256 to compare with the archive's line in `SHA256SUMS`), then unpack it
+where you want pluxy to live, for example with `tar -xf pluxy-<version>-windows-amd64.tar.gz` in a
+terminal. That gives the folder `pluxy-<version>-windows-amd64`, holding `pluxy.exe`, `bundled\` and
+the notices. Run `pluxy.exe setup` from it. `pluxy update` updates this folder in place and keeps
+the version it replaced in `previous\` there ([cli.md](cli.md#pluxy-update)); `pluxy uninstall`
+removes `previous\` and leaves the folder for you to delete. The desktop app's setup program installs
+into `%LOCALAPPDATA%\Programs\pluxy` and carries its own core, so it needs none of this.
 
 ## The desktop app
 
