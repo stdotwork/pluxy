@@ -97,6 +97,36 @@ impl PublisherKeys for Keys {
     }
 }
 
+#[cfg(unix)]
+pub fn first_config_on_a_free_port(core: &Path) {
+    use std::os::unix::fs::DirBuilderExt;
+    static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let program = PROGRAM.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("init-core-{}", pluxy_app::managed::random_key()));
+        build_core(&dir, "1.0.0");
+        dir.join("pluxy")
+    });
+    let config = core.join("config.json");
+    if config.exists() {
+        return;
+    }
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(core)
+        .unwrap();
+    let ok = Command::new(program)
+        .args(["init", "-config"])
+        .arg(&config)
+        .args(["-port", "0"])
+        .stdout(Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "pluxy init -config {} -port 0", config.display());
+}
+
 pub fn build_core(dir: &Path, version: &str) {
     std::fs::create_dir_all(dir).unwrap();
     let ok = Command::new("go")
