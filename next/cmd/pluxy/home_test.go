@@ -123,9 +123,26 @@ func TestFindCoreOrder(t *testing.T) {
 		if err == nil {
 			t.Fatal("the app's own core was called without --config")
 		}
-		mustContain(t, "app's core", err.Error(), h.homeCfg, "desktop app", "--config "+h.appCfg, "pluxy init", "pluxy serve -config "+h.appCfg)
+		mustContain(t, "app's core", err.Error(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "desktop app", "the same command with --config "+h.appCfg, "pluxy init", "pluxy serve -config "+h.appCfg)
 		if n, withConfig := strings.Count(err.Error(), "pluxy serve"), strings.Count(err.Error(), "pluxy serve -config "); n != withConfig {
 			t.Errorf("app's core: %v offers a plain pluxy serve, which refuses here", err)
+		}
+		var out, errOut bytes.Buffer
+		code := runCLIWithInput([]string{"account", "list"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
+		if code != exitNotFound || out.Len() != 0 {
+			t.Errorf("account list: %d %q %q", code, out.String(), errOut.String())
+		}
+		mustContain(t, "account list", errOut.String(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "to call it, run: pluxy account list --config "+h.appCfg+".")
+		for _, c := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"account", "set", "acct-1", "label=a b"}, `run: pluxy account set --config ` + h.appCfg + ` acct-1 "label=a b".`},
+			{[]string{"account", "remove", "--", "-acct"}, "run: pluxy account remove --config " + h.appCfg + " -- -acct."},
+		} {
+			errOut.Reset()
+			runCLIWithInput(c.args, strings.NewReader(""), &out, &errOut, h.getenv, false)
+			mustContain(t, strings.Join(c.args, " "), errOut.String(), c.want)
 		}
 	})
 	t.Run("pluxy's home from any folder", func(t *testing.T) {
