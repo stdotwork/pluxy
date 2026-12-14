@@ -57,16 +57,156 @@ Var PluxySignInBox
 Var PluxyBackgroundBox
 Var PluxyPathBox
 Var PluxyWasRunning
+Var PluxyOldDir
+Var PluxyPrevDir
+Var PluxyFound
+Var PluxySignInWas
+Var PluxyBackgroundWas
+Var PluxyPathWas
+Var PluxyShownVersion
+
+!macroundef MUI_PAGE_WELCOME
+!macro MUI_PAGE_WELCOME
+  !insertmacro PLUXY_SETUP_FUNCTIONS
+  !verbose push
+  !verbose ${MUI_VERBOSE}
+  !insertmacro MUI_PAGE_INIT
+  !insertmacro MUI_PAGEDECLARATION_WELCOME
+  !verbose pop
+  Page custom PluxySameBaseVersion
+!macroend
+
+!define MUI_CUSTOMFUNCTION_ABORT PluxyRestoreShownVersion
 
 !macroundef MUI_PAGE_DIRECTORY
 !macro MUI_PAGE_DIRECTORY
   !verbose push
   !verbose ${MUI_VERBOSE}
   !insertmacro MUI_PAGE_INIT
+  !ifdef MUI_PAGE_CUSTOMFUNCTION_PRE
+    !undef MUI_PAGE_CUSTOMFUNCTION_PRE
+  !endif
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE PluxyDirectoryPre
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE PluxyDirectoryLeave
   !insertmacro MUI_PAGEDECLARATION_DIRECTORY
   !verbose pop
   Page custom PluxyChoicesPage PluxyChoicesLeave
 !macroend
+
+!macro PLUXY_BASE_VERSION version
+  StrCpy $R0 "${version}"
+  ${StrLoc} $R1 "${version}" "+" ">"
+  ${If} $R1 != ""
+    StrCpy $R0 "${version}" $R1
+  ${EndIf}
+!macroend
+
+!macro PLUXY_ON_PATH dir
+  StrCpy $R0 0
+  ReadRegStr $R1 HKCU "Environment" "Path"
+  ${StrLoc} $R2 ";$R1;" ";${dir};" ">"
+  ${StrLoc} $R3 ";$R1;" ";${dir}\;" ">"
+  ${If} $R2 != ""
+  ${OrIf} $R3 != ""
+    StrCpy $R0 1
+  ${EndIf}
+!macroend
+
+!macro PLUXY_BACKGROUND_ON dir
+  StrCpy $R0 0
+  ${If} ${FileExists} "${dir}\pluxy.exe"
+    nsExec::ExecToStack '"${dir}\pluxy.exe" service status --config "${PLUXY_APP_CONFIG}" --json'
+    Pop $R1
+    Pop $R2
+    ${WordReplace} "${PLUXY_APP_CONFIG}" "\" "\\" "+" $R3
+    ${StrLoc} $R4 $R2 '"installed":true' ">"
+    ${StrLoc} $R5 $R2 '"config":"$R3"' ">"
+    ${If} $R4 != ""
+    ${AndIf} $R5 != ""
+      StrCpy $R0 1
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\install-choices.json"
+    StrCpy $R0 1
+  ${EndIf}
+!macroend
+
+!macro PLUXY_SETUP_FUNCTIONS
+!define PLUXY_APP_CONFIG "$LOCALAPPDATA\${BUNDLEID}\core\config.json"
+
+; The template's reinstall page compares the whole version, build metadata included, so two local
+; builds of one release read as a downgrade or an upgrade:
+; https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.6/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi#L243
+Function PluxySameBaseVersion
+  ReadRegStr $R2 SHCTX "${UNINSTKEY}" "DisplayVersion"
+  ${If} $R2 != ""
+  ${AndIf} $R2 != "${VERSION}"
+    !insertmacro PLUXY_BASE_VERSION "$R2"
+    StrCpy $R3 $R0
+    !insertmacro PLUXY_BASE_VERSION "${VERSION}"
+    ${If} $R0 == $R3
+      StrCpy $PluxyShownVersion $R2
+      WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+    ${EndIf}
+  ${EndIf}
+  Abort
+FunctionEnd
+
+Function PluxyRestoreShownVersion
+  ${If} $PluxyShownVersion != ""
+    WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" $PluxyShownVersion
+  ${EndIf}
+FunctionEnd
+
+Function PluxyMoveOffHome
+  ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
+    StrCpy $PluxyOldDir $INSTDIR
+    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
+  ${EndIf}
+FunctionEnd
+
+Function PluxyDirectoryPre
+  Call PluxyMoveOffHome
+  ${If} $PassiveMode = 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function PluxyDirectoryLeave
+  ReadEnvStr $R0 PLUXY_HOME
+  ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
+  ${OrIf} $INSTDIR == $R0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$INSTDIR is pluxy's home, where the pluxy command keeps its config and sign-ins. Choose another folder for the program."
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function PluxyReadWhatIsOn
+  ${If} $PluxyFound != ""
+    Return
+  ${EndIf}
+  StrCpy $PluxyFound 0
+  ReadRegStr $PluxyPrevDir SHCTX "${MANUPRODUCTKEY}" ""
+  ${If} $PluxyPrevDir == ""
+  ${OrIfNot} ${FileExists} "$PluxyPrevDir\${MAINBINARYNAME}.exe"
+    Return
+  ${EndIf}
+  StrCpy $PluxyFound 1
+  !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$PluxyPrevDir\${MAINBINARYNAME}.exe"
+  Pop $PluxyStartMenu
+  ReadRegStr $R0 HKCU "${PLUXY_RUN_KEY}" "${BUNDLEID}"
+  StrCpy $PluxySignInWas 0
+  ${If} $R0 == '"$PluxyPrevDir\${MAINBINARYNAME}.exe" --autostart'
+    StrCpy $PluxySignInWas 1
+  ${EndIf}
+  StrCpy $PluxySignIn $PluxySignInWas
+  !insertmacro PLUXY_BACKGROUND_ON "$PluxyPrevDir"
+  StrCpy $PluxyBackgroundWas $R0
+  StrCpy $PluxyBackground $R0
+  !insertmacro PLUXY_ON_PATH "$PluxyPrevDir"
+  StrCpy $PluxyPathWas $R0
+  StrCpy $PluxyPath $R0
+FunctionEnd
 
 Function PluxyChoicesPage
   ${GetOptions} $CMDLINE "/P" $R0
@@ -77,13 +217,18 @@ Function PluxyChoicesPage
   ${IfNot} ${Errors}
     Abort
   ${EndIf}
+  Call PluxyReadWhatIsOn
   !insertmacro MUI_HEADER_TEXT "Choose what to set up" "None of this is needed to use pluxy, and each can be changed later."
   nsDialogs::Create 1018
   Pop $R0
   ${If} $R0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 20u "pluxy starts nothing by itself unless you tick it here."
+  ${If} $PluxyFound == 1
+    ${NSD_CreateLabel} 0 0 100% 20u "What pluxy has on now is ticked. Untick it to turn it off."
+  ${Else}
+    ${NSD_CreateLabel} 0 0 100% 20u "pluxy starts nothing by itself unless you tick it here."
+  ${EndIf}
   Pop $R0
   ${NSD_CreateCheckbox} 0 28u 100% 12u "Add pluxy to the Start menu"
   Pop $PluxyStartMenuBox
@@ -114,6 +259,7 @@ Function PluxyChoicesLeave
   ${NSD_GetState} $PluxyBackgroundBox $PluxyBackground
   ${NSD_GetState} $PluxyPathBox $PluxyPath
 FunctionEnd
+!macroend
 
 ; Registers path with the Restart Manager session handle when the file exists. Sets $R9 to why
 ; the check cannot go on when Restart Manager refuses it.
@@ -182,14 +328,14 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-!macro PLUXY_CLOSE_APP_OR_REFUSE again
+!macro PLUXY_CLOSE_APP_OR_REFUSE again question
   !insertmacro PLUXY_FIND_RUNNING
   ${If} $R9 != ""
   ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     StrCpy $R4 1
     ${IfNot} ${Silent}
     ${AndIf} $PassiveMode <> 1
-      MessageBox MB_YESNO|MB_ICONQUESTION "${PRODUCTNAME} is running from $INSTDIR. Close it to go on? Closing it stops pluxy, and your coding tools stop getting answers, unless pluxy runs in the background." IDYES +2
+      MessageBox MB_YESNO|MB_ICONQUESTION "${question}" IDYES +2
       StrCpy $R4 0
     ${EndIf}
     ${If} $R4 = 1
@@ -359,6 +505,9 @@ FunctionEnd
     ${If} $PluxySignIn == 1
       WriteRegStr HKCU "${PLUXY_RUN_KEY}" "${BUNDLEID}" '"$INSTDIR\${MAINBINARYNAME}.exe" --autostart'
       DeleteRegValue HKCU "${PLUXY_APPROVED_KEY}" "${BUNDLEID}"
+    ${ElseIf} $PluxySignInWas == 1
+      DeleteRegValue HKCU "${PLUXY_RUN_KEY}" "${BUNDLEID}"
+      DeleteRegValue HKCU "${PLUXY_APPROVED_KEY}" "${BUNDLEID}"
     ${EndIf}
     ${If} $PluxyBackground == ""
       ${GetOptions} $CMDLINE "/BACKGROUND" $R0
@@ -367,10 +516,17 @@ FunctionEnd
       ${EndIf}
     ${EndIf}
     ${If} $PluxyBackground == 1
+    ${AndIf} $PluxyBackgroundWas != 1
       CreateDirectory "$LOCALAPPDATA\${BUNDLEID}"
       FileOpen $R0 "$LOCALAPPDATA\${BUNDLEID}\install-choices.json" w
       FileWrite $R0 '{"keep_running":true}'
       FileClose $R0
+    ${ElseIf} $PluxyBackground == 0
+    ${AndIf} $PluxyBackgroundWas == 1
+      DetailPrint "Turning off ${PRODUCTNAME}'s background service"
+      Delete "$LOCALAPPDATA\${BUNDLEID}\install-choices.json"
+      nsExec::ExecToLog '"$INSTDIR\pluxy.exe" service remove --config "${PLUXY_APP_CONFIG}"'
+      Pop $R0
     ${EndIf}
     ${If} $PluxyPath == ""
       ${GetOptions} $CMDLINE "/ADDPATH" $R0
@@ -381,6 +537,10 @@ FunctionEnd
     ${If} $PluxyPath == 1
       DetailPrint "Adding ${PRODUCTNAME} to PATH"
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --add-to-path' $R4
+    ${ElseIf} $PluxyPath == 0
+    ${AndIf} $PluxyPathWas == 1
+      DetailPrint "Taking ${PRODUCTNAME} off PATH"
+      ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --remove-from-path' $R4
     ${EndIf}
     ${If} $PluxyStartMenu == 0
       !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -405,13 +565,76 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+!define PLUXY_SETUP_CLOSES "${PRODUCTNAME} is running from $INSTDIR. Close it to go on? Until it runs again, your coding tools get no answers from it, unless pluxy runs in the background."
+
 !macro NSIS_HOOK_PREINSTALL
   StrCpy $PluxyWasRunning 0
-  !insertmacro PLUXY_CLOSE_APP_OR_REFUSE "the setup"
+  Call PluxyMoveOffHome
+  ${If} $PluxyOldDir != ""
+    StrCpy $R0 $INSTDIR
+    StrCpy $INSTDIR $PluxyOldDir
+    StrCpy $PluxyOldDir $R0
+    !insertmacro PLUXY_CLOSE_APP_OR_REFUSE "the setup" "${PLUXY_SETUP_CLOSES}"
+    StrCpy $R0 $INSTDIR
+    StrCpy $INSTDIR $PluxyOldDir
+    StrCpy $PluxyOldDir $R0
+    SetOutPath $INSTDIR
+  ${EndIf}
+  !insertmacro PLUXY_CLOSE_APP_OR_REFUSE "the setup" "${PLUXY_SETUP_CLOSES}"
   !insertmacro PLUXY_CLEAR_BEFORE_INSTALL
 !macroend
 
+!macro PLUXY_RETARGET shortcut
+  !insertmacro IsShortcutTarget "${shortcut}" "$PluxyOldDir\${MAINBINARYNAME}.exe"
+  Pop $R0
+  ${If} $R0 = 1
+    !insertmacro SetShortcutTarget "${shortcut}" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${EndIf}
+!macroend
+
+!macro PLUXY_LEAVE_OLD_FOLDER
+  ${If} $PluxyOldDir != ""
+    DetailPrint "Moving ${PRODUCTNAME} out of $PluxyOldDir"
+    !insertmacro PLUXY_ON_PATH "$PluxyOldDir"
+    ${If} $R0 = 1
+    ${AndIf} ${FileExists} "$PluxyOldDir\${MAINBINARYNAME}.exe"
+      ExecWait '"$PluxyOldDir\${MAINBINARYNAME}.exe" --remove-from-path' $R4
+      ${If} $UpdateMode = 1
+        ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --add-to-path' $R4
+      ${ElseIf} $PluxyPath == ""
+        StrCpy $PluxyPath 1
+      ${EndIf}
+    ${EndIf}
+    ReadRegStr $R0 HKCU "${PLUXY_RUN_KEY}" "${BUNDLEID}"
+    ${If} $R0 == '"$PluxyOldDir\${MAINBINARYNAME}.exe" --autostart'
+      WriteRegStr HKCU "${PLUXY_RUN_KEY}" "${BUNDLEID}" '"$INSTDIR\${MAINBINARYNAME}.exe" --autostart'
+    ${EndIf}
+    !insertmacro PLUXY_RETARGET "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    !insertmacro PLUXY_RETARGET "$DESKTOP\${PRODUCTNAME}.lnk"
+    StrCpy $PluxyDepth 0
+    FindFirst $R7 $R6 "$PluxyOldDir\.pluxy-*"
+    ${DoWhile} $R6 != ""
+      Push "$PluxyOldDir\$R6"
+      Call PluxyRemove
+      FindNext $R7 $R6
+    ${Loop}
+    FindClose $R7
+    Push "$PluxyOldDir\bundled"
+    Call PluxyRemove
+    Push "$PluxyOldDir\app-tools"
+    Call PluxyRemove
+    Push "$PluxyOldDir\pluxy.exe"
+    Call PluxyRemove
+    Push "$PluxyOldDir\${MAINBINARYNAME}.exe"
+    Call PluxyRemove
+    Push "$PluxyOldDir\uninstall.exe"
+    Call PluxyRemove
+    RMDir "$PluxyOldDir"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro PLUXY_LEAVE_OLD_FOLDER
   !insertmacro PLUXY_APPLY_CHOICES
   ${If} $PluxyWasRunning = 1
     ${If} ${Silent}
@@ -431,7 +654,7 @@ FunctionEnd
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  !insertmacro PLUXY_CLOSE_APP_OR_REFUSE "the uninstaller"
+  !insertmacro PLUXY_CLOSE_APP_OR_REFUSE "the uninstaller" "${PRODUCTNAME} is running from $INSTDIR. Close it and uninstall ${PRODUCTNAME}?"
   !insertmacro PLUXY_REMOVE_EVERYTHING
   !insertmacro PLUXY_REMOVE_OWN
 !macroend
