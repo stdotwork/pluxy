@@ -268,12 +268,12 @@ fn said(verb: Verb, code: Option<i32>, stderr: &[u8]) -> String {
 pub enum View {
     Hidden,
     Unavailable { reason: String },
-    Taken { config: Option<String> },
+    Taken { config: Option<String>, asked: bool },
     Off,
     On { logs: String },
 }
 
-pub fn view_of(status: Result<Status, String>, config: &Path) -> View {
+pub fn view_of(status: Result<Status, String>, config: &Path, asked: bool) -> View {
     match status {
         Ok(s) if s.runs(config) => View::On {
             logs: s
@@ -287,6 +287,7 @@ pub fn view_of(status: Result<Status, String>, config: &Path) -> View {
             ..
         }) => View::Taken {
             config: other.map(|c| c.display().to_string()),
+            asked,
         },
         Ok(_) => View::Off,
         Err(reason) => View::Unavailable { reason },
@@ -531,19 +532,24 @@ mod tests {
         let ours = Path::new("/home/a/.config/pluxy/core/config.json");
         let running = service_reply(Verb::Status, ran(0, RUNNING, "")).unwrap();
         assert_eq!(
-            view_of(Ok(running.clone()), ours),
+            view_of(Ok(running.clone()), ours, false),
             View::On { logs: LOGS.into() }
         );
-        let elsewhere = view_of(Ok(running), Path::new("/home/a/.pluxy/config.json"));
+        let elsewhere = view_of(Ok(running), Path::new("/home/a/.pluxy/config.json"), true);
         assert_eq!(
             elsewhere,
             View::Taken {
-                config: Some("/home/a/.config/pluxy/core/config.json".into())
+                config: Some("/home/a/.config/pluxy/core/config.json".into()),
+                asked: true
             }
         );
-        assert_eq!(view_of(Ok(Status::default()), ours), View::Off);
         assert_eq!(
-            view_of(Err("no service manager".into()), ours),
+            serde_json::to_value(&elsewhere).unwrap(),
+            serde_json::json!({"state": "taken", "config": "/home/a/.config/pluxy/core/config.json", "asked": true})
+        );
+        assert_eq!(view_of(Ok(Status::default()), ours, true), View::Off);
+        assert_eq!(
+            view_of(Err("no service manager".into()), ours, false),
             View::Unavailable {
                 reason: "no service manager".into()
             }
@@ -563,7 +569,7 @@ mod tests {
         let windows_json = r#"{"installed":true,"unit":"pluxy-S-1-5-21","program":"C:\\Users\\a\\AppData\\Local\\pluxy\\cores\\versions\\0.4.0\\pluxy.exe","config":"C:\\Users\\a\\AppData\\Local\\pluxy\\core\\config.json","state":"active","detail":"running","pid":4321,"restarts":0,"enabled":true,"starts_at_boot":false,"url":"http://127.0.0.1:8400","answering":true,"logs":"C:\\Users\\a\\AppData\\Local\\pluxy\\logs\\service.log"}"#;
         let win_status = service_reply(Verb::Status, ran(0, windows_json, "")).unwrap();
         let win_cfg = Path::new(r"C:\Users\a\AppData\Local\pluxy\core\config.json");
-        let win_view = view_of(Ok(win_status), win_cfg);
+        let win_view = view_of(Ok(win_status), win_cfg, false);
         assert_eq!(
             win_view,
             View::On {
@@ -581,7 +587,8 @@ mod tests {
         assert_eq!(
             view_of(
                 Ok(older),
-                Path::new("/home/a/.config/pluxy/core/config.json")
+                Path::new("/home/a/.config/pluxy/core/config.json"),
+                false
             ),
             View::On { logs: LOGS.into() }
         );
@@ -591,7 +598,8 @@ mod tests {
         assert_eq!(
             view_of(
                 Ok(empty),
-                Path::new("/home/a/.config/pluxy/core/config.json")
+                Path::new("/home/a/.config/pluxy/core/config.json"),
+                false
             ),
             View::On { logs: LOGS.into() }
         );

@@ -94,8 +94,11 @@ A silent (`/S`) or passive (`/P`) uninstall deletes them unless it is given `/KE
 The setup program asks what to set up after choosing the install folder: the Start menu shortcut
 (ticked), open at sign-in, keep pluxy running in the background, and add pluxy to `PATH` (all three
 unticked); the finish page's Desktop shortcut starts unticked as well. The background choice is a
-file, `install-choices.json`, which the app reads once it runs its own pluxy; removing pluxy also
-removes the install folder from `PATH`. When setup closes a running pluxy before installing, a
+file, `install-choices.json`, which the app reads once it runs its own pluxy. When another pluxy's
+background service already holds the place, the app keeps the file, says so once, and shows the
+request with that pluxy's config and a Remove it button under Settings > Where pluxy runs; once
+that service is removed, the app turns its own background service on. Removing pluxy also removes
+the install folder from `PATH`. When setup closes a running pluxy before installing, a
 silent or passive run starts it again afterwards unless `/NORESTART` or `/R` is given (interactive
 setup offers to run it on the finish page). Before it writes files, setup removes the `.pluxy-*`
 entries, `bundled\` and `app-tools\` an earlier install or an update left in the install folder.

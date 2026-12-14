@@ -231,6 +231,13 @@ fn settle_kept_key_after_window(app: &AppHandle) {
     });
 }
 
+fn background_waits(config: Option<&str>) -> String {
+    let elsewhere = config.map_or(String::new(), |c| format!(", with the config {c}"));
+    format!(
+        "The setup asked to keep pluxy running in the background, but another pluxy already runs there{elsewhere}. Only one can. To put this pluxy in its place, open Settings › Where pluxy runs and press Remove it."
+    )
+}
+
 fn show_keyring_notices(app: &AppHandle) {
     let notices = app.state::<App>().conn.grab().take_keyring_notices();
     if notices.is_empty() {
@@ -3547,8 +3554,19 @@ pub fn run() {
                     return;
                 };
                 match applied {
-                    Ok(false) => return,
-                    Ok(true) => {}
+                    Ok(conn::InstallChoicesApplied::Nothing) => return,
+                    Ok(conn::InstallChoicesApplied::KeptRunning) => {}
+                    Ok(conn::InstallChoicesApplied::Waiting { config, tell }) => {
+                        let text = background_waits(config.as_deref());
+                        eprintln!("pluxy-app: {text}");
+                        if tell {
+                            #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+                            confirmation::ui_notice(
+                                &choices,
+                                confirmation::escape_format_characters(&text),
+                            );
+                        }
+                    }
                     Err(e) => {
                         eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
                     }
