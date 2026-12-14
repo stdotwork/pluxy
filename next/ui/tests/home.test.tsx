@@ -451,6 +451,7 @@ async function mount(
     slot?: Reply<unknown>;
     quota?: Reply<unknown>;
     packages?: unknown[];
+    settings?: () => Reply<unknown>;
   } = {},
 ) {
   let round = -1;
@@ -477,9 +478,12 @@ async function mount(
           })
         );
       if (method === "PATCH") return once.patch ?? ok({});
+      if (method === "POST" && path === "/setup/clients/claude-code/connect")
+        return ok({ files: [], client: { id: "claude-code", name: "Claude Code" } });
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
       if (path === "/packages") return once.packages ? ok({ packages: once.packages }) : hiccup;
+      if (path === "/settings") return once.settings ? once.settings() : hiccup;
       return ok({
         found: { clients: once.clients ?? [] },
         picks: ["claude", "codex", "gemini", "openai-compatible", "xai", "antigravity"].map((id) => ({
@@ -576,6 +580,27 @@ describe("the page", () => {
       ["Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
     ]);
     expect(box.textContent).toContain("Not signed in yet");
+  });
+
+  test("coding tools set up for another address than pluxy's are named on Home, with Update tools", async () => {
+    let stale = [
+      { id: "claude-code", name: "Claude Code", can_connect: true, connected_by_pluxy: true },
+      { id: "opencode", name: "OpenCode", can_connect: false },
+    ];
+    const page = await mount([good], {
+      settings: () => ok({ listen: "127.0.0.1:39139", stale_clients: stale }),
+    });
+    expect(page.text()).toContain("These tools are not set up for 127.0.0.1:39139: Claude Code, OpenCode.");
+    expect(page.text()).toContain("Update these by hand in Tools: OpenCode.");
+    const update = button(page.root, "Update tools");
+    expect(update).toBeDefined();
+    if (!update) return;
+    stale = stale.filter((c) => c.id !== "claude-code");
+    await page.click(update);
+    expect(page.calls).toContain("POST /setup/clients/claude-code/connect");
+    expect(page.calls.filter((c) => c === "GET /settings")).toHaveLength(2);
+    expect(page.text()).toContain("Updated Claude Code. Start each tool again if it is open.");
+    expect(page.text()).toContain("These tools are not set up for 127.0.0.1:39139: OpenCode.");
   });
 
   test("with every installed AI service signed in, Home lists none as not signed in", async () => {
