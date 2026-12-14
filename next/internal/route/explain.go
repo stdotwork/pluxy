@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -30,18 +31,28 @@ func (s *State) SetPublicKey(key []byte) {
 	s.pubKey = slices.Clone(key)
 }
 
+func (s *State) SetLentPublicIDs(ids map[string]string) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	s.lentPub = maps.Clone(ids)
+}
+
 func (s *State) PublicID(id string) string {
-	if isPublicID(id) {
+	if IsPublicID(id) {
 		return id
 	}
 	s.keyMu.RLock()
+	lent, ok := s.lentPub[id]
 	m := hmac.New(sha256.New, s.pubKey)
 	s.keyMu.RUnlock()
+	if ok {
+		return lent
+	}
 	m.Write([]byte(id))
 	return "acc_" + hex.EncodeToString(m.Sum(nil)[:4])
 }
 
-func isPublicID(id string) bool {
+func IsPublicID(id string) bool {
 	hexDigits, ok := strings.CutPrefix(id, "acc_")
 	if !ok || len(hexDigits) != 8 {
 		return false

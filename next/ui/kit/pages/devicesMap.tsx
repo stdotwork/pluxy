@@ -321,7 +321,13 @@ function MapFacts(props: { map: CoreMap; pick: MapPick }) {
       <div class="dmap-fact">
         <span class="dmap-fact-title">{t("requests")}</span>
         <span class="dmap-fact-value">
-          {d.requests === undefined ? t("requestsNone") : t("requestsCount", { count: d.requests })}
+          {d.requests === undefined ? (
+            t("requestsNone")
+          ) : (
+            <a href={`#/usage?device=${encodeURIComponent(d.device.id)}`}>
+              {t("requestsCount", { count: d.requests })}
+            </a>
+          )}
         </span>
       </div>
     </div>

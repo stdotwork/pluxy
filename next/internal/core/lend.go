@@ -28,6 +28,7 @@ var (
 
 type lentAccount struct {
 	ID            string              `json:"id"`
+	PublicID      string              `json:"public_id,omitempty"`
 	Extension     string              `json:"extension"`
 	Label         string              `json:"label,omitempty"`
 	Named         bool                `json:"named,omitempty"`
@@ -202,7 +203,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		}
 		acct := rec.Account
 		acct.ID, acct.Credential = rec.ID, nil
-		raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named, ProviderLabel: rec.ProviderLabel,
+		raw, err := json.Marshal(lentAccount{ID: rec.ID, PublicID: l.c.state.PublicID(rec.ID), Extension: rec.Extension, Label: rec.Label, Named: rec.Named, ProviderLabel: rec.ProviderLabel,
 			Identity: rec.Identity, Account: acct, Credential: *lease})
 		if err != nil {
 			l.refuse(rec, err.Error())

@@ -50,6 +50,8 @@ const t = strings("usage", {
   model: "Model",
   account: "Account",
   key: "Tool",
+  device: "Device",
+  thisPluxy: "This pluxy",
   noKey: "Not from a tool (extensions)",
   noAccount: "No account took them",
   requests: "Requests",
@@ -90,13 +92,27 @@ const t = strings("usage", {
 
 const TOP = 10;
 
-type By = "providers" | "models" | "accounts" | "keys";
+type By = "providers" | "models" | "accounts" | "keys" | "devices";
 const BYS: { value: By; filter: Picked }[] = [
   { value: "keys", filter: "key" },
   { value: "accounts", filter: "account" },
   { value: "models", filter: "model" },
   { value: "providers", filter: "provider" },
+  { value: "devices", filter: "device" },
 ];
+
+export function breakdowns(devices: readonly UsageGroup[]): { value: By; label: string }[] {
+  const bys: { value: By; label: string }[] = [
+    { value: "keys", label: t("key") },
+    { value: "accounts", label: t("account") },
+    { value: "models", label: t("model") },
+    { value: "providers", label: t("provider") },
+  ];
+  return devices.length > 0 ? [...bys, { value: "devices", label: t("device") }] : bys;
+}
+
+const restWord = (by: By) =>
+  by === "keys" ? t("noKey") : by === "devices" ? t("thisPluxy") : t("noAccount");
 
 const sharePercent = (part: number, total: number) => {
   const percent = (part / Math.max(1, total)) * 100;
@@ -111,7 +127,9 @@ const kindWord = (filter: Picked) =>
       ? t("model")
       : filter === "account"
         ? t("account")
-        : t("key");
+        : filter === "device"
+          ? t("device")
+          : t("key");
 
 function useSummary(query: string): Loaded<UsageSummary> {
   const { api, unauthorized } = useKit();
@@ -270,7 +288,7 @@ export function UsagePage() {
   const { api } = useKit();
   const [address, setAddress] = useAddressQuery();
   const [range, setRange] = useState<Range>("7d");
-  const [by, setBy] = useState<By>("keys");
+  const [chosenBy, setBy] = useState<By>("keys");
   const [all, setAll] = useState(false);
   const [metric, setMetric] = useState<Metric>("requests");
   const accounts = useLoad(api.accounts);
@@ -283,6 +301,8 @@ export function UsagePage() {
   const historyShown = useRef(false);
   if (summary.phase !== "loading") historyShown.current = true;
   const u = summary.data;
+  const devices = u?.devices ?? [];
+  const by = breakdowns(devices).some((b) => b.value === chosenBy) ? chosenBy : "keys";
 
   const nameOf = (filter: Picked, name: string, label?: string) =>
     filter === "provider"
@@ -291,7 +311,9 @@ export function UsagePage() {
         ? naming.byId(name, label)
         : filter === "key"
           ? (keyName(name, keys.data?.keys, label) ?? name)
-          : name;
+          : filter === "device"
+            ? label || devices.find((d) => d.name === name)?.label || name
+            : name;
   const refresh = () => {
     summary.reload();
     accounts.reload();
@@ -311,7 +333,9 @@ export function UsagePage() {
 
   const group = BYS.find((b) => b.value === by) ?? (BYS[0] as (typeof BYS)[number]);
   const groups = u
-    ? [...u[by]].filter((g) => g.total_requests > 0).sort((a, b) => b.total_requests - a.total_requests)
+    ? [...(u[by] ?? [])]
+        .filter((g) => g.total_requests > 0)
+        .sort((a, b) => b.total_requests - a.total_requests)
     : [];
   const rest = u && by !== "models" ? remainderOf(u, groups) : undefined;
   const rows = [
@@ -427,12 +451,7 @@ export function UsagePage() {
                 <Choices
                   label={t("by")}
                   value={by}
-                  choices={[
-                    { value: "keys", label: t("key") },
-                    { value: "accounts", label: t("account") },
-                    { value: "models", label: t("model") },
-                    { value: "providers", label: t("provider") },
-                  ]}
+                  choices={breakdowns(devices)}
                   onChange={(v) => {
                     setBy(v);
                     setAll(false);
@@ -476,9 +495,7 @@ export function UsagePage() {
                         <tr key={g.name} data-rest={g.name === "" ? "" : undefined}>
                           <th scope="row">
                             {g.name === "" ? (
-                              <span class="usage-name usage-rest">
-                                {by === "keys" ? t("noKey") : t("noAccount")}
-                              </span>
+                              <span class="usage-name usage-rest">{restWord(by)}</span>
                             ) : (
                               <button
                                 type="button"

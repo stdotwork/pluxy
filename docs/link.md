@@ -8,14 +8,16 @@ so a device sends its requests straight to the providers with the home's sign-in
 client keys and quota keys ([Keys a home shares](#keys-a-home-shares)), so a tool set up with one of
 them works on every device, and the settings the home owns: routing, fallback chains, model names
 and the extensions it has installed ([Settings a home manages](#settings-a-home-manages)). The
-device keeps the rest of its own settings, such as its address, logs and updates.
+device sends its home a usage record of each request it serves, so the home's usage shows what
+every device used ([Usage a device sends its home](#usage-a-device-sends-its-home)). The device
+keeps the rest of its own settings, such as its address, logs and updates.
 
 ## Standalone, home and device
 
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
-| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, `state/home-usage.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings, and `state/home-usage.jsonl` while usage records wait for the home |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
@@ -122,6 +124,8 @@ side sends JSON messages:
 | `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled"}`. The device keeps exactly these, as below |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
+| `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
+| `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and right after `hello` when the home has any of the device's records |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
 to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
@@ -156,7 +160,8 @@ offline, with its version and when it was last seen.
   replacing it at the provider ended the old one. An account removed from the home (or turned off
   there) stays listed, saying so: its key may still work at the provider until you revoke it there.
 - On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`,
-  `state/home-keys.json` and `state/home-settings.json`. When
+  `state/home-keys.json`, `state/home-settings.json`, `state/home-usage.json` and
+  `state/home-usage.jsonl`, so usage records it had not sent yet stay only in its own usage. When
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.
 
@@ -181,7 +186,10 @@ is taken off its devices.
 
 The device checks each account it is sent (its ID, extension, labels, identity and that its
 credential holds no refresh token) and keeps those that pass with its own accounts, marked with the
-home's core id and listed with `source` `home` ("from home" in `pluxy account list`). An account
+home's core id and listed with `source` `home` ("from home" in `pluxy account list`). It keeps the
+public ID the home gives the account (`acc_` and 8 hex digits, `public_id` in `GET /accounts`), so
+one account has one public ID on the home and every device, in `pluxy account list`, routing's
+replies and usage records; an account the device signed in to itself keeps its own. An account
 the home stops sending is removed. The device never renews one, never sends its token in the last 2
 minutes before it expires, and refuses to sign in to, edit or remove it (409 `conflict`); it may turn
 one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
@@ -316,6 +324,57 @@ On the device, the panel and the app list an extension the home has as From your
 says it is managed on the home: they offer no turn on or off, update, remove, keep or rollback for it,
 and only pin and unpin, which stay the device's own. `GET /packages` gives such a package `home`, the
 home's name.
+
+## Usage a device sends its home
+
+A device sends its home a record of each request it serves, so the home's usage (`pluxy usage`,
+`pluxy usage events`, the panel's Usage page) counts what every device used. A record holds what
+the usage numbers need and nothing of the request itself: never a prompt, a reply, a header, a key
+or the client's address. The detailed request logs stay on the device. Each record has these
+fields, as [management-api.md](management-api.md#usage) describes them:
+
+| Field | What it is |
+| --- | --- |
+| `id` | the request's trace ID, to find its request log on the device |
+| `timestamp`, `latency_ms`, `ttft_ms` | when the request came in, how long it took, and the time to its first token |
+| `endpoint`, `stream`, `package` | the client API path, whether the reply streamed, and the package that made the request through core |
+| `model`, `upstream_model`, `served_model` | the model asked for, the one sent to the account, and the one the reply named |
+| `provider`, `account`, `account_name`, `account_kind` | the account's extension, public ID (never its account ID), name and kind of credential |
+| `chain_step`, `why`, `attempts` | how routing chose the account, and how many accounts the request went to |
+| `key_id`, `label` | the client key's ID and label as `pluxy key list` shows them, never the key or its hash |
+| `failed`, `status`, `error_code` | how the request ended |
+| `tokens`, `cost_usd`, `cost_missing`, `cost_source` | the token counts and the cost as the device worked it out |
+
+The home stores each record in its own usage, tagged with the device: `device` (its core id) and
+`device_name` (the name it linked with). An account of the home's own (one it lends the device) is
+recorded under its account ID, as the home's own requests on it are; an account the device signed in
+to itself is recorded under that account's public ID. The home's own requests are this pluxy's: they
+have no `device`. `pluxy usage --by device`, `pluxy usage events --device <name>` and the
+management API's `device` filter ([management-api.md](management-api.md#usage)) read them, and
+`pluxy device list` and `GET /devices` count each device's requests in the last hour and since
+midnight. The home stores no record while its own usage statistics are off (`usage.enabled`), and
+none dated before the oldest day it keeps (`usage.keep_days`). A device whose usage statistics are
+off records nothing, so it sends nothing.
+
+The device numbers its records, appends each to `state/home-usage.jsonl`, and sends them in
+`usage` messages, one at a time: the next goes once the home acknowledges the last (`usage.ack`),
+or after a minute without an answer. The home stores the records, then notes the device's highest
+number in `state/devices.json`, then acknowledges it; a record numbered at or below that is skipped,
+so a batch sent again is stored once. The device keeps the number the home acknowledged in
+`state/home-usage.json` (readable by its owner only, mode 0600, with the home's core id) and drops
+the records up to it. While the home is away, and across restarts of either, the records wait in the
+file and are sent when the device connects again, each once. A device whose home says it already
+has a higher number than the device has made (a device restored from an older copy) numbers its
+waiting records after it.
+
+At most 20,000 records wait for the home. Past that, the oldest are dropped from what the device
+sends, and the device logs it once; they stay in the device's own usage, and the home logs how many
+it did not get. A record the home cannot read (not JSON, no time, a time more than 5 minutes ahead
+of its clock, neither a model nor an endpoint, a negative number) is not stored and is logged.
+
+When a device is unlinked, here or by the home, the records already on the home stay there: they
+are history, under the device's core id and the name it had. The device deletes its usage files,
+and records it had not sent stay only in its own usage.
 
 ## Addresses and transport
 

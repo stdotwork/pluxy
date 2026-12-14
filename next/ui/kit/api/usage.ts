@@ -42,6 +42,7 @@ export interface UsageSummary extends Omit<UsageGroup, "name" | "provider"> {
   providers: UsageGroup[];
   accounts: UsageGroup[];
   keys: UsageGroup[];
+  devices?: UsageGroup[];
   bucket_seconds: number;
   series: UsageBucket[];
   write_errors?: number;

@@ -145,6 +145,7 @@ export function coreMap(
         missing,
         usable: lent.filter((r) => !blocked.includes(r)),
         blocked,
+        requests: device.requests?.last_hour,
       };
     }),
     asking: [...reply.requests].sort((a, b) => a.asked_at.localeCompare(b.asked_at)),

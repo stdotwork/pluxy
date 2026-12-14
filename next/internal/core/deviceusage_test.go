@@ -1,0 +1,160 @@
+package core
+
+import (
+	"bufio"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/link"
+	"github.com/stdotwork/pluxy/next/internal/usage"
+	"github.com/stdotwork/pluxy/next/management"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+const laptopID = "dddddddddddddddddddddddddddddddd"
+
+func startCoreIn(t *testing.T, dir string, state map[string]string, records ...cred.Record) *Core {
+	t.Helper()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(managementTestConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "state"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range state {
+		if err := os.WriteFile(filepath.Join(dir, "state", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedLeaseStore(t, dir, records...)
+	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	return c
+}
+
+func publicIDs(t *testing.T, c *Core) map[string]string {
+	t.Helper()
+	rec := manageCall(t, c.Management(), http.MethodGet, "/accounts", "")
+	var reply management.AccountsReply
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+		t.Fatalf("GET /accounts = %d (%s)", rec.Code, rec.Body)
+	}
+	out := map[string]string{}
+	for _, a := range reply.Accounts {
+		out[a.ID] = a.PublicID
+	}
+	return out
+}
+
+func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
+	const home = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	exp := time.Now().Add(time.Hour).Unix()
+	c := startCoreIn(t, t.TempDir(), map[string]string{homeLinkFile: linkJSONFor(home)},
+		cred.Record{ID: "local", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "local-tok", ExpiresAt: exp}})
+
+	lent, err := json.Marshal(lentAccount{ID: "work", PublicID: "acc_12345678", Extension: "test/ext",
+		Credential: protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "lent-tok", ExpiresAt: exp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.borrow(home, []json.RawMessage{lent}, nil)
+	ids := publicIDs(t, c)
+	if ids["work"] != "acc_12345678" {
+		t.Fatalf("the lent account's public ID on the device is %q, want the home's acc_12345678", ids["work"])
+	}
+	if own := ids["local"]; own == "" || own == "acc_12345678" || own != c.state.PublicID("local") {
+		t.Fatalf("the device's own account has public ID %q, want its own", own)
+	}
+
+	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", AccountName: "Work", KeyID: "k1", Label: "laptop tools",
+		ClientIP: "192.168.1.7", Tried: nil})
+	f, err := os.Open(filepath.Join(StateDir(c.opts.ConfigPath), link.HomeUsageRecords))
+	if err != nil {
+		t.Fatalf("the device kept no usage record for its home: %v", err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	if !sc.Scan() {
+		t.Fatal("the device's usage outbox is empty")
+	}
+	var line struct {
+		Seq    uint64         `json:"seq"`
+		Record map[string]any `json:"record"`
+	}
+	if err := json.Unmarshal(sc.Bytes(), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line.Seq != 1 || line.Record["account"] != "acc_12345678" || line.Record["account_name"] != "Work" || line.Record["label"] != "laptop tools" {
+		t.Fatalf("the record for the home is %+v, want seq 1 with the home's public ID, the account's name and the key's label", line)
+	}
+	if _, has := line.Record["client_ip"]; has {
+		t.Errorf("the record for the home carries the client's address: %+v", line.Record)
+	}
+}
+
+func TestAHomeStoresItsDevicesUsageUnderItsOwnAccounts(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices},
+		cred.Record{ID: "work", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}})
+	h := c.Management()
+	now := time.Now().UTC()
+	rec := func(s sharedUsage) json.RawMessage {
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		rec(sharedUsage{Timestamp: now, Model: "m", Account: c.state.PublicID("work"), AccountName: "Work", LatencyMS: 5}),
+		rec(sharedUsage{Timestamp: now, Model: "m", Account: "acc_0badbeef", AccountName: "laptop's own"}),
+		rec(sharedUsage{Timestamp: now, Model: "m", LatencyMS: -1}),
+		json.RawMessage(`[1]`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.usage.Add(usage.Event{Timestamp: now, Model: "m"})
+
+	var events management.UsageEventsReply
+	r := manageCall(t, h, http.MethodGet, "/usage/events?device=laptop", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &events) != nil {
+		t.Fatalf("GET /usage/events?device=laptop = %d (%s)", r.Code, r.Body)
+	}
+	if len(events.Events) != 2 || events.Events[0].Account != "work" || events.Events[1].Account != "acc_0badbeef" ||
+		events.Events[0].Device != laptopID || events.Events[0].DeviceName != "laptop" {
+		t.Fatalf("the device's events: %+v, want two, the first under the home's account work, tagged with the device", events.Events)
+	}
+	var own management.UsageEventsReply
+	r = manageCall(t, h, http.MethodGet, "/usage/events?device="+c.coreID, "")
+	if json.Unmarshal(r.Body.Bytes(), &own) != nil || len(own.Events) != 1 || own.Events[0].Device != "" {
+		t.Fatalf("this pluxy's own events: %s, want only the one it served", r.Body)
+	}
+
+	var sum management.UsageReply
+	r = manageCall(t, h, http.MethodGet, "/usage?by=device", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage?by=device = %d (%s)", r.Code, r.Body)
+	}
+	if sum.Requests != 3 || len(sum.Breakdown) != 1 || sum.Breakdown[0].Name != laptopID || sum.Breakdown[0].Label != "laptop" || sum.Breakdown[0].Requests != 2 {
+		t.Fatalf("usage by device: %d requests, breakdown %+v; want 3, with laptop's 2", sum.Requests, sum.Breakdown)
+	}
+
+	var l management.DevicesReply
+	r = manageCall(t, h, http.MethodGet, "/devices", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil || len(l.Devices) != 1 {
+		t.Fatalf("GET /devices = %d (%s)", r.Code, r.Body)
+	}
+	if got := l.Devices[0].Requests; got == nil || got.LastHour != 2 || got.Today != 2 {
+		t.Fatalf("the device's requests in GET /devices: %+v, want 2 in the last hour and today", got)
+	}
+}

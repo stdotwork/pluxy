@@ -270,6 +270,10 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
+	if seq, _ := h.usageSeq(d.ID); seq > 0 && c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
+		c.end("")
+		return
+	}
 	c.poke()
 	go h.sendShared(ctx, c, d.ID)
 	defer func() {
@@ -294,6 +298,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.setMissing(device, kept)
 			return nil
 		}),
+		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgLeaseAsk: on(func(_ context.Context, m leaseAsk) error {
 			h.mu.Lock()
 			f := h.onAsk

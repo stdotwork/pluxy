@@ -970,6 +970,18 @@ test("a device's request count shows where the map keeps room for it, and never 
   }
 });
 
+test("a device's requests in the last hour fill its map slot, and its details link to its usage", async () => {
+  const w = world({ devices: standalone() });
+  const reported = { ...laptop, requests: { last_hour: 3, today: 12 } };
+  const map = coreMap("server", { devices: [reported], requests: [], accounts: [] }, []);
+  expect(map.devices[0]?.requests).toBe(3);
+  const m = await w.mountTree(<DevicesMap map={map} view="cards" details={() => null} />);
+  expect(nodeOf(m.root, `device:${laptop.id}`).textContent).toContain("3 requests");
+  await w.click(nodeOf(m.root, `device:${laptop.id}`));
+  const link = all(region(m.root) as FakeNode, "a").find((a) => a.textContent === "3 requests");
+  expect(attr(link as FakeNode, "href")).toBe(`#/usage?device=${laptop.id}`);
+});
+
 test("the home's wires leave from ports spread along its edge, centred, and never wider than the node", () => {
   expect(ports(0, 50)).toEqual([]);
   expect(ports(1, 50)).toEqual([50]);

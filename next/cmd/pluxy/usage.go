@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -33,6 +34,7 @@ func runUsage(x *invocation) error {
 		"account":  x.opts.account,
 		"provider": x.opts.provider,
 		"key":      x.opts.clientKey,
+		"device":   x.opts.device,
 		"failed":   x.opts.failed,
 		"bucket":   x.opts.bucket,
 	} {
@@ -62,6 +64,9 @@ func runUsage(x *invocation) error {
 		case "provider":
 			header = "PROVIDER"
 			groups = withRemainder(u, noProvider)
+		case "device":
+			header = "DEVICE"
+			groups = withRemainder(u, thisPluxy)
 		case "model":
 			header = "MODEL"
 			groups = u.Breakdown
@@ -80,8 +85,11 @@ func runUsage(x *invocation) error {
 			rows = [][]string{{header, "REQUESTS", "FAILED", "INPUT", "OUTPUT", "COST", "SUB AT API PRICES", "FIRST TOKEN"}}
 			for _, g := range groups {
 				name := g.Name
-				if header == "KEY" {
+				switch header {
+				case "KEY":
 					name = accountShown(g.Name, g.Label)
+				case "DEVICE":
+					name = cmp.Or(g.Label, g.Name)
 				}
 				rows = append(rows, append([]string{name, strconv.FormatInt(g.Requests, 10), strconv.FormatInt(g.Failure, 10),
 					strconv.FormatInt(g.Tokens.Input, 10), strconv.FormatInt(g.Tokens.Output, 10)}, spendCells(g.Totals)...))
@@ -95,7 +103,10 @@ const (
 	noClientKey = "(no client key)"
 	noAccount   = "(no account)"
 	noProvider  = "(no provider)"
+	thisPluxy   = "(this pluxy)"
 )
+
+const deviceFlagHelp = "only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself"
 
 func withRemainder(u management.UsageReply, name string) []usage.Group {
 	groups := slices.Clone(u.Breakdown)
@@ -149,7 +160,11 @@ func runUsageEvents(x *invocation) error {
 			x.printf("no matching events\n")
 			return
 		}
+		devices := slices.ContainsFunc(r.Events, func(e usage.Event) bool { return e.Device != "" })
 		rows := [][]string{{"SEQ", "TIME", "MODEL", "ACCOUNT", "KEY", "STATUS", "TRIES", "WHY", "LATENCY", "FIRST TOKEN", "TOKENS", "COST"}}
+		if devices {
+			rows[0] = slices.Insert(rows[0], 2, "DEVICE")
+		}
 		for _, ev := range r.Events {
 			status := strconv.Itoa(ev.Status)
 			if ev.Status == 0 {
@@ -170,7 +185,7 @@ func runUsageEvents(x *invocation) error {
 			if ev.Tokens.Total != nil {
 				tokens = strconv.FormatInt(*ev.Tokens.Total, 10)
 			}
-			rows = append(rows, []string{
+			row := []string{
 				strconv.FormatUint(ev.Seq, 10),
 				ev.Timestamp.Local().Format(time.DateTime),
 				dash(ev.Model),
@@ -183,7 +198,11 @@ func runUsageEvents(x *invocation) error {
 				millis(ev.TTFTMS),
 				tokens,
 				costShown(ev),
-			})
+			}
+			if devices {
+				row = slices.Insert(row, 2, cmp.Or(ev.DeviceName, ev.Device, thisPluxy))
+			}
+			rows = append(rows, row)
 		}
 		x.table(rows)
 	})
@@ -198,6 +217,7 @@ func usageFilterFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.account, "account", "", "only this account")
 	fs.StringVar(&o.provider, "provider", "", "only this provider (extension)")
 	fs.StringVar(&o.clientKey, "client-key", "", "only this client key ID")
+	fs.StringVar(&o.device, "device", "", deviceFlagHelp)
 	fs.StringVar(&o.failed, "failed", "", "which requests to keep, `true|false`: only failed ones (true) or only successful ones (false)")
 	fs.StringVar(&o.errorCode, "error-code", "", "only requests that failed with this error code, such as rate_limit (separate several with commas)")
 }
@@ -210,6 +230,7 @@ func addUsageFilterQuery(q url.Values, o opts) {
 		"account":  o.account,
 		"provider": o.provider,
 		"key":      o.clientKey,
+		"device":   o.device,
 		"failed":   o.failed,
 
 		"error_code": o.errorCode,
