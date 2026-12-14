@@ -213,13 +213,13 @@ func TestServiceNamingRulesOnConfigAccounts(t *testing.T) {
 			"excluded_models": []string{"server-*", "account-*"},
 		},
 	})
-	want := []string{"k/account-closed", "k/fake-model", "k/rate-limited", "k/server-error", "s/rate-limited", "s/service-name"}
+	want := []string{"k/rate-limited", "k/service-name", "s/rate-limited", "s/service-name"}
 	got := listModels(t, base)
 	for deadline := time.Now().Add(10 * time.Second); !slices.Equal(got, want) && time.Now().Before(deadline); got = listModels(t, base) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("models = %v, want %v: the service's rules apply to the sign-in account only", got, want)
+		t.Errorf("models = %v, want %v: the service's rules apply to every account of the service", got, want)
 	}
 	if _, header := askEcho(t, base, "s/service-name"); header != "fake-model" {
 		t.Errorf("s/service-name was served by %q, want fake-model", header)
