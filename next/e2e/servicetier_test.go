@@ -118,7 +118,7 @@ func TestServiceTierToCodex(t *testing.T) {
 		{"responses flex", "/v1/responses", `{"model":"gpt-6.1-sol","service_tier":"flex","input":"Hi"}`, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			before := len(srv.Requests())
+			before := len(codexTurns(srv))
 			headers := map[string]string{}
 			if strings.HasPrefix(c.path, "/v1/messages") {
 				headers["Anthropic-Version"] = "2023-06-01"
@@ -139,7 +139,7 @@ func TestServiceTierToCodex(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status %d: %s", resp.StatusCode, b)
 			}
-			reqs := srv.Requests()
+			reqs := codexTurns(srv)
 			if len(reqs) != before+1 {
 				t.Fatalf("upstream got %d requests, want 1", len(reqs)-before)
 			}
