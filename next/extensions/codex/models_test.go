@@ -357,7 +357,7 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 		})
 	}
 
-	t.Run("siwc_skips_upstream", func(t *testing.T) {
+	t.Run("siwc_reply_without_a_catalog", func(t *testing.T) {
 		var hits atomic.Int32
 		srv := httptest.NewServer(wirecasetest.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hits.Add(1)
@@ -372,8 +372,8 @@ func TestListModelsFallbackOnFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if hits.Load() != 0 {
-			t.Errorf("a SIWC account hit upstream %d times, want 0", hits.Load())
+		if hits.Load() != 1 {
+			t.Errorf("a SIWC account read upstream %d times, want 1", hits.Load())
 		}
 		if list.From != protocol.ModelListFromExtension {
 			t.Errorf("from = %q, want %q", list.From, protocol.ModelListFromExtension)

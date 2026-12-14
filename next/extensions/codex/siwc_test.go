@@ -389,20 +389,62 @@ func TestSIWCSocket(t *testing.T) {
 }
 
 func TestSIWCModels(t *testing.T) {
-	c := siwcCred("a", "r")
-	c.Data, _ = json.Marshal(credentialData{SIWC: true, IDToken: idTokenWithPlan("plus")})
-	got, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{Credential: c}})
+	srv := codextest.New(t)
+	access, _ := srv.SIWCGrant()
+	hidden := codextest.CatalogEntry("gpt-6.1-sol-internal", 2)
+	hidden["visibility"] = "hide"
+	otherPlan := codextest.CatalogEntry("gpt-6.1-sol-pro", 3)
+	otherPlan["available_in_plans"] = []any{"pro"}
+	srv.Catalog = []map[string]any{codextest.CatalogEntry("gpt-6.1-sol", 0), codextest.CatalogEntry("gpt-7-nova", 1),
+		hidden, otherPlan, codextest.CatalogEntry("gpt-image-2", 4)}
+	raw, _ := json.Marshal(map[string]any{"base_url": srv.URL})
+	set, err := readSettings(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.From != protocol.ModelListFromExtension {
-		t.Errorf("from = %q, want %q", got.From, protocol.ModelListFromExtension)
+	c := siwcCred(access, "r")
+
+	got, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: "a", Settings: raw, Credential: c}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.From != protocol.ModelListFromAccount {
+		t.Errorf("from = %q, want %q", got.From, protocol.ModelListFromAccount)
+	}
+	var ids []string
+	for _, m := range got.Models {
+		ids = append(ids, m.ID)
+		if m.Native != nil {
+			t.Errorf("%s carries a Codex client entry, which a SIWC account cannot serve", m.ID)
+		}
+	}
+	if want := []string{"gpt-6.1-sol", "gpt-7-nova"}; !slices.Equal(ids, want) {
+		t.Fatalf("models = %v, want %v: only listed, non-image models of the account's plan", ids, want)
+	}
+	if m := got.Models[1]; m.DisplayName != "gpt-7-nova" || m.ContextLength != 272000 || !slices.Equal(m.InputModalities, []string{"text", "image"}) {
+		t.Errorf("gpt-7-nova = %+v, want the catalog's name, window and input kinds", m)
+	}
+	n, headers := srv.ModelListRequests()
+	if n != 1 {
+		t.Fatalf("%d list requests, want 1", n)
+	}
+	h := headers[0]
+	if h.Get("User-Agent") != siwcUserAgent(set) || h.Get("Originator") != "" || h.Get("Chatgpt-Account-Id") != "" {
+		t.Errorf("list headers = %v, want the SIWC User-Agent and no Codex client identity", h)
+	}
+
+	failed, err := listModels(context.Background(), sdk.ModelsCall{Account: protocol.Account{ID: "a", Settings: raw, Credential: siwcCred("unknown", "r")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.From != protocol.ModelListFromExtension {
+		t.Errorf("from = %q after a refused read, want %q", failed.From, protocol.ModelListFromExtension)
 	}
 	plus := planModels["plus"]
-	if len(got.Models) != len(plus)-len(imageModels) || len(got.Models) == 0 {
-		t.Fatalf("%d models, want the %d plus models without the %d image models", len(got.Models), len(plus), len(imageModels))
+	if len(failed.Models) != len(plus)-len(imageModels) || len(failed.Models) == 0 {
+		t.Fatalf("%d models, want the %d plus models without the %d image models", len(failed.Models), len(plus), len(imageModels))
 	}
-	for i, m := range got.Models {
+	for i, m := range failed.Models {
 		if imageModel(m.ID) != "" || m.ID != plus[i].ID {
 			t.Errorf("model %d is %s", i, m.ID)
 		}

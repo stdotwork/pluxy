@@ -383,12 +383,14 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   (`next/app-tools/codex/src/auth.rs`) and leaves `model_provider` alone, so Codex lists and resumes
   the sessions made before.
 - A Codex account's routing list is read from its upstream: a ChatGPT subscription's from the
-  backend's `/models`, an API key's from `GET /models` under its `base_url` (`https://api.openai.com/v1`
-  by default). An API key's list keeps the ids whose name does not mark a model the Responses API
-  cannot serve as text (embeddings, speech, audio, realtime, moderation, legacy completions, images,
-  video, Chat Completions search), plus the image models the extension serves
-  (`next/extensions/codex/models.go`). When the read fails, and for Sign in with ChatGPT accounts,
-  the list is the built-in `next/extensions/codex/models.json`. An account's `models` setting names
+  backend's `/models`, an API key's and a Sign in with ChatGPT account's from `GET /models` under
+  its `base_url` (`https://api.openai.com/v1` by default). An API key's list keeps the ids whose name
+  does not mark a model the Responses API cannot serve as text (embeddings, speech, audio, realtime,
+  moderation, legacy completions, images, video, Chat Completions search), plus the image models the
+  extension serves. A Sign in with ChatGPT account's list is the account's ChatGPT catalog, keeping
+  the entries marked `"visibility": "list"` and no image models
+  (`next/extensions/codex/models.go`). When the read fails, the list is the built-in
+  `next/extensions/codex/models.json`. An account's `models` setting names
   the models itself instead.
 
 ## Translation
