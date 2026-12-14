@@ -81,7 +81,7 @@ func (c *Core) readPiece(ctx context.Context, s *snapshot, p *packagePieces, d u
 	e := management.Piece{Package: p.id, PackageTitle: p.title, ID: d.ID, Title: d.Title, Summary: d.Summary, Shape: d.Shape, Source: d.From(), RefreshSeconds: d.Refresh()}
 	if d.From() == uipiece.SourceProgram {
 		k := pieceKey{pkg: p.id, fingerprint: p.fingerprint, piece: d.ID, params: params}
-		a := c.pieces.read(ctx, k, time.Duration(d.Refresh())*time.Second, func() pieceAnswer { return c.askProgram(p, d, params) })
+		a := c.pieces.read(ctx, k, time.Duration(d.Refresh())*time.Second/time.Duration(protocol.TimeScale()), func() pieceAnswer { return c.askProgram(p, d, params) })
 		e.FetchedAt = a.at
 		switch {
 		case a.err != nil:

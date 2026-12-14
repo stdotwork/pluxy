@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -113,6 +114,20 @@ const (
 // login and token endpoints to a test server. Only tests set it. Core passes it on to extensions
 // when it is set; an extension honours such settings only when it holds it (sdk.TestLoginHost).
 const EnvTestLoginHosts = "PLUXY_TEST_LOGIN_HOSTS"
+
+// EnvTestTimeScale, a whole number above 1 in core's environment, shortens to that fraction the
+// waits a test would otherwise sit out: core's extension watchdog grace, the refresh time of a
+// package's pieces, and the cache keeper's tick, warm-up interval and hold. Only tests set it.
+// Core passes it on to extensions when it is set.
+const EnvTestTimeScale = "PLUXY_TEST_TIME_SCALE"
+
+// TimeScale is the number in EnvTestTimeScale, or 1 when it is unset or not a whole number above 1.
+func TimeScale() int {
+	if n, err := strconv.Atoi(os.Getenv(EnvTestTimeScale)); err == nil && n > 1 {
+		return n
+	}
+	return 1
+}
 
 const HandshakeMarker = "pluxy"
 

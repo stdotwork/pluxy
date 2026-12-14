@@ -3,12 +3,16 @@ package e2e
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 // Google's API never sends comments, and its Python SDK fails on a line that is not JSON.
@@ -105,7 +109,7 @@ func TestKeepAliveOnQuietStreams(t *testing.T) {
 }
 
 func TestWatchdogEndsSilentExtension(t *testing.T) {
-	t.Parallel()
+	t.Setenv(protocol.EnvTestTimeScale, strconv.Itoa(timeScale))
 	g := newGate(t)
 	cfg := lifecycleConfig(testPackage(t, "0.1.0"), g, nil)
 	cfg["routing"] = map[string]any{"timeouts": map[string]any{"header_ms": 1000, "idle_ms": 1000, "total_ms": 1000}}
@@ -133,7 +137,8 @@ func TestWatchdogEndsSilentExtension(t *testing.T) {
 	}
 	for range 2 {
 		res := <-results
-		low, high, want := 61*time.Second, 75*time.Second, "just after 61s (1s limits plus a minute)"
+		grace := time.Minute / timeScale
+		low, high, want := time.Second+grace, time.Second+grace+14*time.Second, fmt.Sprintf("just after %s (1s limits plus a minute at 1/%d of its time)", time.Second+grace, timeScale)
 		if res.model == "silent" {
 			low, high, want = 6*time.Second, 15*time.Second, "just after 6s (the 1s header limit plus 5s)"
 		}

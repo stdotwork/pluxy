@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 )
 
 const (
+	timeScale     = 20
 	keptPrompt    = "Plan the release for Friday"
 	keptSystem    = "You answer in one line."
 	hourChatBody  = `{"model":"claude-test","max_tokens":1024,"system":[{"type":"text","text":"` + keptSystem + `","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":"` + keptPrompt + `"}]}`
@@ -137,7 +139,7 @@ func TestCacheKeeperNamesAKeptChatsAccountByItsLabel(t *testing.T) {
 }
 
 func TestCacheKeeperWarmsAKeptChatUpWithOneOutputToken(t *testing.T) {
-	t.Parallel()
+	t.Setenv(protocol.EnvTestTimeScale, strconv.Itoa(timeScale))
 	u := newMessagesUpstream(t)
 	base, _ := cacheKeeperCore(t, messagesAccount(u))
 	var reply map[string]any
@@ -151,7 +153,7 @@ func TestCacheKeeperWarmsAKeptChatUpWithOneOutputToken(t *testing.T) {
 		t.Fatalf("the upstream's last request is %s, want the kept chat", chat)
 	}
 	want := strings.Replace(chat, `"max_tokens":1024`, `"max_tokens":1`, 1)
-	for deadline := time.Now().Add(150 * time.Second); ; time.Sleep(time.Second) {
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
 		_, bodies := u.received()
 		if i := slices.IndexFunc(bodies, func(b string) bool {
 			return strings.Contains(b, `"max_tokens":1,`) || strings.Contains(b, `"max_tokens":1}`)
@@ -162,7 +164,7 @@ func TestCacheKeeperWarmsAKeptChatUpWithOneOutputToken(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("no warm-up reached the upstream within 150 seconds of the chat's last message, with interval_minutes 1")
+			t.Fatalf("no warm-up reached the upstream within 30 seconds of the chat's last message, with interval_minutes 1 at 1/%d of its time", timeScale)
 		}
 	}
 	var page struct {

@@ -75,7 +75,7 @@ func (k *keeper) attached(ctx context.Context, h *sdk.Host) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() { k.starts.run(ctx, h) })
-	t := time.NewTicker(tick)
+	t := time.NewTicker(tick / time.Duration(protocol.TimeScale()))
 	defer t.Stop()
 	for {
 		select {

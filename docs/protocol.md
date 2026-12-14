@@ -505,6 +505,7 @@ Windows) and these variables:
 | `PLUXY_EXTENSION_ID` | The manifest `id`, for logs. |
 | `TZ` | Passed on only when core's own environment holds it, empty too, so the program reads local time in the same time zone as core. |
 | `PLUXY_TEST_LOGIN_HOSTS` | Passed on only when core's own environment holds it; only tests set it. With `1`, an extension may take the address of its provider's login or token endpoint from an account's settings, so a test can point it at a fake provider. Without it the extension must use the provider's own hosts: an account's settings must not decide where a login's codes or a refresh token are sent. The Go SDK's `sdk.TestLoginHost` applies the rule. |
+| `PLUXY_TEST_TIME_SCALE` | Passed on only when core's own environment holds it; only tests set it. A whole number above 1 that shortens to that fraction the waits of extensions that wait minutes (the cache keeper's tick, warm-up interval and the hold after a window-starting request), so a test need not wait them out. |
 
 The extension then:
 
