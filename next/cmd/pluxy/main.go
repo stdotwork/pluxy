@@ -745,6 +745,8 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, stopWatching := stopWhenServiceGone(ctx, configPath, logs)
+	defer stopWatching()
 	if watch > 0 {
 		go c.Watch(ctx, watch)
 	}

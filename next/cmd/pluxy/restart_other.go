@@ -9,8 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-
-	"github.com/stdotwork/pluxy/next/internal/service"
 )
 
 func keepListener(net.Listener) (*os.File, int, error) {
@@ -22,7 +20,7 @@ func (p *restartPlan) exec() error {
 }
 
 func relaunch(program, config string) error {
-	if st, ok, err := service.ReadRunState(service.LogsDir(config)); err == nil && ok && st.PID == os.Getppid() {
+	if startedByService(config, os.Getppid()) {
 		return errors.New("pluxy's background service starts the earlier version")
 	}
 	signal.Ignore(os.Interrupt)

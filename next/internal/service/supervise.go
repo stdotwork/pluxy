@@ -70,6 +70,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		st.CorePID, st.Waiting = 0, false
 		save()
 	}()
+	save()
 	restartWait, stopWait := orDefault(s.RestartWait, restartWait), orDefault(s.StopWait, stopWait)
 	for {
 		core, err := s.start(out)
