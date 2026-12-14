@@ -561,8 +561,11 @@ func TestAccountSetAPIKey(t *testing.T) {
 	if _, errOut, code := runWithTerminalsTTY(srv, false, false, true, strings.NewReader("sk-x\n"), "account", "set", "acc_1", "api_key=-", "--json"); code != exitUsage || !strings.Contains(errOut, "--json") {
 		t.Errorf("--json on tty: exit %d, err %q, want exit 2", code, errOut)
 	}
+	if _, errOut, code := runWithTerminals(srv, false, false, nil, "account", "set", "acc_1", "name=Work key"); code != exitUsage || errOut != "pluxy: an account's name is its label: write label=\"Work key\"\n" {
+		t.Errorf("name=: exit %d, err %q, want exit 2 naming label", code, errOut)
+	}
 	if len(patched) != n {
-		t.Errorf("refused api_key calls sent patches: %v", patched[n:])
+		t.Errorf("refused calls sent patches: %v", patched[n:])
 	}
 }
 

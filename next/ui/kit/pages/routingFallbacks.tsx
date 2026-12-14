@@ -68,6 +68,8 @@ const t = strings("routing.fallbacks", {
   save: "Save",
   cancel: "Cancel",
   refused: "pluxy could not save this fallback: {message}",
+  unserved:
+    "pluxy could not save this fallback: {message}. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
   removeFailed: "pluxy could not remove this fallback: {message}",
   changedElsewhere:
     "This fallback was changed somewhere else since you opened it, so nothing was saved. The list now shows it as it is; save again to replace it with yours.",
@@ -338,7 +340,12 @@ export function Fallbacks(props: {
         return props.onYaml();
       }
       const error = problem(reply);
-      if (error !== undefined) return setWhy(t("refused", { message: error }));
+      if (error !== undefined)
+        return setWhy(
+          reply.error?.code === "unserved"
+            ? t("unserved", { message: error.replace(/^chain [^:]*: /, "") })
+            : t("refused", { message: error }),
+        );
       setDraft(undefined);
       props.chains.reload();
     } finally {

@@ -1477,6 +1477,13 @@ func runAccountSet(x *invocation) error {
 			continue
 		}
 		jsonValue, known := accountSetJSON[name]
+		if name == "name" {
+			shown := value
+			if strings.ContainsAny(value, " \t'\"") {
+				shown = strconv.Quote(value)
+			}
+			return usageError{"an account's name is its label: write label=" + shown}
+		}
 		if !known {
 			names := append(slices.Collect(maps.Keys(accountSetJSON)), "api_key")
 			slices.Sort(names)
