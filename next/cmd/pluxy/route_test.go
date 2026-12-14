@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -236,5 +237,21 @@ func TestRouteSessionPackageOrderAndVirtualModel(t *testing.T) {
 	}
 	if out, _, code := run("route", "fell"); code != exitOK || !strings.HasPrefix(out, "fell is a virtual model: acme/auto/auto gave no model an account serves, or could not be asked now, so a request goes to its fallback model fast\n") {
 		t.Errorf("route fell: code=%d out:\n%s", code, out)
+	}
+}
+
+func TestRouteQuotaShowsAWholePercent(t *testing.T) {
+	for _, c := range []struct {
+		left float64
+		want string
+	}{
+		{57.5, "58% of Weekly limit left"},
+		{0.3, "1% of Weekly limit left"},
+		{0, "0% of Weekly limit left"},
+		{100, "100% of Weekly limit left"},
+	} {
+		if got := routeQuota(&route.PlanQuota{Label: "Weekly limit", LeftPercent: c.left}); got != c.want {
+			t.Errorf("routeQuota(%v) = %q, want %q", c.left, got, c.want)
+		}
 	}
 }

@@ -1845,11 +1845,15 @@ func limitLeftPercent(l protocol.QuotaLimit) (int, bool) {
 	default:
 		return 0, false
 	}
-	left := 100 - math.Min(100, math.Max(0, used))
+	return wholeLeft(100 - used), true
+}
+
+func wholeLeft(left float64) int {
+	left = math.Min(100, math.Max(0, left))
 	if left <= 0 {
-		return 0, true
+		return 0
 	}
-	return int(math.Max(1, math.Round(left))), true
+	return int(math.Max(1, math.Round(left)))
 }
 
 func quotaLeft(l protocol.QuotaLimit) string {
