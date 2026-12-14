@@ -6,7 +6,7 @@ const core = useCore();
 
 async function upload(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import files…", exact: true }).click();
+  await page.getByRole("button", { name: "Choose files…", exact: true }).click();
   await (await chooser).setFiles(files);
 }
 
@@ -25,7 +25,11 @@ test("Import files… adds an auth file, and refuses one that is not JSON or is 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Add an account");
-  await expect(page.getByText("Have auth files from CLIProxyAPI?")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+    ),
+  ).toBeVisible();
 
   const file = {
     type: "devin",

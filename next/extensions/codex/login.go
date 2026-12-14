@@ -37,9 +37,12 @@ var callbackPorts = []string{"1455", "1457"}
 var callbackPortField = protocol.LoginInput{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true}
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "browser", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "ChatGPT (browser)", Inputs: []protocol.LoginInput{callbackPortField}},
-	{Method: "device", Kind: protocol.LoginDevice, Access: protocol.AccessSubscription, Label: "ChatGPT (device code)"},
-	{Method: "siwc", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "Sign in with ChatGPT (SIWC)", Inputs: []protocol.LoginInput{callbackPortField}},
+	{Method: "browser", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "ChatGPT in your browser", Inputs: []protocol.LoginInput{callbackPortField},
+		About: "Sign in to ChatGPT in your browser, as the Codex CLI does. Every Codex feature works this way."},
+	{Method: "device", Kind: protocol.LoginDevice, Access: protocol.AccessSubscription, Label: "ChatGPT with a code",
+		About: "Get a code to enter on a phone or another computer, for a computer with no browser."},
+	{Method: "siwc", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "ChatGPT for other apps", Inputs: []protocol.LoginInput{callbackPortField}, More: true,
+		About: "Sign in through OpenAI's \"Sign in with ChatGPT\" for other apps, which names pluxy as the app using your plan. A few Codex features do not work this way."},
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Access: protocol.AccessKey, Label: "OpenAI API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "API key", Secret: true},
 		{Name: "base_url", Label: "Base URL, for a compatible provider including its /v1 (default OpenAI's)", Optional: true},

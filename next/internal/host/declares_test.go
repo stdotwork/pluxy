@@ -2,7 +2,9 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -100,6 +102,34 @@ func TestDeclaredKeepsLoginAccessFrom67AndOnlyKnownValues(t *testing.T) {
 	}
 	if info.LoginMethods[0].Access != protocol.AccessSubscription || info.LoginMethods[2].Access != "free" {
 		t.Errorf("declared changed the extension's own methods: %+v", info.LoginMethods)
+	}
+}
+
+func TestDeclaredKeepsLoginAboutAndMoreFrom71(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", protocol.MaxLoginAbout+1)
+	info := declaringInfo(protocol.LoginAboutMinor - 1)
+	info.LoginMethods = []protocol.LoginMethod{
+		{Method: "a", Kind: protocol.LoginBrowser, About: "For most people."},
+		{Method: "b", Kind: protocol.LoginBrowser, About: "For a few.", More: true},
+		{Method: "c", Kind: protocol.LoginBrowser, About: long, More: true},
+	}
+	shown := func(info protocol.Info) []string {
+		var got []string
+		for _, m := range declared(info).LoginMethods {
+			got = append(got, fmt.Sprintf("%s %t", m.About, m.More))
+		}
+		return got
+	}
+	if got := shown(info); !slices.Equal(got, []string{" false", " false", " false"}) {
+		t.Errorf("minor 70: %q, want no about and no more", got)
+	}
+	info.ProtocolMinor = protocol.LoginAboutMinor
+	if got := shown(info); !slices.Equal(got, []string{"For most people. false", "For a few. true", " true"}) {
+		t.Errorf("minor 71: %q, want each kept, and an about over the limit dropped", got)
+	}
+	if info.LoginMethods[2].About != long {
+		t.Errorf("declared changed the extension's own methods: %+v", info.LoginMethods[2])
 	}
 }
 
