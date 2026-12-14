@@ -27,6 +27,7 @@ ARG TARGETARCH
 RUN apk add --no-cache jq
 WORKDIR /src/app-tools
 COPY app-tools ./
+COPY extensions/codex/client_models.json /src/extensions/codex/client_models.json
 RUN case "$TARGETARCH" in \
       amd64) target=x86_64-unknown-linux-musl ;; \
       arm64) target=aarch64-unknown-linux-musl ;; \
@@ -37,8 +38,10 @@ RUN case "$TARGETARCH" in \
     test -n "$bins" && \
     args="" && \
     for b in $bins; do args="$args --bin $b"; done && \
-    CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+    host="$(rustc -vV | sed -n 's/^host: //p')" && \
+    if [ "$target" != "$host" ]; then \
+      export "CARGO_TARGET_$(echo "$target" | tr 'a-z-' 'A-Z_')_LINKER=rust-lld"; \
+    fi && \
     RUSTFLAGS="-C target-feature=+crt-static" \
     cargo build --release --locked --target "$target" $args && \
     mkdir -p "/out/linux-$TARGETARCH" && \
