@@ -107,3 +107,10 @@ func PrivateFile(path string) (bool, error) {
 	defer f.Close()
 	return private.FilePrivate(f)
 }
+
+func SkipUnderRace(t testing.TB) {
+	t.Helper()
+	if raceDetector {
+		t.Skip("builds bodies the size of a production limit, minutes under the race detector; the runs without -race cover it")
+	}
+}

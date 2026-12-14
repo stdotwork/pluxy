@@ -11,6 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -31,6 +32,7 @@ func (s *sliceStream) Next() llm.Event {
 func (s *sliceStream) Close() {}
 
 func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
+	testenv.SkipUnderRace(t)
 	const (
 		path = "/v1beta/models/m1:generateContent"
 		req  = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
