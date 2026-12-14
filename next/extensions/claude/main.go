@@ -104,6 +104,8 @@ func readSettings(raw json.RawMessage) (settings, error) {
 
 var client = identifiedClient(sdk.NewClient())
 
+var toolCache anthropicmessages.ToolCache
+
 func accountSettings(account protocol.Account) (settings, error) {
 	s, err := readSettings(account.Settings)
 	if err != nil {
@@ -132,6 +134,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	s.listedOutput = listedOrReadOutputLimits(call.Account, call.Request.Model)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
+		ToolCache:         &toolCache, CacheScope: call.Account.ID,
 	}, call.Request, s.BaseURL))
 	if err != nil {
 		return err
@@ -291,6 +294,7 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	s.listedOutput = listedOutputLimits(call.Account.ID)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
+		ToolCache:         &toolCache, CacheScope: call.Account.ID,
 	}, call.Request, s.BaseURL))
 	if err != nil {
 		return err

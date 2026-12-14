@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"net/http"
 	"strings"
 
@@ -21,7 +21,7 @@ func isFast(body []byte, betas string) bool {
 	var r struct {
 		Speed any `json:"speed"`
 	}
-	if json.Unmarshal(body, &r) != nil {
+	if jsonscan.Unmarshal(body, &r) != nil {
 		return false
 	}
 	s, ok := r.Speed.(string)
@@ -34,7 +34,7 @@ func fastCredits(body []byte) bool {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(body, &e)
+	_ = jsonscan.Unmarshal(body, &e)
 	m := e.Error.Message
 	if m == "" {
 		m = string(body)

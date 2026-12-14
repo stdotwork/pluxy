@@ -77,7 +77,7 @@ func (f *fitter) lose(kind, path, detail string) {
 }
 
 func (f *fitter) set(key string, v any) {
-	b, _ := json.Marshal(v)
+	b, _ := rawjson.Marshal(v)
 	f.m[key] = b
 }
 
@@ -86,7 +86,7 @@ func (f *fitter) thinking() (map[string]json.RawMessage, string) {
 	var t struct {
 		Type string `json:"type"`
 	}
-	_ = json.Unmarshal(f.m["thinking"], &t)
+	_ = rawjson.Unmarshal(f.m["thinking"], &t)
 	return th, t.Type
 }
 
@@ -100,7 +100,7 @@ func (f *fitter) setThinking(th map[string]json.RawMessage) {
 
 func (f *fitter) effort() string {
 	var e string
-	_ = json.Unmarshal(rawjson.Object(f.m["output_config"])["effort"], &e)
+	_ = rawjson.Unmarshal(rawjson.Object(f.m["output_config"])["effort"], &e)
 	return e
 }
 
@@ -109,7 +109,7 @@ func (f *fitter) setEffort(e string) {
 	if cfg == nil {
 		cfg = map[string]json.RawMessage{}
 	}
-	cfg["effort"], _ = json.Marshal(e)
+	cfg["effort"], _ = rawjson.Marshal(e)
 	f.set("output_config", cfg)
 }
 
@@ -147,7 +147,7 @@ func (f *fitter) toBudget(th map[string]json.RawMessage) {
 		budget = b
 	}
 	var maxTokens *int
-	if err := json.Unmarshal(f.m["max_tokens"], &maxTokens); err == nil && maxTokens != nil && budget >= *maxTokens {
+	if err := rawjson.Unmarshal(f.m["max_tokens"], &maxTokens); err == nil && maxTokens != nil && budget >= *maxTokens {
 		budget = *maxTokens - 1
 	}
 	if f.r.noEffort && f.effort() != "" {
@@ -166,7 +166,7 @@ func (f *fitter) toBudget(th map[string]json.RawMessage) {
 		return
 	}
 	th["type"] = json.RawMessage(`"enabled"`)
-	th["budget_tokens"], _ = json.Marshal(budget)
+	th["budget_tokens"], _ = rawjson.Marshal(budget)
 	f.setThinking(th)
 	f.lose(llm.LossApproximated, "thinking.type", "this model takes no adaptive thinking; sent as extended thinking with budget_tokens "+strconv.Itoa(budget))
 }
@@ -175,7 +175,7 @@ func (f *fitter) toAdaptive(th map[string]json.RawMessage, path, detail string) 
 	var b struct {
 		Budget *int `json:"budget_tokens"`
 	}
-	_ = json.Unmarshal(f.m["thinking"], &b)
+	_ = rawjson.Unmarshal(f.m["thinking"], &b)
 	delete(th, "budget_tokens")
 	th["type"] = json.RawMessage(`"adaptive"`)
 	f.setThinking(th)
@@ -232,7 +232,7 @@ func (f *fitter) toolChoice() {
 	var c struct {
 		Type string `json:"type"`
 	}
-	if tc == nil || json.Unmarshal(f.m["tool_choice"], &c) != nil || (c.Type != "any" && c.Type != "tool") {
+	if tc == nil || rawjson.Unmarshal(f.m["tool_choice"], &c) != nil || (c.Type != "any" && c.Type != "tool") {
 		return
 	}
 	if f.r.noForcedTools {
@@ -279,7 +279,7 @@ func hasBlock(blocks []json.RawMessage, typ string) bool {
 
 func (f *fitter) history(model string) error {
 	var raw []json.RawMessage
-	if json.Unmarshal(f.m["messages"], &raw) != nil || len(raw) == 0 {
+	if rawjson.Unmarshal(f.m["messages"], &raw) != nil || len(raw) == 0 {
 		return nil
 	}
 	msgs := make([]histMessage, len(raw))
@@ -288,11 +288,11 @@ func (f *fitter) history(model string) error {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		}
-		if json.Unmarshal(r, &m) != nil {
+		if rawjson.Unmarshal(r, &m) != nil {
 			return nil
 		}
 		msgs[i].role = m.Role
-		_ = json.Unmarshal(m.Content, &msgs[i].blocks)
+		_ = rawjson.Unmarshal(m.Content, &msgs[i].blocks)
 	}
 	n := len(msgs)
 	if th, typ := f.thinking(); typ == "enabled" && n >= 2 {
@@ -339,8 +339,8 @@ func (f *fitter) history(model string) error {
 				f.lose(llm.LossDropped, "messages["+strconv.Itoa(n-1)+"].content["+strconv.Itoa(j)+"]", "reasoning at the end of a prefilled assistant turn, which cannot be continued")
 			}
 			msg := rawjson.Object(raw[n-1])
-			msg["content"], _ = json.Marshal(last.blocks[:k])
-			raw[n-1], _ = json.Marshal(msg)
+			msg["content"], _ = rawjson.Marshal(last.blocks[:k])
+			raw[n-1], _ = rawjson.Marshal(msg)
 		}
 	}
 	if !slices.ContainsFunc(msgs[:n], func(m histMessage) bool { return m.role == llm.RoleUser || m.role == llm.RoleAssistant }) {
@@ -407,9 +407,9 @@ func DropUnboundThinking(body []byte, model string) ([]byte, bool, error) {
 		binding = map[string]json.RawMessage{}
 	}
 	binding["prefix_mismatch_behavior"] = json.RawMessage(`"drop_block"`)
-	th["block_binding"], _ = json.Marshal(binding)
+	th["block_binding"], _ = rawjson.Marshal(binding)
 	f.setThinking(th)
-	out, err := json.Marshal(m)
+	out, err := rawjson.Marshal(m)
 	return out, err == nil, err
 }
 
@@ -419,7 +419,7 @@ func FitThinking(body []byte, model string) ([]byte, []llm.Loss, error) {
 		return body, nil, nil
 	}
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := rawjson.Unmarshal(body, &m); err != nil {
 		return nil, nil, err
 	}
 	f := &fitter{m: m, r: r}
@@ -432,7 +432,7 @@ func FitThinking(body []byte, model string) ([]byte, []llm.Loss, error) {
 	if len(f.losses) == 0 {
 		return body, nil, nil
 	}
-	out, err := json.Marshal(m)
+	out, err := rawjson.Marshal(m)
 	return out, f.losses, err
 }
 
@@ -451,7 +451,7 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 		return body, nil, false, nil
 	}
 	var summary string
-	_ = json.Unmarshal(raw, &summary)
+	_ = rawjson.Unmarshal(raw, &summary)
 	summary = strings.ToLower(strings.TrimSpace(summary))
 	var losses []llm.Loss
 	display := "omitted"
@@ -467,14 +467,14 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 		return body, nil, false, nil
 	}
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := rawjson.Unmarshal(body, &m); err != nil {
 		return nil, nil, false, err
 	}
 	f := &fitter{m: m, r: r}
 	th, typ := f.thinking()
 	switch {
 	case typ == "adaptive" || typ == "enabled":
-		th["display"], _ = json.Marshal(display)
+		th["display"], _ = rawjson.Marshal(display)
 		f.setThinking(th)
 	case typ == "" && display == "summarized" && r.thinksByDefault:
 		f.set("thinking", map[string]string{"type": "adaptive", "display": display})
@@ -483,7 +483,7 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 	default:
 		return body, nil, false, nil
 	}
-	out, err := json.Marshal(m)
+	out, err := rawjson.Marshal(m)
 	return out, losses, onlySummary(reasoning), err
 }
 

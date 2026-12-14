@@ -256,27 +256,70 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 		if !ok {
 			return nil
 		}
+		structFieldLists.Store(t, fields)
 		return func(v reflect.Value, data []byte, top bool) result {
 			members, ok := objectOf(data, top)
 			if !ok {
 				return notContainer(v, data, top)
 			}
-			for _, m := range members {
-				f := fields.find(m.Key)
-				if f == nil {
-					if bytes.IndexByte(m.Key, '\\') >= 0 {
-						return other
-					}
-					continue
-				}
-				if f.dec(v.Field(f.index), m.Value, false) != decoded {
-					return other
-				}
-			}
-			return decoded
+			return fields.decode(v, members)
 		}
 	}
 	return nil
+}
+
+var structFieldLists sync.Map
+
+func (fs fieldList) decode(v reflect.Value, members []Member) result {
+	for _, m := range members {
+		f := fs.find(m.Key)
+		if f == nil {
+			if bytes.IndexByte(m.Key, '\\') >= 0 {
+				return other
+			}
+			continue
+		}
+		if f.dec(v.Field(f.index), m.Value, false) != decoded {
+			return other
+		}
+	}
+	return decoded
+}
+
+func UnmarshalObject(data []byte, v any) (members []Member, isObject bool, err error) {
+	members, isObject = Object(data)
+	if !isObject {
+		return nil, false, Unmarshal(data, v)
+	}
+	return members, true, unmarshalMembers(data, members, v)
+}
+
+func UnmarshalValidObject(data []byte, v any) (members []Member, isObject bool, err error) {
+	if t := Trim(data); len(t) == 0 || t[0] != '{' {
+		return nil, false, Unmarshal(data, v)
+	}
+	members = AppendMembers(nil, data)
+	return members, true, unmarshalMembers(data, members, v)
+}
+
+func unmarshalMembers(data []byte, members []Member, v any) error {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return json.Unmarshal(data, v)
+	}
+	e := rv.Elem()
+	if decoderFor(e.Type()) == nil || !e.IsZero() {
+		return json.Unmarshal(data, v)
+	}
+	fields, ok := structFieldLists.Load(e.Type())
+	if !ok {
+		return Unmarshal(data, v)
+	}
+	if fields.(fieldList).decode(e, members) == decoded {
+		return nil
+	}
+	e.SetZero()
+	return json.Unmarshal(data, v)
 }
 
 func byEncodingJSON(v reflect.Value, data []byte, top bool) result {

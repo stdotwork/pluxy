@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"slices"
 	"strings"
 
@@ -31,27 +32,27 @@ func cacheMarker(ttl string) json.RawMessage {
 
 func addCacheBreakpointsTTL(body []byte, ttl string) ([]byte, error) {
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := jsonscan.Unmarshal(body, &m); err != nil {
 		return nil, err
 	}
 	if _, ok := m["cache_control"]; ok {
 		return body, nil
 	}
 	var system, tools []map[string]json.RawMessage
-	if json.Unmarshal(m["system"], &system) != nil {
+	if jsonscan.Unmarshal(m["system"], &system) != nil {
 		system = blocksFromText(m["system"])
 	}
-	_ = json.Unmarshal(m["tools"], &tools)
+	_ = jsonscan.Unmarshal(m["tools"], &tools)
 	var messages []map[string]json.RawMessage
-	if err := json.Unmarshal(m["messages"], &messages); err != nil {
+	if err := jsonscan.Unmarshal(m["messages"], &messages); err != nil {
 		return body, nil
 	}
 	contents := make([][]map[string]json.RawMessage, len(messages))
 	for i, msg := range messages {
 		var role string
-		_ = json.Unmarshal(msg["role"], &role)
+		_ = jsonscan.Unmarshal(msg["role"], &role)
 		if role == "user" || role == "assistant" {
-			if json.Unmarshal(msg["content"], &contents[i]) != nil {
+			if jsonscan.Unmarshal(msg["content"], &contents[i]) != nil {
 				contents[i] = blocksFromText(msg["content"])
 			}
 		}
@@ -70,7 +71,7 @@ func addCacheBreakpointsTTL(body []byte, ttl string) ([]byte, error) {
 
 	marker := cacheMarker(ttl)
 	set := func(key string, v any) {
-		b, _ := json.Marshal(v)
+		b, _ := jsonscan.Marshal(v)
 		m[key] = b
 	}
 	if len(system) > 0 {
@@ -85,7 +86,7 @@ func addCacheBreakpointsTTL(body []byte, ttl string) ([]byte, error) {
 		j := len(content) - 1
 		for ; j >= 0; j-- {
 			var typ string
-			_ = json.Unmarshal(content[j]["type"], &typ)
+			_ = jsonscan.Unmarshal(content[j]["type"], &typ)
 			if !uncacheable[typ] {
 				break
 			}
@@ -94,20 +95,20 @@ func addCacheBreakpointsTTL(body []byte, ttl string) ([]byte, error) {
 			continue
 		}
 		content[j]["cache_control"] = marker
-		b, _ := json.Marshal(content)
+		b, _ := jsonscan.Marshal(content)
 		messages[i]["content"] = b
 		set("messages", messages)
 		break
 	}
-	return json.Marshal(m)
+	return jsonscan.Marshal(m)
 }
 
 func blocksFromText(raw json.RawMessage) []map[string]json.RawMessage {
 	var s string
-	if json.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == "" {
+	if jsonscan.Unmarshal(raw, &s) != nil || strings.TrimSpace(s) == "" {
 		return nil
 	}
-	text, _ := json.Marshal(s)
+	text, _ := jsonscan.Marshal(s)
 	return []map[string]json.RawMessage{{"type": json.RawMessage(`"text"`), "text": text}}
 }
 
@@ -129,7 +130,7 @@ type cacheSites struct {
 
 func blocksIn(raw json.RawMessage) []map[string]json.RawMessage {
 	var blocks []map[string]json.RawMessage
-	if json.Unmarshal(raw, &blocks) != nil {
+	if jsonscan.Unmarshal(raw, &blocks) != nil {
 		return nil
 	}
 	return blocks
@@ -142,7 +143,7 @@ func hasCacheControl(block map[string]json.RawMessage) bool {
 
 func readCacheSites(body []byte) (*cacheSites, error) {
 	c := &cacheSites{}
-	if err := json.Unmarshal(body, &c.m); err != nil {
+	if err := jsonscan.Unmarshal(body, &c.m); err != nil {
 		return nil, err
 	}
 	add := func(section, path string, b map[string]json.RawMessage) {
@@ -191,17 +192,17 @@ func (c *cacheSites) body() ([]byte, error) {
 		}
 		for j, b := range c.contents[i] {
 			if c.nested[i][j] != nil {
-				b["content"], _ = json.Marshal(c.nested[i][j])
+				b["content"], _ = jsonscan.Marshal(c.nested[i][j])
 			}
 		}
-		msg["content"], _ = json.Marshal(c.contents[i])
+		msg["content"], _ = jsonscan.Marshal(c.contents[i])
 	}
 	for key, blocks := range map[string][]map[string]json.RawMessage{"tools": c.tools, "system": c.system, "messages": c.messages} {
 		if blocks != nil {
-			c.m[key], _ = json.Marshal(blocks)
+			c.m[key], _ = jsonscan.Marshal(blocks)
 		}
 	}
-	return json.Marshal(c.m)
+	return jsonscan.Marshal(c.m)
 }
 
 func mayRefitCache(body []byte, addWhenNone bool) bool {
@@ -260,16 +261,16 @@ func hourTTL(cc json.RawMessage) bool {
 	var c struct {
 		TTL string `json:"ttl"`
 	}
-	return json.Unmarshal(cc, &c) == nil && c.TTL == cacheTTL1h
+	return jsonscan.Unmarshal(cc, &c) == nil && c.TTL == cacheTTL1h
 }
 
 func withoutTTL(cc json.RawMessage) json.RawMessage {
 	var m map[string]json.RawMessage
-	if json.Unmarshal(cc, &m) != nil {
+	if jsonscan.Unmarshal(cc, &m) != nil {
 		return cc
 	}
 	delete(m, "ttl")
-	out, _ := json.Marshal(m)
+	out, _ := jsonscan.Marshal(m)
 	return out
 }
 
@@ -348,7 +349,7 @@ func applyResponsesCache(req llm.Request, losses []llm.Loss, defaultTTL string) 
 	hasRetention := false
 	if raw, ok := rawObj["prompt_cache_retention"]; ok {
 		var ret string
-		if json.Unmarshal(raw, &ret) == nil {
+		if jsonscan.Unmarshal(raw, &ret) == nil {
 			switch strings.ToLower(strings.TrimSpace(ret)) {
 			case "in_memory":
 				ttl = cacheTTL5m
@@ -370,7 +371,7 @@ func applyResponsesCache(req llm.Request, losses []llm.Loss, defaultTTL string) 
 		if opts := jsonObject(raw); opts != nil {
 			if ttlRaw, ok := opts["ttl"]; ok {
 				var optTTL string
-				if json.Unmarshal(ttlRaw, &optTTL) == nil {
+				if jsonscan.Unmarshal(ttlRaw, &optTTL) == nil {
 					mapped := ""
 					approx := false
 					switch strings.ToLower(strings.TrimSpace(optTTL)) {
@@ -431,7 +432,7 @@ func jsonObject(raw json.RawMessage) map[string]json.RawMessage {
 		return nil
 	}
 	var m map[string]json.RawMessage
-	if json.Unmarshal(raw, &m) != nil {
+	if jsonscan.Unmarshal(raw, &m) != nil {
 		return nil
 	}
 	return m

@@ -681,8 +681,11 @@ The build and test commands are in [AGENTS.md](../AGENTS.md). Where the tests ar
   `-scenarios`: `first-burst` (80 streams into a proxy started fresh for each run), `idle-burst` (the
   same burst after the provider was stopped for idling) and `large-reply` / `large-reply-translate`
   (the peak memory of each proxy process while it relays one non-streamed reply of `-reply-mb`
-  MiB). `-proxy-cmd` with `-proxy-url` lets the bench start another proxy, such as CLIProxyAPI,
-  for the same scenarios.
+  MiB), and `claude-chat`, `claude-pass`, `claude-chat-throughput` and `claude-pass-throughput`
+  (an agent-style conversation, sent as Chat or as Messages, through a core of its own that serves
+  the Claude extension, streamed one at a time or unstreamed 16 at a time; `-proxy-model-claude`
+  names the model). `-proxy-cmd` with `-proxy-url` lets the bench start another proxy, such as
+  CLIProxyAPI, for the same scenarios.
 - UI: `next/ui/tests` (unit) and `next/ui/e2e` (Playwright). App: `next/app/tests`, the Rust tests
   in `next/app/src-tauri`, and the native test in `next/app/native`.
 - A change that touches files, permissions, processes or paths needs the platform runs (Windows,
