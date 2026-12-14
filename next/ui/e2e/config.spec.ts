@@ -309,7 +309,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.",
   );
   await expect(message).toBeVisible();
-  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(7);
+  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(8);
   await goTo(page, "Logging");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
   await goTo(page, "Keys & access");

@@ -30,15 +30,11 @@ test.describe("a new install", () => {
       "href",
       "#/add-account",
     );
-    for (const [kind, id] of [
-      ["Claude", "pluxy%2Fclaude"],
-      ["ChatGPT (Codex)", "pluxy%2Fcodex"],
-      ["Gemini", "pluxy%2Fgemini"],
-    ])
-      await expect(kinds.getByRole("link", { name: kind, exact: true })).toHaveAttribute(
-        "href",
-        `#/add-account?provider=${id}`,
-      );
+    await expect(kinds.getByRole("link")).toHaveText(["Claude", "More"]);
+    await expect(kinds.getByRole("link", { name: "Claude", exact: true })).toHaveAttribute(
+      "href",
+      "#/add-account?provider=pluxy%2Fclaude",
+    );
     await expect(quota(page)).toHaveCount(0);
     await expect(week(page)).toHaveCount(0);
     await expect(views(page)).toHaveCount(0);

@@ -145,6 +145,7 @@ test("clicking a tool row opens its page with by-hand steps", async ({ page }) =
   await page.getByText(/^Not found \(/).click();
   await row(page, "OpenCode").getByRole("link", { name: "OpenCode", exact: true }).click();
   await expect(page.locator('[data-part="tool-page"]')).toHaveAttribute("data-tool", "opencode");
+  await page.locator('[data-part="tool-by-hand"] summary').click();
   await expect(page.locator('[data-part="tool-steps"] pre')).toContainText("<model-id>");
   await expect(
     page.locator('[data-part="tool-steps"]').getByRole("link", { name: "Models your tools can ask for" }),
