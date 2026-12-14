@@ -32,7 +32,7 @@ func runAccountShow(x *invocation) error {
 			{"DISABLED", yesNo(a.Disabled)},
 			{"HEALTH", health},
 			{"WHY", healthWhy(a.Health)},
-			{"FIX", healthFix(a.ID, a.Health.Action)},
+			{"FIX", healthFix(a.ID, a.Extension, a.Health.Action)},
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},

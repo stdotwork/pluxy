@@ -27,6 +27,7 @@ const (
 	HealthDisabled       = "disabled"
 	HealthBroken         = "broken"
 	HealthWaitingForHome = "waiting_for_home"
+	HealthNoProvider     = "no_provider"
 )
 
 const (
@@ -36,8 +37,8 @@ const (
 )
 
 type Hold struct {
-	Disabled, NeedsLogin, OnHold, WaitingForHome bool
-	Why                                          string
+	Disabled, NeedsLogin, OnHold, WaitingForHome, NoProvider bool
+	Why, Action                                              string
 }
 
 var (
@@ -96,6 +97,9 @@ func (s *State) checkable(b *block, k scopeKey, kind string) bool {
 func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.Disabled {
 		return Health{State: HealthDisabled, Why: "turned off", Action: ActionTurnOn}
+	}
+	if h.NoProvider {
+		return Health{State: HealthNoProvider, Why: h.Why, Action: h.Action}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

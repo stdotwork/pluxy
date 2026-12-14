@@ -99,7 +99,8 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
   if (out === "needs_login" || a.state === "reauth_required")
     return { kind: "needs_login", group: "needs", resting: [] };
   if (out === "banned" || a.state === "on_hold") return { kind: "banned", group: "needs", resting: [] };
-  if (providerMissing(a, running)) return { kind: "no_provider", group: "needs", resting: [] };
+  if (out === "no_provider" || providerMissing(a, running))
+    return { kind: "no_provider", group: "needs", resting: [] };
   if (out === "waiting_for_home") return { kind: "waiting_for_home", group: "waiting", resting: [] };
   const blocks = a.cooldowns ?? [];
   const block = lastBlock(blocks, now);

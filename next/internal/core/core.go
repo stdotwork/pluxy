@@ -103,6 +103,7 @@ type Core struct {
 	coreID         string
 	home           *link.Home
 	lender         *lender
+	lentProviders  *lentProviders
 	leaseWakeMu    sync.Mutex
 	leaseWake      *time.Timer
 	node           *link.Node
@@ -219,6 +220,7 @@ func Start(opts Options) (*Core, error) {
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
+	c.lentProviders = newLentProviders(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -1019,6 +1021,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	defer c.accounts.Unlock()
 	next.routedAt = time.Now()
 	c.shaping.Store(next)
+	defer c.lentProviders.poke()
 	accounts := c.routed(next, next.routedAt)
 	if err := next.Router.SetAccounts(accounts, sameAccount); err != nil {
 		log.Printf("updating accounts: %v", err)
@@ -1243,6 +1246,7 @@ func inService(accounts []route.Account) []route.Account {
 func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
 	defer c.lender.poke()
+	defer c.lentProviders.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()

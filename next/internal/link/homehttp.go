@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +165,19 @@ type homeConn struct {
 	once    sync.Once
 	cancel  context.CancelFunc
 	leases  chan struct{}
+	missing []string
+}
+
+func (c *homeConn) missingProviders() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.missing)
+}
+
+func (c *homeConn) setMissing(extensions []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.missing = extensions
 }
 
 func (c *homeConn) poke() {
@@ -273,6 +287,17 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
 		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgMissing: on(func(_ context.Context, m missingMessage) error {
+			var kept []string
+			for _, e := range m.Extensions {
+				if e = cleanTo(e, 128); e != "" && len(kept) < maxMissing && !slices.Contains(kept, e) {
+					kept = append(kept, e)
+				}
+			}
+			slices.Sort(kept)
+			c.setMissing(kept)
+			return nil
+		}),
 		msgLeaseAsk: on(func(_ context.Context, m leaseAsk) error {
 			h.mu.Lock()
 			f := h.onAsk

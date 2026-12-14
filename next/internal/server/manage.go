@@ -98,6 +98,7 @@ type Management struct {
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
+	ProviderGap       func(extension string) (why, action string)
 	Shape             func(extension string) *protocol.CredentialShape
 	state             *route.State
 	throttle          *throttle
@@ -277,7 +278,13 @@ func (m *Management) view(r cred.Record) AccountView {
 	if lasts {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
-	setFields(&v, a, m.state, route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}, m.Redactor)
+	hold := route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}
+	if r.Home != "" && m.ProviderGap != nil {
+		if gapWhy, action := m.ProviderGap(r.Extension); action != "" {
+			hold.NoProvider, hold.Why, hold.Action = true, gapWhy, action
+		}
+	}
+	setFields(&v, a, m.state, hold, m.Redactor)
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
 		v.ServesUntil = &until
 	}

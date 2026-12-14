@@ -31,6 +31,8 @@ type Device struct {
 	Since    *time.Time `json:"since,omitempty"`
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	Address  string     `json:"address,omitempty"`
+
+	MissingProviders []string `json:"missing_providers,omitempty"`
 }
 
 // LinkRequest is a device asking to link, waiting for a person on the home.

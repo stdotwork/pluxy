@@ -228,6 +228,10 @@ const (
 	ActionTurnOn        = route.ActionTurnOn
 	ActionCheckHome     = route.ActionCheckHome
 	ActionAllowPaid     = route.ActionAllowPaid
+
+	ActionInstallExtension = route.ActionInstallExtension
+	ActionEnableExtension  = route.ActionEnableExtension
+	ActionCheckExtension   = route.ActionCheckExtension
 )
 
 const (
@@ -239,6 +243,7 @@ const (
 	HealthBanned         = route.HealthBanned
 	HealthDisabled       = route.HealthDisabled
 	HealthBroken         = route.HealthBroken
+	HealthNoProvider     = route.HealthNoProvider
 
 	SourceProvider   = route.SourceProvider
 	SourceBackoff    = route.SourceBackoff

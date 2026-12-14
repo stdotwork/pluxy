@@ -82,6 +82,7 @@ type Node struct {
 	onHome     func(home string)
 	onLeases   func(home string, accounts []json.RawMessage, keep []string)
 	online     *peer
+	missing    []string
 	onOnline   func()
 }
 
@@ -154,6 +155,28 @@ func (n *Node) OnOnline(f func()) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onOnline = f
+}
+
+func (n *Node) SetMissing(extensions []string) {
+	extensions = slices.Clone(extensions)
+	n.mu.Lock()
+	n.missing = extensions
+	p := n.online
+	n.mu.Unlock()
+	if p != nil {
+		n.sendMissing(p, extensions)
+	}
+}
+
+func (n *Node) sendMissing(p *peer, extensions []string) {
+	if extensions == nil {
+		extensions = []string{}
+	}
+	go func() {
+		if err := p.send(n.ctx, missingMessage{Type: msgMissing, Extensions: extensions}); err != nil {
+			log.Printf("link: telling the home which providers this device lacks: %v", err)
+		}
+	}()
 }
 
 func (n *Node) Ask(id string) bool {
@@ -546,10 +569,14 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	defer scancel()
 	n.mu.Lock()
 	var online func()
+	var missing []string
 	if n.link == l {
-		n.online, online = p, n.onOnline
+		n.online, online, missing = p, n.onOnline, slices.Clone(n.missing)
 	}
 	n.mu.Unlock()
+	if len(missing) > 0 {
+		n.sendMissing(p, missing)
+	}
 	if online != nil {
 		online()
 	}

@@ -1,0 +1,201 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/route"
+)
+
+var (
+	lentInstallRetry   = 10 * time.Minute
+	lentInstallTimeout = 2 * time.Minute
+)
+
+type lentProviders struct {
+	c    *Core
+	wake chan struct{}
+
+	mu       sync.Mutex
+	failed   map[string]lentFailure
+	reported []string
+}
+
+type lentFailure struct {
+	why string
+	at  time.Time
+}
+
+func newLentProviders(c *Core) *lentProviders {
+	return &lentProviders{c: c, wake: make(chan struct{}, 1), failed: map[string]lentFailure{}}
+}
+
+func (l *lentProviders) poke() {
+	if l == nil {
+		return
+	}
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (l *lentProviders) run(ctx context.Context) {
+	t := time.NewTimer(time.Hour)
+	defer t.Stop()
+	for {
+		t.Reset(l.pass(ctx))
+		select {
+		case <-ctx.Done():
+			return
+		case <-l.wake:
+		case <-t.C:
+		}
+		if !t.Stop() {
+			select {
+			case <-t.C:
+			default:
+			}
+		}
+	}
+}
+
+func (l *lentProviders) lentExtensions() []string {
+	var out []string
+	for _, r := range l.c.creds.Records() {
+		if r.Home != "" && !slices.Contains(out, r.Extension) {
+			out = append(out, r.Extension)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (l *lentProviders) pass(ctx context.Context) time.Duration {
+	s := l.c.cur.Load()
+	if s == nil || l.c.opts.SafeMode {
+		return time.Hour
+	}
+	var missing, toInstall []string
+	for _, ext := range l.lentExtensions() {
+		if s.exts[ext] != nil {
+			continue
+		}
+		missing = append(missing, ext)
+		if _, installed := s.pkgs[ext]; !installed {
+			toInstall = append(toInstall, ext)
+		}
+	}
+	l.forget(missing)
+	l.report(missing)
+	wait := time.Hour
+	changed := false
+	for _, ext := range toInstall {
+		if ctx.Err() != nil {
+			return time.Hour
+		}
+		if left := l.backoff(ext); left > 0 {
+			wait = min(wait, left)
+			continue
+		}
+		if l.install(ctx, ext) {
+			changed = true
+		}
+		wait = min(wait, max(l.backoff(ext), time.Second))
+	}
+	if changed {
+		l.c.pokeAccountEvents()
+	}
+	return wait
+}
+
+func (l *lentProviders) backoff(ext string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f, ok := l.failed[ext]
+	if !ok {
+		return 0
+	}
+	return max(time.Until(f.at.Add(lentInstallRetry)), 0)
+}
+
+func (l *lentProviders) forget(missing []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for ext := range l.failed {
+		if !slices.Contains(missing, ext) {
+			delete(l.failed, ext)
+		}
+	}
+}
+
+func (l *lentProviders) report(missing []string) {
+	l.mu.Lock()
+	same := slices.Equal(missing, l.reported)
+	l.reported = slices.Clone(missing)
+	l.mu.Unlock()
+	if !same && l.c.node != nil {
+		l.c.node.SetMissing(missing)
+	}
+}
+
+func (l *lentProviders) install(ctx context.Context, ext string) bool {
+	log.Printf("link: the home lends accounts of the %s extension, which this device does not have; installing it from the packages pluxy vouches for", ext)
+	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
+	defer cancel()
+	_, err := l.c.Install(ictx, InstallRequest{ID: ext, Enable: true})
+	if err == nil {
+		log.Printf("link: installed the %s extension for the accounts the home lends", ext)
+		l.mu.Lock()
+		delete(l.failed, ext)
+		l.mu.Unlock()
+		return false
+	}
+	why := installFailure(ext, err)
+	log.Printf("error: link: the %s extension the home's accounts need is not installed: %s; pluxy ext install %s installs it by hand, and this device tries again in %s", ext, why, ext, lentInstallRetry)
+	l.mu.Lock()
+	l.failed[ext] = lentFailure{why: why, at: time.Now()}
+	l.mu.Unlock()
+	return true
+}
+
+func installFailure(ext string, err error) string {
+	switch {
+	case errors.Is(err, packages.ErrUnverified):
+		return fmt.Sprintf("this device does not have the %s extension, and pluxy does not install one it cannot vouch for (it is not one that comes with pluxy, nor from a verified registry this device trusts) unless you ask", ext)
+	case errors.Is(err, packages.ErrNotFound):
+		return fmt.Sprintf("this device does not have the %s extension, and no registry it uses offers it", ext)
+	}
+	return fmt.Sprintf("this device does not have the %s extension, and installing it failed: %s", ext, cleanText(err.Error()))
+}
+
+func (l *lentProviders) gap(ext string) (why, action string) {
+	if l == nil || l.c.opts.SafeMode {
+		return "", ""
+	}
+	s := l.c.cur.Load()
+	if s == nil || s.exts[ext] != nil {
+		return "", ""
+	}
+	p, installed := s.pkgs[ext]
+	switch {
+	case installed && !p.Enabled:
+		return fmt.Sprintf("the %s extension that serves this account is turned off on this device", ext), route.ActionEnableExtension
+	case installed && s.failed[ext] != "":
+		return fmt.Sprintf("the %s extension that serves this account did not start: %s", ext, cleanText(s.failed[ext])), route.ActionCheckExtension
+	case installed:
+		return fmt.Sprintf("the %s extension that serves this account is not running", ext), route.ActionCheckExtension
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if f, ok := l.failed[ext]; ok {
+		return f.why, route.ActionInstallExtension
+	}
+	return fmt.Sprintf("this device does not have the %s extension yet: installing it", ext), route.ActionInstallExtension
+}

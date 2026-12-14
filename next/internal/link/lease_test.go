@@ -2,6 +2,7 @@ package link
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -78,4 +79,18 @@ func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
 		set, count := got.last()
 		return count > before && len(set) == 1 && set[0] == `{"id":"again"}`
 	})
+}
+
+func TestTheHomeListsTheProvidersADeviceSaysItLacks(t *testing.T) {
+	p := newPair(t)
+	p.node.SetMissing([]string{"pluxy/kimi", "pluxy/codex", "pluxy/codex", "bad\x07", ""})
+	p.approve(t, p.link(t).Match)
+	missing := func() []string { return list(t, p.home).Devices[0].MissingProviders }
+	eventually(t, "the home lists what the device lacked when it connected", func() bool {
+		return slices.Equal(missing(), []string{"bad", "pluxy/codex", "pluxy/kimi"})
+	})
+	p.node.SetMissing([]string{"pluxy/kimi"})
+	eventually(t, "the home lists the change", func() bool { return slices.Equal(missing(), []string{"pluxy/kimi"}) })
+	p.node.SetMissing(nil)
+	eventually(t, "the home lists nothing once the device lacks nothing", func() bool { return len(missing()) == 0 })
 }

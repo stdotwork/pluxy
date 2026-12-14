@@ -26,6 +26,10 @@ const (
 	ActionTurnOn        = "turn_on"
 	ActionCheckHome     = "check_home"
 	ActionAllowPaid     = "allow_paid_usage"
+
+	ActionInstallExtension = "install_extension"
+	ActionEnableExtension  = "enable_extension"
+	ActionCheckExtension   = "check_extension"
 )
 
 type Failures struct {

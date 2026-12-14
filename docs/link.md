@@ -98,6 +98,7 @@ side sends JSON messages:
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
+| `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, at most 64) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The home shows them as `missing_providers` of the device while it is online |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
@@ -156,7 +157,18 @@ home's core id and listed with `source` `home` ("from home" in `pluxy account li
 the home stops sending is removed. The device never renews one, never sends its token in the last 2
 minutes before it expires, and refuses to sign in to, edit or remove it (409 `conflict`); it may turn
 one off and on. A lent account whose ID is already one of the device's own is not used. It serves a
-lent account only with the same extension installed. When the link ends the device removes every
+lent account only with the same extension installed. A device gets the providers it is lent: when a
+lent account's extension is not installed, the device installs that package, as `pluxy ext install`
+would, but only a package pluxy vouches for: one that comes with pluxy, or one from a verified
+registry the device trusts, never an unverified package without a person's consent. It tries once
+at a time, logs it (`link: installing`, `link: installed`), and after a failure (no registry has it,
+the registry cannot be reached, the install failed) tries again 10 minutes later. An extension that
+is installed but turned off stays off, and one that fails to start is not reinstalled. While the
+extension does not run, the account is `no_provider` (`pluxy account list`, the health
+[management-api.md](management-api.md#accounts) shows) and says why and what fixes it: `pluxy ext
+install <id>` (which asks for consent to an unverified package), `pluxy ext enable <id>` or `pluxy
+ext list`. The device tells its home which extensions it lacks (`providers.missing`), and `pluxy
+device list` shows them for each online device. When the link ends the device removes every
 lent account, and at start it removes those of any home it is no longer linked to.
 
 A lent account the device cannot use waits for its home instead of counting as failing. When the

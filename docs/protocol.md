@@ -2464,7 +2464,7 @@ events for each program, and drops what does not fit, counting it in the next ev
 sends nothing while the program is not running, so a program that starts reads what it needs with
 host calls. Credentials and the text of requests are never in an event. An account's `reason` in
 `accounts.list` is the `action` of its health as `GET /accounts` shows it (`sign_in`, `new_key`,
-`edit_config`, `check_provider`, `wait`, `turn_on`, `check_home` or `allow_paid_usage`), a code and never a provider's
+`edit_config`, `check_provider`, `wait`, `turn_on`, `check_home`, `allow_paid_usage`, `install_extension`, `enable_extension` or `check_extension`), a code and never a provider's
 message; it is left out when the account needs nothing from a person. The message
 itself (the health's `why`) goes to the management API only.
 
