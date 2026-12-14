@@ -62,6 +62,8 @@ type usageEvent struct {
 	Failed        bool           `json:"failed"`
 	Status        int            `json:"status"`
 	ErrorCode     string         `json:"error_code"`
+	Error         string         `json:"error"`
+	RetryAt       *time.Time     `json:"retry_at"`
 	LatencyMS     int64          `json:"latency_ms"`
 	Tokens        usageTokens    `json:"tokens"`
 }
@@ -164,8 +166,9 @@ func TestUsageRecordsRequests(t *testing.T) {
 	if code, _, _ = chatReply(t, c.base, secondClientKey, true, "X-Forwarded-For", "198.51.100.7"); code != http.StatusOK {
 		t.Fatalf("streamed request: status %d", code)
 	}
-	if code, _, _ = chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody"); code != http.StatusNotFound {
-		t.Fatalf("pinned to no account: status %d", code)
+	code, refusedTrace, _ := chatReply(t, c.base, clientKey, false, "X-Pluxy-Account", "nobody")
+	if code != http.StatusNotFound || refusedTrace == "" {
+		t.Fatalf("pinned to no account: status %d, trace %q", code, refusedTrace)
 	}
 	if code, _, _ = chatReply(t, c.base, "wrong-key", false); code != http.StatusUnauthorized {
 		t.Fatalf("wrong key: status %d", code)
@@ -199,8 +202,8 @@ func TestUsageRecordsRequests(t *testing.T) {
 		streamed.Seq <= plain.Seq {
 		t.Errorf("streamed request's event: %+v", streamed)
 	}
-	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != "" ||
-		refused.Tokens.Total != nil {
+	if !refused.Failed || refused.Status != 404 || refused.ErrorCode != "not_found" || refused.Account != "" || refused.ID != refusedTrace ||
+		!strings.Contains(refused.Error, `account "nobody" does not exist`) || refused.RetryAt != nil || refused.Tokens.Total != nil {
 		t.Errorf("refused request's event: %+v", refused)
 	}
 

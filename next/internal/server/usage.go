@@ -25,6 +25,7 @@ type meter struct {
 	sent      int
 	settings  json.RawMessage
 	untimed   bool
+	socket    bool
 
 	attempts int
 	open     bool
@@ -48,8 +49,9 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 	}
 	if t := traceOf(r); t != nil {
 		m.running = t.running
+		m.ev.ID = t.id
 	}
-	m.ev = usage.Event{Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: askedModel(req)}
+	m.ev = usage.Event{ID: m.ev.ID, Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: askedModel(req)}
 	if m.running != nil {
 		m.ev.KeyID = m.running.keyID
 	} else {
@@ -141,7 +143,29 @@ func (m *meter) fail(e *llm.Error, status int) {
 	if ev.Provider == "" {
 		ev.Provider = e.Paused
 	}
+	ev.Error = usage.ErrorText(e.Message)
+	ev.RetryAt = m.retryAt(e, status, time.Now())
 	m.record(ev)
+}
+
+func (m *meter) retryAt(e *llm.Error, status int, now time.Time) *time.Time {
+	var at time.Time
+	switch {
+	case e.UsageLimit != nil:
+		at = e.UsageLimit.ResetsAt.UTC().Truncate(time.Second)
+	case route.WaitCannotHelp(e):
+		return nil
+	case m.socket && e.QuotaResetsAt.IsZero():
+		return nil
+	case !m.socket && status != http.StatusTooManyRequests && status != http.StatusServiceUnavailable && status != 529:
+		return nil
+	case e.RetryAfterMS > 0:
+		at = now.Add(llm.WholeSeconds(time.Duration(e.RetryAfterMS)*time.Millisecond) + time.Second - 1).UTC().Truncate(time.Second)
+	}
+	if at.IsZero() {
+		return nil
+	}
+	return &at
 }
 
 func (m *meter) record(e usage.Event) {

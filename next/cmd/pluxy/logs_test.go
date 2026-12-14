@@ -214,20 +214,20 @@ func TestUsageEventsTerminalEscaping(t *testing.T) {
 	escKey := `k\x1b[1m\x091`
 	escStatus := `502 (err\x1b[2J\x0acode)`
 	wantTerminal := "" +
-		"SEQ  TIME                 MODEL                                            ACCOUNT              KEY            STATUS                    TRIES  WHY     LATENCY  FIRST TOKEN  TOKENS  COST\n" +
-		"1    " + tsStr + "  " + escModel + "  " + escAccount + "  " + escKey + "  " + escStatus + "  -      -       42ms     -            10      -\n" +
-		"2    " + tsStr + "  gpt-4o                                           acc-2                k2             200                       2      backup  7ms      -            3       -\n"
+		"SEQ  TRACE  TIME                 MODEL                                            ACCOUNT              KEY            STATUS                    TRIES  WHY     LATENCY  FIRST TOKEN  TOKENS  COST\n" +
+		"1    -      " + tsStr + "  " + escModel + "  " + escAccount + "  " + escKey + "  " + escStatus + "  -      -       42ms     -            10      -\n" +
+		"2    -      " + tsStr + "  gpt-4o                                           acc-2                k2             200                       2      backup  7ms      -            3       -\n"
 	if out, errOut, code := runLogs(srv, true, "usage", "events"); code != 0 || errOut != "" || out != wantTerminal {
 		t.Errorf("usage events on a terminal: code=%d err=%q\n got:\n%q\nwant:\n%q", code, errOut, out, wantTerminal)
 	}
 
 	wantPiped := "" +
-		"SEQ    TIME                 MODEL  ACCOUNT  KEY  STATUS  TRIES  WHY  LATENCY  FIRST TOKEN  TOKENS  COST\n" +
-		"1      " + tsStr + "  m\x1b]0;title\x07\x1b[2J\xc2\x9b\n" +
-		"       \r\x7fé                  acc\x1b[31m  \n" +
-		"       k\x1b[1m                1         502 (err\x1b[2J\n" +
-		"code)  -                    -         42ms   -   10   -\n" +
-		"2      " + tsStr + "  gpt-4o    acc-2  k2  200  2  backup  7ms  -  3  -\n"
+		"SEQ    TRACE  TIME                 MODEL  ACCOUNT  KEY  STATUS  TRIES  WHY  LATENCY  FIRST TOKEN  TOKENS  COST\n" +
+		"1      -      " + tsStr + "  m\x1b]0;title\x07\x1b[2J\xc2\x9b\n" +
+		"       \r\x7fé    acc\x1b[31m             \n" +
+		"       k\x1b[1m  1                    502 (err\x1b[2J\n" +
+		"code)  -      -                    42ms    -      10  -\n" +
+		"2      -      " + tsStr + "  gpt-4o  acc-2  k2  200  2  backup  7ms  -  3  -\n"
 	if out, errOut, code := runLogs(srv, false, "usage", "events"); code != 0 || errOut != "" || out != wantPiped {
 		t.Errorf("usage events piped: code=%d err=%q\n got:\n%q\nwant:\n%q", code, errOut, out, wantPiped)
 	}

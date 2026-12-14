@@ -1339,11 +1339,22 @@ known price, and adds how many had none when only some did. Prices and how a cos
 
 ### `pluxy usage events`
 
-Recorded requests, oldest first or newest first with --before. The KEY column names the client key
+Recorded requests, oldest first, or newest first with --before or --last. `--last <n>` is the newest
+`n` events, newest first, and takes the filters: `pluxy usage events --failed true --last 1` is the
+newest failure. It is the same as `--before 0 --limit <n>`, so it cannot be combined with `--after`,
+`--before` or `--limit` (exit 2). `TRACE` is the request's trace ID, the one `pluxy log request <id>`
+takes (`-` for a request recorded before core kept it for every request). The KEY column names the client key
 a request came with as `label (id)` when it has a label, or `package <id>` for a request a package made through core. `FIRST TOKEN` is
 the time to first token (`-` when the request had no output). `COST` is the request's cost, with
 `sub` after it for a subscription request priced at API prices; `no price` when core has no price for
 the model, `-` when there is nothing to price.
+
+When any event listed failed with a message, the table ends with `ERROR`, the message the client was
+sent (one line, at most 300 characters, with secrets removed), and when any event told the client when
+to try again, with `RETRY AT` before it: that time in your local time, from `Retry-After` or, when
+every account is out of quota, the time quota comes back. Both are `-` for a request that has none.
+`--json` prints core's reply as it is, where each event's `error` and `retry_at` are in
+[`GET /usage/events`](management-api.md#usage).
 
 | Flag | What it does |
 | --- | --- |
@@ -1353,6 +1364,7 @@ the model, `-` when there is nothing to price.
 | `--client-key <value>` | only this client key ID |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
+| `--last <n>` | the newest n events, newest first (1 or greater; not with --after, --before or --limit) |
 | `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |

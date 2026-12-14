@@ -1642,6 +1642,18 @@ account's `upstream_model` when it differs, the `served_model` the upstream repl
 [`routing.pause_provider_after`](config.md#routing)); such a request that no account took has that
 `provider` and no `account`.
 
+A failed event also has `error`, the message the client was sent: one line of at most 300 characters,
+with secrets removed, and left out when there is none. `retry_at` (RFC 3339,
+UTC, whole seconds) is when the reply told the client to try again, and is left out when it told none:
+the usage-limit reply's reset time, or the time `Retry-After` named (counted from when the reply was
+sent, rounded up) on a 429, 503 or 529. A Responses WebSocket turn has it only when its `error` message
+carries the reset or `Retry-After`. A reply that stops the client
+(`X-Should-Retry: false`) has no `retry_at`. Both fields are kept in the usage files, in
+`GET /usage/export` and in `request.finished`, and `POST /usage/import` cleans an imported `error` the same way (secrets
+removed, one line, at most 300 characters). The `id` of a request that failed before any account was
+picked (a model no account serves, for instance) is the trace ID its reply carried, so
+`GET /request-log-by-id/{id}` finds its request log.
+
 `ttft_ms`, the time to first token, runs from when core received the request to when the first part
 of the model's output (text, reasoning, tool call input or generated media) reached core, retries
 included. A request the client did not stream has one too: core still reads the reply as it arrives,

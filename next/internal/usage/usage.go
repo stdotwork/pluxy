@@ -3,10 +3,13 @@ package usage
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/scrub"
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
@@ -19,7 +22,17 @@ const (
 	DefaultKeepDays  = 90
 	MaxKeepDays      = 1000000
 	maxSeriesBuckets = 1440
+	MaxErrorRunes    = 300
 )
+
+func ErrorText(s string) string {
+	s = strings.Join(strings.Fields(scrub.Text(s)), " ")
+	if utf8.RuneCountInString(s) <= MaxErrorRunes {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:MaxErrorRunes-1]) + "…"
+}
 
 type Tokens struct {
 	Input        *int64 `json:"input_tokens,omitempty"`
@@ -75,6 +88,8 @@ type Event struct {
 	Failed        bool          `json:"failed"`
 	Status        int           `json:"status,omitempty"`
 	ErrorCode     string        `json:"error_code,omitempty"`
+	Error         string        `json:"error,omitempty"`
+	RetryAt       *time.Time    `json:"retry_at,omitempty"`
 	LatencyMS     int64         `json:"latency_ms"`
 	TTFTMS        *int64        `json:"ttft_ms,omitempty"`
 	AccountKind   string        `json:"account_kind,omitempty"`

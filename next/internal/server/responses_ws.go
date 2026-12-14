@@ -606,6 +606,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 	turnReq := sessReq
 	turnReq.Stream = true
 	m := g.newMeter(r, arrived, turnReq, clientToken(r, false))
+	if m != nil {
+		m.socket = true
+	}
 	var answered struct{ extension, replyModel, account string }
 	rr.Attempting = func(a route.Attempt) {
 		answered.extension, answered.replyModel, answered.account = a.Extension, a.ReplyModel, a.Account
