@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
+pub const SUPPORTED: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
 
 pub const LOGS: &str = "journalctl --user -u pluxy.service";
 
 pub const UNSUPPORTED: &str =
-    "Keeping pluxy running with the app closed works on Linux and Windows for now.";
+    "Keeping pluxy running with the app closed works on Linux, macOS and Windows for now.";
 
 pub const NOTHING_INSTALLED: &str = "Install a version of pluxy first.";
 
@@ -606,9 +606,13 @@ mod tests {
     }
 
     #[test]
-    fn windows_and_linux_are_supported() {
-        assert_eq!(SUPPORTED, cfg!(any(target_os = "linux", windows)));
+    fn linux_macos_and_windows_are_supported() {
+        assert_eq!(
+            SUPPORTED,
+            cfg!(any(target_os = "linux", target_os = "macos", windows))
+        );
         assert!(UNSUPPORTED.contains("Linux"));
+        assert!(UNSUPPORTED.contains("macOS"));
         assert!(UNSUPPORTED.contains("Windows"));
     }
 }
