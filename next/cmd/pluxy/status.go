@@ -87,8 +87,12 @@ func runConfigShow(x *invocation) error {
 func printStatus(x *invocation, s management.Status) {
 	x.printf("%s\n", buildinfo.Format(s.Version, s.Commit, s.Built))
 	x.printf("config revision %d active", s.Active.Revision)
-	if s.Desired.Revision != s.Active.Revision {
+	switch {
+	case s.Desired.Revision == s.Active.Revision:
+	case s.Desired.Error != "":
 		x.printf("; revision %d refused: %s", s.Desired.Revision, x.cell(s.Desired.Error))
+	default:
+		x.printf("; revision %d is being applied", s.Desired.Revision)
 	}
 	x.printf("\n")
 	if s.Listen != "" {
