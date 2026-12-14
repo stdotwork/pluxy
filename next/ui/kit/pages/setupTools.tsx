@@ -5,7 +5,7 @@ import type { SetupOptions } from "./setup";
 import { canServe } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
-import { isUnchecked, toolName } from "./tools.helpers";
+import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
@@ -90,7 +90,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
             return (
               <ToolRowItem
                 key={client.id}
-                client={{ ...client, name: toolName(client) }}
+                client={client}
                 unchecked={isUnchecked(client)}
                 action={action(client)}
                 link={false}

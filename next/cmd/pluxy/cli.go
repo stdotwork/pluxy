@@ -262,7 +262,7 @@ var commands = []command{
 		summary: "change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or api_key=- (reads a new API key from standard input)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
-		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
+		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.location, "location", "", "Vertex region for a Google service account key, such as us-central1 (default: global)")
 		},

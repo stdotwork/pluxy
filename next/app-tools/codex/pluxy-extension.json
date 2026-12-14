@@ -2,8 +2,8 @@
   "manifest_version": 1,
   "id": "pluxy/codex-setup",
   "version": "0.1.0",
-  "title": "Codex CLI",
-  "summary": "Points OpenAI's Codex CLI at pluxy by editing its config and sign-in files, with a backup to undo it.",
+  "title": "Codex",
+  "summary": "Points OpenAI's Codex at pluxy by editing its config and sign-in files, with a backup to undo it.",
   "kind": "client",
   "app": {
     "version": 0,

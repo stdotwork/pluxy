@@ -336,7 +336,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": changed\n") || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": created\n") ||
 		!strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": created\n") ||
-		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") || !strings.Contains(r.stdout, "\nCodex CLI starts with gpt-6.1-sol.\n") {
+		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") || !strings.Contains(r.stdout, "\nCodex starts with gpt-6.1-sol.\n") {
 		t.Fatalf("pluxy client connect codex --model gpt-6.1-sol: %s", r)
 	}
 	for _, args := range [][]string{{"client", "connect", "gemini-cli", "--model", "nosuch"}, {"client", "show", "gemini-cli", "--model", "nosuch"}} {

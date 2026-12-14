@@ -303,7 +303,7 @@ func TestCodexSnippetKeepsTheBuiltInProviderAndPutsTopLevelKeysBeforeTables(t *t
 	installClientTools(t, h)
 	pointed := func(config string) string {
 		writeTestFile(t, filepath.Join(home, ".codex", "config.toml"), config)
-		prog, err := c.clientTool(context.Background(), "codex", "Codex CLI", home, false)
+		prog, err := c.clientTool(context.Background(), "codex", "Codex", home, false)
 		if err != nil {
 			t.Fatal(err)
 		}

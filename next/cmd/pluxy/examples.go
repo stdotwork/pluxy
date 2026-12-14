@@ -245,7 +245,7 @@ var commandExamples = map[string][]example{
 	"account import": {
 		{"pluxy account import ./vertex-key.json", "add an account from a Google service account key or a CLIProxyAPI credential file"},
 		{"cat ./vertex-key.json | pluxy account import -", "read a service account key from standard input"},
-		{"pluxy account import ./auth.json", "add a copy of a Codex CLI sign-in (Codex keeps renewing its own)"},
+		{"pluxy account import ./auth.json", "add a copy of a Codex sign-in (Codex keeps renewing its own)"},
 	},
 	"account show": {
 		{"pluxy account show acc_3f2a9c1b", "one account's name, access, health, quota and what to do about it"},
