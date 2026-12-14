@@ -795,7 +795,7 @@ test("a new port applies at once: the page says where pluxy answers now, and con
   await ask.getByRole("button", { name: "Save the address", exact: true }).click();
   await expect(page.getByText(`pluxy now answers at http://${next}.`)).toBeVisible();
   await expect(page.getByRole("link", { name: `Open http://${next}` })).toBeVisible();
-  await expect(page.getByText("need the new address: " + next)).toBeVisible();
+  await expect(page.getByText(`need the new address: ${next}`)).toBeVisible();
   await expect(row(page, "Address and port")).not.toContainText("Until pluxy restarts");
   const moved = { ...core, base: `http://${next}` };
   const answer = await fetch(`${moved.base}/v0/management/settings`, {
