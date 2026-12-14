@@ -339,8 +339,9 @@ func (t *toolTarget) UnmarshalJSON(b []byte) error {
 func (t toolTarget) MarshalJSON() ([]byte, error) { return t.raw, nil }
 
 type toolOutcome struct {
-	Outcome string   `json:"outcome"`
-	Changed []string `json:"changed"`
+	Outcome string       `json:"outcome"`
+	Changed []string     `json:"changed"`
+	Targets []toolTarget `json:"targets"`
 }
 
 func previewTool(ctx context.Context, tool *host.AppTool, input map[string]any) (toolPreview, error) {
@@ -536,18 +537,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 		return management.ClientConnection{}, &editError{http.StatusServiceUnavailable, "unavailable",
 			err.Error() + "; whether it wrote the files is unknown, so the client key it was given stays"}
 	}
-	reply := management.ClientConnection{KeyMade: made, Model: model}
-	for _, t := range p.Targets {
-		change := management.ClientFileUnchanged
-		switch {
-		case !slices.Contains(out.Changed, t.Target):
-		case t.SHA256 == nil:
-			change = management.ClientFileCreated
-		default:
-			change = management.ClientFileChanged
-		}
-		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
-	}
+	reply := management.ClientConnection{KeyMade: made, Model: model, Files: connectedFiles(home, p.Targets, out)}
 	if rec != nil && rec.KeyID != "" && rec.KeyID != keyID && !c.keyInRecords(rec.KeyID) {
 		c.removeClientKey(rec.KeyID, false)
 	}
@@ -558,6 +548,37 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	reply.Key = &v
 	reply.Client = c.clientNow(ctx, id, home, coreURL)
 	return reply, nil
+}
+
+func connectedFiles(home string, previewed []toolTarget, out toolOutcome) []management.ClientConnectionFile {
+	targets := previewed
+	if len(out.Targets) > 0 {
+		targets = out.Targets
+	}
+	var files []management.ClientConnectionFile
+	for _, t := range targets {
+		change := management.ClientFileUnchanged
+		switch {
+		case !slices.Contains(out.Changed, t.Target):
+		case t.SHA256 == nil:
+			change = management.ClientFileCreated
+		default:
+			change = management.ClientFileChanged
+		}
+		files = append(files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
+	}
+	for _, t := range previewed {
+		left := !slices.ContainsFunc(targets, func(n toolTarget) bool { return n.Target == t.Target })
+		if !left || !slices.Contains(out.Changed, t.Target) {
+			continue
+		}
+		change := management.ClientFileRestored
+		if _, err := os.Lstat(t.Target); errors.Is(err, fs.ErrNotExist) {
+			change = management.ClientFileRemoved
+		}
+		files = append(files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
+	}
+	return files
 }
 
 func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.ClientConnection, error) {

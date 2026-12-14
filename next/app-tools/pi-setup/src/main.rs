@@ -13,11 +13,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 const SET: &str = "pi";
-const FILES: [&str; 3] = [
-    "cliproxyapi.json",
-    "settings.json",
-    "cliproxyapi-models.json",
-];
+const FILES: [&str; 3] = [pi::CONFIG, "settings.json", "pluxy-models.json"];
+const OLD_FILES: [&str; 3] = [pi::OLD_CONFIG, "settings.json", "cliproxyapi-models.json"];
 
 struct Pi;
 
@@ -140,7 +137,7 @@ fn selections(input: &Value, home: Home, var: Var) -> Result<Selected, Error> {
                 Selection::from_json(c)?,
             ])),
             _ => Err(Error::invalid_request(
-                "targets holds cliproxyapi.json, settings.json and cliproxyapi-models.json",
+                "targets holds pluxy.json, settings.json and pluxy-models.json",
             )),
         };
     }
@@ -203,37 +200,68 @@ fn place(s: &Selection) -> (PathBuf, String) {
     }
 }
 
-fn agent_of(sels: &[&Selection; 3]) -> Result<PathBuf, Error> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Names {
+    Now,
+    Old,
+}
+
+impl Names {
+    fn files(self) -> [&'static str; 3] {
+        match self {
+            Names::Now => FILES,
+            Names::Old => OLD_FILES,
+        }
+    }
+}
+
+fn agent_of(sels: &[&Selection; 3]) -> Result<(PathBuf, Names), Error> {
     let places = sels.map(place);
     let agent = places[0].0.clone();
-    let ok = agent.is_absolute()
-        && agent.parent().is_some()
-        && places
+    let named = |names: Names| {
+        places
             .iter()
-            .zip(FILES)
-            .all(|((a, n), want)| *a == agent && n == want);
-    if !ok {
-        return Err(Error::invalid_request(
-            "targets are cliproxyapi.json, settings.json and cliproxyapi-models.json in one agent folder",
-        ));
+            .zip(names.files())
+            .all(|((a, n), want)| *a == agent && n == want)
+    };
+    let names = [Names::Now, Names::Old].into_iter().find(|n| named(*n));
+    match names {
+        Some(n) if agent.is_absolute() && agent.parent().is_some() => Ok((agent, n)),
+        _ => Err(Error::invalid_request(
+            "targets are pluxy.json, settings.json and pluxy-models.json in one agent folder",
+        )),
     }
-    Ok(agent)
 }
 
-fn checked(pins: &[Pin; 3]) -> Result<(), Error> {
+fn renamed(s: &Selection, name: &str) -> Selection {
+    match s {
+        Selection::File(f) => Selection::File(f.with_file_name(name)),
+        Selection::Root { root, .. } => Selection::Root {
+            root: root.clone(),
+            path: name.to_string(),
+        },
+    }
+}
+
+fn named(sels: &[Selection; 3], names: Names) -> [Selection; 3] {
+    let files = names.files();
+    [0, 1, 2].map(|i| renamed(&sels[i], files[i]))
+}
+
+fn checked(pins: &[Pin; 3], names: Names) -> Result<(), Error> {
     let (_, config) = Target::open(&pins[0])?.read_now()?;
     let (_, settings) = Target::open(&pins[1])?.read_now()?;
-    pi::check_files(config.as_deref(), settings.as_deref())
+    pi::check_files(config.as_deref(), settings.as_deref(), names.files()[0])
 }
 
-fn pins(input: &Value) -> Result<([Pin; 3], PathBuf), Error> {
+fn pins(input: &Value) -> Result<([Pin; 3], PathBuf, Names), Error> {
     let p: [Pin; 3] = targets(
         input,
         "targets holds the three pinned files of the agent folder",
         Pin::from_json,
     )?;
-    let agent = agent_of(&[&p[0].selection, &p[1].selection, &p[2].selection])?;
-    Ok((p, agent))
+    let (agent, names) = agent_of(&[&p[0].selection, &p[1].selection, &p[2].selection])?;
+    Ok((p, agent, names))
 }
 
 fn plugin_pin(input: &Value, agent: &Path) -> Result<Option<Pin>, Error> {
@@ -294,16 +322,21 @@ fn pinned_agent(pins: &[Pin; 3]) -> Option<(PathBuf, Id)> {
 
 fn tidy(tx: &Transactions, pins: &[Pin; 3], plugin: Option<&Folder>) -> Result<bool, Error> {
     let (_, bytes) = Target::pinned(&pins[1])?.read_now()?;
-    if pi::registered(bytes.as_deref()).unwrap_or(true) {
-        return Ok(false);
+    let registered = |folder| pi::registered(bytes.as_deref(), folder).unwrap_or(true);
+    let agent = pinned_agent(pins);
+    let old = match &agent {
+        Some((root, id)) if !registered(pi::OLD_FOLDER) => adapter::remove_old(tx, root, *id)?,
+        _ => false,
+    };
+    if registered(pi::FOLDER) {
+        return Ok(old);
     }
-    match plugin {
-        Some(f) => adapter::remove(tx, f).map(|_| true),
-        None => match pinned_agent(pins) {
-            Some((root, id)) => adapter::remove_in(tx, &root, id),
-            None => Ok(false),
-        },
-    }
+    let now = match (plugin, &agent) {
+        (Some(f), _) => adapter::remove(tx, f).map(|_| true)?,
+        (None, Some((root, id))) => adapter::remove_in(tx, root, *id)?,
+        (None, None) => false,
+    };
+    Ok(old || now)
 }
 
 #[cfg(test)]
@@ -376,7 +409,8 @@ fn preview_in(
     let sels = match selections(input, home, var)? {
         Selected::Files(sels) => sels,
         Selected::Unmade(u) => {
-            let mut read = pi::read_back(None, None, input["base_url"].as_str(), false)?;
+            let mut read =
+                pi::read_back(None, None, input["base_url"].as_str(), false, pi::CONFIG)?;
             read["adapter"] = adapter::State::Absent.to_json();
             read["adapter"]["pin"] = Value::Null;
             return Ok(json!({
@@ -389,8 +423,15 @@ fn preview_in(
             }));
         }
     };
-    let agent = agent_of(&[&sels[0], &sels[1], &sels[2]])?;
+    let (agent, names) = agent_of(&[&sels[0], &sels[1], &sels[2]])?;
     let tx = Transactions::new(vault, data);
+    let old = named(&sels, Names::Old);
+    let names = if names == Names::Now && applied_to(&tx, &old) {
+        Names::Old
+    } else {
+        names
+    };
+    let sels = named(&sels, names);
     let (mut v, [config, settings]) = pinned_read(CHANGED, || {
         let v = tx.preview(SET, &sels)?;
         let (_, a) = Target::resolve(&sels[0])?.read_now()?;
@@ -403,8 +444,13 @@ fn preview_in(
         settings.as_deref(),
         input["base_url"].as_str(),
         matches!(state, adapter::State::Installed(_)),
+        names.files()[0],
     )
     .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}));
+    if names == Names::Old && read["state"] != "refused" {
+        read["state"] = json!("needs-update");
+        read["migrate"] = json!(true);
+    }
     read["adapter"] = state.to_json();
     read["adapter"]["pin"] = match state {
         adapter::State::Installed(_) => Target::resolve(&adapter::selection(&agent))?.pin.to_json(),
@@ -414,8 +460,13 @@ fn preview_in(
     Ok(v)
 }
 
+fn applied_to(tx: &Transactions, sels: &[Selection; 3]) -> bool {
+    tx.preview(SET, sels)
+        .is_ok_and(|v| v["applied"] == json!(true))
+}
+
 fn update(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Error> {
-    let (pins, agent) = pins(input)?;
+    let (pins, agent, _) = pins(input)?;
     let plugin = plugin_pin(input, &agent)?.ok_or_else(|| {
         Error::invalid_request(
             "plugin is the preview's pin of pluxy's Pi plugin, which update replaces",
@@ -430,9 +481,9 @@ fn update(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Erro
 }
 
 fn uninstall(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Error> {
-    let (pins, agent) = pins(input)?;
+    let (pins, agent, names) = pins(input)?;
     let plugin = plugin_pin(input, &agent)?;
-    checked(&pins)?;
+    checked(&pins, names)?;
     let folder = plugin_folder(&agent, plugin.as_ref())?;
     let tx = Transactions::new(vault, data);
     let mut v = tx.apply(
@@ -446,10 +497,7 @@ fn uninstall(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, E
         &mut |_| {},
     )?;
     after_files();
-    v["adapter_removed"] = json!(match &folder {
-        Some(f) => tidy(&tx, &pins, Some(f))?,
-        None => false,
-    });
+    v["adapter_removed"] = json!(tidy(&tx, &pins, folder.as_ref())?);
     Ok(v)
 }
 
@@ -479,9 +527,12 @@ fn apply_in(
             .map(str::to_string)
     };
     let Some(asked) = input.get("create_folder") else {
-        let (pins, agent) = pins(input)?;
+        let (pins, agent, names) = pins(input)?;
         let s = settings(input, &key(input)?)?;
-        return connect(vault, data, pins, &agent, &s);
+        return match names {
+            Names::Now => connect(vault, data, pins, &agent, &s),
+            Names::Old => move_connection(vault, data, pins, &agent, &s),
+        };
     };
     let s = settings(input, &key(input)?)?;
     let refused = || {
@@ -582,9 +633,43 @@ fn connect(
     }
 }
 
+fn move_connection(
+    vault: &dyn Vault,
+    data: PathBuf,
+    old: [Pin; 3],
+    agent: &Path,
+    s: &Settings,
+) -> Result<Value, Error> {
+    checked(&old, Names::Old)?;
+    if adapter::state(agent) == adapter::State::Foreign {
+        return Err(adapter::foreign(agent));
+    }
+    let tx = Transactions::new(vault, data.clone());
+    let cleared = tx.clear(SET, &old, &PiMerge, &mut |_| {})?;
+    after_files();
+    tidy(&tx, &old, None)?;
+    let sels = old.each_ref().map(|p| p.selection.clone());
+    let mut pins = Vec::new();
+    for sel in named(&sels, Names::Now) {
+        pins.push(Target::resolve(&sel)?.pin);
+    }
+    let pins: [Pin; 3] = pins.try_into().expect("three files");
+    let mut v = connect(vault, data, pins.clone(), agent, s)?;
+    let mut changed: Vec<Value> = cleared["changed"].as_array().cloned().unwrap_or_default();
+    for c in v["changed"].as_array().into_iter().flatten() {
+        if !changed.contains(c) {
+            changed.push(c.clone());
+        }
+    }
+    v["outcome"] = json!("applied");
+    v["changed"] = Value::Array(changed);
+    v["targets"] = json!(pins.iter().map(Pin::to_json).collect::<Vec<_>>());
+    Ok(v)
+}
+
 fn clear(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Error> {
-    let (pins, _) = pins(input)?;
-    checked(&pins)?;
+    let (pins, _, names) = pins(input)?;
+    checked(&pins, names)?;
     let tx = Transactions::new(vault, data);
     let mut v = tx.clear(SET, &pins, &PiMerge, &mut |_| {})?;
     after_files();
@@ -593,7 +678,7 @@ fn clear(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Error
 }
 
 fn restore(vault: &dyn Vault, data: PathBuf, input: &Value) -> Result<Value, Error> {
-    let (pins, _) = pins(input)?;
+    let (pins, _, _) = pins(input)?;
     let tx = Transactions::new(vault, data);
     let mut v = tx.restore(SET, &pins, &mut |_| {})?;
     after_files();

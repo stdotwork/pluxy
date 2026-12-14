@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -65,7 +66,58 @@ func (c *Core) startMigrations() {
 	go func() {
 		defer c.bgWG.Done()
 		c.migrateSetupState(c.bgCtx)
+		if c.buildFollowed(c.bgCtx) {
+			if err := c.movePiNames(c.bgCtx); err != nil {
+				log.Printf("migrate: Pi keeps the file names an earlier pluxy gave it until it is connected again: %v", err)
+			}
+		}
 	}()
+}
+
+func (c *Core) movePiNames(ctx context.Context) error {
+	c.setup.toolsMu.Lock()
+	moves, err := c.piUnderOldNames(ctx)
+	c.setup.toolsMu.Unlock()
+	if err != nil || !moves {
+		return err
+	}
+	r, err := c.ConnectClient(ctx, "pi", "", "")
+	if err != nil {
+		return err
+	}
+	log.Printf("migrate: Pi now reads pluxy's names: %s", joinPaths(r.Files))
+	return nil
+}
+
+func (c *Core) piUnderOldNames(ctx context.Context) (bool, error) {
+	rec, err := c.setup.record("pi")
+	if err != nil || rec == nil || rec.Format < toolRecordFormat {
+		return false, err
+	}
+	_, client, err := canonicalTool("pi")
+	if err != nil {
+		return false, err
+	}
+	prog, err := c.clientTool(ctx, "pi", client.Name, userHomeDir(), false)
+	if errors.Is(err, errAddonNotInstalled) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	listen, tlsEnable := c.setupCoreTarget()
+	baseURL, err := server.LocalURL(listen, tlsEnable)
+	if err != nil {
+		return false, fmt.Errorf("core's own address is not known: %w", err)
+	}
+	p, err := previewTool(ctx, prog, map[string]any{"base_url": baseURL})
+	if err != nil {
+		return false, err
+	}
+	var read struct {
+		Migrate bool `json:"migrate"`
+	}
+	return p.Applied && json.Unmarshal(p.Pi, &read) == nil && read.Migrate, nil
 }
 
 func (c *Core) migrateSetupState(ctx context.Context) {

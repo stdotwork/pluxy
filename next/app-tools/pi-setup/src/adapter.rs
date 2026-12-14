@@ -1,15 +1,15 @@
-use crate::pi::FOLDER;
+use crate::pi::{FOLDER, OLD_FOLDER};
 use pluxy_program::Error;
 use pluxy_transactions::{sha256_of, Folder, Id, Pin, Selection, Target, Transactions};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const VERSION: &str = "1.4.25-pluxy.1";
+pub const VERSION: &str = "1.4.25-pluxy.2";
 
 pub const MARKER: &str = ".pluxy-adapter.json";
 const PACKAGE: &str = "pluxy/pi-setup";
-const ADAPTER: &str = "@router-for-me/pi-cliproxyapi-provider";
+const ADAPTER: &str = "pluxy-pi-provider";
 
 const FILES: &[(&str, &[u8])] = &[
     ("LICENSE", include_bytes!("../adapter/LICENSE")),
@@ -87,7 +87,11 @@ pub fn folder(agent: &Path) -> PathBuf {
 }
 
 pub fn state(agent: &Path) -> State {
-    let dir = folder(agent);
+    state_of(agent, FOLDER)
+}
+
+fn state_of(agent: &Path, name: &str) -> State {
+    let dir = agent.join(name);
     match fs::symlink_metadata(&dir) {
         Err(_) => return State::Absent,
         Ok(m) if !m.is_dir() => return State::Foreign,
@@ -106,7 +110,7 @@ fn of_marker(bytes: Option<&[u8]>) -> State {
     }
 }
 
-fn foreign(agent: &Path) -> Error {
+pub fn foreign(agent: &Path) -> Error {
     Error::invalid_request(format!(
         "{} is not pluxy's: move it away to install pluxy's Pi plugin",
         folder(agent).display()
@@ -121,9 +125,13 @@ pub fn changed(agent: &Path, why: &str) -> Error {
 }
 
 pub fn selection(agent: &Path) -> Selection {
+    selection_of(agent, FOLDER)
+}
+
+fn selection_of(agent: &Path, name: &str) -> Selection {
     Selection::Root {
         root: agent.to_path_buf(),
-        path: format!("{FOLDER}/{MARKER}"),
+        path: format!("{name}/{MARKER}"),
     }
 }
 
@@ -160,11 +168,19 @@ pub fn remove(tx: &Transactions, pinned: &Folder) -> Result<(), Error> {
     tx.remove_folder(crate::SET, pinned)
 }
 
+pub fn remove_old(tx: &Transactions, root: &Path, id: Id) -> Result<bool, Error> {
+    remove_named(tx, root, id, OLD_FOLDER)
+}
+
 pub fn remove_in(tx: &Transactions, root: &Path, id: Id) -> Result<bool, Error> {
-    if !matches!(state(root), State::Installed(_)) {
+    remove_named(tx, root, id, FOLDER)
+}
+
+fn remove_named(tx: &Transactions, root: &Path, id: Id, name: &str) -> Result<bool, Error> {
+    if !matches!(state_of(root, name), State::Installed(_)) {
         return Ok(false);
     }
-    let t = Target::resolve(&selection(root))?;
+    let t = Target::resolve(&selection_of(root, name))?;
     if t.pin.root_id != Some(id) {
         return Ok(false);
     }
