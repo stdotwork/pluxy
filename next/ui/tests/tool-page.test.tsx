@@ -73,6 +73,7 @@ function world(
     connect?: (call: Call) => Reply<unknown> | undefined;
     test?: (call: Call) => Reply<{ result: ClientTest }> | Reply<unknown> | undefined;
     setup?: (call: Call) => Reply<unknown> | undefined;
+    agentTools?: (call: Call) => Reply<unknown> | undefined;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -98,6 +99,11 @@ function world(
     if (method === "POST" && path === "/setup/scan") return { status: 200, body: setup() };
     if (method === "POST" && /^\/setup\/clients\/[^/]+\/(connect|disconnect)$/.test(path)) {
       return init.connect?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
+    }
+    if (method === "POST" && /^\/setup\/clients\/[^/]+\/agent-tools$/.test(path)) {
+      return (
+        init.agentTools?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } }
+      );
     }
     if (method === "POST" && /^\/setup\/clients\/[^/]+\/test$/.test(path)) {
       return init.test?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
@@ -666,4 +672,84 @@ test("changes list shows the client's moved config path when its folder was move
   expect(m.root.textContent).toContain(
     "Keeps a copy of /srv/claude/settings.json as it was. Disconnect puts it back.",
   );
+});
+
+const agentSection = (root: FakeNode) => byPart(root, "tool-agent-section")[0];
+
+test("a connectable tool's page explains agent tools, ticks them for Connect, and sends the choice", async () => {
+  const fresh = { ...CLAUDE, agent_tools: "off" as const };
+  const w = world({
+    clients: [fresh],
+    connect: () => ({
+      status: 200,
+      body: {
+        client: { ...fresh, state: "configured", connected_by_pluxy: true, agent_tools: "off" },
+        files: [],
+      },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  const section = agentSection(m.root) as FakeNode;
+  expect(section.textContent).toContain("Agent tools");
+  expect(section.textContent).toContain(
+    "pluxy adds itself to Claude Code as an MCP server, so Claude Code's agent can look up quota, models, routes and failed requests without leaving the chat.",
+  );
+  expect(section.textContent).toContain(
+    "Those lookups run without asking. Changing a tool's model asks you first. Only the command that starts pluxy goes in Claude Code's files, never a key.",
+  );
+  const box = all(section, "input")[0] as FakeNode;
+  expect(attribute(box, "type")).toBe("checkbox");
+  expect(box.checked).toBe(true);
+  box.checked = false;
+  await act(async () => {
+    box.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  await click(button(m.root, "Connect"));
+  expect(w.calls.find((c) => c.path === "/setup/clients/claude-code/connect")?.body).toEqual({
+    label: "Claude Code",
+    agent_tools: false,
+  });
+});
+
+test("a tool pluxy connected shows the agent tools switch, and turning it off says so in the section", async () => {
+  let on = true;
+  const connected = () => ({
+    ...CLAUDE,
+    state: "configured" as const,
+    connected_by_pluxy: true,
+    agent_tools: on ? ("on" as const) : ("off" as const),
+  });
+  const w = world({
+    clients: [connected()],
+    agentTools: (call) => {
+      on = (call.body as { on: boolean }).on;
+      w.setClients([connected()]);
+      return { status: 200, body: { client: connected(), files: [] } };
+    },
+  });
+  const m = await open("#/tools/claude-code", w);
+  const sw = all(agentSection(m.root) as FakeNode, "input")[0] as FakeNode;
+  expect(attribute(sw, "role")).toBe("switch");
+  expect(sw.checked).toBe(true);
+  sw.checked = false;
+  await act(async () => {
+    sw.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(w.calls.find((c) => c.path === "/setup/clients/claude-code/agent-tools")?.body).toEqual({
+    on: false,
+  });
+  const after = agentSection(m.root) as FakeNode;
+  expect((all(after, "input")[0] as FakeNode).checked).toBe(false);
+  expect(after.textContent).toContain("Agent tools are off. Start Claude Code again so it reads the change.");
+});
+
+test("a tool that cannot have agent tools, or one set up outside pluxy, has no agent tools section", async () => {
+  const cannot = world({
+    clients: [{ ...CLAUDE, id: "opencode", name: "OpenCode", agent_tools: "unsupported" }],
+  });
+  expect(agentSection((await open("#/tools/opencode", cannot)).root)).toBeUndefined();
+  const outside = world({ clients: [{ ...CLAUDE, state: "configured", agent_tools: "off" }] });
+  expect(agentSection((await open("#/tools/claude-code", outside)).root)).toBeUndefined();
 });

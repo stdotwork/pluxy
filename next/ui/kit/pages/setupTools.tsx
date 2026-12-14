@@ -1,6 +1,8 @@
+import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
 import { strings } from "../strings";
 import { Notice } from "../ui";
+import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
 import { canServe } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
@@ -25,6 +27,7 @@ const t = strings("setupTools", {
 export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
   const { noteOf, setRowNote } = useRowNote();
+  const choice = useAgentToolsChoice();
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
   );
@@ -40,28 +43,35 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       ? props.options.toolConnectable(c)
       : c.can_connect && c.installed && c.state !== "configured",
   )?.id;
-  const action = (client: SetupClient) => {
+  const changed = () => {
+    s.reload();
+    void s.tools.scan();
+  };
+  const action = (client: SetupClient): { node: ComponentChildren; connects: boolean } => {
     const custom = props.options?.toolAction?.(client, client.id === firstConnectId);
-    if (custom !== undefined && custom !== null && custom !== false && custom !== "") return custom;
+    if (custom !== undefined && custom !== null && custom !== false && custom !== "")
+      return { node: custom, connects: false };
     if (client.can_connect && client.installed) {
-      return (
+      const node = (
         <ConnectButtons
           client={client}
           primary={client.state !== "configured"}
+          agentTools={choiceFor(client, choice)}
           onDone={(note) => setRowNote(client.id, note)}
-          onChanged={() => {
-            s.reload();
-            void s.tools.scan();
-          }}
+          onChanged={changed}
         />
       );
+      return { node, connects: true };
     }
-    if (client.state === "configured") return null;
-    return (
-      <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
-        {t("byHand")}
-      </a>
-    );
+    if (client.state === "configured") return { node: null, connects: false };
+    return {
+      node: (
+        <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
+          {t("byHand")}
+        </a>
+      ),
+      connects: false,
+    };
   };
   return (
     <StepScreen
@@ -87,12 +97,23 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
             const note = noteOf(client.id);
+            const row = action(client);
             return (
               <ToolRowItem
                 key={client.id}
                 client={client}
                 unchecked={isUnchecked(client)}
-                action={action(client)}
+                action={row.node}
+                extra={
+                  showsAgentTools(client, row.connects) && (
+                    <AgentToolsLine
+                      client={client}
+                      choice={row.connects ? choice : undefined}
+                      onDone={(note) => setRowNote(client.id, note)}
+                      onChanged={changed}
+                    />
+                  )
+                }
                 link={false}
               >
                 {note && <NoteLine note={note} />}

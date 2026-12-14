@@ -791,6 +791,33 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
 });
 
+test("Tools offers agent tools ticked beside Connect, sends the choice, and then shows them as a switch", async () => {
+  const { w, m } = await mount({
+    accounts: [WORK],
+    picks: [CLAUDE_RUNS],
+    clients: [client("claude-code", "Claude Code", { can_connect: true, agent_tools: "off" })],
+    skipped: ["tools"],
+  });
+  await goRail(m.root, "tools");
+  const row = must(rows(m.root, "tool-row")[0]);
+  const line = must(withPart(row, "tool-agent")[0]);
+  expect(attribute(line, "data-state")).toBe("choice");
+  expect(line.textContent).toContain("Agent tools");
+  const ticked = must(all(line, "input")[0]);
+  expect(ticked.checked).toBe(true);
+  ticked.checked = false;
+  ticked.dispatchEvent(new Event("change"));
+  await flush();
+  await press(buttonIn(row, "Connect"));
+  expect(w.sent("POST", "/setup/clients/claude-code/connect")[0]?.body).toEqual({
+    label: "Claude Code",
+    agent_tools: false,
+  });
+  const after = must(withPart(must(rows(m.root, "tool-row")[0]), "tool-agent")[0]);
+  expect(attribute(after, "data-state")).toBe("off");
+  expect(attribute(must(all(after, "input")[0]), "role")).toBe("switch");
+});
+
 test("a tool core cannot connect points to its page on Tools, and the host's toolAction replaces the Connect button", async () => {
   const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
   const by = await mount({ ...init, clients: [client("claude-code", "Claude Code")] });

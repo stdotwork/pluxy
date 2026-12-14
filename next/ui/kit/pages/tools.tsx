@@ -35,10 +35,18 @@ import {
   Time,
   useAction,
   useCopy,
+  useCoreEvents,
   useKit,
   useLoad,
   usePoll,
 } from "../ui";
+import {
+  AgentToolsLine,
+  agentToolsProblemText,
+  choiceFor,
+  showsAgentTools,
+  useAgentToolsChoice,
+} from "./agentTools";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
@@ -308,6 +316,18 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
     void scan();
   }, [data]);
   usePoll(() => !setup.loading && setup.reload(), 1000, running);
+  useCoreEvents(["config.changed", "core.started"], () => setup.reload());
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === "visible") setup.reload();
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [setup.reload]);
   useEffect(() => {
     if (waiting.current.length === 0 || setup.loading) return;
     if (setup.phase !== "failed" && (!data || data.scanning)) return;
@@ -559,6 +579,7 @@ export function ToolRowItem(props: {
   unchecked?: boolean;
   action?: ComponentChildren;
   children?: ComponentChildren;
+  extra?: ComponentChildren;
   link?: boolean;
 }) {
   const statusId = useId();
@@ -593,13 +614,14 @@ export function ToolRowItem(props: {
         )}
         <span class="tool-action">{props.action}</span>
       </div>
+      {props.extra && <div class="tools-row-extra">{props.extra}</div>}
       {props.children && <div class="tool-more">{props.children}</div>}
     </div>
   );
 }
 
 export interface RowNote {
-  tone: "ok" | "danger";
+  tone: "ok" | "warn" | "danger";
   text: string;
   reason?: string;
   verb?: "connect" | "disconnect";
@@ -629,6 +651,7 @@ function disconnectedText(reply: ClientConnection): string {
 export function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
+  agentTools?: boolean;
   changed?: boolean;
   primary?: boolean;
   single?: boolean;
@@ -644,9 +667,16 @@ export function ConnectButtons(props: {
   const [running, setRunning] = useState<"connect" | "disconnect">();
   const action = useAction(() => {
     const r = reply.current;
+    const toolsProblem = verb.current === "connect" ? r?.agent_tools_problem : undefined;
     props.onDone({
-      tone: "ok",
-      text: verb.current === "connect" || !r ? connectedText(tool, r) : disconnectedText(r),
+      tone: toolsProblem ? "warn" : "ok",
+      text:
+        verb.current === "connect" || !r
+          ? [
+              connectedText(tool, r),
+              ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem))] : []),
+            ].join(" ")
+          : disconnectedText(r),
       verb: verb.current,
     });
     props.onChanged();
@@ -671,7 +701,11 @@ export function ConnectButtons(props: {
     return action.run(async () => {
       const r =
         which === "connect"
-          ? await api.connectClient(props.client.id, tool, props.model)
+          ? await api.connectClient(props.client.id, {
+              label: tool,
+              model: props.model,
+              agentTools: props.agentTools,
+            })
           : await api.disconnectClient(props.client.id);
       reply.current = r.body;
       return r;
@@ -724,7 +758,7 @@ export function NoteLine(props: { note: RowNote; testHref?: string }) {
     <div ref={ref} tabIndex={-1} class="tool-note" data-part="tool-note">
       <Notice tone={props.note.tone}>
         {props.note.text}
-        {props.testHref && props.note.tone === "ok" && props.note.verb === "connect" && (
+        {props.testHref && props.note.tone !== "danger" && props.note.verb === "connect" && (
           <>
             {" "}
             <a href={props.testHref}>{t("testIt")}</a>
@@ -922,6 +956,7 @@ function ToolRows(props: {
   primaryConnect: boolean;
 }) {
   const { groups } = props;
+  const choice = useAgentToolsChoice();
   const shown = [...groups.connected, ...groups.installed];
   const notes = props.notes?.([...shown, ...groups.other]);
   const firstConnectId = props.primaryConnect
@@ -942,6 +977,7 @@ function ToolRows(props: {
         client={client}
         primary={client.id === firstConnectId}
         single
+        agentTools={choiceFor(client, choice)}
         onDone={(n) => props.setRowNote(client.id, n)}
         onChanged={props.onConnected}
       />
@@ -958,6 +994,17 @@ function ToolRows(props: {
         client={client}
         unchecked={isUnchecked(client) && client.installed}
         action={action}
+        extra={
+          client.installed &&
+          showsAgentTools(client, connect) && (
+            <AgentToolsLine
+              client={client}
+              choice={connect ? choice : undefined}
+              onDone={(n) => props.setRowNote(client.id, n)}
+              onChanged={props.onConnected}
+            />
+          )
+        }
       >
         {note && <NoteLine note={note} testHref={toolHref(client.id)} />}
       </ToolRowItem>
