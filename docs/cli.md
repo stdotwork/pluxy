@@ -463,17 +463,20 @@ The config file, with its secrets replaced by placeholders.
 
 ### `pluxy config history`
 
-The last 50 versions of the config file that core ran, newest first: `ID` (the revision number the
-panel shows too), `WHEN`, `BY` (who changed it, in the panel's words: "pluxy command", "panel",
+The last 50 versions of the config file that core ran, and the last 50 versions of signed-in
+accounts' settings and of the appearance, newest first: `ID` (the revision number the
+panel shows too), `WHAT` (`config file`, `account <id>` or `appearance`), `WHEN`, `BY` (who changed it, in the panel's words: "pluxy command", "panel",
 "app", "another program", "file edited by hand", "file read at start", or "pluxy" itself), `CHANGED`
-(the top-level keys) and `WHY` (what changed, such as `changed routing.strategy, usage.keep_days`). `*` marks the version in use. Core keeps a
-version once it runs it, from any of those, so a change made in the panel can be put back from here.
+(the top-level keys, or the account or appearance settings) and `WHY` (what changed, such as `changed routing.strategy, usage.keep_days`). `*` marks the version in use, of the config file, of each account and of the appearance. Core keeps a
+version once it runs it, from any of those, so a change made in the panel can be put back from here: a
+`pluxy account set` or `pluxy appearance set` too. An account's versions never hold its sign-in,
+keys or any other secret ([management-api.md](management-api.md#changing-the-config)).
 `--json` prints [`GET /config/history`](management-api.md#changing-the-config).
 
 ### `pluxy config history show <id>`
 
 What a kept version held, with its secrets replaced by placeholders and without the client keys and
-management key. A number that is not a version of the list exits 5 (not found), and one that is not a
+management key; an account's or the appearance's settings as JSON. A number that is not a version of the list exits 5 (not found), and one that is not a
 number exits 2.
 
 ### `pluxy config restore <id>`
@@ -482,6 +485,13 @@ Put a kept version back, as a new change. The client keys, their labels and the 
 as they are now: a restore never lets a removed key back in, and never changes the key you use. It
 says when the file already is that version and changes nothing. Core refusing the file now is exit 6.
 `--if-match` works as for `pluxy settings set`.
+
+An account's version puts back its settings (priority, label, models, headers and the rest) and never
+its sign-in or keys: they, and every secret header, setting or proxy password, stay as they are now,
+and the lines under the result say what stayed. An account removed since, or a change that would move
+an account holding a key to another address, is exit 6 with the reason, and nothing changes. An
+appearance version puts back the theme and the look. For an account's or the appearance's version,
+`--if-match` names the `now_hash` that `pluxy config history show <id> --json` prints.
 
 ### `pluxy config validate <file>`
 

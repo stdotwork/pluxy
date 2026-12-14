@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/manage"
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -32,6 +34,7 @@ func (c *Core) newManagement() *server.Management {
 
 func (c *Core) Management() *server.Management {
 	m := c.newManagement()
+	m.AccountChanged = func(r *http.Request, before, after cred.Record) { c.accountChanged(m, r, before, after) }
 	manage.Register(m, c)
 	c.handleSetup(m)
 	c.handleTrust(m)

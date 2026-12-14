@@ -1,0 +1,160 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/configdoc"
+	"github.com/stdotwork/pluxy/next/internal/cred"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/secretshapes"
+	"github.com/stdotwork/pluxy/next/protocol"
+)
+
+type settingsGen struct {
+	r       *rand.Rand
+	secrets []string
+	n       int
+}
+
+func (g *settingsGen) secret() (string, bool) {
+	if len(g.secrets) == 0 {
+		return "", false
+	}
+	s := g.secrets[0]
+	g.secrets = g.secrets[1:]
+	return s, true
+}
+
+func (g *settingsGen) object(depth int) map[string]any {
+	shown := []string{"region", "base_url", "model", "max_tokens", "label", "project"}
+	hidden := []string{"api_key", "client_secret", "password", "access_token", "private_key", "refresh_token"}
+	out := map[string]any{}
+	for range 1 + g.r.IntN(4) {
+		g.n++
+		switch k := g.r.IntN(5); {
+		case k == 0 && depth < 2:
+			out[fmt.Sprint("group", g.n)] = g.object(depth + 1)
+		case k == 1 && depth < 2:
+			out[fmt.Sprint("list", g.n)] = []any{g.object(depth + 1), fmt.Sprint("item-", g.n)}
+		case k == 2:
+			if s, ok := g.secret(); ok {
+				out[hidden[g.r.IntN(len(hidden))]+fmt.Sprint(g.n)] = s
+				continue
+			}
+			fallthrough
+		default:
+			out[shown[g.r.IntN(len(shown))]+fmt.Sprint(g.n)] = fmt.Sprint("shown-", g.n)
+		}
+	}
+	return out
+}
+
+func TestKeptAccountSettingsNeverLeakAndPutBackTheSame(t *testing.T) {
+	m := NewManagement(func() *Config { return &Config{} }, nil, nil)
+	m.Redactor = configdoc.NewRedactor()
+	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 31, Rounds: 150, Secrets: 9}, func(c secretshapes.LeakCase) []string {
+		g := &settingsGen{r: c.Rand, secrets: c.Secrets}
+		settings := g.object(0)
+		for len(g.secrets) > 3 {
+			s, _ := g.secret()
+			settings[fmt.Sprint("token", len(g.secrets))] = s
+		}
+		headers := map[string]string{"X-Team": "shown-team"}
+		proxy := ""
+		credential := protocol.Credential{Kind: protocol.CredentialOAuth}
+		if s, ok := g.secret(); ok {
+			headers["Authorization"] = "Bearer " + s
+		}
+		if s, ok := g.secret(); ok {
+			proxy = "http://user:" + s + "@proxy.example:3128"
+		}
+		if s, ok := g.secret(); ok {
+			credential.AccessToken, credential.RefreshToken = s, s+"-r"
+		}
+		raw, err := json.Marshal(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := cred.Record{ID: "a", Extension: "test/x", Credential: credential,
+			Account: route.Account{ID: "a", Priority: 3, Settings: raw, Headers: headers, ProxyURL: proxy, Credential: &credential}}
+		kept, err := m.KeptRecord(rec)
+		if err != nil {
+			t.Fatalf("KeptRecord: %v\nsettings %s", err, raw)
+		}
+		var back AccountSettings
+		if err := json.Unmarshal(kept, &back); err != nil {
+			t.Fatal(err)
+		}
+		a := rec.Account
+		a.Headers = map[string]string{}
+		for k, v := range headers {
+			a.Headers[k] = v
+		}
+		notes := m.restoreAccount(&a, back)
+		if len(notes) > 0 {
+			t.Fatalf("putting back the account's own settings left notes %v\nkept %s", notes, kept)
+		}
+		var was, now any
+		if json.Unmarshal(raw, &was) != nil || json.Unmarshal(a.Settings, &now) != nil || !reflect.DeepEqual(was, now) {
+			t.Fatalf("putting back the settings kept from %s gave %s", raw, a.Settings)
+		}
+		if !reflect.DeepEqual(a.Headers, headers) || a.ProxyURL != proxy {
+			t.Fatalf("putting back gave headers %v and proxy %q, want %v and %q", a.Headers, a.ProxyURL, headers, proxy)
+		}
+		return []string{string(kept)}
+	})
+}
+
+func TestRestoredSettingsKeepTheSecretsOfNowAndNeverAPlaceholder(t *testing.T) {
+	m := NewManagement(func() *Config { return &Config{} }, nil, nil)
+	m.Redactor = configdoc.NewRedactor()
+	then := json.RawMessage(`{"region":"eu","client_secret":"fake-secret-then","gone_secret":"fake-secret-gone","pool":[{"api_key":"fake-secret-then"}]}`)
+	kept, err := m.KeptRecord(cred.Record{ID: "a", Account: route.Account{ID: "a", Settings: then}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back AccountSettings
+	if err := json.Unmarshal(kept, &back); err != nil {
+		t.Fatal(err)
+	}
+	a := route.Account{ID: "a", Settings: json.RawMessage(`{"region":"us","client_secret":"fake-secret-now","added_token":"fake-secret-added","pool":[{"api_key":"fake-secret-now"}]}`)}
+	notes := m.restoreAccount(&a, back)
+	var got map[string]any
+	if err := json.Unmarshal(a.Settings, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"region": "eu", "client_secret": "fake-secret-now", "added_token": "fake-secret-added",
+		"pool": []any{map[string]any{"api_key": "fake-secret-now"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("settings after restoring = %s, want %v", a.Settings, want)
+	}
+	if strings.Contains(string(a.Settings), configdoc.PlaceholderPrefix) {
+		t.Errorf("a placeholder was written into the settings: %s", a.Settings)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], "gone_secret") {
+		t.Errorf("notes = %v, want one saying gone_secret stays out", notes)
+	}
+}
+
+func TestKeptAccountSettingsCoverEverySettingAnAccountHolds(t *testing.T) {
+	kept := map[string]bool{}
+	for f := range reflect.TypeFor[AccountSettings]().Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		kept[name] = true
+	}
+	notSettings := map[string]bool{"id": true, "endpoint": true, "credential": true}
+	for f := range reflect.TypeFor[route.Account]().Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "" || name == "-" || notSettings[name] {
+			continue
+		}
+		if !kept[name] {
+			t.Errorf("route.Account.%s (%q) is not kept in config history: add it to AccountSettings and restoreAccount, or to notSettings when it is not a setting", f.Name, name)
+		}
+	}
+}

@@ -37,6 +37,8 @@ const PlaceholderPrefix = "pluxy-redacted-"
 
 var placeholder = regexp.MustCompile(`^` + PlaceholderPrefix + `[0-9a-f]{24}$`)
 
+func (r *Redactor) IsPlaceholder(s string) bool { return placeholder.MatchString(strings.TrimSpace(s)) }
+
 var ErrStale = errors.New("a redacted value matches no secret in the config file as it is now; read the config again")
 
 type Redactor struct{ key []byte }

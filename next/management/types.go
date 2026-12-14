@@ -519,6 +519,8 @@ type Config struct {
 
 type ConfigHistoryEntry struct {
 	ID       uint64    `json:"id"`
+	Kind     string    `json:"kind"`
+	Account  string    `json:"account,omitempty"`
 	At       time.Time `json:"at"`
 	By       string    `json:"by"`
 	Why      string    `json:"why"`
@@ -526,6 +528,12 @@ type ConfigHistoryEntry struct {
 	Sections []string  `json:"sections,omitempty"`
 	Current  bool      `json:"current"`
 }
+
+const (
+	HistoryConfig     = "config"
+	HistoryAccount    = "account"
+	HistoryAppearance = "appearance"
+)
 
 type ConfigHistory struct {
 	Entries []ConfigHistoryEntry `json:"entries"`
@@ -536,11 +544,16 @@ type ConfigHistoryVersion struct {
 	Format  string `json:"format"`
 	Content string `json:"content"`
 	Now     string `json:"now"`
+	NowHash string `json:"now_hash,omitempty"`
+	Gone    bool   `json:"gone,omitempty"`
 }
 
 type ConfigRestored struct {
-	Restored uint64 `json:"restored"`
-	Changed  bool   `json:"changed"`
+	Restored uint64   `json:"restored"`
+	Kind     string   `json:"kind"`
+	Account  string   `json:"account,omitempty"`
+	Changed  bool     `json:"changed"`
+	Notes    []string `json:"notes,omitempty"`
 }
 
 type Settings struct {

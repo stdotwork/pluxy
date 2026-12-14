@@ -63,7 +63,7 @@ export const configText = strings("config", {
   stay: "Stay",
   history: "History",
   historyAbout:
-    "The last versions of this file, whoever changed them. Restoring one keeps the client keys and management key as they are now.",
+    "The last versions of this file, of each signed-in account's settings and of the appearance, whoever changed them. Restoring one keeps the client keys, the management key and every account's sign-in, keys and other secrets as they are now.",
   historyEmpty: "No changes are kept yet.",
   historyFailed: "Could not read the history: {error}",
   historyChanged: "changed {sections}",
@@ -73,6 +73,14 @@ export const configText = strings("config", {
   restore: "Restore",
   restoreTitle: "Restore revision {id}, from {when}?",
   restoreAbout: "The file goes back to this version. Below is what changes.",
+  restoreAboutAccount:
+    "The account's settings go back to these. Its sign-in, keys and other secrets stay as they are now. Below is what changes.",
+  restoreAboutAppearance: "The appearance goes back to this. Below is what changes.",
+  restoreGone: "This account was removed after this version was kept, so there is nothing to put it back on.",
+  restoredWith: "Restored. {notes}",
+  whatConfig: "Config file",
+  whatAccount: "Account {account}",
+  whatAppearance: "Appearance",
   restoreSame: "This version is what pluxy runs already, so nothing would change.",
   restoreNeedsSaved: "Save or discard your edits first.",
   restored: "Restored.",

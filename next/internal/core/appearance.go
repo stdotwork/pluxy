@@ -1,6 +1,10 @@
 package core
 
 import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -38,6 +42,8 @@ type appearanceDoc struct {
 
 type appearanceStore struct {
 	file *stateFile
+
+	changing sync.Mutex
 
 	mu    sync.Mutex
 	doc   appearanceDoc
@@ -155,6 +161,10 @@ func (c *Core) handleAppearance(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
+		c.appearance.changing.Lock()
+		defer c.appearance.changing.Unlock()
+		before := c.keptAppearance()
+		defer c.recordAppearance(r, before, "")
 		if p.Theme != nil {
 			if *p.Theme != "" && !selectableThemeID(*p.Theme) {
 				respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *p.Theme))
@@ -168,4 +178,67 @@ func (c *Core) handleAppearance(m *server.Management) {
 		c.appearance.apply(p)
 		respond.JSON(w, http.StatusOK, c.appearance.view(c.currentTheme()))
 	})
+}
+
+type keptAppearance struct {
+	Theme   string            `json:"theme,omitempty"`
+	Mode    string            `json:"mode,omitempty"`
+	Plans   string            `json:"plans,omitempty"`
+	Density string            `json:"density,omitempty"`
+	Layout  map[string]string `json:"layout,omitempty"`
+}
+
+func (c *Core) keptAppearance() []byte {
+	a := c.appearance.view(c.currentTheme())
+	b, err := json.Marshal(keptAppearance{Theme: a.Theme, Mode: a.Mode, Plans: a.Plans, Density: a.Density, Layout: a.Layout})
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+func (c *Core) recordAppearance(r *http.Request, before []byte, why string) {
+	after := c.keptAppearance()
+	if before == nil || after == nil {
+		return
+	}
+	names := changedNames(before, after)
+	c.history.recordChange(management.HistoryAppearance, "", before, after, clientOf(r), cmp.Or(why, namesWhy(names)), names)
+}
+
+func (c *Core) restoreAppearance(r *http.Request, f historyFile) (management.ConfigRestored, error) {
+	out := management.ConfigRestored{Restored: f.ID, Kind: management.HistoryAppearance}
+	var kept keptAppearance
+	if err := json.Unmarshal([]byte(f.Content), &kept); err != nil {
+		return out, &editError{http.StatusInternalServerError, "internal", fmt.Sprintf("revision %d cannot be read", f.ID)}
+	}
+	p := appearancePatch{Mode: &kept.Mode, Plans: &kept.Plans, Density: &kept.Density, Layout: map[string]*string{}}
+	for name := range layoutChoices {
+		v := kept.Layout[name]
+		p.Layout[name] = &v
+	}
+	if err := p.check(); err != nil {
+		return out, &editError{http.StatusInternalServerError, "internal", fmt.Sprintf("revision %d cannot be put back: %v", f.ID, err)}
+	}
+	c.appearance.changing.Lock()
+	defer c.appearance.changing.Unlock()
+	before := c.keptAppearance()
+	if tags, ok := ifMatch(r.Header); ok && !slices.Contains(tags, fileHash(before)) {
+		return out, &editError{http.StatusPreconditionFailed, "conflict", "the appearance " + errChangedSinceRead.Error()}
+	}
+	if kept.Theme != c.currentTheme() {
+		switch err := c.themes.setCurrent(kept.Theme); {
+		case errors.Is(err, errNoSuchTheme):
+			out.Notes = append(out.Notes, fmt.Sprintf("theme %s is not installed now, so the theme stays as it is", kept.Theme))
+		case err != nil:
+			return out, err
+		}
+	}
+	c.appearance.apply(p)
+	after := c.keptAppearance()
+	out.Changed = !bytes.Equal(before, after)
+	if out.Changed {
+		c.recordAppearance(r, before, fmt.Sprintf("restored revision %d", f.ID))
+	}
+	return out, nil
 }

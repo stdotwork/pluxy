@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,12 +27,15 @@ const (
 	configHistoryFolder = "config-history"
 	configHistoryKeep   = 50
 	maxHistoryFile      = 8 << 20
+	asItWas             = "as it was before the next change"
 )
 
 var knownClients = []string{"cli", "panel", "app"}
 
 type historyFile struct {
 	ID       uint64    `json:"id"`
+	Kind     string    `json:"kind,omitempty"`
+	Account  string    `json:"account,omitempty"`
 	At       time.Time `json:"at"`
 	By       string    `json:"by"`
 	Why      string    `json:"why"`
@@ -46,8 +50,10 @@ func (f historyFile) entry() management.ConfigHistoryEntry {
 	if n, ok := strings.CutPrefix(why, "restoring config revision "); ok {
 		why = "restored revision " + n
 	}
-	return management.ConfigHistoryEntry{ID: f.ID, At: f.At, By: f.By, Why: why, Hash: f.Hash, Sections: f.Sections}
+	return management.ConfigHistoryEntry{ID: f.ID, Kind: f.kind(), Account: f.Account, At: f.At, By: f.By, Why: why, Hash: f.Hash, Sections: f.Sections}
 }
+
+func (f historyFile) kind() string { return cmp.Or(f.Kind, management.HistoryConfig) }
 
 const settingsNamedInWhy = 3
 
@@ -58,6 +64,10 @@ func settingsWhy(changes []configdoc.Change) string {
 			names = append(names, n)
 		}
 	}
+	return namesWhy(names)
+}
+
+func namesWhy(names []string) string {
 	switch {
 	case len(names) == 0:
 		return "changed settings"
@@ -136,18 +146,36 @@ func (h *configHistory) get(id uint64) (historyFile, bool) {
 	return f, true
 }
 
-func (h *configHistory) list(currentHash string) []management.ConfigHistoryEntry {
+func (h *configHistory) list(current func(kind, account string) string) []management.ConfigHistoryEntry {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	out := make([]management.ConfigHistoryEntry, 0, len(h.entries))
-	marked := false
-	for _, e := range slices.Backward(h.entries) {
-		if !marked && e.Hash == currentHash {
-			e.Current, marked = true, true
+	entries := slices.Clone(h.entries)
+	h.mu.Unlock()
+	type subject struct{ kind, account string }
+	hashes := map[subject]string{}
+	marked := map[subject]bool{}
+	out := make([]management.ConfigHistoryEntry, 0, len(entries))
+	for _, e := range slices.Backward(entries) {
+		s := subject{e.Kind, e.Account}
+		now, known := hashes[s]
+		if !known {
+			now = current(e.Kind, e.Account)
+			hashes[s] = now
+		}
+		if !marked[s] && now != "" && e.Hash == now {
+			e.Current, marked[s] = true, true
 		}
 		out = append(out, e)
 	}
 	return out
+}
+
+func (h *configHistory) newestLocked(kind, account string) *management.ConfigHistoryEntry {
+	for i := len(h.entries) - 1; i >= 0; i-- {
+		if e := &h.entries[i]; e.Kind == kind && e.Account == account {
+			return e
+		}
+	}
+	return nil
 }
 
 func (h *configHistory) record(content []byte, yaml bool, hash, by, why string, sections []string) {
@@ -161,30 +189,77 @@ func (h *configHistory) record(content []byte, yaml bool, hash, by, why string, 
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if n := len(h.entries); n > 0 && h.entries[n-1].Hash == hash {
+	if e := h.newestLocked(management.HistoryConfig, ""); e != nil && e.Hash == hash {
 		return
 	}
-	id := h.last + 1
-	f := historyFile{ID: id, At: time.Now().UTC(), By: by, Why: why, Hash: hash, Sections: sections, Format: "json", Content: string(stripped)}
+	f := historyFile{By: by, Why: why, Hash: hash, Sections: sections, Format: "json", Content: string(stripped)}
 	if yaml {
 		f.Format = "yaml"
 	}
-	b, err := json.Marshal(f)
-	if err == nil {
-		err = private.WritePath(filepath.Join(h.dir, historyName(id)), b, private.WriteOptions{})
+	if h.writeLocked(f) {
+		h.pruneLocked()
 	}
-	if err != nil {
-		log.Printf("error: config history: revision %d is not kept: %v", id, err)
+}
+
+func (h *configHistory) recordChange(kind, account string, before, after []byte, by, why string, sections []string) {
+	if h == nil || after == nil {
 		return
 	}
-	h.last = id
-	h.entries = append(h.entries, f.entry())
-	for len(h.entries) > configHistoryKeep {
-		old := h.entries[0]
-		if err := os.Remove(filepath.Join(h.dir, historyName(old.ID))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			log.Printf("config history: removing revision %d: %v", old.ID, err)
+	beforeHash, afterHash := fileHash(before), fileHash(after)
+	if before != nil && beforeHash == afterHash {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if e := h.newestLocked(kind, account); before != nil && (e == nil || e.Hash != beforeHash) {
+		if !h.writeLocked(historyFile{Kind: kind, Account: account, By: "core", Why: asItWas, Hash: beforeHash, Format: kind, Content: string(before)}) {
+			return
 		}
-		h.entries = h.entries[1:]
+	}
+	if e := h.newestLocked(kind, account); e != nil && e.Hash == afterHash {
+		return
+	}
+	if h.writeLocked(historyFile{Kind: kind, Account: account, By: by, Why: why, Hash: afterHash, Sections: sections, Format: kind, Content: string(after)}) {
+		h.pruneLocked()
+	}
+}
+
+func (h *configHistory) writeLocked(f historyFile) bool {
+	f.ID, f.At = h.last+1, time.Now().UTC()
+	b, err := json.Marshal(f)
+	if err == nil {
+		err = private.WritePath(filepath.Join(h.dir, historyName(f.ID)), b, private.WriteOptions{})
+	}
+	if err != nil {
+		log.Printf("error: config history: revision %d is not kept: %v", f.ID, err)
+		return false
+	}
+	h.last = f.ID
+	h.entries = append(h.entries, f.entry())
+	return true
+}
+
+func (h *configHistory) pruneLocked() {
+	for _, config := range []bool{true, false} {
+		ofKind := func(e management.ConfigHistoryEntry) bool { return (e.Kind == management.HistoryConfig) == config }
+		n := 0
+		for _, e := range h.entries {
+			if ofKind(e) {
+				n++
+			}
+		}
+		for i := 0; n > configHistoryKeep && i < len(h.entries); {
+			old := h.entries[i]
+			if !ofKind(old) {
+				i++
+				continue
+			}
+			if err := os.Remove(filepath.Join(h.dir, historyName(old.ID))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("config history: removing revision %d: %v", old.ID, err)
+			}
+			h.entries = slices.Delete(h.entries, i, i+1)
+			n--
+		}
 	}
 }
 
@@ -225,12 +300,26 @@ func (c *Core) recordConfig(b []byte, next, prev *snapshot, hash, who, why strin
 
 func (c *Core) handleConfigHistory(m *server.Management) {
 	m.Handle("GET /config/history", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, management.ConfigHistory{Entries: c.history.list(c.activeHash())})
+		respond.JSON(w, http.StatusOK, management.ConfigHistory{Entries: c.history.list(func(kind, account string) string {
+			_, hash, _ := c.historyNow(m, kind, account)
+			return hash
+		})})
 	})
 
 	m.Handle("GET /config/history/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := c.historyFile(w, r)
 		if !ok {
+			return
+		}
+		if f.kind() != management.HistoryConfig {
+			entry := f.entry()
+			v := management.ConfigHistoryVersion{ConfigHistoryEntry: entry, Format: "json", Content: indentedJSON(f.Content)}
+			if now, hash, ok := c.historyNow(m, f.kind(), f.Account); ok {
+				v.Now, v.NowHash, v.Current = indentedJSON(now), hash, hash == f.Hash
+			} else {
+				v.Gone = true
+			}
+			respond.JSON(w, http.StatusOK, v)
 			return
 		}
 		cur, err := private.ReadFile(c.opts.ConfigPath)
@@ -253,12 +342,30 @@ func (c *Core) handleConfigHistory(m *server.Management) {
 		}
 		entry := f.entry()
 		entry.Current = entry.Hash == c.activeHash()
-		respond.JSON(w, http.StatusOK, management.ConfigHistoryVersion{ConfigHistoryEntry: entry, Format: f.Format, Content: string(then), Now: string(now)})
+		respond.JSON(w, http.StatusOK, management.ConfigHistoryVersion{ConfigHistoryEntry: entry, Format: f.Format, Content: string(then), Now: string(now), NowHash: fileHash(cur)})
 	})
 
 	m.Handle("POST /config/history/{id}/restore", func(w http.ResponseWriter, r *http.Request) {
 		f, ok := c.historyFile(w, r)
 		if !ok {
+			return
+		}
+		if f.kind() != management.HistoryConfig {
+			var out management.ConfigRestored
+			var err error
+			switch f.kind() {
+			case management.HistoryAccount:
+				out, err = c.restoreAccount(m, r, f)
+			case management.HistoryAppearance:
+				out, err = c.restoreAppearance(r, f)
+			default:
+				err = &editError{http.StatusConflict, "conflict", fmt.Sprintf("revision %d is of a kind this pluxy cannot put back (%s)", f.ID, f.kind())}
+			}
+			if err != nil {
+				c.writeChangeError(w, err)
+				return
+			}
+			respond.JSON(w, http.StatusOK, out)
 			return
 		}
 		if f.Format != c.configFormat() {
@@ -289,8 +396,26 @@ func (c *Core) handleConfigHistory(m *server.Management) {
 			c.writeChangeError(w, err)
 			return
 		}
-		respond.JSON(w, http.StatusOK, management.ConfigRestored{Restored: f.ID, Changed: changed})
+		respond.JSON(w, http.StatusOK, management.ConfigRestored{Restored: f.ID, Kind: management.HistoryConfig, Changed: changed})
 	})
+}
+
+func (c *Core) historyNow(m *server.Management, kind, account string) (content, hash string, ok bool) {
+	var b []byte
+	switch kind {
+	case management.HistoryConfig:
+		h := c.activeHash()
+		return "", h, h != ""
+	case management.HistoryAccount:
+		b, ok = m.KeptAccount(account)
+	case management.HistoryAppearance:
+		b = c.keptAppearance()
+		ok = b != nil
+	}
+	if !ok {
+		return "", "", false
+	}
+	return string(b), fileHash(b), true
 }
 
 func (c *Core) configFormat() string {
