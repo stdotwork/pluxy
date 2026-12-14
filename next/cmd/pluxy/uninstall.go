@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/selfupdate"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
@@ -117,6 +118,7 @@ type uninstaller struct {
 	install        *selfupdate.Receipt
 	installErr     error
 	programRemoved bool
+	unpacked       string
 }
 
 func runUninstall(x *invocation) error {
@@ -265,6 +267,7 @@ func (u *uninstaller) run() error {
 	} else if u.cfg != nil {
 		u.kept(u.dir, "its config, sign-ins, usage and logs stay (--keep-data)")
 	}
+	u.removeLeftovers()
 	u.removeProgram()
 	return u.finish(nil)
 }
@@ -294,6 +297,8 @@ func (u *uninstaller) confirmPlan(tools []management.SetupClient) bool {
 	}
 	if u.install != nil {
 		plan = append(plan, "remove the program install.sh put in "+u.install.Dir+" and its link "+cmpOr(u.install.Link, "(none)"))
+	} else if program := unpackedProgram(); program != "" && u.installErr == nil && keptPrevious(program) != "" {
+		plan = append(plan, "remove "+keptPrevious(program)+", the earlier version pluxy update kept")
 	}
 	if !x.json {
 		x.printf("pluxy uninstall, for the config %s:\n", x.cell(u.config))
@@ -438,6 +443,21 @@ func (u *uninstaller) stop() {
 	}
 }
 
+var removeExtensionLeftovers = host.RemoveLeftovers
+
+func (u *uninstaller) removeLeftovers() {
+	if u.stuck {
+		return
+	}
+	switch removed := removeExtensionLeftovers(); len(removed) {
+	case 0:
+	case 1:
+		u.did("Removed %s, the folder of an extension that no longer runs", removed[0])
+	default:
+		u.did("Removed the folders of %d extensions that no longer run, in %s", len(removed), filepath.Dir(removed[0]))
+	}
+}
+
 func (u *uninstaller) within(path string) bool {
 	rel, err := filepath.Rel(u.dir, path)
 	return err == nil && filepath.IsLocal(rel)
@@ -504,7 +524,11 @@ func (u *uninstaller) finish(err error) error {
 		for _, f := range u.report.Failed {
 			x.eprintf("Could not remove %s: %s\n", x.errCell(f.What), x.errCell(f.Error))
 		}
-		if err == nil && u.report.Program != "" {
+		switch {
+		case err != nil || u.report.Program == "":
+		case u.unpacked != "":
+			x.printf("The program stays where it is, in the folder it was unpacked into with the files that came with it: %s. Delete that folder to finish.\n", x.cell(u.unpacked))
+		default:
 			x.printf("The program stays where it is: %s. Delete it to finish.\n", x.cell(u.report.Program))
 		}
 	}
