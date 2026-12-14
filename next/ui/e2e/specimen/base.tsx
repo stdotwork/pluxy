@@ -46,7 +46,7 @@ const claude: PoolMember[] = [
   {
     id: "c2",
     name: "Claude Max 2",
-    plan: { name: "Max 5x", step: "100" },
+    plan: { name: "Max", step: "100" },
     email: "home@example.com",
     usedPercent: 74,
     resetsAt: now + 48 * MIN,
@@ -86,7 +86,7 @@ const gemini: PoolMember[] = [
 const LADDER = [
   { name: "Ultra", step: "200" },
   { name: "API", step: "api" },
-  { name: "Max 5x", step: "100" },
+  { name: "Max", step: "100" },
   { name: "Premium", step: "80" },
   { name: "Standard", step: "50" },
   { name: "Team", step: "30" },

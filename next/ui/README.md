@@ -66,6 +66,6 @@ go run ./e2e/panelcore -demo -listen 127.0.0.1:8330
 It prints one JSON line (`base`, `key`, `client_key`, `config`); open `<base>/panel/` and sign in
 with `key`. Without `-demo` it starts a core with fake extensions and three unused accounts.
 `-pool` instead of `-demo` fills it as a person's pool looks: Claude, Codex and Gemini (fake
-extensions under those names) with plans from Free to Max 20x, subscriptions beside API keys,
+extensions under those names) with plans from Free to Ultra, subscriptions beside API keys,
 accounts out of quota, needing a sign-in and turned off, and a week of requests from three coding
 tools.

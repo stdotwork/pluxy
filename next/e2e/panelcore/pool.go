@@ -104,8 +104,8 @@ func poolAccounts(now time.Time) []poolAccount {
 		return map[string]any{"model_groups": out}
 	}
 	return []poolAccount{
-		{id: "work-max", extension: "demo/claude", label: "Work", plan: "Max 20x", priority: 10, models: poolClaudeModels, settings: percents(38, 22)},
-		{id: "home-max", extension: "demo/claude", label: "Home", plan: "Max 5x", priority: 10, models: poolClaudeModels, settings: percents(81, 64)},
+		{id: "work-max", extension: "demo/claude", label: "Work", plan: "Ultra", priority: 10, models: poolClaudeModels, settings: percents(38, 22)},
+		{id: "home-max", extension: "demo/claude", label: "Home", plan: "Max", priority: 10, models: poolClaudeModels, settings: percents(81, 64)},
 		{id: "side-pro", extension: "demo/claude", label: "Side project", plan: "Pro", priority: 10, models: poolClaudeModels,
 			settings: map[string]any{"exhausted_until": now.Add(100 * time.Minute).Unix()}},
 		{id: "claude-team", extension: "demo/claude", label: "Team seat", plan: "Team", priority: 10, models: poolClaudeModels, disabled: true},

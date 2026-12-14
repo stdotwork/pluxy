@@ -434,7 +434,7 @@ test("Plan badges shows every badge from the top plans down to free, each explai
     "Pro: a subscription of about US$500 a month",
     "Ultra: a subscription of about US$200 a month",
     "API: paid per use, with an API key",
-    "Max 5x: a subscription of about US$100 a month",
+    "Max: a subscription of about US$100 a month",
     "Business: a subscription of about US$80 a month",
     "Premium: a subscription of about US$50 a month",
     "Team: a subscription of about US$30 a month",

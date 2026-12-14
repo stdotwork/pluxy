@@ -70,9 +70,8 @@ const PLANS: Readonly<Record<PlanProvider, readonly KnownPlan[]>> = {
   claude: [
     { match: /^(claude\s+)?free$/, name: "Free", price: 0 },
     { match: /^(claude\s+)?pro$/, name: "Pro", price: 20 },
-    { match: /^(claude\s+)?max$/, name: "Max", price: 100, pro: { times: 5 } },
-    { match: /^(claude\s+)?max\s*5x$/, name: "Max 5x", price: 100, pro: { times: 5 } },
-    { match: /^(claude\s+)?(ultra|max\s*20x)$/, name: "Max 20x", price: 200, pro: { times: 20 } },
+    { match: /^(claude\s+)?(max|max[\s_]*5x)$/, name: "Max", price: 100, pro: { times: 5 } },
+    { match: /^(claude\s+)?(ultra|max[\s_]*20x)$/, name: "Ultra", price: 200, pro: { times: 20 } },
     { match: /^(claude\s+)?team$/, name: "Team", price: 30 },
     { match: /^api(\s+key)?$/, name: "API", price: "api" },
   ],
