@@ -34,6 +34,7 @@ var eventsCommand = command{words: "events", routes: []string{"GET /events"},
 	summary: "follow core's events as they happen, until Ctrl-C",
 	flags: func(fs *flag.FlagSet, o *opts) {
 		fs.Var(&o.eventTypes, "type", "only events of this `type`, such as package.changed (repeat the flag or separate types with commas; default: every type)")
+		fs.StringVar(&o.pkg, "package", "", "only events about this `package` (publisher/name), such as package.changed and package.log")
 	},
 	run: runEvents}
 
@@ -65,7 +66,7 @@ var notificationsCommand = command{words: "notifications", routes: []string{"GET
 	}}
 
 func runEvents(x *invocation) error {
-	err := x.client.Events(x.ctx, x.opts.eventTypes, x.printEvent)
+	err := x.client.EventsAbout(x.ctx, x.opts.eventTypes, x.opts.pkg, x.printEvent)
 	switch {
 	case x.ctx.Err() != nil:
 		return nil

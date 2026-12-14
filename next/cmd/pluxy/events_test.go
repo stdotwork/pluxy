@@ -99,6 +99,22 @@ func TestEventsRefusesAnEmptyType(t *testing.T) {
 	}
 }
 
+func TestEventsPackageFilterIsSentToCore(t *testing.T) {
+	var gotPkg, gotTypes string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPkg = r.URL.Query().Get("package")
+		gotTypes = r.URL.Query().Get("types")
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(eventsReady + packageEvent(1, `{"id":"pluxy/claude","old_state":"disabled","state":"active"}`)))
+	}))
+	t.Cleanup(srv.Close)
+
+	out, _, code := runWithTerminals(srv, false, false, nil, "events", "--package", "pluxy/claude", "--type", "package.changed")
+	if code != exitFailed || gotPkg != "pluxy/claude" || gotTypes != "package.changed" || !strings.Contains(out, "pluxy/claude") {
+		t.Errorf("events --package: code %d, pkg %q, types %q, out %q", code, gotPkg, gotTypes, out)
+	}
+}
+
 func eventFrame(typ, data string) string {
 	return "id: 1\nevent: " + typ + "\ndata: {\"id\":1,\"type\":\"" + typ + "\",\"at\":\"2026-12-01T10:00:02Z\",\"data\":" + data + "}\n\n"
 }

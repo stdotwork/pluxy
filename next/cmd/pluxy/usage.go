@@ -21,6 +21,9 @@ import (
 )
 
 func runUsage(x *invocation) error {
+	if x.opts.buckets < 0 {
+		return usageError{"--buckets must be 0 or greater (0 uses core's default)"}
+	}
 	q := url.Values{}
 	for k, v := range map[string]string{
 		"since":    x.opts.since,
@@ -30,15 +33,20 @@ func runUsage(x *invocation) error {
 		"account":  x.opts.account,
 		"provider": x.opts.provider,
 		"key":      x.opts.clientKey,
+		"failed":   x.opts.failed,
+		"bucket":   x.opts.bucket,
 	} {
 		if v != "" {
 			q.Set(k, v)
 		}
 	}
+	if x.opts.buckets > 0 {
+		q.Set("buckets", strconv.Itoa(x.opts.buckets))
+	}
 	var u management.UsageReply
 	return x.call(http.MethodGet, "/usage", q, nil, &u, func() {
 		if !u.Enabled {
-			x.printf("usage is not recorded (usage-statistics-enabled is off)\n")
+			x.printf("usage is not recorded (usage.enabled is off)\n")
 		}
 		x.printf("%d requests, %d failed, %d input and %d output tokens\n", u.Requests, u.Failure, u.Tokens.Input, u.Tokens.Output)
 		x.printf("%s\n", costLine(u.Totals))
@@ -135,7 +143,7 @@ func runUsageEvents(x *invocation) error {
 	var r management.UsageEventsReply
 	return x.call(http.MethodGet, "/usage/events", q, nil, &r, func() {
 		if !r.Enabled {
-			x.printf("usage is not recorded (usage-statistics-enabled is off)\n")
+			x.printf("usage is not recorded (usage.enabled is off)\n")
 		}
 		if len(r.Events) == 0 {
 			x.printf("no matching events\n")
@@ -167,7 +175,7 @@ func runUsageEvents(x *invocation) error {
 				ev.Timestamp.Local().Format(time.DateTime),
 				dash(ev.Model),
 				dash(accountShown(ev.Account, ev.AccountName)),
-				dash(sourceShown(ev.KeyID, ev.Package)),
+				dash(sourceShown(ev.KeyID, ev.Label, ev.Package)),
 				status,
 				tries,
 				dash(ev.Why),
@@ -244,7 +252,7 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 			}
 			if !r.Enabled && !noted {
 				noted = true
-				x.eprintf("usage is not recorded (usage-statistics-enabled is off)\n")
+				x.eprintf("usage is not recorded (usage.enabled is off)\n")
 			}
 			lost = lost || r.Lost
 			events = append(events, r.Events...)

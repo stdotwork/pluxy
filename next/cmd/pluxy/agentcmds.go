@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -16,6 +17,9 @@ func runAccountShow(x *invocation) error {
 		health := dash(a.Health.State)
 		if a.Health.Source == management.SourceUnverified {
 			health += " (unverified)"
+		}
+		if a.QuotaOnly {
+			health += " (" + leftOutWords[route.LeftQuotaOnly] + ")"
 		}
 		rows := [][]string{
 			{"ID", a.ID},
@@ -33,8 +37,11 @@ func runAccountShow(x *invocation) error {
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
 		}
-		if a.Health.Until != nil {
+		switch {
+		case a.Health.Until != nil:
 			rows = append(rows, []string{"UNTIL", a.Health.Until.Local().Format(time.DateTime)})
+		case a.Health.NextCheck != nil:
+			rows = append(rows, []string{"UNTIL", "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)})
 		}
 		x.table(rows)
 	})

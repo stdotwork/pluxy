@@ -74,15 +74,16 @@ func runConfigRestore(x *invocation) error {
 	})
 }
 
-func runConfigValidate(x *invocation) error {
-	var text []byte
-	var err error
+func readConfigInput(x *invocation) ([]byte, error) {
 	if x.args[0] == "-" {
-		text, err = io.ReadAll(x.stdin)
-	} else {
-		text, err = private.ReadFile(x.args[0])
-		err = missingFile(err, x.args[0], "a config file")
+		return io.ReadAll(x.stdin)
 	}
+	text, err := private.ReadFile(x.args[0])
+	return text, missingFile(err, x.args[0], "a config file")
+}
+
+func runConfigValidate(x *invocation) error {
+	text, err := readConfigInput(x)
 	if err != nil {
 		return err
 	}
@@ -109,6 +110,21 @@ func runConfigValidate(x *invocation) error {
 		return errors.New("config is not valid: " + r.Error)
 	}
 	return nil
+}
+
+func runConfigApply(x *invocation) error {
+	text, err := readConfigInput(x)
+	if err != nil {
+		return err
+	}
+	var c management.Config
+	return x.call(http.MethodPut, "/config", nil, map[string]string{"content": string(text)}, &c, func() {
+		if c.Hash != "" {
+			x.printf("config applied (%s)\n", x.cell(c.Hash))
+			return
+		}
+		x.printf("config applied\n")
+	})
 }
 
 func runAppearance(x *invocation) error {
