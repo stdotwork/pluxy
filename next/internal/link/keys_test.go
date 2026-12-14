@@ -2,6 +2,7 @@ package link
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,5 +68,76 @@ func TestRemovingADeviceThatWasSentNothingLongLivedListsNothing(t *testing.T) {
 	}
 	if got.Keys == nil || len(got.Keys) != 0 {
 		t.Fatalf("keys = %#v, want an empty list", got.Keys)
+	}
+}
+
+func apiKey(id, print string) LentKey {
+	return LentKey{ID: id, Extension: "pluxy/openai-compatible", Name: "work key", Kind: protocol.CredentialAPIKey, Print: print}
+}
+
+func (p *pair) recorded(t *testing.T, id, print string) {
+	t.Helper()
+	eventually(t, "the home records the key it sent", func() bool {
+		p.home.mu.Lock()
+		defer p.home.mu.Unlock()
+		for _, k := range p.home.devices.list[0].Keys {
+			if k.ID == id && k.Print == print {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func TestAReplacedKeyTheDeviceWasSentIsListedOnceAsTheNewOne(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	account := []json.RawMessage{json.RawMessage(`{"id":"openai-1"}`)}
+	p.home.Lend(account, nil, []LentKey{apiKey("openai-1", "aaa")})
+	p.recorded(t, "openai-1", "aaa")
+	p.home.Lend(account, nil, []LentKey{apiKey("openai-1", "bbb")})
+	p.recorded(t, "openai-1", "bbb")
+	got, err := p.home.Remove(nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Keys) != 1 || got.Keys[0].ID != "openai-1" {
+		t.Fatalf("Remove listed %+v, want the account once", got.Keys)
+	}
+	if strings.Contains(got.Keys[0].Why, "removed") {
+		t.Errorf("why = %q, but the account is still on the home", got.Keys[0].Why)
+	}
+}
+
+func TestAKeyReplacedWhileTheDeviceWasOfflineIsNotListed(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	account := []json.RawMessage{json.RawMessage(`{"id":"openai-1"}`)}
+	p.home.Lend(account, nil, []LentKey{apiKey("openai-1", "aaa")})
+	p.recorded(t, "openai-1", "aaa")
+	p.node.Stop()
+	eventually(t, "the device is offline", func() bool { return !list(t, p.home).Devices[0].Online })
+	p.home.Lend(account, nil, []LentKey{apiKey("openai-1", "bbb")})
+	got, err := p.home.Remove(nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Keys) != 0 {
+		t.Fatalf("Remove listed %+v: the device holds the old key, which the person replaced", got.Keys)
+	}
+}
+
+func TestAKeyOfAnAccountRemovedFromTheHomeIsStillListed(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"openai-1"}`)}, nil, []LentKey{apiKey("openai-1", "aaa")})
+	p.recorded(t, "openai-1", "aaa")
+	p.home.Lend([]json.RawMessage{}, nil, []LentKey{})
+	got, err := p.home.Remove(nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Keys) != 1 || got.Keys[0].ID != "openai-1" || !strings.Contains(got.Keys[0].Why, "removed from the home") {
+		t.Fatalf("Remove listed %+v, want the key, with why it says the account was removed from the home", got.Keys)
 	}
 }

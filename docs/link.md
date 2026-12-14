@@ -140,7 +140,12 @@ offline, with its version and when it was last seen.
   link (an API key or Claude setup-token, a credential with no expiry, or a token valid for more than
   a day after it was sent), in `state/devices.json`, and `pluxy device remove` lists those still good
   so you can replace them at their provider and in pluxy: a device that was offline keeps them on its
-  disk, and short-lived tokens stop working by themselves.
+  disk, and short-lived tokens stop working by themselves. It lists what the device received and
+  that may still work: an account once, as the credential the device got last, with only a
+  fingerprint of it kept to tell credentials apart, never the key. A key or setup-token you replaced
+  in pluxy while the device was offline, so the device never got the new one, is not listed, since
+  replacing it at the provider ended the old one. An account removed from the home (or turned off
+  there) stays listed, saying so: its key may still work at the provider until you revoke it there.
 - On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`. When
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.

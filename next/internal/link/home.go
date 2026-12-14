@@ -511,6 +511,7 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 		return management.DeviceRemoved{}, err
 	}
 	v := h.view(gone)
+	lent := slices.Clone(h.keys)
 	c := h.conns[id]
 	for rid, r := range h.requests {
 		if r.answer.State == answerApproved && r.view.CoreID == id {
@@ -523,7 +524,7 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 		go c.end(EndedByHome)
 	}
 	log.Printf("link: %s (%s) unlinked", gone.Name, gone.ID)
-	return management.DeviceRemoved{Device: v, Keys: stillWorking(gone.Keys, h.now())}, nil
+	return management.DeviceRemoved{Device: v, Keys: stillWorking(gone.Keys, lent, h.now())}, nil
 }
 
 func (h *Home) deviceFor(token string) (storedDevice, bool) {
