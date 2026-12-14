@@ -1,4 +1,4 @@
-# pluxy extension protocol, version 0.71
+# pluxy extension protocol, version 0.72
 
 This is the contract between the pluxy core and an extension program, and the manifest and
 registry formats of the packages that carry them. The main kind of extension is a **provider**: a
@@ -1978,6 +1978,20 @@ absent (`null` also means absent); `POST /accounts` refuses a non-object with `i
 before starting a login. Like a grant's `identity`, core uses grant settings regardless of
 the extension's reported minor version, an exception to the general minor-version rule.
 
+Since 0.72, core keeps the connection open after `login.done` until it has decided on the grant,
+then sends one last frame, `login.end`, and closes it:
+
+```json
+{"type": "login.end", "login_end": {"state": "failed", "code": "same_account", "message": "this sign-in is for account ..."}}
+```
+
+`state` is `done`, `failed` or `cancelled`; a failed login has the `code` and `message` of the
+management API's login error, such as `same_account` (the sign-in is for an account core already
+has) or `different_account`. An extension that serves a page to the person's browser, as the SDK's
+callback listener does, can wait for it (at most 10 seconds) to tell the person how the sign-in
+ended. An extension needs nothing else from it: it may close the connection after `login.done`
+as before, and core sends the frame only to an extension that reports 0.72.
+
 `login.done` carries the `grant`: the new `credential`, a `label` naming the account for people (not
 secret) and, since 0.5, its `identity`: the upstream account the credential signs in to, as an
 object of the fields the provider knows it by, such as `{"email": "user@example.com", "account_id":
@@ -3160,7 +3174,7 @@ extension below 0.23 gets no deadline: it cannot promise alive frames.
 The version in the handshake (`0`) is the major version: core and the extension must share it.
 Changes that keep every extension working (new optional fields; new operations, frames and event
 types that core uses only with an extension that says it supports them) keep the major version and
-raise the minor version: this document is version 0.71. An extension reports the minor version it
+raise the minor version: this document is version 0.72. An extension reports the minor version it
 implements in describe's `protocol_minor`, and core uses what a minor version adds only with an
 extension that reports it (and, for an operation, lists it in `operations`). Any other change needs
 a new major version, and core keeps speaking old versions for a while. One payload follows another
@@ -3241,4 +3255,5 @@ gains without a new minor version, so a package ignores fields it does not know 
 | 0.69 | `options.top_k` and `options.response_modalities` ([Top-k and response modalities](#the-request)). |
 | 0.70 | A call that is not streamed carries no `header_ms` unless the account or `routing.timeouts` sets it ([Timeouts](#timeouts)). |
 | 0.71 | `about` and `more` on a login method ([Login and refresh](#login-and-refresh)). |
+| 0.72 | The `login.end` frame, after `login.done` ([Login and refresh](#login-and-refresh)). |
 
