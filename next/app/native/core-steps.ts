@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, type KeyObject, randomBytes, randomUUI
 import { cpSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
+import { stepOf } from "./evidence";
 
 const next = resolvePath(import.meta.dir, "..", "..");
 
@@ -298,20 +299,19 @@ export const CORE_STEPS: [string, Record<string, unknown>][] = [
   ],
 ];
 
-// biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
-export function coreProblems(steps: Map<string, any>, core: CoreSource): string[] {
+export function coreProblems(steps: Map<string, unknown>, core: CoreSource): string[] {
   const problems: string[] = [];
   const check = (ok: unknown, why: string) => {
     if (!ok) problems.push(why);
   };
   for (const [step, expected] of CORE_STEPS) {
-    const value = steps.get(step);
+    const value = stepOf(steps, step);
     check(
       value && Object.entries(expected).every(([key, want]) => value[key] === want),
-      `${step} evidence missing or wrong: ${JSON.stringify(value)} (want ${JSON.stringify(expected)})`,
+      `${step} evidence missing or wrong: ${JSON.stringify(steps.get(step))} (want ${JSON.stringify(expected)})`,
     );
   }
-  const installed = (step: string) => JSON.stringify(steps.get(step)?.installed);
+  const installed = (step: string) => JSON.stringify(stepOf(steps, step)?.installed);
   check(
     installed("core_no_roots") === "[]",
     `installed after the refused install: ${installed("core_no_roots")}`,
@@ -333,31 +333,31 @@ export function coreProblems(steps: Map<string, any>, core: CoreSource): string[
     `installed after the running version was installed again: ${installed("core_repair_running")}`,
   );
   check(
-    /trust not configured/.test(String(steps.get("core_no_roots")?.detail)),
+    /trust not configured/.test(String(stepOf(steps, "core_no_roots")?.detail)),
     "the no-roots refusal does not say why",
   );
   check(
-    /signature/.test(String(steps.get("core_bad_signature")?.detail)),
+    /signature/.test(String(stepOf(steps, "core_bad_signature")?.detail)),
     "the bad-signature refusal does not say why",
   );
   check(
-    /not installed/.test(String(steps.get("core_rollback")?.unknown_detail)),
+    /not installed/.test(String(stepOf(steps, "core_rollback")?.unknown_detail)),
     "the unknown rollback refusal does not say why",
   );
   check(
-    /bad candidate broke its config/.test(String(steps.get("core_bad_start")?.detail)),
+    /bad candidate broke its config/.test(String(stepOf(steps, "core_bad_start")?.detail)),
     "the bad start's reason is missing",
   );
   check(
-    steps.get("core_adopt")?.pending === core.custom,
+    stepOf(steps, "core_adopt")?.pending === core.custom,
     `the custom program is not pending adoption: ${JSON.stringify(steps.get("core_adopt"))}`,
   );
   check(
-    /^custom-[0-9a-f]{64}$/.test(String(steps.get("core_adopt")?.version)),
+    /^custom-[0-9a-f]{64}$/.test(String(stepOf(steps, "core_adopt")?.version)),
     "the adopted core has no app-owned version",
   );
   check(
-    /changed since it was installed/.test(String(steps.get("core_changed")?.detail)),
+    /changed since it was installed/.test(String(stepOf(steps, "core_changed")?.detail)),
     "the changed version's refusal does not say why",
   );
   return problems;

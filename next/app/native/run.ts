@@ -34,6 +34,7 @@ import {
   stopSentinel,
 } from "./core-steps";
 import { buildDeviceFixtures } from "./device";
+import type { Probe, ReleaseEvidence } from "./evidence";
 import { type Feed, standInBrowser, startFeed } from "./feed";
 import { buildFirstRunFixtures } from "./first-run";
 import { buildGrokFixtures } from "./grok";
@@ -109,25 +110,6 @@ interface Artifact {
 }
 class SetupError extends Error {}
 type Step = Record<string, unknown>;
-interface Call {
-  ok: boolean;
-  detail: string;
-}
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-interface Probe {
-  internals: boolean;
-  calls: Record<string, Call>;
-  label?: string;
-  url?: string;
-  area?: Box;
-  placed?: Box;
-}
-
 function run(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
   const r = spawnSync(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited with ${r.status}`);
@@ -1486,7 +1468,7 @@ async function runApp(
 
     check(steps.get("confirmations")?.passed === true, "native confirmation checks did not complete");
 
-    checkRelease(steps.get("release"), feed, browserLog, artifact.gate, check);
+    checkRelease(steps.get("release") as ReleaseEvidence | undefined, feed, browserLog, artifact.gate, check);
     console.log(`${mode} release ${JSON.stringify(steps.get("release"))}`);
     const rotationStep = steps.get("rotation");
     const managed = mode === "managed";
@@ -1576,8 +1558,7 @@ async function runApp(
 }
 
 function checkRelease(
-  // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
-  release: Record<string, any> | undefined,
+  release: ReleaseEvidence | undefined,
   feed: Feed,
   browserLog: string,
   gate: Artifact["gate"],
@@ -1633,7 +1614,7 @@ function checkRelease(
     release.control?.ok === true && release.control.source === feed.url,
     `the window's release_get control failed: ${JSON.stringify(release.control)}`,
   );
-  const probe = release.notes_probe as Probe | undefined;
+  const probe = release.notes_probe;
   check(probe?.internals, "the notes webview's probe found no IPC");
   for (const cmd of commands) check(probe?.calls[cmd], `the notes webview's probe did not try ${cmd}`);
   for (const [cmd, c] of Object.entries(probe?.calls ?? {}))
@@ -1649,7 +1630,7 @@ function checkRelease(
   check(nav.stayed === "pluxy-notes://localhost/", `the notes webview navigated to ${nav.stayed}`);
   const dl = release.downloads ?? {};
   check(
-    dl.refused >= 1 && dl.saved === false && dl.right_clicks >= 1 && dl.menu_shown === false,
+    (dl.refused ?? 0) >= 1 && dl.saved === false && (dl.right_clicks ?? 0) >= 1 && dl.menu_shown === false,
     `downloads and context menu in the notes webview: ${JSON.stringify(dl)}`,
   );
   const ex = release.expand ?? {};
@@ -1658,13 +1639,14 @@ function checkRelease(
     `Show/Hide: ${JSON.stringify(ex)}`,
   );
   const sc = release.scrolled ?? {};
-  const g = (step: string) => sc[step]?.geometry ?? {};
+  const partly = sc.partly?.geometry;
   check(
     sc.unscrolled?.placed &&
       sc.back?.placed &&
       sc.partly?.placed &&
-      g("partly").top < g("partly").nav &&
-      Math.abs(sc.partly.placed.y - g("partly").nav) <= 2 &&
+      partly &&
+      partly.top < partly.nav &&
+      Math.abs(sc.partly.placed.y - partly.nav) <= 2 &&
       sc.hidden?.want === null &&
       sc.hidden?.placed === null,
     `the notes webview on a scrolled page: ${JSON.stringify(sc)}`,

@@ -21,6 +21,7 @@ import { delimiter, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { buildAdmissionFixtures, EXE, PROFILE_FILE } from "./admission";
 import { macTrusts, type Served, serveHttps, trustOnMac } from "./browser";
+import { stepOf } from "./evidence";
 import { buildLauncherFixtures } from "./launcher";
 import { buildPlatformOpenFixtures, platformOpenSessions } from "./open";
 import { buildProgramFixtures } from "./program";
@@ -462,8 +463,7 @@ export async function toolSession(name: ToolSession, ctx: Context) {
       run = childRun(ctx.bin, root, env);
     }
     app = run;
-    // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
-    const steps = new Map<string, any>();
+    const steps = new Map<string, unknown>();
     const order: string[] = [];
     const log: string[] = [];
     const output: string[] = [];
@@ -531,7 +531,7 @@ export async function toolSession(name: ToolSession, ctx: Context) {
         gate?.passed === false && gate.identifier === ctx.identifier && /identifier/.test(gate.error ?? ""),
         `the ${ctx.identifier} app's updater gate was not refused for its identifier: ${JSON.stringify(gate)}`,
       );
-      const a = steps.get("admission");
+      const a = stepOf(steps, "admission");
       check(a?.passed === true, `the native admission check did not complete: ${failure}`);
       say(`admission ${JSON.stringify(a ?? {})}`);
     }
@@ -566,24 +566,24 @@ export async function toolSession(name: ToolSession, ctx: Context) {
     }
 
     if (name === "routing") {
-      const r = steps.get("routing");
+      const r = stepOf(steps, "routing");
       check(r?.passed === true, `the routing check did not complete: ${failure}`);
-      const j = steps.get("jobs");
+      const j = stepOf(steps, "jobs");
       check(j?.passed === true, `the jobs check did not complete: ${failure}`);
       say(`routing ${JSON.stringify(r ?? {})}`);
       say(`jobs ${JSON.stringify(j ?? {})}`);
     }
 
     if (name === "launcher") {
-      const r = steps.get("launcher");
+      const r = stepOf(steps, "launcher");
       check(r?.passed === true, `the launcher check did not complete: ${failure}`);
       say(`launcher ${JSON.stringify(r ?? {})}`);
     }
 
     if (name === "vault") {
-      const v = steps.get("vault");
+      const v = stepOf(steps, "vault");
       check(v?.passed === true, `the vault check did not complete: ${failure}`);
-      const c = steps.get("client_keys");
+      const c = stepOf(steps, "client_keys");
       check(c?.passed === true, `the client-key check did not complete: ${failure}`);
       const file = join(fixtures, "client-keys");
       const clientKeys = existsSync(file)
@@ -596,7 +596,7 @@ export async function toolSession(name: ToolSession, ctx: Context) {
         !output.some((line) => clientKeys.some((k) => line.includes(k))),
         "a client key from the client-key check appeared on the app's stdout/stderr",
       );
-      const a = steps.get("core_alias");
+      const a = stepOf(steps, "core_alias");
       check(a?.passed === true, `the core alias check did not complete: ${failure}`);
       say(`vault ${JSON.stringify(v ?? {})}`);
       say(`client keys ${JSON.stringify(c ?? {})}`);
@@ -604,7 +604,7 @@ export async function toolSession(name: ToolSession, ctx: Context) {
     }
 
     if (name === "open") {
-      const o = steps.get("open");
+      const o = stepOf(steps, "open");
       check(o?.passed === true, `the open check did not complete: ${failure}`);
       say(`open ${JSON.stringify(o ?? {})}`);
     }
