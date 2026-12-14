@@ -1771,7 +1771,7 @@ func quotaCell(r *management.QuotaReply) string {
 	now := time.Now().Unix()
 	var plain, grouped []protocol.QuotaLimit
 	for _, l := range r.Quota.Limits {
-		if l.Feature || (l.ResetsAt != 0 && l.ResetsAt <= now) {
+		if l.Feature || l.Paid || (l.ResetsAt != 0 && l.ResetsAt <= now) {
 			continue
 		}
 		if _, ok := limitLeftPercent(l); !ok {
