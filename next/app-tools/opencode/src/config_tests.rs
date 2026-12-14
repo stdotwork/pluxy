@@ -262,6 +262,12 @@ fn an_opencode_2_provider_entry_is_reported_and_apply_refuses_while_it_is_there(
         (r["state"].clone(), r["v2_provider"].clone()),
         (json!("needs-update"), json!(true))
     );
+    let only = br#"{"providers": {"pluxy": {"name": "theirs"}}}"#;
+    let r = read_back(Some(only), None).unwrap();
+    assert_eq!(
+        (r["state"].clone(), r["v2_provider"].clone()),
+        (json!("needs-update"), json!(true))
+    );
     let e = apply(Some(f.as_bytes()), &settings()).err().unwrap();
     assert!(e.message.contains("providers.pluxy"), "{e}");
     assert_eq!(

@@ -885,8 +885,6 @@ func (m *setupManager) env() toolenv.Env {
 func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
 	env := m.env()
 	switch {
-	case spec.inspect != nil:
-		return spec.inspect(env, home, coreURL)
 	case spec.badFolder(env, home):
 		return spec.display, stateRefused
 	case m.inspectAddon == nil:
@@ -926,7 +924,6 @@ type clientProbeSpec struct {
 	noVersion bool
 	display   string
 	file      string
-	inspect   func(env toolenv.Env, home, coreURL string) (cfg string, state string)
 }
 
 func (s clientProbeSpec) shown(env toolenv.Env, home string) string {
@@ -980,7 +977,8 @@ var clientSpecs = []clientProbeSpec{
 		paths: func(home string) []string {
 			return []string{filepath.Join(home, ".opencode", "bin", exeName("opencode"))}
 		},
-		inspect: inspectOpenCode,
+		display: displayPath("~/.config/opencode/opencode.jsonc"),
+		file:    "opencode.jsonc",
 	},
 	{
 		id:      "pi",
@@ -995,7 +993,8 @@ var clientSpecs = []clientProbeSpec{
 				filepath.Join(home, ".local", "bin", "pi"),
 			}
 		},
-		inspect: inspectPi,
+		display: displayPath("~/.pi/agent/pluxy.json"),
+		file:    piConfigFile,
 	},
 	{
 		id:      "omp",
@@ -1011,7 +1010,8 @@ var clientSpecs = []clientProbeSpec{
 			}
 			return paths
 		},
-		inspect: inspectOMP,
+		display: displayPath("~/.omp/agent/models.yml"),
+		file:    "models.yml",
 	},
 	{
 		id:        "claude-desktop",

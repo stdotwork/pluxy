@@ -192,6 +192,7 @@ pub fn read_back(
     let provider = provider_in(&c);
     let packages = st.get("packages").and_then(Value::as_array);
     let registered = packages.is_some_and(|p| p.iter().any(|e| names(e, FOLDER)));
+    let old_names = packages.is_some_and(|p| p.iter().any(|e| names(e, OLD_FOLDER)));
     let legacy = packages.is_some_and(|p| p.iter().any(is_legacy));
     let file_url = c.get("baseUrl").and_then(Value::as_str);
     let key_set = c
@@ -205,7 +206,9 @@ pub fn read_back(
         (Some(_), None) => true,
         _ => false,
     };
-    let state = if !registered {
+    let state = if !registered && old_names {
+        "needs-update"
+    } else if !registered {
         "not-configured"
     } else if adapter_ready
         && url_ok

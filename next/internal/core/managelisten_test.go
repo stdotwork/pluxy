@@ -184,8 +184,7 @@ func TestListenChangeThatTheFileWriteRefusesLeavesNothingOpen(t *testing.T) {
 }
 
 func TestListenChangeReportsToolsThatStillPointAtTheOldAddress(t *testing.T) {
-	home := setTestHome(t)
-	t.Setenv("PATH", t.TempDir())
+	home := connectHome(t)
 	addr := freeLoopbackAddr(t)
 	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
 		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://`+addr+`/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
@@ -197,6 +196,8 @@ func TestListenChangeReportsToolsThatStillPointAtTheOldAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Stop)
+	installClientTools(t, c.Management(), "opencode")
+	t.Setenv("PATH", t.TempDir())
 	e := &listenEnv{c: c, h: c.Management(), ln: newFakeListeners(t, addr), path: path, addr: addr}
 	c.SetListeners(e.ln)
 	c.SetListenAddr(addr)

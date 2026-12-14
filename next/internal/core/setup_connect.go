@@ -703,11 +703,7 @@ func (c *Core) removeAddon(tool string) {
 func (c *Core) toolFilePath(id string) string {
 	spec, _ := clientSpecByID(id)
 	env, home := c.toolEnv(), userHomeDir()
-	switch {
-	case spec.inspect != nil:
-		cfg, _ := spec.inspect(env, home, "")
-		return cfg
-	case spec.file != "":
+	if spec.file != "" {
 		return spec.shown(env, home)
 	}
 	if cfg, ok := ClientSnippetFor(id, "", "", ""); ok && len(cfg.Files) > 0 {
