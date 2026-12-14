@@ -59,7 +59,7 @@ func TestToolDataStaysWhileItsToolIsConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := c.RemovePackage(clientPackages["claude-code"], false)
-	if err == nil || !strings.Contains(err.Error(), "pluxy client disconnect claude-code") {
+	if err == nil || !strings.Contains(err.Error(), "pluxy tool disconnect claude-code") {
 		t.Fatalf("removing the add-on of a connected tool = %v, want it to say the tool is still connected", err)
 	}
 	if _, err := os.Stat(filepath.Join(data, "vault", "backup.json")); err != nil {

@@ -99,9 +99,15 @@ func wordCandidates(prior []string) []string {
 		prior = nil
 	}
 	for i := range commands {
-		w := strings.Fields(commands[i].words)
-		if len(w) > len(prior) && slices.Equal(w[:len(prior)], prior) {
-			out = append(out, w[len(prior)])
+		names := commandNames(&commands[i])
+		if len(prior) == 0 {
+			names = names[:1]
+		}
+		for _, name := range names {
+			w := strings.Fields(name)
+			if len(w) > len(prior) && slices.Equal(w[:len(prior)], prior) {
+				out = append(out, w[len(prior)])
+			}
 		}
 	}
 	return out

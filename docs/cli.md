@@ -102,7 +102,7 @@ command exits 5 and says to start core or to give a key with `--key` or `PLUXY_M
 | 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core). |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
-| 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, `pluxy ext run` of a command its package does not have, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
+| 5 | Not found: a 404 (an ID, name or package core does not have; a coding tool it does not know), `route` for a model no account serves, `pluxy ext run` of a command its package does not have, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
 | 6 | Core refused a change (409, 412 or 422) from a command that changes something (a command that only reads exits 1 for the same refusal), `pluxy init` found the config file already there, or `pluxy` did not install an unverified package because it was not agreed to (no consent flag and no terminal, a question answered no, or a `--sha256` that is not the digest core shows now). Nothing was changed. |
 | 7 | Waiting for a person: a sign-in needs a browser or a code and `--no-wait` was given. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended the command. It prints nothing more, except a note on what to do next where there is one (a sign-in cancelled, `pluxy setup` to carry on), and with `--json` nothing at all. |
@@ -121,7 +121,7 @@ With `--json` the `code` of an error is one of:
 | `code` | Where it comes from |
 | --- | --- |
 | `invalid_request` | The command line is invalid, such as a command name no pluxy or extension command has (exit 2), or a 400 from core |
-| `not_found` | A 404 from core, or a thing pluxy itself did not find: a client tool, a model no account serves, a command of the package `pluxy ext run` names (exit 5) |
+| `not_found` | A 404 from core, or a thing pluxy itself did not find: a coding tool, a model no account serves, a command of the package `pluxy ext run` names (exit 5) |
 | `unauthorized`, `blocked`, `remote_disabled`, `local_only` | Core refused the key or the caller (exit 4) |
 | `conflict`, `in_config`, `refused`, `unserved`, `invalid_config`, `unsupported`, `unverified` | Core, or the package gate, refused a change, or `pluxy init` found its file already there (exit 6; 1 for a command that only reads; 2 for `conflict` from an extension command whose name is in several packages) |
 | `logging_off` | File logging is off (`pluxy log show`, `pluxy log clear`) |
@@ -229,7 +229,7 @@ command, each with `command`, `usage`, `summary`, `flags` (each flag's `name`, t
 its `default` and `usage`; only the flags of that command) and `examples` (`line` and `what`). A
 command that does not take the global flags (`serve`, `init`, `version`, `service ...`,
 `ext new`) has `"global_flags": false` and lists the flags it takes, `--json` and `--config` among them
-where it has them. An older spelling of a command (`pluxy logs`, `pluxy requests`, `pluxy devices`)
+where it has them. An older spelling of a command (`pluxy logs`, `pluxy requests`, `pluxy devices`, `pluxy client`, `pluxy quota-source`)
 still works, and is not listed. It does not ask core, so extension commands are not in it; `pluxy ext
 commands --json` lists those. A name that starts no command exits 2.
 
@@ -342,7 +342,7 @@ With `--json`, `--check` prints the object [`GET /update`](management-api.md#upd
 
 Takes pluxy off this computer, the pluxy of one config file (`--config`, else the config in pluxy's home). It works on this computer's own pluxy, so it takes no `--url` or `--key` and ignores `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`. It lists what it will do, asks `Uninstall pluxy? [y/N]`, then does these in order:
 
-1. **Puts back the coding tools.** Every tool pluxy connected gets its settings back as they were, by [`pluxy client disconnect`](#pluxy-client-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: change the file by hand as the message says, then run it again.
+1. **Puts back the coding tools.** Every tool pluxy connected gets its settings back as they were, by [`pluxy tool disconnect`](#pluxy-tool-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: change the file by hand as the message says, then run it again.
 2. **Removes the extensions**, each with its settings and data, as `pluxy ext remove` does. Accounts stay until step 4.
 3. **Stops pluxy.** When the background service is for this config, it is removed, as [`pluxy service remove`](#pluxy-service-remove) does, which stops it. Otherwise core is asked to stop, as [`pluxy stop`](#pluxy-stop) does. A background service for another config stays and is listed.
 4. **Deletes pluxy's data**: the config file, and the folders `credentials`, `packages`, `state`, `usage` and `logs` beside it, then the folder itself when nothing else is in it. A `credentials_dir` or `packages.dir` that the config puts outside that folder stays and is listed, and so does any other file in the folder. Nothing is deleted when step 3 failed, or when the config cannot be read. Then, unless step 3 failed, it removes the folders named `pluxy-ext-<number>` in the temporary folder whose extension no longer runs (their socket is gone or refuses, and they are over a minute old): a core that was killed instead of stopped leaves them there, while a core that stops removes its own.
@@ -400,7 +400,7 @@ Reload the config file now.
 
 ### `pluxy restart`
 
-Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core finishes the requests it is serving, stops, reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. It prints the address core will answer at, and when that address is a change, that `pluxy client connect --all` points the tools connected with it at the new address. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
+Restart core in place, in the same process, to apply an address or TLS change that waits for a restart ([`POST /restart`](management-api.md#core)). Core finishes the requests it is serving, stops, reads its config file again and answers at the address that file holds; a `-port` or `-listen` given to `pluxy serve` does not carry over. It prints the address core will answer at, and when that address is a change, that `pluxy tool connect --all` points the tools connected with it at the new address. The restart runs the program that runs now: when `pluxy update` has installed another version that core does not run yet (on Windows without the background service), it says so and how to run that version. Core refuses with 409 when another program owns its listening socket (`-listen-fd`, as the desktop app does: restart it there), and with 422 when the config file or its TLS does not load or the saved address cannot be opened; core then keeps running as it is.
 
 ### `pluxy stop`
 
@@ -512,7 +512,7 @@ with its new value. Core's refusal of a name or value is exit 2, with the close 
 is not a setting, and of a setting a CLIProxyAPI `config.yaml` has no place for (409 `conflict`)
 exit 6. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
 
-After a change of `listen`, standard error carries notes on what the new address leaves behind: that the address applied at once or waits for a restart (`pluxy restart` applies it), the coding tools that are not set up for it (`pluxy client connect --all` updates them, T3 Code on this computer included), and that programs pluxy cannot update itself, such as T3 Code on another computer, need the new address.
+After a change of `listen`, standard error carries notes on what the new address leaves behind: that the address applied at once or waits for a restart (`pluxy restart` applies it), the coding tools that are not set up for it (`pluxy tool connect --all` updates them, T3 Code on this computer included), and that programs pluxy cannot update itself, such as T3 Code on another computer, need the new address.
 
 ## Setup and coding tools
 
@@ -536,8 +536,8 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 - **Switch** explains what switching does and asks `Switch to pluxy now? [y/N/c/s]`. `y` runs [`pluxy switch cpa`](#pluxy-switch-cpa-configyaml) on the found setup: its plan, its own confirmation, then the switch. `c` only copies its accounts, keys and settings into pluxy, as [`pluxy import cpa`](#pluxy-import-cpa-configyaml) does, and leaves CLIProxyAPI running. `N` or Enter moves on; `s` records the skip.
 - **Install** numbers the picks, ticks the suggested ones and asks `Install <names>? [Y/n/s, or numbers to change the ticks]`; numbers tick and untick, and the list is shown again. `Y` installs as `pluxy setup apply` does, except that each unverified pick shows its facts and its digest and asks `Install it? [y/N]` of its own (`--unverified` and `--sha256` still decide about unverified packages). With nothing ticked, Enter moves on.
 - **Accounts** asks `Sign in to <provider> now? [Y/n/s]` for each installed provider with no account that can take requests, and runs [`pluxy account add`](#pluxy-account-add-provider) for it (asking which sign-in method first when the provider has several). After each account it says how the pool stands: with two accounts pluxy shares the work between them, with one it asks `Add another <provider> account? [y/N]`.
-- **Tools** asks `Connect <tool>? ... [Y/n/s]` for each installed coding tool that is not set up and that core can connect, and runs [`pluxy client connect`](#pluxy-client-connect-tool); for a tool core cannot connect it names `pluxy client show <tool>`. When no account can take requests yet, it says so before asking.
-- **Done** prints a summary (the pools, the tools that use pluxy, the steps not done), asks the update-check question below when it has not been answered, and asks `Finish setup? [Y/n]`; `Y` ends first-run setup as `pluxy setup done` does, then says what comes next: adding a working account when there is none, starting connected tools again so they read their new settings, and `pluxy client test <tool>` to send one short message through pluxy as that tool would.
+- **Tools** asks `Connect <tool>? ... [Y/n/s]` for each installed coding tool that is not set up and that core can connect, and runs [`pluxy tool connect`](#pluxy-tool-connect-tool); for a tool core cannot connect it names `pluxy tool show <tool>`. When no account can take requests yet, it says so before asking.
+- **Done** prints a summary (the pools, the tools that use pluxy, the steps not done), asks the update-check question below when it has not been answered, and asks `Finish setup? [Y/n]`; `Y` ends first-run setup as `pluxy setup done` does, then says what comes next: adding a working account when there is none, starting connected tools again so they read their new settings, and `pluxy tool test <tool>` to send one short message through pluxy as that tool would.
 
 `s` at a question records the skip for that whole step (`pluxy setup skip`); any other answer that moves on records nothing. Running `pluxy setup` again skips the steps that are done (Switch: the setup was switched or brought across; Install: a provider is installed and running; Accounts: an account of a running provider is not turned off and does not need signing in again; Tools: an installed tool is set up) or skipped, and says so. When a step fails, the walk prints the error and goes on to the next step; a failed sign-in asks again for the same provider. Ctrl-C at a question stops the walk with exit 130 and the end of standard input with exit 1, and a core that cannot be reached or refuses the management key stops it with that error's exit code; running it again carries on where it stopped.
 
@@ -570,7 +570,7 @@ On a terminal, after the picks (in the walk: at Done, also after setup is finish
 3. **Switch**, when a CLIProxyAPI setup is found: does what `--cpa` says; without it, leaves the setup alone and lists `pluxy setup --yes --cpa switch` and `--cpa copy` as choices.
 4. **Install**: installs the `--pick` picks, else the suggested ones not yet installed, as [`pluxy setup apply`](#pluxy-setup-apply) does. An unverified pick is installed only with `--sha256` or `--unverified`; otherwise the step fails and lists `pluxy setup --yes --sha256 <digest>`.
 5. **Accounts**: a sign-in needs a person (a browser, a code or a key), so when no account works yet the step waits and lists `pluxy account add <provider>` for each installed provider, with `--input <name>=<name>` for each value its only sign-in method needs besides a secret, to fill in. [`pluxy account add`](#pluxy-account-add-provider) prints the address or code, or reads a key from standard input.
-6. **Tools**: once an account works, connects every coding tool found that core can connect (or those `--tool` names), as [`pluxy client connect`](#pluxy-client-connect-tool) does. Before that it waits, so a tool is never pointed at a pluxy that cannot answer it.
+6. **Tools**: once an account works, connects every coding tool found that core can connect (or those `--tool` names), as [`pluxy tool connect`](#pluxy-tool-connect-tool) does. Before that it waits, so a tool is never pointed at a pluxy that cannot answer it.
 7. **Done**: when no step waits or failed, ends first-run setup, as [`pluxy setup done`](#pluxy-setup-done) does.
 
 Run it again after doing what it lists: steps that are done stay done. It exits 0 when setup is finished, 7 when a step waits for a person, and 1 when a step failed; a core that cannot be started or reached exits as the [exit codes](#exit-codes) say. Without `--json`, it prints one line a step (`Install: installed Claude (pluxy/claude)`, with `  next: <command>` lines under a step that waits) and what to do last. With `--json`, it prints one object on standard output when it ends:
@@ -580,7 +580,7 @@ Run it again after doing what it lists: steps that are done stay done. It exits 
 | `core` | the core it set up: `url`, `config`; when setup started it, `how` (`service` or `process`), `pid`, `log` (for a process), `starts_at_boot`, and `why` (why it cannot start at boot) |
 | `steps` | one object a step that ran: `step` (`found`, `switch`, `install`, `accounts`, `tools`, `done`), `state`, `text` (what happened, in words), `did` (the picks installed, tools connected or setup brought across), `next` (commands that move it on) and `error` (`code` and `message`, when it failed) |
 | `finished` | whether first-run setup is finished |
-| `next` | the commands to run next, in order: those of the steps that wait or failed, then `pluxy setup --yes`; when setup is finished, `pluxy client test <tool>` for a connected tool |
+| `next` | the commands to run next, in order: those of the steps that wait or failed, then `pluxy setup --yes`; when setup is finished, `pluxy tool test <tool>` for a connected tool |
 
 A step's `state` is `done`, `skipped` (by a person, earlier or with `--cpa skip`), `open` (left as it is, and setup can finish without it), `waiting` (needs a person or a choice before setup can finish) or `failed`.
 
@@ -597,7 +597,7 @@ prints the account that now holds the sign-in, the tool it connected, and any st
 
 ### `pluxy setup scan`
 
-Look for client tools, sign-ins and existing setups again.
+Look for coding tools, sign-ins and existing setups again.
 
 ### `pluxy setup apply`
 
@@ -654,19 +654,21 @@ Undo `pluxy switch cpa`: hand the sign-ins back to CLIProxyAPI, move pluxy to it
 | `--dry-run` | say what switching back would do, and change nothing |
 | `--yes` | switch back without asking |
 
-### `pluxy quota-source`
+### `pluxy outside-tool`
 
-The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
+The address outside tools such as T3 Code read pluxy's quota from (`GET /v0/quota`, [management-api.md](management-api.md#quota-for-outside-tools)), which takes a quota key and no client key, and whether T3 Code on core's computer reads it, with any problem reading its settings. `pluxy quota-source` does the same, as `pluxy quota-source connect` and `disconnect` do what `pluxy outside-tool connect` and `disconnect` do. A tool on another computer gets this address and a key from `pluxy key quota add`; in T3 Code that is Settings, Providers, Usage providers, Add HTTP source.
 
-### `pluxy quota-source connect <tool>`
+### `pluxy outside-tool connect <tool>`
 
 Set up an outside tool on core's machine to read pluxy's quota, with a quota key made for it. Today the tool is `t3code`: core writes the source into T3 Code's `settings.json` (in `$T3CODE_HOME/userdata`, or `~/.t3/userdata`; a core that does not see your shell takes `T3CODE_HOME` from the setting `tools.env`), and T3 Code picks it up by itself. Exits 6 when T3 Code is not installed on core's computer.
 
-### `pluxy quota-source disconnect <tool>`
+### `pluxy outside-tool disconnect <tool>`
 
 Take pluxy out of an outside tool's quota sources and remove the quota key made for it. A source pluxy did not set up stays, and the command exits 6.
 
-### `pluxy client list`
+### `pluxy tool list`
+
+`pluxy client` is the same command under its older name: `pluxy client list`, `show`, `connect`, `disconnect` and `test` take the same flags and give the same output and exit codes.
 
 The coding tools pluxy knows, after core looks for them again (as `pluxy setup scan` does; it waits
 up to ten seconds, then shows the last look's result and says so), in a table of `TOOL`, `NAME`, `FOUND` (whether it is on core's computer), `CONNECTED` (`yes`; `yes, set
@@ -676,18 +678,18 @@ connected starts with, read from its file) and `CONFIG` (its config file). With 
 `{"clients": [...]}`, each tool with `id`, `name`, `found`, `connected`, `connected_by_pluxy`,
 `state` (as `GET /setup` gives it), `model` (left out when not known) and `config`.
 
-### `pluxy client show <tool>`
+### `pluxy tool show <tool>`
 
-Print what to paste into a client tool's config to point it at core, for each tool `pluxy client connect` takes. A tool pluxy does not know exits 5 and names the known ones, as `pluxy client connect`, `disconnect` and `test` exit 5 for it. A `--model` core does not serve exits 1 and names `pluxy model list`, as for `pluxy client connect`.
+Print what to paste into a coding tool's config to point it at core, for each tool `pluxy tool connect` takes. A tool pluxy does not know exits 5 and names the known ones, as `pluxy tool connect`, `disconnect` and `test` exit 5 for it. A `--model` core does not serve exits 1 and names `pluxy model list`, as for `pluxy tool connect`.
 
 | Flag | What it does |
 | --- | --- |
 | `--key-id <value>` | client key ID from pluxy key list to reference |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
-### `pluxy client connect [tool]`
+### `pluxy tool connect [tool]`
 
-Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo` (`grok`, `hermes-agent`, `gemini`, `kilo-cli` and `kilocode` name some of them too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first, and the command says the model the tool starts with. With no account yet, so that core serves no model, a first connect exits 6, writes nothing and says to add an account first. Connecting Claude Code again keeps the models core serves and puts a served one in place of each model core does not serve (by the same tier rule as the first connect), and says which it replaced. A `--model` core does not serve exits 6, writes nothing, and names `pluxy model list`; Claude Code also takes the aliases it resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`, `opusplan`) and the `[1m]` suffix, and for Claude Desktop, which takes only Claude model names, a served model of another family is refused with how to give it a Claude name. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy client disconnect <tool>` puts the files back and removes what connect added. Each tool's files are where the tool itself reads them, honouring its folder variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` for OpenCode, Crush and Kilo CLI, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME` and the others in [the management API](management-api.md#connect-and-disconnect-a-coding-tool)), and the command prints the paths it changed; a core that does not see your shell is told the folders with `pluxy settings set tools.env='{"CODEX_HOME":"/path"}'`.
+Point a coding tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo` (`grok`, `hermes-agent`, `gemini`, `kilo-cli` and `kilocode` name some of them too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first, and the command says the model the tool starts with. With no account yet, so that core serves no model, a first connect exits 6, writes nothing and says to add an account first. Connecting Claude Code again keeps the models core serves and puts a served one in place of each model core does not serve (by the same tier rule as the first connect), and says which it replaced. A `--model` core does not serve exits 6, writes nothing, and names `pluxy model list`; Claude Code also takes the aliases it resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`, `opusplan`) and the `[1m]` suffix, and for Claude Desktop, which takes only Claude model names, a served model of another family is refused with how to give it a Claude name. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy tool disconnect <tool>` puts the files back and removes what connect added. Each tool's files are where the tool itself reads them, honouring its folder variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` for OpenCode, Crush and Kilo CLI, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME` and the others in [the management API](management-api.md#connect-and-disconnect-a-coding-tool)), and the command prints the paths it changed; a core that does not see your shell is told the folders with `pluxy settings set tools.env='{"CODEX_HOME":"/path"}'`.
 
 | Flag | What it does |
 | --- | --- |
@@ -695,11 +697,11 @@ Point a client tool on core's machine at core, in one step: core runs the tool's
 | `--label <value>` | a name for the client key made for the tool (default: the tool's name) |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
-### `pluxy client disconnect <tool>`
+### `pluxy tool disconnect <tool>`
 
-Put back a client tool's settings as they were before pluxy client connect, remove the client key it made and the add-on it installed.
+Put back a coding tool's settings as they were before pluxy tool connect, remove the client key it made and the add-on it installed.
 
-### `pluxy client test <tool>`
+### `pluxy tool test <tool>`
 
 Send one small request through core the way a connected coding tool would. Prints the model that answered, the latency, the account and the reply text; exits 1 when the test request fails.
 
@@ -1204,7 +1206,7 @@ Stop routing to an installed package.
 
 ### `pluxy ext remove <id>`
 
-Remove a package's files, those of its previous version too, the settings it kept (`pluxy ext settings`) and the data it kept in core's `state/tool-data` folder; its accounts stay. A coding-tool add-on whose tool is still connected keeps that data, which holds the settings that `pluxy client disconnect` puts back: the command then says so and fails; disconnect the tool, then remove the package again. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
+Remove a package's files, those of its previous version too, the settings it kept (`pluxy ext settings`) and the data it kept in core's `state/tool-data` folder; its accounts stay. A coding-tool add-on whose tool is still connected keeps that data, which holds the settings that `pluxy tool disconnect` puts back: the command then says so and fails; disconnect the tool, then remove the package again. The settings stay when the config runs an extension with the same ID from `extension.manifest`, which uses them, and under a `config.yaml` for the prompt-cache keeper, so core does not install it again from that file. When the package is removed but its settings are not, the command says so; run it again to remove them.
 
 ### `pluxy ext update [id...]`
 
@@ -1456,7 +1458,7 @@ The quota keys, masked: keys that read pluxy's quota and nothing else.
 
 ### `pluxy key quota add`
 
-Add a key that can only read pluxy's quota, for an outside tool, and print it. Give the tool the address `pluxy quota-source` prints with it.
+Add a key that can only read pluxy's quota, for an outside tool, and print it. Give the tool the address `pluxy outside-tool` prints with it.
 
 | Flag | What it does |
 | --- | --- |

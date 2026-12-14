@@ -14,7 +14,7 @@ common development port. An existing config keeps its `listen` address. Pull req
 A port change takes effect at once. When core opened its own listener and the new port is free, core
 opens the new address, closes the old one and lets running requests finish. When it cannot (a program
 handed core its socket, or the port is in use), the address waits for `pluxy restart`. Coding tools
-still set up for the old address are listed, and one command (`pluxy client connect --all`) or the
+still set up for the old address are listed, and one command (`pluxy tool connect --all`) or the
 panel's "Update tools" button updates them. pluxy does not rewrite those tools by itself, because it
 edits another program's files only when asked. Pull request #1547.
 See [config.md](../config.md#a-first-config) and [management-api.md](../management-api.md).
@@ -70,7 +70,7 @@ serves no chat model does the pool rule apply, and the tools with no provider of
 Pi and the rest) always use it. The provider comes first even where another provider's model would
 rank higher. Pull request #1549.
 
-**Connect refuses a model pluxy does not serve.** `pluxy client connect --model` and the paste text
+**Connect refuses a model pluxy does not serve.** `pluxy tool connect --model` and the paste text
 answer 422 before writing anything, for every tool, because a tool started on an unserved model fails
 on every request. The exception is the aliases a tool resolves itself: Claude Code's `best`, `opus`,
 `sonnet`, `haiku`, `fable` and `opusplan`, with or without `[1m]`. Pull request #1601.

@@ -49,9 +49,9 @@ func TestClientConnectCodexKeepsItsProviderAndListsTheModelsFromAFile(t *testing
 	installClientAddOns(t, base)
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
-	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
+	r := runCLI(t, cliEnv, "tool", "connect", "codex", "--model", "gpt-6.1-sol")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": created\n") || !strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": created\n") {
-		t.Fatalf("pluxy client connect codex: %s", r)
+		t.Fatalf("pluxy tool connect codex: %s", r)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
 	if err != nil {
@@ -99,8 +99,8 @@ func TestClientConnectCodexKeepsItsProviderAndListsTheModelsFromAFile(t *testing
 		t.Fatalf("core refuses the key written for Codex: %d %s", resp.StatusCode, body)
 	}
 
-	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
+	r = runCLI(t, cliEnv, "tool", "disconnect", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": removed\n") || !strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": removed\n") {
-		t.Errorf("pluxy client disconnect codex: %s", r)
+		t.Errorf("pluxy tool disconnect codex: %s", r)
 	}
 }

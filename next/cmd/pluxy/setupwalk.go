@@ -972,7 +972,7 @@ func (w *setupWalk) toolsStep(f walkFacts) error {
 		}
 	}
 	for _, c := range byHand {
-		w.say("pluxy cannot connect %s itself: pluxy client show %s prints what to paste into its settings.\n", w.x.cell(cmpOr(c.Name, c.ID)), w.x.cell(c.ID))
+		w.say("pluxy cannot connect %s itself: pluxy tool show %s prints what to paste into its settings.\n", w.x.cell(cmpOr(c.Name, c.ID)), w.x.cell(c.ID))
 	}
 	return nil
 }
@@ -1053,7 +1053,7 @@ func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 		w.say("Start %s again if they are open, so they read the new settings.\n", w.x.cell(joinNames(used)))
 	}
 	if tools := connectedTools(f.setup); len(tools) > 0 && f.done("accounts") {
-		w.say("pluxy client test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
+		w.say("pluxy tool test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
 	}
 	w.say("pluxy usage events lists the requests your tools send through pluxy.\n")
 }

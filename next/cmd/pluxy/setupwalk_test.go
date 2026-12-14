@@ -511,7 +511,7 @@ func TestSetupWalkConnectsOnlyWhatCanBeConnected(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	wantAll(t, "stdout", out, "pluxy cannot connect OpenCode itself: pluxy client show opencode prints what to paste into its settings.", "Tools using pluxy: none yet.")
+	wantAll(t, "stdout", out, "pluxy cannot connect OpenCode itself: pluxy tool show opencode prints what to paste into its settings.", "Tools using pluxy: none yet.")
 	wantNone(t, "stderr", errOut, "Connect OpenCode")
 	if f.called("POST /setup/clients/claude-code/connect") != 0 {
 		t.Errorf("n connected the tool")

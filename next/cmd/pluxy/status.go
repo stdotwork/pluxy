@@ -44,7 +44,7 @@ func runRestart(x *invocation) error {
 			x.printf("pluxy is restarting and will answer at %s\n", x.cell(r.Listen))
 		}
 		if r.Listen != "" && before.ListenAfterRestart != "" {
-			x.printf("pluxy client connect --all points the tools connected with it at the new address\n")
+			x.printf("pluxy tool connect --all points the tools connected with it at the new address\n")
 		}
 		if update.Installed != "" {
 			x.printf("It restarts as pluxy %s, not as pluxy %s, which is installed. %s\n", x.cell(update.Version), x.cell(update.Installed), runInstalled(update.Restart, x.cell(update.Installed), ""))

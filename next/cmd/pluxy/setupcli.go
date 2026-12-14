@@ -114,7 +114,7 @@ func setupCommands() []command {
 		{
 			words:   "setup scan",
 			routes:  []string{"POST /setup/scan"},
-			summary: "look for client tools, sign-ins and existing setups again",
+			summary: "look for coding tools, sign-ins and existing setups again",
 			run: func(x *invocation) error {
 				var s management.Setup
 				return x.call(http.MethodPost, "/setup/scan", nil, nil, &s, func() {
@@ -175,17 +175,19 @@ func setupCommands() []command {
 			run: runImportCPA,
 		},
 		{
-			words:    "client list",
+			words:    "tool list",
+			aliases:  []string{"client list"},
 			routes:   []string{"POST /setup/scan", "GET /setup", "GET /setup/clients/{id}/paste"},
 			summary:  "the coding tools pluxy knows: whether each is on this computer, whether it is connected, the model it starts with and its config file",
 			readOnly: true,
 			run:      runClientList,
 		},
 		{
-			words:   "client show",
+			words:   "tool show",
+			aliases: []string{"client show"},
 			args:    []string{"tool"},
 			routes:  []string{"GET /setup/clients/{id}/paste"},
-			summary: "print what to paste into a client tool's config to point it at core",
+			summary: "print what to paste into a coding tool's config to point it at core",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.keyID, "key-id", "", "client key ID from pluxy key list to reference")
 				fs.StringVar(&o.model, "model", "", "model the tool starts with, one from pluxy model list (default: the best match)")
@@ -193,11 +195,12 @@ func setupCommands() []command {
 			run: runClientShow,
 		},
 		{
-			words:    "client connect",
+			words:    "tool connect",
+			aliases:  []string{"client connect"},
 			args:     []string{"tool"},
 			optional: true,
 			routes:   []string{"POST /setup/clients/{id}/connect"},
-			summary:  "point a client tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was (pass --all to update every tool that still points at an older address)",
+			summary:  "point a coding tool on core's machine at core: core writes its settings with a key made for it, and keeps the file as it was (pass --all to update every tool that still points at an older address)",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.model, "model", "", "model the tool starts with, one from pluxy model list (default: the best match)")
 				fs.StringVar(&o.label, "label", "", "a name for the client key made for the tool (default: the tool's name)")
@@ -206,14 +209,16 @@ func setupCommands() []command {
 			run: func(x *invocation) error { return runClientConnect(x, "connect") },
 		},
 		{
-			words:   "client disconnect",
+			words:   "tool disconnect",
+			aliases: []string{"client disconnect"},
 			args:    []string{"tool"},
 			routes:  []string{"POST /setup/clients/{id}/disconnect"},
-			summary: "put back a client tool's settings as they were before pluxy client connect",
+			summary: "put back a coding tool's settings as they were before pluxy tool connect",
 			run:     func(x *invocation) error { return runClientConnect(x, "disconnect") },
 		},
 		{
-			words:    "client test",
+			words:    "tool test",
+			aliases:  []string{"client test"},
 			args:     []string{"tool"},
 			routes:   []string{"POST /setup/clients/{id}/test"},
 			summary:  "send one small request through core the way a connected coding tool would",
@@ -404,7 +409,7 @@ func runClientConnectAll(x *invocation) error {
 		x.printf("Updated %s.\n", x.cell(u.Name))
 	}
 	for _, m := range res.Manual {
-		x.eprintf("%s needs a manual update: run pluxy client show %s\n", x.errCell(m.Name), x.errCell(m.ID))
+		x.eprintf("%s needs a manual update: run pluxy tool show %s\n", x.errCell(m.Name), x.errCell(m.ID))
 	}
 	for _, f := range res.Failed {
 		x.eprintf("Could not update %s: %s\n", x.errCell(f.Name), x.errCell(f.Error))
@@ -453,7 +458,7 @@ func runClientConnect(x *invocation, verb string) error {
 			if r.Model != "" {
 				x.printf("%s starts with %s.\n", name, x.cell(r.Model))
 			}
-			x.printf("pluxy keeps the file as it was: pluxy client disconnect %s puts it back.\n", x.cell(r.Client.ID))
+			x.printf("pluxy keeps the file as it was: pluxy tool disconnect %s puts it back.\n", x.cell(r.Client.ID))
 			if r.Model == "" {
 				x.eprintf("pluxy serves no chat model yet, so %s's model was left as it was. Connect again after adding an account that serves one, or pass --model <name>.\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)))
 			}
@@ -725,7 +730,7 @@ func (x *invocation) nextStep(s management.Setup) {
 			}
 			for _, c := range s.Found.Clients {
 				if c.Installed && c.State != "configured" && slices.Contains(core.ClientSnippetTools, c.ID) {
-					return fmt.Sprintf("pluxy client show %s prints what to paste into %s's config; then pluxy setup done ends first-run setup.", c.ID, cmpOr(c.Name, c.ID))
+					return fmt.Sprintf("pluxy tool show %s prints what to paste into %s's config; then pluxy setup done ends first-run setup.", c.ID, cmpOr(c.Name, c.ID))
 				}
 			}
 			return "pluxy setup done ends first-run setup."
@@ -886,7 +891,7 @@ func printSetup(x *invocation, s management.Setup) {
 
 func runClientShow(x *invocation) error {
 	if _, ok := core.ClientSnippetFor(x.args[0], "", "", ""); !ok {
-		return notFoundError{fmt.Sprintf("unknown client tool %q (supported: %s)", x.args[0], strings.Join(core.ClientSnippetTools, ", "))}
+		return notFoundError{fmt.Sprintf("unknown coding tool %q (supported: %s)", x.args[0], strings.Join(core.ClientSnippetTools, ", "))}
 	}
 	q := url.Values{}
 	if x.opts.keyID != "" {

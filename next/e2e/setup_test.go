@@ -320,18 +320,18 @@ func TestCLISetupAndClientShow(t *testing.T) {
 		t.Errorf("pluxy setup: %s", r)
 	}
 
-	r = runCLI(t, cliEnv, "client", "show", "claude-code")
+	r = runCLI(t, cliEnv, "tool", "show", "claude-code")
 	if r.code != 0 || r.stderr != "Replace <client-key> with a client key: core's config file holds them, and \"pluxy key add\" makes another.\nReplace <model-id> with the name of a model your accounts serve: \"pluxy model list\" lists them.\n" {
-		t.Fatalf("pluxy client show claude-code: %s", r)
+		t.Fatalf("pluxy tool show claude-code: %s", r)
 	}
 	if !strings.Contains(r.stdout, base) || !strings.Contains(r.stdout, "ANTHROPIC_BASE_URL") || !strings.Contains(r.stdout, "ANTHROPIC_AUTH_TOKEN") {
-		t.Errorf("pluxy client show claude-code output missing config values:\n%s", r.stdout)
+		t.Errorf("pluxy tool show claude-code output missing config values:\n%s", r.stdout)
 	}
-	if short := runCLI(t, cliEnv, "client", "show", "claude"); short.code != 0 || short.stdout != r.stdout {
-		t.Errorf("pluxy client show claude is not claude-code's:\n%s", short)
+	if short := runCLI(t, cliEnv, "tool", "show", "claude"); short.code != 0 || short.stdout != r.stdout {
+		t.Errorf("pluxy tool show claude is not claude-code's:\n%s", short)
 	}
 	if strings.Contains(r.stdout, managementKey) {
-		t.Errorf("pluxy client show printed the management key!")
+		t.Errorf("pluxy tool show printed the management key!")
 	}
 
 	kr := runCLI(t, cliEnv, "key", "list", "--json")
@@ -344,12 +344,12 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	if kr.code != 0 || json.Unmarshal([]byte(kr.stdout), &keys) != nil || len(keys.Keys) == 0 {
 		t.Fatalf("key list --json: %s", kr)
 	}
-	r = runCLI(t, cliEnv, "client", "show", "claude-code", "--key-id", keys.Keys[0].ID)
+	r = runCLI(t, cliEnv, "tool", "show", "claude-code", "--key-id", keys.Keys[0].ID)
 	if r.code != 0 || !strings.Contains(r.stdout, keys.Keys[0].ID) || strings.Contains(r.stdout, managementKey) || strings.Contains(r.stdout, clientKey) {
-		t.Errorf("client show --key-id: %s", r)
+		t.Errorf("tool show --key-id: %s", r)
 	}
 	if want := "Replace <client-key:" + keys.Keys[0].ID + " (" + keys.Keys[0].Masked + ")> with that key's full value"; !strings.HasPrefix(r.stderr, want) {
-		t.Errorf("client show --key-id stderr: %q, want it to start %q", r.stderr, want)
+		t.Errorf("tool show --key-id stderr: %q, want it to start %q", r.stderr, want)
 	}
 
 	r = runCLI(t, cliEnv, "setup", "--yes", "--json")

@@ -296,7 +296,7 @@ func printSettingsNotes(x *invocation, s settingsNotes, listenSet bool) {
 			connectable = connectable || c.CanConnect
 		}
 		if connectable {
-			x.eprintf("note: these tools are not set up for %s: %s. pluxy client connect --all updates them.\n", x.errCell(s.Listen), strings.Join(names, ", "))
+			x.eprintf("note: these tools are not set up for %s: %s. pluxy tool connect --all updates them.\n", x.errCell(s.Listen), strings.Join(names, ", "))
 		} else {
 			x.eprintf("note: these tools are not set up for %s: %s. Change their settings by hand.\n", x.errCell(s.Listen), strings.Join(names, ", "))
 		}

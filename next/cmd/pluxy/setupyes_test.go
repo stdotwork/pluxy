@@ -77,7 +77,7 @@ func TestSetupYesConnectsToolsAndFinishesOnceAnAccountWorks(t *testing.T) {
 	if st := stepOf(t, rep, "tools"); st.State != stepDone || len(st.Did) != 1 || st.Did[0] != "claude-code" {
 		t.Errorf("tools = %+v", st)
 	}
-	if !rep.Finished || strings.Join(rep.Next, "|") != "pluxy client test claude-code" {
+	if !rep.Finished || strings.Join(rep.Next, "|") != "pluxy tool test claude-code" {
 		t.Errorf("finished %v, next %q", rep.Finished, rep.Next)
 	}
 	if f.called("POST /setup/done") != 1 {

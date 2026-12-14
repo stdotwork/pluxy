@@ -76,12 +76,12 @@ Install a provider and add an account. `./pluxy ext available` lists the provide
 ```
 
 `account add` asks for the API key on standard input. Then print what to put in a coding tool's
-settings (`codex`, `opencode`, `pi` and `omp` work too; `./pluxy client connect claude-code` writes
+settings (`codex`, `opencode`, `pi` and `omp` work too; `./pluxy tool connect claude-code` writes
 the file for you, and does the same for `opencode`, `pi`, `omp`, `codex`, `hermes`, `grok-build`,
 `claude-desktop`, `gemini-cli`, `aider`, `crush` and `kilo`):
 
 ```bash
-./pluxy client show claude-code
+./pluxy tool show claude-code
 ```
 
 Send a request with the client key from `config.json`, and see it counted:
