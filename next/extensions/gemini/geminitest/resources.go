@@ -13,8 +13,6 @@ import (
 	"strings"
 )
 
-// ResourceCall is one call the fake served on an account-bound resource: its method, its path
-// after the API version, and the API key it came with.
 type ResourceCall struct {
 	Method, Path, Key string
 }
@@ -30,7 +28,6 @@ type openUpload struct {
 	data                       []byte
 }
 
-// FileURI is the uri Google gives a file in the Files API.
 const FileURI = "https://generativelanguage.googleapis.com/v1beta/"
 
 var (
@@ -39,17 +36,9 @@ var (
 	batchPath    = regexp.MustCompile(`^(.*?)/(v1beta|v1)/models/([^/:]+):(batchGenerateContent|asyncBatchEmbedContent)$`)
 )
 
-// ResourceCalls lists the resource calls the fake served, oldest first.
-//
-// The fake serves the Gemini API's account-bound resources in the shapes Google documents
-// (https://aistudio.google.com/api-reference/caching.md, files.md, batch-api.md and
-// interactions-api.md): cachedContents, files with resumable and multipart uploads, batches
-// from :batchGenerateContent and :asyncBatchEmbedContent, and Interactions by id. Each resource
-// belongs to the API key that made it. Another key gets 403 PERMISSION_DENIED for a cached
-// content or a file and 404 NOT_FOUND for the rest; a generate or countTokens request whose
-// cachedContent or fileData.fileUri names another key's resource gets the same 403, and an
-// Interactions create whose previous_interaction_id names another key's interaction gets 404.
-// Google does not document these refusals' wording; the fake's is the wording users report:
+// Shapes as Google documents them: https://aistudio.google.com/api-reference/caching.md, files.md,
+// batch-api.md and interactions-api.md.
+// Google does not document the refusals' wording; the fake's is the wording users report:
 // "CachedContent not found (or permission denied)"
 // (https://github.com/langchain-ai/langchain-google/issues/1148), "You do not have permission to
 // access the File {id} or it may not exist."
@@ -170,8 +159,6 @@ func (s *Server) collection(w http.ResponseWriter, r *http.Request, key, collect
 	}
 }
 
-// Hold gives the resource name, such as files/abc or cachedContents/abc, to the API key, as if
-// that key had made it.
 func (s *Server) Hold(key, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -379,7 +366,6 @@ func (s *Server) finish(up *openUpload) map[string]any {
 	return f
 }
 
-// UploadedBytes returns the bytes of the file the fake holds under name.
 func (s *Server) UploadedBytes(name string) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()

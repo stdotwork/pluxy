@@ -17,7 +17,6 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-// openAIBeta is the beta header the Responses WebSocket takes, as the Codex client sends it.
 const openAIBeta = "responses_websockets=2026-02-06"
 
 var (

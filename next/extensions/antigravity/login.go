@@ -165,7 +165,6 @@ type tokenResponse struct {
 	ExpiresIn    int64  `json:"expires_in"`
 }
 
-// A reply without a refresh token keeps oldRefresh: Google sends one only at sign-in.
 func (tr *tokenResponse) credential(data credentialData, oldRefresh string) *protocol.Credential {
 	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: tr.AccessToken, RefreshToken: tr.RefreshToken}
 	if c.RefreshToken == "" {

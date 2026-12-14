@@ -431,7 +431,6 @@ func (c *chatRequest) encode(token, fingerprint string) []byte {
 		m = m.bytes(3, t.encode())
 	}
 	m = m.varint(7, 5)
-	// float64(float32(0.95)) is the top-p the CLI sends, a float32 widened.
 	settings := message{}.varint(1, 1).varint(2, uint64(c.maxTokens)).varint(3, 400).double(5, c.temperature).
 		varint(7, 40).double(8, float64(float32(0.95)))
 	m = m.bytes(8, settings)

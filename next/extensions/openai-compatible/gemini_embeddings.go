@@ -18,8 +18,7 @@ import (
 
 const (
 	maxEmbeddingsTotalValues = 8 << 20
-	// maxEmbeddingsInputs is OpenAI's documented maximum number of inputs in one /v1/embeddings call.
-	maxEmbeddingsInputs = 2048
+	maxEmbeddingsInputs      = 2048
 )
 
 var embeddingBodyChunkSize = 1 << 20

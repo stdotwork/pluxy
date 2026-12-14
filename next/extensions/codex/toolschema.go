@@ -11,33 +11,6 @@ import (
 	"strings"
 )
 
-// The Codex endpoint rejects some JSON Schema forms that clients send in a function tool's
-// parameters, mostly tools from MCP servers. A rejected request fails whole, so these rules
-// rewrite the schema first. Each rule only removes or replaces something the tool's client
-// checks again itself, or states the same constraint in another form:
-//
-//   - A root `anyOf` or `oneOf` union is flattened into a root `object` schema with the object
-//     branches' properties merged and their common `required` fields kept.
-//   - A `pattern`, or a `patternProperties` key, that uses a regular expression construct the
-//     endpoint cannot compile is removed: a Unicode property escape (\p{...}, \P{...}), the
-//     octal NUL escape (\0), or an unescaped lookahead ((?=...), (?!...)) outside a character
-//     class.
-//   - A numeric bound (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`) that is an
-//     integer outside the 64-bit range is removed.
-//   - A property whose `oneOf` or `anyOf` is only distinct `const` branches becomes an `enum`.
-//   - An `array` schema without `items` (and without `$ref`) receives `items: {"type":"string"}`.
-//   - When the tool has `strict: true`, every optional property in any object schema is added to
-//     `required` and its schema is made nullable (null is added to every keyword that limits the
-//     value, or the schema is wrapped in an `anyOf` with a null branch), and every object schema
-//     with `properties` gets `additionalProperties: false`, as OpenAI's strict mode requires. A
-//     schema that cannot be closed without changing what the tool accepts cannot be made strict:
-//     the tool is sent with `strict: false` and none of the strict rewrites. Such a schema either
-//     accepts more than its properties (`additionalProperties` true or a schema, or an object type
-//     without `properties`), or combines its objects with other schemas (an `allOf` of more than
-//     one branch, `if`, `then`, `else`, `not`, `dependentSchemas`, `dependencies`, or `properties`
-//     beside `$ref`, `allOf`, `anyOf` or `oneOf`), where closing each object would refuse input
-//     the combination accepts. A single-branch `allOf` combines nothing and stays closable.
-
 const unionToEnumBranches = 8
 
 var boundKeywords = [...]string{"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"}

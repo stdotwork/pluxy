@@ -159,8 +159,6 @@ func patchResponses(m map[string]any, req llm.Request) {
 	}
 }
 
-// keepTemperature removes a temperature Kimi does not take: it takes 0.6 with thinking off and
-// 1.0 otherwise.
 func keepTemperature(m map[string]any) {
 	t, ok := m["temperature"].(json.Number)
 	if !ok {
@@ -176,8 +174,6 @@ func keepTemperature(m map[string]any) {
 	}
 }
 
-// fixToolTurns drops empty assistant messages and gives each assistant tool call the
-// reasoning_content Kimi requires with it: the latest reasoning before it, or else its own text.
 func fixToolTurns(msgs []any) []any {
 	out := msgs[:0]
 	latest := ""

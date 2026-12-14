@@ -29,9 +29,6 @@ func fixBody(body []byte) ([]byte, error) {
 	return jsonscan.Marshal(m)
 }
 
-// dropEmptyDomains removes an empty allowed_domains or blocked_domains list from each built-in
-// web search tool (type web_search_*). Anthropic refuses an empty list as ambiguous; leaving the
-// field out means the same as the empty list meant to the client: no restriction.
 func dropEmptyDomains(raw json.RawMessage) (json.RawMessage, bool) {
 	var tools []map[string]json.RawMessage
 	if jsonscan.Unmarshal(raw, &tools) != nil {
@@ -63,8 +60,6 @@ func dropEmptyDomains(raw json.RawMessage) (json.RawMessage, bool) {
 
 const toolIDPrefix = "cpa_tid_v1_"
 
-// maxToolID is the longest tool call ID Anthropic takes, and the upstreams that carry a Messages
-// body under their own limits: letters, digits, underscores and hyphens, at most 64.
 const maxToolID = 64
 
 func portableID(id string) bool {

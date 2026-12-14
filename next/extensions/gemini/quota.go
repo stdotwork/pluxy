@@ -120,7 +120,6 @@ type googleErrorDetail struct {
 	} `json:"violations"`
 }
 
-// googleError is the error body Google's APIs answer with (object or single-element array).
 type googleError struct {
 	Error struct {
 		Code    json.RawMessage     `json:"code"`
@@ -216,7 +215,6 @@ func parseGoogleDuration(raw string) (time.Duration, error) {
 	return time.ParseDuration(strings.ToLower(strings.TrimSpace(raw)))
 }
 
-// parseQuotaNumber parses a proto3 JSON int64 (string or number) into a non-negative float64.
 func parseQuotaNumber(raw json.RawMessage) *float64 {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
@@ -374,9 +372,6 @@ func truncateString(s string, max int) string {
 	return s[:max]
 }
 
-// quota returns what is known about the account's limits from its most recent HTTP 429 reply in
-// extension memory: Google offers no quota reading endpoint or rate-limit headers for Gemini API
-// keys or Vertex AI accounts.
 func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	s, err := readSettings(call.Account.Settings)
 	if err != nil {

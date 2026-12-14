@@ -36,45 +36,35 @@ type preset struct {
 
 func ptr(b bool) *bool { return &b }
 
-// presets are the vendors whose API documentation says a Chat request needs shaping, by base URL
-// host. A host not listed gets none, and an account setting always wins over a preset.
-//
 //   - DeepSeek: its messages are system, user, assistant and tool (no developer role), a system or
 //     assistant message's content is a string, and thinking mode with tools needs the reasoning
 //     of earlier turns passed back (https://api-docs.deepseek.com/api/create-chat-completion and
 //     https://api-docs.deepseek.com/guides/thinking_mode).
-//
 //   - Mistral: its messages are system, user, assistant and tool (no developer role), and an
 //     assistant message takes no field other than role, content, tool_calls and prefix, so no
 //     reasoning_content (the SystemMessage and AssistantMessage schemas of
 //     https://docs.mistral.ai/openapi.yaml, both "additionalProperties: false").
-//
 //   - OpenAI: max_tokens on Chat Completions is deprecated and not compatible with o-series
 //     models, which take max_completion_tokens
 //     (https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
-//
 //   - Z.ai and Zhipu: the messages' roles are system, user, assistant and tool (no developer role)
 //     (https://docs.z.ai/api-reference/llm/chat-completion and
 //     https://docs.bigmodel.cn/api-reference/模型-api/对话补全); a developer message sent to Zhipu's GLM
 //     Coding Plan was reported to fail with code 1214 (https://github.com/router-for-me/CLIProxyAPI/issues/7582).
-//
 //   - Moonshot: a thinking model's earlier assistant messages go back as returned, with their
 //     reasoning_content (https://platform.kimi.ai/docs/guide/use-kimi-k2-thinking-model), and a
 //     tool-call message without it is refused with a 400 ("thinking is enabled but
 //     reasoning_content is missing in assistant tool call message",
 //     https://github.com/MoonshotAI/kimi-cli/issues/1616).
-//
 //   - OpenRouter: only for the DeepSeek models it hosts (model ids under deepseek/), which keep
 //     DeepSeek's rule; it takes reasoning_content as a name for reasoning
 //     (https://openrouter.ai/docs/use-cases/reasoning-tokens) and answers 400 to an empty one
 //     (https://github.com/open-webui/open-webui/issues/34177).
-//
 //   - Groq: an assistant message's reasoning is the field reasoning, which its SDK changelog adds
 //     for chat completion assistant messages
 //     (https://console.groq.com/docs/changelog, June 12, 2025), and reasoning_content on one is
 //     refused with a 400 ("property 'reasoning_content' is unsupported",
-//     https://github.com/BerriAI/litellm/issues/47931). It also says messages[].name is refused,
-//     which no setting here covers.
+//     https://github.com/BerriAI/litellm/issues/47931). It also says messages[].name is refused.
 var presets = map[string]preset{
 	"api.deepseek.com": {developerRole: roleSystem, stringContent: ptr(true), passback: ptr(true), reasoningField: llm.ReasoningFieldReasoningContent},
 	"api.groq.com":     {reasoningField: llm.ReasoningFieldReasoning},
@@ -93,41 +83,26 @@ type tierFields struct {
 	candidateCountMax                                                                                                                                   int
 }
 
-// tierHosts are the vendors whose API documentation names a service tier, a verbosity, a hosted
-// web search tool, or a hosted code execution tool in the request, by base URL host and then by
-// the format of the wire. A request from another format carries the client's tier, verbosity or
-// translated hosted tools only to these; any other host gets none of them, since an upstream may
-// refuse a field or tool it does not list (Mistral's Chat request does, with
-// "additionalProperties: false", and the Codex CLI sends a verbosity of its own). A client's own
-// body goes upstream as it came whatever the host. Mistral documents a service_tier of its own,
-// whose values are not checked here, so it is not listed.
-//
 //   - api.openai.com: service_tier and verbosity in the Chat Completions create reference
 //     (https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 //     and service_tier and text.verbosity in the Responses create reference
 //     (https://developers.openai.com/api/reference/resources/responses/methods/create); hosted web
 //     search in OpenAI's web search guide (https://developers.openai.com/api/docs/guides/tools-web-search)
 //     — Responses takes web_search (with filters, user_location and search_context_size), and Chat
-//     Completions takes web_search_options, which the Chat encoder further restricts to specialized
-//     search models (such as gpt-5-search-api) without function tools; hosted code execution
+//     Completions takes web_search_options; hosted code execution
 //     (code_interpreter) in https://developers.openai.com/api/docs/guides/tools-code-interpreter
-//     for Responses only (Chat Completions has no code execution tool), gated by the Responses
-//     encoder to documented models.
+//     for Responses only (Chat Completions has no code execution tool).
 //   - api.anthropic.com: service_tier in the Messages create reference
 //     (https://platform.claude.com/docs/en/api/messages/create), described at
-//     https://platform.claude.com/docs/en/api/service-tiers. Its fast mode needs a beta header this
-//     extension does not add, so the priority tier is not sent. Messages has no verbosity. Hosted
+//     https://platform.claude.com/docs/en/api/service-tiers. Messages has no verbosity. Hosted
 //     web search (web_search_20250305) is documented at
 //     https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool, and hosted
 //     code execution (code_execution_20250825, requiring no beta header) at
-//     https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool; the
-//     Messages encoder gates newly translated tools to the documented Claude model families while
-//     keeping the existing Responses web_search mapping ungated.
+//     https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool.
 //   - generativelanguage.googleapis.com: serviceTier in GenerateContentRequest
 //     (https://ai.google.dev/api/generate-content/generate-content), googleSearch in
 //     https://ai.google.dev/gemini-api/docs/google-search and codeExecution in
-//     https://aistudio.google.com/docs/code-execution (gated by the Gemini encoder to documented
-//     model families without function declarations), and an https image or file URL named in
+//     https://aistudio.google.com/docs/code-execution, and an https image or file URL named in
 //     fileData, which Google fetches itself (https://ai.google.dev/gemini-api/docs/file-input-methods,
 //     15 MB per file, a media type given with it). GenerateContent has no verbosity.
 //   - openrouter.ai: replayed assistant message annotations on Chat Completions
@@ -255,8 +230,6 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 		return out, nil, err
 	}
 	messagesChanged := false
-	// Reasoning is passed back only where DeepSeek takes it: with tools, and with thinking not
-	// turned off. Without tools the API ignores it.
 	fill := sh.passback != nil && *sh.passback && hasTools(top) && !thinkingOff(top)
 	var losses []llm.Loss
 	for i, m := range messages {
@@ -298,8 +271,6 @@ func shapeChat(body []byte, s settings) ([]byte, []llm.Loss, error) {
 				}
 			}
 		case fill && !hasText(m["reasoning_content"]) && !hasText(m["reasoning"]):
-			// DeepSeek answers 400 to an earlier assistant turn without reasoning_content. One
-			// space is the least it takes; the model gets a blank reasoning chain for the turn.
 			blank := llm.ReasoningFieldReasoningContent
 			if sh.reasoningField != "" {
 				blank = sh.reasoningField

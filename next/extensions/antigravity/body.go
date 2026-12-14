@@ -88,8 +88,6 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 		losses = applyClaudeThinking(inner, req, meta, losses)
 	}
 	if claude {
-		// Claude on Cloud Code checks function calls against their declarations only in VALIDATED
-		// mode.
 		setFunctionCallingMode(inner, "VALIDATED")
 	} else {
 		functionResponsesAsModel(inner)
@@ -334,8 +332,6 @@ func setFunctionCallingMode(inner map[string]json.RawMessage, mode string) {
 	inner["toolConfig"], _ = json.Marshal(tc)
 }
 
-// functionResponsesAsModel gives each turn that holds only function responses the model role, the
-// way Cloud Code's Gemini models take tool results from Antigravity.
 func functionResponsesAsModel(inner map[string]json.RawMessage) {
 	var turns []map[string]json.RawMessage
 	if json.Unmarshal(inner["contents"], &turns) != nil {
@@ -364,8 +360,6 @@ func functionResponsesAsModel(inner map[string]json.RawMessage) {
 	}
 }
 
-// Cloud Code refuses a request that ends with a model turn ("Requests ending with a model turn are
-// not supported").
 func userBoundaries(inner map[string]json.RawMessage) {
 	var turns []map[string]json.RawMessage
 	if json.Unmarshal(inner["contents"], &turns) != nil || len(turns) == 0 {

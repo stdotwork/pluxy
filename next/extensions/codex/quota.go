@@ -213,8 +213,6 @@ type usageWindow struct {
 	LimitWindowSeconds number `json:"limit_window_seconds"`
 }
 
-// number is a JSON number or a string holding one, as the usage endpoint gives its amounts; ok is
-// false for anything else.
 type number struct {
 	v  float64
 	ok bool

@@ -22,14 +22,10 @@ const maxEmbeddingsTotalValues = 8 << 20
 
 var embeddingBodyChunkSize = 1 << 20
 
-// maxGeminiEmbedBatch is Google's per-request limit on Gemini API batchEmbedContents.
 const maxGeminiEmbedBatch = 100
 
-// maxVertexPredictBatch is Google's per-request limit on Vertex AI :predict text embeddings
-// for models that accept batched instances (such as text-embedding-005).
 const maxVertexPredictBatch = 250
 
-// maxEmbeddingsInputs is OpenAI's documented maximum number of inputs in one /v1/embeddings call.
 const maxEmbeddingsInputs = 2048
 
 type embeddingsRequest struct {
@@ -89,16 +85,11 @@ type openAIEmbeddingUsage struct {
 	TotalTokens  int64 `json:"total_tokens"`
 }
 
-// isVertexEmbedContentModel reports whether a Vertex AI model uses :embedContent rather than
-// :predict (Google's Vertex AI multimodal embeddings docs use :embedContent for gemini-embedding-2).
 func isVertexEmbedContentModel(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
 	return m == "gemini-embedding-2" || strings.HasPrefix(m, "gemini-embedding-2-")
 }
 
-// vertexPredictBatchSize returns the per-request instance limit for a Vertex AI :predict model.
-// Google's Vertex AI text embeddings reference states: "For gemini-embedding-001, each request
-// can only include a single input text." Other Vertex text embedding models accept up to 250.
 func vertexPredictBatchSize(model string) int {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if m == "gemini-embedding-001" || strings.HasPrefix(m, "gemini-embedding-001-") {

@@ -120,7 +120,6 @@ func refresh(ctx context.Context, call sdk.RefreshCall) (*protocol.Credential, e
 			return nil, ctx.Err()
 		}
 		if f.status == http.StatusUnauthorized || f.status == http.StatusForbidden {
-			// Kimi answers a refused refresh token with 401 or 403 rather than invalid_grant.
 			return nil, &llm.Error{Code: llm.CodeAuth, Message: "Kimi refused the refresh token; log in again", Status: f.status, Scope: llm.ScopeCredential}
 		}
 		return nil, tokenError(f)
@@ -144,8 +143,6 @@ func (tr *tokenResponse) requireToken() error {
 	return nil
 }
 
-// credential builds a credential from a token reply. A reply without a refresh token keeps
-// oldRefresh: Kimi does not always rotate it.
 func (tr *tokenResponse) credential(deviceID, oldRefresh string) *protocol.Credential {
 	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: tr.AccessToken, RefreshToken: tr.RefreshToken}
 	if c.RefreshToken == "" {

@@ -8,8 +8,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// fastBeta is the beta Anthropic requires with "speed": "fast" (fast mode); without it Anthropic
-// refuses the speed field.
 const fastBeta = "fast-mode-2026-02-01"
 
 func isFast(body []byte, betas string) bool {

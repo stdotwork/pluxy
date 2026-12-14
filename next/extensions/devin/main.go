@@ -162,7 +162,6 @@ func setHeaders(h http.Header, token string) {
 	h.Set("Authorization", "Basic "+token+"-"+token)
 	h.Set("Connect-Protocol-Version", "1")
 	h.Set("Accept", "*/*")
-	// An empty User-Agent keeps Go from sending its own, as the CLI sends none.
 	h["User-Agent"] = []string{""}
 }
 
@@ -498,9 +497,6 @@ func (r *relay) finish() error {
 	return r.send(llm.Event{Type: llm.EventFinish, Finish: f, Usage: r.usage.llm()})
 }
 
-// merge adds a usage message: 2 input tokens not read from a cache, 3 output tokens, 4 tokens
-// written to a cache, 5 read from one. A later non-zero count replaces an earlier one. Devin's
-// protobuf leaves zero counts out, so a usage message reports every count, zero when left out.
 func (u *usage) merge(b []byte) {
 	fields, err := parseFields(b)
 	if err != nil {

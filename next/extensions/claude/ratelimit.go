@@ -30,8 +30,6 @@ const (
 	hRepresentative  = "Anthropic-Ratelimit-Unified-Representative-Claim"
 )
 
-// maxLimitWait is the longest window Anthropic has (7 days) plus an hour for clock skew. A later
-// reset is a billing boundary, not a rate limit to wait out.
 const maxLimitWait = 7*24*time.Hour + time.Hour
 
 func rateLimit(h http.Header, body []byte, modelLevelCooling bool, now time.Time) (code, scope string, wait time.Duration, window int64) {
@@ -100,9 +98,6 @@ func limitStatus(h http.Header, name string) string {
 
 func windowAllowed(s string) bool { return s == "allowed" || s == "allowed_warning" }
 
-// overageOrModelOnly reports whether a refusal is of only overage or a model's own 7-day window
-// while the shared windows still have room: allowed, or left out of the reply where Anthropic
-// leaves them out when it did not evaluate them.
 func overageOrModelOnly(h http.Header, unified, s5h, s7d, s7dOI string) bool {
 	if s5h == "rejected" || s7d == "rejected" {
 		return false
@@ -132,10 +127,6 @@ func utilizationHealthy(raw string) bool {
 	return err == nil && !math.IsNaN(u) && !math.IsInf(u, 0) && u >= 0 && u < 1
 }
 
-// perMinuteLimit reports a refusal of one of the per-minute limits, which has no window: the
-// body is exactly one of Anthropic's per-minute messages (letter case and surrounding spaces
-// aside), no quota status header has a value, and there is one Retry-After within the limits.
-// Then the aggregate reset, which may be hours away, is not waited for.
 func perMinuteLimit(h http.Header, body []byte, now time.Time) bool {
 	var e struct {
 		Error struct {

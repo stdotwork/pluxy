@@ -20,16 +20,13 @@ import (
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
-// maxGeminiInlineRequestBytes is Google's documented 20 MB total request size limit for inline
-// audio data (https://ai.google.dev/gemini-api/docs/audio#inline-audio).
+// 20 MB total request size limit for inline audio data: https://ai.google.dev/gemini-api/docs/audio#inline-audio
 var maxGeminiInlineRequestBytes = 20 * 1000 * 1000
 
 var audioBinaryChunkSize = 768 << 10
 
 var audioTextChunkSize = 1 << 20
 
-// defaultGeminiPCMRate is Google's documented sample rate for Gemini TTS linear 16-bit PCM output
-// (24 kHz, mono, 16-bit signed little-endian).
 const defaultGeminiPCMRate = 24000
 
 var openAIToGeminiTTSVoices = map[string]string{
@@ -47,9 +44,7 @@ var openAIToGeminiTTSVoices = map[string]string{
 	"verse":   "Puck",
 }
 
-// supportedGeminiAudioMIMEs lists the audio MIME types documented by Google's audio understanding
-// page (https://ai.google.dev/gemini-api/docs/audio#supported-formats), plus common aliases
-// normalized to Google's documented spelling.
+// Audio MIME types: https://ai.google.dev/gemini-api/docs/audio#supported-formats
 var supportedGeminiAudioMIMEs = map[string]string{
 	"audio/wav":    "audio/wav",
 	"audio/x-wav":  "audio/wav",

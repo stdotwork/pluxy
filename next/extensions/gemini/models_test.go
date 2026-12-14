@@ -253,9 +253,7 @@ func TestListModelsFromUpstreamPagination(t *testing.T) {
 	}
 }
 
-// The fake's list holds the fields Google documents for publishers.models.list and PublisherModel
-// (publisherModels, nextPageToken, name, versionId, openSourceCategory, launchStage,
-// publisherModelTemplate): https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1beta1/publishers.models
+// Fields as Google documents them for publishers.models.list and PublisherModel: https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1beta1/publishers.models
 func TestListModelsVertexFromGoogle(t *testing.T) {
 	for _, kind := range []string{kindVertexSA, kindVertexKey} {
 		t.Run(kind, func(t *testing.T) {

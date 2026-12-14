@@ -10,13 +10,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// integralArguments rewrites the arguments of one function call the model made so a number the
-// request's tool schema declares integer, written with a zero fraction (2500.0), is an integer
-// (2500). Gemini sends a call's arguments as a protobuf Struct, whose numbers are doubles, so an
-// integer parameter comes back with a fraction. Only a property the schema itself declares
-// integer is touched, in nested objects (properties) and array items; a number, a schema the
-// request does not hold (a $ref, say), a value with a fraction, and one beyond 2^53 are left as
-// they are, and every other byte and the key order stay as they came.
 func integralArguments(args []byte, schema json.RawMessage) []byte {
 	if !json.Valid(args) {
 		return args
