@@ -118,21 +118,118 @@ export function bestServed(served: readonly string[], own: readonly string[] = [
 const TIERS: readonly Role[] = ["fable", "opus", "sonnet", "haiku"];
 const DEFAULT_MODELS = fresh().models;
 
+const isLetter = (code: number) => (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+const isDigit = (code: number) => code >= 48 && code <= 57;
+
+function hasAlphaWord(s: string, word: string): boolean {
+  for (let i = 0; i < s.length; ) {
+    const start = s.indexOf(word, i);
+    if (start < 0) return false;
+    const end = start + word.length;
+    if (
+      (start === 0 || !isLetter(s.charCodeAt(start - 1))) &&
+      (end === s.length || !isLetter(s.charCodeAt(end)))
+    ) {
+      return true;
+    }
+    i = start + 1;
+  }
+  return false;
+}
+
+interface TierRank {
+  version: number[];
+  date: number;
+  length: number;
+}
+
+function parseTierRank(id: string): TierRank {
+  const lower = id.toLowerCase();
+  const version: number[] = [];
+  let date = 0;
+  for (let i = 0; i < lower.length; ) {
+    if (!isDigit(lower.charCodeAt(i))) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < lower.length && isDigit(lower.charCodeAt(j))) j++;
+    if (j < lower.length && isLetter(lower.charCodeAt(j))) {
+      i = j;
+      continue;
+    }
+    const seg = lower.slice(i, j);
+    if (seg.length <= 9) {
+      const n = Number(seg);
+      if (seg.length === 8 && seg.startsWith("20")) {
+        if (n > date) date = n;
+      } else if (version.length < 3) {
+        version.push(n);
+      }
+    }
+    i = j;
+  }
+  return { version, date, length: id.length };
+}
+
+function betterTierRank(a: TierRank, b: TierRank): boolean {
+  const n = Math.max(a.version.length, b.version.length);
+  for (let i = 0; i < n; i++) {
+    const av = a.version[i] ?? 0;
+    const bv = b.version[i] ?? 0;
+    if (av !== bv) return av > bv;
+  }
+  if ((a.date === 0) !== (b.date === 0)) return a.date === 0;
+  if (a.date !== b.date) return a.date > b.date;
+  return a.length < b.length;
+}
+
+function bestTierModel(role: Role, pool: readonly string[]): string | undefined {
+  let best: string | undefined;
+  let bestRank: TierRank | undefined;
+  for (const id of pool) {
+    const lower = id.toLowerCase();
+    if (!lower.includes("claude") || !hasAlphaWord(lower, role)) continue;
+    const rank = parseTierRank(id);
+    if (!bestRank || betterTierRank(rank, bestRank)) {
+      best = id;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
 export function withServedModels(f: Form, served: readonly string[], own: readonly string[] = []): Form {
   const best = bestServed(served, own);
   if (!best) return f;
+  const ownChat = own.filter((m) => !NOT_CHAT.test(m));
+  const pool = ownChat.length > 0 ? ownChat : served.filter((m) => !NOT_CHAT.test(m));
   const named = TIERS.filter((r) => f.models[r].trim() !== "");
-  const live = named.filter((r) => served.includes(bare(f.models[r])));
-  const gap = (a: Role, b: Role) => Math.abs(TIERS.indexOf(a) - TIERS.indexOf(b));
   const models = { ...f.models };
+  const live: Role[] = [];
   let changed = false;
+  for (const role of named) {
+    if (f.models[role].trim() !== DEFAULT_MODELS[role]) {
+      if (served.includes(bare(f.models[role]))) live.push(role);
+      continue;
+    }
+    const picked = bestTierModel(role, pool);
+    if (picked) {
+      if (picked !== models[role]) {
+        models[role] = picked;
+        changed = true;
+      }
+      live.push(role);
+    }
+  }
+  const gap = (a: Role, b: Role) => Math.abs(TIERS.indexOf(a) - TIERS.indexOf(b));
   for (const role of named) {
     if (live.includes(role) || f.models[role].trim() !== DEFAULT_MODELS[role]) continue;
     const near = live.reduce<Role | undefined>(
       (n, r) => (!n || gap(r, role) < gap(n, role) ? r : n),
       undefined,
     );
-    models[role] = near ? bare(f.models[near]) : best;
+    models[role] = near ? bare(models[near]) : best;
     changed = true;
   }
   return changed ? { ...f, models } : f;
