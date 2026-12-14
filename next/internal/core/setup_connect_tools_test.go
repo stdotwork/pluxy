@@ -611,7 +611,7 @@ func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
 		c.setup.scannedAt = &t0
 	}
 	c.setup.found.Clients = []management.SetupClient{
-		{ID: "codex", Name: "Codex CLI", Installed: true, Config: "~/.codex/config.toml", State: stateNotConfigured},
+		{ID: "codex", Name: "Codex", Installed: true, Config: "~/.codex/config.toml", State: stateNotConfigured},
 		{ID: "pi", Name: "Pi", Installed: true, Config: "~/.pi/agent/settings.json", State: stateNotConfigured},
 	}
 	c.setup.mu.Unlock()

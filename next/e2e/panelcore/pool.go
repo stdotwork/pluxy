@@ -75,7 +75,7 @@ var (
 	poolGeminiModels      = []any{modelPro, modelFlash}
 	poolAntigravityModels = []any{"antigravity-demo-gemini", "antigravity-demo-claude"}
 	poolXAIModels         = []any{"grok-demo"}
-	poolKeyLabels         = []string{"Claude Code", "Codex CLI", "OpenCode"}
+	poolKeyLabels         = []string{"Claude Code", "Codex", "OpenCode"}
 )
 
 type poolAccount struct {

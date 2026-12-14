@@ -19,8 +19,8 @@ const (
 )
 
 var cliFileLogin = protocol.LoginMethod{
-	Method: cliFileMethod, Kind: protocol.LoginAPIKey, Access: protocol.AccessSubscription, Label: "Copy a Codex CLI sign-in", More: true,
-	About:  "Paste the auth.json of a Codex CLI that is signed in already, such as one on another computer. pluxy uses a copy; Codex keeps its own.",
+	Method: cliFileMethod, Kind: protocol.LoginAPIKey, Access: protocol.AccessSubscription, Label: "Copy a Codex sign-in", More: true,
+	About:  "Paste the auth.json of a Codex that is signed in already, such as one on another computer. pluxy uses a copy; Codex keeps its own.",
 	Inputs: []protocol.LoginInput{{Name: cliFileInput, Label: "auth.json from Codex", Secret: true}},
 	File:   &protocol.LoginFile{Import: "codex", Input: cliFileInput},
 }

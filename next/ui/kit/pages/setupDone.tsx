@@ -16,7 +16,6 @@ import {
   stepsFor,
 } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
-import { toolName } from "./tools.helpers";
 
 const t = strings("setupDone", {
   ready: "pluxy is ready",
@@ -170,7 +169,7 @@ export function DoneStep(props: { nav: SetupNav }) {
     (step): step is Exclude<StepId, "found" | "done"> =>
       step !== "found" && step !== "done" && !stepDone(step, facts),
   );
-  const tools = s.connected.map(toolName);
+  const tools = s.connected.map((c) => c.name);
   return (
     <StepScreen
       step="done"

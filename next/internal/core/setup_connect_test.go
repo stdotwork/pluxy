@@ -1056,3 +1056,19 @@ func TestInspectionSeparatesARefusedFileFromAnAddOnThatCannotRun(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectNamesCodexByItsProductName(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, reply, body := connectCall(t, h, "connect", "codex")
+	if code != http.StatusOK || reply.Client.Name != "Codex" || reply.Key == nil || reply.Key.Label != "Codex" {
+		t.Errorf("connect codex = %d %s, want Codex as its name and its key's label", code, body)
+	}
+	if name := ClientToolName("codex-cli"); name != "Codex" {
+		t.Errorf("ClientToolName(codex-cli) = %q, want Codex", name)
+	}
+}
