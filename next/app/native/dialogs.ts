@@ -16,6 +16,7 @@ import { dirname, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { MARKER_FILE, PROFILE_FILE } from "./admission";
 import { coreProblems, coreSource, sentinelProblems, startSentinel, stopSentinel } from "./core-steps";
+import { type Probe, stepOf } from "./evidence";
 import { DISPOSABLE_RUNNER, onDisposableRunner } from "./runner";
 
 const app = resolvePath(import.meta.dir, "..");
@@ -180,8 +181,7 @@ async function coreRun(
   };
   console.log(`dialogs: core run: running ${bin}`);
   const proc = spawn(bin, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-  // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field in core-steps.ts
-  const steps = new Map<string, any>();
+  const steps = new Map<string, unknown>();
   const onLine = (line: string) => {
     console.log(`  core | ${line}`);
     const m = /^native-test: (\S+) (.*)$/.exec(line);
@@ -224,12 +224,6 @@ async function coreRun(
   if (platform === "windows") rmSync(home, { recursive: true, force: true });
   return { problems, steps: steps.size };
 }
-
-type Probe = { internals?: boolean; calls: Record<string, { ok: boolean; detail: string }> } & Record<
-  string,
-  // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
-  any
->;
 
 /** Attached without stopping the process for good (`-pv`, noninvasive); symbols from the app's folder, where
  * the debug build leaves its PDB. */
@@ -330,8 +324,7 @@ async function main(): Promise<number> {
 
     console.log(`dialogs: running ${bin}`);
     const proc = spawn(bin, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
-    // biome-ignore lint/suspicious/noExplicitAny: the app's JSON evidence, checked field by field below
-    const steps = new Map<string, any>();
+    const steps = new Map<string, unknown>();
     const order: string[] = [];
     const reached: string[] = [];
     const onLine = (line: string) => {
@@ -394,7 +387,7 @@ async function main(): Promise<number> {
     for (const [cmd, c] of Object.entries(main?.calls ?? {}))
       if (cmd !== "connection_get")
         check(`main ${cmd}`, !/not allowed/i.test(c.detail), `the window was refused ${cmd}: ${c.detail}`);
-    check("status", steps.get("status")?.status === 200, "core's status did not come through");
+    check("status", stepOf(steps, "status")?.status === 200, "core's status did not come through");
 
     const commands = [
       ...readFileSync(join(tauri, "src", "command_names.rs"), "utf8").matchAll(/^\s+"(\w+)",$/gm),
@@ -403,13 +396,13 @@ async function main(): Promise<number> {
     check("page ipc", page?.internals, "the page webview has no IPC, so the probe proves nothing");
     const pageUrl = platform === "windows" ? "http://pluxy-page.localhost/" : "pluxy-page://localhost/";
     check("page url", page?.url === pageUrl, `the page webview shows ${page?.url}`);
+    const area = page?.area;
+    const placed = page?.placed;
     const near = (a?: number, b?: number) => a !== undefined && b !== undefined && Math.abs(a - b) <= 2;
     check(
       "page area",
-      page?.area &&
-        page?.placed &&
-        (["x", "y", "width", "height"] as const).every((k) => near(page.area[k], page.placed[k])),
-      `the page webview is at ${JSON.stringify(page?.placed)}, the page area at ${JSON.stringify(page?.area)}`,
+      area && placed && (["x", "y", "width", "height"] as const).every((k) => near(area[k], placed[k])),
+      `the page webview is at ${JSON.stringify(placed)}, the page area at ${JSON.stringify(area)}`,
     );
     for (const cmd of [...commands, ...pluginCommands()])
       check(`page tried ${cmd}`, page?.calls?.[cmd], `the page's probe did not try ${cmd}`);
@@ -528,26 +521,26 @@ async function main(): Promise<number> {
         },
       ],
     ] as const) {
-      const value = steps.get(step);
+      const value = stepOf(steps, step);
       check(
         step,
         value && Object.entries(want).every(([k, w]) => value[k] === w),
-        `${step} evidence missing or wrong: ${JSON.stringify(value)}`,
+        `${step} evidence missing or wrong: ${JSON.stringify(steps.get(step))}`,
       );
     }
-    check("ingress", steps.get("ingress")?.control === true, "the native ingress check did not finish");
+    check("ingress", stepOf(steps, "ingress")?.control === true, "the native ingress check did not finish");
 
     check(
       "confirmations",
-      steps.get("confirmations")?.passed === true,
+      stepOf(steps, "confirmations")?.passed === true,
       "native confirmation checks did not complete",
     );
     check(
       "confirmation close box",
-      steps.get("confirmations")?.close_box === true,
+      stepOf(steps, "confirmations")?.close_box === true,
       "the confirmation's close box was not checked",
     );
-    const gone = steps.get("owner_gone");
+    const gone = stepOf(steps, "owner_gone");
     for (const field of ["entry_closed", "free_again", "connection_unchanged"])
       check(
         `owner gone ${field}`,
@@ -555,7 +548,7 @@ async function main(): Promise<number> {
         `key entry with its window gone: ${JSON.stringify(gone)}`,
       );
 
-    const entry = steps.get("keyentry");
+    const entry = stepOf(steps, "keyentry");
     for (const field of [
       "good",
       "bad_preserved",
@@ -567,8 +560,10 @@ async function main(): Promise<number> {
     ])
       check(`keyentry ${field}`, entry?.[field] === true, `native key entry did not prove ${field}`);
     if (platform === "windows") {
-      const uia = steps.get("uia");
-      console.log(`dialogs: UI Automation path to the key entry: ${(uia?.path ?? []).join(" > ")}`);
+      const uia = stepOf(steps, "uia");
+      console.log(
+        `dialogs: UI Automation path to the key entry: ${(Array.isArray(uia?.path) ? uia.path : []).join(" > ")}`,
+      );
       check(
         "uia password field",
         uia?.found === true && uia?.is_edit === true && uia?.is_password === true,
@@ -581,7 +576,7 @@ async function main(): Promise<number> {
       );
     }
 
-    const rotation = steps.get("rotation");
+    const rotation = stepOf(steps, "rotation");
     const wanted: Record<string, unknown> = {
       refused: true,
       control: true,
@@ -619,7 +614,7 @@ async function main(): Promise<number> {
     );
     check("native input", inputs.length > 0, `no native input was sent: ${JSON.stringify(input)}`);
 
-    const closed = steps.get("closed");
+    const closed = stepOf(steps, "closed");
     check("closed tray", closed?.tray === true, "the app has no tray icon");
     check(
       "closed webviews",

@@ -67,6 +67,7 @@ const GONE = "core does not store this theme any more";
 
 export class ThemeState {
   private builtIns: Offered[];
+  private firstBuiltIn: Offered;
   private builtInFiles = new Map<string, unknown>();
   private stored: StoredTheme[] = [];
   private files = new Map<string, Read>();
@@ -99,6 +100,9 @@ export class ThemeState {
       this.builtInFiles.set(r.theme.id, raw);
       return [{ theme: r.theme, builtIn: true, warnings: r.warnings }];
     });
+    const [firstBuiltIn] = this.builtIns;
+    if (!firstBuiltIn) throw new Error("no built-in theme is valid");
+    this.firstBuiltIn = firstBuiltIn;
     this.choices = {
       ...readChoices(this.readJSON<unknown>(PREF_CHOICES, {})),
       safe: host.prefs.get(PREF_SAFE) === "1",
@@ -190,8 +194,7 @@ export class ThemeState {
     return (
       this.builtIns.find((o) => o.theme.id === this.themeId) ??
       this.usable(this.themeId)?.offered ??
-      // biome-ignore lint/style/noNonNullAssertion: the built-in themes are never empty
-      this.builtIns[0]!
+      this.firstBuiltIn
     );
   }
 
