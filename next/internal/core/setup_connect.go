@@ -472,7 +472,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 			return management.ClientConnection{}, fileError(err)
 		}
 	}
-	if err := c.requireModel(ctx, id, client.Name, model); err != nil {
+	if err := c.requireModel(ctx, id, client.Name, model, rec != nil); err != nil {
 		return management.ClientConnection{}, err
 	}
 	_, had := c.cur.Load().pkgs[clientPackages[id]]
