@@ -779,7 +779,9 @@ back.
   `claude_desktop_config.json` and gateway profile in `~/.config/Claude-3p` (the folders of macOS and
   Windows in `found.clients[].config`). When the tool's folder does not exist yet (the tool has not
   run on the machine), its add-on makes it, private to the user. Every other setting in the file stays as written;
-  settings that would send another credential are taken out.
+  settings that would send another credential are taken out. A file connect writes is readable by its
+  owner only, since it holds the key; disconnect gives it back the mode it had before, unless it was
+  given another mode since.
 - Codex keeps its built-in provider, so its earlier conversations stay listed and can be resumed:
   the connect sets `openai_base_url` to core's address and the model in `config.toml`, and turns
   `auth.json` to API-key mode with the tool's client key, keeping the ChatGPT sign-in it holds there
