@@ -209,6 +209,7 @@ func TestGlancePools(t *testing.T) {
 				protocol.QuotaLimit{ID: "z_lim", Label: "Z", UsedPercent: num(20)},
 				protocol.QuotaLimit{ID: "a_lim", Label: "A", UsedPercent: num(20)},
 				protocol.QuotaLimit{ID: "tight", Label: "Tight", UsedPercent: num(85), ResetsAt: soon},
+				protocol.QuotaLimit{ID: "extra_usage", Label: "Extra usage", UsedPercent: num(95), Paid: true},
 			),
 		},
 		{
