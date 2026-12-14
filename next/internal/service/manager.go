@@ -23,7 +23,7 @@ type Manager interface {
 	BootTip() string
 }
 
-var ErrUnsupported = errors.New("pluxy's background service runs on Linux with systemd and on Windows; on this system run pluxy serve under your own service manager")
+var ErrUnsupported = errors.New("pluxy's background service runs on Linux with systemd, on macOS with launchd and on Windows; on this system run pluxy serve under your own service manager")
 
 func New(getenv func(string) string) (Manager, error) { return newManager(getenv) }
 
