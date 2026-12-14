@@ -70,6 +70,9 @@ type opts struct {
 	requestID                                      string
 	session                                        string
 	ifMatch, label, errorCode, health, fields      string
+	maxAge, bucket, pkg, location, requestTrace    string
+	buckets                                        int
+	quotaOnly, cancel                              bool
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -113,6 +116,8 @@ var commands = []command{
 		run: runConfigRestore},
 	{words: "config validate", args: []string{"file"}, routes: []string{"POST /config/validate"}, summary: "check a config file without saving it; - reads standard input",
 		run: runConfigValidate},
+	{words: "config apply", ifMatch: true, args: []string{"file"}, routes: []string{"PUT /config"}, summary: "replace the config file with this document and apply it; - reads standard input",
+		run: runConfigApply},
 	{words: "settings list", args: []string{"group"}, optional: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
 		summary: "every setting by its config.json name, with its value, default, type and what it does; a group such as routing shows only its settings",
 		run:     runSettings},
@@ -139,15 +144,18 @@ var commands = []command{
 		run: runKeyRemove},
 	{words: "key quota list", routes: []string{"GET /quota-keys"}, summary: "the quota keys, masked: keys that read pluxy's quota and nothing else",
 		run: runQuotaKeyList},
-	{words: "key quota add", routes: []string{"POST /quota-keys"}, summary: "add a key that can only read pluxy's quota, for an outside tool, and print it",
+	{words: "key quota add", ifMatch: true, routes: []string{"POST /quota-keys"}, summary: "add a key that can only read pluxy's quota, for an outside tool, and print it",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.label, "label", "", "a name for the key, such as the tool that reads with it")
 		},
 		run: runQuotaKeyAdd},
+	{words: "key quota set", ifMatch: true, args: []string{"id", "label=name"}, routes: []string{"PATCH /quota-keys/{id}"},
+		summary: "name a quota key: label=t3code, or label=null for none",
+		run:     runQuotaKeySet},
 	{words: "key quota show", args: []string{"id"}, routes: []string{"POST /quota-keys/{id}/reveal"},
 		summary: "print a quota key, to give it to an outside tool",
 		run:     runQuotaKeyShow},
-	{words: "key quota remove", args: []string{"id"}, routes: []string{"DELETE /quota-keys/{id}"}, summary: "remove a quota key: the tool that reads with it stops reading",
+	{words: "key quota remove", ifMatch: true, args: []string{"id"}, routes: []string{"DELETE /quota-keys/{id}"}, summary: "remove a quota key: the tool that reads with it stops reading",
 		run: runQuotaKeyRemove},
 	{words: "quota-source", routes: []string{"GET /setup/quota-source"}, readOnly: true,
 		summary: "the address outside tools such as T3 Code read pluxy's quota from, and whether T3 Code reads it",
@@ -228,6 +236,7 @@ var commands = []command{
 			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, acc_ and 8 hex digits)")
 			fs.StringVar(&o.label, "label", "", "a name for the account (one line, at most 64 characters)")
 			signInFlags(fs, o)
+			fs.BoolVar(&o.quotaOnly, "quota-only", false, "only show this account's quota and route no requests to it")
 			fs.BoolVar(&o.keepProxy, "keep-proxy", false, "with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it")
 			updateExistingFlag(fs, o)
 		},
@@ -237,10 +246,11 @@ var commands = []command{
 		flags:   signInFlags,
 		run:     runAccountLogin},
 	{words: "account finish", args: []string{"sign-in"}, routes: []string{"GET /logins/{id}", "GET /accounts", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
-		summary: "finish or check on a sign-in that is still running, such as one --no-wait left, following it as account add does",
+		summary: "finish, check on or cancel a sign-in that is still running, such as one --no-wait left, following it as account add does",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			signInValueFlag(fs, o)
 			fs.BoolVar(&o.noWait, "no-wait", false, "send the values, read the sign-in once and stop, leaving it running in core")
+			fs.BoolVar(&o.cancel, "cancel", false, "cancel the running sign-in in core and exit")
 			updateExistingFlag(fs, o)
 		},
 		run: runAccountFinish},
@@ -249,11 +259,14 @@ var commands = []command{
 	{words: "account refresh", args: []string{"id"}, routes: []string{"POST /accounts/{id}/refresh"}, summary: "renew an account's credential now",
 		run: runAccountRefresh},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
-		summary: "change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back)",
+		summary: "change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or api_key=- (reads a new API key from standard input)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
-		run:     runAccountImport},
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.location, "location", "", "Vertex region for a Google service account key, such as us-central1 (default: global)")
+		},
+		run: runAccountImport},
 	{words: "account list", routes: []string{"GET /accounts"}, summary: "every account and its state",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.provider, "provider", "", "only accounts of this provider (extension ID, such as pluxy/claude)")
@@ -265,6 +278,7 @@ var commands = []command{
 		run: runAccountShow},
 	{words: "glance", routes: []string{"GET /glance"}, summary: "what needs you, and the quota left in each provider's pool",
 		run: runGlance},
+	piecesCommand,
 	routeCommand(),
 	{words: "chain list", routes: []string{"GET /chains"}, summary: "the fallback chains",
 		run: runChainList},
@@ -283,6 +297,9 @@ var commands = []command{
 		},
 		run: runAccountTest},
 	{words: "account quota", args: []string{"id"}, routes: []string{"GET /accounts/{id}/quota"}, summary: "an account's usage windows, as its provider reports them",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.maxAge, "max-age", "", "return core's kept reading when it is at most this old, such as 2m or 120s, without asking the provider")
+		},
 		run: runAccountQuota},
 	{words: "account use-reset", args: []string{"id", "reset"}, routes: []string{"GET /accounts/{id}/quota", "POST /accounts/{id}/resets/use"},
 		summary: "spend one of an account's banked resets, which resets its usage limits and cannot be undone; account quota lists them",
@@ -318,6 +335,9 @@ var commands = []command{
 			fs.StringVar(&o.account, "account", "", "only this account")
 			fs.StringVar(&o.provider, "provider", "", "only this provider (extension)")
 			fs.StringVar(&o.clientKey, "client-key", "", "only this client key ID")
+			fs.StringVar(&o.failed, "failed", "", "which requests to keep, `true|false`: only failed ones (true) or only successful ones (false)")
+			fs.StringVar(&o.bucket, "bucket", "", "time-series bucket size, from 1s to 24h (such as 5m or 1h)")
+			fs.IntVar(&o.buckets, "buckets", 0, "number of time-series buckets, from 1 to 1440 (0 uses core's default)")
 		},
 		run: runUsage},
 	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first or newest first with --before",

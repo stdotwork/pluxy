@@ -148,11 +148,11 @@ func signInValueFlag(fs *flag.FlagSet, o *opts) {
 }
 
 func newAccountID() string {
-	var b [6]byte
+	var b [4]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "account"
+		return "acc_00000000"
 	}
-	return "account-" + hex.EncodeToString(b[:])
+	return "acc_" + hex.EncodeToString(b[:])
 }
 
 func runAccountMethods(x *invocation) error {
@@ -306,7 +306,7 @@ func runAccountAdd(x *invocation) error {
 	var reply management.LoginReply
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/accounts", nil, management.AddAccountRequest{
 		ID: id, Extension: ext.Extension, Method: method.Method, Label: x.opts.label, Input: input,
-		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy,
+		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy, QuotaOnly: x.opts.quotaOnly,
 	}, &reply)
 	if err != nil {
 		return err
@@ -374,6 +374,15 @@ const (
 
 func runAccountFinish(x *invocation) error {
 	id := x.args[0]
+	if x.opts.cancel {
+		if len(x.opts.input.values) > 0 || x.opts.noWait || x.opts.updateExisting {
+			return usageError{"--cancel cancels the sign-in and cannot be combined with --input, --no-wait or --update-existing"}
+		}
+		err := x.call(http.MethodDelete, "/logins/"+url.PathEscape(id), nil, nil, nil, func() {
+			x.printf("sign-in %s cancelled\n", x.cell(id))
+		})
+		return signInNotFound(id, err)
+	}
 	var accounts management.AccountsReply
 	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &accounts); err != nil {
 		return err
@@ -1415,11 +1424,11 @@ func runAccountRefresh(x *invocation) error {
 	})
 }
 
-func sourceShown(keyID, pkg string) string {
+func sourceShown(keyID, label, pkg string) string {
 	if pkg != "" {
 		return "package " + pkg
 	}
-	return keyID
+	return accountShown(keyID, label)
 }
 
 func accountShown(id, name string) string {
@@ -1451,14 +1460,27 @@ var accountSetJSON = map[string]bool{
 
 func runAccountSet(x *invocation) error {
 	body := map[string]json.RawMessage{}
+	wantAPIKey := false
 	for _, pair := range x.args[1:] {
 		name, value, ok := strings.Cut(pair, "=")
 		if !ok || name == "" {
 			return usageError{fmt.Sprintf("%q is not name=value: write each change as name=value, such as label=work or disabled=true", pair)}
 		}
+		if name == "api_key" {
+			if value != "-" {
+				return usageError{"api_key is secret: write api_key=- to read the new key from standard input (never put it on the command line)"}
+			}
+			if wantAPIKey {
+				return usageError{"api_key is given twice: give it once"}
+			}
+			wantAPIKey = true
+			continue
+		}
 		jsonValue, known := accountSetJSON[name]
 		if !known {
-			return usageError{fmt.Sprintf("%q cannot be changed here: send any of %s", name, strings.Join(slices.Sorted(maps.Keys(accountSetJSON)), ", "))}
+			names := append(slices.Collect(maps.Keys(accountSetJSON)), "api_key")
+			slices.Sort(names)
+			return usageError{fmt.Sprintf("%q cannot be changed here: send any of %s", name, strings.Join(names, ", "))}
 		}
 		raw, err := setValue(name, value, jsonValue)
 		if err != nil {
@@ -1466,10 +1488,52 @@ func runAccountSet(x *invocation) error {
 		}
 		body[name] = raw
 	}
+	if wantAPIKey {
+		key, err := x.readSecretValue("api_key")
+		if err != nil {
+			return err
+		}
+		b, err := json.Marshal(key)
+		if err != nil {
+			return err
+		}
+		body["api_key"] = b
+	}
 	var r management.AccountReply
 	return x.call(http.MethodPatch, accountPath(x.args[0]), nil, body, &r, func() {
 		x.printf("account %s changed\n", x.cell(accountShown(r.Account.ID, r.Account.Name)))
 	})
+}
+
+func (x *invocation) readSecretValue(name string) (string, error) {
+	if x.json && x.tty {
+		return "", usageError{fmt.Sprintf("with --json nothing is asked on a terminal: write the value of %s on standard input", name)}
+	}
+	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	defer lines.close()
+	if err := lines.hide(name, "write it on standard input from a pipe or a file instead of this terminal"); err != nil {
+		return "", err
+	}
+	if x.prompts() {
+		x.eprintf("%s: ", x.errCell(name))
+	}
+	r, err := lines.next(x.ctx)
+	if err != nil {
+		return "", err
+	}
+	if lines.hidden() || x.prompts() {
+		x.eprintf("\n")
+	}
+	lines.show()
+	switch {
+	case !r.ok:
+		return "", usageError{fmt.Sprintf("%s=- reads a line from standard input, which had none", name)}
+	case r.tooLong:
+		return "", usageError{fmt.Sprintf("the value of %s is longer than the %d bytes pluxy reads", name, maxInputValue)}
+	case strings.TrimSpace(r.text) == "":
+		return "", usageError{fmt.Sprintf("the line for %s was empty: give the new value on standard input", name)}
+	}
+	return r.text, nil
 }
 
 func setValue(name, value string, jsonValue bool) (json.RawMessage, error) {
@@ -1521,7 +1585,11 @@ func runAccountImport(x *invocation) error {
 		return err
 	}
 	if serviceAccountKey(raw) {
-		form, err := management.NewMultipartBody("file", "service-account.json", raw, nil)
+		var fields map[string]string
+		if x.opts.location != "" {
+			fields = map[string]string{"location": x.opts.location}
+		}
+		form, err := management.NewMultipartBody("file", "service-account.json", raw, fields)
 		if err != nil {
 			return err
 		}
@@ -1539,6 +1607,9 @@ func runAccountImport(x *invocation) error {
 		}
 		x.printf("%s\n", line)
 		return nil
+	}
+	if x.opts.location != "" {
+		return usageError{"--location is only for Google service account keys (Vertex)"}
 	}
 	if codexSignIn(raw) {
 		form, err := management.NewMultipartBody("file", "auth.json", raw, nil)
@@ -1608,8 +1679,12 @@ func serviceAccountKey(raw []byte) bool {
 }
 
 func runAccountQuota(x *invocation) error {
+	var q url.Values
+	if x.opts.maxAge != "" {
+		q = url.Values{"max_age": {x.opts.maxAge}}
+	}
 	var r management.QuotaReply
-	return x.call(http.MethodGet, accountPath(x.args[0])+"/quota", nil, nil, &r, func() { printQuota(x, r) })
+	return x.call(http.MethodGet, accountPath(x.args[0])+"/quota", q, nil, &r, func() { printQuota(x, r) })
 }
 
 func runAccountQuotaHistory(x *invocation) error {

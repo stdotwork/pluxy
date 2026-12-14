@@ -239,6 +239,14 @@ func runKeyRemove(x *invocation) error {
 }
 
 func runKeySet(x *invocation) error {
+	return setKeyLabel(x, "client key", "/client-keys/"+url.PathEscape(x.args[0]))
+}
+
+func runQuotaKeySet(x *invocation) error {
+	return setKeyLabel(x, "quota key", "/quota-keys/"+url.PathEscape(x.args[0]))
+}
+
+func setKeyLabel(x *invocation, kind, path string) error {
 	name, value, ok := strings.Cut(x.args[1], "=")
 	if !ok || name != "label" {
 		return usageError{fmt.Sprintf("%q cannot be changed here: write label=<name>, or label=null for none", x.args[1])}
@@ -248,8 +256,8 @@ func runKeySet(x *invocation) error {
 		return err
 	}
 	var r management.ClientKey
-	return x.call(http.MethodPatch, "/client-keys/"+url.PathEscape(x.args[0]), nil, map[string]json.RawMessage{"label": raw}, &r, func() {
-		x.printf("client key %s labelled %s\n", x.cell(r.ID), x.cell(dash(r.Label)))
+	return x.call(http.MethodPatch, path, nil, map[string]json.RawMessage{"label": raw}, &r, func() {
+		x.printf("%s %s labelled %s\n", kind, x.cell(r.ID), x.cell(dash(r.Label)))
 	})
 }
 

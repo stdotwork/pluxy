@@ -25,8 +25,9 @@ Core's own index of its API calls is `GET /v0/management/` ([management-api.md](
 | `--verbose` | Say on standard error which core is called and where its address and key came from. With `--json`, write that line as `{"core":{"url":"...","url_from":"...","key_from":"...","config":"..."}}` (omitting empty fields). |
 | `--fields <names>` | With `--json`: print only these names of the reply, separated by commas, with a dot going into an object (`id,health.state`); a name that goes through an array applies to each item (`accounts.id`). Without `--json` it exits 2. A name the reply lacks exits 2 and says which. The output comes when the command ends, so a command that streams (`pluxy events`) prints nothing until then. |
 
-A command that changes the config file takes one more flag, `--if-match <hash>`: `pluxy key add`,
-`key set`, `key remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
+A command that changes the config file takes one more flag, `--if-match <hash>`: `pluxy config apply`,
+`config restore`, `key add`, `key set`, `key remove`, `key quota add`, `key quota set`,
+`key quota remove`, `chain set`, `chain remove`, `ext keys add`, `ext keys remove` and
 `settings set`. Core saves the change only while the config file still has that version, the `hash`
 that `pluxy config show --json` or `pluxy settings list --json` prints (`sha256:<hex>`; `*` matches any); when
 the file changed since, core refuses it, nothing is written, and the command exits 6, so an agent
@@ -336,6 +337,19 @@ What needs you and the quota left, from `GET /glance`: how many accounts need at
 provider that has quota readings its pooled limits (the share left and when it resets). With `--json`
 it prints core's reply.
 
+### `pluxy pieces <slot>`
+
+Pieces that enabled extensions contribute to a UI slot, and the registry's suggested packages for it,
+from [`GET /pieces`](management-api.md#pieces). `<slot>` is one of `home.card`, `account.detail`,
+`usage.chart`, `request.detail`, `extension.detail`, `tools.connection`, `tray` or `routing.strategy`.
+With `--json` it prints core's reply unchanged.
+
+| Flag | What it does |
+| --- | --- |
+| `--account <id>` | the account ID for the `account.detail` slot |
+| `--package <id>` | only pieces from this package (`publisher/name`) |
+| `--request <trace>` | the request trace ID for the `request.detail` slot |
+
 ### `pluxy status`
 
 Core's state: config versions, any warnings from the active config (printed as `warning:` lines after the config revision), extensions (each one's state, its program's process ID while it runs, `-` otherwise, and how often core has restarted it), build, and each package rule with how often it ran,
@@ -380,6 +394,7 @@ were lost. With `--json` it prints each event as it came from core, one JSON obj
 
 | Flag | What it does |
 | --- | --- |
+| `--package <id>` | only events about this package (`publisher/name`) |
 | `--type <type>` | only events of this type, such as `package.changed` (repeat the flag or separate types with commas; default: every type) |
 
 ### `pluxy notifications`
@@ -422,6 +437,17 @@ says when the file already is that version and changes nothing. Core refusing th
 
 Check a config file as a reload would, without saving it; `-` reads standard input. It prints `valid`
 (and core's notices) and exits 0, or the mistake and exits 1. `--json` prints core's reply.
+
+### `pluxy config apply <file>`
+
+Replace core's config file with `<file>` (`-` reads standard input) and reload it, through
+[`PUT /config`](management-api.md#changing-the-config). It prints the new config hash, or exits 6
+when core refuses the file or `--if-match` does not match the current config's hash. `--json` prints
+core's reply.
+
+| Flag | What it does |
+| --- | --- |
+| `--if-match <hash>` | change the config only while its version is this hash (see [the flags above](#flags-every-client-command-takes)) |
 
 ### `pluxy settings list [group]`
 
@@ -669,6 +695,7 @@ needs nothing beyond the `--input` values reads nothing from standard input.
 | `--login-proxy <value>` | sign in through this proxy (an http, https, socks5 or socks5h URL, or direct for none); it is used for this sign-in only |
 | `--method <method>` | the sign-in method, one of those pluxy account methods lists for the extension (default: the extension's only one) |
 | `--no-wait` | print the sign-in's address or code and the command that finishes it, then stop, leaving it running in core |
+| `--quota-only` | only show this account's quota and route no requests to it |
 | `--update-existing` | when the sign-in is for an account pluxy already has, put it on that account instead of adding none |
 
 A sign-in for an account pluxy already has (the same upstream account, or the same key for the same `base_url` and `proxy_url`) adds no second
@@ -700,9 +727,10 @@ Without `--login-proxy` the sign-in goes through the account's own `proxy_url`, 
 
 ### `pluxy account finish <sign-in>`
 
-Finish or check on a sign-in that is still running, such as one --no-wait left, following it as account add does.
+Finish, check on or cancel a sign-in that is still running, such as one `--no-wait` left, following it as account add does.
 
 `<sign-in>` is the ID that `--no-wait` prints (`sign-in: login-3`), `login.id` in its `--json` reply.
+`--cancel` cancels the sign-in in core (`DELETE /logins/{id}`) and exits 0; it cannot be combined with `--input`, `--no-wait` or `--update-existing`.
 The values given with `--input` are sent first; a name the sign-in does not ask for, or a secret, is
 refused with exit 2 and nothing is sent. A value core refuses leaves the sign-in running. A sign-in
 that has already ended is only reported, and nothing is sent to it, except that `--update-existing` puts
@@ -715,6 +743,7 @@ waiting (7): run it again.
 
 | Flag | What it does |
 | --- | --- |
+| `--cancel` | cancel the running sign-in in core and exit |
 | `--input <name=value>` | one value the sign-in asks for, name=value (may be repeated). Every value not given here is read from standard input, one line each, in the order pluxy account methods lists the inputs; an empty line, or the end of standard input, leaves an optional one out. A secret is never taken from here: it is read from standard input too (on a terminal, from a prompt with echo off) |
 | `--no-wait` | send the values, read the sign-in once and stop, leaving it running in core |
 | `--update-existing` | when the sign-in is for an account pluxy already has, put it on that account instead of adding none |
@@ -729,7 +758,7 @@ Renew an account's credential now.
 
 ### `pluxy account set <id> <name=value>...`
 
-Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts or settings (null sets any but disabled back).
+Change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or `api_key=-` (reads a new API key from standard input, with echo off on a terminal; a key on the command line is refused with exit 2).
 
 For an account set in core's config file, core writes the change into that account's entry in the
 file and keeps the rest of the file as it was; such an account takes no label, and its ID and key
@@ -739,6 +768,10 @@ that file: the command is refused (`in_config`) and nothing is written.
 ### `pluxy account import <file>`
 
 Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI `auth.json` (with `tokens` or an `auth_mode`) as a Codex account through [`POST /codex/import`](management-api.md), any other file as a CLIProxyAPI credential file (- reads a service account key or an `auth.json` from standard input). An imported `auth.json` is a copy: Codex keeps renewing its own, and the two sign each other out. To move Codex's sign-in into pluxy instead, use `pluxy setup use-sign-in codex`.
+
+| Flag | What it does |
+| --- | --- |
+| `--location <region>` | Vertex region for a Google service account key, such as `us-central1` (default: `global`); exits 2 for any other kind of file |
 
 ### `pluxy account list`
 
@@ -782,7 +815,11 @@ Send one small request through an account. An account that only shows its quota 
 
 ### `pluxy account quota <id>`
 
-An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now.
+An account's usage windows, as its provider reports them, and the banked resets it holds: it asks the provider now unless `--max-age` lets core return a recent kept reading.
+
+| Flag | What it does |
+| --- | --- |
+| `--max-age <duration>` | return core's kept reading when it is at most this old, such as `2m` or `120s`, without asking the provider |
 
 ### `pluxy account use-reset <id> <reset>`
 
@@ -879,6 +916,7 @@ The accounts a request for a model would try now, in order, and why each other a
 | Flag | What it does |
 | --- | --- |
 | `--account <value>` | answer for a request that names this account, as the `X-Pluxy-Account` header does: its ID or public ID. Every other account is left out. An unknown account ends with a not-found error |
+| `--session <id>` | answer for a request of this session: shows its binding and puts its account first when free |
 
 ### `pluxy strategy list`
 
@@ -1246,8 +1284,11 @@ known price, and adds how many had none when only some did. Prices and how a cos
 | Flag | What it does |
 | --- | --- |
 | `--account <value>` | only this account |
+| `--bucket <span\|count>` | time bucket size for the series, such as `1h`, `1d`, or `auto` |
+| `--buckets <n>` | target number of time buckets for the series (default: core's, 30) |
 | `--by <value>` | breakdown to show: model, account, key or provider (default: model) |
 | `--client-key <value>` | only this client key ID |
+| `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
 | `--since <value>` | from this time (RFC 3339) or this long ago (such as 24h or 7d) |
@@ -1256,7 +1297,7 @@ known price, and adds how many had none when only some did. Prices and how a cos
 ### `pluxy usage events`
 
 Recorded requests, oldest first or newest first with --before. The KEY column names the client key
-a request came with, or `package <id>` for a request a package made through core. `FIRST TOKEN` is
+a request came with as `label (id)` when it has a label, or `package <id>` for a request a package made through core. `FIRST TOKEN` is
 the time to first token (`-` when the request had no output). `COST` is the request's cost, with
 `sub` after it for a subscription request priced at API prices; `no price` when core has no price for
 the model, `-` when there is nothing to price.
@@ -1371,15 +1412,20 @@ Add a key that can only read pluxy's quota, for an outside tool, and print it. G
 
 | Flag | What it does |
 | --- | --- |
+| `--if-match <hash>` | change the config only while its version is this hash (see [the flags above](#flags-every-client-command-takes)) |
 | `--label <value>` | a name for the key, such as the tool that reads with it |
 
 ### `pluxy key quota show <id>`
 
 Print a quota key, to give it to an outside tool.
 
+### `pluxy key quota set <id> label=<name>`
+
+Name a quota key, or take its name off with `label=null`. Takes `--if-match`.
+
 ### `pluxy key quota remove <id>`
 
-Remove a quota key: the tool that reads with it stops reading.
+Remove a quota key: the tool that reads with it stops reading. Takes `--if-match`.
 
 ### `pluxy key management`
 

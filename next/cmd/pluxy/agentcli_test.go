@@ -126,7 +126,7 @@ func TestHelpJSONStatesTheGlobalFlagsOnce(t *testing.T) {
 			t.Errorf("%s repeats --verbose", c.Command)
 		}
 	}
-	for _, name := range []string{"serve", "init", "version", "completion", "account show", "glance", "key set", "request list", "log show", "device list"} {
+	for _, name := range []string{"serve", "init", "version", "completion", "account show", "glance", "pieces", "config apply", "key set", "key quota set", "request list", "log show", "device list"} {
 		if _, ok := names[name]; !ok {
 			t.Errorf("help --json lacks %q", name)
 		}
@@ -134,7 +134,7 @@ func TestHelpJSONStatesTheGlobalFlagsOnce(t *testing.T) {
 	if serve := names["serve"]; serve.GlobalFlags == nil || *serve.GlobalFlags || !slices.ContainsFunc(serve.Flags, func(f helpFlag) bool { return f.Name == "config" }) {
 		t.Errorf("serve = %+v, want its own flags and global_flags false", serve)
 	}
-	if out.Len() > 70_000 {
+	if out.Len() > 80_000 {
 		t.Errorf("help --json is %d bytes: it repeated something", out.Len())
 	}
 }
@@ -362,5 +362,221 @@ func TestAStaleIfMatchExitsAsARefusedChange(t *testing.T) {
 	})
 	if code != exitChange || !strings.Contains(errOut.String(), "changed since it was read") {
 		t.Errorf("a stale If-Match: exit %d, stderr %q, want exit %d", code, errOut.String(), exitChange)
+	}
+}
+
+func TestQuotaKeySetAndIfMatch(t *testing.T) {
+	out, errOut, code, got := runRecording(t, `{"id":"qk1","masked":"pq-***xx","label":"T3 Code"}`, "key", "quota", "set", "qk1", "label=T3 Code", "--if-match", "sha256:abc")
+	if code != exitOK || errOut != "" || !strings.Contains(out, "qk1") || len(got) != 1 || got[0].method != http.MethodPatch || got[0].path != "/quota-keys/qk1" || got[0].ifMatch != `"sha256:abc"` || got[0].body != `{"label":"T3 Code"}` {
+		t.Errorf("key quota set: exit %d, stdout %q, stderr %q, calls %+v", code, out, errOut, got)
+	}
+	_, _, _, got = runRecording(t, `{"id":"qk1","masked":"pq-***xx"}`, "key", "quota", "set", "qk1", "label=null")
+	if len(got) != 1 || got[0].body != `{"label":null}` {
+		t.Errorf("label=null sent %+v", got)
+	}
+	_, errOut, code, got = runRecording(t, `{}`, "key", "quota", "set", "qk1", "colour=red")
+	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "label=") {
+		t.Errorf("bad key quota set field: exit %d, stderr %q, calls %v", code, errOut, got)
+	}
+	_, _, _, got = runRecording(t, `{"key":{"id":"qk1","masked":"pq-***xx"},"value":"pq-new"}`, "key", "quota", "add", "--label", "t3", "--if-match", "sha256:abc")
+	if len(got) != 1 || got[0].path != "/quota-keys" || got[0].ifMatch != `"sha256:abc"` {
+		t.Errorf("key quota add --if-match sent %+v", got)
+	}
+	_, _, _, got = runRecording(t, `{}`, "key", "quota", "remove", "qk1", "--if-match", "sha256:abc")
+	if len(got) != 1 || got[0].path != "/quota-keys/qk1" || got[0].ifMatch != `"sha256:abc"` {
+		t.Errorf("key quota remove --if-match sent %+v", got)
+	}
+
+	notFound := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(apiError("not_found", `no quota key "qk-missing"`)))
+	}))
+	t.Cleanup(notFound.Close)
+	_, errOut, code = runWithTerminals(notFound, false, false, nil, "key", "quota", "set", "qk-missing", "label=x")
+	if code != exitNotFound || !strings.Contains(errOut, "pluxy key quota list") {
+		t.Errorf("missing quota key: exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestAccountShowQuotaOnlyAndNextCheck(t *testing.T) {
+	reply := `{"account":{"id":"acc_1","name":"watch","extension":"pluxy/claude","kind":"oauth","state":"active","quota_only":true,"health":{"state":"cooling","next_check":"2026-12-14T12:00:00Z"}}}`
+	out, errOut, code, _ := runRecording(t, reply, "account", "show", "acc_1")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("account show: exit %d, stderr %q", code, errOut)
+	}
+	mustContain(t, "account show", out, "cooling (quota only)", "tries again ")
+}
+
+func TestUsageFlagsAndEventsKeyLabel(t *testing.T) {
+	_, errOut, code, got := runRecording(t, `{"enabled":true,"by":"model","total_requests":0,"breakdown":[]}`,
+		"usage", "--bucket", "1h", "--buckets", "6", "--failed", "false")
+	if code != exitOK || errOut != "" || len(got) != 1 {
+		t.Fatalf("usage flags: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+	if got[0].query.Get("bucket") != "1h" || got[0].query.Get("buckets") != "6" || got[0].query.Get("failed") != "false" {
+		t.Errorf("usage query = %v", got[0].query)
+	}
+	if _, errOut, code, got = runRecording(t, `{}`, "usage", "--buckets", "-1"); code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "--buckets") {
+		t.Errorf("negative --buckets: exit %d, stderr %q, calls %v", code, errOut, got)
+	}
+
+	evReply := `{"enabled":true,"events":[` +
+		`{"seq":1,"timestamp":"2026-12-14T10:00:00Z","model":"m","account":"a","key_id":"0123456789abcdef","label":"claude-code","status":200,"latency_ms":10,"tokens":{"input_tokens":1,"output_tokens":2}},` +
+		`{"seq":2,"timestamp":"2026-12-14T10:01:00Z","model":"m","account":"a","package":"pluxy/router","status":200,"latency_ms":10,"tokens":{"input_tokens":1,"output_tokens":2}}]}`
+	out, errOut, code, _ := runRecording(t, evReply, "usage", "events")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("usage events: exit %d, stderr %q", code, errOut)
+	}
+	mustContain(t, "usage events", out, "claude-code (0123456789abcdef)", "package pluxy/router")
+}
+
+func TestAccountQuotaMaxAge(t *testing.T) {
+	_, errOut, code, got := runRecording(t, `{"quota":{"plan":"Pro","limits":[]}}`, "account", "quota", "acc_1", "--max-age", "2m")
+	if code != exitOK || errOut != "" || len(got) != 1 || got[0].query.Get("max_age") != "2m" {
+		t.Errorf("account quota --max-age: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+}
+
+func TestAccountAddQuotaOnlyAndDefaultID(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case mgmt + "/login-methods":
+			w.Write([]byte(`{"extensions":[{"extension":"pluxy/claude","methods":[{"method":"api_key","kind":"api_key","inputs":[{"name":"api_key","secret":true}]}]}]}`))
+		case mgmt + "/accounts":
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &body)
+			w.WriteHeader(http.StatusAccepted)
+			w.Write([]byte(`{"login":{"id":"login-1","account":"` + body["id"].(string) + `","state":"done"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	out, errOut, code := runWithTerminals(srv, false, false, strings.NewReader("sk-fake\n"), "account", "add", "pluxy/claude", "--quota-only")
+	if code != exitOK || errOut != "" {
+		t.Fatalf("account add --quota-only: exit %d, out %q, err %q", code, out, errOut)
+	}
+	id, _ := body["id"].(string)
+	if !strings.HasPrefix(id, "acc_") || len(id) != len("acc_")+8 {
+		t.Errorf("default account ID = %q, want acc_ and 8 hex digits", id)
+	}
+	if qo, _ := body["quota_only"].(bool); !qo {
+		t.Errorf("quota_only = %v, want true (body %v)", body["quota_only"], body)
+	}
+}
+
+func TestAccountFinishCancel(t *testing.T) {
+	var calls []string
+	status := http.StatusNoContent
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, mgmt))
+		w.WriteHeader(status)
+		if status == http.StatusNotFound {
+			w.Write([]byte(apiError("not_found", `no sign-in "login-9"`)))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	out, errOut, code := runWithTerminals(srv, false, false, nil, "account", "finish", "login-3", "--cancel")
+	if code != exitOK || errOut != "" || !strings.Contains(out, "sign-in login-3 cancelled") {
+		t.Fatalf("account finish --cancel: exit %d, out %q, err %q", code, out, errOut)
+	}
+	if !slices.Equal(calls, []string{"DELETE /logins/login-3"}) {
+		t.Errorf("calls = %v, want [DELETE /logins/login-3]", calls)
+	}
+
+	out, errOut, code = runWithTerminals(srv, false, false, nil, "account", "finish", "login-3", "--cancel", "--json")
+	if code != exitOK || errOut != "" || strings.TrimSpace(out) != "{}" {
+		t.Errorf("account finish --cancel --json: exit %d, out %q, err %q", code, out, errOut)
+	}
+
+	n := len(calls)
+	for _, args := range [][]string{
+		{"account", "finish", "login-3", "--cancel", "--no-wait"},
+		{"account", "finish", "login-3", "--cancel", "--update-existing"},
+		{"account", "finish", "login-3", "--cancel", "--input", "code=123"},
+	} {
+		if _, errOut, code := runWithTerminals(srv, false, false, nil, args...); code != exitUsage || !strings.Contains(errOut, "--cancel") {
+			t.Errorf("%v: exit %d, err %q, want exit 2", args, code, errOut)
+		}
+	}
+	if len(calls) != n {
+		t.Errorf("conflicting --cancel flags still called core: %v", calls[n:])
+	}
+
+	status = http.StatusNotFound
+	if _, errOut, code := runWithTerminals(srv, false, false, nil, "account", "finish", "login-9", "--cancel"); code != exitNotFound || !strings.Contains(errOut, "pluxy account list") {
+		t.Errorf("missing sign-in cancel: exit %d, err %q", code, errOut)
+	}
+}
+
+func TestAccountSetAPIKey(t *testing.T) {
+	var patched []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		patched = append(patched, string(b))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"account":{"id":"acc_1","name":"work"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	out, errOut, code := runWithTerminals(srv, false, false, strings.NewReader("sk-rotated\n"), "account", "set", "acc_1", "api_key=-", "label=work")
+	if code != exitOK || errOut != "" || !strings.Contains(out, "account work (acc_1) changed") {
+		t.Fatalf("account set api_key=-: exit %d, out %q, err %q", code, out, errOut)
+	}
+	if len(patched) != 1 {
+		t.Fatalf("patched = %v", patched)
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(patched[0]), &got); err != nil || got["api_key"] != "sk-rotated" || got["label"] != "work" {
+		t.Errorf("patch body = %q, %v", patched[0], err)
+	}
+
+	n := len(patched)
+	if _, errOut, code := runWithTerminals(srv, false, false, nil, "account", "set", "acc_1", "api_key=sk-leaked"); code != exitUsage || !strings.Contains(errOut, "api_key=-") {
+		t.Errorf("literal api_key: exit %d, err %q, want exit 2", code, errOut)
+	}
+	if _, errOut, code := runWithTerminals(srv, false, false, strings.NewReader(""), "account", "set", "acc_1", "api_key=-"); code != exitUsage || !strings.Contains(errOut, "standard input") {
+		t.Errorf("empty stdin: exit %d, err %q, want exit 2", code, errOut)
+	}
+	if _, errOut, code := runWithTerminals(srv, false, false, strings.NewReader("\n"), "account", "set", "acc_1", "api_key=-"); code != exitUsage || !strings.Contains(errOut, "empty") {
+		t.Errorf("blank line: exit %d, err %q, want exit 2", code, errOut)
+	}
+	if _, errOut, code := runWithTerminalsTTY(srv, false, false, true, strings.NewReader("sk-x\n"), "account", "set", "acc_1", "api_key=-", "--json"); code != exitUsage || !strings.Contains(errOut, "--json") {
+		t.Errorf("--json on tty: exit %d, err %q, want exit 2", code, errOut)
+	}
+	if len(patched) != n {
+		t.Errorf("refused api_key calls sent patches: %v", patched[n:])
+	}
+}
+
+func TestAccountImportLocation(t *testing.T) {
+	var gotLoc string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == mgmt+"/vertex/import" {
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Errorf("multipart: %v", err)
+			}
+			gotLoc = r.FormValue("location")
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"account":"acc_v1","project_id":"proj","location":"` + gotLoc + `","email":"sa@proj.iam.gserviceaccount.com"}`))
+			return
+		}
+		t.Errorf("unexpected call %s %s", r.Method, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+
+	sa := `{"type":"service_account","project_id":"proj","private_key":"-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n"}`
+	out, errOut, code := runWithTerminals(srv, false, false, strings.NewReader(sa), "account", "import", "-", "--location", "us-central1")
+	if code != exitOK || errOut != "" || gotLoc != "us-central1" || !strings.Contains(out, "location us-central1") {
+		t.Fatalf("vertex import --location: exit %d, loc %q, out %q, err %q", code, gotLoc, out, errOut)
+	}
+
+	codex := `{"auth_mode":"chatgpt","tokens":{"access_token":"a"}}`
+	if _, errOut, code := runWithTerminals(srv, false, false, strings.NewReader(codex), "account", "import", "-", "--location", "us-central1"); code != exitUsage || !strings.Contains(errOut, "--location") {
+		t.Errorf("codex import --location: exit %d, err %q, want exit 2", code, errOut)
 	}
 }
