@@ -45,7 +45,7 @@ func rankOf(limits []protocol.QuotaLimit, model string, now time.Time) Rank {
 	var fullUntil int64
 	for i := range limits {
 		l := &limits[i]
-		if l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() || len(l.Models) > 0 && !slices.Contains(l.Models, model) {
+		if !planLimit(*l, model, now) {
 			continue
 		}
 		if l.UsedPercent != nil && *l.UsedPercent >= 100 || l.Remaining != nil && *l.Remaining <= 0 {
@@ -84,6 +84,8 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, n
 		s.distrust(id)
 	case e != nil || q == nil:
 	default:
+		held := s.readingHolds(id, now)
+		defer s.signalHold(id, held, now)
 		r := s.readings[id].QuotaReading
 		if r.Quota == nil || r.At.Before(asked) {
 			kept := *q

@@ -837,7 +837,7 @@ event as for `generate`.
 ```json
 {"type": "quota.result", "quota": {"plan": "plus", "plan_tier": "20", "limits": [
   {"id": "five_hour", "label": "5-hour limit", "used_percent": 42, "resets_at": 1794268800, "window_seconds": 18000},
-  {"id": "credits", "label": "Credit balance", "remaining": 120, "unit": "credits"}
+  {"id": "credits", "label": "Credit balance", "remaining": 120, "unit": "credits", "paid": true}
 ], "raw": {"usage": {...}}}}
 ```
 
@@ -857,7 +857,7 @@ event as for `generate`.
 | limit `window_seconds` | The length of its usage window. |
 | limit `models` | The models it applies to, when not all of the account's. |
 | `resets` | Optional, since 0.57: the [banked resets](#banked-resets) the account holds. At most 100. |
-| limit `paid` | Optional, since 0.63: `true` when the limit counts paid use past the plan's own limits, such as Claude's Extra Usage. It has room when it shows `used_percent` below 100, `remaining` above 0 or `unlimited`; a limit with none of these, such as one switched off, has none. Core leaves an account out of a model's routing while that model's plan limits are used up and a `paid` limit has room, until the plan limits reset, unless the account's `spend_paid_usage` is on. A limit that is not a plan limit of the model (`feature`, `unlimited`, one with another model's `models`, or with no future `resets_at`) does not count as used up. |
+| limit `paid` | Optional, since 0.63: `true` when the limit counts paid use past the plan's own limits, such as Claude's Extra Usage, a Codex credit balance or an xAI prepaid balance. A `paid` limit is never a plan limit: being used up, it holds nothing back, and it is not a window `soonest-reset` ranks by. It has room when it shows `used_percent` below 100, `remaining` above 0 or `unlimited`; a limit with none of these, such as one switched off, has none. Core leaves an account out of a model's routing while that model's plan limits are used up and a `paid` limit has room, until the plan limits reset, unless the account's `spend_paid_usage` is on. A limit that is not a plan limit of the model (`feature`, `unlimited`, one with another model's `models`, or with no future `resets_at`) does not count as used up. |
 | limit `note` | Optional, since 0.63: a short sentence for people about the limit, such as why a paid limit is off; at most 200 bytes, and core drops a longer one. |
 | limit `feature` | Optional, since 0.19: `true` when the limit counts a feature of the plan (code review, another app's allowance, a credit pool for one product) rather than the account's requests to its models. A feature's limit lists no `models`. |
 | `raw` | The provider's replies the quota was read from, as one JSON object, for what `limits` has no place for. |
@@ -2444,7 +2444,7 @@ events for each program, and drops what does not fit, counting it in the next ev
 sends nothing while the program is not running, so a program that starts reads what it needs with
 host calls. Credentials and the text of requests are never in an event. An account's `reason` in
 `accounts.list` is the `action` of its health as `GET /accounts` shows it (`sign_in`, `new_key`,
-`edit_config`, `check_provider`, `wait`, `turn_on` or `check_home`), a code and never a provider's
+`edit_config`, `check_provider`, `wait`, `turn_on`, `check_home` or `allow_paid_usage`), a code and never a provider's
 message; it is left out when the account needs nothing from a person. The message
 itself (the health's `why`) goes to the management API only.
 

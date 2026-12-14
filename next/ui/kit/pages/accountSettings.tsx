@@ -43,7 +43,7 @@ const t = strings("accountSettings", {
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",
   spendPaidUsage: "Use paid extra usage when the plan runs out (spend_paid_usage)",
   spendPaidUsageHint:
-    "Off by default: when this account's plan limits are used up, pluxy leaves it out until they reset instead of using the paid extra usage the provider offers (Claude's Extra Usage). On: pluxy keeps using the account, and the provider bills for it.",
+    "Off by default: when this account's plan limits are used up, pluxy leaves it out until they reset instead of using the paid usage it has at the provider (Claude's Extra Usage, Codex credits, xAI's pay-as-you-go or prepaid balance). On: pluxy keeps using the account, and the provider bills for it.",
   websockets: "WebSockets (websockets)",
   websocketsHint:
     "Send turns over the Responses API WebSocket. On by default for OpenAI's own hosts, off for any other base URL; turns go over HTTP when the upstream refuses the upgrade.",

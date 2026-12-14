@@ -61,9 +61,11 @@ const (
 	checkedEvery = 12
 )
 
-func (s *State) readDue(id string, now time.Time, every time.Duration) bool {
+func (s *State) readDue(a *Account, now time.Time, every time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	id := a.ID
+	every = s.paidReadDue(a, every)
 	tried, wasTried := s.read[id]
 	if s.readingFresh(id, now, every) || wasTried && now.Sub(tried) < every && !s.resetSince(id, tried, now) {
 		return false
@@ -133,7 +135,7 @@ func (r *Router) Refresh(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		if s.readDue(a.ID, r.now(), every) {
+		if s.readDue(a, r.now(), every) {
 			asked := r.now()
 			q, e := rd.Reading(held, *a)
 			s.noteReading(a.ID, q, e, asked, r.now())

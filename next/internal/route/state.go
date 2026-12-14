@@ -109,6 +109,7 @@ type State struct {
 	wakes        chan struct{}
 	readings     map[string]accountReading
 	read         map[string]time.Time
+	servedAt     map[string]time.Time
 	wanted       map[string]time.Time
 	vmSessions   *sessions
 	streaks      map[string]*streak
@@ -277,6 +278,9 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	}
 	pausedUntil, p := s.pausedUntil(a, now)
 	if !pausedUntil.IsZero() {
+		return 0, false
+	}
+	if _, _, held := s.paidUsageHold(a, model, now); held {
 		return 0, false
 	}
 	for _, k := range keys {
@@ -458,6 +462,11 @@ func (s *State) Retain(prevRouter, nextRouter *Router, same func(old, cur *Accou
 			delete(s.streaks, id)
 		}
 	}
+	for id := range s.servedAt {
+		if _, stays := weights[id]; !stays {
+			delete(s.servedAt, id)
+		}
+	}
 	for id := range s.read {
 		if !kept[id] {
 			delete(s.read, id)
@@ -579,6 +588,7 @@ func (s *State) forget(id string) {
 	delete(s.last, id)
 	s.distrust(id)
 	delete(s.read, id)
+	delete(s.servedAt, id)
 	delete(s.streaks, id)
 	delete(s.upstreams, id)
 	for k := range s.turns {
@@ -648,7 +658,7 @@ func (s *State) hold(a *Account, model string, now time.Time) holdBack {
 	if paused, p := s.pausedUntil(a, now); paused.After(h.until) {
 		h.until, h.pause = paused, p
 	}
-	if until, ok := s.paidUsageHold(a, model, now); ok && until.After(h.until) {
+	if until, _, ok := s.paidUsageHold(a, model, now); ok && until.After(h.until) {
 		h = holdBack{until: until, extra: true}
 	}
 	return h
@@ -808,14 +818,17 @@ func (s *State) quotaOut(a *Account, model string, now time.Time) (until time.Ti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	keys := keysFor(a, model)
-	if b, ok := s.quotaLast(keys[:], now); ok {
-		return b.until, b.window, b.reason, true
+	last, other := s.quotaLast(keys[:], now)
+	if paid, w, held := s.paidUsageHold(a, model, now); held && paid.After(last.until) && paid.After(other) {
+		return paid, w, paidUsageError(), true
+	}
+	if !last.until.IsZero() && last.until.After(other) {
+		return last.until, last.window, last.reason, true
 	}
 	return time.Time{}, 0, nil, false
 }
 
-func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, ok bool) {
-	var other time.Time
+func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, other time.Time) {
 	for _, k := range keys {
 		st := s.scopes[k]
 		if st == nil {
@@ -833,7 +846,7 @@ func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, ok bool) 
 			}
 		}
 	}
-	return last, !last.until.IsZero() && last.until.After(other)
+	return last, other
 }
 
 func (s *State) success(a *Account, model string, seq uint64, now time.Time) {

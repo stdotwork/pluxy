@@ -2,7 +2,6 @@ package route
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
@@ -165,10 +164,10 @@ func (s *State) readInto(b *block, k scopeKey, i int, q *protocol.Quota, now tim
 
 func fullWindow(q *protocol.Quota, k scopeKey, now time.Time) (reset time.Time, window int64, full, covered bool) {
 	for _, l := range q.Limits {
-		if l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() {
+		if l.Paid || l.Feature || l.Unlimited || l.ResetsAt <= now.Unix() {
 			continue
 		}
-		if len(l.Models) > 0 && (k.kind != scopeModel || !slices.Contains(l.Models, k.model)) {
+		if len(l.Models) > 0 && (k.kind != scopeModel || !limitCovers(l, k.model)) {
 			continue
 		}
 		covered = true

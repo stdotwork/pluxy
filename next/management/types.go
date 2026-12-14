@@ -220,6 +220,7 @@ const (
 	ActionWait          = route.ActionWait
 	ActionTurnOn        = route.ActionTurnOn
 	ActionCheckHome     = route.ActionCheckHome
+	ActionAllowPaid     = route.ActionAllowPaid
 )
 
 const (

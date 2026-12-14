@@ -1359,7 +1359,7 @@ when the file no longer holds the account; and with 422 `refused` when the edite
 | --- | --- | --- |
 | `ok` | Serving | |
 | `cooling` | A short block: a rate limit or a failing endpoint | When `until` passes, or a request succeeds |
-| `exhausted` | A usage window ran out | At its reset (`until`), or sooner when a check or any usage reading finds it has room |
+| `exhausted` | A usage window ran out, or its plan limits are used up and paid usage it has at its provider is held back because its `spend_paid_usage` is off (`action` `allow_paid_usage`; [config.md](config.md#routing)) | At its reset (`until`), or sooner when a check or any usage reading finds it has room; a held account also when its `spend_paid_usage` is turned on |
 | `needs_login` | The provider refused the sign-in or key: it refused to renew the sign-in, or refused requests three times in a row. After a refused renewal the account keeps serving until its access token expires (`serves_until`), and `why` ends with that time; when a refused request started the renewal, it is held at once | When the account signs in again or gets a new key; one routing took out also when its sign-in renews, when its settings are saved with a change, when a test (`POST /accounts/{id}/test`) works, or when a try at `next_check` works |
 | `banned` | The provider closed or suspended the account, put it on hold (its `state` is then `on_hold`), or refused it (no credit, no access) three times in a row | When a check at `next_check` finds it works again, or when a person enables it or signs in again; an account on hold (`state` `on_hold`) comes back when a refresh by hand or a new sign-in works |
 | `disabled` | Turned off by a person | When a person enables it |
@@ -1384,7 +1384,9 @@ or token replaced by `[redacted]`, as [protocol.md](protocol.md#secrets) says). 
 the one thing that fixes the account: `sign_in` (sign in again), `new_key` (enter a new key),
 `edit_config` (change the account's key in the config), `check_provider` (fix the account with its
 provider, then turn it back on), `wait` (it comes back by itself, or clear its cooldown), `turn_on`,
-or `check_home` (the sign-in is on the home: check that the home is online, and fix the account there).
+`check_home` (the sign-in is on the home: check that the home is online, and fix the account there),
+or `allow_paid_usage` (it comes back when its plan resets; turning on its `spend_paid_usage` lets the
+provider bill its requests now).
 
 ```json
 {"state": "needs_login", "why": "Invalid API key", "source": "provider", "next_check": "2026-11-19T12:30:00Z",
