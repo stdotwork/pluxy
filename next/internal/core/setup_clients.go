@@ -323,7 +323,7 @@ func inspectPi(env toolenv.Env, home, coreURL string) (string, string) {
 		return displayPath("~/.pi/agent/settings.json"), stateRefused
 	}
 	display := homePath(home, filepath.Join(agent, "settings.json"))
-	cfg, ok := piObject(filepath.Join(agent, "cliproxyapi.json"))
+	cfg, ok := piObject(filepath.Join(agent, piConfigFile))
 	if !ok || !stringOrAbsent(cfg, "baseUrl") || !stringOrAbsent(cfg, "apiKey") || !stringOrAbsent(cfg, "providerId") {
 		return display, stateRefused
 	}
@@ -331,7 +331,7 @@ func inspectPi(env toolenv.Env, home, coreURL string) (string, string) {
 	if !ok || !stringOrAbsent(st, "defaultProvider") || !stringOrAbsent(st, "defaultModel") {
 		return display, stateRefused
 	}
-	registered := false
+	registered, oldNames := false, false
 	if v, set := st["packages"]; set {
 		list, ok := v.([]any)
 		if !ok {
@@ -343,10 +343,16 @@ func inspectPi(env toolenv.Env, home, coreURL string) (string, string) {
 				return display, stateRefused
 			}
 			src = strings.TrimRight(strings.TrimSpace(src), "/")
-			if strings.TrimPrefix(src, "./") == piAdapterFolder {
+			switch strings.TrimPrefix(src, "./") {
+			case piAdapterFolder:
 				registered = true
+			case piOldAdapterFolder:
+				oldNames = true
 			}
 		}
+	}
+	if !registered && oldNames {
+		return display, stateNeedsUpdate
 	}
 	if !registered {
 		return display, stateNotConfigured
@@ -354,7 +360,7 @@ func inspectPi(env toolenv.Env, home, coreURL string) (string, string) {
 	fileURL, hasURL := cfg["baseUrl"].(string)
 	apiKey, _ := cfg["apiKey"].(string)
 	providerID, _ := cfg["providerId"].(string)
-	providerID = cmp.Or(strings.TrimSpace(providerID), "cliproxyapi")
+	providerID = cmp.Or(strings.TrimSpace(providerID), piProvider)
 	defProvider, _ := st["defaultProvider"].(string)
 	defModel, _ := st["defaultModel"].(string)
 	if piAdapterReady(agent) && hasURL && atCore(piBaseURL(fileURL), coreURL) &&

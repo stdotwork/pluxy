@@ -26,7 +26,7 @@ const ORIGINAL: &str = r#"{
 
 const APPLIED: &str = r#"{
   "theme": "dark",
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol",
   "packages": [
     "npm:pi-subagents",
@@ -34,7 +34,7 @@ const APPLIED: &str = r#"{
       "source": "git:github.com/example/pi-tools@v1",
       "skills": []
     },
-    "./pluxy-cliproxyapi-provider"
+    "./pluxy-provider"
   ],
   "futureSetting": [
     1,
@@ -46,7 +46,7 @@ const APPLIED: &str = r#"{
 
 const UNINSTALLED: &str = r#"{
   "theme": "dark",
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol",
   "packages": [
     "npm:pi-subagents",
@@ -66,7 +66,7 @@ const UNINSTALLED: &str = r#"{
 const EDITED: &str = r#"{
   "theme": "dark",
   "quietStartup": true,
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol",
   "packages": [
     "npm:pi-subagents",
@@ -74,7 +74,7 @@ const EDITED: &str = r#"{
       "source": "git:github.com/example/pi-tools@v1",
       "skills": []
     },
-    "./pluxy-cliproxyapi-provider",
+    "./pluxy-provider",
     "npm:pi-mcp"
   ],
   "futureSetting": [
@@ -127,7 +127,7 @@ fn text(b: Vec<u8>) -> String {
 #[test]
 fn apply_writes_pluxys_values_and_keeps_everything_else() {
     assert_eq!(
-        text(pi::apply_settings(Some(ORIGINAL.as_bytes()), &s(), "cliproxyapi").unwrap()),
+        text(pi::apply_settings(Some(ORIGINAL.as_bytes()), &s(), "pluxy").unwrap()),
         APPLIED
     );
     assert_eq!(
@@ -135,29 +135,29 @@ fn apply_writes_pluxys_values_and_keeps_everything_else() {
         CONFIG_APPLIED
     );
     assert_eq!(
-        text(pi::apply_settings(None, &s(), "cliproxyapi").unwrap()),
-        "{\n  \"packages\": [\n    \"./pluxy-cliproxyapi-provider\"\n  ],\n  \"defaultProvider\": \"cliproxyapi\",\n  \"defaultModel\": \"gpt-6.1-sol\"\n}\n"
+        text(pi::apply_settings(None, &s(), "pluxy").unwrap()),
+        "{\n  \"packages\": [\n    \"./pluxy-provider\"\n  ],\n  \"defaultProvider\": \"pluxy\",\n  \"defaultModel\": \"gpt-6.1-sol\"\n}\n"
     );
     assert_eq!(
-        text(pi::apply_settings(Some(APPLIED.as_bytes()), &s(), "cliproxyapi").unwrap()),
+        text(pi::apply_settings(Some(APPLIED.as_bytes()), &s(), "pluxy").unwrap()),
         APPLIED
     );
-    let narrowed = "{\n  \"packages\": [\n    {\n      \"source\": \"pluxy-cliproxyapi-provider/\",\n      \"extensions\": [\n        \"extensions/index.ts\"\n      ]\n    }\n  ]\n}\n";
+    let narrowed = "{\n  \"packages\": [\n    {\n      \"source\": \"pluxy-provider/\",\n      \"extensions\": [\n        \"extensions/index.ts\"\n      ]\n    }\n  ]\n}\n";
     let out = text(pi::apply_settings(Some(narrowed.as_bytes()), &s(), "mine").unwrap());
     assert!(out.starts_with(&narrowed[..narrowed.len() - 3]), "{out}");
     assert!(out.contains("\"defaultProvider\": \"mine\""));
 }
 
 #[test]
-fn the_provider_follows_cliproxyapi_json() {
-    assert_eq!(pi::provider_of(None).unwrap(), "cliproxyapi");
+fn the_provider_follows_pluxy_json() {
+    assert_eq!(pi::provider_of(None).unwrap(), "pluxy");
     assert_eq!(
         pi::provider_of(Some(b"{\"providerId\": \" cpa \"}")).unwrap(),
         "cpa"
     );
     assert_eq!(
         pi::provider_of(Some(b"{\"providerId\": \"\"}")).unwrap(),
-        "cliproxyapi"
+        "pluxy"
     );
 }
 
@@ -262,9 +262,9 @@ fn files_pi_would_not_take_are_refused() {
         (b"{\"defaultModel\": 5}", "defaultModel"),
         (b"\xef\xbb\xbf{}", "byte order mark"),
     ] {
-        let e = pi::read_back(None, Some(bytes), None, false).unwrap_err();
+        let e = pi::read_back(None, Some(bytes), None, false, pi::CONFIG).unwrap_err();
         assert!(e.message.contains(says), "{says}: {}", e.message);
-        assert!(pi::apply_settings(Some(bytes), &s(), "cliproxyapi").is_err());
+        assert!(pi::apply_settings(Some(bytes), &s(), "pluxy").is_err());
     }
     let e = pi::apply_config(Some(b"{\"apiKey\": 1}"), &s()).unwrap_err();
     assert!(e.message.contains("apiKey"));
@@ -277,6 +277,7 @@ fn read_back_never_holds_the_key() {
         Some(APPLIED.as_bytes()),
         Some("http://127.0.0.1:41999/v1"),
         true,
+        pi::CONFIG,
     )
     .unwrap();
     assert!(!v.to_string().contains("k-test"));
@@ -289,6 +290,7 @@ fn read_back_never_holds_the_key() {
         Some(ORIGINAL.as_bytes()),
         None,
         false,
+        pi::CONFIG,
     )
     .unwrap();
     assert_eq!(v["state"], "not-configured");
@@ -299,6 +301,7 @@ fn read_back_never_holds_the_key() {
         Some(APPLIED.as_bytes()),
         None,
         false,
+        pi::CONFIG,
     )
     .unwrap();
     assert_eq!(v["state"], "needs-update");
@@ -308,14 +311,14 @@ fn read_back_never_holds_the_key() {
 fn entries_are_recognised_in_every_form() {
     use serde_json::json;
     for e in [
-        json!("./pluxy-cliproxyapi-provider"),
-        json!("pluxy-cliproxyapi-provider"),
-        json!("pluxy-cliproxyapi-provider/"),
-        json!({"source": "./pluxy-cliproxyapi-provider", "skills": []}),
+        json!("./pluxy-provider"),
+        json!("pluxy-provider"),
+        json!("pluxy-provider/"),
+        json!({"source": "./pluxy-provider", "skills": []}),
     ] {
         assert!(pi::is_ours(&e), "{e}");
     }
-    assert!(!pi::is_ours(&json!("../pluxy-cliproxyapi-provider")));
+    assert!(!pi::is_ours(&json!("../pluxy-provider")));
     for e in [
         json!("npm:@router-for-me/pi-cliproxyapi-provider"),
         json!("npm:@router-for-me/pi-cliproxyapi-provider@1.4.20"),
@@ -339,25 +342,25 @@ fn targets_are_the_three_files_of_one_folder() {
         path: p.into(),
     };
     let ok = [
-        root("cliproxyapi.json"),
+        root("pluxy.json"),
         root("settings.json"),
-        root("cliproxyapi-models.json"),
+        root("pluxy-models.json"),
     ];
     assert_eq!(
         crate::agent_of(&[&ok[0], &ok[1], &ok[2]]).unwrap(),
-        abs("a")
+        (abs("a"), crate::Names::Now)
     );
     let file = |p: &str| Selection::File(abs(p));
     let mixed = [
-        file("a/cliproxyapi.json"),
+        file("a/pluxy.json"),
         file("b/settings.json"),
-        file("a/cliproxyapi-models.json"),
+        file("a/pluxy-models.json"),
     ];
     assert!(crate::agent_of(&[&mixed[0], &mixed[1], &mixed[2]]).is_err());
     let swapped = [
         root("settings.json"),
-        root("cliproxyapi.json"),
-        root("cliproxyapi-models.json"),
+        root("pluxy.json"),
+        root("pluxy-models.json"),
     ];
     assert!(crate::agent_of(&[&swapped[0], &swapped[1], &swapped[2]]).is_err());
 }
@@ -463,7 +466,7 @@ fn aside_in(agent: &Path) -> Option<PathBuf> {
         .map(|e| e.unwrap().path())
         .find(|p| {
             let n = p.file_name().unwrap().to_string_lossy();
-            n.starts_with(".pluxy-cliproxyapi-provider.") && n.ends_with(".old")
+            n.starts_with(".pluxy-provider.") && n.ends_with(".old")
         })
 }
 
@@ -476,7 +479,7 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
         .collect();
     want.push((
         ".pluxy-adapter.json".into(),
-        b"{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"@router-for-me/pi-cliproxyapi-provider\",\n  \"version\": \"1.4.25-pluxy.1\"\n}\n".to_vec(),
+        b"{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"pluxy-pi-provider\",\n  \"version\": \"1.4.25-pluxy.2\"\n}\n".to_vec(),
     ));
     want.sort();
 
@@ -484,11 +487,11 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
     let tx = tx(&vault, &agent);
     assert_eq!(adapter::state(&agent), State::Absent);
     assert!(adapter::ensure(&tx, &agent).unwrap().is_some());
-    let dir = agent.join("pluxy-cliproxyapi-provider");
+    let dir = agent.join("pluxy-provider");
     assert_eq!(files_under(&dir), want);
     assert_eq!(
         adapter::state(&agent),
-        State::Installed(Some("1.4.25-pluxy.1".into()))
+        State::Installed(Some("1.4.25-pluxy.2".into()))
     );
     assert!(adapter::ensure(&tx, &agent).unwrap().is_none());
 
@@ -504,7 +507,7 @@ fn the_plugin_is_installed_updated_and_removed_only_as_pluxys() {
     let pin = pinned(&agent);
     adapter::update(&tx, &adapter::pinned(&agent, &pin).unwrap()).unwrap();
     assert_eq!(files_under(&dir), want);
-    assert_eq!(names(&agent), ["pluxy-cliproxyapi-provider"]);
+    assert_eq!(names(&agent), ["pluxy-provider"]);
 
     let (root, id) = agent_root(&agent);
     assert!(adapter::remove_in(&tx, &root, id).unwrap());
@@ -573,7 +576,7 @@ fn a_preview_takes_the_three_files_selected() {
     use serde_json::json;
     let file = |n: &str| json!({"file": abs("s").join(n)});
     let input = json!({"targets": [
-        file("cliproxyapi.json"), file("settings.json"), file("cliproxyapi-models.json"),
+        file("pluxy.json"), file("settings.json"), file("pluxy-models.json"),
     ]});
     let home = || Ok(abs("home"));
     let crate::Selected::Files(sels) = crate::selections(&input, &home, &|_| None).unwrap() else {
@@ -581,7 +584,7 @@ fn a_preview_takes_the_three_files_selected() {
     };
     assert_eq!(
         crate::agent_of(&[&sels[0], &sels[1], &sels[2]]).unwrap(),
-        abs("s")
+        (abs("s"), crate::Names::Now)
     );
     assert!(
         crate::selections(&json!({"targets": [file("settings.json")]}), &home, &|_| {
@@ -602,11 +605,11 @@ fn clear_and_uninstall_refuse_files_pi_or_the_plugin_would_not_take() {
                 .pin
         })
     };
-    std::fs::write(agent.join("cliproxyapi.json"), CONFIG_APPLIED).unwrap();
+    std::fs::write(agent.join("pluxy.json"), CONFIG_APPLIED).unwrap();
     std::fs::write(agent.join("settings.json"), APPLIED).unwrap();
-    crate::checked(&pins(&agent)).unwrap();
+    crate::checked(&pins(&agent), crate::Names::Now).unwrap();
     let empty = temp("checked-empty");
-    crate::checked(&pins(&empty)).unwrap();
+    crate::checked(&pins(&empty), crate::Names::Now).unwrap();
     for (config, settings, says) in [
         (CONFIG_APPLIED, "{\"defaultModel\": 5}\n", "defaultModel"),
         (
@@ -618,9 +621,9 @@ fn clear_and_uninstall_refuse_files_pi_or_the_plugin_would_not_take() {
         ("[]\n", APPLIED, "object"),
         (CONFIG_APPLIED, "{\n  \"theme\": \"dark\",,\n}\n", "JSON"),
     ] {
-        std::fs::write(agent.join("cliproxyapi.json"), config).unwrap();
+        std::fs::write(agent.join("pluxy.json"), config).unwrap();
         std::fs::write(agent.join("settings.json"), settings).unwrap();
-        let e = crate::checked(&pins(&agent)).unwrap_err();
+        let e = crate::checked(&pins(&agent), crate::Names::Now).unwrap_err();
         assert!(e.message.contains(says), "{says}: {}", e.message);
     }
     std::fs::remove_dir_all(&agent).unwrap();
@@ -677,7 +680,7 @@ fn a_stop_part_way_through_leaves_nothing_hidden_once_the_next_start_reconciles(
         set_up(&agent, "a");
         let vault = Mem::default();
         let tx = tx(&vault, &agent);
-        let old = files_under(&agent.join("pluxy-cliproxyapi-provider"));
+        let old = files_under(&agent.join("pluxy-provider"));
         let folder = adapter::pinned(&agent, &pinned(&agent)).unwrap();
         hook(Some(Box::new(move |s| s == step)));
         let r = match op {
@@ -689,7 +692,7 @@ fn a_stop_part_way_through_leaves_nothing_hidden_once_the_next_start_reconciles(
         assert!(r.unwrap_err().message.contains("stopped at"), "{case}");
         let reports = tx.reconcile(&vault.open()).unwrap();
         assert_eq!(reports[0]["outcome"], outcome, "{case}");
-        let plugin = agent.join("pluxy-cliproxyapi-provider");
+        let plugin = agent.join("pluxy-provider");
         match (op, outcome) {
             ("update", "committed") => assert_eq!(
                 adapter::state(&agent),
@@ -700,13 +703,9 @@ fn a_stop_part_way_through_leaves_nothing_hidden_once_the_next_start_reconciles(
             _ => assert_eq!(files_under(&plugin), old, "{case}"),
         }
         let want: &[&str] = if (op, outcome) == ("remove", "committed") {
-            &["cliproxyapi.json", "settings.json"]
+            &["pluxy.json", "settings.json"]
         } else {
-            &[
-                "cliproxyapi.json",
-                "pluxy-cliproxyapi-provider",
-                "settings.json",
-            ]
+            &["pluxy-provider", "pluxy.json", "settings.json"]
         };
         assert_eq!(names(&agent), want, "{case}");
         assert!(vault.open().is_empty(), "{case}");
@@ -727,7 +726,7 @@ fn a_plugin_moved_aside_that_cannot_go_back_is_named_and_put_back_by_the_next_st
         if s == Step::Moved {
             let aside = aside_in(&at).unwrap();
             std::fs::write(aside.join(adapter::MARKER), adapter::marker("9.9.9")).unwrap();
-            std::fs::create_dir(at.join("pluxy-cliproxyapi-provider")).unwrap();
+            std::fs::create_dir(at.join("pluxy-provider")).unwrap();
         }
         false
     })));
@@ -743,11 +742,11 @@ fn a_plugin_moved_aside_that_cannot_go_back_is_named_and_put_back_by_the_next_st
         e.message
     );
     assert_eq!(std::fs::read(aside.join("whose.txt")).unwrap(), b"a");
-    std::fs::remove_dir(agent.join("pluxy-cliproxyapi-provider")).unwrap();
+    std::fs::remove_dir(agent.join("pluxy-provider")).unwrap();
     let reports = tx.reconcile(&vault.open()).unwrap();
     assert_eq!(reports[0]["outcome"], "rolled_back");
     assert_eq!(
-        std::fs::read(agent.join("pluxy-cliproxyapi-provider/whose.txt")).unwrap(),
+        std::fs::read(agent.join("pluxy-provider/whose.txt")).unwrap(),
         b"a"
     );
     assert!(aside_in(&agent).is_none());
@@ -911,7 +910,7 @@ fn unlink_dir(at: &Path) {
 
 fn set_up(dir: &Path, whose: &str) {
     std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(dir.join("cliproxyapi.json"), CONFIG_APPLIED).unwrap();
+    std::fs::write(dir.join("pluxy.json"), CONFIG_APPLIED).unwrap();
     std::fs::write(dir.join("settings.json"), APPLIED).unwrap();
     let vault = Mem::default();
     adapter::ensure(
@@ -919,7 +918,7 @@ fn set_up(dir: &Path, whose: &str) {
         dir,
     )
     .unwrap();
-    let plugin = dir.join("pluxy-cliproxyapi-provider");
+    let plugin = dir.join("pluxy-provider");
     std::fs::write(
         plugin.join(".pluxy-adapter.json"),
         adapter::marker("1.4.24-pluxy.1"),
@@ -967,7 +966,7 @@ fn confirm_after(op: &str, swap: Swap, files: bool) -> Confirmed {
     let vault = Mem::default();
     let preview = crate::preview(&vault, data.clone(), &input).unwrap();
     assert_eq!(preview["pi"]["adapter"]["version"], "1.4.24-pluxy.1");
-    let plugin = "pluxy-cliproxyapi-provider";
+    let plugin = "pluxy-provider";
     match swap {
         Swap::Link => {
             unlink_dir(&shown);
@@ -1025,14 +1024,14 @@ fn update_and_uninstall_act_on_the_folder_the_preview_showed() {
     for files in [false, true] {
         let (r, _, _, base) = confirm_after("update", Swap::None, files);
         assert_eq!(r.unwrap()["outcome"], "updated");
-        let plugin = base.join("agent").join("pluxy-cliproxyapi-provider");
+        let plugin = base.join("agent").join("pluxy-provider");
         assert_eq!(
             adapter::state(&base.join("agent")),
             State::Installed(Some(adapter::VERSION.into()))
         );
         assert!(!plugin.join("whose.txt").exists());
         assert_eq!(
-            std::fs::read(base.join("b/pluxy-cliproxyapi-provider/whose.txt")).unwrap(),
+            std::fs::read(base.join("b/pluxy-provider/whose.txt")).unwrap(),
             b"b"
         );
         std::fs::remove_dir_all(&base).unwrap();
@@ -1040,13 +1039,13 @@ fn update_and_uninstall_act_on_the_folder_the_preview_showed() {
         let (r, _, _, base) = confirm_after("uninstall", Swap::None, files);
         let v = r.unwrap();
         assert_eq!(v["adapter_removed"], true);
-        assert!(!base.join("agent/pluxy-cliproxyapi-provider").exists());
+        assert!(!base.join("agent/pluxy-provider").exists());
         assert_eq!(
             text(std::fs::read(base.join("agent/settings.json")).unwrap()),
             UNINSTALLED
         );
         assert_eq!(
-            std::fs::read(base.join("b/pluxy-cliproxyapi-provider/whose.txt")).unwrap(),
+            std::fs::read(base.join("b/pluxy-provider/whose.txt")).unwrap(),
             b"b"
         );
         assert_eq!(
@@ -1061,7 +1060,7 @@ fn update_and_uninstall_act_on_the_folder_the_preview_showed() {
 fn uninstall_leaves_a_copy_installed_since_a_preview_that_found_none() {
     let agent = temp("installed-since");
     let data = temp("installed-since-data");
-    std::fs::write(agent.join("cliproxyapi.json"), CONFIG_APPLIED).unwrap();
+    std::fs::write(agent.join("pluxy.json"), CONFIG_APPLIED).unwrap();
     std::fs::write(agent.join("settings.json"), APPLIED).unwrap();
     let vault = Mem::default();
     let preview =
@@ -1102,7 +1101,7 @@ fn confirm_with(op: &str, name: &str, step: Step, act: impl Fn(&Path) + 'static)
         if s == step {
             act(&at);
             let new = |e: &String| {
-                e.strip_prefix("a/.pluxy-cliproxyapi-provider.pluxy-")
+                e.strip_prefix("a/.pluxy-provider.pluxy-")
                     .and_then(|r| r.split('/').next())
                     .is_some_and(|n| n.ends_with(".new"))
             };
@@ -1136,7 +1135,7 @@ fn confirm_with(op: &str, name: &str, step: Step, act: impl Fn(&Path) + 'static)
 
 #[test]
 fn a_plugin_folder_replaced_after_the_check_is_left_as_it_was_and_the_write_refused() {
-    let plugin = "pluxy-cliproxyapi-provider";
+    let plugin = "pluxy-provider";
     for op in ["update", "uninstall"] {
         let run = confirm_with(
             op,
@@ -1164,7 +1163,7 @@ fn a_plugin_folder_replaced_after_the_check_is_left_as_it_was_and_the_write_refu
 
 #[test]
 fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
-    let plugin = "pluxy-cliproxyapi-provider";
+    let plugin = "pluxy-provider";
     let older = || adapter::marker("1.4.23-pluxy.1");
     for (op, step) in [("update", Step::Placed), ("uninstall", Step::Moved)] {
         let run = confirm_with(op, &format!("late-marker-{op}"), step, move |base| {
@@ -1225,15 +1224,15 @@ fn a_marker_rewritten_in_place_once_moved_aside_is_never_removed() {
 fn aside_name(seen: &Tree) -> String {
     seen.iter()
         .find_map(|e| {
-            let p = e.strip_prefix("a/.pluxy-cliproxyapi-provider.")?;
+            let p = e.strip_prefix("a/.pluxy-provider.")?;
             let end = p.find(".old")?;
-            Some(format!("a/.pluxy-cliproxyapi-provider.{}", &p[..end + 4]))
+            Some(format!("a/.pluxy-provider.{}", &p[..end + 4]))
         })
         .unwrap()
 }
 
 fn carried(prefix: &str) -> Tree {
-    let dir = format!("{prefix}/pluxy-cliproxyapi-provider");
+    let dir = format!("{prefix}/pluxy-provider");
     let mut out = vec![format!("{dir}/")];
     for (n, b) in adapter::files() {
         out.push(format!("{dir}/{n}: {}", String::from_utf8_lossy(b)));
@@ -1247,7 +1246,7 @@ fn carried(prefix: &str) -> Tree {
         }
     }
     out.push(format!(
-        "{dir}/.pluxy-adapter.json: {{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"@router-for-me/pi-cliproxyapi-provider\",\n  \"version\": \"1.4.25-pluxy.1\"\n}}\n"
+        "{dir}/.pluxy-adapter.json: {{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"pluxy-pi-provider\",\n  \"version\": \"1.4.25-pluxy.2\"\n}}\n"
     ));
     out
 }
@@ -1271,10 +1270,7 @@ fn a_link_pointed_elsewhere_after_the_check_leaves_the_other_folder_alone() {
         let mut want: Tree = run
             .seen
             .iter()
-            .filter(|e| {
-                !e.starts_with("a/pluxy-cliproxyapi-provider")
-                    && !e.starts_with("a/.pluxy-cliproxyapi-provider.")
-            })
+            .filter(|e| !e.starts_with("a/pluxy-provider") && !e.starts_with("a/.pluxy-provider."))
             .cloned()
             .collect();
         if op == "update" {
@@ -1288,7 +1284,7 @@ fn a_link_pointed_elsewhere_after_the_check_leaves_the_other_folder_alone() {
 
 #[test]
 fn a_hidden_copy_swapped_by_another_program_is_left_as_it_is_and_named() {
-    let plugin = "pluxy-cliproxyapi-provider";
+    let plugin = "pluxy-provider";
     for (op, step, which) in [
         ("update", Step::Checked, "new"),
         ("update", Step::Placed, "name"),
@@ -1368,7 +1364,7 @@ fn two_agents(
     let data = temp(&format!("{name}-data"));
     let (a, b, shown) = (base.join("a"), base.join("b"), base.join("agent"));
     std::fs::create_dir_all(&a).unwrap();
-    std::fs::write(a.join("cliproxyapi.json"), CONFIG).unwrap();
+    std::fs::write(a.join("pluxy.json"), CONFIG).unwrap();
     std::fs::write(a.join("settings.json"), ORIGINAL).unwrap();
     set_up(&b, "b");
     std::fs::write(b.join("settings.json"), UNINSTALLED).unwrap();
@@ -1404,7 +1400,7 @@ fn retarget_after_files(base: &Path) -> Retargeted {
 
 #[test]
 fn disconnect_and_restore_remove_the_plugin_from_the_agent_folder_they_wrote() {
-    let plugin = "pluxy-cliproxyapi-provider";
+    let plugin = "pluxy-provider";
     for op in ["clear", "restore"] {
         let (vault, data, base, connect, secrets) = two_agents(&format!("tidy-{op}"));
         crate::apply(&vault, data.clone(), &connect, &secrets).unwrap();
@@ -1433,7 +1429,7 @@ fn disconnect_and_restore_remove_the_plugin_from_the_agent_folder_they_wrote() {
 
 #[test]
 fn a_failed_connect_removes_the_copy_it_installed_and_nothing_else() {
-    let plugin = "pluxy-cliproxyapi-provider";
+    let plugin = "pluxy-provider";
     let (vault, data, base, connect, secrets) = two_agents("failed-connect");
     std::fs::write(base.join("a/settings.json"), EDITED).unwrap();
     let b_before = tree(&base.join("b"));
@@ -1443,10 +1439,7 @@ fn a_failed_connect_removes_the_copy_it_installed_and_nothing_else() {
     assert_eq!(tree(&base.join("b")), b_before, "b changed");
     assert!(e.message.contains("preview it again"), "{}", e.message);
     assert!(!base.join("a").join(plugin).exists());
-    assert_eq!(
-        names(&base.join("a")),
-        ["cliproxyapi.json", "settings.json"]
-    );
+    assert_eq!(names(&base.join("a")), ["pluxy.json", "settings.json"]);
     assert!(vault.open().is_empty());
     std::fs::remove_dir_all(&base).unwrap();
     std::fs::remove_dir_all(&data).unwrap();
@@ -1545,13 +1538,10 @@ fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
         let out = crate::apply_in(&vault, data.clone(), &input, &secrets, &at, &|_| None).unwrap();
         assert_eq!(out["adapter"], "installed");
         let agent = home.join(".pi").join("agent");
-        assert!(agent.join("pluxy-cliproxyapi-provider").is_dir());
+        assert!(agent.join("pluxy-provider").is_dir());
         let settings = text(std::fs::read(agent.join("settings.json")).unwrap());
-        assert!(
-            settings.contains("pluxy-cliproxyapi-provider"),
-            "{settings}"
-        );
-        let config = text(std::fs::read(agent.join("cliproxyapi.json")).unwrap());
+        assert!(settings.contains("pluxy-provider"), "{settings}");
+        let config = text(std::fs::read(agent.join("pluxy.json")).unwrap());
         assert!(config.contains("http://127.0.0.1:41999"), "{config}");
         #[cfg(unix)]
         {
@@ -1559,7 +1549,7 @@ fn connect_makes_pis_agent_folder_as_pi_would_and_sets_pi_up_in_it() {
             let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode(&agent), default_mode(&home));
             assert_eq!(mode(&home.join(".pi")), default_mode(&home));
-            assert_eq!(mode(&agent.join("cliproxyapi.json")), 0o600);
+            assert_eq!(mode(&agent.join("pluxy.json")), 0o600);
         }
         let again = serde_json::json!({"base_url": "http://127.0.0.1:41999/"});
         let v = crate::preview_in(&vault, data.clone(), &again, &at, &|_| None).unwrap();
@@ -1939,4 +1929,208 @@ fn the_agent_folder_follows_pi_coding_agent_dir_and_expands_the_home_folder() {
     )
     .unwrap_err();
     assert!(e.message.contains("PI_CODING_AGENT_DIR"), "{e}");
+}
+
+const USERS_SETTINGS: &str = "{\n  \"theme\": \"dark\"\n}\n";
+
+fn old_connection(name: &str) -> (Mem, PathBuf, PathBuf, PathBuf) {
+    use pluxy_transactions::Target;
+    let (home, data) = fresh_home(name);
+    let agent = home.join(".pi/agent");
+    std::fs::create_dir_all(&agent).unwrap();
+    std::fs::write(agent.join("settings.json"), USERS_SETTINGS).unwrap();
+    let vault = Mem::default();
+    let pins = crate::OLD_FILES.map(|n| {
+        Target::resolve(&Selection::File(agent.join(n)))
+            .unwrap()
+            .pin
+    });
+    let old_settings = "{\n  \"theme\": \"dark\",\n  \"packages\": [\n    \"./pluxy-cliproxyapi-provider\"\n  ],\n  \"defaultProvider\": \"cliproxyapi\",\n  \"defaultModel\": \"gpt-6.1-sol\"\n}\n";
+    Transactions::new(&vault, data.clone())
+        .apply(
+            crate::SET,
+            &pins,
+            &|i, _, _| {
+                Ok(match i {
+                    0 => Some(CONFIG_APPLIED.as_bytes().to_vec()),
+                    1 => Some(old_settings.as_bytes().to_vec()),
+                    _ => None,
+                })
+            },
+            &PiMerge,
+            &mut |_| {},
+        )
+        .unwrap();
+    let folder = agent.join(pi::OLD_FOLDER);
+    std::fs::create_dir_all(folder.join("extensions")).unwrap();
+    std::fs::write(folder.join("extensions/index.ts"), "export {};\n").unwrap();
+    std::fs::write(
+        folder.join(adapter::MARKER),
+        "{\n  \"package\": \"pluxy/pi-setup\",\n  \"adapter\": \"@router-for-me/pi-cliproxyapi-provider\",\n  \"version\": \"1.4.25-pluxy.1\"\n}\n",
+    )
+    .unwrap();
+    std::fs::write(agent.join("cliproxyapi-models.json"), CACHE).unwrap();
+    (vault, data, home, agent)
+}
+
+fn preview_at(vault: &Mem, data: &Path, home: &Path) -> serde_json::Value {
+    let home = home.to_path_buf();
+    crate::preview_in(
+        vault,
+        data.to_path_buf(),
+        &serde_json::json!({"base_url": "http://127.0.0.1:41999/"}),
+        &move || Ok(home.clone()),
+        &|_| None,
+    )
+    .unwrap()
+}
+
+fn target_names(preview: &serde_json::Value) -> Vec<String> {
+    preview["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            Path::new(t["target"].as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
+}
+
+fn mentions_cliproxyapi(dir: &Path) -> Vec<String> {
+    tree(dir)
+        .into_iter()
+        .filter(|l| l.to_lowercase().contains("cliproxyapi"))
+        .collect()
+}
+
+#[test]
+fn a_connection_under_the_old_names_is_previewed_as_one_to_move() {
+    let (vault, data, home, _) = old_connection("move-preview");
+    let p = preview_at(&vault, &data, &home);
+    assert_eq!(
+        target_names(&p),
+        [
+            "cliproxyapi.json",
+            "settings.json",
+            "cliproxyapi-models.json"
+        ]
+    );
+    assert_eq!(p["applied"], true);
+    assert_eq!(p["pi"]["state"], "needs-update");
+    assert_eq!(p["pi"]["migrate"], true);
+    assert_eq!(p["pi"]["model"], "gpt-6.1-sol");
+    std::fs::remove_dir_all(&home).unwrap();
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
+fn connecting_again_moves_pi_to_pluxys_names_and_disconnect_still_restores_the_file() {
+    let (vault, data, home, agent) = old_connection("move-connect");
+    let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
+    let v = crate::apply(&vault, data.clone(), &input, &secrets).unwrap();
+    assert_eq!(v["outcome"], "applied");
+    let changed: Vec<String> = v["changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    for n in [
+        "cliproxyapi.json",
+        "cliproxyapi-models.json",
+        "settings.json",
+        "pluxy.json",
+    ] {
+        let path = agent.join(n).to_string_lossy().into_owned();
+        assert!(changed.contains(&path), "{n} not in {changed:?}");
+    }
+    assert_eq!(
+        target_names(&v),
+        ["pluxy.json", "settings.json", "pluxy-models.json"]
+    );
+    assert_eq!(
+        names(&agent),
+        ["pluxy-provider", "pluxy.json", "settings.json"]
+    );
+    assert_eq!(mentions_cliproxyapi(&agent), Vec::<String>::new());
+    let settings = text(std::fs::read(agent.join("settings.json")).unwrap());
+    assert!(settings.contains("\"./pluxy-provider\""), "{settings}");
+    assert!(
+        settings.contains("\"defaultProvider\": \"pluxy\""),
+        "{settings}"
+    );
+    assert!(
+        settings.contains("\"defaultModel\": \"gpt-6.1-sol\""),
+        "{settings}"
+    );
+
+    let p = preview_at(&vault, &data, &home);
+    assert_eq!(p["applied"], true);
+    assert_eq!(p["pi"]["state"], "configured");
+    assert!(p["pi"].get("migrate").is_none());
+    let v = crate::clear(
+        &vault,
+        data.clone(),
+        &serde_json::json!({"targets": p["targets"]}),
+    )
+    .unwrap();
+    assert_eq!(v["adapter_removed"], true);
+    assert_eq!(names(&agent), ["settings.json"]);
+    assert_eq!(
+        text(std::fs::read(agent.join("settings.json")).unwrap()),
+        USERS_SETTINGS
+    );
+    assert!(vault.open().is_empty());
+    std::fs::remove_dir_all(&home).unwrap();
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
+fn disconnecting_a_connection_under_the_old_names_leaves_none_of_them() {
+    for op in ["clear", "restore"] {
+        let (vault, data, home, agent) = old_connection(&format!("move-{op}"));
+        let p = preview_at(&vault, &data, &home);
+        let input = serde_json::json!({"targets": p["targets"]});
+        let v = match op {
+            "clear" => crate::clear(&vault, data.clone(), &input),
+            _ => crate::restore(&vault, data.clone(), &input),
+        }
+        .unwrap();
+        assert_eq!(v["adapter_removed"], true, "{op}");
+        assert_eq!(names(&agent), ["settings.json"], "{op}");
+        assert_eq!(
+            text(std::fs::read(agent.join("settings.json")).unwrap()),
+            USERS_SETTINGS,
+            "{op}"
+        );
+        std::fs::remove_dir_all(&home).unwrap();
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+}
+
+#[test]
+fn moving_refuses_before_it_changes_anything_when_a_file_pi_would_not_take_is_there() {
+    let (vault, data, home, agent) = old_connection("move-refused");
+    let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
+    std::fs::write(agent.join("cliproxyapi.json"), "{\"providerId\": 7}\n").unwrap();
+    let before = tree(&agent);
+    let input = {
+        let p = preview_at(&vault, &data, &home);
+        let mut i = input;
+        i["targets"] = p["targets"].clone();
+        i
+    };
+    let e = crate::apply(&vault, data.clone(), &input, &secrets).unwrap_err();
+    assert!(
+        e.message.contains("cliproxyapi.json: providerId"),
+        "{}",
+        e.message
+    );
+    assert_eq!(tree(&agent), before);
+    std::fs::remove_dir_all(&home).unwrap();
+    std::fs::remove_dir_all(&data).unwrap();
 }

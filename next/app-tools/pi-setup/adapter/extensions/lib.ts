@@ -1,7 +1,3 @@
-/**
- * Pure helpers for CLIProxyAPI baseUrl normalization, model mapping, and config I/O.
- */
-
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,11 +13,11 @@ export interface PiProviderModelCompat {
 	supportsMidConvoEffort?: boolean;
 }
 
-export const DEFAULT_PROVIDER_ID = "cliproxyapi";
-export const DEFAULT_PROVIDER_NAME = "CLIProxyAPI";
+export const DEFAULT_PROVIDER_ID = "pluxy";
+export const DEFAULT_PROVIDER_NAME = "pluxy";
 export const DEFAULT_BASE_URL = "http://127.0.0.1:8317";
-export const CONFIG_FILE_NAME = "cliproxyapi.json";
-export const MODELS_CACHE_FILE_NAME = "cliproxyapi-models.json";
+export const CONFIG_FILE_NAME = "pluxy.json";
+export const MODELS_CACHE_FILE_NAME = "pluxy-models.json";
 export const AUTH_FILE_NAME = "auth.json";
 export const CLIENT_VERSION = "pi";
 export const MODELS_REQUEST_TIMEOUT_MS = 60_000;
@@ -36,7 +32,7 @@ export const DEFAULT_CONTEXT_WINDOW = 128000;
 
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 
-export interface CliproxyConfigFile {
+export interface PluxyConfigFile {
 	baseUrl?: string;
 	apiKey?: string;
 	providerId?: string;
@@ -248,7 +244,7 @@ export function decodeRefreshMeta(refresh: string | undefined): OAuthRefreshMeta
 	return null;
 }
 
-export function loadConfigFile(agentDir: string): CliproxyConfigFile {
+export function loadConfigFile(agentDir: string): PluxyConfigFile {
 	const configPath = join(agentDir, CONFIG_FILE_NAME);
 	try {
 		const raw = readFileSync(configPath, "utf8");
@@ -256,7 +252,7 @@ export function loadConfigFile(agentDir: string): CliproxyConfigFile {
 		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
 			throw new Error(`${CONFIG_FILE_NAME} must contain a JSON object`);
 		}
-		return parsed as CliproxyConfigFile;
+		return parsed as PluxyConfigFile;
 	} catch (error) {
 		const err = error as NodeJS.ErrnoException;
 		if (err.code !== "ENOENT") {
@@ -312,12 +308,12 @@ export function isModelReferencedAsDefault(
 	return false;
 }
 
-export function saveConfigFile(agentDir: string, config: CliproxyConfigFile): void {
+export function saveConfigFile(agentDir: string, config: PluxyConfigFile): void {
 	const configPath = join(agentDir, CONFIG_FILE_NAME);
 	mkdirSync(dirname(configPath), { recursive: true });
 
 	const existing = loadConfigFile(agentDir);
-	const next: CliproxyConfigFile = {
+	const next: PluxyConfigFile = {
 		...existing,
 		...config,
 	};
@@ -367,7 +363,7 @@ export function loadAuthConnection(agentDir: string, providerId: string): { base
 }
 
 export function resolveIdentity(agentDir: string): ResolvedIdentity {
-	let file: CliproxyConfigFile = {};
+	let file: PluxyConfigFile = {};
 	try {
 		file = loadConfigFile(agentDir);
 	} catch {
@@ -375,8 +371,8 @@ export function resolveIdentity(agentDir: string): ResolvedIdentity {
 	}
 
 	return {
-		providerId: firstNonEmpty(process.env.CLIPROXYAPI_PROVIDER_ID, file.providerId, DEFAULT_PROVIDER_ID)!,
-		providerName: firstNonEmpty(process.env.CLIPROXYAPI_PROVIDER_NAME, file.providerName, DEFAULT_PROVIDER_NAME)!,
+		providerId: firstNonEmpty(process.env.PLUXY_PI_PROVIDER_ID, file.providerId, DEFAULT_PROVIDER_ID)!,
+		providerName: firstNonEmpty(process.env.PLUXY_PI_PROVIDER_NAME, file.providerName, DEFAULT_PROVIDER_NAME)!,
 	};
 }
 
@@ -397,13 +393,13 @@ export function parseBooleanSetting(value: string): boolean | undefined {
 	}
 }
 
-/** Resolve the Fast preference from env, then cliproxyapi.json, then false. */
+/** Resolve the Fast preference from env, then pluxy.json, then false. */
 export function resolveFastDefault(agentDir: string): boolean {
-	const envValue = firstNonEmpty(process.env.CLIPROXYAPI_FAST);
+	const envValue = firstNonEmpty(process.env.PLUXY_PI_FAST);
 	if (envValue !== undefined) {
 		const parsed = parseBooleanSetting(envValue);
 		if (parsed === undefined) {
-			throw new Error(`CLIPROXYAPI_FAST must be one of: true, false, 1, 0, yes, no, on, off`);
+			throw new Error(`PLUXY_PI_FAST must be one of: true, false, 1, 0, yes, no, on, off`);
 		}
 		return parsed;
 	}
@@ -418,7 +414,7 @@ export function resolveFastDefault(agentDir: string): boolean {
 	return file.fast;
 }
 
-/** Resolve the request pause preference from cliproxyapi.json, defaulting to false. */
+/** Resolve the request pause preference from pluxy.json, defaulting to false. */
 export function resolvePauseDefault(agentDir: string): boolean {
 	const file = loadConfigFile(agentDir);
 	if (file.pause === undefined) {
@@ -432,10 +428,10 @@ export function resolvePauseDefault(agentDir: string): boolean {
 
 /**
  * Resolve connection settings.
- * Priority: env > cliproxyapi.json > auth.json (/login) > default baseUrl
+ * Priority: env > pluxy.json > auth.json (/login) > default baseUrl
  */
 export function resolveConnection(agentDir: string, providerId: string): ResolvedConnection | null {
-	let file: CliproxyConfigFile = {};
+	let file: PluxyConfigFile = {};
 	try {
 		file = loadConfigFile(agentDir);
 	} catch {
@@ -449,8 +445,8 @@ export function resolveConnection(agentDir: string, providerId: string): Resolve
 		auth = null;
 	}
 
-	const baseUrlInput = firstNonEmpty(process.env.CLIPROXYAPI_BASE_URL, file.baseUrl, auth?.baseUrl, DEFAULT_BASE_URL)!;
-	const apiKey = firstNonEmpty(process.env.CLIPROXYAPI_API_KEY, file.apiKey, auth?.apiKey);
+	const baseUrlInput = firstNonEmpty(process.env.PLUXY_PI_BASE_URL, file.baseUrl, auth?.baseUrl, DEFAULT_BASE_URL)!;
+	const apiKey = firstNonEmpty(process.env.PLUXY_PI_API_KEY, file.apiKey, auth?.apiKey);
 	if (!apiKey) {
 		return null;
 	}
@@ -831,7 +827,7 @@ function getModelsDevCachePath(agentDir?: string): string {
 	if (agentDir?.trim()) {
 		return join(agentDir, "tmp", "models-dev-cache.json");
 	}
-	return join(tmpdir(), "pi-cliproxyapi-models-dev-cache.json");
+	return join(tmpdir(), "pluxy-pi-models-dev-cache.json");
 }
 
 function readModelsDevCacheFile(cachePath: string): ModelsDevCacheFile | null {

@@ -1,26 +1,15 @@
 {
-	"name": "@router-for-me/pi-cliproxyapi-provider",
+	"name": "pluxy-pi-provider",
 	"version": "1.4.25",
-	"description": "Pi provider extension that auto-registers CLIProxyAPI models, plus TUI elapsed/TPS status",
+	"description": "Pi provider extension that registers the models pluxy serves, plus TUI elapsed/TPS status",
 	"type": "module",
 	"keywords": [
 		"pi-package",
 		"pi-extension",
-		"cliproxyapi",
+		"pluxy",
 		"tps"
 	],
 	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/router-for-me/pi-cliproxyapi-provider.git"
-	},
-	"homepage": "https://github.com/router-for-me/pi-cliproxyapi-provider#readme",
-	"bugs": {
-		"url": "https://github.com/router-for-me/pi-cliproxyapi-provider/issues"
-	},
-	"publishConfig": {
-		"access": "public"
-	},
 	"engines": {
 		"node": ">=22.19.0"
 	},

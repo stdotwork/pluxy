@@ -29,7 +29,7 @@ type connectCase struct {
 var connectCases = []connectCase{
 	{tool: "opencode", crate: "opencode", files: []string{".config/opencode/opencode.jsonc"},
 		original: map[string]string{".config/opencode/opencode.jsonc": "{\n  // mine\n  \"theme\": \"tokyonight\"\n}\n"}},
-	{tool: "pi", crate: "pi-setup", files: []string{".pi/agent/cliproxyapi.json", ".pi/agent/settings.json", ".pi/agent/cliproxyapi-models.json"},
+	{tool: "pi", crate: "pi-setup", files: []string{".pi/agent/pluxy.json", ".pi/agent/settings.json", ".pi/agent/pluxy-models.json"},
 		original: map[string]string{".pi/agent/settings.json": "{\n  \"theme\": \"dark\"\n}\n"}},
 	{tool: "omp", crate: "omp-setup", files: []string{".omp/agent/models.yml", ".omp/agent/config.yml"},
 		original: map[string]string{".omp/agent/config.yml": "theme: dark\n"}},
@@ -623,7 +623,7 @@ func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
 	if piPasteRec.Code != http.StatusOK || json.Unmarshal(piPasteRec.Body.Bytes(), &pp) != nil {
 		t.Fatalf("GET paste pi = %d %s", piPasteRec.Code, piPasteRec.Body)
 	}
-	if len(pp.Files) < 2 || pp.Files[0].Path != filepath.Join(piDir, "cliproxyapi.json") || !strings.Contains(pp.Note, filepath.Join(piDir, piAdapterFolder)) {
+	if len(pp.Files) < 2 || pp.Files[0].Path != filepath.Join(piDir, "pluxy.json") || !strings.Contains(pp.Note, filepath.Join(piDir, piAdapterFolder)) {
 		t.Errorf("pi paste = %+v, want files and adapter note in %s", pp, piDir)
 	}
 	_ = home
@@ -726,5 +726,57 @@ func TestClaudeDesktopTakesTheNamesItsAddOnTakes(t *testing.T) {
 		if got := usableModel("claude-desktop", id); got != want {
 			t.Errorf("usableModel(claude-desktop, %q) = %v, want %v", id, got, want)
 		}
+	}
+}
+
+func TestConnectNamesTheFilesAMovedConnectionLeft(t *testing.T) {
+	home := t.TempDir()
+	agent := filepath.Join(home, ".pi", "agent")
+	if err := os.MkdirAll(agent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	at := func(name string) string { return filepath.Join(agent, name) }
+	target := func(name string, existed bool) toolTarget {
+		v := map[string]any{"target": at(name), "sha256": nil}
+		if existed {
+			v["sha256"] = "0000"
+		}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tt toolTarget
+		if err := json.Unmarshal(raw, &tt); err != nil {
+			t.Fatal(err)
+		}
+		return tt
+	}
+	for _, name := range []string{"settings.json", "pluxy.json", "cliproxyapi-models.json"} {
+		if err := os.WriteFile(at(name), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	previewed := []toolTarget{target("cliproxyapi.json", true), target("settings.json", true), target("cliproxyapi-models.json", true)}
+	out := toolOutcome{
+		Changed: []string{at("cliproxyapi.json"), at("settings.json"), at("cliproxyapi-models.json"), at("pluxy.json")},
+		Targets: []toolTarget{target("pluxy.json", false), target("settings.json", true), target("pluxy-models.json", false)},
+	}
+	got := connectedFiles(home, previewed, out)
+	want := []management.ClientConnectionFile{
+		{Path: "~/.pi/agent/pluxy.json", Change: management.ClientFileCreated},
+		{Path: "~/.pi/agent/settings.json", Change: management.ClientFileChanged},
+		{Path: "~/.pi/agent/pluxy-models.json", Change: management.ClientFileUnchanged},
+		{Path: "~/.pi/agent/cliproxyapi.json", Change: management.ClientFileRemoved},
+		{Path: "~/.pi/agent/cliproxyapi-models.json", Change: management.ClientFileRestored},
+	}
+	for i := range want {
+		want[i].Path = displayPath(want[i].Path)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("files:\n got %+v\nwant %+v", got, want)
+	}
+	plain := connectedFiles(home, previewed[1:2], toolOutcome{Changed: []string{at("settings.json")}})
+	if len(plain) != 1 || plain[0].Change != management.ClientFileChanged {
+		t.Errorf("a connect that stays on its files: %+v", plain)
 	}
 }

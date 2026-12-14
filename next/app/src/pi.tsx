@@ -29,11 +29,11 @@ const t = strings("pi", {
   rootHint:
     "A full path, such as the folder PI_CODING_AGENT_DIR names; the folder may be a link (as chezmoi can make).",
   linksHint:
-    "A full path to the folder holding cliproxyapi.json and settings.json as links (as stow makes); each link is followed and kept.",
+    "A full path to the folder holding pluxy.json and settings.json as links (as stow makes); each link is followed and kept.",
   legacy:
     "settings.json lists a copy of the plugin an older app installed from npm. pluxy puts its own reviewed copy in its place; Disconnect and Restore backup put the old one back.",
   foreign:
-    "Pi's agent folder already has a folder named pluxy-cliproxyapi-provider that pluxy did not put there. Move it out of the agent folder, then press Read this file.",
+    "Pi's agent folder already has a folder named pluxy-provider that pluxy did not put there. Move it out of the agent folder, then press Read this file.",
   heldForeign: "Install plugin waits until that folder is moved.",
   models: "Models",
   model: "Default model",
