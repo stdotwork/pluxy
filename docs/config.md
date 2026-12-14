@@ -253,7 +253,7 @@ addresses: see [Where a call comes from](management-api.md#where-a-call-comes-fr
 | `strategy` | string | `soonest-reset` | `round-robin`, `weighted`, `fill-first`, `least-active` or `soonest-reset` (see below), or a strategy a package adds, as `<package>/<strategy>` (`pluxy strategy list` shows them). A package's strategy chooses among the free accounts of the highest priority when there are at least two; when it fails, is too slow, or its package is not installed or turned off, that request is routed with `soonest-reset`. |
 | `max_attempts` | whole number | `0` | Most upstream attempts per request, counting the first. `0`: no fixed limit. |
 | `max_accounts` | whole number | `0` | Most distinct accounts one request tries in a round. `0`: no limit. |
-| `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. 0 to 30 days. |
+| `max_wait_ms` | whole number | `0` | Longest one request waits in total for a blocked account (with `request_retry`: before each extra round). `0`: never waits; when every account is blocked the request fails at once. 0 to 30 days. It does not cover a wait inside an extension once a reply has started: when Antigravity pauses a long reply and the request for its next part is refused with a 503 or 429 that asks for a wait of 5 seconds or less, `pluxy/antigravity` waits and asks again, up to 3 times. |
 | `request_retry` | whole number | unset | Rounds after the first, each trying every eligible account again. Unset: rounds are bounded only by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Records no blocks after failures. An account's own value wins. |
 | `pause_provider_after` | whole number | `5` | Failures in a row of one provider's upstream (a 5xx, an overload, a timeout or an unreachable upstream, on any of its accounts, each account counted once per request until the upstream answers it) after which pluxy stops sending it requests for a while (see below). `0`: never. |
@@ -520,6 +520,25 @@ A local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp) is added b
 key blank. Its account's credential is `{"kind": "none"}`, and pluxy sends it no key header. At
 equal `priority`, a keyless account's kind is picked before `api_key` for a model both serve, so
 the model's API-key accounts then serve it only through a fallback chain.
+
+#### `pluxy/codex` account settings
+
+The `settings` of an account of `pluxy/codex`, a ChatGPT sign-in or an OpenAI API key.
+
+| Key | What it does |
+| --- | --- |
+| `base_url` | Where requests go. Unset: `https://chatgpt.com/backend-api/codex` for a sign-in, the address the key was added with, else `https://api.openai.com/v1`. |
+| `websockets` | `true` sends Codex turns over an upstream WebSocket, as the Codex CLI does; `false` sends each over HTTP. Unset: on when `base_url` is on `chatgpt.com` or `api.openai.com`, off for any other host, because relays that mishandle the upgrade lose turns. |
+| `codex_identity` | Default `true`: requests go out as the Codex CLI (its `User-Agent` and `Originator`). `false` sends the client's own `Originator`, or Codex's on a sign-in when the client sends none. |
+| `codex_client_version` | The Codex CLI version requests go out as, such as `0.170.0`. Unset: the version this pluxy was built with, or a newer one a connected Codex CLI has sent. |
+| `model_level_cooling` | `true`: a used-up limit blocks only the model it came from; `false` (the default): a limit shared by every model blocks the account. |
+| `image_generation_tool` | Default `true`: on a paid ChatGPT plan, the model is offered the `image_generation` tool (not on an API key, the "ChatGPT for other apps" sign-in, or a `*spark` model). |
+| `image_generation_off_models` | Model name patterns (`*` and `?`) that never get the `image_generation` tool. |
+| `images` | Default `true`. `false` refuses the Images API (`/v1/images/generations` and `/v1/images/edits`) on this account. |
+| `alpha_search` | `true` lets an API-key account serve Alpha Search when it has an address (`base_url`, or the one the key was added with). A sign-in always does. |
+| `prompt_cache_retention_passthrough` | `true` sends a client's `prompt_cache_retention` upstream; default `false` drops it, which the request's reported losses say. |
+| `callback_listen` | See [Browser sign-ins](#browser-sign-ins). |
+| `signin_with_chatgpt_identifier` | The name the sign-in with ChatGPT method gives OpenAI for pluxy. Default `pluxy`. |
 
 #### Thinking suffixes
 
