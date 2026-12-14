@@ -235,6 +235,8 @@ func TestRelayStreamFailures(t *testing.T) {
 		{"a named type wins over an invalid_ code", []string{`{"type":"error","error":{"type":"authentication_error","code":"invalid_key","message":"Bad key"}}`}, llm.CodeAuth, 401, true},
 		{"an invalid_ code with no named status", []string{`{"type":"error","error":{"code":"invalid_prompt","message":"bad prompt"}}`}, llm.CodeInvalidRequest, 400, false},
 		{"a numeric status beside the error", []string{`{"type":"error","status":503,"error":{"message":"busy"}}`}, llm.CodeUnavailable, 503, true},
+		{"server_is_overloaded", []string{responseCreated, `{"type":"error","code":"server_is_overloaded","message":"busy"}`}, llm.CodeUnavailable, 503, true},
+		{"slow_down", []string{`{"type":"error","error":{"code":"slow_down","message":"slow"}}`}, llm.CodeUnavailable, 503, true},
 		{"usage_limit_reached", []string{`{"type":"error","error":{"type":"usage_limit_reached","message":"The usage limit has been reached"}}`}, llm.CodeQuota, 429, true},
 		{"an overload after a server tool started", []string{responseCreated, webSearchCall, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, false},
 		{"an overload after progress events", []string{responseCreated, `{"type":"response.in_progress","response":{"id":"r","output":[]}}`, anthropicFailure("overloaded_error")}, llm.CodeUnavailable, 529, true},
