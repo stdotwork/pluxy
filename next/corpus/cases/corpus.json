@@ -27,6 +27,16 @@
       "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
     },
     {
+      "path": "client.headers.X-Pluxy-Management-Api",
+      "kind": "intended",
+      "reason": "Management replies name the API they speak and the core that sent them: the new core adds the X-Pluxy-Management-API and X-Pluxy-Version headers to every management reply that passes the key check, so a client can tell when it speaks another management API; today's core adds neither."
+    },
+    {
+      "path": "client.headers.X-Pluxy-Version",
+      "kind": "intended",
+      "reason": "Management replies name the API they speak and the core that sent them: the new core adds the X-Pluxy-Management-API and X-Pluxy-Version headers to every management reply that passes the key check, so a client can tell when it speaks another management API; today's core adds neither."
+    },
+    {
       "path": "client.body.error.pluxy",
       "kind": "intended",
       "reason": "Replies name their account and errors say what was tried (routing.explain, on by default): the new core adds the X-Pluxy-Account, X-Pluxy-Provider, X-Pluxy-Model and X-Pluxy-Attempts headers to a reply and a `pluxy` member to an error; today's core adds neither. The trace in the member changes with every run, so the member is volatile here; the e2e tests pin its contents."
