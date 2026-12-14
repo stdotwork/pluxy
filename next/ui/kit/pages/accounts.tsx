@@ -103,6 +103,7 @@ const t = strings("accounts", {
   failure: "{name}: {error}",
   addTo: "Add an account for {provider}",
   windowLeft: "{window} left",
+  resetsHead: "Resets",
 });
 
 export const ACCOUNTS_POLL_MS = 10_000;
@@ -358,7 +359,7 @@ function GroupBlock(props: {
 }) {
   const { group, now, select } = props;
   const routingLink = group.key === "aside" ? routingFix() : undefined;
-  const heads = group.lines.find((l) => l.windows.length > 0)?.windows ?? [];
+  const heads = headsOf(group.lines);
   return (
     <div class="accounts-pool" data-part="account-pool" data-pool={group.key}>
       <div class="accounts-pool-head">
@@ -396,7 +397,10 @@ function GroupBlock(props: {
               <span />
               <span class="al-head-windows">
                 {heads.map((w) => (
-                  <span key={w.seconds}>{t("windowLeft", { window: w.label })}</span>
+                  <span class="al-head-window" key={w.seconds}>
+                    <span>{t("windowLeft", { window: w.label })}</span>
+                    <span class="al-head-reset">{t("resetsHead")}</span>
+                  </span>
                 ))}
               </span>
               <span />
@@ -422,6 +426,15 @@ function GroupBlock(props: {
       )}
     </div>
   );
+}
+
+const HEADED_WINDOWS = 2;
+
+function headsOf(lines: Line[]): Line["windows"] {
+  const heads = lines.find((l) => l.windows.length > 0)?.windows ?? [];
+  const fits = (l: Line) =>
+    l.windows.length <= HEADED_WINDOWS && l.windows.every((w, i) => w.label === heads[i]?.label);
+  return lines.every(fits) ? heads : [];
 }
 
 function SectionBlock(props: { section: Section; children: ComponentChildren }) {

@@ -396,7 +396,7 @@
 
   .hq-mini {
     display: grid;
-    grid-template-columns: 3.6em minmax(0, 1fr) 4.8em 8.6em;
+    grid-template-columns: 3.6em minmax(0, 1fr) 4.8em 10em;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     font-size: var(--px-font-size-small);
