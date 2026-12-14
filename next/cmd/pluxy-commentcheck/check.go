@@ -1,8 +1,11 @@
 package main
 
 import (
+	"slices"
 	"strings"
 )
+
+var nonPublicDirs = []string{"internal", "extensions", "examples", "e2e", "corpus", "cmd"}
 
 func scanComments(lang, p, text string) []comment {
 	switch lang {
@@ -35,7 +38,7 @@ func inspect(p policy, path, text string, added spans) (findings []finding, exam
 	}
 	if lang == "go" {
 		f.targets = goDocTargets(path, text)
-		f.public = !strings.HasSuffix(path, "_test.go") && !hasPathElement(path, "internal")
+		f.public = !strings.HasSuffix(path, "_test.go") && !slices.ContainsFunc(nonPublicDirs, func(d string) bool { return hasPathElement(path, d) })
 	}
 	comments := scanComments(lang, path, text)
 	for _, c := range comments {

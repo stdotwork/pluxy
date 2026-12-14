@@ -1,7 +1,6 @@
 package main
 
 import (
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -97,7 +96,6 @@ var forms = []form{
 var (
 	licenceRe    = regexp.MustCompile(`(?i)copyright|spdx-license-identifier|licen[sc]ed under|permission is hereby granted|all rights reserved`)
 	urlRe        = regexp.MustCompile(`https?://\S`)
-	rustDocRe    = regexp.MustCompile(`^(///([^/]|$)|//!|/\*\*[^*]|/\*!)`)
 	pinnedUsesRe = regexp.MustCompile(`^\s*(?:-\s+)?uses:\s+[\w./-]+@[0-9a-f]{40}\s+#\s+v?\d+(?:\.\d+)*(?:[-+][\w.]+)?\s*$`)
 	generated    = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$|@generated\b`)
 )
@@ -123,13 +121,6 @@ func defaultPolicy() policy {
 		{name: "go-doc", test: func(g group, f *source, firstCode int) bool {
 			return g.lang == "go" && g.own && f.public && f.targets[g.end+1]
 		}},
-		{name: "rust-doc", test: rustDoc},
-		{name: "ts-doc", test: func(g group, f *source, firstCode int) bool {
-			if g.lang != "ts" || !g.own || len(g.comments) != 1 || !strings.HasPrefix(g.comments[0].text, "/**") || strings.HasPrefix(g.comments[0].text, "/**/") {
-				return false
-			}
-			return g.end < len(f.lines) && strings.HasPrefix(strings.TrimSpace(f.lines[g.end]), "export ")
-		}},
 	}
 	p.files = []fileAllowance{
 		{name: "generated-file", test: func(f *source) bool {
@@ -138,36 +129,6 @@ func defaultPolicy() policy {
 		}},
 	}
 	return p
-}
-
-func rustDoc(g group, f *source, firstCode int) bool {
-	if g.lang != "rust" || !g.own {
-		return false
-	}
-	inner := true
-	outer := true
-	for _, c := range g.comments {
-		if !rustDocRe.MatchString(c.text) {
-			return false
-		}
-		isInner := strings.HasPrefix(c.text, "//!") || strings.HasPrefix(c.text, "/*!")
-		inner = inner && isInner
-		outer = outer && !isInner
-	}
-	if inner {
-		return path.Base(f.path) == "lib.rs"
-	}
-	if !outer {
-		return false
-	}
-	for n := g.end; n < len(f.lines); n++ {
-		line := strings.TrimSpace(f.lines[n])
-		if strings.HasPrefix(line, "#[") {
-			continue
-		}
-		return strings.HasPrefix(line, "pub ")
-	}
-	return false
 }
 
 type finding struct {
