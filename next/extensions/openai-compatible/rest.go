@@ -16,6 +16,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -238,8 +239,16 @@ func storedFileNotHere(err error, req llm.Request) error {
 		case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens:
 			previous = previousResponseID(n.Body)
 		}
+		if len(req.Items) == 0 && needsFileIDCheck(err) {
+			_ = nativeonly.Parse(&req)
+		}
 	}
 	return storedNotHere(err, requestFileIDs(req), previous)
+}
+
+func needsFileIDCheck(err error) bool {
+	e, ok := err.(*llm.Error)
+	return ok && (e.Status == http.StatusBadRequest || e.Status == http.StatusNotFound) && !(e.Code == llm.CodeNotFound && e.Retryable)
 }
 
 func storedNotHere(err error, fileIDs []string, previousResponse string) error {
