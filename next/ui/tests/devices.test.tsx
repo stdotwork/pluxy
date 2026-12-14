@@ -446,6 +446,18 @@ test("a device row says whether it is online, and Remove asks first", async () =
   expect(w.toasts.list.map((n) => ("title" in n ? n.title : ""))).toEqual(["work laptop is unlinked."]);
 });
 
+test("a device row lists the providers it lacks and what to do", async () => {
+  const lacking = { ...laptop, missing_providers: ["pluxy/codex", "acme/other"] };
+  const fine = { ...laptop, id: "f".repeat(32), name: "attic" };
+  const w = world({ devices: { ...standalone(), devices: [lacking, fine] } });
+  const m = await w.mount();
+  const text = m.text();
+  expect(text).toContain("Missing on this device: pluxy/codex, acme/other");
+  expect(text).toContain("installs a provider by itself");
+  expect(text).toContain("pluxy ext install <id> on work laptop");
+  expect(text.split("Missing on this device").length).toBe(2);
+});
+
 test("keys the removed device was lent are listed to replace", async () => {
   const w = world({
     devices: { ...standalone(), devices: [laptop] },

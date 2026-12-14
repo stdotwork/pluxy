@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -127,4 +128,26 @@ func TestTheDeviceSendsAtMostSixtyFourProvidersInOrder(t *testing.T) {
 	eventually(t, "the home lists the first 64 IDs in order", func() bool {
 		return slices.Equal(list(t, p.home).Devices[0].MissingProviders, want)
 	})
+}
+
+func TestTheHomeAnnouncesAChangeInWhatADeviceLacks(t *testing.T) {
+	p := newPair(t)
+	var changes atomic.Int32
+	p.home.OnChange(func() { changes.Add(1) })
+	p.approve(t, p.link(t).Match)
+	eventually(t, "the device is online", func() bool { return len(list(t, p.home).Devices) == 1 && list(t, p.home).Devices[0].Online })
+	settled := func() int32 {
+		time.Sleep(200 * time.Millisecond)
+		return changes.Load()
+	}
+	before := settled()
+	p.node.SetMissing([]string{"pluxy/kimi"})
+	eventually(t, "the home says the list changed", func() bool { return changes.Load() > before })
+	before = settled()
+	p.node.SetMissing([]string{"pluxy/kimi"})
+	if got := settled(); got != before {
+		t.Errorf("the same list again announced %d more changes", got-before)
+	}
+	p.node.SetMissing(nil)
+	eventually(t, "the home says the list is empty", func() bool { return changes.Load() > before })
 }
