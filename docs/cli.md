@@ -375,7 +375,9 @@ service starts again at the next boot or sign-in. With no service installed they
 What the service runs on macOS and Windows: it starts `pluxy serve -config <file>`, writes its output to
 `logs/service.log` beside the config, and starts it again 2 seconds after it stops, until
 `pluxy service stop` (or Ctrl-C, or signing out) stops it. Only one runs for a config; a second
-exits 1. It works on Linux too, though there systemd does this job.
+exits 1. When it ends without stopping core, as when it is killed, core stops too, so none is left
+holding the port: on Windows it ends with it; elsewhere it notices within a second and stops as on
+Ctrl-C, finishing its requests. It works on Linux too, though there systemd does this job.
 
 ### `pluxy service remove`
 

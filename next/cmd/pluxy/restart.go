@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/core"
+	"github.com/stdotwork/pluxy/next/internal/service"
 )
 
 var (
@@ -26,6 +27,11 @@ type restartPlan struct {
 }
 
 func (p *restartPlan) Error() string { return "core restarts into " + p.program }
+
+func startedByService(config string, parent int) bool {
+	st, ok, err := service.ReadRunState(service.LogsDir(config))
+	return err == nil && ok && st.PID == parent
+}
 
 func waitIdle(c *core.Core, wait time.Duration) {
 	deadline := time.Now().Add(wait)

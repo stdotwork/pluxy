@@ -33,6 +33,8 @@ func fakeCore(dir string) int {
 	n++
 	_ = os.WriteFile(starts, []byte(strconv.Itoa(n)), 0o600)
 	fmt.Printf("fake core start %d, %s\n", n, strings.Join(os.Args[1:], " "))
+	st, running, err := ReadRunState(LogsDir(os.Args[len(os.Args)-1]))
+	fmt.Printf("fake core start %d, run state names its parent: %v\n", n, err == nil && running && st.PID == os.Getppid())
 	if n == 1 {
 		fmt.Fprint(os.Stderr, "fake core fails without a newline")
 		return 1
@@ -57,6 +59,12 @@ func TestSupervisorRestartsCoreAndStopsIt(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(fakeCoreEnv, dir)
 	config := filepath.Join(dir, "config.json")
+	if err := os.MkdirAll(LogsDir(config), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(LogsDir(config), RunStateFile), []byte(`{"pid":1,"core_pid":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	sup := Supervisor{Program: os.Args[0], Config: config, RestartWait: 50 * time.Millisecond, StopWait: 10 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -98,9 +106,11 @@ func TestSupervisorRestartsCoreAndStopsIt(t *testing.T) {
 	log := string(out)
 	for _, want := range []string{
 		"fake core start 1, serve -config " + config + "\n",
+		"fake core start 1, run state names its parent: true\n",
 		"fake core fails without a newline\n",
 		"pluxy service: core stopped (exit status 1); starting it again in 50ms\n",
 		"fake core start 2, serve -config " + config + "\n",
+		"fake core start 2, run state names its parent: true\n",
 		stoppedLine(),
 	} {
 		if !strings.Contains(log, want) {
