@@ -49,6 +49,7 @@ import {
 } from "./accounts.helpers";
 import { ConfigDialog } from "./configDialog";
 import { type Read, staleOf } from "./home.helpers";
+import { NotSignedIn, notSignedIn } from "./notSignedIn";
 
 const t = strings("accounts", {
   title: "Accounts",
@@ -683,6 +684,7 @@ export function AccountsPage() {
       </>
     );
   }
+  const unsigned = notSignedIn(packages.data?.packages, list);
   if (list.length === 0) {
     return (
       <>
@@ -697,6 +699,7 @@ export function AccountsPage() {
               </LinkButton>
             }
           />
+          <NotSignedIn services={unsigned} />
         </div>
       </>
     );
@@ -821,6 +824,8 @@ export function AccountsPage() {
             ))}
           </div>
         )}
+
+        {query.trim() === "" && address.show === undefined && <NotSignedIn services={unsigned} />}
 
         {selecting && (
           <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
