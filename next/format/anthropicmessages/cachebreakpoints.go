@@ -14,12 +14,6 @@ const (
 	messageList
 )
 
-// CacheBreakpoints reads, without decoding the body, the top-level cache_control and the
-// cache_control of each block that sets one, in the order Anthropic counts cache breakpoints:
-// tools, system, then each message's content blocks, a block's nested content before the
-// block. A list holding anything but objects and nulls holds no blocks, and a later key
-// overrides an earlier one. ok is false when the body is not a JSON object, writes a key with
-// escapes, or gives a block or message more than one content.
 func CacheBreakpoints(body []byte) (automatic json.RawMessage, marked []json.RawMessage, ok bool) {
 	var space [16]jsonscan.Member
 	members, ok := topMembers(body, space[:0])

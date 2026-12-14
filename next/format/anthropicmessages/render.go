@@ -1190,8 +1190,6 @@ func errorFields(e *llm.Error) obj {
 	if _, ok := anthropicStatus[e.ProviderCode]; ok && e.Code == llm.CodeUpstream {
 		typ = e.ProviderCode
 	}
-	// Anthropic's own words for a prompt over the context window, which a Messages client looks for,
-	// ahead of another upstream's.
 	if e.ProviderCode == llm.ProviderContextLengthExceeded && !strings.Contains(strings.ToLower(msg), "prompt is too long") {
 		msg = "prompt is too long: " + msg
 	}
@@ -1209,11 +1207,6 @@ func errorFields(e *llm.Error) obj {
 	return out
 }
 
-// messagesErrorFields returns the request_id and the details to forward when raw is a Messages
-// error body or event: type "error" with an error object. A Codex WebSocket error message looks the
-// same but has a status, and its fields are not these. Of details only a text error_code is kept,
-// the one member Anthropic's SDK reads for every error type: another can identify the upstream's
-// organization to whoever holds a client key.
 func messagesErrorFields(raw json.RawMessage) (requestID json.RawMessage, details obj) {
 	m := rawjson.Object(raw)
 	if m == nil || string(m["type"]) != `"error"` || m["status"] != nil {

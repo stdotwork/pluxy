@@ -11,9 +11,8 @@ func canonicalCodeExecutionTool() json.RawMessage {
 	return json.RawMessage(`{"type":"code_interpreter","container":{"type":"auto"}}`)
 }
 
-// codeInterpreterOutputs is the include value that makes a code_interpreter_call item carry its
-// outputs. The Responses create reference lists it under include, and a call returns outputs only
-// when it is asked for: https://developers.openai.com/api/reference/resources/responses/create
+// A code_interpreter_call returns outputs only when asked for through include:
+// https://developers.openai.com/api/reference/resources/responses/create
 const codeInterpreterOutputs = "code_interpreter_call.outputs"
 
 func withInclude(client *llm.Origin, value string) []json.RawMessage {

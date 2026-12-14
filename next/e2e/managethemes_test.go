@@ -137,7 +137,7 @@ func TestManageThemesAPI(t *testing.T) {
 			{"/themes/%20/name", http.StatusBadRequest},
 			{"/themes/Upper/name", http.StatusBadRequest},
 			{"/themes/t3/Upper", http.StatusBadRequest},
-			{"/themes/../escape", 0}, // net/http mux cleans/redirects/404s
+			{"/themes/../escape", 0},
 			{"/themes//empty", 0},
 		} {
 			req, err := http.NewRequest(http.MethodPut, base+mgmt.Prefix+p.path, strings.NewReader(`{}`))

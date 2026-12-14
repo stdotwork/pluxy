@@ -466,7 +466,7 @@ const (
 	ToolChoiceAuto     = "auto"
 	ToolChoiceNone     = "none"
 	ToolChoiceRequired = "required"
-	ToolChoiceTool     = "tool" // the function named in Name
+	ToolChoiceTool     = "tool"
 	// ToolChoiceCodeExecution forces the provider-hosted code execution tool (protocol minor
 	// version 30).
 	ToolChoiceCodeExecution = "code_execution"

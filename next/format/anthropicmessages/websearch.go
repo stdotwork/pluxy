@@ -12,8 +12,6 @@ import (
 
 const webSearchToolType = "web_search_20250305"
 
-// serverToolIDPrefix starts every Claude server tool ID; Anthropic takes only
-// ^srvtoolu_[a-zA-Z0-9_]+$.
 const serverToolIDPrefix = "srvtoolu_"
 
 func webSearchTool(t llm.Tool) (tool json.RawMessage, skip bool, carried rawjson.WebSearchCarried, ok bool) {
@@ -202,8 +200,6 @@ type webSearchHistory struct {
 	tail  map[int]bool
 }
 
-// boundary reports whether it is a user turn. Tool results do not end the assistant's turn:
-// Anthropic runs a deferred search right after them.
 func boundary(it llm.Item) bool {
 	return it.Type == llm.ItemTypeMessage && it.Role != llm.RoleAssistant
 }

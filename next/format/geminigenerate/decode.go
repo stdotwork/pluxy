@@ -62,10 +62,6 @@ type usageMetadata struct {
 	ToolPrompt *int64 `json:"toolUsePromptTokenCount"`
 }
 
-// decodeUsage reads usageMetadata. promptTokenCount already includes cachedContentTokenCount;
-// candidatesTokenCount leaves out thoughtsTokenCount (Google's UsageMetadata reference). In the
-// model, input counts every input token (prompt and tool-use prompt) and output counts every
-// output token, thoughts included, with reasoning tokens as the part of it they are.
 func decodeUsage(raw json.RawMessage) *llm.Usage {
 	if isNull(raw) {
 		return nil
@@ -205,11 +201,9 @@ type StreamDecoder struct {
 	codeDropped   bool
 	mediaBytes    int
 	losses        []llm.Loss
-	// splitText is set once a media part has closed a text item: Google's offsets then no longer
-	// map onto one item's text, so citations carry no range.
-	splitText  bool
-	cands      map[int]*candState
-	candidates bool
+	splitText     bool
+	cands         map[int]*candState
+	candidates    bool
 }
 
 type msgItem struct {
@@ -435,7 +429,6 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 	}
 	t := bytes.TrimSpace(data)
 	if string(t) == "[DONE]" {
-		// Not part of Gemini's stream, but some relays add it; the stream ends at EOF.
 		return nil, nil
 	}
 	var c chunk
@@ -469,9 +462,6 @@ func (d *StreamDecoder) decode(c chunk, out []llm.Event) []llm.Event {
 		d.started = true
 		out = append(out, llm.Event{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: c.ResponseID, Model: c.ModelVersion, Format: format}})
 	}
-	// Gemini usageMetadata is cumulative and the last chunk usually carries it, but a later empty
-	// or zero-filled usageMetadata must not overwrite counts the upstream already reported; one
-	// with counts does.
 	if u := decodeUsage(c.UsageMetadata); u != nil && (d.usage == nil || reportsTokens(u)) {
 		d.usage = u
 	}

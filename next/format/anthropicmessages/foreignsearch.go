@@ -11,11 +11,6 @@ import (
 
 const foreignSearchDetail = "web search content Anthropic encrypted for another account, which Anthropic refuses"
 
-// DropForeignSearch removes, from a Messages body, each web_search_tool_result holding an
-// encrypted_content that owned reports false for, the server_tool_use that asked for it, each
-// citation whose encrypted_index owned reports false for, and each message left with no content.
-// Anthropic refuses encrypted search content from another account, so it takes none of these
-// back. A nil owned leaves the body as it is.
 func DropForeignSearch(body []byte, owned func(string) bool) ([]byte, []llm.Loss, error) {
 	if owned == nil || !bytes.Contains(body, []byte("encrypted_")) {
 		return body, nil, nil

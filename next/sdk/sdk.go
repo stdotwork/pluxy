@@ -1355,8 +1355,6 @@ type LoginSession struct {
 	onEnd    []func(*protocol.LoginEnd)
 }
 
-// loginEndWait is how long a login that has hooks waits for core's login.end frame after
-// login.done.
 const loginEndWait = 10 * time.Second
 
 // OnEnd registers f to run once the login is over: with how core says it ended once core has
@@ -1391,7 +1389,6 @@ func (s *LoginSession) finish() {
 	}
 }
 
-// failLogin runs the hooks of a login that ended without a grant, with the error it ended on.
 func (s *LoginSession) failLogin(e *llm.Error) {
 	s.mu.Lock()
 	hooks := s.onEnd

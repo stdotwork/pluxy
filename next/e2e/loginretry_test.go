@@ -15,8 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// port 1 on loopback, which a test run cannot bind, unlike a just-closed ephemeral port that the
-// next core or test server started may be given.
 func closedPort(t *testing.T) string {
 	t.Helper()
 	const addr = "127.0.0.1:1"
@@ -89,7 +87,6 @@ func TestLoginErrorRetryableOnlyWhenNotSent(t *testing.T) {
 	}
 }
 
-// A client still holding a kept-alive connection would send the request on it and read EOF.
 func proxyTo(t *testing.T, target string, hang *atomic.Bool) *httptest.Server {
 	t.Helper()
 	u, err := url.Parse(target)

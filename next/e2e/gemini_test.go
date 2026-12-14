@@ -85,7 +85,6 @@ func TestGeminiCountTokensDropPolicy(t *testing.T) {
 	}
 }
 
-// Go drops Authorization on such a redirect but not x-goog-api-key or x-api-key.
 func TestUpstreamRedirectToAnotherHostIsNotFollowed(t *testing.T) {
 	var leaked atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

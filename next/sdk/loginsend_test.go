@@ -64,7 +64,6 @@ func TestTrackSendNotSent(t *testing.T) {
 		}
 	})
 	t.Run("dns lookup fails", func(t *testing.T) {
-		// .invalid never resolves (RFC 6761).
 		err, sent := trackedDo(t, &http.Client{Timeout: 10 * time.Second}, post(t, "http://login.pluxy-test.invalid/token"))
 		if err == nil {
 			t.Fatal("a .invalid name resolved")
@@ -330,8 +329,6 @@ type staleConn struct {
 	wrote chan struct{}
 }
 
-// Read returns what it read only after the next write once the connection is held: over TLS the
-// server's close arrives as a close_notify alert, which is data, not an error.
 func (c *staleConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if c.held.Load() {

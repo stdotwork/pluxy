@@ -236,7 +236,6 @@ func TestVerifyDroidGeminiToolTurns(t *testing.T) {
 	}
 }
 
-// Droid's OpenAI provider sends POST /responses after being configured with a /v1 base URL.
 func TestVerifyDroidBareResponsesAlias(t *testing.T) {
 	up := newDroidUpstream(t, codexReply)
 	base := startDroidCodexCore(t, up)

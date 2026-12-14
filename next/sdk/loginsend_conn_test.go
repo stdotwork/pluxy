@@ -128,8 +128,6 @@ func TestUpstreamKeepsBaseProtocol(t *testing.T) {
 		want int
 	}{
 		{"a zero transport", func() *http.Transport {
-			// net/http gives a zero transport its TLS config, offering h2, on first use (here
-			// Clone).
 			base := &http.Transport{}
 			_ = base.Clone()
 			base.TLSClientConfig.RootCAs = roots

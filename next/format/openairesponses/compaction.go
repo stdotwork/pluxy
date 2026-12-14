@@ -16,10 +16,6 @@ const (
 	ownCompactionPrefix   = "cmp_pluxy_"
 )
 
-// CompactionTurn reports whether req is a Responses request that asks for a compaction in the
-// same call as a turn (the Codex CLI's remote compaction v2: its last input item is a
-// compaction_trigger). It returns that request as the call to /v1/responses/compact it stands
-// for: the same body without the trigger.
 func CompactionTurn(req llm.Request) (llm.Request, bool) {
 	if req.Native == nil || req.Native.Format != format {
 		return req, false
@@ -48,12 +44,6 @@ func CompactionTurn(req llm.Request) (llm.Request, bool) {
 	return req, true
 }
 
-// CompactionTurnEvents turns the reply of a /v1/responses/compact call into the reply of the
-// compaction turn it stood for: a Response whose one output item is a compaction item. A reply
-// that holds no compaction item but a summary message, as every account that compacts by
-// summarizing writes, gets a compaction item that carries that summary; ParseRequest gives it back
-// as a user message when the client sends the item in a later request. stream is whether the
-// client asked for a stream.
 func CompactionTurnEvents(reply []byte, stream bool) ([]llm.Event, error) {
 	var r struct {
 		ID        string            `json:"id"`

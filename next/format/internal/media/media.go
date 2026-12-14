@@ -8,8 +8,6 @@ import (
 
 const dataScheme = "data:"
 
-// IsDataURL reports whether s starts with the data URL scheme. RFC 3986 section 3.1 makes the
-// scheme case-insensitive, so DATA: and Data: are data URLs too.
 func IsDataURL(s string) bool {
 	return len(s) >= len(dataScheme) && strings.EqualFold(s[:len(dataScheme)], dataScheme)
 }
@@ -59,7 +57,7 @@ func Base64(s string) bool {
 		c := s[i]
 		switch {
 		case c == '\r' || c == '\n':
-			continue // MIME wraps base64 at 76 characters with CRLF; it stays base64.
+			continue
 		case c == '=':
 			pad++
 			padded = true
@@ -97,8 +95,6 @@ func InlineImage(url string, allowed []string) (mediaType, problem string) {
 	return mediaType, "its media type is " + mediaType
 }
 
-// The Chat Completions and Responses encoders also serve OpenAI-compatible vendors and Kimi,
-// which take image types OpenAI's own list does not name, so they check only this much.
 func AnyImage(url string) (mediaType, problem string) {
 	mediaType, data, ok := DataURL(url)
 	if !ok {

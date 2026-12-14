@@ -253,8 +253,6 @@ func listen(addr string, fd int) (net.Listener, error) {
 	if f == nil {
 		return nil, fmt.Errorf("-listen-fd %d: not an open file", fd)
 	}
-	// FileListener keeps a duplicate that closes on exec and the inherited descriptor is closed
-	// here, so programs core starts after this never hold the socket.
 	defer f.Close()
 	ln, err := net.FileListener(f)
 	if err != nil {
@@ -352,7 +350,6 @@ func firstStart(configPath string, inHome, inherited bool, want listenFlag) (str
 	return fc.ManagementKey, nil
 }
 
-// Go's dual-stack tcp listener reports [::] on Linux even for 0.0.0.0.
 func displayListenAddr(configured, bound string) (addr string, everyAddress bool) {
 	bHost, bPort, err := net.SplitHostPort(bound)
 	if err != nil {
@@ -649,8 +646,6 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	logOut := io.MultiWriter(os.Stderr, logs)
 	log.SetOutput(logOut)
 	fmt.Fprintln(logOut, buildinfo.Line())
-	// The inherited socket is taken before any extension starts: until then its descriptor does
-	// not close on exec, and every extension would hold the core's port.
 	var ln net.Listener
 	if listenFD >= 0 {
 		l, err := listen("", listenFD)

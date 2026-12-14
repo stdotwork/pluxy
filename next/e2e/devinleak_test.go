@@ -126,7 +126,6 @@ func trailerRefusal(code, message string) http.HandlerFunc {
 	}
 }
 
-// Devin names the JWT alone when it refuses one.
 func TestDevinBareJWTStaysSecret(t *testing.T) {
 	token := "devin-session-token$" + devinJWT
 	for _, tc := range []struct {

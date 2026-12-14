@@ -37,7 +37,6 @@ const (
 	stopTimeout  = 10 * time.Second
 )
 
-// Windows runs only files named .exe.
 var exe = func() string {
 	if runtime.GOOS == "windows" {
 		return ".exe"
@@ -572,7 +571,7 @@ func coreEnv(dir string, firstRun bool) ([]string, error) {
 	}
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		k = strings.ToUpper(k) // Windows names are not case-sensitive
+		k = strings.ToUpper(k)
 		return k == "HOME" || k == "CODEX_HOME" || k == "CLAUDE_CONFIG_DIR" || k == "USERPROFILE" || k == "APPDATA" || k == "LOCALAPPDATA" || strings.HasPrefix(k, "XDG_") || ((firstRun || standIns != nil) && k == "PATH")
 	})
 	env = append(env, "HOME="+home, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
@@ -1117,7 +1116,7 @@ func startCore(bin, cfgPath, index string, env []string) (*core, error) {
 				}
 			}
 		}
-		_, _ = io.Copy(io.Discard, stderr) // a line too long to scan: keep draining so core never blocks
+		_, _ = io.Copy(io.Discard, stderr)
 		c.err = cmd.Wait()
 		close(c.done)
 	}()

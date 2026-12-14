@@ -377,11 +377,6 @@ func replaysSignedThinking(messages json.RawMessage) bool {
 	return false
 }
 
-// DropUnboundThinking sets thinking.block_binding.prefix_mismatch_behavior to drop_block on a
-// body that replays signed thinking to a model that binds each thinking block to the
-// conversation before it, so a changed system, tools or earlier message drops the blocks it
-// invalidates instead of failing the request. A body whose thinking has no type, is turned
-// off, or already sets the behavior is left as it is. It reports whether it set it.
 func DropUnboundThinking(body []byte, model string) ([]byte, bool, error) {
 	r, ok := rulesFor(model)
 	if !ok || !r.boundThinking {

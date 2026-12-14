@@ -122,10 +122,6 @@ func embedRefusedSchema(tool map[string]json.RawMessage, path string, losses []l
 	return losses, true
 }
 
-// FitToolSchemas rewrites each client tool, in tools and in inline tool_addition definitions,
-// whose input_schema has a property name Anthropic refuses: the schema moves into the
-// description and input_schema becomes an open object, so the model still calls the tool with
-// the original names and no tool call needs renaming.
 func FitToolSchemas(body []byte) ([]byte, []llm.Loss, error) {
 	if jsonscan.Valid(body) && propertyNamesFit(body) {
 		return body, nil, nil

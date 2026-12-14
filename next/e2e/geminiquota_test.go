@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// Gemini offers no quota endpoint.
 func TestGeminiQuotaFromLast429(t *testing.T) {
 	const apiKey = "AIza-e2e-gemini-quota-key"
 	upstream := newFakeGemini(t, func(w http.ResponseWriter, r *http.Request) {

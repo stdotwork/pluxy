@@ -197,7 +197,6 @@ func isStreamedRequest(req *http.Request, info Info) bool {
 	if strings.HasPrefix(strings.ToLower(req.Header.Get("Content-Type")), "application/connect+proto") {
 		return true
 	}
-	// antigravity routes stream-only models to :streamGenerateContent even when the client asked for no stream.
 	if req.URL != nil && strings.Contains(req.URL.Path, "streamGenerateContent") {
 		return true
 	}

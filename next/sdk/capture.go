@@ -69,7 +69,6 @@ func (c *captureLog) roundTrip(rt http.RoundTripper, req *http.Request) (*http.R
 	}
 	x.resp = &protocol.UpstreamResponse{TimeMs: time.Now().UnixMilli(), Status: resp.StatusCode}
 	x.resp.Headers, x.resp.HeadersLeftOut = capturedHeaders(resp.Header)
-	// A 101's body is the switched connection (a WebSocket's), which its reader needs as it is.
 	if resp.StatusCode != http.StatusSwitchingProtocols && resp.Body != nil {
 		x.body = &bodyCapture{eof: resp.Body == http.NoBody, size: resp.ContentLength}
 		resp.Body = teeBody{resp.Body, x.body}

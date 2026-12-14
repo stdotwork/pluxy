@@ -11,11 +11,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// DropForeignThinking removes, from a Messages body bound for a Claude model, each thinking block
-// whose signature Anthropic did not make, such as Gemini, Codex or Devin reasoning that pluxy
-// handed to a Claude-format client, and each message left with no content. Anthropic refuses a
-// thinking block with a signature it did not make. For any other model it does what
-// DropTaggedThinking does.
 func DropForeignThinking(body []byte, model string) ([]byte, []llm.Loss, error) {
 	if !models.Claude(model).Claude {
 		return DropTaggedThinking(body)
@@ -26,9 +21,6 @@ func DropForeignThinking(body []byte, model string) ([]byte, []llm.Loss, error) 
 	return dropThinking(body, notClaudeSignature, "thinking without a signature Anthropic made, such as reasoning from another provider, which Anthropic refuses")
 }
 
-// DropTaggedThinking removes, from a Messages body bound for an upstream that takes no tagged
-// reasoning, each thinking block whose signature is another provider's reasoning tagged as
-// openairesponses.TagReasoning tags it, and each message left with no content.
 func DropTaggedThinking(body []byte) ([]byte, []llm.Loss, error) {
 	if !mayHoldThinking(body, taggedSignature) {
 		return body, nil, nil

@@ -44,8 +44,6 @@ func callIDPrefix(responseID string) string {
 
 type fnRef struct{ id, name string }
 
-// The two spellings Gemini takes for each part (its JSON uses lowerCamelCase; protobuf JSON
-// parsing also accepts the field names).
 var (
 	callKeys     = []string{"functionCall", "function_call"}
 	responseKeys = []string{"functionResponse", "function_response"}
@@ -75,9 +73,6 @@ func callsOf(parts []json.RawMessage) []fnRef {
 	return calls
 }
 
-// Gemini matches responses to calls by position: Google's function calling guide says to
-// "include the responses in the same order as they were requested", Vertex AI's says "in the exact
-// same order as the functionCall parts returned by the model".
 func orderResponses(calls []fnRef, parts []json.RawMessage) ([]json.RawMessage, bool) {
 	var slots []int
 	var keys []string

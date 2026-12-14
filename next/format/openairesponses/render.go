@@ -388,9 +388,6 @@ func (b *builder) customInput(it *item) (string, bool) {
 	return it.finalInput, it.inputWhole
 }
 
-// deliverable reports whether an ended item may reach the client. A custom tool call whose
-// arguments are not whole may not: Codex runs a done item whatever its status says, so a command
-// the token limit cut off would run.
 func (b *builder) deliverable(it *item) bool {
 	if it.kind != llm.ItemToolCall || it.ref == nil || it.ref.Kind != clienttools.KindCustom {
 		return true
@@ -446,8 +443,6 @@ func (b *builder) response(stream bool) obj {
 			}
 			return *p
 		}
-		// When any count is known, every field OpenAI's ResponseUsage requires is written, a
-		// missing input or output count as 0; a usage with no counts at all is left out.
 		in, outTok := v(u.InputTokens), v(u.OutputTokens)
 		inDetails := obj{"cached_tokens": v(u.CachedInputTokens)}
 		if w := v(u.CacheWriteInputTokens); w > 0 {

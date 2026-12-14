@@ -19,8 +19,6 @@ import (
 
 const defaultMaxTokens = 32000
 
-// maxCacheBreakpoints is the maximum number of cache_control breakpoints Anthropic's Messages API
-// accepts per request (explicit block breakpoints plus top-level automatic caching).
 const maxCacheBreakpoints = 4
 
 type encoder struct {
@@ -115,11 +113,9 @@ func EncodeRequest(req llm.Request) ([]byte, []llm.Loss, error) {
 }
 
 type EncodeOptions struct {
-	KeepModelTurn     bool
-	SearchResultOwned func(encryptedContent string) bool
-	ServiceTier       bool
-	// Anthropic takes the field only with the fast-mode beta header (and only on some models), so
-	// the caller sets it only when it adds that header to the request it sends.
+	KeepModelTurn         bool
+	SearchResultOwned     func(encryptedContent string) bool
+	ServiceTier           bool
 	FastMode              bool
 	WebSearch             bool
 	CodeExecution         bool
@@ -591,7 +587,6 @@ func (e *encoder) content(it llm.Item, msgPath string) (blocks []json.RawMessage
 		switch p.Type {
 		case llm.PartText:
 			if p.Text == "" {
-				// Messages rejects empty text blocks.
 				e.losses = append(e.losses, rawjson.Losses(p.Origin, format)...)
 				continue
 			}

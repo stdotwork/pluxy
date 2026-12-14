@@ -66,7 +66,6 @@ func TestAccessLog(t *testing.T) {
 	if code, replyTrace, _ := chatReply(t, base, "wrong-key", false); code != http.StatusUnauthorized || replyTrace != "" {
 		t.Fatalf("wrong key: status %d, trace %q", code, replyTrace)
 	}
-	// Gemini clients put their client key in ?key=.
 	req, err := http.NewRequest(http.MethodPost, base+"/v1/chat/completions?key="+secret,
 		strings.NewReader(`{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`))
 	if err != nil {

@@ -279,12 +279,10 @@ func publicPrefix(p string) bool {
 	return p != ""
 }
 
-// tokenChar reports whether r may be part of an HTTP token (RFC 9110 section 5.6.2).
 func tokenChar(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", r)
 }
 
-// cookieChar reports whether r may be part of a cookie's value (RFC 6265 section 4.1.1).
 func cookieChar(r rune) bool {
 	return r > ' ' && r < 0x7f && r != '"' && r != ',' && r != ';' && r != '\\'
 }
@@ -780,7 +778,6 @@ const (
 	allEscapes = jsonEscapes | percentEscapes
 )
 
-// As encoding/json does, an unpaired surrogate decodes to U+FFFD.
 func escapeAt(s string, i int, kinds int) (v rune, n int) {
 	if s[i] == '%' && kinds&percentEscapes != 0 {
 		if i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]) {
