@@ -14,6 +14,7 @@ import {
   StartSection,
   servedNames,
   Text,
+  ToolAgentTools,
   type ToolPreview,
   ToolTop,
   Unserved,
@@ -275,6 +276,7 @@ export function OpenCodePage() {
           </SettingRow>
         </Section>
       )}
+      {s.addon === "on" && <ToolAgentTools s={s} />}
       {s.addon === "on" && (
         <StartSection s={s} start={start}>
           <SettingRow name={t("app")} description={t("appNote")}>

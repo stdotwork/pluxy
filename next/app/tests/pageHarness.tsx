@@ -1,6 +1,7 @@
 import { afterEach } from "bun:test";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
+import type { EventSignal } from "../../ui/kit/events";
 import { PrivacyContext, privacyMasks } from "../../ui/kit/privacy";
 import { type Kit, KitContext } from "../../ui/kit/ui";
 
@@ -431,15 +432,19 @@ export async function mount(
   page: () => VNode,
   invoke: Channel["invoke"],
   served: string[] | (() => string[]) = SERVED,
-  found: unknown[] = [],
+  found: unknown[] | (() => unknown[]) = [],
   o: {
     privacy?: boolean;
     testClient?: (id: string, body?: unknown) => unknown;
     prefs?: Record<string, string>;
+    agentTools?: (id: string, on: boolean) => unknown;
   } = {},
 ) {
   const document = installWindow(invoke);
   const scans: number[] = [];
+  const agentTools: { id: string; on: boolean }[] = [];
+  const setupReads: number[] = [];
+  const followers = new Set<{ types: readonly string[]; on: (signal: EventSignal) => void }>();
   const kit = {
     host: { prefs: { get: (k: string) => o.prefs?.[k] ?? null, set: () => {} } },
     api: {
@@ -447,7 +452,16 @@ export async function mount(
         status: 200,
         body: { models: (typeof served === "function" ? served() : served).map((id) => ({ id })) },
       }),
-      setup: async () => ({ status: 200, body: { found: { clients: found } } }),
+      setup: async () => {
+        setupReads.push(Date.now());
+        return { status: 200, body: { found: { clients: typeof found === "function" ? found() : found } } };
+      },
+      setAgentTools: async (id: string, on: boolean) => {
+        agentTools.push({ id, on });
+        return (
+          o.agentTools?.(id, on) ?? { status: 404, error: { code: "not_found", message: "no such call" } }
+        );
+      },
       testClient: async (id: string, body?: unknown) => o.testClient?.(id, body),
       scanSetup: async () => {
         scans.push(Date.now());
@@ -456,6 +470,13 @@ export async function mount(
     },
     unauthorized: () => {},
     extensionsChanged: () => {},
+    events: {
+      subscribe: (types: readonly string[], on: (signal: EventSignal) => void) => {
+        const follower = { types, on };
+        followers.add(follower);
+        return () => followers.delete(follower);
+      },
+    },
   } as unknown as Kit;
   const root = document.createElement("main");
   document.body.appendChild(root);
@@ -486,6 +507,17 @@ export async function mount(
   return {
     root,
     scans: () => scans.length,
+    agentTools: () => [...agentTools],
+    setupReads: () => setupReads.length,
+    coreEvent: async (type: string) => {
+      await act(async () => {
+        for (const f of [...followers]) {
+          if (f.types.length === 0 || f.types.includes(type))
+            f.on({ kind: "event", event: { id: 1, type, at: "2026-12-15T10:00:00Z" } });
+        }
+      });
+      await settle();
+    },
     text: () => root.textContent,
     shown: (label: string) => field(label).value,
     leave: async () => {

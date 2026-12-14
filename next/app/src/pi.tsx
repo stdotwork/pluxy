@@ -14,6 +14,7 @@ import {
   Section,
   StartSection,
   Text,
+  ToolAgentTools,
   type ToolPreview,
   ToolTop,
   useStart,
@@ -197,6 +198,7 @@ export function PiPage() {
           </SettingRow>
         </Section>
       )}
+      {s.addon === "on" && <ToolAgentTools s={s} />}
       {s.addon === "on" && <StartSection s={s} start={start} />}
       {s.addon === "on" && (
         <FileKeyBackups

@@ -180,6 +180,17 @@ address it was given port `0` for, that each tool's entry names the program and 
 with now, and moves it when it does not (logged as `migrate:`). A start that finds nothing to move
 writes nothing and starts no add-on.
 
+The desktop app's own pages for Claude Code, Codex, OpenCode and Pi connect the tool with the app's
+copy of the add-on, not through core's connect, because the app keeps the tool's key in its vault and
+asks the person in a native window before the tool gets it. Their agent tools still go through core,
+so one record names the entry and core can move it after an update: the page asks core to add them
+once its own connect succeeded, and to take them out before it disconnects. Core accepts this for a
+tool it did not connect when the tool's settings point at it, installs its own copy of the add-on for
+it, and keeps a record of the agent tools alone, so `connected_by_pluxy` keeps meaning that core can
+undo the connection. Core publishes `client.changed` when a tool is connected, disconnected or its
+agent tools change, so the panel and the app show a change made from the CLI or the other window
+without waiting for focus.
+
 ## Installers ask first
 
 An installer turns on nothing that runs on its own or changes the person's environment unless they

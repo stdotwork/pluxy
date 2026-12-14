@@ -2188,3 +2188,188 @@ describe("tool page stylesheet", () => {
     expect(fontSizes.filter((v) => !v?.includes("var(--px-font-size"))).toEqual([]);
   });
 });
+
+describe("agent tools, through core", () => {
+  const AGENT_TOOLS: { tool: Tool; id: string }[] = [
+    { tool: TOOLS[0] as Tool, id: "claude-code" },
+    { tool: TOOLS[1] as Tool, id: "codex" },
+    { tool: TOOLS[3] as Tool, id: "opencode" },
+    { tool: TOOLS[7] as Tool, id: "pi" },
+  ];
+  const coreSees = (id: string, name: string, agentTools: string, connected = false) => ({
+    id,
+    name,
+    installed: true,
+    config: "",
+    state: connected ? "configured" : "not-configured",
+    can_connect: true,
+    agent_tools: agentTools,
+  });
+  const ok = (client: unknown) => ({ status: 200, body: { client, files: [] } });
+  const refused = (message: string) => ({ status: 409, error: { code: "conflict", message } });
+
+  async function withCore(
+    tool: Tool,
+    state: string,
+    o: {
+      applied?: boolean;
+      found?: () => unknown[];
+      agentTools?: (id: string, on: boolean) => unknown;
+      channel?: ChannelOptions;
+    } = {},
+  ) {
+    const ch = channel(o.channel);
+    const turns: { after: number; what: string }[] = [];
+    const agentTools = (id: string, on: boolean) => {
+      turns.push({ after: ch.writes.length, what: `agent-tools ${on ? "on" : "off"}` });
+      return o.agentTools?.(id, on);
+    };
+    const page = await mount(tool.page, ch.invoke, SERVED, o.found ?? [], { agentTools });
+    ch.reads[0]?.answer(tool.read(state, o.applied));
+    await settle();
+    const turnsAfter = (n: number) => turns.filter((x) => x.after === n).map((x) => x.what);
+    const order = () => [
+      ...ch.writes.flatMap((w, i) => [...turnsAfter(i), w.op]),
+      ...turnsAfter(ch.writes.length),
+    ];
+    return { ch, page, order };
+  }
+  const section = (page: Mounted) =>
+    all(page.root, "section").find((s) => s.getAttribute("data-part") === "tool-agent-section");
+  const control = (page: Mounted) => {
+    const found = section(page);
+    if (!found) throw new Error("no Agent tools section");
+    const input = all(found, "input")[0];
+    if (!input) throw new Error("no Agent tools control");
+    return input;
+  };
+  const turn = async (page: Mounted, checked: boolean) => {
+    const input = control(page);
+    input.checked = checked;
+    await act(async () => {
+      input.dispatchEvent(new Event("change"));
+    });
+    await settle();
+  };
+
+  for (const { tool, id } of AGENT_TOOLS) {
+    test(`${tool.name}: Connect writes the tool's settings, then asks core to add its agent tools, ticked by default`, async () => {
+      const { page, order } = await withCore(tool, "not-configured", {
+        found: () => [coreSees(id, tool.name, "off")],
+        agentTools: (_id, on) => ok(coreSees(id, tool.name, on ? "on" : "off", true)),
+      });
+      const box = control(page);
+      expect(box.getAttribute("type")).toBe("checkbox");
+      expect(box.checked).toBe(true);
+      expect(section(page)?.textContent).toContain(`pluxy adds itself to ${tool.name} as an MCP server`);
+      await page.click(`Connect ${tool.name}`);
+      expect(order()).toEqual(["apply", "agent-tools on"]);
+      expect(page.agentTools()).toEqual([{ id, on: true }]);
+      expect(page.text()).toContain(`Connected. If ${tool.name} is running`);
+    });
+  }
+
+  test("unticked, Connect writes the tool's settings and leaves agent tools out", async () => {
+    const { ch, page } = await withCore(TOOLS[0] as Tool, "not-configured", {
+      found: () => [coreSees("claude-code", "Claude Code", "off")],
+    });
+    await turn(page, false);
+    expect(control(page).checked).toBe(false);
+    await page.click("Connect Claude Code");
+    expect(applies(ch).length).toBe(1);
+    expect(page.agentTools()).toEqual([]);
+  });
+
+  test("when core cannot add them, Connect still connects and says why the agent tools are missing", async () => {
+    const { ch, page } = await withCore(TOOLS[1] as Tool, "not-configured", {
+      found: () => [coreSees("codex", "Codex", "off")],
+      agentTools: () => refused("the installed pluxy/codex-setup cannot add pluxy's agent tools to Codex"),
+    });
+    await page.click("Connect Codex");
+    expect(applies(ch).length).toBe(1);
+    expect(page.text()).toContain("Connected. If Codex is running");
+    expect(page.text()).toContain(
+      "Its agent tools could not be added: the installed pluxy/codex-setup cannot add pluxy's agent tools to Codex",
+    );
+  });
+
+  test("connected, the page shows a switch that turns them on and off through core", async () => {
+    let on = false;
+    const { page } = await withCore(TOOLS[0] as Tool, "configured", {
+      applied: true,
+      found: () => [coreSees("claude-code", "Claude Code", on ? "on" : "off", true)],
+      agentTools: (_id, want) => {
+        on = want;
+        return ok(coreSees("claude-code", "Claude Code", want ? "on" : "off", true));
+      },
+    });
+    expect(control(page).getAttribute("role")).toBe("switch");
+    expect(control(page).checked).toBe(false);
+    await turn(page, true);
+    expect(page.agentTools()).toEqual([{ id: "claude-code", on: true }]);
+    expect(control(page).checked).toBe(true);
+    expect(page.text()).toContain("Agent tools are on. Start Claude Code again so it reads the change.");
+  });
+
+  test("a change made elsewhere shows on the open page when core says the tool changed", async () => {
+    let on = true;
+    const { page } = await withCore(TOOLS[0] as Tool, "configured", {
+      applied: true,
+      found: () => [coreSees("claude-code", "Claude Code", on ? "on" : "off", true)],
+    });
+    expect(control(page).checked).toBe(true);
+    on = false;
+    const reads = page.setupReads();
+    await page.coreEvent("request.finished");
+    expect(page.setupReads()).toBe(reads);
+    await page.coreEvent("client.changed");
+    expect(page.setupReads()).toBe(reads + 1);
+    expect(control(page).checked).toBe(false);
+  });
+
+  test("Disconnect takes the agent tools out through core first, then puts the tool's settings back", async () => {
+    const { page, order } = await withCore(TOOLS[0] as Tool, "configured", {
+      applied: true,
+      found: () => [coreSees("claude-code", "Claude Code", "on", true)],
+      agentTools: () => ok(coreSees("claude-code", "Claude Code", "off", true)),
+    });
+    await page.click("Disconnect");
+    expect(order()).toEqual(["agent-tools off", "clear"]);
+    expect(page.agentTools()).toEqual([{ id: "claude-code", on: false }]);
+    expect(page.text()).toContain("Disconnected. Claude Code is back as it was.");
+  });
+
+  test("Disconnect stops, and says why, when core cannot take the agent tools out", async () => {
+    const { ch, page } = await withCore(TOOLS[0] as Tool, "configured", {
+      applied: true,
+      found: () => [coreSees("claude-code", "Claude Code", "on", true)],
+      agentTools: () => refused("pluxy/claude-code is turned off"),
+    });
+    await page.click("Disconnect");
+    expect(ch.writes.map((w) => w.op)).toEqual([]);
+    expect(page.text()).toContain(
+      "Disconnect stopped: could not first take pluxy's agent tools out of Claude Code. pluxy/claude-code is turned off",
+    );
+  });
+
+  test("no agent tools are offered for a tool that cannot have them, a pluxy elsewhere, or a file other than the default", async () => {
+    const omp = await withCore(TOOLS[4] as Tool, "not-configured", {
+      found: () => [coreSees("omp", "Oh My Pi", "unsupported")],
+    });
+    expect(section(omp.page)).toBeUndefined();
+    const remote = await withCore(TOOLS[0] as Tool, "not-configured", {
+      found: () => [coreSees("claude-code", "Claude Code", "off")],
+      channel: { mode: "remote" },
+    });
+    expect(section(remote.page)).toBeUndefined();
+    await remote.page.click("Connect Claude Code");
+    expect(remote.page.agentTools()).toEqual([]);
+    const other = await withCore(TOOLS[0] as Tool, "not-configured", {
+      found: () => [coreSees("claude-code", "Claude Code", "off")],
+    });
+    expect(section(other.page)).toBeDefined();
+    await other.page.open("Settings file, key and backups");
+    await other.page.pick("A file");
+    expect(section(other.page)).toBeUndefined();
+  });
+});

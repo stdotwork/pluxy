@@ -479,6 +479,10 @@ func runClientConnect(x *invocation, verb string) error {
 			}
 			return
 		}
+		if r.Client.State == management.ClientStateConfigured && !r.Client.ConnectedByPluxy {
+			x.printf("pluxy's agent tools are out of %s, but pluxy did not connect it itself, so its settings still point at pluxy: undo them where they were made, such as the tool's page in pluxy's desktop app.\n", name)
+			return
+		}
 		x.printf("Disconnected %s.\n", name)
 		if r.KeyRemoved {
 			x.printf("The client key pluxy made for it is removed.\n")

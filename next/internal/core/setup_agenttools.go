@@ -202,6 +202,9 @@ func (c *Core) SetAgentTools(ctx context.Context, tool string, on bool) (managem
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
+	if rec == nil && on || rec != nil && rec.AgentToolsOnly {
+		return c.setAgentToolsOnly(ctx, id, client.Name, rec, on)
+	}
 	if rec == nil || rec.Format < toolRecordFormat {
 		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict",
 			fmt.Sprintf("pluxy did not connect %s, so it does not add its agent tools to it: connect it first (pluxy client connect %s)", client.Name, id)}
@@ -240,6 +243,7 @@ func (c *Core) SetAgentTools(ctx context.Context, tool string, on bool) (managem
 	}
 	listen, tlsEnable := c.setupCoreTarget()
 	reply.Client = c.clientNow(ctx, id, home, coreAddress(listen, tlsEnable))
+	c.publishClientChanged(reply.Client)
 	return reply, nil
 }
 

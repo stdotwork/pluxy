@@ -1403,11 +1403,13 @@ test("Show key, in a key's menu, shows the key with Copy", async () => {
   expect(m.text()).toContain("Script. Copy this key into your tool's settings.sk-shown-k1");
 });
 
-test("agent tools: a tool that cannot have them, or a core that does not say, shows nothing; a tool pluxy did not connect offers the choice; a tool it connected shows them on or off", () => {
+test("agent tools: a tool that cannot have them, or a core that does not say, shows nothing; a tool pluxy did not connect offers the choice; a tool it connected, one connected another way, or one whose agent tools are on shows them on or off", () => {
   expect(agentToolsOf({ agent_tools: "unsupported", connected_by_pluxy: true })).toEqual({ kind: "none" });
   expect(agentToolsOf({ connected_by_pluxy: true })).toEqual({ kind: "none" });
   expect(agentToolsOf({ agent_tools: "off" })).toEqual({ kind: "choice" });
-  expect(agentToolsOf({ agent_tools: "on" })).toEqual({ kind: "choice" });
+  expect(agentToolsOf({ agent_tools: "on" })).toEqual({ kind: "set", on: true });
+  expect(agentToolsOf({ agent_tools: "off" }, true)).toEqual({ kind: "set", on: false });
+  expect(agentToolsOf({ agent_tools: "unsupported" }, true)).toEqual({ kind: "none" });
   expect(agentToolsOf({ agent_tools: "on", connected_by_pluxy: true })).toEqual({ kind: "set", on: true });
   expect(agentToolsOf({ agent_tools: "off", connected_by_pluxy: true })).toEqual({ kind: "set", on: false });
 });
@@ -1624,4 +1626,40 @@ test("the tools are read again when core says its config changed, when it starts
   });
   await settle();
   expect(reads()).toBe(first + 3);
+});
+
+test("a tool's agent tools turned off elsewhere show off on the open page once core says the tool changed", async () => {
+  let on = true;
+  const w = world({ setup: () => setupWith([connectedClaude(on)]) });
+  const m = await w.mount(<ToolsPage />);
+  expect(inputIn(agentLine(rowOf(m.root, "Claude Code")) as FakeNode).checked).toBe(true);
+  on = false;
+  await w.emit({
+    type: "client.changed",
+    data: {
+      id: "claude-code",
+      name: "Claude Code",
+      state: "configured",
+      connected_by_pluxy: true,
+      agent_tools: "off",
+    },
+  });
+  const line = agentLine(rowOf(m.root, "Claude Code")) as FakeNode;
+  expect(attribute(line, "data-state")).toBe("off");
+  expect(inputIn(line).checked).toBe(false);
+});
+
+test("a tool connected another way whose agent tools are on shows the switch, so they can be turned off", async () => {
+  const byTheApp: SetupClient = { ...CAN, state: "configured", connected_by_pluxy: false, agent_tools: "on" };
+  const w = world({
+    clients: [byTheApp],
+    agentTools: () => ({ status: 200, body: { client: { ...byTheApp, agent_tools: "off" }, files: [] } }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  const line = agentLine(rowOf(m.root, "Claude Code")) as FakeNode;
+  expect(attribute(line, "data-state")).toBe("on");
+  await toggle(inputIn(line), false);
+  expect(
+    w.calls.filter((c) => c.path === "/setup/clients/claude-code/agent-tools").map((c) => c.body),
+  ).toEqual([{ on: false }]);
 });

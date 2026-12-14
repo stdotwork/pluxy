@@ -13,6 +13,7 @@ import {
   Section,
   StartSection,
   Text,
+  ToolAgentTools,
   type ToolPreview,
   ToolTop,
   useStart,
@@ -465,6 +466,7 @@ export function CodexPage() {
           </div>
         </Section>
       )}
+      {s.addon === "on" && <ToolAgentTools s={s} />}
       {s.addon === "on" && (
         <StartSection s={s} start={start}>
           <SettingRow name={t("restartService")} description={t("restartNote")}>

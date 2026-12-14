@@ -43,13 +43,17 @@ export function useAgentToolsChoice(): AgentToolsChoice {
   };
 }
 
-export function showsAgentTools(client: SetupClient, offersChoice: boolean): boolean {
-  const kind = agentToolsOf(client).kind;
+export function showsAgentTools(client: SetupClient, offersChoice: boolean, connected = false): boolean {
+  const kind = agentToolsOf(client, connected).kind;
   return kind === "set" || (kind === "choice" && offersChoice);
 }
 
-export function choiceFor(client: SetupClient, choice: AgentToolsChoice): boolean | undefined {
-  return agentToolsOf(client).kind === "choice" ? choice.wanted(client.id) : undefined;
+export function choiceFor(
+  client: SetupClient,
+  choice: AgentToolsChoice,
+  connected = false,
+): boolean | undefined {
+  return agentToolsOf(client, connected).kind === "choice" ? choice.wanted(client.id) : undefined;
 }
 
 function ControlText(props: { tool: string; labelId?: string; hintId?: string }) {
@@ -139,6 +143,7 @@ function AgentToolsSwitch(props: {
 
 interface AgentToolsProps {
   client: SetupClient;
+  connected?: boolean;
   choice?: AgentToolsChoice;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
@@ -146,8 +151,8 @@ interface AgentToolsProps {
 
 export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean }) {
   const hint = props.hint !== false;
-  const view = agentToolsOf(props.client);
-  if (!showsAgentTools(props.client, props.choice !== undefined)) return null;
+  const view = agentToolsOf(props.client, props.connected);
+  if (!showsAgentTools(props.client, props.choice !== undefined, props.connected)) return null;
   return (
     <div
       class="tool-agent"
@@ -170,7 +175,7 @@ export function AgentToolsLine(props: AgentToolsProps & { hint?: boolean }) {
 }
 
 export function AgentToolsSection(props: AgentToolsProps & { children?: ComponentChildren }) {
-  if (!showsAgentTools(props.client, props.choice !== undefined)) return null;
+  if (!showsAgentTools(props.client, props.choice !== undefined, props.connected)) return null;
   const tool = props.client.name;
   return (
     <section class="tool-section card" aria-labelledby="tool-agent-tools" data-part="tool-agent-section">
@@ -181,6 +186,7 @@ export function AgentToolsSection(props: AgentToolsProps & { children?: Componen
       </p>
       <AgentToolsLine
         client={props.client}
+        connected={props.connected}
         choice={props.choice}
         hint={false}
         onDone={props.onDone}

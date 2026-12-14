@@ -558,7 +558,7 @@ only on `POST /setup/scan`.
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points a coding tool on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
-| `POST /setup/clients/{tool}/agent-tools` | `{"on": true}` or `{"on": false}`: adds pluxy's agent tools to a tool pluxy connected, or takes them out; see [Agent tools](#agent-tools) |
+| `POST /setup/clients/{tool}/agent-tools` | `{"on": true}` or `{"on": false}`: adds pluxy's agent tools to a tool pluxy connected, or whose settings point at this pluxy, or takes them out; see [Agent tools](#agent-tools) |
 | `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
 
@@ -589,7 +589,7 @@ paths of the paste text and of `connect` and `disconnect`, where other systems h
 `GET /setup` adds to each client `can_connect` (core can write its settings itself: every one of the
 twelve, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
 was); both are left out when false. It also adds `agent_tools`: `on` when core added `pluxy mcp` to the
-tool ([Agent tools](#agent-tools)), `off`, or `unsupported` for a tool core cannot add it to (all but
+tool ([Agent tools](#agent-tools)), whoever connected it, `off`, or `unsupported` for a tool core cannot add it to (all but
 `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`).
 
 `clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
@@ -871,7 +871,9 @@ back.
 it was before the first connect when nobody changed it since (`restored`), else each setting the
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
 The client key the connect made goes too, unless another connected tool sends it or it is the last
-client key. 409 `conflict` when core did not connect the tool, so it has nothing to undo (the message
+client key. For a tool core added only its agent tools to, because something else, such as the desktop
+app's tool page, connected it, disconnect takes out those agent tools and leaves the rest as it is:
+`client.state` stays `configured`. 409 `conflict` when core did not connect the tool, so it has nothing to undo (the message
 says so, and, for a tool pointed at core by hand, which file to change to stop that), and
 when the add-on keeps no copy of the files as they were (its state was lost or is for other files):
 core then stops counting the tool as connected and
@@ -956,9 +958,14 @@ not, or refuses the file, the log says so and the entry stays as it was.
 `POST /setup/clients/{tool}/agent-tools` with `{"on": true}` adds them to a tool pluxy connected, and
 `{"on": false}` takes them out, leaving the connection and every other setting as they are. The reply
 is the same as connect's, with `files` the files it changed (empty when nothing changed) and
-`client.agent_tools` the new state. 400 `invalid_request` without `on`; 404 `not_found` for a tool
-core has no add-on for; 409 `conflict` when core did not connect the tool (connect it first) or its
-add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`, or an
+`client.agent_tools` the new state. `{"on": true}` also adds them to a tool core did not connect whose
+settings point at this core, as the desktop app's tool pages connect Claude Code, Codex, OpenCode and Pi
+with the app's own copy of the add-on: core installs the tool's add-on from the packages that come with
+pluxy when it is not installed, adds the agent tools, and keeps a record of them alone
+(`agent_tools_only` in the record; `connected_by_pluxy` stays false). `{"on": false}` then takes them
+out, removes the record, and removes the add-on when this installed it. 400 `invalid_request` without `on`; 404 `not_found` for a tool
+core has no add-on for; 409 `conflict` when core did not connect the tool and its settings do not point
+at this core (connect it first), or its add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` and `kilo`, or an
 add-on too old to add them; 422 `refused` for a file the add-on refuses, as for connect. When a connect
 cannot add them (an add-on too old, a file it refuses, a pluxy program run from Go's build cache, which
 Go removes), the tool is still connected, and the reply's `agent_tools_problem` says why. The record in
@@ -1843,10 +1850,11 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `ext.<package>.<event>` | A package published one of its own events with the `events.emit` host call ([protocol.md](protocol.md#host-calls)), such as `ext.acme/quota-alerts.running_low`: `data` is the data it sent, with the package's secrets removed |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
 | `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some `quota.account` or `quota.pool` piece shows them. A `quota.history` piece sends none: the panel and the app read it again every `refresh_seconds` |
+| `client.changed` | A coding tool was connected or disconnected, or its [agent tools](#agent-tools) turned on or off, through any client: `id`, `name`, `state`, `connected_by_pluxy` and `agent_tools`, as `GET /setup` lists the tool after the change. A disconnect that finds the add-on kept no copy of the files sends it too, since core then stops counting the tool as connected |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed`,
-`config.changed` or `pieces.changed`, rather than patch it from the event. More types will be added; a client ignores the ones it does not know.
+`config.changed`, `pieces.changed` or `client.changed`, rather than patch it from the event. More types will be added; a client ignores the ones it does not know.
 
 ## Notifications
 

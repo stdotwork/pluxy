@@ -68,7 +68,8 @@ type toolRecord struct {
 
 	AddonInstalled bool `json:"addon_installed,omitempty"`
 
-	AgentTools *agentToolsRecord `json:"agent_tools,omitempty"`
+	AgentTools     *agentToolsRecord `json:"agent_tools,omitempty"`
+	AgentToolsOnly bool              `json:"agent_tools_only,omitempty"`
 
 	Files []legacyToolFile `json:"files,omitempty"`
 }
@@ -155,11 +156,12 @@ func (m *setupManager) markConnect(clients []management.SetupClient) {
 	for i := range clients {
 		c := &clients[i]
 		c.CanConnect = connectable(c.ID) && c.State != management.ClientStateRefused && c.State != management.ClientStateUnchecked
-		c.ConnectedByPluxy = connectable(c.ID) && m.hasRecord(c.ID)
 		var rec *toolRecord
-		if c.ConnectedByPluxy {
+		recorded := connectable(c.ID) && m.hasRecord(c.ID)
+		if recorded {
 			rec, _ = m.record(c.ID)
 		}
+		c.ConnectedByPluxy = recorded && (rec == nil || !rec.AgentToolsOnly)
 		c.AgentTools = agentToolsState(c.ID, rec)
 	}
 }
@@ -496,7 +498,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 	if err := c.checkAskedModel(ctx, id, model); err != nil {
 		return management.ClientConnection{}, err
 	}
-	if err := c.requireModel(ctx, id, client.Name, model, rec != nil); err != nil {
+	if err := c.requireModel(ctx, id, client.Name, model, rec != nil && !rec.AgentToolsOnly); err != nil {
 		return management.ClientConnection{}, err
 	}
 	_, had := c.cur.Load().pkgs[clientPackages[id]]
@@ -613,6 +615,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 	v := c.keyView(key)
 	reply.Key = &v
 	reply.Client = c.clientNow(ctx, id, home, coreURL)
+	c.publishClientChanged(reply.Client)
 	return reply, nil
 }
 
@@ -662,6 +665,9 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	if rec == nil {
 		return management.ClientConnection{}, c.nothingToUndo(ctx, id, client.Name)
 	}
+	if rec.AgentToolsOnly {
+		return c.setAgentToolsOnly(ctx, id, client.Name, rec, false)
+	}
 	if rec.Format < toolRecordFormat {
 		if err := c.carryOverOrExplain(ctx, id, client.Name); err != nil {
 			return management.ClientConnection{}, err
@@ -695,7 +701,9 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, fileError(err)
 	}
 	if !p.Applied {
-		return management.ClientConnection{}, c.forgetConnect(id, client.Name)
+		err := c.forgetConnect(id, client.Name)
+		c.publishClientChanged(c.clientNow(ctx, id, home, coreAddress(listen, tlsEnable)))
+		return management.ClientConnection{}, err
 	}
 	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
 	if err != nil {
@@ -731,6 +739,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	coreURL := coreAddress(listen, tlsEnable)
 	c.setup.refreshClient(ctx, id, home, coreURL)
 	reply.Client = c.clientNow(ctx, id, home, coreURL)
+	c.publishClientChanged(reply.Client)
 	return reply, nil
 }
 

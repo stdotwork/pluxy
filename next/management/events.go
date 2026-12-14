@@ -17,6 +17,7 @@ const (
 	EventNotification    = protocol.EventNotification
 	EventPiecesChanged   = protocol.EventPiecesChanged
 	EventPackageLog      = "package.log"
+	EventClientChanged   = "client.changed"
 )
 
 const (
@@ -32,6 +33,14 @@ const (
 type Event = protocol.Event
 
 type PiecesChanged = protocol.PiecesChanged
+
+type ClientChanged struct {
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	State            string `json:"state"`
+	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
+	AgentTools       string `json:"agent_tools"`
+}
 
 type PackageLog struct {
 	ID      string `json:"id"`

@@ -81,8 +81,12 @@ export const MODEL_PLACEHOLDER = "<model-id>";
 
 export type AgentTools = { kind: "none" } | { kind: "choice" } | { kind: "set"; on: boolean };
 
-export function agentToolsOf(client: Pick<SetupClient, "agent_tools" | "connected_by_pluxy">): AgentTools {
+export function agentToolsOf(
+  client: Pick<SetupClient, "agent_tools" | "connected_by_pluxy">,
+  connected = false,
+): AgentTools {
   if (client.agent_tools !== "on" && client.agent_tools !== "off") return { kind: "none" };
-  if (client.connected_by_pluxy === true) return { kind: "set", on: client.agent_tools === "on" };
+  if (connected || client.connected_by_pluxy === true || client.agent_tools === "on")
+    return { kind: "set", on: client.agent_tools === "on" };
   return { kind: "choice" };
 }

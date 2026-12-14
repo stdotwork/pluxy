@@ -36,6 +36,7 @@ import {
   Section,
   StartSection,
   servedNames,
+  ToolAgentTools,
   type ToolPreview,
   ToolTop,
   useStart,
@@ -305,6 +306,7 @@ export function ClaudeCodePage() {
           </details>
         </Section>
       )}
+      {s.addon === "on" && <ToolAgentTools s={s} />}
       {s.addon === "on" && (
         <StartSection
           key={JSON.stringify(env.selection)}

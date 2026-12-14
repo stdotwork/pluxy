@@ -266,6 +266,15 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("client agent-tools on: exit %d, calls %+v", code, got)
 	}
 	mustContain(t, "client agent-tools on", out, "Codex can use pluxy's agent tools", "Start Codex again")
+	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"configured","agent_tools":"off"},"files":[{"path":"~/.claude.json","change":"removed"}]}`
+	out, _, code, _ = runRecording(t, reply, "client", "disconnect", "claude-code")
+	if code != exitOK || strings.Contains(out, "Disconnected") {
+		t.Fatalf("client disconnect of a tool pluxy added only agent tools to: exit %d, out %q", code, out)
+	}
+	mustContain(t, "client disconnect of agent tools alone", out, "~/.claude.json: removed", "agent tools are out of Claude Code", "still point at pluxy")
+	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"off"},"files":[]}`
+	out, _, _, _ = runRecording(t, reply, "client", "disconnect", "claude-code")
+	mustContain(t, "client disconnect", out, "Disconnected Claude Code.")
 	_, errOut, code, got = runRecording(t, `{}`, "client", "agent-tools", "codex", "maybe")
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
 		t.Errorf("client agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)

@@ -131,6 +131,8 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		eventFrame("config.changed", `{"revision":4,"sections":["client_keys","routing"],"reason":"management API"}`)+
 		eventFrame("core.started", `{"version":"1.2.3","revision":4,"reason":"reload"}`)+
 		eventFrame("pieces.changed", `{"slots":["home.card","extension.detail"]}`)+
+		eventFrame("client.changed", `{"id":"claude-code","name":"Claude Code","state":"configured","connected_by_pluxy":true,"agent_tools":"on"}`)+
+		eventFrame("client.changed", `{"id":"codex","name":"Codex","state":"configured","connected_by_pluxy":false,"agent_tools":"off"}`)+
 		eventFrame("notification", `{"id":"n-1","package":"example/quota-alerts","package_title":"Quota alerts","title":"Running low","body":"alpha-1: 15% left.","tone":"warn","at":"2026-12-01T10:00:00Z"}`)+
 		eventFrame("notification", `{"id":"n-2","package":"example/untitled","title":"Hello","tone":"info","at":"2026-12-01T10:00:00Z"}`), nil)
 	out, _, _ := runWithTerminals(srv, false, false, nil, "events")
@@ -144,6 +146,8 @@ func TestEventsPrintsOneReadableLineForEachOtherType(t *testing.T) {
 		"  config.changed  revision 4: client_keys, routing (management API)",
 		"  core.started  1.2.3 reload revision 4",
 		"  pieces.changed  home.card, extension.detail",
+		"  client.changed  claude-code  configured, connected by pluxy, agent tools on",
+		"  client.changed  codex  configured, not connected by pluxy, agent tools off",
 		"  notification  Quota alerts  warn  Running low: alpha-1: 15% left.",
 		"  notification  example/untitled  info  Hello",
 	}

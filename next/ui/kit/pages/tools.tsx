@@ -316,7 +316,7 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
     void scan();
   }, [data]);
   usePoll(() => !setup.loading && setup.reload(), 1000, running);
-  useCoreEvents(["config.changed", "core.started"], () => setup.reload());
+  useCoreEvents(["config.changed", "core.started", "client.changed"], () => setup.reload());
   useEffect(() => {
     const again = () => {
       if (document.visibilityState === "visible") setup.reload();

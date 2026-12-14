@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, openPanel, signIn, useCore } from "./support";
@@ -34,7 +34,7 @@ async function disconnect(page: Page) {
   expect(pluxyServer()).toBeUndefined();
 }
 
-test("Connect adds agent tools by default, the switch takes them out and puts them back, and a change made elsewhere shows when the window comes back", async ({
+test("Connect adds agent tools by default, the switch takes them out and puts them back, and a change made elsewhere shows on the open page", async ({
   page,
 }) => {
   const claude = row(page, "Claude Code");
@@ -69,8 +69,10 @@ test("Connect adds agent tools by default, the switch takes them out and puts th
 
   const elsewhere = await core.mgmt("POST", "/setup/clients/claude-code/agent-tools", { on: false });
   expect(elsewhere.status).toBe(200);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(turned).not.toBeChecked();
+  const back = await core.mgmt("POST", "/setup/clients/claude-code/agent-tools", { on: true });
+  expect(back.status).toBe(200);
+  await expect(turned).toBeChecked();
 
   await disconnect(page);
 });
@@ -109,4 +111,57 @@ test("the tool's page explains agent tools and turns them off and on", async ({ 
   expect(pluxyServer()).toMatchObject({ type: "stdio" });
   await goTo(page, "Tools");
   await disconnect(page);
+});
+
+test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets agent tools through core, and the open page follows", async ({
+  page,
+}) => {
+  const home = join(dirname(core.config), "home");
+  const settings = join(home, ".claude", "settings.json");
+  mkdirSync(dirname(settings), { recursive: true });
+  const byTheApp = `${JSON.stringify(
+    {
+      env: {
+        ANTHROPIC_BASE_URL: core.base,
+        ANTHROPIC_AUTH_TOKEN: "sk-from-the-app",
+        CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1",
+        CLAUDE_CODE_AUTO_MODE_SERVER: "0",
+      },
+    },
+    null,
+    2,
+  )}\n`;
+  writeFileSync(settings, byTheApp);
+  const claude = row(page, "Claude Code");
+  await expect(claude.getByRole("switch", { name: "Agent tools" })).toHaveCount(0);
+
+  const on = await core.mgmt<{ client: { agent_tools?: string; connected_by_pluxy?: boolean } }>(
+    "POST",
+    "/setup/clients/claude-code/agent-tools",
+    { on: true },
+  );
+  expect(on.status).toBe(200);
+  expect(on.body.client).toMatchObject({ agent_tools: "on" });
+  expect(on.body.client.connected_by_pluxy).toBeFalsy();
+  const turned = claude.getByRole("switch", { name: "Agent tools" });
+  await expect(turned).toBeChecked({ timeout: 30_000 });
+  expect(pluxyServer()).toMatchObject({ type: "stdio", args: expect.arrayContaining(["mcp"]) });
+
+  await turned.click();
+  await expect(claude).toContainText("Agent tools are off. Start Claude Code again so it reads the change.");
+  expect(await agentTools()).toBe("off");
+  expect(pluxyServer()).toBeUndefined();
+  expect(readFileSync(settings, "utf8")).toBe(byTheApp);
+
+  expect((await core.mgmt("POST", "/setup/clients/claude-code/agent-tools", { on: true })).status).toBe(200);
+  await expect(turned).toBeChecked({ timeout: 30_000 });
+  const gone = await core.mgmt<{
+    client: { state?: string; agent_tools?: string; connected_by_pluxy?: boolean };
+  }>("POST", "/setup/clients/claude-code/disconnect");
+  expect(gone.status).toBe(200);
+  expect(gone.body.client).toMatchObject({ state: "configured", agent_tools: "off" });
+  expect(gone.body.client.connected_by_pluxy).toBeFalsy();
+  expect(pluxyServer()).toBeUndefined();
+  expect(readFileSync(settings, "utf8")).toBe(byTheApp);
+  await expect(claude.getByRole("switch", { name: "Agent tools" })).toHaveCount(0);
 });

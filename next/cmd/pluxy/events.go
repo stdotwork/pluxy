@@ -166,6 +166,15 @@ func (x *invocation) eventDetail(ev management.Event) string {
 			}
 			return strings.Join(slots, ", ")
 		}
+	case management.EventClientChanged:
+		var c management.ClientChanged
+		if json.Unmarshal(ev.Data, &c) == nil {
+			by := "not connected by pluxy"
+			if c.ConnectedByPluxy {
+				by = "connected by pluxy"
+			}
+			return fmt.Sprintf("%s  %s, %s, agent tools %s", x.cell(c.ID), x.cell(c.State), by, x.cell(c.AgentTools))
+		}
 	case management.EventCoreStarted:
 		var c management.CoreStarted
 		if json.Unmarshal(ev.Data, &c) == nil {
