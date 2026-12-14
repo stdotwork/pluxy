@@ -32,7 +32,7 @@ type testHome struct {
 func newTestHome(t *testing.T) *testHome {
 	t.Helper()
 	root := t.TempDir()
-	data := filepath.Join(root, "data")
+	data := testenv.DataHome(root)
 	env := map[string]string{"HOME": root, "XDG_DATA_HOME": data}
 	if runtime.GOOS == "windows" {
 		env["LOCALAPPDATA"] = data
