@@ -357,6 +357,29 @@ func TestDisconnectAToolPointedAtPluxyByHandSaysHowToStopIt(t *testing.T) {
 	}
 }
 
+func TestConnectingEachToolWritesOnlyInsideTheTestHome(t *testing.T) {
+	for _, tc := range connectCases {
+		t.Run(tc.tool, func(t *testing.T) {
+			connectHome(t)
+			h, _ := startManagementCore(t, servingCore)
+			installClientTools(t, h, tc.crate)
+			rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", "")
+			var reply management.ClientConnection
+			if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil {
+				t.Fatalf("connect %s = %d %s", tc.tool, rec.Code, rec.Body)
+			}
+			if len(reply.Files) == 0 {
+				t.Fatalf("connect %s named no files", tc.tool)
+			}
+			for _, f := range reply.Files {
+				if filepath.IsAbs(f.Path) {
+					t.Errorf("connecting %s wrote %s, outside the test home: a test run would change this computer's own tool settings", tc.tool, f.Path)
+				}
+			}
+		})
+	}
+}
+
 func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
 	connectHome(t)
 	c, h := startConnectCore(t, servingCore)

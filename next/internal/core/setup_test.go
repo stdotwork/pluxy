@@ -39,6 +39,8 @@ func homeEnv(home string) map[string]string {
 		"XDG_CACHE_HOME":    filepath.Join(xdg, "cache"),
 		"CODEX_HOME":        filepath.Join(home, ".codex"),
 		"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude"),
+		"APPDATA":           filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA":      filepath.Join(home, "AppData", "Local"),
 	}
 }
 
