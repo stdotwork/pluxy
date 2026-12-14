@@ -85,7 +85,6 @@ export function ExtensionPage(props: ExtensionPageProps) {
   const problem = props.pagesError ?? pageProblem(page.url, props.pagesOrigin, location.hostname);
 
   const permissions = ext.permissions.join(" ");
-  // A layout effect: the listener is there before the frame's document can say hello.
   useLayoutEffect(() => {
     if (problem) return;
     let channel: Channel | undefined;
@@ -117,7 +116,6 @@ export function ExtensionPage(props: ExtensionPageProps) {
           dataGet: (piece) => pieceOutcome(api.piece(ext.id, piece), unauthorized),
         },
       );
-      // The page's origin is opaque, so the target is "*".
       win.postMessage(
         {
           pluxy: "host",

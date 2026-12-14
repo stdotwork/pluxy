@@ -64,7 +64,6 @@ test("masks known identities inside names, including file-name forms", () => {
 });
 
 test("a value that starts with @ is masked and the call returns", async () => {
-  // A child process, as a test timeout cannot stop a synchronous loop.
   const modulePath = join(import.meta.dir, "..", "kit", "privacy");
   const script = `import { maskEmail, maskIdentifier, maskSensitiveText } from ${JSON.stringify(modulePath)};
 console.log(JSON.stringify([maskIdentifier("@alice"), maskEmail("@alice"), maskIdentifier("@ab"), maskIdentifier("@x"), maskSensitiveText("@x said hi", ["@x"])]));`;
@@ -89,7 +88,6 @@ test("replacement patterns in an identity do not leak it", () => {
 });
 
 test("long runs of address characters are masked in linear time", async () => {
-  // A child process, as a test timeout cannot stop a synchronous loop.
   const modulePath = join(import.meta.dir, "..", "kit", "privacy");
   const script = `import { maskSensitiveText } from ${JSON.stringify(modulePath)};
 const run = "a.b-c_d+e%".repeat(20000);

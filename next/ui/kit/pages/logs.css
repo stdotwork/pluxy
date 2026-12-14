@@ -46,7 +46,6 @@
     border-radius: 0;
   }
 
-  /* The box is as tall as the window leaves it, and never short enough to be of no use. */
   .logs-text {
     font-family: var(--px-font-mono);
     font-size: var(--px-font-size-small);
@@ -133,7 +132,6 @@
   .logs-time {
     white-space: nowrap;
   }
-  /* A trace ID is cut with an ellipsis when the column is narrow; its title holds the whole. */
   .logs-trace {
     display: inline-block;
     max-width: min(31ch, 100%);
@@ -142,7 +140,6 @@
     white-space: nowrap;
     vertical-align: bottom;
   }
-  /* A request's name is never broken inside; a narrow table scrolls in its frame instead. */
   [data-page="logs"] .table .item-name {
     white-space: nowrap;
   }

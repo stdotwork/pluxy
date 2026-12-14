@@ -102,8 +102,6 @@ function rgbScript() {
       return o;
     };
     const withOpacity = (c, o) => [c[0], c[1], c[2], c[3] * o];
-    // The colour stops of a gradient (computed background-image): its top-level arguments, less the
-    // angle or direction and any stop position, each resolved by the browser on a probe.
     const gradientStops = (image) => {
       const open = image.indexOf("(");
       if (!/^(repeating-)?(linear|radial|conic)-gradient\\(/.test(image) || open < 0) return [];
@@ -120,7 +118,6 @@ function rgbScript() {
       const stops = [];
       for (const arg of args.map((a) => a.trim())) {
         if (/^(to\\s|[-\\d.]+(deg|turn|rad|grad)$)/.test(arg)) continue;
-        // A stop position follows the colour at the top level: "color-mix(...) 55%".
         let colour = arg;
         const end = arg.lastIndexOf(")");
         if (end >= 0) colour = arg.slice(0, end + 1);
@@ -470,24 +467,20 @@ for (const theme of THEMES) {
         const out = [];
         const card = document.querySelector("#look-samples .card");
         const ground = bgOf(card);
-        // Selected text: the ::selection colours over the card.
         const words = document.getElementById("look-selected");
         const sel = getComputedStyle(words, "::selection");
         const selBg = over(rgb(sel.backgroundColor), ground);
         out.push({ what: "selected text", ratio: ratio(over(rgb(sel.color), selBg), selBg), min: 4.5 });
-        // An off switch: its track against the card, and its knob against the track.
         const trackEl = card.querySelector(".track");
         const track = over(rgb(getComputedStyle(trackEl).backgroundColor), ground);
         const knob = over(rgb(getComputedStyle(trackEl, "::after").backgroundColor), track);
         out.push({ what: "off switch track on the card", ratio: ratio(track, ground), min: 3 });
         out.push({ what: "off switch knob on its track", ratio: ratio(knob, track), min: 3 });
-        // An input's border against the card and against the input's own fill.
         const input = card.querySelector("input");
         const fill = over(rgb(getComputedStyle(input).backgroundColor), ground);
         const edge = over(rgb(getComputedStyle(input).borderTopColor), ground);
         out.push({ what: "input border on the card", ratio: ratio(edge, ground), min: 3, inputs: true });
         out.push({ what: "input border on its fill", ratio: ratio(edge, fill), min: 3, inputs: true });
-        // Chart series on a card and on the page.
         for (const bar of document.querySelectorAll('#look-samples [data-probe="series"]')) {
           const under = bgOf(bar.parentElement);
           const colour = over(rgb(getComputedStyle(bar).backgroundColor), under);

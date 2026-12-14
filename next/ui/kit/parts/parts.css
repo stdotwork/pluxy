@@ -1,9 +1,4 @@
-/* The shared parts (parts/*.tsx): AccountRow, RequestRow, SettingRow, ToolRow and StatePane. Each
-   sits on hairline dividers, never in a boxed card, and reads only --px-* tokens. A part that must
-   fit a narrow pane is a size container: its grid changes by its own width, not the window's. */
 @layer kit {
-  /* ---- the group mark and the plan --------------------------------------------------------- */
-
   .group-mark {
     display: inline-flex;
     flex: none;
@@ -22,8 +17,6 @@
     color: var(--px-color-ok);
   }
 
-  /* As a dot on the corner of a provider's mark: the solid state colours, ringed in the row's
-     ground so it reads apart from the mark. */
   .group-mark[data-dot] {
     color: var(--px-color-text-muted);
   }
@@ -49,8 +42,6 @@
     stroke-width: 2;
     overflow: visible;
   }
-
-  /* ---- the provider's mark ------------------------------------------------------------------ */
 
   .provider-mark {
     display: inline-grid;
@@ -113,7 +104,6 @@
     --mark: var(--px-color-provider-kimi);
   }
 
-  /* A provider without a mark: its initial on a tint of its series colour. */
   .provider-mark[data-initial] {
     --series: var(--px-color-chart-4);
     border-color: color-mix(in srgb, var(--series) 30%, var(--px-color-border));
@@ -147,10 +137,6 @@
     --series: var(--px-color-chart-6);
   }
 
-  /* ---- limits ------------------------------------------------------------------------------- */
-
-  /* The two windows stay on a line while they fit and wrap under each other when they do not,
-     rather than run over what is beside the row. */
   .limits {
     display: inline-flex;
     flex-wrap: wrap;
@@ -179,7 +165,6 @@
     color: var(--px-color-secondary-label);
   }
 
-  /* The share left is in text ink until its gauge turns amber or red. */
   .limit[data-tone="warn"] .limit-left {
     color: var(--px-color-warn);
   }
@@ -188,7 +173,6 @@
     color: var(--px-color-danger);
   }
 
-  /* A gauge of what is left: full is plenty. A pill on a track, its fill by the share left. */
   .meter[data-mode="left"] {
     display: inline-block;
     flex: none;
@@ -199,7 +183,6 @@
     background: var(--px-color-meter-track);
   }
 
-  /* The fill moves to its new width on a refresh, over motion.duration (0 under reduced motion). */
   .meter[data-mode="left"] > span {
     display: block;
     height: 100%;
@@ -216,22 +199,14 @@
     background: var(--px-color-meter-low);
   }
 
-  /* A limit that was not read: hatched, with no fill to mislead. */
   .meter[data-mode="left"][data-tone="none"] {
     background:
       repeating-linear-gradient(135deg, var(--px-color-meter-unknown) 0 2px, transparent 2px 5px),
       var(--px-color-meter-track);
   }
 
-  /* ---- AccountRow --------------------------------------------------------------------------- */
-
-  /* Two lines, 40 pixels: the mark with its dot, the name over its condition and why, then the
-     plan, the limits and the fix in columns of the same width on every row, so a list's rows line
-     up without being a table. */
   .account-row {
     --row-ground: var(--px-color-surface);
-    /* The width of one limit's columns, and of the two side by side, from the type and spacing
-       tokens, so the plan and the limits sit in the same place on every row. */
     --lim-name: calc(var(--px-font-size-small) * 2.25);
     --lim-bar: calc(var(--s) * 11);
     --lim-left: calc(var(--px-font-size-small) * 5.5);
@@ -249,8 +224,6 @@
     background: color-mix(in srgb, var(--px-color-surface-raised) 70%, transparent);
   }
 
-  /* A row turned off reads as set aside: its provider mark faded, its name in muted text. Its dot
-     and words keep their contrast, so neither the dot nor the row's text is faded with opacity. */
   .account-row[data-group="off"] .account-mark .provider-mark {
     opacity: 0.6;
   }
@@ -297,8 +270,6 @@
     min-width: 0;
   }
 
-  /* The link is at least 24 pixels high to hit (WCAG 2.5.8); the line under it gives back the
-     pixels it gains. */
   .account-name {
     flex: 0 1 auto;
     min-width: 0;
@@ -312,7 +283,6 @@
     text-decoration: none;
     padding-block: 2px;
     margin-block: -2px;
-    /* Over the line under it, so the 2 pixels they share are the link's to hit. */
     position: relative;
     z-index: 1;
   }
@@ -384,8 +354,6 @@
     font-family: var(--px-font-mono);
   }
 
-  /* A reason keeps to its line and ends in an ellipsis; its title holds the whole sentence. A row
-     with room for nothing else (a narrow pane) lets it wrap rather than lose its end. */
   .account-reason {
     min-width: 0;
     overflow: hidden;
@@ -412,9 +380,6 @@
     display: none;
   }
 
-  /* A row with no limits (it needs the person, or is turned off) gives their room to its reason,
-     keeping the plan pill when one is known. :where() keeps specificity at or below the container
-     queries below so narrower layouts still override the columns. */
   .account-row:where(:not(:has(.limits))) .account-grid {
     grid-template-columns: auto minmax(9em, 1fr) auto auto;
   }
@@ -442,7 +407,6 @@
     white-space: nowrap;
   }
 
-  /* Each limit in fixed columns: its name, the gauge, the share left and the countdown. */
   .account-row .limits[data-state="read"] {
     flex-wrap: nowrap;
     gap: calc(var(--s) * 5);
@@ -477,9 +441,6 @@
     text-align: end;
   }
 
-  /* A wide row (Accounts) that has not the room for its week and fix beside its limits: the limits
-     go on a line of their own under the name. The width is what its columns take, in the row's own
-     em, so a theme with larger type moves them down sooner. */
   @container (max-width: 70em) {
     .account-row[data-wide] .account-grid {
       grid-template-columns: auto minmax(0, 1fr) auto auto auto;
@@ -506,8 +467,6 @@
     }
   }
 
-  /* A narrower pane: the limits go on a line of their own under the name, and the plan beside the
-     name; a wide row leaves out its week. */
   @container (max-width: 52em) {
     .account-row .account-grid,
     .account-row[data-wide] .account-grid {
@@ -538,7 +497,6 @@
       overflow-wrap: anywhere;
     }
 
-    /* The reason goes under the condition word rather than squeeze beside it. */
     .account-sub {
       flex-wrap: wrap;
     }
@@ -548,8 +506,6 @@
     }
   }
 
-  /* A row with limits and a fix (a model cooling down) needs more room than the others: under it,
-     its limits go on their own line, and the fix keeps its place at the end. */
   @container (max-width: 66em) {
     .account-row:has(.account-fix > .fix) .account-grid {
       grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -578,8 +534,6 @@
       row-gap: var(--s);
     }
   }
-
-  /* ---- RequestRow --------------------------------------------------------------------------- */
 
   .request-row {
     container-type: inline-size;
@@ -634,7 +588,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  /* A failure, or the try a backup answered on, as a short word in a chip. */
   .request-chip {
     display: inline-flex;
     align-items: center;
@@ -741,7 +694,6 @@
     padding-inline-start: calc(var(--s) * 5);
   }
 
-  /* The trace's Copy button is a control like the others here. */
   .request-detail .btn[data-size="small"] {
     min-height: var(--px-size-control);
   }
@@ -756,8 +708,6 @@
       display: none;
     }
   }
-
-  /* ---- SettingRow --------------------------------------------------------------------------- */
 
   .setting-row {
     container-type: inline-size;
@@ -871,8 +821,6 @@
     }
   }
 
-  /* ---- ToolRow ------------------------------------------------------------------------------ */
-
   .tool-row {
     container-type: inline-size;
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
@@ -932,7 +880,6 @@
     padding: 0 calc(var(--s) * 2) calc(var(--s) * 3);
   }
 
-  /* A narrow pane: the state goes under the name, and the path is left out. */
   @container (max-width: 54em) {
     .tool-line {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -954,8 +901,6 @@
       display: none;
     }
   }
-
-  /* ---- StatePane ---------------------------------------------------------------------------- */
 
   .state-pane {
     display: flex;
@@ -1019,7 +964,6 @@
     gap: calc(var(--s) * 2);
   }
 
-  /* Placeholder rows, each one row high, shown a moment after a load starts. */
   .placeholder {
     align-self: stretch;
   }
@@ -1049,8 +993,6 @@
     align-items: center;
     gap: calc(var(--s) * 2);
   }
-
-  /* ---- ConnectionCard ----------------------------------------------------------------------- */
 
   .connection-speaks.segments {
     display: grid;
@@ -1165,11 +1107,6 @@
     color: var(--px-color-text);
   }
 
-  /* ---- inside a card ------------------------------------------------------------------------ */
-
-  /* A card has its own border and room inside it (a box by default), so the parts it holds take
-     that room instead of adding their own beside it, and the last setting leaves the card's edge
-     as the line under it. */
   .card .setting-grid,
   .card .setting-error,
   .card .state-pane {

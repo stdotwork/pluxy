@@ -23,7 +23,6 @@ export async function saveFile(
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  // Allow the browser to start consuming the Blob before releasing it.
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return undefined;
 }

@@ -17,7 +17,6 @@
     position: relative;
   }
 
-  /* The real input covers the whole card, so a click anywhere on it reaches the input. */
   .theme-card input {
     position: absolute;
     z-index: 1;
@@ -34,8 +33,6 @@
     outline-offset: 2px;
   }
 
-  /* Theme picker: equal columns, every card as tall as the tallest, one gap all round. */
-
   .theme-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr));
@@ -43,7 +40,6 @@
     gap: calc(var(--s) * 3);
   }
 
-  /* In a small window, two cards to a row, and one where two do not fit. */
   @container (max-width: 30em) {
     .theme-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -59,7 +55,6 @@
   .theme-card {
     display: grid;
     gap: calc(var(--s) * 1.5);
-    /* Cards in one row are as tall as the tallest: the others keep their text at the top. */
     align-content: start;
     min-width: 0;
     padding: calc(var(--s) * 2);

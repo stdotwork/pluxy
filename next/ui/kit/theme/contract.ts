@@ -2,14 +2,11 @@ import type { T3Appearance, T3RoleMap } from "./t3";
 
 export const THEME_VERSION = 0;
 
-/** Largest theme file, in bytes of UTF-8. */
 export const MAX_THEME_BYTES = 256 * 1024;
-/** Largest custom CSS, in bytes of UTF-8. */
 export const MAX_CSS_BYTES = 128 * 1024;
 
 export interface TokenDef {
   light: string;
-  /** The dark default; absent means the light one. */
   dark?: string;
 }
 
@@ -291,7 +288,6 @@ function lookTokens(look: Record<TierSteps, LookStep>): Partial<Record<TokenName
   return out;
 }
 
-/** Every token and its defaults. */
 export const TOKENS = {
   "color.bg": { light: "#fcfcfc", dark: "#111113" },
   "color.chrome": {
@@ -635,14 +631,12 @@ export const TOKENS = {
 const stepTokens = (): Partial<Record<TokenName, TokenDef>> =>
   Object.fromEntries(Object.entries(TOKENS).filter(([name]) => /^tier\.[^.]+\.[a-z]+$/.test(name)));
 
-/** Each plan-badge look's tier tokens. */
 export const TIER_LOOK_TOKENS: Readonly<Record<TierLook, Partial<Record<TokenName, TokenDef>>>> = {
   accent: stepTokens(),
   metal: lookTokens(METAL),
   ink: lookTokens(INK),
 };
 
-/** Tokens that hold a length of time: reduced motion sets each to 0ms. */
 export const DURATION_TOKENS = ["motion.duration", "motion.duration-menu", "motion.duration-slow"] as const;
 
 const PERCENT_TOKENS: ReadonlySet<string> = new Set(["meter.mid-below", "meter.low-below"]);
@@ -653,12 +647,10 @@ export function isToken(name: string): name is TokenName {
   return Object.hasOwn(TOKENS, name);
 }
 
-/** The CSS custom property a token sets: `color.bg` is `--px-color-bg`. */
 export function tokenProperty(name: string): string {
   return `--px-${name.replaceAll(".", "-")}`;
 }
 
-/** Every data-part hook a theme's CSS can rely on. */
 export const PARTS = [
   "shell",
   "nav",
@@ -834,13 +826,8 @@ export const PARTS = [
   "segment",
 ] as const;
 
-/**
- * T3 Code's data-slot names, on the parts both UIs have, so CSS written for a T3 Code theme
- * matches them.
- */
 export const SLOTS = ["button", "input", "switch", "select-trigger", "dialog-popup", "sidebar"] as const;
 
-/** Each layout option's values; the first is the default. */
 export const LAYOUT = {
   frame: ["inset", "flat"],
   nav: ["sidebar", "rail", "top"],
@@ -892,7 +879,6 @@ export const APPEARANCES = ["both", "light", "dark"] as const;
 export type ThemeAppearance = (typeof APPEARANCES)[number];
 
 export interface T3ThemeData {
-  /** Which appearance holds `colors` and receives `canvas`/`accent` palette generation. */
   appearance: T3Appearance;
   generated?: T3RoleMap;
   colors?: T3RoleMap;

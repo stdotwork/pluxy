@@ -87,8 +87,6 @@
     height: calc(var(--s) * 28);
   }
 
-  /* ---- Account order ------------------------------------------------------------------------ */
-
   .order {
     min-width: 0;
   }
@@ -453,8 +451,6 @@
   .order-provider[data-dragging] .order-edge[data-edge="first"] {
     display: flex;
   }
-
-  /* ---- Fallbacks ---------------------------------------------------------------------------- */
 
   .fallback-empty.card {
     padding: calc(var(--s) * 3.5);
