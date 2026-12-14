@@ -52,7 +52,6 @@ import {
   type ToolGroups,
   toolKeyName,
   toolMarkKind,
-  toolName,
   withKey,
 } from "./tools.helpers";
 
@@ -332,8 +331,6 @@ function useSeenAt(data: unknown): number {
   return seen.current.at;
 }
 
-const named = (client: SetupClient): SetupClient => ({ ...client, name: toolName(client) });
-
 function CopyButton(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
   return (
@@ -402,7 +399,7 @@ export function Steps(props: {
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
-  const tool = toolName(props.client);
+  const tool = props.client.name;
   const model = props.model;
   const paste = useLoad(() => api.clientPaste(props.client.id, undefined, model));
   const askedFor = useRef(model);
@@ -632,7 +629,7 @@ export function ConnectButtons(props: {
 }) {
   const { api } = useKit();
   const p = usePrivacy();
-  const tool = toolName(props.client);
+  const tool = props.client.name;
   const byPluxy = props.client.connected_by_pluxy === true;
   const verb = useRef<"connect" | "disconnect">("connect");
   const reply = useRef<ClientConnection | undefined>(undefined);
@@ -950,7 +947,7 @@ function ToolRows(props: {
     return (
       <ToolRowItem
         key={client.id}
-        client={named(client)}
+        client={client}
         unchecked={isUnchecked(client) && client.installed}
         action={action}
       >

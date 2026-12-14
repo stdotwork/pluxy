@@ -21,7 +21,7 @@ import {
   useMadeKeys,
   useToolsState,
 } from "./tools";
-import { hasPasteText, isUnchecked, toolName } from "./tools.helpers";
+import { hasPasteText, isUnchecked } from "./tools.helpers";
 
 const t = strings("tool", {
   title: "Tool",
@@ -433,7 +433,7 @@ function ToolView(props: { id: string }) {
     );
   }
 
-  const name = toolName(client);
+  const name = client.name;
   const status = toolState(client, isUnchecked(client) && client.installed);
   const chip = toolStateChip(status);
   const remote = !onThisMachine(host.address);

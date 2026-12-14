@@ -534,7 +534,7 @@ func TestCLISetupNextStep(t *testing.T) {
 	const (
 		claude  = `{"id":"pluxy/claude","kind":"provider","title":"Claude","summary":"Claude","installed":%v,"suggested":%v}`
 		client  = `{"id":"claude-code","name":"Claude Code","installed":true,"version":"2.4.1","config":"~/.claude/settings.json","state":"%s"}`
-		absent  = `{"id":"codex","name":"Codex CLI","installed":false,"config":"~/.codex/config.toml","state":"not-configured"}`
+		absent  = `{"id":"codex","name":"Codex","installed":false,"config":"~/.codex/config.toml","state":"not-configured"}`
 		account = `{"id":"a1","public_id":"p1","source":"login","extension":"pluxy/claude","state":"ok"}`
 		method  = `{"extension":"%s","methods":[{"method":"api_key","label":"API key"}]}`
 	)
@@ -680,7 +680,7 @@ func TestCLISetupNextStep(t *testing.T) {
 
 func TestCLISetupClientsTable(t *testing.T) {
 	const body = `{"first_run":false,"scanning":false,"scanned_at":"2026-11-19T12:00:00Z","found":{"clients":[` +
-		`{"id":"codex","name":"Codex CLI","installed":false,"config":"~/.codex/config.toml","state":"not-configured"},` +
+		`{"id":"codex","name":"Codex","installed":false,"config":"~/.codex/config.toml","state":"not-configured"},` +
 		`{"id":"claude-code","name":"Claude Code","installed":true,"version":"2.4.1","config":"~/.claude/settings.json","state":"not-configured"},` +
 		`{"id":"opencode","name":"OpenCode","installed":false,"config":"~/.config/opencode/opencode.json","state":"configured"},` +
 		`{"id":"pi","name":"Pi","installed":false,"config":"~/.pi/agent/models.json","state":"refused"}` +
@@ -1663,7 +1663,7 @@ func TestCLIClientList(t *testing.T) {
 		case "GET /v0/management/setup":
 			w.Write([]byte(`{"scanning":false,"found":{"clients":[` +
 				`{"id":"claude-code","name":"Claude Code","installed":true,"config":"~/.claude/settings.json","state":"configured","can_connect":true,"connected_by_pluxy":true},` +
-				`{"id":"codex","name":"Codex CLI","installed":true,"config":"~/.codex/config.toml","state":"needs-update","can_connect":true},` +
+				`{"id":"codex","name":"Codex","installed":true,"config":"~/.codex/config.toml","state":"needs-update","can_connect":true},` +
 				`{"id":"opencode","name":"OpenCode","installed":true,"config":"~/.config/opencode/opencode.jsonc","state":"configured"},` +
 				`{"id":"aider","name":"Aider","installed":false,"config":"~/.aider.conf.yml","state":"not-configured","can_connect":true}` +
 				`],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317"}},"picks":[]}`))
@@ -1686,7 +1686,7 @@ func TestCLIClientList(t *testing.T) {
 	for _, want := range []string{
 		"TOOL         NAME         FOUND  CONNECTED            MODEL              CONFIG\n",
 		"claude-code  Claude Code  yes    yes                  claude-sonnet-5-5  ~/.claude/settings.json\n",
-		"codex        Codex CLI    yes    points elsewhere     -                  ~/.codex/config.toml\n",
+		"codex        Codex        yes    points elsewhere     -                  ~/.codex/config.toml\n",
 		"opencode     OpenCode     yes    yes, set up by hand  -                  ~/.config/opencode/opencode.jsonc\n",
 		"aider        Aider        no     no                   -                  ~/.aider.conf.yml\n",
 	} {

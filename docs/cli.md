@@ -808,7 +808,7 @@ that file: the command is refused (`in_config`) and nothing is written.
 
 ### `pluxy account import <file>`
 
-Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex CLI `auth.json` (with `tokens` or an `auth_mode`) as a Codex account through [`POST /codex/import`](management-api.md), any other file as a CLIProxyAPI credential file (- reads a service account key or an `auth.json` from standard input). An imported `auth.json` is a copy: Codex keeps renewing its own, and the two sign each other out. To move Codex's sign-in into pluxy instead, use `pluxy setup use-sign-in codex`.
+Add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex `auth.json` (with `tokens` or an `auth_mode`) as a Codex account through [`POST /codex/import`](management-api.md), any other file as a CLIProxyAPI credential file (- reads a service account key or an `auth.json` from standard input). An imported `auth.json` is a copy: Codex keeps renewing its own, and the two sign each other out. To move Codex's sign-in into pluxy instead, use `pluxy setup use-sign-in codex`.
 
 | Flag | What it does |
 | --- | --- |
