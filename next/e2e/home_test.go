@@ -179,8 +179,9 @@ func TestPluxysHomeNotFound(t *testing.T) {
 		t.Errorf("the refused serve made pluxy's home: %v", err)
 	}
 	r = h.run(t, t.TempDir(), nil, "status")
-	if r.code != 5 || !strings.Contains(r.stderr, "--config "+shellArg(h.appCfg)) || !strings.Contains(r.stderr, "pluxy init") {
-		t.Errorf("status beside the app's own core: %s", r)
+	if r.code != 3 || !strings.Contains(r.stderr, "using the desktop app's pluxy at http://127.0.0.1:1 ("+h.appCfg+")") ||
+		!strings.Contains(r.stderr, "Start the desktop app") || !strings.Contains(r.stderr, "pluxy serve -config "+shellArg(h.appCfg)) {
+		t.Errorf("status beside the app's own core, which is not running: %s", r)
 	}
 	if strings.Count(r.stderr, "pluxy serve") != strings.Count(r.stderr, "pluxy serve -config ") {
 		t.Errorf("status beside the app's own core offers a plain pluxy serve, which refuses: %s", r)
