@@ -201,6 +201,12 @@
   ],
   "exceptions": [
     {
+      "path": "upstream[0].body.input[0].role",
+      "kind": "intended",
+      "want": "system",
+      "reason": "A request translated to Responses for an API-key account under Codex keeps the system message's role (#1525); today's core sent it as developer, the way a ChatGPT subscription takes it."
+    },
+    {
       "path": "upstream[*].headers.Accept-Encoding",
       "kind": "intended",
       "reason": "The new core's Codex extension asks the upstream only for gzip, which Go's HTTP client decodes itself; today's core also advertises deflate, br and zstd."

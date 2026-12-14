@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -115,6 +117,9 @@ type Exception struct {
 	Reason string          `json:"reason"`
 	Want   json.RawMessage `json:"want,omitempty"`
 	Absent bool            `json:"absent,omitempty"`
+	Sent   bool            `json:"sent,omitempty"`
+
+	Provider string `json:"-"`
 }
 
 const (
@@ -123,9 +128,15 @@ const (
 )
 
 type Global struct {
+	Description string                  `json:"description,omitempty"`
+	Volatile    []string                `json:"volatile,omitempty"`
+	Exceptions  []Exception             `json:"exceptions,omitempty"`
+	Providers   map[string]ProviderOnly `json:"providers,omitempty"`
+}
+
+type ProviderOnly struct {
 	Description string      `json:"description,omitempty"`
-	Volatile    []string    `json:"volatile,omitempty"`
-	Exceptions  []Exception `json:"exceptions,omitempty"`
+	Exceptions  []Exception `json:"exceptions"`
 }
 
 func LoadGlobal(dir string) (*Global, error) {
@@ -140,6 +151,18 @@ func LoadGlobal(dir string) (*Global, error) {
 	for i, e := range g.Exceptions {
 		if err := e.validate(); err != nil {
 			return nil, fmt.Errorf("corpus.json: exceptions[%d]: %w", i, err)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(g.Providers)) {
+		if len(g.Providers[name].Exceptions) == 0 {
+			return nil, fmt.Errorf("corpus.json: providers.%s lists no exceptions", name)
+		}
+		for i, e := range g.Providers[name].Exceptions {
+			if err := e.validate(); err != nil {
+				return nil, fmt.Errorf("corpus.json: providers.%s.exceptions[%d]: %w", name, i, err)
+			}
+			e.Provider = name
+			g.Exceptions = append(g.Exceptions, e)
 		}
 	}
 	return &g, nil
@@ -285,8 +308,8 @@ func (e Exception) validate() error {
 	if strings.TrimSpace(e.Reason) == "" {
 		return fmt.Errorf("reason is required")
 	}
-	if len(e.Want) > 0 && e.Absent {
-		return fmt.Errorf("set want or absent, not both")
+	if n := count(len(e.Want) > 0, e.Absent, e.Sent); n > 1 {
+		return fmt.Errorf("set one of want, absent or sent")
 	}
 	if len(e.Want) > 0 {
 		if _, err := decodeValue(e.Want); err != nil {

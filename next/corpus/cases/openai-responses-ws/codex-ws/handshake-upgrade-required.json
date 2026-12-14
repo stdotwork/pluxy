@@ -226,9 +226,6 @@
       "reason": "A WebSocket client's turn whose upstream answers the WebSocket upgrade with 426 is served over HTTP on the same account (a POST to /v1/responses with the whole conversation), as the official Codex CLI falls back to HTTP on a 426 handshake; the client gets the answer and the socket stays open for its next turn. Today's core sent the 426 as an error message and dropped the socket.",
       "want": {
         "body": {
-          "include": [
-            "reasoning.encrypted_content"
-          ],
           "input": [
             {
               "content": [
@@ -241,18 +238,10 @@
               "type": "message"
             }
           ],
-          "instructions": "",
           "model": "gpt-test",
-          "parallel_tool_calls": true,
           "prompt_cache_key": "corpus-ws",
           "store": false,
-          "stream": true,
-          "tools": [
-            {
-              "output_format": "png",
-              "type": "image_generation"
-            }
-          ]
+          "stream": true
         },
         "headers": {
           "Accept": "text/event-stream",

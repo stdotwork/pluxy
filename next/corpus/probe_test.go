@@ -76,13 +76,13 @@ func nodePaths(o Observation) [][]segment {
 	return out
 }
 
-func probeSurvivors(t testing.TB, want, got Observation, caseEx, globalEx []Exception) []string {
+func probeSurvivors(t testing.TB, scope Scope, want, got Observation, caseEx, globalEx []Exception) []string {
 	t.Helper()
 	var out []string
 	probe := cloneObservation(t, got)
 	for _, segs := range nodePaths(probe) {
 		old := setAt(t, probe, segs, probeValue)
-		ok := Judge(want, probe, caseEx, globalEx).OK()
+		ok := JudgeIn(scope, want, probe, caseEx, globalEx).OK()
 		setAt(t, probe, segs, old)
 		if ok {
 			out = append(out, formatPath(segs))
@@ -128,7 +128,7 @@ func TestArbitraryReplyFailsEveryCase(t *testing.T) {
 				"headers": map[string]any{"Content-Type": "text/plain"},
 				"body":    "an arbitrary reply",
 			}
-			if v := Judge(ref, got, c.Exceptions, global.Exceptions); v.OK() {
+			if v := JudgeIn(c.ScopeOf(), ref, got, c.Exceptions, global.Exceptions); v.OK() {
 				t.Errorf("an arbitrary 200 reply passed the case")
 			}
 		})
@@ -162,7 +162,7 @@ func TestProbeWithoutExceptionsRejectsEverything(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ref := recordedOf(t, c)
-			if got := probeSurvivors(t, ref, ref, nil, nil); len(got) > 0 {
+			if got := probeSurvivors(t, Scope{}, ref, ref, nil, nil); len(got) > 0 {
 				t.Errorf("probes survived with no exceptions at: %s", strings.Join(got, ", "))
 			}
 		})
@@ -171,7 +171,7 @@ func TestProbeWithoutExceptionsRejectsEverything(t *testing.T) {
 
 func probeCase(t *testing.T, want, got Observation, c *Case, global *Global) {
 	t.Helper()
-	if s := probeSurvivors(t, want, got, c.Exceptions, global.Exceptions); len(s) > 0 {
+	if s := probeSurvivors(t, c.ScopeOf(), want, got, c.Exceptions, global.Exceptions); len(s) > 0 {
 		t.Errorf("an exception hides a corrupted value: replacing %s still passes the case", strings.Join(s, "; replacing "))
 	}
 }

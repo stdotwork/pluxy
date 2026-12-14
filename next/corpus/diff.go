@@ -352,7 +352,7 @@ func (v Verdict) OK() bool {
 	return len(v.Uncovered) == 0 && len(v.Stale) == 0 && len(v.WantFailed) == 0
 }
 
-func (e *Exception) pinned() bool { return len(e.Want) > 0 || e.Absent }
+func (e *Exception) pinned() bool { return len(e.Want) > 0 || e.Absent || e.Sent }
 
 func isContainer(v any) bool {
 	switch v.(type) {
@@ -379,7 +379,16 @@ func ForEachReply(path string) []string {
 	return []string{path}
 }
 
+type Scope struct {
+	Provider string
+	Sent     func(anchor []segment, got Observation) ([]any, bool)
+}
+
 func Judge(want, got Observation, caseEx, globalEx []Exception) Verdict {
+	return JudgeIn(Scope{}, want, got, caseEx, globalEx)
+}
+
+func JudgeIn(scope Scope, want, got Observation, caseEx, globalEx []Exception) Verdict {
 	v := Verdict{Covered: map[*Exception][]Difference{}}
 	type compiled struct {
 		ex     *Exception
@@ -393,6 +402,9 @@ func Judge(want, got Observation, caseEx, globalEx []Exception) Verdict {
 		all = append(all, &compiled{&caseEx[i], segs, false, map[string][]segment{}})
 	}
 	for i := range globalEx {
+		if p := globalEx[i].Provider; p != "" && p != scope.Provider {
+			continue
+		}
 		for _, p := range ForEachReply(globalEx[i].Path) {
 			segs, _ := parsePath(p)
 			all = append(all, &compiled{&globalEx[i], segs, true, map[string][]segment{}})
@@ -427,10 +439,15 @@ func Judge(want, got Observation, caseEx, globalEx []Exception) Verdict {
 		for _, k := range keys {
 			gotV := lookupSegs(got, c.pins[k])
 			ok := false
-			if c.ex.Absent {
+			switch {
+			case c.ex.Sent:
+				ok = scope.sentMatches(c.pins[k], got, gotV)
+			case c.ex.Absent:
 				_, ok = gotV.(missingValue)
-			} else if wantV, err := decodeValue(c.ex.Want); err == nil {
-				ok = reflect.DeepEqual(wantV, gotV)
+			default:
+				if wantV, err := decodeValue(c.ex.Want); err == nil {
+					ok = reflect.DeepEqual(wantV, gotV)
+				}
 			}
 			if !ok {
 				v.WantFailed = append(v.WantFailed, WantFailure{c.ex, k, gotV})
