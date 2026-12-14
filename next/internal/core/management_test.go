@@ -41,11 +41,21 @@ func manageCall(t *testing.T, h http.Handler, method, target, body string) *http
 
 func errorCodeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
+	return errorOf(t, rec).Code
+}
+
+func errorMessageOf(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	return errorOf(t, rec).Message
+}
+
+func errorOf(t *testing.T, rec *httptest.ResponseRecorder) management.ErrorDetail {
+	t.Helper()
 	var body management.ErrorBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("reply %q is not an error body: %v", rec.Body, err)
 	}
-	return body.Error.Code
+	return body.Error
 }
 
 const managementTestConfig = `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`
