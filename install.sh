@@ -299,6 +299,7 @@ want_service() {
     no) return 1 ;;
   esac
   [ "$assume_yes" = 0 ] || return 1
+  [ ! -f "$service_unit" ] || return 1
   have_terminal || return 1
   printf 'Run pluxy in the background, starting it at boot? [y/N] ' >/dev/tty
   answer=''
@@ -380,6 +381,7 @@ main() {
   printf 'The command is %s\n' "$bin_dir/pluxy"
 
   status=0
+  service_unit=${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/systemd/user/pluxy.service
   if want_service; then
     if "$install_dir/pluxy" service install; then
       printf 'pluxy now runs in the background.\n'
@@ -387,7 +389,7 @@ main() {
       warn "the background service was not installed: see the message above, then run pluxy service install"
       status=1
     fi
-  elif [ "$replaced" = 1 ] && [ -f "${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/systemd/user/pluxy.service" ]; then
+  elif [ "$replaced" = 1 ] && [ -f "$service_unit" ]; then
     printf 'pluxy runs as a background service: restart it to use this version with pluxy service restart\n'
   fi
 

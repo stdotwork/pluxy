@@ -43,7 +43,7 @@ walks through installing providers, signing in and connecting your coding tools
 | --- | --- |
 | `--version <X.Y.Z>` | install this release; by default the release GitHub marks as the latest |
 | `--bin-dir <folder>`, `--data-dir <folder>` | put the link and the program elsewhere |
-| `--service`, `--no-service` | run [`pluxy service install`](cli.md#pluxy-service-install) at the end, or never; with neither, a terminal is asked and anything else says no |
+| `--service`, `--no-service` | run [`pluxy service install`](cli.md#pluxy-service-install) at the end, or never; with neither, a terminal is asked, unless the service is installed already, and anything else says no |
 | `--yes` | ask nothing |
 | `--base-url <url>` | download `<url>/<file>` instead of the release's files, for a mirror |
 | `--public-key <key>` | check against this release key (a `.pub` file, or its second line) instead of the script's |
