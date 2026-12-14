@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -390,5 +391,161 @@ func TestConnectAddsAgentToolsToOpenCodeKiloPiAndGeminiCLIAndDisconnectPutsTheFi
 				}
 			}
 		})
+	}
+}
+
+func startAgentToolsCoreAt(t *testing.T, path, program string) *Core {
+	t.Helper()
+	c, err := Start(Options{ConfigPath: path, SafeMode: true, Program: program})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	return c
+}
+
+func waitForFile(t *testing.T, path, want string) {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for !strings.Contains(readFileOr(path), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never held %q:\n%s", path, want, readFileOr(path))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestAgentToolsFollowTheProgramCoreRunsFromAndLeaveAMatchingEntryAlone(t *testing.T) {
+	home := connectHome(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, codexServingCore)
+	old, moved := "/opt/pluxy/versions/1.0.0/pluxy", "/opt/pluxy/versions/1.1.0/pluxy"
+	user := filepath.Join(home, ".claude", ".claude.json")
+	settings := filepath.Join(home, ".claude", "settings.json")
+	codex := filepath.Join(home, ".codex", "config.toml")
+
+	first := startAgentToolsCoreAt(t, path, old)
+	installClientTools(t, first.Management())
+	for _, tool := range []string{"claude-code", "codex"} {
+		if code, r, body := connectCall(t, first.Management(), "connect", tool); code != http.StatusOK || r.Client.AgentTools != management.AgentToolsOn {
+			t.Fatalf("connect %s = %d %s", tool, code, body)
+		}
+	}
+	first.Stop()
+	if !strings.Contains(readFileOr(user), old) || !strings.Contains(readFileOr(codex), old) {
+		t.Fatalf("connect did not name %s:\n%s\n%s", old, readFileOr(user), readFileOr(codex))
+	}
+	logs := captureLog(t)
+
+	second := startAgentToolsCoreAt(t, path, moved)
+	waitForFile(t, user, moved)
+	waitForFile(t, codex, moved)
+	for _, f := range []string{user, codex} {
+		if got := readFileOr(f); strings.Contains(got, old) {
+			t.Errorf("%s still names %s:\n%s", f, old, got)
+		}
+	}
+	if got := readFileOr(settings); strings.Count(got, "mcp__pluxy__status") != 1 {
+		t.Errorf("settings lists the status tool again:\n%s", got)
+	}
+	rec := readFileOr(filepath.Join(filepath.Dir(path), "state", "tools", "claude-code.json"))
+	if !strings.Contains(rec, moved) || strings.Contains(rec, old) {
+		t.Errorf("the record = %s", rec)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(logs.String(), "migrate: pluxy's agent tools in Codex now start "+moved) && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	for _, name := range []string{"Claude Code", "Codex"} {
+		if want := "migrate: pluxy's agent tools in " + name + " now start " + moved; !strings.Contains(logs.String(), want) {
+			t.Errorf("the log lacks %q:\n%s", want, logs.String())
+		}
+	}
+	if code, off, body := agentToolsCall(t, second.Management(), "claude-code", `{"on":false}`); code != http.StatusOK || off.Client.AgentTools != management.AgentToolsOff {
+		t.Fatalf("agent tools off after the move = %d %s", code, body)
+	}
+	if got := readFileOr(user); strings.Contains(got, "pluxy") {
+		t.Errorf("the user file after agent tools off:\n%s", got)
+	}
+	if code, _, body := agentToolsCall(t, second.Management(), "claude-code", `{"on":true}`); code != http.StatusOK {
+		t.Fatalf("agent tools on after the move = %d %s", code, body)
+	}
+	second.Stop()
+
+	third := startAgentToolsCoreAt(t, path, moved)
+	files := []string{user, settings, codex, filepath.Join(filepath.Dir(path), "state", "tools", "claude-code.json"), filepath.Join(filepath.Dir(path), "state", "tools", "codex.json")}
+	before := make([]os.FileInfo, len(files))
+	for i, f := range files {
+		info, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[i] = info
+	}
+	mark := len(logs.String())
+	third.followAgentTools(context.Background())
+	if got := logs.String()[mark:]; strings.Contains(got, "migrate:") {
+		t.Errorf("a core already naming its own program logged %q", got)
+	}
+	for i, f := range files {
+		info, err := os.Stat(f)
+		if err != nil || !info.ModTime().Equal(before[i].ModTime()) || info.Size() != before[i].Size() {
+			t.Errorf("%s changed when the entry already matched: %v %v", f, info, err)
+		}
+	}
+}
+
+func TestAgentToolsFollowSaysWhyWhenTheAddonIsGone(t *testing.T) {
+	home := connectHome(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, servingCore)
+	user := filepath.Join(home, ".claude", ".claude.json")
+	first := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.0.0/pluxy")
+	installClientTools(t, first.Management())
+	if code, _, body := connectCall(t, first.Management(), "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	first.removeAddon("claude-code")
+	first.Stop()
+	logs := captureLog(t)
+	second := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.1.0/pluxy")
+	deadline := time.Now().Add(30 * time.Second)
+	for !strings.Contains(logs.String(), "agent tools in claude-code keep naming") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	second.Stop()
+	if got := logs.String(); !strings.Contains(got, "migrate: pluxy's agent tools in claude-code keep naming the pluxy program they were added with") {
+		t.Errorf("the log = %s", got)
+	}
+	if got := readFileOr(user); !strings.Contains(got, "versions/1.0.0") {
+		t.Errorf("the user file changed:\n%s", got)
+	}
+}
+
+func TestAgentToolsOfAPortZeroCoreFollowOnceItsAddressIsKnown(t *testing.T) {
+	home := connectHome(t)
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, strings.Replace(servingCore, `"listen":"127.0.0.1:8317"`, `"listen":"127.0.0.1:0"`, 1))
+	user := filepath.Join(home, ".claude", ".claude.json")
+	first := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.0.0/pluxy")
+	first.SetListenAddr("127.0.0.1:41999")
+	installClientTools(t, first.Management())
+	if code, _, body := connectCall(t, first.Management(), "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	first.Stop()
+	if got := readFileOr(user); !strings.Contains(got, "http://127.0.0.1:41999") {
+		t.Fatalf("connect did not name core's address:\n%s", got)
+	}
+
+	second := startAgentToolsCoreAt(t, path, "/opt/pluxy/versions/1.1.0/pluxy")
+	time.Sleep(500 * time.Millisecond)
+	if got := readFileOr(user); !strings.Contains(got, "versions/1.0.0") {
+		t.Errorf("the entry moved before core knew its address:\n%s", got)
+	}
+	second.SetListenAddr("127.0.0.1:42000")
+	waitForFile(t, user, "http://127.0.0.1:42000")
+	if got := readFileOr(user); !strings.Contains(got, "versions/1.1.0") || strings.Contains(got, "41999") {
+		t.Errorf("the entry after the address was known:\n%s", got)
 	}
 }

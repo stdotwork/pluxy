@@ -174,6 +174,12 @@ setting to ask before a tool runs, so it runs them all. A tool stays `unsupporte
 MCP entry and its read-only pre-approval have both been seen working in the tool itself. See
 [management-api.md](../management-api.md#agent-tools).
 
+The entry names the absolute path of the `pluxy` program, which the desktop app's core changes with
+each update (and removes the old copy of), so core checks at start, and again once it knows an
+address it was given port `0` for, that each tool's entry names the program and arguments it runs
+with now, and moves it when it does not (logged as `migrate:`). A start that finds nothing to move
+writes nothing and starts no add-on.
+
 ## Installers ask first
 
 An installer turns on nothing that runs on its own or changes the person's environment unless they

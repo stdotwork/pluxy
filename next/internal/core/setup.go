@@ -391,6 +391,10 @@ func (c *Core) SetListenAddr(addr string) {
 		return
 	}
 	c.listenAddr.Store(addr)
+	select {
+	case c.agentToolsPoke <- struct{}{}:
+	default:
+	}
 	if c.setup != nil {
 		c.setup.listening(c.setupCoreTarget())
 	}

@@ -946,6 +946,13 @@ An entry `pluxy` the person had already is replaced, and comes back when the age
 out. Taking them out removes only what was added and keeps every other change made since; a file
 made for them is removed. `disconnect` takes them out with the rest of the connection.
 
+The entry names the program core runs as, so when core starts from another path (the desktop app's core
+changes folder with each update, and removes the old one) it runs the tool's add-on again for each tool
+whose record names another program or other arguments, logs it as `migrate:`, and notes the new entry
+in the record; a start with nothing to move writes no file and starts no add-on. A core started with
+port `0` does this once it knows its address. The add-on of a tool must be installed for it; when it is
+not, or refuses the file, the log says so and the entry stays as it was.
+
 `POST /setup/clients/{tool}/agent-tools` with `{"on": true}` adds them to a tool pluxy connected, and
 `{"on": false}` takes them out, leaving the connection and every other setting as they are. The reply
 is the same as connect's, with `files` the files it changed (empty when nothing changed) and

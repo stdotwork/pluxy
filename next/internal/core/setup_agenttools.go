@@ -243,6 +243,69 @@ func (c *Core) SetAgentTools(ctx context.Context, tool string, on bool) (managem
 	return reply, nil
 }
 
+func sameAgentToolsEntry(a, b *agentToolsRecord) bool {
+	return a.Server == b.Server && a.Command == b.Command && slices.Equal(a.Args, b.Args) && slices.Equal(a.Allowed, b.Allowed)
+}
+
+func (c *Core) listenerUnknown() bool {
+	if _, port, err := net.SplitHostPort(c.Config().Listen); err != nil || port != "0" {
+		return false
+	}
+	bound, _ := c.listenAddr.Load().(string)
+	return bound == ""
+}
+
+func (c *Core) followAgentTools(ctx context.Context) {
+	if c.listenerUnknown() {
+		return
+	}
+	entry, err := c.agentToolsEntry()
+	if err != nil {
+		log.Printf("migrate: pluxy's agent tools keep naming the pluxy program they were added with, and stay as they are: %v", err)
+		return
+	}
+	for _, id := range agentToolClients {
+		if ctx.Err() != nil {
+			return
+		}
+		c.setup.toolsMu.Lock()
+		err := c.followAgentToolsOf(ctx, id, entry)
+		c.setup.toolsMu.Unlock()
+		if err != nil {
+			log.Printf("migrate: pluxy's agent tools in %s keep naming the pluxy program they were added with, and stay as they are: %v", id, err)
+		}
+	}
+}
+
+func (c *Core) followAgentToolsOf(ctx context.Context, id string, want *agentToolsRecord) error {
+	rec, err := c.setup.record(id)
+	if err != nil || rec == nil || rec.AgentTools == nil || rec.Format < toolRecordFormat {
+		return err
+	}
+	if sameAgentToolsEntry(rec.AgentTools, want) {
+		return nil
+	}
+	_, client, err := canonicalTool(id)
+	if err != nil {
+		return err
+	}
+	prog, err := c.clientTool(ctx, id, client.Name, userHomeDir(), false)
+	if err != nil {
+		return err
+	}
+	old := rec.AgentTools
+	entry, files, err := c.applyAgentTools(ctx, prog, client.Name)
+	if err != nil {
+		return err
+	}
+	rec.AgentTools, rec.Format = entry, toolRecordAgentFormat
+	if err := c.setup.saveRecord(id, rec); err != nil {
+		return err
+	}
+	log.Printf("migrate: pluxy's agent tools in %s now start %s %s (they started %s %s): %s", client.Name, entry.Command, strings.Join(entry.Args, " "), old.Command, strings.Join(old.Args, " "), joinPaths(files))
+	return nil
+}
+
 func onOff(on bool) string {
 	if on {
 		return "on"
