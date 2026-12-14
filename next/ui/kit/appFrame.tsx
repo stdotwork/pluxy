@@ -101,6 +101,7 @@ function SidebarResize(props: {
 }
 
 const NARROW = "(max-width: 819.98px)";
+const CROWDED = "(max-width: 1099.98px)";
 
 export function useMedia(query: string): boolean {
   const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(query).matches);
@@ -182,7 +183,10 @@ export function AppFrame(props: {
   const [, bump] = useState(0);
   useEffect(() => themes.subscribe(() => bump((n) => n + 1)), [themes]);
   const narrow = useMedia(NARROW);
-  const rail = narrow || themes.resolved.layout.nav === "rail";
+  const crowded = useMedia(CROWDED);
+  const shown = narrow ? "rail" : themes.resolved.layout.nav;
+  const icons = shown === "rail" || (shown === "top" && crowded);
+  const resizable = shown === "sidebar";
   const [width, setWidth] = useState(readWidth);
   const frame = useRef<HTMLDivElement>(null);
   const fitted = width === undefined ? undefined : clampWidth(width, viewport());
@@ -201,13 +205,19 @@ export function AppFrame(props: {
   const covered = props.overlay !== undefined && props.overlay !== null && props.overlay !== false;
 
   return (
-    <div class="shell" data-part="shell" data-frame={rail ? "rail" : "sidebar"} ref={props.rootRef}>
+    <div
+      class="shell"
+      data-part="shell"
+      data-frame={shown}
+      data-icons={icons ? "" : undefined}
+      ref={props.rootRef}
+    >
       <div
         class="frame"
         ref={frame}
         inert={covered}
         aria-hidden={covered ? "true" : undefined}
-        style={!rail && fitted !== undefined ? { "--px-size-nav": `${fitted}px` } : undefined}
+        style={resizable && fitted !== undefined ? { "--px-size-nav": `${fitted}px` } : undefined}
       >
         <a
           class="skip-link"
@@ -229,9 +239,9 @@ export function AppFrame(props: {
           extensionsLabel={props.extensionsLabel}
           status={props.status}
           settings={props.settings}
-          icons={rail}
+          icons={icons}
         />
-        {!rail && (
+        {resizable && (
           <SidebarResize
             width={fitted}
             onWidth={setWidth}
