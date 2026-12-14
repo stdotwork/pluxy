@@ -4,7 +4,7 @@ use std::collections::HashMap;
 #[cfg(unix)]
 use std::fs::OpenOptions;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -756,20 +756,6 @@ fn open_settings(path: &Path) -> std::io::Result<File> {
         windows_files::open_no_follow(path)
     }
 }
-fn create_private(tmp: &Path) -> std::io::Result<File> {
-    #[cfg(unix)]
-    {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(tmp)
-    }
-    #[cfg(windows)]
-    {
-        crate::private_windows::create_new_private(tmp)
-    }
-}
 fn refuse_settings_symlink(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_symlink() => Err("symlinked settings refused".into()),
@@ -929,7 +915,6 @@ impl Confirmations {
         if self.persistence_blocked {
             return Err("unsafe settings refused; remembering is disabled".into());
         }
-        let dir = self.settings.parent().ok_or("settings has no parent")?;
         secure_parent(&self.settings, true)?;
         refuse_settings_symlink(&self.settings)?;
         match open_settings(&self.settings) {
@@ -937,24 +922,12 @@ impl Confirmations {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("settings refused: {e}")),
         }
-        let tmp = dir.join(format!(".confirmation-{}", crate::managed::random_key()));
-        let result = (|| {
-            let mut f = create_private(&tmp).map_err(|e| e.to_string())?;
-            #[cfg(windows)]
-            private_file(&f)?;
-            f.write_all(
-                &serde_json::to_vec_pretty(&SettingsFile {
-                    version: SETTINGS_VERSION,
-                    approvals: approvals.to_vec(),
-                })
-                .map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())?;
-            f.sync_all().map_err(|e| e.to_string())?;
-            fs::rename(&tmp, &self.settings).map_err(|e| e.to_string())
-        })();
-        let _ = fs::remove_file(tmp);
-        result
+        let bytes = serde_json::to_vec_pretty(&SettingsFile {
+            version: SETTINGS_VERSION,
+            approvals: approvals.to_vec(),
+        })
+        .map_err(|e| e.to_string())?;
+        crate::managed::write_private(&self.settings, &bytes).map_err(|e| e.to_string())
     }
     pub fn prepare_page(&mut self, action: Action) -> Result<Prepared, String> {
         self.prepare(action, Origin::Page)
