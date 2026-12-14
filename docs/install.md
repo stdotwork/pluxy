@@ -1,6 +1,6 @@
 # Install pluxy from a release
 
-How to put pluxy on a Linux computer from a release, with nothing to build and no administrator
+How to put pluxy on a Linux computer or a Mac from a release, with nothing to build and no administrator
 rights, and how to update and remove it; and how to run core on Windows from a release. To build pluxy from source, use the quick start in the
 [README](../README.md#quick-start).
 
@@ -10,6 +10,7 @@ A release (`next-vX.Y.Z` on GitHub) holds these downloads for x86_64 (`amd64`) a
 | File | What it is |
 | --- | --- |
 | `pluxy-<version>-linux-<amd64 or arm64>.tar.gz` | core: the `pluxy` program, its bundled packages (every provider and coding-tool add-on) and the notices. What `install.sh` installs |
+| `pluxy-<version>-darwin-<amd64 or arm64>.tar.gz` | core for macOS, the same parts. What `install.sh` installs on a Mac. Only in releases built while macOS CI is on ([`docs/ci.md`](ci.md#macos-ci)) |
 | `pluxy-<version>-windows-amd64.tar.gz` | core for Windows on x86_64, the same parts with `pluxy.exe`: see [Core on Windows](#core-on-windows) |
 | `pluxy-app-<version>-linux-<amd64 or arm64>.AppImage`, `.deb`, `.rpm` | the desktop app, with its desktop entry and icons |
 | `SHA256SUMS` and `SHA256SUMS.sig` | the SHA-256 of each download above, and its signature |
@@ -17,7 +18,9 @@ A release (`next-vX.Y.Z` on GitHub) holds these downloads for x86_64 (`amd64`) a
 
 ## Install core for your user
 
-You need `curl`, `tar`, `sha256sum`, and `minisign` or OpenSSL 3 or newer to check the signature.
+You need `curl`, `tar`, `sha256sum` (or `shasum`), and `minisign` or OpenSSL 3 or newer to check the signature.
+macOS comes with `curl`, `tar` and `shasum`, but its `openssl` cannot check this signature: install
+`minisign` first (`brew install minisign`).
 
 ```bash
 curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.sh -o install.sh

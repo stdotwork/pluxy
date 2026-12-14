@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-archives=${1:?usage: install-check.sh <folder holding pluxy-<version>-linux-<amd64 or arm64>.tar.gz>}
+archives=${1:?usage: install-check.sh <folder holding pluxy-<version>-<linux or darwin>-<amd64 or arm64>.tar.gz>}
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
+case $(uname -s) in
+  Linux) os=linux ;;
+  Darwin) os=darwin ;;
+  *) echo "no pluxy build for $(uname -s)" >&2; exit 1 ;;
+esac
 case $(uname -m) in
   x86_64) arch=amd64 ;;
   aarch64 | arm64) arch=arm64 ;;
   *) echo "no pluxy build for $(uname -m)" >&2; exit 1 ;;
 esac
-archive=$(find "$archives" -maxdepth 1 -name "pluxy-*-linux-$arch.tar.gz" | head -n 1)
-[ -f "$archive" ] || { echo "no pluxy-*-linux-$arch.tar.gz in $archives" >&2; exit 1; }
+archive=$(find "$archives" -maxdepth 1 -name "pluxy-*-$os-$arch.tar.gz" | head -n 1)
+[ -f "$archive" ] || { echo "no pluxy-*-$os-$arch.tar.gz in $archives" >&2; exit 1; }
 name=$(basename "$archive")
 version=${name#pluxy-}
-version=${version%-linux-"$arch".tar.gz}
+version=${version%-"$os"-"$arch".tar.gz}
 
 work=$(mktemp -d)
 server=''
@@ -36,7 +41,7 @@ fail() {
 
 sign_site() {
   site=$1
-  (cd "$site" && sha256sum -- pluxy-*.tar.gz > SHA256SUMS)
+  (cd "$site" && shasum -a 256 -- pluxy-*.tar.gz > SHA256SUMS)
   "$work/pluxy-pack" -sign-file "$site/SHA256SUMS" -sign-key "$work/release.key" >/dev/null
 }
 
@@ -134,20 +139,35 @@ run_install --version "$version" --base-url "$base/good" --public-key "$work/rel
 grep -q "Updated pluxy to $version" "$work/update.out" || fail "a second run did not say it updated"
 [ "$(readlink "$link")" = "$install_dir/pluxy" ] || fail "the update moved the link"
 [ -z "$(find "$home/.local/share" -maxdepth 1 -name '.pluxy-core.*')" ] || fail "the update left a staging folder"
-[ "$(find "$home/.local/share" -maxdepth 1 -name 'pluxy-core*' | wc -l)" = 1 ] || fail "the update left a copy of the old program"
+[ "$(find "$home/.local/share" -maxdepth 1 -name 'pluxy-core*' | wc -l | tr -d ' ')" = 1 ] || fail "the update left a copy of the old program"
 
-unit_dir=$home/.config/systemd/user
+if [ "$os" = darwin ]; then
+  unit_dir=$home/Library/LaunchAgents
+  unit=$unit_dir/dev.pluxy.core.plist
+else
+  unit_dir=$home/.config/systemd/user
+  unit=$unit_dir/pluxy.service
+fi
 mkdir -p "$unit_dir"
-printf '[Service]\nExecStart=%s serve\n' "$install_dir/pluxy" > "$unit_dir/pluxy.service"
-env -i HOME="$home" PATH="$PATH" TMPDIR="$work/tmp" script -qec \
-  "sh '$repo/install.sh' --version '$version' --base-url '$base/good' --public-key '$work/release.pub'" /dev/null \
+printf '[Service]\nExecStart=%s serve\n' "$install_dir/pluxy" > "$unit"
+update_on_terminal="sh '$repo/install.sh' --version '$version' --base-url '$base/good' --public-key '$work/release.pub'"
+if [ "$os" = darwin ]; then
+  on_terminal=(script -q /dev/null sh -c "$update_on_terminal")
+else
+  on_terminal=(script -qec "$update_on_terminal" /dev/null)
+fi
+env -i HOME="$home" PATH="$PATH" TMPDIR="$work/tmp" "${on_terminal[@]}" \
   </dev/null >"$work/service-update.out" 2>&1 || { cat "$work/service-update.out" >&2; fail "an update on a terminal failed"; }
 if grep -q 'Run pluxy in the background' "$work/service-update.out"; then
   fail "an update asked whether to run pluxy in the background when its service is installed already"
 fi
 grep -q 'pluxy service restart' "$work/service-update.out" || fail "an update did not say to restart the installed service"
-rm "$unit_dir/pluxy.service"
-rmdir "$unit_dir" "$home/.config/systemd"
+rm "$unit"
+if [ "$os" = darwin ]; then
+  rmdir "$unit_dir" "$home/Library"
+else
+  rmdir "$unit_dir" "$home/.config/systemd"
+fi
 echo "an update on a terminal leaves an installed service alone and says to restart it"
 
 "${pluxy_env[@]}" pluxy uninstall --yes
