@@ -84,7 +84,7 @@ func pathOf(o *llm.Origin, fallback string) string {
 }
 
 func marshal(v any, raw json.RawMessage) json.RawMessage {
-	b, err := json.Marshal(v)
+	b, err := rawjson.Marshal(v)
 	if err != nil {
 		return nil
 	}
@@ -124,6 +124,8 @@ type EncodeOptions struct {
 	WebSearch             bool
 	CodeExecution         bool
 	StructuredOutputRules bool
+	ToolCache             *ToolCache
+	CacheScope            string
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -293,14 +295,8 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			}
 			continue
 		}
-		ft := map[string]any{"name": toolName(names, t.Name), "input_schema": inputSchema(t.Parameters)}
-		if t.Description != "" {
-			ft["description"] = t.Description
-		}
-		if t.Strict != nil {
-			ft["strict"] = *t.Strict
-		}
-		tools = append(tools, marshal(ft, e.kept(t.Origin)))
+		kept := e.kept(t.Origin)
+		tools = append(tools, opts.ToolCache.functionTool(opts.CacheScope, toolName(names, t.Name), t, kept))
 	}
 	if len(allowed) > 0 {
 		defined := map[string]bool{}
@@ -512,7 +508,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		messages = append(messages, map[string]any{"role": m.role, "content": m.content})
 	}
 	out["messages"] = messages
-	b, err := json.Marshal(out)
+	b, err := rawjson.Marshal(out)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -162,6 +162,8 @@ type proxyKit struct {
 	externalCmd  string
 	externalURL  string
 	externalKey  string
+	claude       string
+	claudeModel  string
 }
 
 func (k *proxyKit) startMatching(ctx context.Context) (*runningProxy, error) {
@@ -334,6 +336,7 @@ type benchRunner struct {
 	mock        *MockServer
 	shared      *runningProxy
 	idleCore    *runningProxy
+	claudeCore  *runningProxy
 	settle      time.Duration
 	idleWait    time.Duration
 	idleSettle  time.Duration
@@ -384,6 +387,8 @@ func (r *benchRunner) finishScenario(spec ScenarioSpec) {
 func (r *benchRunner) close() {
 	r.idleCore.stop()
 	r.idleCore = nil
+	r.claudeCore.stop()
+	r.claudeCore = nil
 	if r.kit.externalCmd != "" {
 		r.shared.stop()
 		r.shared = nil
@@ -396,6 +401,13 @@ func (r *benchRunner) proxySide(ctx context.Context, spec ScenarioSpec, model st
 		return r.freshSide(ctx, spec, model)
 	case startAfterIdle:
 		return r.afterIdleSide(ctx, spec, model)
+	}
+	if spec.Claude && r.startsOwn {
+		p, err := r.claudeProxy(ctx, spec, model)
+		if err != nil {
+			return SideRunResult{}, err
+		}
+		return r.measure(ctx, spec, model, p)
 	}
 	p, err := r.sharedProxy(ctx)
 	if err != nil {
@@ -448,6 +460,30 @@ func (r *benchRunner) afterIdleSide(ctx context.Context, spec ScenarioSpec, mode
 		}
 	}
 	return r.measure(ctx, spec, model, p)
+}
+
+func (r *benchRunner) claudeProxy(ctx context.Context, spec ScenarioSpec, model string) (*runningProxy, error) {
+	if r.claudeCore != nil {
+		return r.claudeCore, nil
+	}
+	p, err := r.kit.startClaudeCore()
+	if err != nil {
+		return nil, err
+	}
+	r.claudeCore = p
+	if err := sleepCtx(ctx, r.idleSettle); err != nil {
+		return nil, err
+	}
+	warm := spec
+	warm.Concurrency, warm.Requests, warm.Duration = 1, 3, 0
+	res, err := RunSide(ctx, warm, true, p.URL, p.Key, model, r.mock)
+	if err != nil {
+		return nil, fmt.Errorf("warming the Claude core: %w", err)
+	}
+	if res.Errors > 0 || res.FidelityFails > 0 {
+		return nil, fmt.Errorf("warming the Claude core: %d errors and %d fidelity failures in %d requests", res.Errors, res.FidelityFails, warm.Requests)
+	}
+	return p, nil
 }
 
 func (r *benchRunner) idleTarget(ctx context.Context) (*runningProxy, error) {

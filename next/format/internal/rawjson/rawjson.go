@@ -14,6 +14,26 @@ func Object(raw []byte) map[string]json.RawMessage {
 	if !ok {
 		return nil
 	}
+	return objectOf(raw, members)
+}
+
+func DecodeObject(raw []byte, v any) (map[string]json.RawMessage, error) {
+	members, ok, err := jsonscan.UnmarshalObject(raw, v)
+	if !ok {
+		return nil, err
+	}
+	return objectOf(raw, members), err
+}
+
+func DecodeValidObject(raw []byte, v any) (map[string]json.RawMessage, error) {
+	members, ok, err := jsonscan.UnmarshalValidObject(raw, v)
+	if !ok {
+		return nil, err
+	}
+	return objectOf(raw, members), err
+}
+
+func objectOf(raw []byte, members []jsonscan.Member) map[string]json.RawMessage {
 	m := make(map[string]json.RawMessage, len(members))
 	for _, mem := range members {
 		k, ok := jsonscan.Unquote(mem.Key)
@@ -41,7 +61,7 @@ func Encode(m map[string]json.RawMessage) json.RawMessage {
 	if len(m) == 0 {
 		return nil
 	}
-	b, err := json.Marshal(m)
+	b, err := jsonscan.Marshal(m)
 	if err != nil {
 		return nil
 	}
@@ -81,7 +101,7 @@ func Merge(obj []byte, raw json.RawMessage) []byte {
 			m[k] = Merge(cur, v)
 		}
 	}
-	b, err := json.Marshal(m)
+	b, err := jsonscan.Marshal(m)
 	if err != nil {
 		return obj
 	}

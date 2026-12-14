@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"strings"
 )
 
@@ -33,12 +34,12 @@ func bodyBetas(body []byte, count bool) ([]byte, []string) {
 		return body, nil
 	}
 	var m map[string]json.RawMessage
-	if json.Unmarshal(body, &m) != nil || m == nil {
+	if jsonscan.Unmarshal(body, &m) != nil || m == nil {
 		return body, nil
 	}
 	var betas []string
 	var tools []cacheable
-	_ = json.Unmarshal(m["tools"], &tools)
+	_ = jsonscan.Unmarshal(m["tools"], &tools)
 	for _, t := range tools {
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(t.Type)), "advisor_") {
 			betas = append(betas, advisorBeta)
@@ -47,7 +48,7 @@ func bodyBetas(body []byte, count bool) ([]byte, []string) {
 	}
 	if raw, ok := m["betas"]; ok {
 		var list []json.RawMessage
-		if json.Unmarshal(raw, &list) != nil {
+		if jsonscan.Unmarshal(raw, &list) != nil {
 			list = []json.RawMessage{raw}
 		}
 		for _, item := range list {
@@ -67,7 +68,7 @@ func bodyBetas(body []byte, count bool) ([]byte, []string) {
 		betas = append(betas, extendedCacheTTLBeta)
 	}
 	var thinking map[string]json.RawMessage
-	if json.Unmarshal(m["thinking"], &thinking) == nil {
+	if jsonscan.Unmarshal(m["thinking"], &thinking) == nil {
 		if _, ok := thinking["block_binding"]; ok {
 			betas = append(betas, thinkingBindingBeta)
 		}
@@ -83,7 +84,7 @@ func bodyBetas(body []byte, count bool) ([]byte, []string) {
 func betaText(item json.RawMessage) string {
 	var t string
 	var v any
-	if json.Unmarshal(item, &v) != nil {
+	if jsonscan.Unmarshal(item, &v) != nil {
 		return ""
 	}
 	switch v := v.(type) {
@@ -108,7 +109,7 @@ func hasHourTTL(m map[string]json.RawMessage, tools []cacheable) bool {
 		var c struct {
 			TTL string `json:"ttl"`
 		}
-		return json.Unmarshal(cc, &c) == nil && c.TTL == "1h"
+		return jsonscan.Unmarshal(cc, &c) == nil && c.TTL == "1h"
 	}
 	for _, t := range tools {
 		if hour(t.CacheControl) {
@@ -116,7 +117,7 @@ func hasHourTTL(m map[string]json.RawMessage, tools []cacheable) bool {
 		}
 	}
 	var system []cacheable
-	_ = json.Unmarshal(m["system"], &system)
+	_ = jsonscan.Unmarshal(m["system"], &system)
 	for _, b := range system {
 		if hour(b.CacheControl) {
 			return true
@@ -125,10 +126,10 @@ func hasHourTTL(m map[string]json.RawMessage, tools []cacheable) bool {
 	var messages []struct {
 		Content json.RawMessage `json:"content"`
 	}
-	_ = json.Unmarshal(m["messages"], &messages)
+	_ = jsonscan.Unmarshal(m["messages"], &messages)
 	for _, msg := range messages {
 		var content []cacheable
-		_ = json.Unmarshal(msg.Content, &content)
+		_ = jsonscan.Unmarshal(msg.Content, &content)
 		for _, b := range content {
 			if hour(b.CacheControl) {
 				return true
@@ -146,14 +147,14 @@ func toolChangeBeta(m map[string]json.RawMessage) string {
 	var messages []struct {
 		Content json.RawMessage `json:"content"`
 	}
-	_ = json.Unmarshal(raw, &messages)
+	_ = jsonscan.Unmarshal(raw, &messages)
 	hasChange := false
 	for _, msg := range messages {
 		var content []struct {
 			Type string          `json:"type"`
 			Tool json.RawMessage `json:"tool"`
 		}
-		if json.Unmarshal(msg.Content, &content) != nil {
+		if jsonscan.Unmarshal(msg.Content, &content) != nil {
 			continue
 		}
 		for _, b := range content {
@@ -166,7 +167,7 @@ func toolChangeBeta(m map[string]json.RawMessage) string {
 					Type       string          `json:"type"`
 					Definition json.RawMessage `json:"definition"`
 				}
-				if json.Unmarshal(b.Tool, &tool) == nil {
+				if jsonscan.Unmarshal(b.Tool, &tool) == nil {
 					def := bytes.TrimSpace(tool.Definition)
 					if tool.Type == "tool_definition" || (len(def) > 0 && !bytes.Equal(def, []byte("null"))) {
 						return inlineToolsBeta
@@ -191,26 +192,26 @@ func askInterleavedThinking(body []byte) ([]byte, error) {
 		return body, nil
 	}
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+	if err := jsonscan.Unmarshal(body, &m); err != nil || m == nil {
 		return body, err
 	}
 	var thinking struct {
 		Type string `json:"type"`
 	}
 	var tools []json.RawMessage
-	if json.Unmarshal(m["thinking"], &thinking) != nil || thinking.Type != "enabled" ||
-		json.Unmarshal(m["tools"], &tools) != nil || len(tools) == 0 {
+	if jsonscan.Unmarshal(m["thinking"], &thinking) != nil || thinking.Type != "enabled" ||
+		jsonscan.Unmarshal(m["tools"], &tools) != nil || len(tools) == 0 {
 		return body, nil
 	}
 	withBodyBeta(m, interleavedThinkingBeta)
-	return json.Marshal(m)
+	return jsonscan.Marshal(m)
 }
 
 func withBodyBeta(m map[string]json.RawMessage, beta string) {
 	var betas []json.RawMessage
-	_ = json.Unmarshal(m["betas"], &betas)
-	b, _ := json.Marshal(beta)
-	m["betas"], _ = json.Marshal(append(betas, b))
+	_ = jsonscan.Unmarshal(m["betas"], &betas)
+	b, _ := jsonscan.Marshal(beta)
+	m["betas"], _ = jsonscan.Marshal(append(betas, b))
 }
 
 func addBetas(list string, betas []string) string {
