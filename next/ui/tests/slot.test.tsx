@@ -361,15 +361,22 @@ test("an unverified suggestion asks first, and installs bound to the release it 
   });
 });
 
-test("when no registry can be read, the kit's own list stands in, says so, and points to Extensions", async () => {
+test("when no registry can be read, no card is made up: only packages a registry offered are shown", async () => {
   const w = world([
     { slot: "home.card", pieces: [], suggestions_error: "bundled: no such file", registries_read: 0 },
   ]);
   const m = await w.mount();
-  expect(parts(m.root, "slot-suggestion")).toHaveLength(3);
-  expect(all(m.root, "button").filter((b) => b.textContent === "Install")).toHaveLength(0);
-  expect(m.text()).toContain("Find in Extensions");
-  expect(m.text()).toContain("pluxy could not read its extension lists");
+  expect(parts(m.root, "slot-suggestion")).toHaveLength(0);
+  expect(m.text()).not.toContain("Find in Extensions");
+  expect(m.text()).not.toContain("pluxy could not read its extension lists");
+  expect(parts(m.root, "slot")).toHaveLength(0);
+});
+
+test("every suggestion shown is a package the registry reply named", async () => {
+  const w = world([{ slot: "home.card", pieces: [], suggestions: [guard], registries_read: 1 }]);
+  const m = await w.mount();
+  const shown = parts(m.root, "slot-suggestion").map((n) => attr(n, "data-package"));
+  expect(shown).toEqual(["pluxy/secret-guard"]);
 });
 
 test("when one registry fails but another was read, nothing made up stands in", async () => {

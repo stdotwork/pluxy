@@ -22,7 +22,6 @@
 
   .slot-hide,
   .slot-more,
-  .slot-offer-link,
   .slot-undo {
     display: inline-flex;
     align-items: center;
@@ -40,7 +39,6 @@
 
   .slot-hide:hover,
   .slot-more:hover,
-  .slot-offer-link:hover,
   .slot-undo:hover {
     color: var(--px-color-text);
   }
@@ -84,7 +82,7 @@
     margin: 0;
   }
 
-  .slot[data-layout="rows"] .slot-offer > :is(.b-button, .slot-offer-link) {
+  .slot[data-layout="rows"] .slot-offer > .b-button {
     grid-column: 2;
     grid-row: 1 / span 2;
   }
@@ -581,12 +579,6 @@
   .slot-offer-error {
     margin: 0;
     color: var(--px-tone-bad-text);
-    font-size: var(--px-font-size-small);
-  }
-
-  .slot-offline {
-    margin: 0;
-    color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
 
