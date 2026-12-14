@@ -366,6 +366,24 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	} else {
 		resp.Body.Close()
 	}
+	r = runCLI(t, cliEnv, "client", "list", "--json")
+	type listedTool struct {
+		ID               string `json:"id"`
+		Connected        bool   `json:"connected"`
+		ConnectedByPluxy bool   `json:"connected_by_pluxy"`
+		Model            string `json:"model"`
+		Config           string `json:"config"`
+	}
+	var listed struct {
+		Clients []listedTool `json:"clients"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil {
+		t.Fatalf("pluxy client list --json: %s", r)
+	}
+	i := slices.IndexFunc(listed.Clients, func(c listedTool) bool { return c.ID == "codex" })
+	if i < 0 || listed.Clients[i] != (listedTool{"codex", true, true, "gpt-6.1-sol", homeShown("~/.codex/config.toml")}) {
+		t.Errorf("pluxy client list --json after connecting Codex: %s", r.stdout)
+	}
 	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
