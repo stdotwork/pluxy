@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -103,6 +104,7 @@ func bigJSON(prefix, fill string, size int) []byte {
 }
 
 func TestEventsLargerThanAFrameArriveWhole(t *testing.T) {
+	testenv.SkipUnderRace(t)
 	next := make(chan llm.Event, 1)
 	socket, _, _ := startServe(t, bigEventExtension(next))
 

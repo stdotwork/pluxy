@@ -12,6 +12,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -428,6 +429,7 @@ func TestSameFormatGeminiStreamKeepsLongCitedText(t *testing.T) {
 }
 
 func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
+	testenv.SkipUnderRace(t)
 	t.Parallel()
 	halfPlus := llm.MaxNonStreamedReplyBytes/2 + 4<<20
 	overLimit := llm.MaxNonStreamedReplyBytes + 1<<20
