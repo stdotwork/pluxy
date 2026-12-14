@@ -75,6 +75,7 @@ async function mount(
   more: {
     status?: Reply<unknown>[];
     usage?: Reply<unknown>[];
+    packages?: unknown[];
     listLayout?: "table" | "cards";
     onSetLayout?: (option: string, value: string | undefined) => void;
   } = {},
@@ -100,6 +101,8 @@ async function mount(
         if (!next) throw new Error("no accounts reply");
         return next === "pending" ? new Promise<Reply<unknown>>(() => {}) : next;
       }
+      if (method === "GET" && path === "/packages")
+        return { status: 200, body: { packages: more.packages ?? [] } };
       if (method === "DELETE") return { status: 204 };
       return { status: 200, body: {} };
     },
@@ -246,6 +249,38 @@ test("when core has no accounts, the page says what an account is and offers to 
       a.attributes.some((x) => x.name === "href" && x.value === "#/add-account"),
     ),
   ).toBe(true);
+});
+
+test("an installed AI service with no account is listed under Not signed in yet, with a Sign in button", async () => {
+  const pkg = (id: string, more: Record<string, unknown> = {}) => ({
+    id,
+    enabled: true,
+    kinds: ["provider"],
+    ...more,
+  });
+  const packages = [
+    pkg("pluxy/claude"),
+    pkg("pluxy/antigravity"),
+    pkg("pluxy/codex"),
+    pkg("pluxy/gemini", { enabled: false }),
+  ];
+  const page = await mount([reply(account("work"))], { packages });
+  const box = all(page.root, "section").find((n) => attr(n, "data-part") === "not-signed-in");
+  expect(box).toBeDefined();
+  if (!box) return;
+  expect(box.textContent).toContain("Not signed in yet");
+  expect(all(box, "a").map((a) => [attr(a, "aria-label"), attr(a, "href")])).toEqual([
+    ["Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
+    ["Sign in to Antigravity", "#/add-account?provider=pluxy%2Fantigravity"],
+  ]);
+
+  const empty = await mount([reply()], { packages });
+  const none = all(empty.root, "section").find((n) => attr(n, "data-part") === "not-signed-in");
+  expect(none && all(none, "a").map((a) => attr(a, "aria-label"))).toEqual([
+    "Sign in to Claude",
+    "Sign in to ChatGPT (Codex)",
+    "Sign in to Antigravity",
+  ]);
 });
 
 test("one section per AI service, rows by name, and the facts line leaves out zeros", async () => {
