@@ -64,13 +64,18 @@ type Server struct {
 	Catalog         []map[string]any
 
 	mu          sync.Mutex
+	logMu       sync.Mutex
 	throttled   int
 	codes       map[string]codeGrant
 	devices     map[string]*device
 	refresh     map[string]bool
 	access      map[string]string
 	issued      int
+	latest      string
+	ttl         time.Duration
+	ttlSet      bool
 	refreshes   int
+	log         []Logged
 	renewals    []map[string]string
 	requests    []Request
 	listings    int
@@ -103,6 +108,13 @@ type Request struct {
 	Body   map[string]any
 }
 
+type Logged struct {
+	Time   time.Time `json:"time"`
+	Path   string    `json:"path"`
+	Token  string    `json:"token,omitempty"`
+	Status int       `json:"status"`
+}
+
 type codeGrant struct{ challenge, redirect string }
 
 type device struct {
@@ -112,6 +124,12 @@ type device struct {
 
 func New(t testing.TB) *Server {
 	t.Setenv(protocol.EnvTestLoginHosts, "1")
+	s := Start()
+	t.Cleanup(s.Close)
+	return s
+}
+
+func Start() *Server {
 	s := &Server{
 		codes: map[string]codeGrant{}, devices: map[string]*device{}, refresh: map[string]bool{},
 		access: map[string]string{}, redeemed: map[string]string{}, hangs: map[string]chan struct{}{}, started: make(chan struct{}),
@@ -131,9 +149,85 @@ func New(t testing.TB) *Server {
 	mux.HandleFunc("GET /backend-api/subscriptions", s.quotaExtra)
 	mux.HandleFunc("GET /backend-api/wham/rate-limit-reset-credits", s.quotaExtra)
 	mux.HandleFunc("POST /backend-api/wham/rate-limit-reset-credits/consume", s.consume)
-	s.Server = httptest.NewServer(wirecasetest.Handler(mux))
-	t.Cleanup(s.Close)
+	s.Server = httptest.NewServer(s.record(wirecasetest.Handler(mux)))
 	return s
+}
+
+type recorder struct {
+	http.ResponseWriter
+	s     *Server
+	index int
+	wrote bool
+}
+
+func (r *recorder) note(status int) {
+	if !r.wrote {
+		r.wrote = true
+		r.s.logMu.Lock()
+		r.s.log[r.index].Status = status
+		r.s.logMu.Unlock()
+	}
+}
+
+func (r *recorder) WriteHeader(status int) {
+	r.note(status)
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	r.note(http.StatusOK)
+	return r.ResponseWriter.Write(b)
+}
+
+func (r *recorder) Flush() {
+	r.note(http.StatusOK)
+	http.NewResponseController(r.ResponseWriter).Flush()
+}
+
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+func (s *Server) record(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
+		entry := Logged{Time: time.Now(), Path: r.URL.Path}
+		if tok != "" {
+			entry.Token = Fingerprint(tok)
+		}
+		s.logMu.Lock()
+		s.log = append(s.log, entry)
+		index := len(s.log) - 1
+		s.logMu.Unlock()
+		next.ServeHTTP(&recorder{ResponseWriter: w, s: s, index: index}, r)
+	})
+}
+
+func Fingerprint(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:6])
+}
+
+func (s *Server) Log() []Logged {
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	return slices.Clone(s.log)
+}
+
+func (s *Server) SetAccessTTL(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ttl, s.ttlSet = d, true
+}
+
+func (s *Server) LatestAccessToken() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.latest
+}
+
+func (s *Server) RefuseToken(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.access[token] = "refused"
 }
 
 const DefaultUsage = `{
@@ -514,7 +608,10 @@ func (s *Server) Throttled() int {
 func (s *Server) issueLocked() tokens {
 	s.issued++
 	ttl := time.Hour
-	if s.AccessTTL != nil {
+	switch {
+	case s.ttlSet:
+		ttl = s.ttl
+	case s.AccessTTL != nil:
 		ttl = s.AccessTTL(s.issued)
 	}
 	t := tokens{
@@ -525,6 +622,7 @@ func (s *Server) issueLocked() tokens {
 		ExpiresIn:    int64(ttl.Seconds()),
 	}
 	s.access[t.AccessToken] = "text"
+	s.latest = t.AccessToken
 	s.refresh[t.RefreshToken] = true
 	return t
 }
@@ -557,6 +655,9 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	case "rate_limited":
 		w.Header().Set("Retry-After", "20")
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]string{"type": "rate_limit_error", "code": "rate_limit_exceeded", "message": "Rate limit reached"}})
+		return
+	case "refused":
+		refusedToken(w)
 		return
 	case "account_closed":
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"type": "invalid_request_error", "code": "account_deactivated", "message": "Your account has been deactivated. Please contact support."}})
@@ -630,8 +731,12 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.listings++
 	s.listHeaders = append(s.listHeaders, r.Header.Clone())
-	_, known := s.access[tok]
+	behaviour, known := s.access[tok]
 	s.mu.Unlock()
+	if behaviour == "refused" {
+		refusedToken(w)
+		return
+	}
 	if !known {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "Incorrect API key provided", "type": "invalid_request_error", "code": "invalid_api_key"}})
 		return
@@ -800,6 +905,10 @@ func (s *Server) consume(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"code": code, "windows_reset": windows})
+}
+
+func refusedToken(w http.ResponseWriter) {
+	writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"code": "token_expired", "message": "Provided authentication token is expired."}})
 }
 
 func jwt(claims map[string]any) string {
