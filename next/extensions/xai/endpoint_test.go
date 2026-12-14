@@ -41,7 +41,11 @@ func TestCompactEndpoint(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				sameJSON(t, "upstream compaction request", b, `{"model":"grok-4.6","input":[{"role":"user","content":"hi"}],"previous_response_id":"resp_previous"}`)
+				want := `{"model":"grok-4.6","input":[{"role":"user","content":"hi"}],"previous_response_id":"resp_previous"}`
+				if kind == protocol.CredentialOAuth {
+					want = `{"model":"grok-4.6","input":[{"role":"user","content":"hi"}]}`
+				}
+				sameJSON(t, "upstream compaction request", b, want)
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, reply)
 			})))
@@ -51,7 +55,11 @@ func TestCompactEndpoint(t *testing.T) {
 			if kind == protocol.CredentialOAuth {
 				cred = &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "local-fixture"}
 			}
-			req := llm.Request{Model: "grok-4.6", Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(`{"model":"alias","stream":false,"input":[{"type":"compaction_trigger"},{"role":"user","content":"hi"}],"previous_response_id":"resp_previous","tools":[{"type":"x_search"}],"tool_choice":{"type":"x_search"},"temperature":0.5,"top_p":0.9,"top_k":2,"stop":["x"],"max_output_tokens":100}`)}}
+			sent := `{"model":"alias","stream":false,"input":[{"type":"compaction_trigger"},{"role":"user","content":"hi"}],"previous_response_id":"resp_previous","tools":[{"type":"x_search"}],"tool_choice":{"type":"x_search"},"temperature":0.5,"top_p":0.9,"top_k":2,"stop":["x"],"max_output_tokens":100}`
+			if kind == protocol.CredentialOAuth {
+				sent = strings.Replace(sent, `"previous_response_id":"resp_previous",`, "", 1)
+			}
+			req := llm.Request{Model: "grok-4.6", Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(sent)}}
 			s := ext.Endpoint(t.Context(), protocol.Account{ID: "xai", Settings: settings, Credential: cred}, req)
 			defer s.Close()
 			var body strings.Builder

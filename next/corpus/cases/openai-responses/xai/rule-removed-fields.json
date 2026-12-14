@@ -166,6 +166,12 @@
       "kind": "gap",
       "reason": "Today's core fills in zero cached and reasoning token counts when the upstream reports usage without them (EnsureResponsesUsageDetails); the new core reports xAI's usage as it comes. Whether to keep it is open.",
       "absent": true
+    },
+    {
+      "path": "upstream[0].body.previous_response_id",
+      "kind": "intended",
+      "reason": "The new core sends previous_response_id to xAI on an API key, whose Responses API keeps stored responses, so the reply continues the client's conversation; today's core removes it and xAI answers the new turn alone.",
+      "sent": true
     }
   ],
   "recorded_old_core": {

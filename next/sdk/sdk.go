@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/format"
+	"github.com/stdotwork/pluxy/next/format/openairesponses"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
@@ -231,6 +232,13 @@ type Extension struct {
 	// EndpointFormats, reported in describe (protocol minor version 59), are the native formats
 	// of the endpoint calls Endpoint serves; empty: core sends it every endpoint call.
 	EndpointFormats []string
+	// StoredResponses reports whether an account continues a stored OpenAI response. A Responses
+	// request, compaction or input token count that names previous_response_id reaches Generate,
+	// CountTokens or Endpoint only for an account it reports true for; for any other the SDK
+	// answers openairesponses.PreviousResponseNotKept, a retryable error scoped to the credential,
+	// so routing tries another account and a client no account can serve is told to resend its
+	// whole conversation. Nil: no account does.
+	StoredResponses func(protocol.Account) bool
 	// SendsNative lists the native formats whose generate requests Generate sends upstream as
 	// they came, reading none of Request.Items, Tools or Origin. For a native-only call in one of
 	// them the SDK leaves those three unparsed, so the handler gets them empty.
@@ -557,6 +565,8 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	var err error
 	if h == nil {
 		err = &llm.Error{Code: llm.CodeUnsupported, Message: none, Scope: llm.ScopeRequest}
+	} else if !s.continuesStored(c) {
+		err = openairesponses.PreviousResponseNotKept()
 	} else if call.NativeOnly && !s.sendsNative(c.Request) {
 		if perr := nativeonly.Parse(&c.Request); perr != nil {
 			err = &llm.Error{Code: llm.CodeInternal, Message: "the request's native body does not parse: " + perr.Error()}
@@ -572,6 +582,7 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	if err == nil {
 		err = &llm.Error{Code: llm.CodeInternal, Message: "the extension returned without finishing the reply"}
 	}
+	err = previousNotHere(c, err)
 	_ = out.send(llm.Event{Type: llm.EventError, Error: out.retrySafeTimeout(ctx, asError(ctx, err))})
 }
 
@@ -890,6 +901,32 @@ func runTurn(ctx context.Context, sess Session, c Call, out *Stream) (err error)
 		}
 	}()
 	return sess.Turn(ctx, c, out)
+}
+
+func previousNotHere(c Call, err error) error {
+	var e *llm.Error
+	n := c.Request.Native
+	if n == nil || !errors.As(err, &e) || e.Code == llm.CodeUnsupported || openairesponses.PreviousResponseID(n.Body) == "" || !openairesponses.NamesPreviousResponse(e) {
+		return err
+	}
+	e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
+	return e
+}
+
+func (s *server) continuesStored(c Call) bool {
+	n := c.Request.Native
+	if n == nil {
+		return true
+	}
+	switch n.Format {
+	case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens:
+	default:
+		return true
+	}
+	if openairesponses.PreviousResponseID(n.Body) == "" {
+		return true
+	}
+	return s.ext.StoredResponses != nil && s.ext.StoredResponses(c.Account)
 }
 
 func (s *server) sendsNative(req llm.Request) bool {

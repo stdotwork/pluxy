@@ -29,18 +29,19 @@ const anthropicVersion = "2023-06-01"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:           id,
-		Version:      version,
-		Generate:     generate,
-		LoginMethods: loginMethods,
-		Login:        login,
-		Refresh:      refresh,
-		Lease:        lease,
-		Models:       models,
-		Quota:        quota,
-		Catalogue:    &protocol.Catalogue{Providers: []string{"moonshotai"}},
-		Credential:   &protocol.CredentialShape{Public: []string{"device_id"}, KeyPrefixes: []string{"sk-kimi-"}},
-		CountTokens:  countTokens,
+		ID:              id,
+		Version:         version,
+		Generate:        generate,
+		LoginMethods:    loginMethods,
+		Login:           login,
+		Refresh:         refresh,
+		Lease:           lease,
+		Models:          models,
+		Quota:           quota,
+		Catalogue:       &protocol.Catalogue{Providers: []string{"moonshotai"}},
+		Credential:      &protocol.CredentialShape{Public: []string{"device_id"}, KeyPrefixes: []string{"sk-kimi-"}},
+		CountTokens:     countTokens,
+		StoredResponses: sendsPreviousResponse,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kimi:", err)
@@ -286,3 +287,5 @@ func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event,
 func logReplyLoss(l llm.Loss) {
 	fmt.Fprintf(os.Stderr, "reply loss: %s %s (%s)\n", l.Kind, l.Path, l.Detail)
 }
+
+func sendsPreviousResponse(protocol.Account) bool { return true }

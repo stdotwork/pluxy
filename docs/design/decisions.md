@@ -166,3 +166,15 @@ the installer work before it (#455, #1166). See [install.md](../install.md).
 An OpenAI API key under Codex is sent the request the client wrote, not shaped like a ChatGPT
 subscription. [corpus.md](corpus.md) records which fields this changed and how the corpus pins them.
 Pull request #1525.
+
+## A continuation is never answered without its earlier turns
+
+A Responses request that names `previous_response_id` goes only to an account that can continue a
+stored response: an OpenAI-compatible account on a Responses wire, an OpenAI API key under Codex,
+an xAI API key, or a Kimi or Meta account, which pass it to their own Responses API. Every other
+account refuses it before calling its upstream, so routing tries the next account, and when none
+can, the client is told to send the whole conversation. Before, a Claude, Gemini or ChatGPT
+account, among others, dropped the field and answered only the new turn, as if the conversation had
+just started. xAI API keys now send the field to xAI, which keeps responses. A Grok sign-in
+refuses, because nobody has checked whether Grok's CLI proxy keeps them. See
+[protocol.md](../protocol.md).

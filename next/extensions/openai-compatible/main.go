@@ -33,7 +33,7 @@ const (
 )
 
 func main() {
-	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Lease: lease, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall), EndpointFormats: []string{llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST, llm.FormatXAIVideosRetrieve, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions},
+	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Lease: lease, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall), StoredResponses: onResponsesWire, EndpointFormats: []string{llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST, llm.FormatXAIVideosRetrieve, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions},
 		SendsNative: nativeonly.Formats(),
 		Catalogue:   &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
 		Credential: &protocol.CredentialShape{KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-or-v1-", "sk-kimi-", "sk-", "xai-", "gsk_"}}}); err != nil {
@@ -134,9 +134,6 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		}); handled {
 			return err
 		}
-	}
-	if err := continuesOffResponsesWire(call.Request, wire); err != nil {
-		return err
 	}
 	if err := ensureParsed(&call.Request, wire.format); err != nil {
 		return err
@@ -740,4 +737,9 @@ func decodeResponse(format string, raw []byte, clientStreams bool) ([]llm.Event,
 		return anthropicmessages.DecodeResponseLosses(raw, clientStreams)
 	}
 	return nil, nil, &llm.Error{Code: llm.CodeInternal, Message: "no decoder for upstream format " + format}
+}
+
+func onResponsesWire(a protocol.Account) bool {
+	_, wire, _, err := account(sdk.Call{Account: a})
+	return err != nil || wire.format == llm.FormatOpenAIResponses
 }
