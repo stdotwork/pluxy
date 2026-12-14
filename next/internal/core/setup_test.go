@@ -1424,3 +1424,19 @@ func TestSetupPools(t *testing.T) {
 		t.Errorf("no accounts: pools = %#v, want an empty list", got)
 	}
 }
+
+func TestSetupOffersTheAddOnOfEveryToolItFinds(t *testing.T) {
+	for _, id := range connectableTools() {
+		pkg := clientPackages[id]
+		if !slices.Contains(packages.SetupPickOrder, pkg) {
+			t.Errorf("%s, the add-on that connects %s, is not a setup pick", pkg, id)
+		}
+		regs := []management.Registry{{Packages: []management.RegistryPackage{{ID: pkg, Kind: "client", Tier: "pick", Suggest: []string{packages.SuggestSetup}, Title: pkg, Summary: pkg}}}}
+		picks := buildSetupPicks(regs, packages.State{}, management.SetupFound{
+			Clients: []management.SetupClient{{ID: id, Installed: true, State: management.ClientStateNotConfigured}},
+		}, nil)
+		if len(picks) != 1 || !picks[0].Suggested || !strings.HasSuffix(picks[0].Because, " is installed on this computer") {
+			t.Errorf("setup with %s found = %+v, want %s suggested", id, picks, pkg)
+		}
+	}
+}
