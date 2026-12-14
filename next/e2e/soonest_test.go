@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -84,10 +85,15 @@ func TestSoonestResetRoutesToTheWeekThatEndsFirst(t *testing.T) {
 
 	res := runCLI(t, nil, "route", "plain", "--url", base, "--key", managementKey)
 	lines := strings.Split(res.stdout, "\n")
-	at := func(unix int64) string { return hour(unix).Local().Format("2006-01-02 15:04") + " (7d window)" }
+	at := func(s route.PlanStep) string { return s.Quota.ResetsAt.Local().Format("2006-01-02 15:04") }
+	r = plan()
+	if r.Order[0].Quota == nil || r.Order[0].Quota.ResetsAt == nil || r.Order[1].Quota == nil || r.Order[1].Quota.ResetsAt == nil {
+		t.Fatalf("order %+v %+v, want a quota reading with a reset on each", r.Order[0], r.Order[1])
+	}
 	if res.code != 0 || len(lines) < 3 || !strings.Contains(lines[0], "RESET") ||
-		!strings.Contains(lines[1], "soon") || !strings.Contains(lines[1], at(soon)) ||
-		!strings.Contains(lines[2], "late") || !strings.Contains(lines[2], at(late)) {
-		t.Errorf("pluxy route plain: %s\nwant soon's reset %q, then late's %q", res, at(soon), at(late))
+		!strings.Contains(lines[1], "soon") || !strings.Contains(lines[1], at(r.Order[0])) ||
+		!strings.Contains(lines[2], "late") || !strings.Contains(lines[2], at(r.Order[1])) ||
+		strings.Contains(lines[1], "window)") || strings.Contains(lines[2], "window)") {
+		t.Errorf("pluxy route plain: %s\nwant each account's quota reset %q and %q", res, at(r.Order[0]), at(r.Order[1]))
 	}
 }
