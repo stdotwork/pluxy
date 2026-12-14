@@ -608,7 +608,17 @@ func defaultBundled() string {
 	if err != nil {
 		return ""
 	}
-	p := filepath.Join(filepath.Dir(exe), "bundled", "index.json")
+	return bundledBeside(exe)
+}
+
+// os.Executable on macOS names the link the program was started through, such as the
+// ~/.local/bin/pluxy that install.sh makes, not the file it points to:
+// https://pkg.go.dev/os#Executable
+func bundledBeside(program string) string {
+	if resolved, err := filepath.EvalSymlinks(program); err == nil {
+		program = resolved
+	}
+	p := filepath.Join(filepath.Dir(program), "bundled", "index.json")
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}
