@@ -93,8 +93,6 @@ func isolatedSetupEnv(home string, fakeBins ...string) []string {
 	env := testHomeEnv(home)
 	if runtime.GOOS == "windows" {
 		env = append(env, "SYSTEMROOT="+os.Getenv("SYSTEMROOT"))
-	} else {
-		path += string(os.PathListSeparator) + "/usr/bin:/bin"
 	}
 	return append(env, "PATH="+path, "TMP="+os.TempDir(), "TEMP="+os.TempDir())
 }
