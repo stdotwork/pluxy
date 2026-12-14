@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
-import type { ConfigHistoryEntry, ConfigHistoryVersion } from "../api/config";
+import type { ConfigHistoryEntry, ConfigHistoryVersion, HistorySubject } from "../api/config";
 import { lineDiff } from "../diff";
 import { SettingRow } from "../parts";
 import { whenText } from "../time";
@@ -28,6 +28,36 @@ const who = (by: string) => {
   }
 };
 
+const what = (subject: HistorySubject) => {
+  switch (subject.kind) {
+    case "config":
+      return t("whatConfig");
+    case "account":
+      return t("whatAccount", { account: subject.account });
+    case "appearance":
+      return t("whatAppearance");
+    default: {
+      const _exhaustive: never = subject;
+      return _exhaustive;
+    }
+  }
+};
+
+const restoreAbout = (subject: HistorySubject) => {
+  switch (subject.kind) {
+    case "config":
+      return t("restoreAbout");
+    case "account":
+      return t("restoreAboutAccount");
+    case "appearance":
+      return t("restoreAboutAppearance");
+    default: {
+      const _exhaustive: never = subject;
+      return _exhaustive;
+    }
+  }
+};
+
 export function ConfigHistory(props: {
   version: unknown;
   blocked: boolean;
@@ -35,7 +65,7 @@ export function ConfigHistory(props: {
   setBusy: (busy: boolean) => void;
   restored: () => void;
 }) {
-  const { api, unauthorized } = useKit();
+  const { api, unauthorized, themes } = useKit();
   const history = useLoad(() => api.configHistory());
   const [open, setOpen] = useState<ConfigHistoryVersion>();
   const [error, setError] = useState<string>();
@@ -55,10 +85,11 @@ export function ConfigHistory(props: {
     else setError(t("restoreFailed", { error: problem(r) ?? "" }));
   };
 
-  const restore = async (id: number) => {
+  const restore = async (version: ConfigHistoryVersion) => {
     props.setBusy(true);
     setError(undefined);
-    const r = await api.restoreConfig(id);
+    setMessage(undefined);
+    const r = await api.restoreConfig(version.id, version.kind === "config" ? undefined : version.now_hash);
     props.setBusy(false);
     if (r.status === 401) return unauthorized();
     if (r.status < 200 || r.status >= 300) {
@@ -67,8 +98,10 @@ export function ConfigHistory(props: {
       return;
     }
     setOpen(undefined);
-    setMessage(t("restored"));
+    const notes = r.body?.notes ?? [];
+    setMessage(notes.length ? t("restoredWith", { notes: notes.join("; ") }) : t("restored"));
     reload();
+    if (version.kind === "appearance") void themes.refresh();
     props.restored();
   };
 
@@ -84,10 +117,12 @@ export function ConfigHistory(props: {
       {entries.map((e) => (
         <SettingRow
           key={e.id}
-          name={`${t("revision", { id: e.id })} · ${whenText(e.at, "exact") ?? e.at} · ${who(e.by)}`}
+          name={`${t("revision", { id: e.id })} · ${what(e)} · ${whenText(e.at, "exact") ?? e.at} · ${who(e.by)}`}
           description={[
             e.why,
-            e.sections?.length ? t("historyChanged", { sections: e.sections.join(", ") }) : "",
+            e.kind === "config" && e.sections?.length
+              ? t("historyChanged", { sections: e.sections.join(", ") })
+              : "",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -108,11 +143,13 @@ export function ConfigHistory(props: {
             if (!props.busy) setOpen(undefined);
           }}
         >
-          {open.content === open.now ? (
+          {open.gone ? (
+            <p>{t("restoreGone")}</p>
+          ) : open.content === open.now ? (
             <p>{t("restoreSame")}</p>
           ) : (
             <>
-              <p>{t("restoreAbout")}</p>
+              <p>{restoreAbout(open)}</p>
               <div class="config-diff-legend">
                 <span data-change="remove">− {t("removed")}</span>
                 <span data-change="add">+ {t("added")}</span>
@@ -134,8 +171,13 @@ export function ConfigHistory(props: {
           <div class="actions">
             <Button
               variant="primary"
-              disabled={props.busy || props.blocked || open.content === open.now}
-              onClick={() => void restore(open.id)}
+              disabled={
+                props.busy ||
+                (props.blocked && open.kind === "config") ||
+                open.gone ||
+                open.content === open.now
+              }
+              onClick={() => void restore(open)}
             >
               {t("restore")}
             </Button>
@@ -143,7 +185,7 @@ export function ConfigHistory(props: {
               {t("cancel")}
             </Button>
           </div>
-          {props.blocked && <p>{t("restoreNeedsSaved")}</p>}
+          {props.blocked && open.kind === "config" && <p>{t("restoreNeedsSaved")}</p>}
         </ConfigDialog>
       )}
     </SettingGroup>

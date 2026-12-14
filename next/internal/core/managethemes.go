@@ -222,10 +222,14 @@ func (c *Core) handleThemes(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *req.ID))
 			return
 		}
+		c.appearance.changing.Lock()
+		defer c.appearance.changing.Unlock()
+		before := c.keptAppearance()
 		if err := c.themes.setCurrent(*req.ID); err != nil {
 			c.themeError(w, *req.ID, err)
 			return
 		}
+		c.recordAppearance(r, before, "")
 		respond.JSON(w, http.StatusOK, management.ThemeSelection{ID: *req.ID})
 	})
 }

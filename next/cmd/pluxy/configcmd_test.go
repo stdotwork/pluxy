@@ -41,19 +41,23 @@ func fakeConfigCore(t *testing.T, replies map[string]string) (*httptest.Server, 
 func TestConfigHistoryAndRestore(t *testing.T) {
 	srv, calls := fakeConfigCore(t, map[string]string{
 		"GET /config/history": `{"entries":[` +
-			`{"id":3,"at":"2026-12-13T10:20:00Z","by":"panel","why":"changed routing.strategy","hash":"h3","sections":["routing"],"current":true},` +
+			`{"id":5,"kind":"appearance","at":"2026-12-13T10:40:00Z","by":"panel","why":"changed mode","hash":"h5","sections":["mode"],"current":true},` +
+			`{"id":1000000012,"kind":"account","account":"work-max","at":"2026-12-13T10:30:00Z","by":"cli","why":"changed priority","hash":"h4","sections":["priority"],"current":true},` +
+			`{"id":3,"kind":"config","at":"2026-12-13T10:20:00Z","by":"panel","why":"changed routing.strategy","hash":"h3","sections":["routing"],"current":true},` +
 			`{"id":2,"at":"2026-12-13T10:10:00Z","by":"cli","why":"changed usage.keep_days","hash":"h2","current":false},` +
 			`{"id":1,"at":"2026-12-13T10:00:00Z","by":"start","why":"start","hash":"h1","current":false}]}`,
-		"GET /config/history/2":          `{"id":2,"format":"json","content":"{\"listen\":\"x\"}","now":"{}"}`,
-		"POST /config/history/2/restore": `{"restored":2,"changed":true}`,
-		"POST /config/history/3/restore": `{"restored":3,"changed":false}`,
+		"GET /config/history/2":                   `{"id":2,"format":"json","content":"{\"listen\":\"x\"}","now":"{}"}`,
+		"POST /config/history/2/restore":          `{"restored":2,"changed":true}`,
+		"POST /config/history/3/restore":          `{"restored":3,"changed":false}`,
+		"POST /config/history/1000000012/restore": `{"restored":1000000012,"kind":"account","account":"work-max","changed":true,"notes":["header Authorization held a secret that is not there now, so it stays out"]}`,
+		"POST /config/history/5/restore":          `{"restored":5,"kind":"appearance","changed":false}`,
 	})
 
 	out, errOut, code := runLogs(srv, false, "config", "history")
 	if code != 0 || errOut != "" {
 		t.Fatalf("config history: %d %q %q", code, out, errOut)
 	}
-	for _, want := range []string{"3 *", "panel", "routing", "pluxy command", "changed routing.strategy", "file read at start"} {
+	for _, want := range []string{"3 *", "1000000012 *  account work-max", "panel", "routing", "pluxy command", "changed routing.strategy", "file read at start", "account work-max", "appearance", "config file"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("config history output lacks %q:\n%s", want, out)
 		}
@@ -74,6 +78,14 @@ func TestConfigHistoryAndRestore(t *testing.T) {
 	out, _, code = runLogs(srv, false, "config", "restore", "3")
 	if code != 0 || !strings.Contains(out, "nothing changed") {
 		t.Errorf("config restore of what runs now: %d %q", code, out)
+	}
+	out, _, code = runLogs(srv, false, "config", "restore", "1000000012")
+	if code != 0 || !strings.Contains(out, "revision 1000000012 of account work-max is back") || !strings.Contains(out, "header Authorization held a secret") {
+		t.Errorf("config restore of an account's settings: %d %q", code, out)
+	}
+	out, _, code = runLogs(srv, false, "config", "restore", "5")
+	if code != 0 || !strings.Contains(out, "revision 5 is the appearance now; nothing changed") {
+		t.Errorf("config restore of the appearance as it is: %d %q", code, out)
 	}
 	if _, _, code := runLogs(srv, false, "config", "restore", "9"); code != exitNotFound {
 		t.Errorf("config restore of a revision not kept = exit %d, want %d", code, exitNotFound)

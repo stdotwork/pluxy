@@ -100,6 +100,7 @@ interface Call {
   method: Method;
   path: string;
   body?: unknown;
+  ifMatch?: string;
 }
 
 function world(
@@ -109,11 +110,18 @@ function world(
   reach: { settings?: Partial<CoreSettings>; address?: string } = {},
 ) {
   const calls: Call[] = [];
+  const themeRefreshes = { n: 0 };
   const current = () => structuredClone({ ...SETTINGS, ...reach.settings });
   const host = {
     address: reach.address,
-    call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
-      const call = { method, path, body };
+    call: async (
+      method: Method,
+      path: string,
+      body?: unknown,
+      options?: { ifMatch?: string },
+    ): Promise<Reply<unknown>> => {
+      const call: Call = { method, path, body };
+      if (options?.ifMatch) call.ifMatch = options.ifMatch;
       calls.push(call);
       const own = await answer(call);
       if (own) return own;
@@ -132,7 +140,13 @@ function world(
   const kit = {
     host,
     api: api(host),
-    themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
+    themes: {
+      resolved: { layout: { tabs: "top" } },
+      subscribe: () => () => {},
+      refresh: async () => {
+        themeRefreshes.n++;
+      },
+    },
     unauthorized: () => {},
     extensionsChanged: () => {},
   } as unknown as Kit;
@@ -147,6 +161,7 @@ function world(
   };
   return {
     calls,
+    themeRefreshes,
     config: () => mount(<ConfigPage />),
     network: () => mount(<NetworkPage />),
     access: () => mount(<AccessPage />),
@@ -1080,4 +1095,166 @@ test("the history lists who changed the file and puts an older version back afte
     "/config/history/2/restore",
   ]);
   expect(root.textContent).toContain("Restored.");
+});
+
+const KINDS = {
+  status: 200,
+  body: {
+    entries: [
+      {
+        id: 7,
+        kind: "appearance",
+        at: "2026-12-13T11:10:00Z",
+        by: "panel",
+        why: "changed mode",
+        hash: "a7",
+        sections: ["mode"],
+        current: true,
+      },
+      {
+        id: 6,
+        kind: "appearance",
+        at: "2026-12-13T11:00:00Z",
+        by: "core",
+        why: "as it was before the next change",
+        hash: "a6",
+        current: false,
+      },
+      {
+        id: 5,
+        kind: "account",
+        account: "work-max",
+        at: "2026-12-13T10:50:00Z",
+        by: "cli",
+        why: "changed priority",
+        hash: "w5",
+        sections: ["priority"],
+        current: true,
+      },
+      {
+        id: 4,
+        kind: "account",
+        account: "work-max",
+        at: "2026-12-13T10:40:00Z",
+        by: "core",
+        why: "as it was before the next change",
+        hash: "w4",
+        current: false,
+      },
+      {
+        id: 3,
+        kind: "account",
+        account: "old-seat",
+        at: "2026-12-13T10:30:00Z",
+        by: "panel",
+        why: "changed label",
+        hash: "o3",
+        current: false,
+      },
+      {
+        id: 2,
+        kind: "config",
+        at: "2026-12-13T10:20:00Z",
+        by: "start",
+        why: "start",
+        hash: "c2",
+        current: true,
+      },
+    ],
+  },
+};
+
+const revisionRow = (root: FakeNode, id: number) => {
+  const found = rows(root).find((r) =>
+    withClass(r, "setting-name")[0]?.textContent.startsWith(`Revision ${id} · `),
+  );
+  if (!found) throw new Error(`no revision ${id} in ${rowNames(root).join(", ")}`);
+  return found;
+};
+
+test("the history lists account and appearance changes beside the file's and puts them back with what it read", async () => {
+  const w = world((c) => {
+    if (c.method === "GET" && c.path === "/config/history") return KINDS;
+    if (c.method === "GET" && c.path === "/config/history/4") {
+      return {
+        status: 200,
+        body: {
+          ...KINDS.body.entries[3],
+          format: "json",
+          content: '{\n  "priority": 10\n}\n',
+          now: '{\n  "priority": 7\n}\n',
+          now_hash: "w5",
+        },
+      };
+    }
+    if (c.method === "POST" && c.path === "/config/history/4/restore") {
+      return {
+        status: 200,
+        body: {
+          restored: 4,
+          kind: "account",
+          account: "work-max",
+          changed: true,
+          notes: ["header X-Key held a secret that is not there now, so it stays out"],
+        },
+      };
+    }
+    if (c.method === "GET" && c.path === "/config/history/6") {
+      return {
+        status: 200,
+        body: {
+          ...KINDS.body.entries[1],
+          format: "json",
+          content: "{}\n",
+          now: '{\n  "mode": "dark"\n}\n',
+          now_hash: "a7",
+        },
+      };
+    }
+    if (c.method === "POST" && c.path === "/config/history/6/restore") {
+      return { status: 200, body: { restored: 6, kind: "appearance", changed: true } };
+    }
+    if (c.method === "GET" && c.path === "/config/history/3") {
+      return {
+        status: 200,
+        body: { ...KINDS.body.entries[4], format: "json", content: "{}\n", now: "", gone: true },
+      };
+    }
+    return undefined;
+  });
+  const { root } = await w.config();
+  expect(revisionRow(root, 7).textContent).toContain("Appearance");
+  expect(revisionRow(root, 5).textContent).toContain("Account work-max");
+  expect(revisionRow(root, 5).textContent).not.toContain("changed priority · changed priority");
+  expect(revisionRow(root, 2).textContent).toContain("Config file");
+  expect(root.textContent).toContain("each signed-in account's settings and of the appearance");
+
+  await press(buttonIn(revisionRow(root, 4), "Review"));
+  let shown = dialog(root) as FakeNode;
+  expect(shown.textContent).toContain("Its sign-in, keys and other secrets stay as they are now.");
+  await press(buttonIn(shown, "Restore"));
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([
+    { method: "POST", path: "/config/history/4/restore", ifMatch: "w5" },
+  ]);
+  expect(root.textContent).toContain(
+    "Restored. header X-Key held a secret that is not there now, so it stays out",
+  );
+  expect(w.themeRefreshes.n).toBe(0);
+
+  await press(buttonIn(revisionRow(root, 6), "Review"));
+  shown = dialog(root) as FakeNode;
+  expect(shown.textContent).toContain("The appearance goes back to this.");
+  await press(buttonIn(shown, "Restore"));
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.ifMatch])).toEqual([
+    ["/config/history/4/restore", "w5"],
+    ["/config/history/6/restore", "a7"],
+  ]);
+  expect(w.themeRefreshes.n).toBe(1);
+
+  await press(buttonIn(revisionRow(root, 3), "Review"));
+  shown = dialog(root) as FakeNode;
+  expect(shown.textContent).toContain(
+    "This account was removed after this version was kept, or is set in the config file now",
+  );
+  expect(buttonIn(shown, "Restore").disabled).toBe(true);
 });

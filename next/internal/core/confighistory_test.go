@@ -16,9 +16,13 @@ import (
 )
 
 type historyHarness struct {
-	core *Core
-	path string
-	do   func(method, target, body, client string) *httptest.ResponseRecorder
+	core   *Core
+	path   string
+	doWith func(method, target, body, client, ifMatch string) *httptest.ResponseRecorder
+}
+
+func (h historyHarness) do(method, target, body, client string) *httptest.ResponseRecorder {
+	return h.doWith(method, target, body, client, "")
 }
 
 func newHistoryHarness(t *testing.T) historyHarness {
@@ -34,13 +38,16 @@ func newHistoryHarness(t *testing.T) historyHarness {
 	}
 	t.Cleanup(c.Stop)
 	h := c.Management()
-	return historyHarness{core: c, path: path, do: func(method, target, body, client string) *httptest.ResponseRecorder {
+	return historyHarness{core: c, path: path, doWith: func(method, target, body, client, ifMatch string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, management.Prefix+target, strings.NewReader(body))
 		req.RemoteAddr = "127.0.0.1:1234"
 		req.Header.Set("Authorization", "Bearer mgmt-key")
 		req.Header.Set("Content-Type", "application/json")
 		if client != "" {
 			req.Header.Set(management.ClientHeader, client)
+		}
+		if ifMatch != "" {
+			req.Header.Set("If-Match", ifMatch)
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -265,7 +272,7 @@ func TestConfigHistoryKeepsTheLastFiftyAndReadsThemBack(t *testing.T) {
 		}
 	}
 	again := openConfigHistory(StateDir(h.path))
-	if list := again.list(""); len(list) != configHistoryKeep || list[0].ID != got[0].ID {
+	if list := again.list(func(string, string) string { return "" }); len(list) != configHistoryKeep || list[0].ID != got[0].ID {
 		t.Errorf("reading the folder again gives %d revisions, newest %d; want %d, newest %d", len(list), list[0].ID, configHistoryKeep, got[0].ID)
 	}
 }

@@ -20,16 +20,16 @@ func runConfigHistory(x *invocation) error {
 			x.printf("No config revisions are kept yet.\n")
 			return
 		}
-		rows := [][]string{{"ID", "WHEN", "BY", "CHANGED", "WHY"}}
+		rows := [][]string{{"ID", "WHAT", "WHEN", "BY", "CHANGED", "WHY"}}
 		for _, e := range h.Entries {
 			id := strconv.FormatUint(e.ID, 10)
 			if e.Current {
 				id += " *"
 			}
-			rows = append(rows, []string{id, e.At.Local().Format(time.DateTime), historyBy(e.By), dash(x.cell(strings.Join(e.Sections, ","))), x.cell(e.Why)})
+			rows = append(rows, []string{id, x.cell(historyWhat(e.Kind, e.Account)), e.At.Local().Format(time.DateTime), historyBy(e.By), dash(x.cell(strings.Join(e.Sections, ","))), x.cell(e.Why)})
 		}
 		x.table(rows)
-		x.printf("\n* is the config core runs now. pluxy config restore <id> puts a revision back.\n")
+		x.printf("\n* is what is in use now: the config file, each account's settings and the appearance. pluxy config restore <id> puts a revision back.\n")
 	})
 }
 
@@ -40,6 +40,16 @@ var historyByWords = map[string]string{
 	"api":   "another program",
 	"file":  "file edited by hand",
 	"start": "file read at start",
+}
+
+func historyWhat(kind, account string) string {
+	switch kind {
+	case management.HistoryAccount:
+		return "account " + account
+	case management.HistoryAppearance:
+		return "appearance"
+	}
+	return "config file"
 }
 
 func historyBy(code string) string {
@@ -82,11 +92,24 @@ func runConfigRestore(x *invocation) error {
 	}
 	var r management.ConfigRestored
 	return x.call(http.MethodPost, "/config/history/"+id+"/restore", nil, nil, &r, func() {
-		if !r.Changed {
+		what := historyWhat(r.Kind, r.Account)
+		switch {
+		case !r.Changed && r.Kind == management.HistoryAccount:
+			x.printf("revision %d is what %s has now; nothing changed\n", r.Restored, x.cell(what))
+		case !r.Changed && r.Kind == management.HistoryAppearance:
+			x.printf("revision %d is the appearance now; nothing changed\n", r.Restored)
+		case !r.Changed:
 			x.printf("config revision %d is what core runs already; nothing changed\n", r.Restored)
-			return
+		case r.Kind == management.HistoryAccount:
+			x.printf("revision %d of %s is back (its sign-in, keys and other secrets stay as they are now)\n", r.Restored, x.cell(what))
+		case r.Kind == management.HistoryAppearance:
+			x.printf("revision %d of the appearance is back\n", r.Restored)
+		default:
+			x.printf("config revision %d is back (client keys and the management key stay as they are now)\n", r.Restored)
 		}
-		x.printf("config revision %d is back (client keys and the management key stay as they are now)\n", r.Restored)
+		for _, n := range r.Notes {
+			x.printf("  %s\n", x.cell(n))
+		}
 	})
 }
 

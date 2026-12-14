@@ -100,6 +100,7 @@ type Management struct {
 	ReadsOnlyQuota    func(extension string) bool
 	ProviderGap       func(extension string) (why, action string)
 	Shape             func(extension string) *protocol.CredentialShape
+	AccountChanged    func(r *http.Request, before, after cred.Record)
 	state             *route.State
 	throttle          *throttle
 	routes            []string
@@ -114,6 +115,7 @@ type AccountRedactor interface {
 	RedactSettings(settings []byte) ([]byte, error)
 	RestoreSettings(sent, current []byte) ([]byte, error)
 	HoldsSecrets(settings []byte) bool
+	IsPlaceholder(s string) bool
 }
 
 var ErrStaleSecret = errors.New("a redacted value matches no secret the account's settings hold now")
@@ -850,11 +852,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
-	rec, err := m.creds.SetAccountWith(id, change, disabled, label)
+	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, disabled, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
 	}
+	m.accountChanged(r, replaced, rec)
 	if disabled != nil && !*disabled && m.state != nil {
 		m.state.Unban(id)
 	}
