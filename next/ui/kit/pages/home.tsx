@@ -27,7 +27,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime, fullTime, relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, usePref } from "../ui";
 import {
   countsLine,
   groupAccounts,
@@ -196,23 +196,6 @@ function useNow(every = 15_000) {
     return () => clearInterval(timer);
   }, [every]);
   return now;
-}
-
-function usePref<V extends string>(
-  name: string,
-  valid: (v: unknown) => v is V,
-  fallback: V,
-): [V, (v: V) => void] {
-  const { host } = useKit();
-  const [value, setValue] = useState<V>(() => {
-    const saved = host.prefs.get(name);
-    return valid(saved) ? saved : fallback;
-  });
-  const set = (v: V) => {
-    setValue(v);
-    host.prefs.set(name, v === fallback ? null : v);
-  };
-  return [value, set];
 }
 
 function Freshness(props: { at?: number }) {

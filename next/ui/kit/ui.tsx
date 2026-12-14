@@ -109,6 +109,23 @@ export function useCoreEvents(types: readonly string[], handler: (signal: EventS
   return following;
 }
 
+export function usePref<V extends string>(
+  name: string,
+  valid: (v: unknown) => v is V,
+  fallback: V,
+): [V, (v: V) => void] {
+  const { host } = useKit();
+  const [value, setValue] = useState<V>(() => {
+    const saved = host.prefs.get(name);
+    return valid(saved) ? saved : fallback;
+  });
+  const set = (v: V) => {
+    setValue(v);
+    host.prefs.set(name, v === fallback ? null : v);
+  };
+  return [value, set];
+}
+
 export function usePoll(tick: () => unknown, ms: number, active = true): void {
   const tickRef = useRef(tick);
   tickRef.current = tick;

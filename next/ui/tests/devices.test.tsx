@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import {
   type Account,
   api,
+  type Device,
   type DeviceRemoved,
   type DevicesReply,
   type LinkStatus,
@@ -15,13 +17,21 @@ import type { Feature, Host, Method, NearbyHome, Reply } from "../kit/host";
 import { endedText } from "../kit/pages/deviceLink";
 import { DevicesPage } from "../kit/pages/devices";
 import {
+  coreMap,
+  deviceState,
   devicesMode,
+  laneOf,
   lentRows,
   linkAddress,
   linkCommand,
+  mapCounts,
   osName,
+  pickStillThere,
   sortedDevices,
+  TIMELINE_SPANS_MS,
+  timelineSpan,
 } from "../kit/pages/devices.helpers";
+import { DevicesMap, ports, rove, summaryText } from "../kit/pages/devicesMap";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -112,8 +122,12 @@ function world(opts: {
   linkError?: { status: number; code: string; message: string };
   homeTold?: boolean;
   nearby?: NearbyHome[];
+  view?: string | null;
 }) {
   const calls: Call[] = [];
+  const prefs = new Map<string, string>();
+  const view = opts.view === undefined ? "list" : opts.view;
+  if (view !== null) prefs.set("devices-view", view);
   const state = { devices: opts.devices, link: opts.link ?? none };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
@@ -172,7 +186,13 @@ function world(opts: {
     signedIn: () => true,
     signIn: async () => undefined,
     signOut: () => {},
-    prefs: { get: () => null, set: () => {} },
+    prefs: {
+      get: (name) => prefs.get(name) ?? null,
+      set: (name, value) => {
+        if (value === null) prefs.delete(name);
+        else prefs.set(name, value);
+      },
+    },
     features: new Set<Feature>(opts.sharing ? ["sharing"] : []),
     address: opts.address ?? "http://192.168.1.20:7589",
     homesNearby: opts.nearby ? async () => opts.nearby ?? [] : undefined,
@@ -193,15 +213,12 @@ function world(opts: {
     extensionsChanged: () => {},
     events: createEventHub(host),
   } as Kit;
-  const mount = async () => {
-    const m = await mountIn(
-      <KitContext.Provider value={kit}>
-        <DevicesPage />
-      </KitContext.Provider>,
-    );
+  const mountTree = async (tree: ComponentChildren) => {
+    const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
     unmounts.push(m.unmount);
     return m;
   };
+  const mount = () => mountTree(<DevicesPage />);
   const emit = async (type: string) => {
     await act(async () => {
       stream.on?.({ id: 1, at: new Date().toISOString(), type });
@@ -227,7 +244,7 @@ function world(opts: {
     });
     await settle();
   };
-  return { calls, state, mount, emit, click, reads, toasts, type, submit };
+  return { calls, state, prefs, mount, mountTree, emit, click, reads, toasts, type, submit };
 }
 
 test("a pluxy is a device once it asked a home, a home once it takes requests or has devices, else standalone", () => {
@@ -669,4 +686,296 @@ test("the sidebar says this pluxy is a device of its home, with the connection",
     word: "Asked server to link",
     where: "Approve it there",
   });
+});
+
+const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
+const nodes = (root: FakeNode) => all(root, "button").filter((b) => attr(b, "data-node") !== undefined);
+const nodeOf = (root: FakeNode, key: string) => {
+  const found = nodes(root).find((b) => attr(b, "data-node") === key);
+  if (!found) throw new Error(`no map node ${key}`);
+  return found;
+};
+const region = (root: FakeNode) => all(root, "section").find((s) => attr(s, "class") === "dmap-details");
+const chooseView = async (root: FakeNode, value: string) => {
+  const input = all(root, "input").find((i) => i.value === value);
+  if (!input) throw new Error(`no view ${value}`);
+  await act(async () => {
+    input.dispatchEvent(new Event("change"));
+  });
+  await settle();
+};
+
+const deviceN = (i: number, over: Partial<Device> = {}): Device => ({
+  ...laptop,
+  id: i.toString(16).padStart(32, "0"),
+  name: `box-${String(i).padStart(2, "0")}`,
+  ...over,
+});
+const offlineBox = deviceN(90, { name: "attic", online: false, since: undefined, last_seen: EARLIER });
+const neverBox = {
+  ...deviceN(91, { name: "garage", online: false, since: undefined }),
+  last_seen: undefined,
+};
+const lackingBox = deviceN(92, { name: "studio", missing_providers: ["pluxy/codex"] });
+const lentCodex = {
+  accounts: [{ id: "acc-1", lent: true }],
+};
+const codexAccount: Account = {
+  id: "acc-1",
+  source: "login",
+  state: "ok",
+  refreshable: true,
+  label: "Work Codex",
+  extension: "pluxy/codex",
+};
+
+const MAP_VIEWS = ["graph", "timeline", "cards"] as const;
+
+test("deviceState and coreMap say what each device is, what it can use, and keep requests oldest first", () => {
+  expect(deviceState({ online: true, last_seen: EARLIER })).toBe("online");
+  expect(deviceState({ online: false, last_seen: EARLIER })).toBe("offline");
+  expect(deviceState({ online: false })).toBe("never");
+  const later = { ...request, id: "req2", name: "late", asked_at: new Date().toISOString() };
+  const map = coreMap(
+    "server",
+    {
+      devices: [offlineBox, lackingBox, laptop],
+      requests: [later, request],
+      accounts: [
+        { id: "acc-1", lent: true },
+        { id: "acc-2", lent: false, why: "no" },
+      ],
+    },
+    [codexAccount],
+  );
+  expect(map.home.name).toBe("server");
+  expect(map.home.lent.map((r) => r.id)).toEqual(["acc-1"]);
+  expect(map.home.notLent.map((r) => r.id)).toEqual(["acc-2"]);
+  expect(map.devices.map((d) => [d.device.name, d.state])).toEqual([
+    ["studio", "online"],
+    ["work laptop", "online"],
+    ["attic", "offline"],
+  ]);
+  const studio = map.devices[0];
+  expect(studio?.blocked.map((r) => r.id)).toEqual(["acc-1"]);
+  expect(studio?.usable).toEqual([]);
+  expect(map.devices[1]?.usable.map((r) => r.id)).toEqual(["acc-1"]);
+  expect(map.devices.every((d) => d.requests === undefined)).toBe(true);
+  expect(map.asking.map((r) => r.id)).toEqual(["req1", "req2"]);
+  expect(mapCounts(map)).toEqual({ online: 2, offline: 1, never: 0, lacking: 1 });
+  expect(summaryText(map)).toBe(
+    "server is the home. 3 devices: 2 online, 1 offline, 1 lacks a provider. 2 ask to link.",
+  );
+  expect(summaryText(coreMap("", { devices: [], requests: [], accounts: [] }, []))).toBe(
+    "This pluxy is the home. No device is linked yet.",
+  );
+});
+
+test("the timeline picks the shortest span that holds every device, and places each lane on it", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const one = (d: Device) => coreMap("h", { devices: [d], requests: [], accounts: [] }, []);
+  const online = { ...laptop, since: at(15) };
+  expect(timelineSpan(one(online), now)).toBe(TIMELINE_SPANS_MS[0]);
+  expect(timelineSpan(one({ ...offlineBox, last_seen: at(120) }), now)).toBe(TIMELINE_SPANS_MS[1]);
+  expect(timelineSpan(one({ ...offlineBox, last_seen: at(60 * 30) }), now)).toBe(TIMELINE_SPANS_MS[3]);
+  expect(timelineSpan(one({ ...offlineBox, last_seen: at(60 * 24 * 30) }), now)).toBe(TIMELINE_SPANS_MS[3]);
+  const hour = TIMELINE_SPANS_MS[0];
+  const [d] = one(online).devices;
+  expect(d && laneOf(d, now, hour)).toEqual({ kind: "online", from: 0.75, clipped: false });
+  const [old] = one({ ...laptop, since: at(90) }).devices;
+  expect(old && laneOf(old, now, hour)).toEqual({ kind: "online", from: 0, clipped: true });
+  const [gone] = one({ ...offlineBox, last_seen: at(30) }).devices;
+  expect(gone && laneOf(gone, now, hour)).toEqual({ kind: "offline", seen: 0.5, clipped: false });
+  const [fresh] = one({ ...neverBox, linked_at: at(6) }).devices;
+  expect(fresh && laneOf(fresh, now, hour)).toEqual({ kind: "never", from: 0.9, clipped: false });
+});
+
+test("a choice still on the map stays picked, and arrow keys move along the nodes", () => {
+  const map = coreMap("h", { devices: [laptop], requests: [request], accounts: [] }, []);
+  expect(pickStillThere(map, { kind: "home" })).toEqual({ kind: "home" });
+  expect(pickStillThere(map, { kind: "device", id: laptop.id })).toEqual({ kind: "device", id: laptop.id });
+  expect(pickStillThere(map, { kind: "device", id: "gone" })).toBeUndefined();
+  expect(pickStillThere(map, { kind: "request", id: "req1" })).toEqual({ kind: "request", id: "req1" });
+  expect(pickStillThere(map, { kind: "request", id: "gone" })).toBeUndefined();
+  const keys = ["home", "device:a", "request:b"];
+  expect(rove(keys, "home", "ArrowDown")).toBe("device:a");
+  expect(rove(keys, "device:a", "ArrowRight")).toBe("request:b");
+  expect(rove(keys, "request:b", "ArrowDown")).toBe("request:b");
+  expect(rove(keys, "device:a", "ArrowUp")).toBe("home");
+  expect(rove(keys, "home", "ArrowLeft")).toBe("home");
+  expect(rove(keys, "device:a", "End")).toBe("request:b");
+  expect(rove(keys, "request:b", "Home")).toBe("home");
+  expect(rove(keys, "home", "a")).toBeUndefined();
+  expect(rove([], "home", "ArrowDown")).toBeUndefined();
+});
+
+test("a home with no saved choice shows the map, and the choice is kept for the next visit", async () => {
+  const w = world({ devices: { ...standalone(), devices: [laptop] }, view: null });
+  const m = await w.mount();
+  expect(all(m.root, "div").some((d) => attr(d, "data-view") === "graph")).toBe(true);
+  expect(all(m.root, "input").find((i) => i.value === "graph")?.checked).toBe(true);
+  await chooseView(m.root, "timeline");
+  expect(w.prefs.get("devices-view")).toBe("timeline");
+  expect(all(m.root, "div").some((d) => attr(d, "data-view") === "timeline")).toBe(true);
+  await chooseView(m.root, "list");
+  expect(w.prefs.get("devices-view")).toBe("list");
+  expect(all(m.root, "div").some((d) => attr(d, "data-part") === "devices-map")).toBe(false);
+  expect(button(m.root, "Remove")).toBeDefined();
+  await chooseView(m.root, "graph");
+  expect(w.prefs.has("devices-view")).toBe(false);
+  const again = world({ devices: { ...standalone(), devices: [laptop] }, view: "cards" });
+  const n = await again.mount();
+  expect(all(n.root, "div").some((d) => attr(d, "data-view") === "cards")).toBe(true);
+  const bad = world({ devices: { ...standalone(), devices: [laptop] }, view: "sideways" });
+  const b = await bad.mount();
+  expect(all(b.root, "div").some((d) => attr(d, "data-view") === "graph")).toBe(true);
+});
+
+for (const view of MAP_VIEWS) {
+  test(`${view}: a home with no device yet shows itself and where the next device goes`, async () => {
+    const w = world({ devices: { ...standalone(), linking: { open: true, until: LATER } }, view });
+    const m = await w.mount();
+    expect(nodes(m.root).map((b) => attr(b, "data-node"))).toEqual(["home"]);
+    expect(m.text()).toContain("server");
+    expect(m.text()).toContain("Lends no account yet");
+    expect(m.text()).toContain(view === "timeline" ? "No device is linked yet" : "Your next device");
+    expect(m.text()).toContain("server is the home. No device is linked yet.");
+  });
+
+  test(`${view}: a waiting request shows its phrase, and opening it offers Approve`, async () => {
+    const w = world({
+      devices: { ...standalone(), linking: { open: true, until: LATER }, requests: [request] },
+      view,
+    });
+    const m = await w.mount();
+    const node = nodeOf(m.root, "request:req1");
+    expect(node.textContent).toContain("desk");
+    expect(node.textContent).toContain("Asks to link");
+    expect(node.textContent).toContain("prairie-dune-quill");
+    expect(attr(node, "aria-expanded")).toBe("false");
+    await w.click(node);
+    expect(attr(node, "aria-expanded")).toBe("true");
+    const details = region(m.root);
+    expect(attr(details as FakeNode, "aria-label")).toBe("Details: desk");
+    const approves = all(details as FakeNode, "button").filter((b) => b.textContent === "Approve");
+    expect(approves.length).toBe(1);
+    await w.click(approves[0] as FakeNode);
+    expect(w.calls.some((c) => c.method === "POST" && c.path === "/devices/requests/req1/approve")).toBe(
+      true,
+    );
+  });
+
+  test(`${view}: online, offline and never connected devices each say so`, async () => {
+    const w = world({ devices: { ...standalone(), devices: [offlineBox, laptop, neverBox] }, view });
+    const m = await w.mount();
+    expect(nodes(m.root).map((b) => attr(b, "data-node"))).toEqual([
+      "home",
+      `device:${laptop.id}`,
+      `device:${offlineBox.id}`,
+      `device:${neverBox.id}`,
+    ]);
+    const online = nodeOf(m.root, `device:${laptop.id}`).textContent;
+    expect(online).toContain("Online");
+    expect(online).toContain("Connected 5m ago");
+    const offline = nodeOf(m.root, `device:${offlineBox.id}`).textContent;
+    expect(offline).toContain("Offline");
+    expect(offline).toContain("Last seen 5m ago");
+    expect(nodeOf(m.root, `device:${neverBox.id}`).textContent).toContain("Not connected yet");
+    expect(m.text()).toContain("3 devices: 1 online, 1 offline, 1 not connected yet.");
+  });
+
+  test(`${view}: a device that lacks a provider says which, and its details keep the list's actions`, async () => {
+    const w = world({
+      devices: { ...standalone(), devices: [lackingBox, laptop], ...lentCodex },
+      accounts: [codexAccount],
+      view,
+    });
+    const m = await w.mount();
+    const node = nodeOf(m.root, `device:${lackingBox.id}`);
+    expect(node.textContent).toContain("ChatGPT (Codex)");
+    expect(nodeOf(m.root, `device:${laptop.id}`).textContent).not.toContain("ChatGPT (Codex)");
+    await w.click(node);
+    const details = region(m.root) as FakeNode;
+    expect(details.textContent).toContain("Missing on this device: pluxy/codex");
+    expect(details.textContent).toContain("pluxy ext install <id> on studio");
+    expect(details.textContent).toContain("Accounts it cannot use yet");
+    expect(details.textContent).toContain("Work Codex");
+    expect(details.textContent).toContain("Not sent to the home yet");
+    await w.click(button(details, "Remove"));
+    await w.click(button(m.root, "Yes, remove"));
+    expect(w.calls.some((c) => c.method === "DELETE" && c.path === `/devices/${lackingBox.id}`)).toBe(true);
+  });
+
+  for (const count of [1, 3, 12]) {
+    test(`${view}: ${count} devices each get a node, and the home one more`, async () => {
+      const list = Array.from({ length: count }, (_, i) => deviceN(i + 1, { online: i % 3 !== 2 }));
+      const w = world({ devices: { ...standalone(), devices: list }, view });
+      const m = await w.mount();
+      expect(nodes(m.root).length).toBe(count + 1);
+      expect(nodes(m.root).filter((b) => attr(b, "tabIndex") === "0").length).toBe(1);
+      for (const d of list) expect(m.text()).toContain(d.name);
+    });
+  }
+
+  test(`${view}: the home's node opens the accounts it lends, and a second click closes it`, async () => {
+    const w = world({
+      devices: {
+        ...standalone(),
+        devices: [laptop],
+        accounts: [
+          { id: "acc-1", lent: true },
+          { id: "acc-2", lent: false, why: "its provider cannot lend accounts" },
+        ],
+      },
+      accounts: [codexAccount],
+      view,
+    });
+    const m = await w.mount();
+    const home = nodeOf(m.root, "home");
+    expect(home.textContent).toContain(view === "cards" ? "Keeps the sign-ins" : "Lends 1 account");
+    await w.click(home);
+    const details = region(m.root) as FakeNode;
+    expect(attr(details, "aria-label")).toBe("Details: server");
+    expect(details.textContent).toContain("Accounts it lends");
+    expect(details.textContent).toContain("Work Codex");
+    expect(details.textContent).toContain("Not lent");
+    expect(details.textContent).toContain("acc-2");
+    await w.click(home);
+    expect(region(m.root)).toBeUndefined();
+  });
+
+  test(`${view}: devices.changed redraws the map`, async () => {
+    const w = world({ devices: { ...standalone(), devices: [laptop] }, view });
+    const m = await w.mount();
+    expect(nodeOf(m.root, `device:${laptop.id}`).textContent).toContain("Online");
+    w.state.devices = {
+      ...w.state.devices,
+      devices: [{ ...laptop, online: false, since: undefined }, neverBox],
+    };
+    await w.emit("devices.changed");
+    expect(nodeOf(m.root, `device:${laptop.id}`).textContent).toContain("Offline");
+    expect(nodeOf(m.root, `device:${neverBox.id}`).textContent).toContain("Not connected yet");
+  });
+}
+
+test("a device's request count shows where the map keeps room for it, and never a made-up number", async () => {
+  const w = world({ devices: standalone() });
+  const map = coreMap("server", { devices: [laptop, offlineBox], requests: [], accounts: [] }, []);
+  const counted = { ...map, devices: map.devices.map((d, i) => (i === 0 ? { ...d, requests: 42 } : d)) };
+  for (const view of ["timeline", "cards"] as const) {
+    const m = await w.mountTree(<DevicesMap map={counted} view={view} details={() => null} />);
+    const slots = all(m.root, "span").filter((s) => attr(s, "data-part") === "device-usage");
+    expect(slots.map((s) => s.textContent)).toEqual(["42 requests", "–Not sent to the home yet"]);
+  }
+});
+
+test("the home's wires leave from ports spread along its edge, centred, and never wider than the node", () => {
+  expect(ports(0, 50)).toEqual([]);
+  expect(ports(1, 50)).toEqual([50]);
+  expect(ports(3, 50)).toEqual([45, 50, 55]);
+  const many = ports(13, 100);
+  expect(many[0]).toBe(72);
+  expect(many[12]).toBe(128);
+  expect(many[6]).toBe(100);
 });

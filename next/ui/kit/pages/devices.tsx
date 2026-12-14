@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
+import type { Account } from "../api/accounts";
 import {
   DEVICES_CHANGED,
   type Device,
@@ -27,20 +28,27 @@ import {
   useKit,
   useLoad,
   usePoll,
+  usePref,
 } from "../ui";
 import { CopyButton } from "./copyButton";
 import { DeviceView, EndedNotice, LinkToHome, NotToldNotice } from "./deviceLink";
 import {
+  coreMap,
+  DEVICES_LOOKS,
+  type DevicesLook,
   type DevicesMode,
   devicesMode,
+  isDevicesLook,
   type LentRow,
   type LinkAddress,
   lentRows,
   linkAddress,
   linkCommand,
+  type MapPick,
   osName,
   sortedDevices,
 } from "./devices.helpers";
+import { DevicesMap } from "./devicesMap";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 
 const t = strings("devices", {
@@ -113,6 +121,11 @@ const t = strings("devices", {
   accountsPlace: "Accounts",
   lent: "Lent",
   notLent: "Not lent",
+  showAs: "Show devices as",
+  viewGraph: "Map",
+  viewTimeline: "Timeline",
+  viewCards: "Cards",
+  viewList: "List",
 });
 
 const POLL_MS = 5000;
@@ -197,7 +210,14 @@ function DevicesBody(props: {
     case "standalone":
       return <Standalone link={props.link} reload={props.reload} />;
     case "home":
-      return <HomeView devices={props.devices} reload={props.reload} removed={props.removed} />;
+      return (
+        <HomeView
+          homeName={props.link.name}
+          devices={props.devices}
+          reload={props.reload}
+          removed={props.removed}
+        />
+      );
     case "device":
       return <DeviceView link={props.mode.link} reload={props.reload} notTold={props.notTold} />;
     default: {
@@ -252,8 +272,15 @@ function Standalone(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
-function HomeView(props: { devices: DevicesReply; reload: () => void; removed: (r: DeviceRemoved) => void }) {
+function HomeView(props: {
+  homeName: string;
+  devices: DevicesReply;
+  reload: () => void;
+  removed: (r: DeviceRemoved) => void;
+}) {
+  const { api } = useKit();
   const { devices, reload } = props;
+  const accounts = useLoad(api.accounts).data?.accounts;
   return (
     <>
       <LinkingGroup devices={devices} reload={reload} />
@@ -264,8 +291,14 @@ function HomeView(props: { devices: DevicesReply; reload: () => void; removed: (
           ))}
         </SettingGroup>
       )}
-      <DevicesGroup devices={devices.devices} reload={reload} removed={props.removed} />
-      {devices.devices.length > 0 && <LentGroup lent={devices.accounts} />}
+      <DevicesGroup
+        homeName={props.homeName}
+        devices={devices}
+        accounts={accounts}
+        reload={reload}
+        removed={props.removed}
+      />
+      {devices.devices.length > 0 && <LentGroup lent={devices.accounts} accounts={accounts} />}
     </>
   );
 }
@@ -439,19 +472,62 @@ function RequestRow(props: { request: LinkRequest; reload: () => void }) {
   );
 }
 
-function DevicesGroup(props: { devices: Device[]; reload: () => void; removed: (r: DeviceRemoved) => void }) {
+const VIEW_PREF = "devices-view";
+
+function DevicesGroup(props: {
+  homeName: string;
+  devices: DevicesReply;
+  accounts: Account[] | undefined;
+  reload: () => void;
+  removed: (r: DeviceRemoved) => void;
+}) {
+  const [view, setView] = usePref<DevicesLook>(VIEW_PREF, isDevicesLook, "graph");
+  const { devices, reload, removed } = props;
+  const map = coreMap(props.homeName, devices, props.accounts);
+  const details = (pick: MapPick) => {
+    if (pick.kind === "device") {
+      const d = devices.devices.find((x) => x.id === pick.id);
+      return d && <DeviceRow device={d} reload={reload} removed={removed} />;
+    }
+    if (pick.kind === "request") {
+      const r = devices.requests.find((x) => x.id === pick.id);
+      return r && <RequestRow request={r} reload={reload} />;
+    }
+    return null;
+  };
   return (
-    <SettingGroup title={t("devices")}>
-      {props.devices.length === 0 ? (
-        <p class="devices-empty">{t("noDevices")}</p>
+    <SettingGroup
+      title={t("devices")}
+      actions={
+        <SegmentedControl
+          label={t("showAs")}
+          choices={DEVICES_LOOKS.map((v) => ({ value: v, label: t(VIEW_LABELS[v]) }))}
+          value={view}
+          onChange={setView}
+        />
+      }
+    >
+      {view === "list" ? (
+        devices.devices.length === 0 ? (
+          <p class="devices-empty">{t("noDevices")}</p>
+        ) : (
+          sortedDevices(devices.devices).map((d) => (
+            <DeviceRow key={d.id} device={d} reload={reload} removed={removed} />
+          ))
+        )
       ) : (
-        sortedDevices(props.devices).map((d) => (
-          <DeviceRow key={d.id} device={d} reload={props.reload} removed={props.removed} />
-        ))
+        <DevicesMap map={map} view={view} details={details} />
       )}
     </SettingGroup>
   );
 }
+
+const VIEW_LABELS = {
+  graph: "viewGraph",
+  timeline: "viewTimeline",
+  cards: "viewCards",
+  list: "viewList",
+} as const satisfies Record<DevicesLook, string>;
 
 function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
   const keys = props.removed.keys ?? [];
@@ -541,10 +617,8 @@ function DeviceRow(props: { device: Device; reload: () => void; removed: (r: Dev
   );
 }
 
-function LentGroup(props: { lent: DevicesReply["accounts"] }) {
-  const { api } = useKit();
-  const accounts = useLoad(api.accounts);
-  const rows = lentRows(props.lent, accounts.data?.accounts);
+function LentGroup(props: { lent: DevicesReply["accounts"]; accounts: Account[] | undefined }) {
+  const rows = lentRows(props.lent, props.accounts);
   return (
     <SettingGroup title={t("accounts")} about={t("accountsAbout")}>
       {rows.length === 0 ? (
