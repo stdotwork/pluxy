@@ -53,6 +53,8 @@ func (c *Core) startLink() {
 	c.creds.OnLeaseRefused(c.node.Ask)
 	c.node.OnOnline(c.creds.AskAgain)
 	c.home.OnAsk(c.lender.ask)
+	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
+	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
 	c.node.Start()
 	c.bgWG.Add(1)
 	go func() {
@@ -64,6 +66,15 @@ func (c *Core) startLink() {
 		defer c.bgWG.Done()
 		c.lentProviders.run(c.bgCtx)
 	}()
+}
+
+func (c *Core) publishLinkChange(typ string) {
+	if c.events == nil || !c.events.Listening() {
+		return
+	}
+	if err := c.events.Publish(typ, struct{}{}); err != nil {
+		log.Printf("events: %v", err)
+	}
 }
 
 func (c *Core) setLeaseHome(home string) {

@@ -1808,10 +1808,12 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `ext.<package>.<event>` | A package published one of its own events with the `events.emit` host call ([protocol.md](protocol.md#host-calls)), such as `ext.acme/quota-alerts.running_low`: `data` is the data it sent, with the package's secrets removed |
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
 | `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some `quota.account` or `quota.pool` piece shows them. A `quota.history` piece sends none: the panel and the app read it again every `refresh_seconds` |
+| `devices.changed` | On a home, what `GET /devices` shows changed: linking opened, was closed or ran out; a device asked to link, or its request was approved, declined, withdrawn or expired; a device connected, disconnected or was removed; or which accounts it lends changed. `data` is `{}`: read `GET /devices` again |
+| `link.changed` | On a device, what `GET /link` shows changed: it asked a home to link, the request was approved, declined or expired, it was unlinked here or by its home, or its connection to the home went online, connecting or offline, or got a new last error. `data` is `{}`: read `GET /link` again |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed`,
-`config.changed` or `pieces.changed`, rather than patch it from the event. More types will be added; a client ignores the ones it does not know.
+`config.changed`, `pieces.changed`, `devices.changed` or `link.changed`, rather than patch it from the event. More types will be added; a client ignores the ones it does not know.
 
 ## Notifications
 

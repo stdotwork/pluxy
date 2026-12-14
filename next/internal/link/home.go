@@ -54,6 +54,7 @@ type Home struct {
 	isNode   func() bool
 	onLinked func(bool)
 	onAsk    func(device, account string)
+	onChange func()
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -69,6 +70,7 @@ type Home struct {
 	lentRev   uint64
 	keep      []string
 	keys      []LentKey
+	timer     *time.Timer
 }
 
 func NewHome(path string, self Self) *Home {
@@ -117,6 +119,50 @@ func (h *Home) OnAsk(f func(device, account string)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onAsk = f
+}
+
+func (h *Home) OnChange(f func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onChange = f
+}
+
+func (h *Home) changed() {
+	if h.onChange != nil {
+		h.onChange()
+	}
+}
+
+func (h *Home) schedule() {
+	next := h.openUntil
+	for _, r := range h.requests {
+		if r.answer.State == answerPending && (next.IsZero() || r.view.ExpiresAt.Before(next)) {
+			next = r.view.ExpiresAt
+		}
+	}
+	if next.IsZero() || h.stopped {
+		return
+	}
+	wait := max(next.Sub(h.now()), 0)
+	if h.timer == nil {
+		h.timer = time.AfterFunc(wait, h.tick)
+		return
+	}
+	h.timer.Reset(wait)
+}
+
+func (h *Home) tick() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return
+	}
+	if !h.openUntil.IsZero() && !h.open() {
+		h.openUntil = time.Time{}
+		h.changed()
+	}
+	h.sweep()
+	h.schedule()
 }
 
 func (h *Home) Lend(accounts []json.RawMessage, keep []string, keys []LentKey) {
@@ -201,6 +247,8 @@ func (h *Home) Open(d time.Duration) (management.Linking, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.openUntil = h.now().Add(d).Truncate(time.Second)
+	h.schedule()
+	h.changed()
 	return h.linking(), nil
 }
 
@@ -213,6 +261,7 @@ func (h *Home) Close() management.Linking {
 			h.settle(r, answer{State: answerDeclined})
 		}
 	}
+	h.changed()
 	return h.linking()
 }
 
@@ -301,6 +350,8 @@ func (h *Home) ask(b askBody, address string) (askReply, error) {
 		view: management.LinkRequest{ID: randomText(16), CoreID: b.CoreID, Name: b.Name, OS: b.OS, Version: b.Version,
 			Match: match, Address: address, AskedAt: now, ExpiresAt: now.Add(requestFor)}}
 	h.requests[r.view.ID] = r
+	h.schedule()
+	h.changed()
 	log.Printf("link: %s (%s) asks to link from %s; match: %s", b.Name, b.OS, address, match)
 	return askReply{ID: r.view.ID, Secret: secret, Match: match, ExpiresAt: r.view.ExpiresAt}, nil
 }
@@ -336,6 +387,7 @@ func (h *Home) withdraw(r *request) error {
 	case answerPending:
 		delete(h.requests, r.view.ID)
 		h.settle(r, answer{})
+		h.changed()
 	case answerApproved:
 		if h.requests[r.view.ID] != r {
 			return nil
@@ -346,6 +398,7 @@ func (h *Home) withdraw(r *request) error {
 			if err := h.putDevices(devices); err != nil {
 				return err
 			}
+			h.changed()
 			log.Printf("link: %s (%s) withdrew its request after it was approved, so it is unlinked", r.view.Name, r.view.CoreID)
 		}
 		delete(h.requests, r.view.ID)
@@ -394,6 +447,7 @@ func (h *Home) Approve(id string) (management.Device, error) {
 		go c.end("linked again")
 	}
 	h.settle(r, answer{State: answerApproved, Token: token, CoreID: h.self.CoreID, Name: h.self.Name})
+	h.changed()
 	log.Printf("link: %s (%s) linked, match %s", d.Name, d.ID, d.Match)
 	return h.view(d), nil
 }
@@ -410,6 +464,7 @@ func (h *Home) Decline(id string) error {
 		return ErrNotPending
 	}
 	h.settle(r, answer{State: answerDeclined})
+	h.changed()
 	log.Printf("link: the request of %s, match %s, was declined", r.view.Name, r.view.Match)
 	return nil
 }
@@ -441,6 +496,7 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 			delete(h.requests, rid)
 		}
 	}
+	h.changed()
 	h.mu.Unlock()
 	if c != nil {
 		go c.end(EndedByHome)
@@ -464,6 +520,7 @@ func (h *Home) sweep() {
 		}
 		if r.answer.State == answerPending {
 			h.settle(r, answer{})
+			h.changed()
 		}
 		delete(h.requests, id)
 	}
@@ -490,6 +547,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 			delete(h.requests, id)
 		}
 	}
+	h.changed()
 	h.mu.Unlock()
 	if old != nil {
 		old.end("connected again")
@@ -514,12 +572,16 @@ func (h *Home) disconnected(id string, c *homeConn) {
 	if err := h.putDevices(devices); err != nil {
 		log.Printf("error: %v", err)
 	}
+	h.changed()
 }
 
 func (h *Home) Stop() {
 	h.mu.Lock()
 	h.stopped = true
 	h.stop()
+	if h.timer != nil {
+		h.timer.Stop()
+	}
 	conns := make([]*homeConn, 0, len(h.conns))
 	for _, c := range h.conns {
 		conns = append(conns, c)
