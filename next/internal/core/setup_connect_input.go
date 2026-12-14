@@ -177,14 +177,145 @@ func bareModel(m string) string { return oneMSuffix.ReplaceAllString(strings.Tri
 
 var claudeTiers = []string{"fable", "opus", "sonnet", "haiku"}
 
+func isASCIILetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func isASCIIDigit(b byte) bool {
+	return b >= '0' && b <= '9'
+}
+
+func hasAlphaWord(s, word string) bool {
+	for i := 0; i < len(s); {
+		j := strings.Index(s[i:], word)
+		if j < 0 {
+			return false
+		}
+		start := i + j
+		end := start + len(word)
+		if (start == 0 || !isASCIILetter(s[start-1])) && (end == len(s) || !isASCIILetter(s[end])) {
+			return true
+		}
+		i = start + 1
+	}
+	return false
+}
+
+type tierRank struct {
+	version []int
+	date    int
+	length  int
+}
+
+func parseTierRank(id string) tierRank {
+	lower := strings.ToLower(id)
+	var version []int
+	date := 0
+	for i := 0; i < len(lower); {
+		if !isASCIIDigit(lower[i]) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(lower) && isASCIIDigit(lower[j]) {
+			j++
+		}
+		if j < len(lower) && isASCIILetter(lower[j]) {
+			i = j
+			continue
+		}
+		seg := lower[i:j]
+		if len(seg) <= 9 {
+			n := 0
+			for k := 0; k < len(seg); k++ {
+				n = n*10 + int(seg[k]-'0')
+			}
+			if len(seg) == 8 && strings.HasPrefix(seg, "20") {
+				if n > date {
+					date = n
+				}
+			} else if len(version) < 3 {
+				version = append(version, n)
+			}
+		}
+		i = j
+	}
+	return tierRank{version: version, date: date, length: len(id)}
+}
+
+func betterTierRank(a, b tierRank) bool {
+	n := max(len(a.version), len(b.version))
+	for i := 0; i < n; i++ {
+		av, bv := 0, 0
+		if i < len(a.version) {
+			av = a.version[i]
+		}
+		if i < len(b.version) {
+			bv = b.version[i]
+		}
+		if av != bv {
+			return av > bv
+		}
+	}
+	if (a.date == 0) != (b.date == 0) {
+		return a.date == 0
+	}
+	if a.date != b.date {
+		return a.date > b.date
+	}
+	return a.length < b.length
+}
+
+func bestTierModel(role string, pool []string) string {
+	best := ""
+	var bestRank tierRank
+	for _, id := range pool {
+		lower := strings.ToLower(id)
+		if !strings.Contains(lower, "claude") || !hasAlphaWord(lower, role) {
+			continue
+		}
+		rank := parseTierRank(id)
+		if best == "" || betterTierRank(rank, bestRank) {
+			best = id
+			bestRank = rank
+		}
+	}
+	return best
+}
+
+func chatNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if !route.NonChatName(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func nearestServed(models map[string]string, served, own []string) {
 	best := SuggestClientModel("claude-code", served, own)
 	if best == "" {
 		return
 	}
+	pool := chatNames(own)
+	if len(pool) == 0 {
+		pool = chatNames(served)
+	}
 	var live []int
 	for i, r := range claudeTiers {
-		if m := bareModel(models[r]); m != "" && slices.Contains(served, m) {
+		m := bareModel(models[r])
+		if m == "" {
+			continue
+		}
+		if models[r] != claudeDefaultModels[r] {
+			if slices.Contains(served, m) {
+				live = append(live, i)
+			}
+			continue
+		}
+		if picked := bestTierModel(r, pool); picked != "" {
+			models[r] = picked
 			live = append(live, i)
 		}
 	}
