@@ -378,6 +378,11 @@ func (u *uninstaller) removeExtensions() {
 		u.failed("the extensions", err)
 		return
 	}
+	for _, p := range u.pkgs {
+		if !slices.ContainsFunc(pkgs, func(now management.Package) bool { return now.ID == p.ID }) {
+			u.did("Removed the extension %s", p.ID)
+		}
+	}
 	for _, p := range pkgs {
 		if _, err := u.client.Call(u.x.ctx, http.MethodDelete, "/packages/"+p.ID, nil, nil, nil); err != nil {
 			u.failed("the extension "+p.ID, err)
