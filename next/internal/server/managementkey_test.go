@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 func managementRequest(from, token string) *http.Request {
@@ -119,5 +122,18 @@ func TestManagementTakesTheBearerSchemeInAnyCase(t *testing.T) {
 		if got := serveManagement(m, r); got != want {
 			t.Errorf("Authorization %q answered %d, want %d", header, got, want)
 		}
+	}
+}
+
+func TestManagementRepliesNameTheirAPIAndVersion(t *testing.T) {
+	m := pingManagement(&Config{ManagementKey: "right-key"})
+	r := managementRequest("127.0.0.1", "right-key")
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, r)
+	if got, want := w.Header().Get(management.APIHeader), strconv.Itoa(management.APIVersion); got != want {
+		t.Errorf("%s = %q, want %q", management.APIHeader, got, want)
+	}
+	if w.Header().Get(management.VersionHeader) == "" {
+		t.Errorf("%s is empty", management.VersionHeader)
 	}
 }

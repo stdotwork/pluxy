@@ -19,6 +19,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
@@ -191,6 +192,9 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Management) route(w http.ResponseWriter, r *http.Request) {
+	version, _, _ := buildinfo.Get()
+	w.Header().Set(management.APIHeader, strconv.Itoa(management.APIVersion))
+	w.Header().Set(management.VersionHeader, version)
 	respond.Mux(m.mux, w, r, "management")
 }
 

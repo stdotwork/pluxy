@@ -91,6 +91,9 @@ func runConfigShow(x *invocation) error {
 
 func printStatus(x *invocation, s management.Status) {
 	x.printf("%s\n", buildinfo.Format(s.Version, s.Commit, s.Built))
+	if x.ownVersion != "" && x.ownVersion != s.Version {
+		x.printf("this pluxy is %s\n", x.cell(x.ownVersion))
+	}
 	x.printf("config revision %d active", s.Active.Revision)
 	switch {
 	case s.Desired.Revision == s.Active.Revision:

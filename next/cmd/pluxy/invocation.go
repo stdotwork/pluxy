@@ -33,6 +33,7 @@ type invocation struct {
 	urlGiven    bool
 	notRunning  error
 	settingUp   bool
+	ownVersion  string
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {

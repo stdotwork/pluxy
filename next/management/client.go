@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,7 @@ type Client struct {
 	Name string
 	// IdleTimeout is how long Stream waits for the next bytes of a reply; zero means defaultStreamIdle.
 	IdleTimeout time.Duration
+	Seen        func(api int, version string)
 }
 
 type APIError struct {
@@ -85,6 +87,17 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 	return req, nil
 }
 
+func (c *Client) saw(resp *http.Response) {
+	if c.Seen == nil {
+		return
+	}
+	api, err := strconv.Atoi(resp.Header.Get(APIHeader))
+	if err != nil {
+		return
+	}
+	c.Seen(api, resp.Header.Get(VersionHeader))
+}
+
 func (c *Client) ConfigVersion(ctx context.Context) (string, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/settings", nil, "", nil)
 	if err != nil {
@@ -98,6 +111,7 @@ func (c *Client) ConfigVersion(ctx context.Context) (string, error) {
 		return "", &UnreachableError{URL: c.URL, Err: err}
 	}
 	defer resp.Body.Close()
+	c.saw(resp)
 	b, err := c.readReply(resp.Body, http.MethodGet, "/settings")
 	if err != nil {
 		return "", err
@@ -133,6 +147,7 @@ func (c *Client) callRaw(ctx context.Context, method, path string, query url.Val
 		return nil, &UnreachableError{URL: c.URL, Err: err}
 	}
 	defer resp.Body.Close()
+	c.saw(resp)
 	b, err := c.readReply(resp.Body, method, path)
 	if err != nil {
 		return nil, err
@@ -269,6 +284,7 @@ func (c *Client) openWith(ctx context.Context, method, path string, query url.Va
 		}
 		return nil, nil, &UnreachableError{URL: c.URL, Err: err}
 	}
+	c.saw(resp)
 	return resp, cancel, nil
 }
 

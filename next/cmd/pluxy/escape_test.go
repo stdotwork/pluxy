@@ -117,7 +117,7 @@ func TestTableCommandsTerminalEscaping(t *testing.T) {
 			name:     "status",
 			args:     []string{"status"},
 			body:     `{"version":"0.1","active":{"revision":1},"desired":{"revision":2,"error":` + q + `},"extensions":[{"id":"pluxy/codex","version":` + q + `,"state":"crashed","last_error":` + q + `,"generation":1,"current":true,"active_requests":0}]}` + "\n",
-			wantRows: 4,
+			wantRows: 5,
 		},
 		{
 			name:     "ext available",

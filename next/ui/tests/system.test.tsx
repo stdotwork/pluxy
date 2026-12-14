@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api, type CoreSettings, type ServedModel, type Status } from "../kit/api";
+import { MANAGEMENT_API } from "../kit/compat";
 import type { Host, Method, Reply } from "../kit/host";
 import { type AboutOptions, AboutPage } from "../kit/pages/about";
 import { groupModels, ModelsPage } from "../kit/pages/models";
@@ -195,6 +196,56 @@ test("which pluxy this is: its version, its commit's first 12 characters, when i
   expect(about.textContent).not.toContain("In use");
   for (const gone of ["Connection status", "Config revision", "Safe mode", "Core version"])
     expect(m.text()).not.toContain(gone);
+});
+
+const factRows = (root: FakeNode) =>
+  Object.fromEntries(
+    all(root, "div")
+      .filter((d) => all(d, "dt").length === 1)
+      .map((f) => [all(f, "dt")[0]?.textContent, all(f, "dd")[0]?.textContent]),
+  );
+
+test("About in the app shows the app's own version beside pluxy's, and the web panel shows only pluxy's", async () => {
+  const inApp = await world({
+    status: { status: 200, body: status({ management_api: MANAGEMENT_API.newest }) },
+  }).about({
+    appVersion: async () => "0.4.2",
+  });
+  expect(Object.keys(factRows(inApp.root))).toEqual([
+    "pluxy",
+    "This app",
+    "Built",
+    "Address",
+    "Settings file",
+  ]);
+  expect(factRows(inApp.root)["This app"]).toBe("0.4.2");
+  const panel = await world().about();
+  expect(Object.keys(factRows(panel.root))).toEqual(["Version", "Built", "Address", "Settings file"]);
+  const unread = await world().about({
+    appVersion: async () => {
+      throw new Error("no app");
+    },
+  });
+  expect(Object.keys(factRows(unread.root))).toEqual(["Version", "Built", "Address", "Settings file"]);
+});
+
+test("About in the app names the management API of each side only when core's is outside what the app speaks", async () => {
+  const same = await world({
+    status: { status: 200, body: status({ management_api: MANAGEMENT_API.newest }) },
+  }).about({
+    appVersion: async () => "0.4.2",
+  });
+  expect(factRows(same.root)["Management API"]).toBeUndefined();
+  const newer = await world({
+    status: { status: 200, body: status({ management_api: MANAGEMENT_API.newest + 1 }) },
+  }).about({ appVersion: async () => "0.4.2" });
+  expect(factRows(newer.root)["Management API"]).toBe(
+    `pluxy speaks ${MANAGEMENT_API.newest + 1}; this app speaks ${MANAGEMENT_API.newest}.`,
+  );
+  const panel = await world({
+    status: { status: 200, body: status({ management_api: MANAGEMENT_API.newest + 1 }) },
+  }).about();
+  expect(factRows(panel.root)["Management API"]).toBeUndefined();
 });
 
 test("About shows Start with the computer with pluxy service install, links to Where pluxy runs for the app, or leaves the row out", async () => {

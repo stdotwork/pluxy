@@ -29,6 +29,7 @@ import {
   privacyGet,
   privacySet,
   refreshKind,
+  reply,
 } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
@@ -41,9 +42,11 @@ import {
   StartupStoreContext,
 } from "./startup";
 import { toolHooks } from "./toolHooks";
-import { updatesPage } from "./updates";
+import { type ReleaseView, updatesPage } from "./updates";
 import { VersionActions } from "./versionActions";
 import { AppRows, ClosePrompt } from "./window";
+
+const appVersion = () => reply<ReleaseView>("release_get").then((r) => r.body?.app.installed ?? undefined);
 
 function brand(c: Connection): string {
   return c.mode === "remote" && c.target ? `pluxy · ${new URL(c.target).host}` : "pluxy";
@@ -198,7 +201,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     });
     return [
       ...corePages({
-        about: { startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden" },
+        about: {
+          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
+          appVersion,
+        },
         general: {
           signOut: false,
           appRows: () => (
