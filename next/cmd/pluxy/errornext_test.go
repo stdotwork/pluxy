@@ -157,12 +157,3 @@ func TestAMissingFileArgumentExits2NamingWhatTheCommandWants(t *testing.T) {
 		}
 	}
 }
-
-func TestRouteJSONOfAnUnservedModelWritesToStandardOutputOnly(t *testing.T) {
-	const reply = `{"model":"nobody","order":[],"left_out":[]}`
-	run, _ := routeServer(t, map[string]string{"nobody": reply})
-	out, errOut, code := run("route", "nobody", "--json")
-	if code != exitNotFound || errOut != "" || out != reply {
-		t.Errorf("route nobody --json: exit %d (want %d), stdout %q (want %q), stderr %q (want none)", code, exitNotFound, out, reply, errOut)
-	}
-}

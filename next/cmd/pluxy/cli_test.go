@@ -1398,7 +1398,7 @@ func TestCLIExitCodesAndStreams(t *testing.T) {
 	if o, e, code := run("route", "nosuch"); code != exitNotFound || o != "" || !strings.Contains(e, "no account serves nosuch") {
 		t.Errorf("route nosuch: code=%d out=%q err=%q", code, o, e)
 	}
-	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || e != "" || !strings.Contains(o, `"order":[]`) {
+	if o, e, code := run("route", "nosuch", "--json"); code != exitNotFound || !strings.Contains(e, `"code":"not_found"`) || !strings.Contains(e, "no account serves nosuch") || !strings.Contains(o, `"order":[]`) {
 		t.Errorf("route nosuch --json: code=%d out=%q err=%q", code, o, e)
 	}
 	if o, e, code := run("route", "leftout"); code != exitOK || e != "" || !strings.Contains(o, "left out:") {
