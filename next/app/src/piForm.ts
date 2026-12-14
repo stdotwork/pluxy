@@ -23,7 +23,7 @@ export function pluginNewer(installed: string | null, bundled: string): boolean 
 
 export type Where = "default" | "folder" | "links";
 
-export const FILES = ["cliproxyapi.json", "settings.json", "cliproxyapi-models.json"] as const;
+export const FILES = ["pluxy.json", "settings.json", "pluxy-models.json"] as const;
 
 export function selectionFor(where: Where, folder: string): Record<string, unknown> {
   const f = folder.trim();

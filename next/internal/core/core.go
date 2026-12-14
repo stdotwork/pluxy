@@ -193,6 +193,7 @@ type Core struct {
 	described   sync.Map
 	upkeep      *upkeep
 	self        *selfUpdater
+	builtFollow chan struct{}
 	signedTimes *packages.SignedTimes
 
 	events       *events.Bus

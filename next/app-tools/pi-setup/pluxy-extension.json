@@ -21,7 +21,7 @@
     "operations": [
       {
         "id": "preview",
-        "description": "Pin Pi's three files, cliproxyapi.json, settings.json and cliproxyapi-models.json, in one agent folder (by default ~/.pi/agent, or a selected agent folder, or the three files selected, links followed) and read them back with the state of pluxy's Pi plugin, never the key; files Pi would not take are pinned and reported refused; while ~/.pi/agent does not exist yet (Pi has not run here), read nothing and name the folder Connect makes, unless ~/.pi is a link, which it refuses",
+        "description": "Pin Pi's three files, pluxy.json, settings.json and pluxy-models.json, in one agent folder (by default ~/.pi/agent, or a selected agent folder, or the three files selected, links followed) and read them back with the state of pluxy's Pi plugin, never the key; while an earlier Apply's connection is still on the older names in that folder (cliproxyapi.json, settings.json and cliproxyapi-models.json), pin those instead and read back migrate: true; files Pi would not take are pinned and reported refused; while ~/.pi/agent does not exist yet (Pi has not run here), read nothing and name the folder Connect makes, unless ~/.pi is a link, which it refuses",
         "effect": "read",
         "input_schema": {
           "type": "object",
@@ -77,7 +77,7 @@
       },
       {
         "id": "apply",
-        "description": "Point Pi at pluxy: install pluxy's reviewed copy of the CLIProxyAPI provider plugin for Pi in a pluxy-cliproxyapi-provider folder beside the previewed files when it is not there, write pluxy's address and the client key into cliproxyapi.json, list the plugin in settings.json (instead of an older app's npm copy) with its provider and the model as Pi's defaults, and remove the plugin's model cache, keeping everything else. With create_folder, first make that folder, Pi's ~/.pi/agent, as Pi makes it when it first runs (Pi has not run here yet). Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "description": "Point Pi at pluxy: install pluxy's reviewed copy of a provider plugin for Pi in a pluxy-provider folder beside the previewed files when it is not there, write pluxy's address and the client key into pluxy.json, list the plugin in settings.json (instead of an older app's npm copy) with its provider and the model as Pi's defaults, and remove the plugin's model cache, keeping everything else. With create_folder, first make that folder, Pi's ~/.pi/agent, as Pi makes it when it first runs (Pi has not run here yet). With the older names pinned, first clear that connection as Clear does and remove the pluxy-cliproxyapi-provider folder, then apply to pluxy.json, settings.json and pluxy-models.json in the same folder, and reply with those targets. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",
         "secrets": {
           "key": "value"
@@ -212,7 +212,7 @@
       },
       {
         "id": "update",
-        "description": "Update Pi Plugin: replace pluxy's copy of the CLIProxyAPI provider plugin that the preview pinned, the pluxy-cliproxyapi-provider folder in the previewed agent folder, with the copy this tool carries, working through that agent folder; refused when that folder, or the agent folder, is not the one previewed (a copy found changed once moved aside goes back under its name when nothing else is there). The new copy is written beside the folder under a hidden name first; nothing else changes, and a hidden copy the tool cannot put back or remove is left where it is and named.",
+        "description": "Update Pi Plugin: replace pluxy's copy of the provider plugin that the preview pinned, the pluxy-provider folder in the previewed agent folder, with the copy this tool carries, working through that agent folder; refused when that folder, or the agent folder, is not the one previewed (a copy found changed once moved aside goes back under its name when nothing else is there). The new copy is written beside the folder under a hidden name first; nothing else changes, and a hidden copy the tool cannot put back or remove is left where it is and named.",
         "effect": "write",
         "input_schema": {
           "type": "object",
@@ -409,7 +409,7 @@
       },
       {
         "id": "uninstall",
-        "description": "Uninstall Pi Plugin: take pluxy's CLIProxyAPI provider plugin out of the previewed settings.json and remove the pluxy-cliproxyapi-provider folder the preview pinned, working through the previewed agent folder (refused when that folder, or the agent folder, is not the one previewed, and a copy found changed once moved aside goes back under its name when nothing else is there; none when the preview found no copy of pluxy's, refused when one is there now), keeping the connection settings and everything else. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "description": "Uninstall Pi Plugin: take pluxy's provider plugin out of the previewed settings.json and remove the pluxy-provider folder the preview pinned, working through the previewed agent folder (refused when that folder, or the agent folder, is not the one previewed, and a copy found changed once moved aside goes back under its name when nothing else is there; none when the preview found no copy of pluxy's, refused when one is there now), keeping the connection settings and everything else. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",
         "input_schema": {
           "type": "object",
@@ -609,7 +609,7 @@
       },
       {
         "id": "clear",
-        "description": "Clear the Pi integration: take the values Apply wrote out of the previewed files, keeping the edits made since, put back an older app's plugin entry Apply replaced, and remove pluxy's plugin folder from the agent folder those files are in. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "description": "Clear the Pi integration: take the values Apply wrote out of the previewed files, keeping the edits made since, put back an older app's plugin entry Apply replaced, and remove pluxy's plugin folder (pluxy-provider, or the older pluxy-cliproxyapi-provider) from the agent folder those files are in. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",
         "input_schema": {
           "type": "object",

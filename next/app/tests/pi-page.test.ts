@@ -10,9 +10,9 @@ describe("selection", () => {
   test("linked files are the three files in the folder, selected one by one", () => {
     expect(selectionFor("links", "/home/p/.pi-stow/")).toEqual({
       targets: [
-        { file: "/home/p/.pi-stow/cliproxyapi.json" },
+        { file: "/home/p/.pi-stow/pluxy.json" },
         { file: "/home/p/.pi-stow/settings.json" },
-        { file: "/home/p/.pi-stow/cliproxyapi-models.json" },
+        { file: "/home/p/.pi-stow/pluxy-models.json" },
       ],
     });
   });

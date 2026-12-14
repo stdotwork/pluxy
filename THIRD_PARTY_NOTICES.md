@@ -171,7 +171,9 @@ The CLIProxyAPI provider extension for Pi, from
 version 1.4.25. `next/app-tools/pi-setup/adapter/` holds a reviewed and patched copy of it, with its
 own `LICENSE` and `package.json`, which `pluxy/pi-setup` writes into a Pi agent folder as a local Pi
 package. The old desktop app installed the original from npm; this repository carries the copy
-instead. Licence text, as it is in `next/app-tools/pi-setup/adapter/LICENSE`:
+instead. The copy goes by pluxy's names: the package `pluxy-pi-provider`, the provider `pluxy`,
+the files `pluxy.json` and `pluxy-models.json`, the command `/pluxy-refresh` and the `PLUXY_PI_*`
+variables. Licence text, as it is in `next/app-tools/pi-setup/adapter/LICENSE`:
 
 ~~~text
 MIT License

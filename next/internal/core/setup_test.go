@@ -154,8 +154,9 @@ func TestInspectClientStates(t *testing.T) {
 	})
 
 	t.Run("pi", func(t *testing.T) {
-		const settings, cfg, marker = ".pi/agent/settings.json", ".pi/agent/cliproxyapi.json", ".pi/agent/pluxy-cliproxyapi-provider/.pluxy-adapter.json"
-		const registered = `{"packages": ["./pluxy-cliproxyapi-provider"], "defaultProvider": "cliproxyapi", "defaultModel": "gpt-6.1-sol"}`
+		const settings, cfg, marker = ".pi/agent/settings.json", ".pi/agent/pluxy.json", ".pi/agent/pluxy-provider/.pluxy-adapter.json"
+		const registered = `{"packages": ["./pluxy-provider"], "defaultProvider": "pluxy", "defaultModel": "gpt-6.1-sol"}`
+		const oldNames = `{"packages": ["./pluxy-cliproxyapi-provider"], "defaultProvider": "cliproxyapi", "defaultModel": "gpt-6.1-sol"}`
 		run(t, inspectPi, []step{
 			{"no files", nil, nc},
 			{"adapter not listed", map[string]string{settings: `{"packages": ["npm:other"]}`}, nc},
@@ -169,6 +170,7 @@ func TestInspectClientStates(t *testing.T) {
 			{"empty settings file", map[string]string{settings: " "}, ref},
 			{"byte-order mark", map[string]string{settings: "\xEF\xBB\xBF" + registered}, ref},
 			{"key not text", map[string]string{settings: registered, cfg: `{"apiKey": 1}`}, ref},
+			{"set up under the names an earlier pluxy gave it", map[string]string{settings: oldNames, cfg: `{}`, ".pi/agent/cliproxyapi.json": `{"baseUrl": "http://127.0.0.1:8317", "apiKey": "sk"}`}, nu},
 		})
 	})
 
