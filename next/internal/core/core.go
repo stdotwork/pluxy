@@ -1157,13 +1157,12 @@ func (c *Core) shapeOf(extension string) *protocol.CredentialShape {
 }
 
 func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
-	if a.Credential == nil {
-		return a
+	if a.Credential != nil {
+		if signedIn := credentialShapeOf(s, a.Extension).SignInToken(*a.Credential); signedIn.Kind != a.Credential.Kind {
+			a.Credential = &signedIn
+		}
 	}
-	if signedIn := credentialShapeOf(s, a.Extension).SignInToken(*a.Credential); signedIn.Kind != a.Credential.Kind {
-		a.Credential = &signedIn
-	}
-	return c.extensionConfig(s, a.Extension).LoginDefaults(a, a.Credential.Kind)
+	return c.extensionConfig(s, a.Extension).AccountDefaults(a)
 }
 
 func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
@@ -1197,7 +1196,7 @@ func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 		a := r.Account
 		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
-		accounts = append(accounts, c.extensionConfig(s, r.Extension).LoginDefaults(a, r.Credential.Kind))
+		accounts = append(accounts, c.extensionConfig(s, r.Extension).AccountDefaults(a))
 	}
 	return accounts
 }

@@ -295,13 +295,13 @@
       "name": "extensions.\u003cid\u003e.model_alias",
       "type": "list",
       "default": [],
-      "about": "Other names for an extension's models, for each of its sign-in accounts: name, alias, and optionally fork, display_name and force_mapping."
+      "about": "Other names for an extension's models, for each of its accounts: name, alias, and optionally fork, display_name and force_mapping."
     },
     {
       "name": "extensions.\u003cid\u003e.excluded_models",
       "type": "list",
       "default": [],
-      "about": "Model name patterns no sign-in account of the extension serves."
+      "about": "Model name patterns no account of the extension serves."
     },
     {
       "name": "payload",
