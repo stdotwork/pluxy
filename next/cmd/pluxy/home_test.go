@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -130,11 +131,21 @@ func TestFindCoreOrder(t *testing.T) {
 			t.Errorf("app's core: %v offers a plain pluxy serve, which refuses here", err)
 		}
 		var out, errOut bytes.Buffer
-		code := runCLIWithInput([]string{"account", "list"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
-		if code != exitNotFound || out.Len() != 0 {
-			t.Errorf("account list: %d %q %q", code, out.String(), errOut.String())
+		code := runCLIWithInput([]string{"update"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
+		if strings.Contains(errOut.String(), "using the desktop app's pluxy") {
+			t.Errorf("update called the app's core: %d %q", code, errOut.String())
 		}
-		mustContain(t, "account list", errOut.String(), "pluxy's home for this terminal, "+filepath.Dir(h.homeCfg)+", has no pluxy", "to call it, run: pluxy account list --config "+h.appArg+".")
+		got, err := findCore(where{getenv: h.getenv, useApp: true})
+		if err != nil || got.config != h.appCfg || got.configFrom != fromApp || got.url != "http://127.0.0.1:18403" {
+			t.Errorf("useApp: %+v %v", got, err)
+		}
+		h.env["PLUXY_HOME"] = filepath.Dir(h.homeCfg)
+		if _, err := findCore(where{getenv: h.getenv, useApp: true}); err == nil {
+			t.Error("PLUXY_HOME names a home with no config, and the app's core was called")
+		}
+		delete(h.env, "PLUXY_HOME")
+		out.Reset()
+		errOut.Reset()
 		for _, c := range []struct {
 			args []string
 			want string
@@ -143,8 +154,8 @@ func TestFindCoreOrder(t *testing.T) {
 			{[]string{"account", "remove", "--", "-acct"}, "run: pluxy account remove --config " + h.appArg + " -- -acct."},
 		} {
 			errOut.Reset()
-			runCLIWithInput(c.args, strings.NewReader(""), &out, &errOut, h.getenv, false)
-			mustContain(t, strings.Join(c.args, " "), errOut.String(), c.want)
+			_, err := findCore(where{command: commandLine(&command{words: strings.Join(c.args[:2], " ")}, slices.DeleteFunc(slices.Clone(c.args[2:]), func(a string) bool { return a == "--" })), getenv: h.getenv})
+			mustContain(t, strings.Join(c.args, " "), err.Error(), c.want)
 		}
 	})
 	t.Run("pluxy's home from any folder", func(t *testing.T) {
@@ -896,6 +907,139 @@ func TestAFolderConfigIsNotRead(t *testing.T) {
 		code := runCLIWithInput([]string{"key", "management", "--show-key"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
 		if code != exitOK || strings.TrimSpace(out.String()) != "fake-env-key" || n.Load() != 0 {
 			t.Errorf("exit %d, out %q, stderr %q, %d requests", code, out.String(), errOut.String(), n.Load())
+		}
+	})
+}
+
+func fakeAppCore(t *testing.T, key string) (h *testHome, hits *atomic.Int32) {
+	t.Helper()
+	hits = new(atomic.Int32)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Write([]byte(`{"accounts":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	h = newTestHome(t)
+	emptyFolder(t)
+	writeConfig(t, h.appCfg, srv.Listener.Addr().(*net.TCPAddr).Port, key)
+	return h, hits
+}
+
+func TestTerminalCallsTheAppsCoreWhenItsHomeHasNone(t *testing.T) {
+	const key = "fake-app-core-key"
+	t.Run("the notice goes to standard error and the reply stays", func(t *testing.T) {
+		h, hits := fakeAppCore(t, key)
+		var out, errOut bytes.Buffer
+		code := runCLIWithInput([]string{"account", "list", "--json"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
+		if code != exitOK || hits.Load() == 0 {
+			t.Fatalf("account list --json: %d %q %q", code, out.String(), errOut.String())
+		}
+		if !json.Valid(out.Bytes()) || strings.Contains(out.String(), "desktop app") {
+			t.Errorf("stdout is not the reply alone: %q", out.String())
+		}
+		var notice struct {
+			Notice struct{ Code, Message string }
+		}
+		if err := json.Unmarshal(errOut.Bytes(), &notice); err != nil {
+			t.Fatalf("stderr is not one JSON object: %q", errOut.String())
+		}
+		mustContain(t, "notice", notice.Notice.Message, "using the desktop app's pluxy at http://127.0.0.1:", h.appCfg)
+		out.Reset()
+		errOut.Reset()
+		if code := runCLIWithInput([]string{"account", "list"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK {
+			t.Fatalf("account list: %d %q", code, errOut.String())
+		}
+		mustContain(t, "notice", errOut.String(), "pluxy: using the desktop app's pluxy at http://127.0.0.1:", "("+h.appCfg+")")
+		if n := strings.Count(errOut.String(), "\n"); n != 1 {
+			t.Errorf("the notice is %d lines: %q", n, errOut.String())
+		}
+	})
+	t.Run("--verbose names it once", func(t *testing.T) {
+		h, _ := fakeAppCore(t, key)
+		var out, errOut bytes.Buffer
+		if code := runCLIWithInput([]string{"status", "--verbose"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK {
+			t.Fatalf("status --verbose: %d %q", code, errOut.String())
+		}
+		mustContain(t, "verbose", errOut.String(), h.appCfg+" (the desktop app's core)")
+		if strings.Count(errOut.String(), "\n") != 1 {
+			t.Errorf("verbose said more than one line: %q", errOut.String())
+		}
+	})
+	t.Run("--config, --url and PLUXY_URL win and say nothing", func(t *testing.T) {
+		h, hits := fakeAppCore(t, key)
+		named := filepath.Join(t.TempDir(), "named.json")
+		other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{}`)) }))
+		defer other.Close()
+		writeConfig(t, named, other.Listener.Addr().(*net.TCPAddr).Port, "fake-named-key")
+		var out, errOut bytes.Buffer
+		if code := runCLIWithInput([]string{"status", "--config", named}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK || errOut.Len() != 0 || hits.Load() != 0 {
+			t.Errorf("--config: %d %q hits %d", code, errOut.String(), hits.Load())
+		}
+		h.env["PLUXY_URL"] = other.URL
+		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
+		errOut.Reset()
+		if code := runCLIWithInput([]string{"status"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK || errOut.Len() != 0 || hits.Load() != 0 {
+			t.Errorf("PLUXY_URL: %d %q hits %d", code, errOut.String(), hits.Load())
+		}
+	})
+	t.Run("a config in pluxy's home wins", func(t *testing.T) {
+		h, hits := fakeAppCore(t, key)
+		home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{}`)) }))
+		defer home.Close()
+		writeConfig(t, h.homeCfg, home.Listener.Addr().(*net.TCPAddr).Port, "fake-home-key")
+		var out, errOut bytes.Buffer
+		if code := runCLIWithInput([]string{"status"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK || errOut.Len() != 0 || hits.Load() != 0 {
+			t.Errorf("status: %d %q hits %d", code, errOut.String(), hits.Load())
+		}
+	})
+	t.Run("the app's core is not running", func(t *testing.T) {
+		h := newTestHome(t)
+		emptyFolder(t)
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := l.Addr().(*net.TCPAddr).Port
+		l.Close()
+		writeConfig(t, h.appCfg, port, key)
+		var out, errOut bytes.Buffer
+		code := runCLIWithInput([]string{"status"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
+		if code != exitUnreachable {
+			t.Errorf("status: %d %q", code, errOut.String())
+		}
+		mustContain(t, "not running", errOut.String(), "no core is listening at", "desktop app", "Start the desktop app")
+	})
+	t.Run("no app config, today's message", func(t *testing.T) {
+		h := newTestHome(t)
+		emptyFolder(t)
+		var out, errOut bytes.Buffer
+		code := runCLIWithInput([]string{"status"}, strings.NewReader(""), &out, &errOut, h.getenv, false)
+		if code != exitNotFound {
+			t.Errorf("status: %d %q", code, errOut.String())
+		}
+		mustContain(t, "no config", errOut.String(), "there is no config in pluxy's home, "+h.homeCfg)
+		if strings.Contains(errOut.String(), "desktop app") {
+			t.Errorf("names an app with no core: %q", errOut.String())
+		}
+	})
+	t.Run("serve, init and setup keep their own home", func(t *testing.T) {
+		h, hits := fakeAppCore(t, key)
+		var out, errOut bytes.Buffer
+		if code := initConfig([]string{"-port", "0"}, &out, &errOut, h.getenv); code != exitOK {
+			t.Fatalf("init: %d %q", code, errOut.String())
+		}
+		mustContain(t, "init", out.String(), "wrote "+h.homeCfg)
+		if hits.Load() != 0 {
+			t.Error("init called the app's core")
+		}
+		for _, c := range commands {
+			if (c.words == "setup" || c.words == "update") && !c.startsCore {
+				t.Errorf("%s must not take the app's core: it starts a core in this home", c.words)
+			}
 		}
 	})
 }

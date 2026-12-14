@@ -48,6 +48,8 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 		switch {
 		case t.urlFrom == fromConfig && t.configFrom == fromHome:
 			return fmt.Sprintf("no core is listening at %s, the address in %s. Start it with: pluxy serve, or check --url", unreach.URL, t.configName())
+		case t.urlFrom == fromConfig && t.configFrom == fromApp:
+			return fmt.Sprintf("no core is listening at %s, the address in the desktop app's config %s. Start the desktop app, which runs that core (or, without the app: pluxy serve -config %s), or check --url", unreach.URL, quoteArg(configPath), quoteArg(configPath))
 		case t.urlFrom == fromConfig:
 			return fmt.Sprintf("no core is listening at %s. Start one with: pluxy serve -config %s, or check --url", unreach.URL, quoteArg(configPath))
 		}
@@ -190,6 +192,14 @@ func printError(stderr io.Writer, asJSON bool, err error) {
 	}
 	code, msg := errorCode(err)
 	writeErrorJSON(stderr, map[string]any{"error": map[string]string{"code": code, "message": msg}})
+}
+
+func printAppCoreNotice(stderr io.Writer, asJSON bool, msg string) {
+	if asJSON {
+		writeErrorJSON(stderr, map[string]any{"notice": map[string]string{"code": "app_core", "message": msg}})
+		return
+	}
+	printError(stderr, false, errors.New(msg))
 }
 
 func writeErrorJSON(w io.Writer, v any) {

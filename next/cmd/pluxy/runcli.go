@@ -213,9 +213,12 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 	var err, notRunning error
 	urlGiven := *addr != "" || getenv("PLUXY_URL") != ""
 	if !cmd.noCore && !cmd.alone {
-		t, err = findCore(where{command: commandLine(cmd, pos), configFlag: *configPath, urlFlag: *addr, keyFlag: *key, urlSet: urlFlagSet, keySet: keyFlagSet, getenv: getenv, local: cmd.local})
+		t, err = findCore(where{command: commandLine(cmd, pos), configFlag: *configPath, urlFlag: *addr, keyFlag: *key, urlSet: urlFlagSet, keySet: keyFlagSet, getenv: getenv, local: cmd.local, useApp: !cmd.startsCore && !urlGiven})
 		if err == nil {
 			err = t.missingKey()
+		}
+		if err == nil && t.configFrom == fromApp && !*verbose {
+			printAppCoreNotice(stderr, *jsonOut, t.usingAppNotice())
 		}
 		if err != nil && cmd.startsCore && !urlGiven && (errors.As(err, new(noConfigError)) || t.notStarted) {
 			notRunning, err = err, nil
