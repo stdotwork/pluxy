@@ -210,7 +210,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		delete(l.failing, rec.ID)
 		got := loan{version: rec.Version, expires: lease.ExpiresAt, raw: raw}
 		if link.LongLived(lease.Kind, lease.ExpiresAt, now) {
-			got.key = &link.LentKey{ID: rec.ID, Extension: rec.Extension, Name: rec.Name(), Kind: lease.Kind, ExpiresAt: lease.ExpiresAt}
+			got.key = &link.LentKey{ID: rec.ID, Extension: rec.Extension, Name: rec.Name(), Kind: lease.Kind, ExpiresAt: lease.ExpiresAt, Print: link.Fingerprint(*lease)}
 		}
 		l.loans[rec.ID] = got
 		delete(l.retry, rec.ID)
