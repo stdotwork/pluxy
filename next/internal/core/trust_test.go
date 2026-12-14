@@ -950,8 +950,9 @@ func TestGitConsentDoesNotWaitForAPackageChange(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	path := os.Getenv("PATH")
 	h := startTrustCore(t, Options{})
-	t.Setenv("PATH", filepath.Dir(git))
+	t.Setenv("PATH", filepath.Dir(git)+string(os.PathListSeparator)+path)
 	t.Setenv(testGitFileEnv, "1")
 	body := installBody(t, map[string]any{"source": map[string]any{"kind": "git", "url": "file://" + filepath.ToSlash(repo)}})
 
