@@ -344,14 +344,28 @@ func TestConnectCrushSelectsTheModelAndLeavesTheListToCrush(t *testing.T) {
 	}
 }
 
+func TestDisconnectAToolPointedAtPluxyByHandSaysHowToStopIt(t *testing.T) {
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h, "aider-setup")
+	snip, _ := ClientSnippetFor("aider", connectURL, connectKey, "fake-gpt-1")
+	writeTestFile(t, filepath.Join(home, ".aider.conf.yml"), snip.Files[0].Content)
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/aider/disconnect", "")
+	want := "pluxy has nothing to undo for Aider: it never connected it. Aider points at pluxy through settings made outside pluxy; to stop that, change " + c.toolFilePath("aider") + " by hand"
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("disconnect Aider set up by hand = %d %s, want 409 saying %q", rec.Code, rec.Body, want)
+	}
+}
+
 func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
 	connectHome(t)
 	c, h := startConnectCore(t, servingCore)
 	for _, tc := range connectCases {
 		spec, _ := clientSpecByID(tc.tool)
 		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/disconnect", "")
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "keeps nothing to put back") {
-			t.Errorf("disconnect %s that pluxy never connected = %d %s, want 409 conflict", tc.tool, rec.Code, rec.Body)
+		want := "pluxy has nothing to undo for " + spec.name + ": it never connected it, so " + c.toolFilePath(tc.tool) + " stays as it is"
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), "by hand") {
+			t.Errorf("disconnect %s that pluxy never connected = %d %s, want 409 conflict saying %q", tc.tool, rec.Code, rec.Body, want)
 		}
 		if shown := c.toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
 			t.Errorf("toolFilePath(%s) = %q", tc.tool, shown)
