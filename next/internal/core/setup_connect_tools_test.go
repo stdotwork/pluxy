@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -176,7 +177,7 @@ func TestConnectWithNoServedModelTouchesNothing(t *testing.T) {
 	if keys := clientKeys(t, h); len(keys) != 1 {
 		t.Errorf("client keys after refused connects = %+v, want the one there was", keys)
 	}
-	for _, rel := range []string{".config/opencode", ".config/Claude-3p"} {
+	for _, rel := range []string{".config/opencode", path.Dir(claudeDesktopFile("x"))} {
 		if _, err := os.Stat(filepath.Join(home, filepath.FromSlash(rel))); !os.IsNotExist(err) {
 			t.Errorf("%s was made by a refused connect: %v", rel, err)
 		}
@@ -257,10 +258,20 @@ func TestConnectClaudeDesktopTakesOnlyClaudeModels(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil || reply.Model != "claude-sonnet-5-5" {
 		t.Fatalf("connect = %d %s", rec.Code, rec.Body)
 	}
-	b := readAll(t, home, []string{".config/Claude-3p/configLibrary/00000000-0000-4000-8000-000000831700.json"})
+	b := readAll(t, home, []string{claudeDesktopFile("configLibrary/00000000-0000-4000-8000-000000831700.json")})
 	if !strings.Contains(b, "claude-sonnet-5-5") || strings.Contains(b, "gpt-") {
 		t.Errorf("the gateway profile lists models other than the served Claude ones:\n%s", b)
 	}
+}
+
+func claudeDesktopFile(rel string) string {
+	switch runtime.GOOS {
+	case "windows":
+		return "AppData/Local/Claude-3p/" + rel
+	case "darwin":
+		return "Library/Application Support/Claude-3p/" + rel
+	}
+	return ".config/Claude-3p/" + rel
 }
 
 func TestDisconnectRemovesTheAddOnConnectInstalledAndKeepsOneYouInstalled(t *testing.T) {
@@ -403,7 +414,7 @@ func TestDisconnectAToolPluxyDidNotConnectNamesItsFile(t *testing.T) {
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), "by hand") {
 			t.Errorf("disconnect %s that pluxy never connected = %d %s, want 409 conflict saying %q", tc.tool, rec.Code, rec.Body, want)
 		}
-		if shown := c.toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, "/")) {
+		if shown := c.toolFilePath(tc.tool); shown == "" || (spec.display != "" && shown != spec.display && !strings.Contains(shown, string(filepath.Separator))) {
 			t.Errorf("toolFilePath(%s) = %q", tc.tool, shown)
 		}
 	}
@@ -596,8 +607,9 @@ func TestToolsEnvSettingRefusesWhatNoToolReads(t *testing.T) {
 			t.Errorf("PATCH /settings %s = %d %s, want 400 naming %q", body, rec.Code, rec.Body, want)
 		}
 	}
-	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{"CODEX_HOME":"/srv/codex"}}}`)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"CODEX_HOME":"/srv/codex"`) {
+	moved := strconvQuote(filepath.Join(t.TempDir(), "codex"))
+	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{"CODEX_HOME":`+moved+`}}}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"CODEX_HOME":`+moved) {
 		t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
 	}
 	rec = manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{}}}`)
@@ -755,7 +767,7 @@ func TestConnectClaudeDesktopSaysHowToNameAnotherProvidersModel(t *testing.T) {
 			t.Errorf("connect Claude Desktop with gpt-6.1-sol = %d %s, want 422 with %q", rec.Code, rec.Body, want)
 		}
 	}
-	if got := readAll(t, home, []string{".config/Claude-3p/claude_desktop_config.json"}); got != "" {
+	if got := readAll(t, home, []string{claudeDesktopFile("claude_desktop_config.json")}); got != "" {
 		t.Errorf("a refused connect wrote files:\n%s", got)
 	}
 	rec = manageCall(t, h, http.MethodPatch, "/accounts/acc-1", `{"model_alias":[{"name":"gpt-6.1-sol","alias":"claude-sonnet-5-mine","fork":true}]}`)
