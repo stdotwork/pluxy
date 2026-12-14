@@ -14,6 +14,7 @@ import (
 	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/next/format/internal/textdoc"
 	"github.com/stdotwork/pluxy/next/format/internal/videoinput"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -110,7 +111,8 @@ func invalid(msg string, args ...any) *llm.Error {
 
 func ParseRequest(body []byte) (llm.Request, error) {
 	var in chatRequest
-	if err := json.Unmarshal(body, &in); err != nil {
+	top, err := rawjson.DecodeObject(body, &in)
+	if err != nil {
 		return llm.Request{}, invalid("request body is not valid JSON: %v", err)
 	}
 	if in.Model == "" {
@@ -119,7 +121,6 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	if len(in.Messages) == 0 {
 		return llm.Request{}, invalid("messages must not be empty")
 	}
-	top := rawjson.Object(body)
 	req := llm.Request{
 		Model:       in.Model,
 		Stream:      in.Stream,
@@ -138,9 +139,9 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	}
 	if len(in.Stop) > 0 && !bytes.Equal(in.Stop, []byte("null")) {
 		var one string
-		if json.Unmarshal(in.Stop, &one) == nil {
+		if rawjson.Unmarshal(in.Stop, &one) == nil {
 			req.Options.Stop = []string{one}
-		} else if err := json.Unmarshal(in.Stop, &req.Options.Stop); err != nil {
+		} else if err := rawjson.Unmarshal(in.Stop, &req.Options.Stop); err != nil {
 			return llm.Request{}, invalid("stop must be a string or a list of strings")
 		}
 	}
@@ -182,7 +183,7 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	}
 	if rawN, ok := top["n"]; ok && !bytes.Equal(bytes.TrimSpace(rawN), []byte("null")) {
 		var n int
-		if json.Unmarshal(rawN, &n) == nil && n >= 1 {
+		if rawjson.Unmarshal(rawN, &n) == nil && n >= 1 {
 			modelled = rawjson.With(modelled, "n")
 			req.Options.CandidateCount = n
 		}
@@ -215,10 +216,10 @@ func ParseRequest(body []byte) (llm.Request, error) {
 
 func parseTool(raw json.RawMessage, path string) (llm.Tool, error) {
 	var t chatTool
-	if err := json.Unmarshal(raw, &t); err != nil {
+	m, err := rawjson.DecodeValidObject(raw, &t)
+	if err != nil {
 		return llm.Tool{}, err
 	}
-	m := rawjson.Object(raw)
 	if t.Type != "function" {
 		return llm.Tool{Type: llm.ToolNative, Origin: &llm.Origin{Format: format, Path: path, Raw: append(json.RawMessage(nil), raw...)}}, nil
 	}
@@ -239,7 +240,7 @@ type chatAllowedTool struct {
 
 func parseToolChoice(raw json.RawMessage) *llm.ToolChoice {
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if rawjson.Unmarshal(raw, &s) == nil {
 		switch s {
 		case llm.ToolChoiceAuto, llm.ToolChoiceNone, llm.ToolChoiceRequired:
 			return &llm.ToolChoice{Mode: s}
@@ -256,7 +257,7 @@ func parseToolChoice(raw json.RawMessage) *llm.ToolChoice {
 			Tools []chatAllowedTool `json:"tools"`
 		} `json:"allowed_tools"`
 	}
-	if json.Unmarshal(raw, &o) != nil {
+	if rawjson.Unmarshal(raw, &o) != nil {
 		return nil
 	}
 	if o.Type == "allowed_tools" {
@@ -300,7 +301,7 @@ func parseResponseFormat(raw json.RawMessage) *llm.ResponseFormat {
 			Strict      *bool           `json:"strict"`
 		} `json:"json_schema"`
 	}
-	if json.Unmarshal(raw, &o) != nil {
+	if rawjson.Unmarshal(raw, &o) != nil {
 		return nil
 	}
 	switch o.Type {
@@ -318,10 +319,10 @@ func parseResponseFormat(raw json.RawMessage) *llm.ResponseFormat {
 
 func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 	var m chatMessage
-	if err := json.Unmarshal(raw, &m); err != nil {
+	obj, err := rawjson.DecodeValidObject(raw, &m)
+	if err != nil {
 		return nil, err
 	}
-	obj := rawjson.Object(raw)
 	switch m.Role {
 	case llm.RoleSystem, llm.RoleDeveloper, llm.RoleUser, llm.RoleAssistant:
 	case "tool":
@@ -357,7 +358,7 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 		}
 		if text == "" {
 			field = llm.ReasoningFieldReasoning
-			if json.Unmarshal(m.Reasoning, &text) != nil {
+			if rawjson.Unmarshal(m.Reasoning, &text) != nil {
 				text = ""
 			}
 		}
@@ -380,13 +381,13 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 		var head struct {
 			Type string `json:"type"`
 		}
-		if err := json.Unmarshal(rawCall, &head); err != nil {
+		if err := rawjson.Unmarshal(rawCall, &head); err != nil {
 			return nil, err
 		}
 		switch head.Type {
 		case "", "function":
 			var tc chatToolCall
-			if err := json.Unmarshal(rawCall, &tc); err != nil {
+			if err := rawjson.Unmarshal(rawCall, &tc); err != nil {
 				return nil, err
 			}
 			fn := rawjson.Rest(rawjson.Object(co["function"]), "name", "arguments")
@@ -394,7 +395,7 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 				Origin: rawjson.Origin(format, cp, co, []string{"id", "type", "function"}, map[string]json.RawMessage{"function": fn})})
 		case "custom":
 			var tc customToolCall
-			if err := json.Unmarshal(rawCall, &tc); err != nil {
+			if err := rawjson.Unmarshal(rawCall, &tc); err != nil {
 				return nil, err
 			}
 			cu := rawjson.Rest(rawjson.Object(co["custom"]), "name", "input")
@@ -411,25 +412,27 @@ func parseContent(raw json.RawMessage, path string) (parts []llm.Part, textConte
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return nil, false, nil
 	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if s == "" {
-			return nil, true, nil
+	if text := jsonscan.Trim(raw); jsonscan.IsString(text) {
+		s, ok := jsonscan.Unquote(text)
+		if ok || rawjson.Unmarshal(raw, &s) == nil {
+			if s == "" {
+				return nil, true, nil
+			}
+			return []llm.Part{{Type: llm.PartText, Text: s}}, true, nil
 		}
-		return []llm.Part{{Type: llm.PartText, Text: s}}, true, nil
 	}
 	var rawParts []json.RawMessage
-	if err := json.Unmarshal(raw, &rawParts); err != nil {
+	if err := rawjson.Unmarshal(raw, &rawParts); err != nil {
 		return nil, false, fmt.Errorf("content must be a string or a list of parts")
 	}
 	parts = make([]llm.Part, 0, len(rawParts))
 	for i, rp := range rawParts {
 		var p chatPart
-		if err := json.Unmarshal(rp, &p); err != nil {
+		obj, err := rawjson.DecodeValidObject(rp, &p)
+		if err != nil {
 			return nil, false, err
 		}
 		pp := fmt.Sprintf("%s[%d]", path, i)
-		obj := rawjson.Object(rp)
 		switch {
 		case p.Type == "text":
 			parts = append(parts, llm.Part{Type: llm.PartText, Text: p.Text, Origin: rawjson.Origin(format, pp, obj, []string{"type", "text"}, nil)})

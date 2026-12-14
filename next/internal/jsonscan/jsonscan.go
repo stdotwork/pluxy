@@ -123,12 +123,14 @@ func eachElement(data []byte, each func(start, end int)) bool {
 	}
 }
 
-func members(data []byte) []Member {
+func members(data []byte) []Member { return AppendMembers(nil, data) }
+
+func AppendMembers(dst []Member, data []byte) []Member {
 	i := skipSpace(data, 0)
 	if i >= len(data) || data[i] != '{' {
-		return nil
+		return dst
 	}
-	var ms []Member
+	ms := dst
 	for i = skipSpace(data, i+1); i < len(data) && data[i] == '"'; {
 		kEnd := skipString(data, i)
 		key := data[i:kEnd:kEnd]

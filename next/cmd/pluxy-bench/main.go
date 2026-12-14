@@ -151,6 +151,7 @@ func runMain() error {
 		proxyPIDFlag       = flag.Int("proxy-pid", 0, "PID of -proxy-url process for Linux footprint measurement")
 		proxyMsgModelFlag  = flag.String("proxy-model-messages", "bench-messages", "model name for Messages pass-through scenarios")
 		proxyChatModelFlag = flag.String("proxy-model-chat", "bench-chat", "model name for Chat translation scenarios")
+		proxyClaudeFlag    = flag.String("proxy-model-claude", "claude-sonnet-4-6", "model name for the Claude scenarios, which pluxy serves with its Claude extension")
 		mockAddrFlag       = flag.String("mock-addr", "127.0.0.1:0", "listen address for the mock upstream")
 		checkFlag          = flag.Bool("check", false, "run CI regression gate check against budget.go")
 		scenariosFlag      = flag.String("scenarios", "", "comma-separated subset of scenarios to run; large-reply, large-reply-translate, first-burst and idle-burst run only when named here")
@@ -218,7 +219,7 @@ func runMain() error {
 		return nil
 	} else if *scenariosFlag != "" {
 		if !*checkFlag {
-			optIn := optInScenarios(*replyMBFlag, *bodyKBFlag)
+			optIn := append(optInScenarios(*replyMBFlag, *bodyKBFlag), claudeScenarios(*bodyKBFlag, setFlags["requests"], *requestsFlag)...)
 			applyTimingOverrides(optIn, setFlags, *ttftFlag, *chunksFlag, *intervalFlag, *latencyFlag)
 			specs = append(specs, optIn...)
 		}
@@ -279,6 +280,13 @@ func runMain() error {
 		}
 		footprint.BinarySizes = sizes
 
+		var claudeManifest string
+		if slices.ContainsFunc(specs, func(s ScenarioSpec) bool { return s.Claude }) {
+			if claudeManifest, err = buildClaudeExtension(nextRoot, binDir); err != nil {
+				return err
+			}
+		}
+
 		cfgDir, err := os.MkdirTemp("", "pluxy-bench-cfg-")
 		if err != nil {
 			return err
@@ -316,6 +324,8 @@ func runMain() error {
 			manifestPath: filepath.Join(binDir, "pluxy-extension.json"),
 			mockBaseURL:  mock.BaseURL(),
 			scratchDir:   cfgDir,
+			claude:       claudeManifest,
+			claudeModel:  *proxyClaudeFlag,
 		}
 
 		select {
@@ -345,7 +355,10 @@ func runMain() error {
 		proxyFirst := r%2 == 1
 		for sIdx, spec := range specs {
 			model := *proxyMsgModelFlag
-			if spec.Translate {
+			switch {
+			case spec.Claude:
+				model = *proxyClaudeFlag
+			case spec.Translate:
 				model = *proxyChatModelFlag
 			}
 			var remove func()
@@ -1128,6 +1141,42 @@ func writeCoreConfig(cfgPath, manifestPath, mockBaseURL string) (string, error) 
 }
 
 func writeCoreConfigWithIdleStop(cfgPath, manifestPath, mockBaseURL string, idleStopMS int64) (string, error) {
+	extension := map[string]any{
+		"manifest": manifestPath,
+		"accounts": []any{
+			map[string]any{
+				"id":     "bench-messages",
+				"models": []string{"bench-messages"},
+				"settings": map[string]any{
+					"base_url": mockBaseURL,
+					"wire_api": "messages",
+				},
+				"credential": map[string]any{
+					"kind":    "api_key",
+					"api_key": benchUpstreamKey,
+				},
+			},
+			map[string]any{
+				"id":     "bench-chat",
+				"models": []string{"bench-chat"},
+				"settings": map[string]any{
+					"base_url": mockBaseURL,
+					"wire_api": "chat",
+				},
+				"credential": map[string]any{
+					"kind":    "api_key",
+					"api_key": benchUpstreamKey,
+				},
+			},
+		},
+	}
+	if idleStopMS > 0 {
+		extension["idle_stop_ms"] = idleStopMS
+	}
+	return writeCoreConfigFor(cfgPath, extension)
+}
+
+func writeCoreConfigFor(cfgPath string, extension map[string]any) (string, error) {
 	mgmt := make([]byte, 16)
 	if _, err := rand.Read(mgmt); err != nil {
 		return "", err
@@ -1138,38 +1187,7 @@ func writeCoreConfigWithIdleStop(cfgPath, manifestPath, mockBaseURL string, idle
 		"client_keys":    []string{benchClientKey},
 		"management_key": key,
 		"packages":       map[string]any{"dir": filepath.Join(filepath.Dir(cfgPath), "packages")},
-		"extension": map[string]any{
-			"manifest": manifestPath,
-			"accounts": []any{
-				map[string]any{
-					"id":     "bench-messages",
-					"models": []string{"bench-messages"},
-					"settings": map[string]any{
-						"base_url": mockBaseURL,
-						"wire_api": "messages",
-					},
-					"credential": map[string]any{
-						"kind":    "api_key",
-						"api_key": benchUpstreamKey,
-					},
-				},
-				map[string]any{
-					"id":     "bench-chat",
-					"models": []string{"bench-chat"},
-					"settings": map[string]any{
-						"base_url": mockBaseURL,
-						"wire_api": "chat",
-					},
-					"credential": map[string]any{
-						"kind":    "api_key",
-						"api_key": benchUpstreamKey,
-					},
-				},
-			},
-		},
-	}
-	if idleStopMS > 0 {
-		cfg["extension"].(map[string]any)["idle_stop_ms"] = idleStopMS
+		"extension":      extension,
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

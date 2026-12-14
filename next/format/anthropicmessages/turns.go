@@ -3,6 +3,7 @@ package anthropicmessages
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/stdotwork/pluxy/next/format/internal/rawjson"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/format/internal/models"
@@ -17,11 +18,11 @@ const (
 
 func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := rawjson.Unmarshal(body, &m); err != nil {
 		return nil, nil, err
 	}
 	var raw []json.RawMessage
-	if json.Unmarshal(m["messages"], &raw) != nil {
+	if rawjson.Unmarshal(m["messages"], &raw) != nil {
 		return body, nil, nil
 	}
 	msgs := make([]*outMessage, 0, len(raw))
@@ -30,17 +31,17 @@ func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		}
-		if json.Unmarshal(r, &msg) != nil {
+		if rawjson.Unmarshal(r, &msg) != nil {
 			return body, nil, nil
 		}
 		om := &outMessage{role: msg.Role, raw: r, path: fmt.Sprintf("messages[%d]", i)}
 		var s string
-		if json.Unmarshal(msg.Content, &s) == nil {
+		if rawjson.Unmarshal(msg.Content, &s) == nil {
 			if s != "" {
 				om.content = []json.RawMessage{textBlock(s)}
 				om.paths = []string{om.path + ".content"}
 			}
-		} else if json.Unmarshal(msg.Content, &om.content) == nil {
+		} else if rawjson.Unmarshal(msg.Content, &om.content) == nil {
 			for j := range om.content {
 				om.paths = append(om.paths, fmt.Sprintf("%s.content[%d]", om.path, j))
 			}
@@ -62,15 +63,15 @@ func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 			continue
 		}
 		fields := map[string]json.RawMessage{}
-		_ = json.Unmarshal(om.raw, &fields)
-		fields["role"], _ = json.Marshal(om.role)
-		fields["content"], _ = json.Marshal(om.content)
-		list[i], _ = json.Marshal(fields)
+		_ = rawjson.Unmarshal(om.raw, &fields)
+		fields["role"], _ = rawjson.Marshal(om.role)
+		fields["content"], _ = rawjson.Marshal(om.content)
+		list[i], _ = rawjson.Marshal(fields)
 	}
-	if m["messages"], err = json.Marshal(list); err != nil {
+	if m["messages"], err = rawjson.Marshal(list); err != nil {
 		return nil, nil, err
 	}
-	out2, err := json.Marshal(m)
+	out2, err := rawjson.Marshal(m)
 	return out2, e.losses, err
 }
 
@@ -143,7 +144,6 @@ func pausedOnServerTool(m *outMessage) bool {
 
 type blockFields struct {
 	Type      string          `json:"type"`
-	Text      *string         `json:"text"`
 	ID        string          `json:"id"`
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"`
@@ -151,14 +151,14 @@ type blockFields struct {
 
 func readBlock(b json.RawMessage) blockFields {
 	var f blockFields
-	_ = json.Unmarshal(b, &f)
+	_ = rawjson.Unmarshal(b, &f)
 	return f
 }
 
 func blockType(b json.RawMessage) string { return readBlock(b).Type }
 
 func textBlock(s string) json.RawMessage {
-	b, _ := json.Marshal(map[string]string{"type": "text", "text": s})
+	b, _ := rawjson.Marshal(map[string]string{"type": "text", "text": s})
 	return b
 }
 
@@ -214,7 +214,7 @@ func (e *encoder) unanswered(call *outMessage, answered map[string]bool) []json.
 		if f.Type != "tool_use" || f.ID == "" || answered[f.ID] {
 			continue
 		}
-		r, _ := json.Marshal(map[string]any{"type": "tool_result", "tool_use_id": f.ID, "is_error": true, "content": interruptedResult})
+		r, _ := rawjson.Marshal(map[string]any{"type": "tool_result", "tool_use_id": f.ID, "is_error": true, "content": interruptedResult})
 		results = append(results, r)
 		path := call.path
 		if j < len(call.paths) && call.paths[j] != "" {
@@ -280,14 +280,14 @@ func (e *encoder) pairRun(prev *outMessage, run []*outMessage) []*outMessage {
 
 func resultText(content json.RawMessage) []json.RawMessage {
 	var s string
-	if json.Unmarshal(content, &s) == nil {
+	if rawjson.Unmarshal(content, &s) == nil {
 		if strings.TrimSpace(s) == "" {
 			return nil
 		}
 		return []json.RawMessage{textBlock(s)}
 	}
 	var list []map[string]json.RawMessage
-	if json.Unmarshal(content, &list) != nil {
+	if rawjson.Unmarshal(content, &list) != nil {
 		return nil
 	}
 	var out []json.RawMessage
@@ -295,7 +295,7 @@ func resultText(content json.RawMessage) []json.RawMessage {
 		if _, ok := b["type"]; !ok {
 			b["type"] = json.RawMessage(`"text"`)
 		}
-		raw, _ := json.Marshal(b)
+		raw, _ := rawjson.Marshal(b)
 		if blank(raw) {
 			continue
 		}
@@ -305,7 +305,11 @@ func resultText(content json.RawMessage) []json.RawMessage {
 }
 
 func blank(b json.RawMessage) bool {
-	f := readBlock(b)
+	var f struct {
+		Type string  `json:"type"`
+		Text *string `json:"text"`
+	}
+	_ = rawjson.Unmarshal(b, &f)
 	return f.Type == "text" && (f.Text == nil || strings.TrimSpace(*f.Text) == "")
 }
 

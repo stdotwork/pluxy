@@ -194,6 +194,7 @@ type ScenarioSpec struct {
 	Name        string
 	Stream      bool
 	Translate   bool
+	Claude      bool
 	Concurrency int
 	Requests    int
 	Duration    time.Duration
@@ -279,11 +280,17 @@ func RunSide(
 	mock *MockServer,
 ) (SideRunResult, error) {
 	useChat := !isProxy && spec.Translate
+	if spec.Claude {
+		useChat = isProxy && spec.Translate
+	}
 	var tmpl *RequestTemplate
 	var err error
-	if useChat {
+	switch {
+	case spec.Claude:
+		tmpl, err = BuildAgentTemplate(useChat, model, spec.Stream, spec.BodyKB, spec.ReplyBytes)
+	case useChat:
 		tmpl, err = BuildChatTemplate(model, spec.Stream, spec.BodyKB, spec.ReplyBytes)
-	} else {
+	default:
 		tmpl, err = BuildMessagesTemplate(model, spec.Stream, spec.BodyKB, spec.ReplyBytes)
 	}
 	if err != nil {

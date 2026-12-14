@@ -117,7 +117,8 @@ func FuzzUnmarshalMatchesEncodingJSON(f *testing.F) {
 
 func compare(t *testing.T, data []byte) {
 	t.Helper()
-	got, want := targets(), targets()
+	got, inObject, want := targets(), targets(), targets()
+	wantMembers, wantObject := Object(data)
 	for i := range got {
 		gerr := Unmarshal(data, got[i])
 		werr := json.Unmarshal(data, want[i])
@@ -126,6 +127,27 @@ func compare(t *testing.T, data []byte) {
 		}
 		if g, w := dump(got[i]), dump(want[i]); g != w {
 			t.Fatalf("Unmarshal(%q, %T) = %s, json.Unmarshal gives %s", data, got[i], g, w)
+		}
+		members, isObject, oerr := UnmarshalObject(data, inObject[i])
+		if errText(oerr) != errText(werr) {
+			t.Fatalf("UnmarshalObject(%q, %T) error %q, json.Unmarshal %q", data, got[i], errText(oerr), errText(werr))
+		}
+		if g, w := dump(inObject[i]), dump(want[i]); g != w {
+			t.Fatalf("UnmarshalObject(%q, %T) = %s, json.Unmarshal gives %s", data, got[i], g, w)
+		}
+		if isObject != wantObject || !reflect.DeepEqual(members, wantMembers) {
+			t.Fatalf("UnmarshalObject(%q) members %v, %v; Object gives %v, %v", data, members, isObject, wantMembers, wantObject)
+		}
+		if !json.Valid(data) {
+			continue
+		}
+		valid := targets()
+		members, isObject, verr := UnmarshalValidObject(data, valid[i])
+		if errText(verr) != errText(werr) || dump(valid[i]) != dump(want[i]) {
+			t.Fatalf("UnmarshalValidObject(%q, %T) = %s, %q; json.Unmarshal gives %s, %q", data, got[i], dump(valid[i]), errText(verr), dump(want[i]), errText(werr))
+		}
+		if isObject != wantObject || len(members) != len(wantMembers) || (len(members) > 0 && !reflect.DeepEqual(members, wantMembers)) {
+			t.Fatalf("UnmarshalValidObject(%q) members %v, %v; Object gives %v, %v", data, members, isObject, wantMembers, wantObject)
 		}
 	}
 }
