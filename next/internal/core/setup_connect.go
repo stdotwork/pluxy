@@ -594,8 +594,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, fileError(err)
 	}
 	if rec == nil {
-		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("pluxy did not connect %s, so it keeps nothing to put back: change %s by hand", client.Name, c.toolFilePath(id))}
+		return management.ClientConnection{}, c.nothingToUndo(ctx, id, client.Name)
 	}
 	if rec.Format < toolRecordFormat {
 		if err := c.carryOverOrExplain(ctx, id, client.Name); err != nil {
@@ -656,6 +655,18 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	c.setup.refreshClient(ctx, id, home, coreURL)
 	reply.Client = c.clientNow(ctx, id, home, coreURL)
 	return reply, nil
+}
+
+func (c *Core) nothingToUndo(ctx context.Context, id, name string) error {
+	why := fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it, so %s stays as it is", name, c.toolFilePath(id))
+	listen, tlsEnable := c.setupCoreTarget()
+	if spec, ok := clientSpecByID(id); ok {
+		if _, state := c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)); state == stateConfigured {
+			why = fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it. %s points at pluxy through settings made outside pluxy; to stop that, change %s by hand",
+				name, name, c.toolFilePath(id))
+		}
+	}
+	return &editError{http.StatusConflict, "conflict", why}
 }
 
 func (c *Core) removeAddon(tool string) {

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/stdotwork/pluxy/next/internal/events"
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
@@ -220,13 +221,34 @@ func (c *Core) TestClient(ctx context.Context, tool, keyID, model string) (manag
 	if ok {
 		replyText := extractToolTestReply(api, rec.body.Bytes())
 		replyText = protocol.RemovePieces(replyText, key)
-		res.Reply = truncateRunes(strings.TrimSpace(replyText), toolTestReplyLimit)
+		res.Reply = cutAtWord(strings.TrimSpace(replyText), toolTestReplyLimit)
 	} else {
 		errText := extractToolTestError(status, rec.body.Bytes())
 		errText = protocol.RemovePieces(scrub.Text(errText), key)
-		res.Error = truncateRunes(strings.TrimSpace(errText), toolTestErrorLimit)
+		res.Error = cutAtWord(strings.TrimSpace(errText), toolTestErrorLimit)
 	}
 	return res, nil
+}
+
+func cutAtWord(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	cut := r[:n]
+	if i := lastSpace(cut); i > n/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRightFunc(string(cut), func(c rune) bool { return unicode.IsSpace(c) || unicode.IsPunct(c) }) + "…"
+}
+
+func lastSpace(r []rune) int {
+	for i := len(r) - 1; i >= 0; i-- {
+		if unicode.IsSpace(r[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 const toolTestRecordWait = 2 * time.Second
