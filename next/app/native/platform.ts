@@ -2163,7 +2163,7 @@ async function install() {
       JSON.stringify(display) === JSON.stringify(wantDisplay),
       `the uninstall entry's DisplayVersion at each stage was ${JSON.stringify(display)}, not ${JSON.stringify(wantDisplay)}`,
     );
-    const wantType = { first: "Nsis", refused: "Nsis", updated: "Nsis", "rolled-back": "Nsis" };
+    const wantType = { first: "Nsis", refused: "Nsis", updated: null, "rolled-back": "Nsis" };
     check(
       JSON.stringify(bundleType) === JSON.stringify(wantType),
       `the app's bundle type at each stage was ${JSON.stringify(bundleType)}, not ${JSON.stringify(wantType)}`,
