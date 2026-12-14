@@ -14,6 +14,7 @@ import { Icon } from "../icons";
 import {
   Phases,
   ProviderMark,
+  providerName,
   refreshWord,
   StaleNotice,
   StatePane,
@@ -362,6 +363,36 @@ function ToolsSkeleton() {
   );
 }
 
+export function ModelOptions(props: {
+  models: readonly string[];
+  groups?: readonly { extension: string; models: readonly string[] }[];
+  selected?: string;
+}) {
+  const groups = props.groups ?? [];
+  return (
+    <>
+      {props.selected && !props.models.includes(props.selected) && (
+        <option value={props.selected}>{props.selected}</option>
+      )}
+      {groups.length > 1
+        ? groups.map((g) => (
+            <optgroup key={g.extension} label={providerName(g.extension)}>
+              {g.models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </optgroup>
+          ))
+        : props.models.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+    </>
+  );
+}
+
 export function Steps(props: {
   client: SetupClient;
   made: MadeKeys;
@@ -472,14 +503,7 @@ export function Steps(props: {
                 value={data.model ?? ""}
                 onChange={(e) => props.onModel(e.currentTarget.value)}
               >
-                {data.model && !data.models?.includes(data.model) && (
-                  <option value={data.model}>{data.model}</option>
-                )}
-                {data.models?.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
+                <ModelOptions models={data.models ?? []} groups={data.model_groups} selected={data.model} />
               </select>
               <span class="muted">{t("modelWhy", { tool })}</span>
             </label>

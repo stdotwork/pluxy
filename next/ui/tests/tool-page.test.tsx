@@ -624,7 +624,7 @@ test("unknown tool id shows the not-found pane with a link back to Tools", async
   expect(attribute(back, "href")).toBe("#/tools");
 });
 
-test("the model select groups the pool's chat models by provider", async () => {
+test("the model selects group the pool's chat models by provider", async () => {
   const w = world({
     models: ["claude-sonnet-4-5", "grok-4", "gpt-6.1-sol"],
     groups: [
@@ -634,9 +634,13 @@ test("the model select groups the pool's chat models by provider", async () => {
     ],
   });
   const m = await open("#/tools/claude-code", w);
-  const groups = descend(m.root).filter((n) => n.localName === "optgroup");
-  expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
-  expect(groups[2]?.textContent).toBe("grok-4");
+  const selects = all(m.root, "select");
+  expect(selects).toHaveLength(2);
+  for (const select of selects) {
+    const groups = descend(select).filter((n) => n.localName === "optgroup");
+    expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
+    expect(groups[2]?.textContent).toBe("grok-4");
+  }
 });
 
 test("changes list shows the client's moved config path when its folder was moved", async () => {

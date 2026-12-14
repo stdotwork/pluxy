@@ -60,6 +60,7 @@ function world(
     used?: Record<string, number>;
     scanned?: boolean;
     models?: string[];
+    groups?: { extension: string; models: string[] }[];
     versioned?: boolean;
   } = {},
 ) {
@@ -118,6 +119,7 @@ function world(
           note: id === "codex" ? "Codex reads this at start." : undefined,
           model: asked,
           models,
+          model_groups: init.groups,
         },
       };
     }
@@ -1322,6 +1324,21 @@ test("Steps with no key of the tool's name still says Make key, with no warning"
   expect(hasButton(m.root, "Make key")).toBe(true);
   expect(m.text()).not.toContain("already has a key");
   expect(hasButton(m.root, "Make another key")).toBe(false);
+});
+
+test("Steps groups the pool's chat models by provider when multiple providers serve models", async () => {
+  const w = world({
+    models: ["claude-sonnet-4-6", "gpt-6.1-sol", "grok-4"],
+    groups: [
+      { extension: "pluxy/claude", models: ["claude-sonnet-4-6"] },
+      { extension: "pluxy/codex", models: ["gpt-6.1-sol"] },
+      { extension: "pluxy/xai", models: ["grok-4"] },
+    ],
+  });
+  const m = await w.mount(<StepsHost client={CLAUDE} />);
+  const groups = descend(m.root).filter((n) => n.localName === "optgroup");
+  expect(groups.map((g) => attribute(g, "label"))).toEqual(["Claude", "ChatGPT (Codex)", "Grok (xAI)"]);
+  expect(groups[2]?.textContent).toBe("grok-4");
 });
 
 test("Show key, in a key's menu, shows the key with Copy", async () => {
