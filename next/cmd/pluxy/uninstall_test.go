@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,7 @@ type fakeCore struct {
 	packages  []string
 	refuse    map[string]string
 	stoppable bool
+	addons    map[string]string
 }
 
 func (f *fakeCore) log(call string) {
@@ -86,6 +88,9 @@ func (f *fakeCore) handler() http.Handler {
 				return
 			}
 			_ = os.Remove(filepath.Join(f.home, "state", "tools", tool+".json"))
+			f.mu.Lock()
+			f.packages = slices.DeleteFunc(f.packages, func(id string) bool { return id == f.addons[tool] })
+			f.mu.Unlock()
 			json.NewEncoder(w).Encode(management.ClientConnection{
 				Client: management.SetupClient{ID: tool, Name: tool},
 				Files:  []management.ClientConnectionFile{{Path: "~/." + tool + "/settings.json", Change: management.ClientFileRestored}},
@@ -426,5 +431,30 @@ func TestStopCommand(t *testing.T) {
 	errb.Reset()
 	if code := runCLIWithInput([]string{"stop", "--config", config}, strings.NewReader(""), &out, &errb, getenv, false); code != exitUnreachable {
 		t.Errorf("stop with nothing running: exit %d\n%s%s", code, out.String(), errb.String())
+	}
+}
+
+func TestUninstallSaysItRemovedEachExtensionItsPlanCounted(t *testing.T) {
+	noService(t)
+	f, config := runningCore(t, "")
+	f.packages = append(f.packages, "pluxy/claude-code")
+	f.addons = map[string]string{"claude-code": "pluxy/claude-code"}
+	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "remove its 3 extensions, with their data") {
+		t.Fatalf("the plan does not count 3 extensions:\n%s", out)
+	}
+	if n := strings.Count(out, "Removed the extension "); n != 3 {
+		t.Errorf("the plan counted 3 extensions and the result names %d:\n%s", n, out)
+	}
+	for _, id := range []string{"pluxy/claude-code", "acme/one", "acme/two"} {
+		if !strings.Contains(out, "Removed the extension "+id+"\n") {
+			t.Errorf("output lacks the removal of %s:\n%s", id, out)
+		}
+	}
+	if strings.Contains(strings.Join(f.called(), "\n"), "DELETE /packages/pluxy/claude-code") {
+		t.Errorf("uninstall removed the add-on again after putting Claude Code back removed it:\n%s", strings.Join(f.called(), "\n"))
 	}
 }
