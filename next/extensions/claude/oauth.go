@@ -34,16 +34,18 @@ const scopes = "user:profile user:inference user:sessions:claude_code user:mcp_s
 const renewAhead = time.Hour
 
 var loginMethods = []protocol.LoginMethod{
-	{Method: "subscription", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "Claude subscription", Inputs: []protocol.LoginInput{
+	{Method: "subscription", Kind: protocol.LoginBrowser, Access: protocol.AccessSubscription, Label: "Claude subscription", About: "Sign in to Claude Pro or Max in your browser.", Inputs: []protocol.LoginInput{
 		{Name: sdk.CallbackPortInput, Label: "Callback port", Optional: true},
 	}},
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Access: protocol.AccessKey, Label: "API key", Inputs: []protocol.LoginInput{
 		{Name: "api_key", Label: "Anthropic API key", Secret: true},
 		{Name: "base_url", Label: "Address, for an Anthropic-compatible service; leave empty for Anthropic", Optional: true},
 	}},
-	{Method: "setup_token", Kind: protocol.LoginAPIKey, Access: protocol.AccessSubscription, Label: "Setup token", Inputs: []protocol.LoginInput{
-		{Name: "setup_token", Label: "Token from claude setup-token", Secret: true},
-	}},
+	{Method: "setup_token", Kind: protocol.LoginAPIKey, Access: protocol.AccessSubscription, Label: "Claude subscription, with a token",
+		About: "For a computer with no browser: run claude setup-token on a computer where you can sign in, and paste the token it prints. It uses your subscription, like signing in.",
+		Inputs: []protocol.LoginInput{
+			{Name: "setup_token", Label: "Token from claude setup-token", Secret: true},
+		}},
 }
 
 func login(ctx context.Context, call sdk.LoginCall, s *sdk.LoginSession) (*protocol.Grant, error) {

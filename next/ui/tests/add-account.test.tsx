@@ -401,6 +401,41 @@ test("a way that declares its access is grouped by it, whatever it is pasted as"
   ]);
 });
 
+test("each way says what it is for, and ways most people never need wait under Other ways", async () => {
+  const codex = (method: string, label: string, about: string, more = false): LoginMethod => ({
+    method,
+    kind: "browser",
+    access: "subscription",
+    label,
+    about,
+    ...(more ? { more } : {}),
+  });
+  const w = world({
+    methods: [
+      ok({
+        extensions: [
+          {
+            extension: "pluxy/codex",
+            methods: [
+              codex("browser", "ChatGPT in your browser", "Sign in as the Codex CLI does."),
+              codex("siwc", "ChatGPT for other apps", "Names pluxy as the app using your plan.", true),
+            ],
+          },
+        ],
+      }),
+    ],
+  });
+  const page = await w.mount(<AddAccountPage />);
+  const [main] = all(page.root, "ul").filter((u) => attr(u, "aria-label") === "Ways to add it");
+  expect(main?.textContent).toContain("ChatGPT in your browser");
+  expect(main?.textContent).toContain("Sign in as the Codex CLI does.");
+  expect(main?.textContent).not.toContain("ChatGPT for other apps");
+  const [more] = withAttr(page.root, "data-part", "method-more");
+  expect(all(more as FakeNode, "summary")[0]?.textContent).toBe("1 other way");
+  expect(more?.textContent).toContain("ChatGPT for other apps");
+  expect(more?.textContent).toContain("Names pluxy as the app using your plan.");
+});
+
 test("one way to pay shows no group heading", async () => {
   const w = world({ methods: [ok({ extensions: [{ extension: "pluxy/gemini", methods: [apiKey] }] })] });
   const page = await w.mount(<AddAccountPage />);
@@ -891,7 +926,9 @@ test("embedded: no page title, no Open account and no CLIProxyAPI import; provid
   });
   const page = await w.mount(<AddAccountPage embedded providers={[{ id: "pluxy/gemini" }]} />);
   expect(page.text()).not.toContain("Add an account");
-  expect(page.text()).not.toContain("Have auth files from CLIProxyAPI?");
+  expect(page.text()).not.toContain(
+    "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+  );
   expect(page.text()).toContain("Gemini");
   expect(page.text()).not.toContain("Claude");
   expect(page.text()).not.toContain("Codex");
@@ -908,8 +945,10 @@ test("embedded: no page title, no Open account and no CLIProxyAPI import; provid
 test("the page without embedded ends with the CLIProxyAPI import, quiet", async () => {
   const w = world();
   const page = await w.mount(<AddAccountPage />);
-  expect(page.text()).toContain("Have auth files from CLIProxyAPI?");
-  expect(attr(must(labelled(page.root, "Import files…"), "Import files…"), "data-variant")).toBe("quiet");
+  expect(page.text()).toContain(
+    "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+  );
+  expect(attr(must(labelled(page.root, "Choose files…"), "Choose files…"), "data-variant")).toBe("quiet");
 });
 
 test("with privacy on the Name field starts empty, shows the name only masked as its example, and never saves the mask", async () => {

@@ -47,16 +47,25 @@ func declared(info protocol.Info) protocol.Info {
 }
 
 func declaredAccess(info protocol.Info) []protocol.LoginMethod {
-	keeps := func(m protocol.LoginMethod) bool {
+	keepsAccess := func(m protocol.LoginMethod) bool {
 		return m.Access == "" || info.ProtocolMinor >= protocol.LoginAccessMinor && protocol.ValidAccess(m.Access)
 	}
-	if slices.IndexFunc(info.LoginMethods, func(m protocol.LoginMethod) bool { return !keeps(m) }) < 0 {
+	keepsAbout := func(m protocol.LoginMethod) bool {
+		return m.About == "" && !m.More || info.ProtocolMinor >= protocol.LoginAboutMinor && len(m.About) <= protocol.MaxLoginAbout
+	}
+	if slices.IndexFunc(info.LoginMethods, func(m protocol.LoginMethod) bool { return !keepsAccess(m) || !keepsAbout(m) }) < 0 {
 		return info.LoginMethods
 	}
 	methods := slices.Clone(info.LoginMethods)
 	for i := range methods {
-		if !keeps(methods[i]) {
+		if !keepsAccess(methods[i]) {
 			methods[i].Access = ""
+		}
+		if !keepsAbout(methods[i]) {
+			if info.ProtocolMinor < protocol.LoginAboutMinor {
+				methods[i].More = false
+			}
+			methods[i].About = ""
 		}
 	}
 	return methods

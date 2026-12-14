@@ -81,6 +81,8 @@ const t = strings("addAccount", {
   choose: "Choose how to add it.",
   methods: "Ways to add it",
   recommended: "Recommended",
+  otherWays: { one: "{count} other way", other: "{count} other ways" },
+  otherWaysList: "Other ways to add it",
   browser: "Sign in with your account in your browser.",
   device: "Get a code to enter on another device, for a computer with no browser.",
   api_key: "Paste an API key from the service.",
@@ -206,6 +208,7 @@ function sentenceStart(label: string): string {
 }
 
 export function methodWords(method: LoginMethod): string {
+  if (method.about) return method.about;
   if (method.kind === "api_key" && method.method !== "api_key") {
     const label = method.inputs?.[0]?.label;
     return label ? t("pasteThe", { what: sentenceStart(label) }) : t("pasteToken");
@@ -832,6 +835,80 @@ export function AddAccountPage(
                         {(["subscription", "key", "other"] as const).map((pay) => {
                           const rows = shown.filter((row) => payKind(row.method) === pay);
                           if (rows.length === 0) return null;
+                          const main = rows.filter((row) => !row.method.more || chosen === row.id);
+                          const extra = rows.filter((row) => row.method.more && chosen !== row.id);
+                          const renderRow = (row: (typeof rows)[number]) => {
+                            const label = row.method.label || row.method.method;
+                            return (
+                              <li
+                                key={row.id}
+                                class="method"
+                                data-part="method"
+                                data-method={row.id}
+                                data-open={chosen === row.id ? "" : undefined}
+                              >
+                                {lone?.id !== row.id && (
+                                  <div class="method-row">
+                                    <span class="method-text">
+                                      <strong>
+                                        {label}
+                                        {suggested === row.method.method && (
+                                          <>
+                                            {" "}
+                                            <span class="method-badge">{t("recommended")}</span>
+                                          </>
+                                        )}
+                                      </strong>
+                                      <span class="muted">{methodWords(row.method)}</span>
+                                    </span>
+                                    {chosen !== row.id && (
+                                      <Button
+                                        variant={filled === row.method.method ? "primary" : undefined}
+                                        disabled={chosen !== undefined}
+                                        label={t(
+                                          suggested === row.method.method
+                                            ? "startRecommended"
+                                            : "startMethod",
+                                          { method: label },
+                                        )}
+                                        onClick={() => {
+                                          if (!proxy.ready()) return;
+                                          last.current = row.id;
+                                          setSelected(row.id);
+                                        }}
+                                      >
+                                        {t("start")}
+                                      </Button>
+                                    )}
+                                  </div>
+                                )}
+                                {chosen === row.id && (
+                                  <LoginFlow
+                                    key={`${row.id}/${attempt}`}
+                                    extension={row.extension}
+                                    method={row.method}
+                                    quotaOnly={!props.embedded && quotaOnly && !readers.has(row.extension)}
+                                    loginProxy={proxy.url}
+                                    keepProxy={proxy.keep}
+                                    onSuccess={(id, updated) => {
+                                      setAdded({ id, group, updated });
+                                      setSelected(undefined);
+                                      props.onSuccess?.(id);
+                                    }}
+                                    beforeStart={proxy.ready}
+                                    leave={lone?.id === row.id && alone ? "none" : "back"}
+                                    onReset={() => {
+                                      reset();
+                                      if (lone?.id === row.id && !alone) {
+                                        setProvider(undefined);
+                                        setBacks((n) => n + 1);
+                                      }
+                                    }}
+                                  />
+                                )}
+                              </li>
+                            );
+                          };
                           const kinds = new Set(group.rows.map((row) => payKind(row.method)));
                           const hint =
                             chosen === undefined ? poolHint(pay, group.extension, title, others) : undefined;
@@ -850,81 +927,16 @@ export function AddAccountPage(
                               )}
                               {hint && <p class="method-pay-hint muted">{hint}</p>}
                               <ul class="method-list" aria-label={t("methods")}>
-                                {rows.map((row) => {
-                                  const label = row.method.label || row.method.method;
-                                  return (
-                                    <li
-                                      key={row.id}
-                                      class="method"
-                                      data-part="method"
-                                      data-method={row.id}
-                                      data-open={chosen === row.id ? "" : undefined}
-                                    >
-                                      {lone?.id !== row.id && (
-                                        <div class="method-row">
-                                          <span class="method-text">
-                                            <strong>
-                                              {label}
-                                              {suggested === row.method.method && (
-                                                <>
-                                                  {" "}
-                                                  <span class="method-badge">{t("recommended")}</span>
-                                                </>
-                                              )}
-                                            </strong>
-                                            <span class="muted">{methodWords(row.method)}</span>
-                                          </span>
-                                          {chosen !== row.id && (
-                                            <Button
-                                              variant={filled === row.method.method ? "primary" : undefined}
-                                              disabled={chosen !== undefined}
-                                              label={t(
-                                                suggested === row.method.method
-                                                  ? "startRecommended"
-                                                  : "startMethod",
-                                                { method: label },
-                                              )}
-                                              onClick={() => {
-                                                if (!proxy.ready()) return;
-                                                last.current = row.id;
-                                                setSelected(row.id);
-                                              }}
-                                            >
-                                              {t("start")}
-                                            </Button>
-                                          )}
-                                        </div>
-                                      )}
-                                      {chosen === row.id && (
-                                        <LoginFlow
-                                          key={`${row.id}/${attempt}`}
-                                          extension={row.extension}
-                                          method={row.method}
-                                          quotaOnly={
-                                            !props.embedded && quotaOnly && !readers.has(row.extension)
-                                          }
-                                          loginProxy={proxy.url}
-                                          keepProxy={proxy.keep}
-                                          onSuccess={(id, updated) => {
-                                            setAdded({ id, group, updated });
-                                            setSelected(undefined);
-                                            props.onSuccess?.(id);
-                                          }}
-                                          beforeStart={proxy.ready}
-                                          leave={lone?.id === row.id && alone ? "none" : "back"}
-                                          onReset={() => {
-                                            reset();
-                                            if (lone?.id === row.id && !alone) {
-                                              setProvider(undefined);
-                                              setBacks((n) => n + 1);
-                                            }
-                                          }}
-                                        />
-                                      )}
-                                    </li>
-                                  );
-                                })}
+                                {main.map(renderRow)}
                               </ul>
+                              {extra.length > 0 && (
+                                <details class="method-more" data-part="method-more">
+                                  <summary>{t("otherWays", { count: extra.length })}</summary>
+                                  <ul class="method-list" aria-label={t("otherWaysList")}>
+                                    {extra.map(renderRow)}
+                                  </ul>
+                                </details>
+                              )}
                             </div>
                           );
                         })}

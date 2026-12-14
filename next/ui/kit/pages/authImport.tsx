@@ -6,9 +6,9 @@ import { strings } from "../strings";
 import { Button, type Tone, useKit } from "../ui";
 
 const t = strings("authImport", {
-  title: "Or bring them from CLIProxyAPI",
-  ask: "Have auth files from CLIProxyAPI?",
-  choose: "Import files…",
+  title: "Or bring accounts from CLIProxyAPI",
+  ask: "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+  choose: "Choose files…",
   added: "Added {name} ({provider})",
   leftOut: "Left out, not supported yet: {settings}",
   notAdded: "Not added: {reason}",

@@ -65,7 +65,7 @@ const t = strings("accountSettings", {
   removeModel: "Remove model",
   inReplies: "Show this name in replies",
   inRepliesHint:
-    "Show this name in replies: replies tell your tool the model is this name, not the name the AI service gives. Turn it on for a tool that checks which model answered. In CLIProxyAPI this is force-mapping, “Rewrite response model to alias”.",
+    "Show this name in replies: replies tell your tool the model is this name, not the name the AI service gives. Turn it on for a tool that checks which model answered.",
   poolHint:
     "To make a pool, give two or more models the same alias. pluxy takes turns between them, and moves to the next when one fails before answering.",
   toolsAsk: "Names your tools ask for",
