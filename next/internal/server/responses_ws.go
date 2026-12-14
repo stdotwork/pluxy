@@ -893,7 +893,12 @@ func (s *wsSocket) quotaStops(e *llm.Error) bool {
 	if !e.QuotaResetsAt.IsZero() {
 		return true
 	}
-	return e.Status == http.StatusTooManyRequests
+	if e.Status != http.StatusTooManyRequests || s.src == nil {
+		return false
+	}
+	g, release := s.src.Acquire()
+	defer release()
+	return g.Config.Routing.QuotaResponseMode != route.QuotaRetryable
 }
 
 func exposed(e *llm.Error) bool {

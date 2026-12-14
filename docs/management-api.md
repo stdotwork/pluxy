@@ -2011,8 +2011,9 @@ same lists in its own log line for the error.
 - When no account that serves the model can take the request for more than 5 minutes, or none can until
   a person acts, the error says `X-Should-Retry: false` and has no `Retry-After`, so a client stops
   instead of retrying; a shorter wait keeps `Retry-After`. With `routing.quota_response_mode` set to
-  `retryable`, a wait of any length whose end is known keeps `Retry-After` (whole seconds, rounded up) and
-  says `X-Should-Retry: true`; only the wait for a person to act says `X-Should-Retry: false`.
+  `retryable`, a quota that is out until a known reset, however far away, keeps `Retry-After` (whole
+  seconds, rounded up, at most 366 days) and says `X-Should-Retry: true`; any other failure replies as in
+  `usage-limit` mode, and the wait for a person to act says `X-Should-Retry: false`.
 - When the accounts that could serve the request wait only because pluxy paused their provider's
   failing upstream ([`routing.pause_provider_after`](config.md#routing)), the error is a 503 with
   code `provider_paused` and `Retry-After` at the time pluxy tries the upstream again.
@@ -2042,8 +2043,9 @@ same lists in its own log line for the error.
   it shows the error's message instead. A reset 5 minutes away or closer keeps the plain 429 with
   `Retry-After`. On a Responses WebSocket the same error comes as an `error` message, with
   `Retry-After` or `X-Should-Retry` in its `headers`, before the socket closes, and so does a plain 429
-  that stops the client, as over HTTP; with `retryable`, a quota that is out until a known reset comes
-  as an `error` message with `Retry-After` and `X-Should-Retry` `true`, and the reset is not told. While any account can still serve the
+  that stops the client, as over HTTP; with `retryable`, every account out of quota until a known reset also
+  comes as an `error` message, with `Retry-After` and `X-Should-Retry` `true` in its `headers` and the reset not told; every
+  other failure of a turn is the `response.failed` event described above, as in `usage-limit` mode. While any account can still serve the
   request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
   stays).

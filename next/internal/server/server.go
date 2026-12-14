@@ -30,6 +30,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/usage"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
@@ -523,7 +524,7 @@ func retryableReset(e *llm.Error) map[string]string {
 	if !ok {
 		return nil
 	}
-	return map[string]string{"Retry-After": retryAfter(time.Until(until).Milliseconds()), "X-Should-Retry": "true"}
+	return map[string]string{"Retry-After": retryAfter(min(time.Until(until), sdk.MaxRetryAfter).Milliseconds()), "X-Should-Retry": "true"}
 }
 
 func retryAfter(ms int64) string {

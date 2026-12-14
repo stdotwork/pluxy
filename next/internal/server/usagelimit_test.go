@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/sdk"
 )
 
 func usageLimitError() *llm.Error {
@@ -288,26 +289,53 @@ func TestRetryableQuotaModeRepliesAllowRetryOnEveryFormat(t *testing.T) {
 	}
 }
 
+func TestRetryableQuotaModeClampsAnAbsurdlyFarReset(t *testing.T) {
+	e := retryableFarError(0, true)
+	e.Exhausted.Until = time.Unix(1<<62, 0)
+	w := httptest.NewRecorder()
+	chatFormat.writeError(w, e)
+	if got, want := w.Header().Get("Retry-After"), strconv.FormatInt(int64(sdk.MaxRetryAfter/time.Second), 10); got != want {
+		t.Errorf("Retry-After = %q, want %q (sdk.MaxRetryAfter)", got, want)
+	}
+}
+
+func TestServerErrorGetsNoRetryHeadersInRetryableMode(t *testing.T) {
+	attempt := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
+		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint, Message: "upstream returned 500"}}}}
+	}
+	cfg := route.Config{QuotaResponseMode: route.QuotaRetryable}
+	router, err := route.New(cfg, []route.Account{{ID: "a"}}, attempt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(NewHandler(fixedSource{&Generation{Config: &Config{ClientKeys: []string{"k"}, Routing: cfg}, Router: router, Attempt: attempt}}, nil))
+	t.Cleanup(srv.Close)
+	for range 2 {
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("Authorization", "Bearer k")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.Header.Get("X-Should-Retry") == "true" {
+			t.Errorf("status %d, headers %v, want no X-Should-Retry true on a server error", resp.StatusCode, resp.Header)
+		}
+	}
+}
+
 func TestRetryableQuotaModeRepliesAllowRetryOnWebSocket(t *testing.T) {
 	m := sendWebSocketError(t, retryableFarError(3*time.Hour, true))
 	if m.Status != 429 || m.Headers["Retry-After"] != "10800" || m.Headers["X-Should-Retry"] != "true" {
 		t.Errorf("retryable, reset 3 hours away: message %s, want 429, Retry-After 10800 and X-Should-Retry true", m.raw)
 	}
-	m = sendWebSocketError(t, retryableFarError(0, false))
-	if _, ok := m.Headers["Retry-After"]; ok || m.Status != 429 || m.Headers["X-Should-Retry"] != "false" {
-		t.Errorf("a person must act: message %s, want 429, X-Should-Retry false and no Retry-After", m.raw)
-	}
-	m = sendWebSocketError(t, retryableFarError(3*time.Hour, false))
-	if _, ok := m.Headers["Retry-After"]; ok || m.Headers["X-Should-Retry"] != "false" {
-		t.Errorf("usage-limit mode: message %s, want X-Should-Retry false and no Retry-After", m.raw)
-	}
 }
 
-func TestLongModelLimitOverShortQuotaTellsTheClientOnEveryTransport(t *testing.T) {
+func TestLongModelLimitOverShortQuotaStopsTheClientOnEveryTransport(t *testing.T) {
 	for _, tc := range []struct {
-		mode  string
-		retry bool
-	}{{"", false}, {route.QuotaUsageLimit, false}, {route.QuotaRetryable, true}} {
+		mode    string
+		message bool
+	}{{"", true}, {route.QuotaUsageLimit, true}, {route.QuotaRetryable, false}} {
 		t.Run("mode "+tc.mode, func(t *testing.T) {
 			attempt := func(_ context.Context, _ string, _ protocol.Account, req llm.Request) route.Stream {
 				e := llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: (4 * time.Minute).Milliseconds(), Message: "used up"}
@@ -341,13 +369,8 @@ func TestLongModelLimitOverShortQuotaTellsTheClientOnEveryTransport(t *testing.T
 			chat("m")
 			chat("other")
 			resp := chat("m")
-			wantRetry, wantAfter := "false", ""
-			if tc.retry {
-				wantRetry, wantAfter = "true", "10800"
-			}
-			if after, _ := strconv.Atoi(resp.Header.Get("Retry-After")); resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != wantRetry ||
-				tc.retry && (after < 10795 || after > 10800) || !tc.retry && resp.Header.Get("Retry-After") != wantAfter {
-				t.Fatalf("HTTP: status %d, headers %v, want 429, X-Should-Retry %s and Retry-After %q", resp.StatusCode, resp.Header, wantRetry, wantAfter)
+			if resp.StatusCode != 429 || resp.Header.Get("X-Should-Retry") != "false" || resp.Header.Get("Retry-After") != "" {
+				t.Fatalf("HTTP: status %d, headers %v, want 429, X-Should-Retry false and no Retry-After", resp.StatusCode, resp.Header)
 			}
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -362,6 +385,12 @@ func TestLongModelLimitOverShortQuotaTellsTheClientOnEveryTransport(t *testing.T
 				t.Fatal(err)
 			}
 			_, data, err := c.Read(ctx)
+			if !tc.message {
+				if err != nil || !strings.Contains(string(data), `"type":"response.failed"`) || !strings.Contains(string(data), `"code":"rate_limit_exceeded"`) {
+					t.Fatalf("WebSocket message %s (%v), want a response.failed the client retries", data, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("WebSocket: %v, want an error message as over HTTP", err)
 			}
@@ -369,9 +398,8 @@ func TestLongModelLimitOverShortQuotaTellsTheClientOnEveryTransport(t *testing.T
 			if err := json.Unmarshal(data, &m); err != nil {
 				t.Fatal(err)
 			}
-			after, _ := strconv.Atoi(m.Headers["Retry-After"])
-			if m.Status != 429 || m.Headers["X-Should-Retry"] != wantRetry || tc.retry && (after < 10795 || after > 10800) || !tc.retry && m.Headers["Retry-After"] != "" {
-				t.Errorf("WebSocket message %s, want 429, X-Should-Retry %s and Retry-After %q", data, wantRetry, wantAfter)
+			if _, ok := m.Headers["Retry-After"]; m.Status != 429 || ok || m.Headers["X-Should-Retry"] != "false" {
+				t.Errorf("WebSocket message %s, want 429, X-Should-Retry false and no Retry-After", data)
 			}
 		})
 	}

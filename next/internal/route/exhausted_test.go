@@ -94,14 +94,23 @@ func TestExhaustedWhenTheProviderDoesNotRun(t *testing.T) {
 	wantExhausted(t, lastError(t, h.run(h.req("m"))), h.now, 2*time.Second, false)
 }
 
-func TestRetryableModeMarksAKnownResetRetryable(t *testing.T) {
+func TestRetryableModeMarksOnlyAQuotaResetRetryable(t *testing.T) {
 	h := newHarness(t, Config{QuotaResponseMode: QuotaRetryable}, accts("a", "b")...)
-	h.on("a", rateLimited(6831*time.Second))
-	h.on("b", rateLimited(2*time.Hour))
+	h.on("a", quotaOut(6831*time.Second))
+	h.on("b", quotaOut(2*time.Hour))
 	e := lastError(t, h.run(h.req("m")))
 	until, ok := RetryableUntil(e)
 	if !ok || !until.Equal(h.now.Add(6831*time.Second)) || WaitCannotHelp(e) {
-		t.Errorf("retryable mode, reset in 6831s: until %v, retryable %v, WaitCannotHelp %v; want the soonest reset, retryable and not stopped", until, ok, WaitCannotHelp(e))
+		t.Errorf("quota out, reset in 6831s: until %v, retryable %v, WaitCannotHelp %v; want the soonest reset, retryable and not stopped", until, ok, WaitCannotHelp(e))
+	}
+
+	for name, s := range map[string]script{"a rate limit": rateLimited(time.Hour), "a server error": serverError(), "an unreachable upstream": unreachable()} {
+		h = newHarness(t, Config{QuotaResponseMode: QuotaRetryable}, accts("a")...)
+		h.on("a", s)
+		e = lastError(t, h.run(h.req("m")))
+		if _, ok := RetryableUntil(e); ok {
+			t.Errorf("%s in retryable mode: marked retryable, want only a quota reset to be", name)
+		}
 	}
 
 	h = newHarness(t, Config{QuotaResponseMode: QuotaRetryable}, Account{ID: "h", Held: HealthNeedsLogin})
@@ -111,7 +120,7 @@ func TestRetryableModeMarksAKnownResetRetryable(t *testing.T) {
 	}
 
 	h = newHarness(t, Config{QuotaResponseMode: QuotaUsageLimit}, accts("a")...)
-	h.on("a", rateLimited(2*time.Hour))
+	h.on("a", quotaOut(2*time.Hour))
 	e = lastError(t, h.run(h.req("m")))
 	if _, ok := RetryableUntil(e); ok || !WaitCannotHelp(e) {
 		t.Errorf("usage-limit mode: retryable %v, WaitCannotHelp %v; want not retryable and stopped", ok, WaitCannotHelp(e))
