@@ -196,7 +196,7 @@ func check(program, version string) (string, *NotUpdatable, error) {
 	if name, how := packageManager(resolved); name != "" {
 		return "", &NotUpdatable{ReasonPackageManager, fmt.Sprintf("%s was installed by %s, which keeps it up to date: %s", resolved, name, how)}, nil
 	}
-	if inDesktopApp(resolved) {
+	if InDesktopApp(resolved) {
 		return "", &NotUpdatable{ReasonDesktopApp, "this pluxy comes with the desktop app, which updates it: use the app's Updates page"}, nil
 	}
 	if inContainer() {
@@ -248,7 +248,7 @@ func packageManager(program string) (name, how string) {
 	return "", ""
 }
 
-func inDesktopApp(program string) bool {
+func InDesktopApp(program string) bool {
 	dir := filepath.Dir(program)
 	if strings.Contains(filepath.ToSlash(program), ".app/Contents/") {
 		return true

@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/service"
 	"github.com/stdotwork/pluxy/next/management"
@@ -456,5 +458,88 @@ func TestUninstallSaysItRemovedEachExtensionItsPlanCounted(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(f.called(), "\n"), "DELETE /packages/pluxy/claude-code") {
 		t.Errorf("uninstall removed the add-on again after putting Claude Code back removed it:\n%s", strings.Join(f.called(), "\n"))
+	}
+}
+
+func TestUninstallRemovesTheFoldersExtensionsLeftBehind(t *testing.T) {
+	noService(t)
+	tmp := t.TempDir()
+	for _, v := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(v, tmp)
+	}
+	removeExtensionLeftovers = host.RemoveLeftovers
+	t.Cleanup(func() { removeExtensionLeftovers = func() []string { return nil } })
+	left := filepath.Join(tmp, "pluxy-ext-1234")
+	if err := os.Mkdir(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	minutesAgo := time.Now().Add(-5 * time.Minute)
+	if err := os.Chtimes(left, minutesAgo, minutesAgo); err != nil {
+		t.Fatal(err)
+	}
+	_, config := runningCore(t, "")
+	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if exists0(left) {
+		t.Errorf("%s, left by an extension of a core that was killed, is still there", left)
+	}
+	if want := "Removed " + left + ", the folder of an extension that no longer runs"; !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+}
+
+func TestUninstallFromAnUnpackedFolderRemovesTheKeptEarlierVersionAndNamesTheFolder(t *testing.T) {
+	noService(t)
+	dir := t.TempDir()
+	name := "pluxy"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	program := filepath.Join(dir, name)
+	previous := filepath.Join(dir, "previous")
+	for _, f := range []string{program, filepath.Join(dir, "bundled", "index.json"), filepath.Join(previous, name), filepath.Join(previous, "bundled", "index.json")} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldExe := executable
+	executable = func() (string, error) { return program, nil }
+	t.Cleanup(func() { executable = oldExe })
+	_, config := runningCore(t, "")
+	code, out, errOut := runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if exists0(previous) {
+		t.Errorf("%s, the earlier version pluxy update kept, is still there", previous)
+	}
+	for _, want := range []string{
+		"  - remove " + previous + ", the earlier version pluxy update kept\n",
+		"Removed " + previous + ", the earlier version pluxy update kept",
+		"The program stays where it is, in the folder it was unpacked into with the files that came with it: " + dir + ". Delete that folder to finish.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if !exists0(program) || !exists0(filepath.Join(dir, "bundled")) {
+		t.Errorf("uninstall removed the program or its bundled folder, which stay for the person to delete")
+	}
+
+	if err := os.Mkdir(filepath.Join(dir, "app-tools"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, config = runningCore(t, "")
+	code, out, errOut = runUninstallCLI(t, "", false, "--config", config, "--yes")
+	if code != exitOK {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if want := "The program stays where it is: " + program + ". Delete it to finish."; !strings.Contains(out, want) || strings.Contains(out, "Delete that folder") {
+		t.Errorf("uninstall run by the desktop app's pluxy asks to delete the app's folder; want %q:\n%s", want, out)
 	}
 }

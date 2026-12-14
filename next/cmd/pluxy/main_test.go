@@ -33,6 +33,7 @@ func TestMain(m *testing.M) {
 		os.Setenv(k, v)
 	}
 	os.Unsetenv("PLUXY_HOME")
+	removeExtensionLeftovers = func() []string { return nil }
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

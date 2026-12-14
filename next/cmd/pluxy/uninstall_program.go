@@ -26,7 +26,9 @@ func (u *uninstaller) removeProgram() {
 	if r == nil {
 		if u.installErr != nil {
 			u.kept("the program", u.installErr.Error()+", so it stays: remove its folder yourself")
+			return
 		}
+		u.removePrevious()
 		return
 	}
 	if u.stuck || len(u.report.Failed) > 0 {
@@ -74,4 +76,47 @@ func (u *uninstaller) removeLink(r *selfupdate.Receipt) {
 		return
 	}
 	u.did("Removed the link %s", r.Link)
+}
+
+func unpackedProgram() string {
+	program, err := executable()
+	if err != nil {
+		return ""
+	}
+	if program, err = filepath.EvalSymlinks(program); err != nil || selfupdate.InDesktopApp(program) {
+		return ""
+	}
+	if info, err := os.Stat(filepath.Join(filepath.Dir(program), selfupdate.BundledName, "index.json")); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return program
+}
+
+func keptPrevious(program string) string {
+	previous := filepath.Join(filepath.Dir(program), selfupdate.PreviousName)
+	if info, err := os.Lstat(filepath.Join(previous, filepath.Base(program))); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return previous
+}
+
+func (u *uninstaller) removePrevious() {
+	program := unpackedProgram()
+	if program == "" {
+		return
+	}
+	u.unpacked = filepath.Dir(program)
+	previous := keptPrevious(program)
+	if previous == "" {
+		return
+	}
+	if u.stuck || len(u.report.Failed) > 0 {
+		u.kept(previous, "something above could not be removed, so the earlier version pluxy update kept stays with the program")
+		return
+	}
+	if err := removeWithRetry(previous); err != nil {
+		u.failed(previous, err)
+		return
+	}
+	u.did("Removed %s, the earlier version pluxy update kept", previous)
 }
