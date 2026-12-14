@@ -224,9 +224,48 @@
   ],
   "exceptions": [
     {
-      "path": "upstream[*].headers.Accept-Encoding",
+      "path": "client.status",
       "kind": "intended",
-      "reason": "The new core's Codex extension asks the upstream only for gzip, which Go's HTTP client decodes itself; today's core also advertises deflate, br and zstd."
+      "reason": "The new core refuses a request that continues a stored response (previous_response_id) on a ChatGPT sign-in, which cannot continue one, with 400 previous_response_not_found before anything reaches the upstream, so the client never gets an answer to the new turn alone; today's core removes the field and sends the rest.",
+      "want": 400
+    },
+    {
+      "path": "client.body",
+      "kind": "intended",
+      "reason": "The new core refuses a request that continues a stored response (previous_response_id) on a ChatGPT sign-in, which cannot continue one, with 400 previous_response_not_found before anything reaches the upstream, so the client never gets an answer to the new turn alone; today's core removes the field and sends the rest.",
+      "want": {
+        "error": {
+          "code": "previous_response_not_found",
+          "message": "This account cannot continue a stored response. Send the full conversation input without previous_response_id.",
+          "param": "previous_response_id",
+          "pluxy": "(volatile)",
+          "type": "invalid_request_error"
+        }
+      }
+    },
+    {
+      "path": "client.events",
+      "kind": "intended",
+      "reason": "The new core refuses a request that continues a stored response (previous_response_id) on a ChatGPT sign-in, which cannot continue one, with 400 previous_response_not_found before anything reaches the upstream, so the client never gets an answer to the new turn alone; today's core removes the field and sends the rest.",
+      "absent": true
+    },
+    {
+      "path": "client.headers.Content-Type",
+      "kind": "intended",
+      "reason": "The new core refuses a request that continues a stored response (previous_response_id) on a ChatGPT sign-in, which cannot continue one, with 400 previous_response_not_found before anything reaches the upstream, so the client never gets an answer to the new turn alone; today's core removes the field and sends the rest.",
+      "want": "application/json"
+    },
+    {
+      "path": "client.headers.Cache-Control",
+      "kind": "intended",
+      "reason": "The new core refuses a request that continues a stored response (previous_response_id) on a ChatGPT sign-in, which cannot continue one, with 400 previous_response_not_found before anything reaches the upstream, so the client never gets an answer to the new turn alone; today's core removes the field and sends the rest.",
+      "absent": true
+    },
+    {
+      "path": "upstream[0]",
+      "kind": "intended",
+      "reason": "The new core refuses a request that continues a stored response (previous_response_id) on a ChatGPT sign-in, which cannot continue one, with 400 previous_response_not_found before anything reaches the upstream, so the client never gets an answer to the new turn alone; today's core removes the field and sends the rest.",
+      "absent": true
     }
   ],
   "recorded_old_core": {

@@ -326,31 +326,10 @@ func TestBackgroundResponseNeedsAResponsesWire(t *testing.T) {
 	}
 }
 
-func TestAContinuationNeedsAResponsesWire(t *testing.T) {
-	body := `{"model":"gpt-test","previous_response_id":"resp_abc","input":"more"}`
-	turn := []llm.Item{{Type: llm.ItemTypeMessage, Role: "user", Content: []llm.Part{{Type: llm.PartText, Text: "more"}}}}
-	for _, tc := range []struct {
-		wire, format string
-		run          func(call sdk.Call) error
-	}{
-		{wireChat, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
-		{wireMessages, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
-		{wireGemini, llm.FormatOpenAIResponses, func(call sdk.Call) error { return generate(context.Background(), call, nil) }},
-		{wireChat, llm.FormatOpenAIResponsesCompact, func(call sdk.Call) error { return compactTo(context.Background(), call, &compactRecorder{}) }},
-	} {
-		for _, policy := range []string{"", llm.DropReject} {
-			base, seen := restUpstream(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-			call := restTestCall(base+"/v1", tc.wire, "gpt-test", false, llm.OpenAIREST{})
-			call.Request = llm.Request{Model: "gpt-test", Items: turn, DropPolicy: policy, Native: &llm.Native{Format: tc.format, Body: json.RawMessage(body)}}
-			err := tc.run(call)
-			var e *llm.Error
-			refused := errors.As(err, &e) && e.Code == llm.CodeUnsupported && e.Scope == llm.ScopeCredential && e.Retryable && e.Status == 0
-			if policy == llm.DropReject && (!refused || len(seen()) != 0) {
-				t.Errorf("%s %s continuing resp_abc under reject: err = %+v, want a retryable credential unsupported before any upstream call", tc.wire, tc.format, err)
-			}
-			if policy == "" && (refused || len(seen()) != 1) {
-				t.Errorf("%s %s continuing resp_abc under report: err = %+v, want it sent upstream with the loss reported", tc.wire, tc.format, err)
-			}
+func TestOnlyAResponsesWireContinuesAStoredResponse(t *testing.T) {
+	for wire, want := range map[string]bool{wireResponses: true, wireChat: false, wireMessages: false, wireGemini: false} {
+		if got := onResponsesWire(restTestCall("http://127.0.0.1:1/v1", wire, "gpt-test", false, llm.OpenAIREST{}).Account); got != want {
+			t.Errorf("an account on the %s wire continues stored responses: %v, want %v", wire, got, want)
 		}
 	}
 }

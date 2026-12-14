@@ -86,10 +86,29 @@ func TestAnAPIKeyAccountSendsNothingElseWhenTheClientSentLittle(t *testing.T) {
 	}
 }
 
+func TestASubscriptionAccountRefusesToContinueAStoredResponse(t *testing.T) {
+	srv := codextest.New(t)
+	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ext.Stop)
+	s := ext.Generate(context.Background(), testAccount(srv, subscription(srv.IssueToken("text"), "")), responsesReq("gpt-6.1-sol", keyedBody, nil))
+	defer s.Close()
+	ev := s.Next()
+	if e := ev.Error; ev.Type != llm.EventError || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable || e.ProviderCode != "previous_response_not_found" {
+		t.Fatalf("a ChatGPT account continuing resp_prev answered %+v, want a retryable credential refusal", ev)
+	}
+	if all := srv.Requests(); len(all) != 0 {
+		t.Errorf("%d requests reached the ChatGPT backend, want none: it would answer without the earlier turns", len(all))
+	}
+}
+
 func TestASubscriptionAccountKeepsTheChatGPTShaping(t *testing.T) {
+	body := strings.Replace(keyedBody, `"previous_response_id":"resp_prev",`, "", 1)
 	r := sentThroughTheExtension(t, func(srv *codextest.Server) *protocol.Credential { return subscription(srv.IssueToken("text"), "") },
-		responsesReq("gpt-6.1-sol", keyedBody, nil))
-	for _, k := range []string{"temperature", "top_p", "previous_response_id", "metadata", "user", "truncation", "safety_identifier", "prompt_cache_retention", "stream_options"} {
+		responsesReq("gpt-6.1-sol", body, nil))
+	for _, k := range []string{"temperature", "top_p", "metadata", "user", "truncation", "safety_identifier", "prompt_cache_retention", "stream_options"} {
 		if v, ok := r.Body[k]; ok {
 			t.Errorf("%s = %v reached the ChatGPT backend, want it removed", k, v)
 		}

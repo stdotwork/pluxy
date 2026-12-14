@@ -577,7 +577,9 @@ modalities, or an account that names its `models` itself, gets its images.
   A Chat Completions or Responses request (and a Responses compaction or input token count) that
   names files or a `previous_response_id` core knows, all on one account, goes to that account
   unless the client names one; an OpenAI-compatible upstream that answers such a request 400 or
-  404 naming one of its files or its previous response is skipped the same way.
+  404 naming one of its files or its previous response is skipped the same way. An account that
+  cannot continue a stored response refuses a request naming `previous_response_id` in the SDK
+  (`sdk.Extension.StoredResponses`, `next/sdk/sdk.go`) before its handler runs.
 - Logs: `next/internal/logfile` and `next/internal/server/requestlog.go`. Request logs and every
   error path that can carry upstream text are redacted by `next/protocol/redact.go`; a new such path
   needs a redaction test against `next/internal/secretshapes/shapes.go` and its `NeverLeaks`

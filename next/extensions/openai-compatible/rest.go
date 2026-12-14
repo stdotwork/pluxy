@@ -282,22 +282,6 @@ func namesPreviousResponse(e *llm.Error, id string) bool {
 	return bytes.Contains(errorText(e), []byte("previous_response_id")) || errorNames(e, id)
 }
 
-func continuesOffResponsesWire(req llm.Request, wire wireInfo) error {
-	if wire.format == llm.FormatOpenAIResponses || req.Native == nil || req.DropPolicy != llm.DropReject {
-		return nil
-	}
-	switch req.Native.Format {
-	case llm.FormatOpenAIResponses, llm.FormatOpenAIResponsesCompact:
-	default:
-		return nil
-	}
-	if previousResponseID(req.Native.Body) == "" {
-		return nil
-	}
-	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
-		Message: "this account's upstream speaks " + formatNames[wire.format] + ", which cannot continue a stored response (previous_response_id)"}
-}
-
 func previousResponseID(body []byte) string {
 	if !bytes.Contains(body, []byte(`"previous_response_id"`)) {
 		return ""

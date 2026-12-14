@@ -107,9 +107,6 @@ func noCountEndpoint(err error, name, path string) error {
 }
 
 func compactChat(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key string, out bodySender) error {
-	if err := continuesOffResponsesWire(call.Request, wire); err != nil {
-		return err
-	}
 	req, err := compactionRequest(call.Request)
 	if err != nil {
 		return err

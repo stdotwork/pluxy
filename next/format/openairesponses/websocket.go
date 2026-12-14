@@ -1,8 +1,10 @@
 package openairesponses
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
 )
@@ -19,6 +21,41 @@ func PreviousResponseNotFound() *llm.Error {
 	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusConflict, Scope: llm.ScopeRequest,
 		ProviderCode: CodePreviousResponseNotFound, Message: msg,
 		Raw: errorBody(map[string]any{"message": msg, "type": "invalid_request_error", "code": CodePreviousResponseNotFound, "param": "previous_response_id"})}
+}
+
+func PreviousResponseNotKept() *llm.Error {
+	const msg = "This account cannot continue a stored response. Send the full conversation input without previous_response_id."
+	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
+		ProviderCode: CodePreviousResponseNotFound, Message: msg,
+		Raw: errorBody(map[string]any{"message": msg, "type": "invalid_request_error", "code": CodePreviousResponseNotFound, "param": "previous_response_id"})}
+}
+
+func PreviousResponseID(body []byte) string {
+	if !bytes.Contains(body, []byte(`"previous_response_id"`)) {
+		return ""
+	}
+	var req struct {
+		PreviousResponseID string `json:"previous_response_id"`
+	}
+	_ = json.Unmarshal(body, &req)
+	return strings.TrimSpace(req.PreviousResponseID)
+}
+
+func NamesPreviousResponse(e *llm.Error) bool {
+	if e == nil || e.Status != http.StatusBadRequest && e.Status != http.StatusNotFound {
+		return false
+	}
+	if e.ProviderCode == CodePreviousResponseNotFound {
+		return true
+	}
+	var body struct {
+		Error struct {
+			Param string `json:"param"`
+			Code  string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(e.Raw, &body)
+	return body.Error.Param == "previous_response_id" || body.Error.Code == CodePreviousResponseNotFound
 }
 
 func UpstreamWebsocketLost() *llm.Error {

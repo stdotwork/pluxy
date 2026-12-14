@@ -29,17 +29,18 @@ const notFoundCooldownMS = 5 * 60 * 1000
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:           id,
-		Version:      version,
-		Generate:     generate,
-		LoginMethods: loginMethods,
-		Login:        login,
-		Refresh:      refresh,
-		Lease:        lease,
-		Models:       models,
-		Quota:        quota,
-		Catalogue:    &protocol.Catalogue{Providers: []string{"meta"}},
-		Credential:   &protocol.CredentialShape{Public: []string{"base_url"}},
+		ID:              id,
+		Version:         version,
+		Generate:        generate,
+		LoginMethods:    loginMethods,
+		Login:           login,
+		Refresh:         refresh,
+		Lease:           lease,
+		Models:          models,
+		Quota:           quota,
+		Catalogue:       &protocol.Catalogue{Providers: []string{"meta"}},
+		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}},
+		StoredResponses: sendsPreviousResponse,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "meta:", err)
@@ -166,3 +167,5 @@ func (r *reporting) Send(ev llm.Event) error {
 	}
 	return r.Stream.Send(ev)
 }
+
+func sendsPreviousResponse(protocol.Account) bool { return true }

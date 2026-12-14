@@ -36,6 +36,7 @@ func main() {
 		Check:           check,
 		UseReset:        useReset,
 		Endpoint:        endpoint,
+		StoredResponses: apiKeyAccount,
 		EndpointFormats: []string{"codex.models", llm.FormatCodexAlphaSearch, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens},
 		ModelLists:      []string{"codex.models"},
 		KeepsLiteOutput: true,
@@ -208,4 +209,8 @@ func (a account) keyAt(base string) error {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	return sdk.KeyAt(u, a.keyAddress)
+}
+
+func apiKeyAccount(a protocol.Account) bool {
+	return a.Credential != nil && a.Credential.Kind == protocol.CredentialAPIKey
 }

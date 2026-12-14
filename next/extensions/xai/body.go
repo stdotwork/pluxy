@@ -12,7 +12,7 @@ import (
 
 const maxTools = 1000
 
-var removedFields = []string{"stop", "previous_response_id", "prompt_cache_retention", "safety_identifier", "stream_options"}
+var removedFields = []string{"stop", "prompt_cache_retention", "safety_identifier", "stream_options"}
 
 func buildBody(req llm.Request) ([]byte, *llm.Translation, error) {
 	body, tr, _, err := buildRequest(req, false)

@@ -57,7 +57,7 @@ func TestStreamFlagFollowsClient(t *testing.T) {
 func TestRemovedFields(t *testing.T) {
 	got := responsesBody(t, `{"model":"grok-4.6","input":[],"stop":["x"],"previous_response_id":"resp_1",
 		"prompt_cache_retention":"24h","safety_identifier":"u","stream_options":{"include_usage":true},"temperature":0.2}`)
-	sameJSON(t, "removed fields", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"temperature":0.2}`)
+	sameJSON(t, "removed fields", got, `{"model":"grok-4.6","store":false,"include":["reasoning.encrypted_content"],"stream":false,"input":[],"temperature":0.2,"previous_response_id":"resp_1"}`)
 }
 
 func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {
@@ -66,7 +66,7 @@ func TestRemovedFieldsAreReportedAsDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"stop", "previous_response_id", "safety_identifier"}
+	want := []string{"stop", "safety_identifier"}
 	_, tr, err := buildBody(req)
 	if err != nil {
 		t.Fatal(err)
@@ -459,5 +459,16 @@ func TestLoginFailure(t *testing.T) {
 		if e.Code != c.code || e.Retryable != c.retry || e.RetryAfterMS != c.ms {
 			t.Errorf("%s: %+v, want %s retryable %v after %d ms", c.name, e, c.code, c.retry, c.ms)
 		}
+	}
+}
+
+func TestOnlyAnAPIKeyContinuesAStoredResponse(t *testing.T) {
+	for kind, want := range map[string]bool{protocol.CredentialAPIKey: true, protocol.CredentialOAuth: false} {
+		if got := keyAccount(protocol.Account{Credential: &protocol.Credential{Kind: kind}}); got != want {
+			t.Errorf("a %s account continues stored responses: %v, want %v", kind, got, want)
+		}
+	}
+	if keyAccount(protocol.Account{}) {
+		t.Error("an account with no credential continues stored responses")
 	}
 }

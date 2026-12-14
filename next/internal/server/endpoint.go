@@ -402,6 +402,11 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 				if from := notHere.Load(); from != nil {
 					return resourceNotFound(what, from)
 				}
+				if from := refused.Load(); from != nil && from.ProviderCode == openairesponses.CodePreviousResponseNotFound {
+					e := *from
+					e.Status = http.StatusBadRequest
+					return &e
+				}
 				if from := refused.Load(); from != nil && c.refusal != "" {
 					return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
 						Message: c.refusal + ": " + from.Message}
