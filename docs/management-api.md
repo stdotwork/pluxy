@@ -618,19 +618,20 @@ as installed when `gemini`, `aider`, `crush` or `kilo` is on core's `PATH` or in
 Windows its `Claude-3p` data folder, its MSIX package folder or its `AnthropicClaude` folder under
 `%LOCALAPPDATA%`. A client's `state` is:
 
-- `not-configured`. For `claude-code`, `codex`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`,
-  `aider`, `crush` and `kilo` core reads
-  the file through the tool's add-on (the program `connect` runs), so until that add-on is installed
-  they read `not-configured`, and `unchecked` while it is turned off, revoked or changed on disk or
-  when it fails to run. A tool whose own folder does not exist yet (it has not run on the machine)
-  reads `not-configured` too. Core reads the files of `opencode`, `pi` and `omp` itself.
+- `not-configured`. Core reads each tool's file through the tool's add-on (the program `connect` runs), so until that
+  add-on is installed every tool reads `not-configured`, and `unchecked` while it is turned off, revoked or changed on
+  disk or when it fails to run. A tool whose own folder does not exist yet (it has not run on the machine) reads
+  `not-configured` too.
 - `configured`: it points at this core, at core's address with its scheme and port. For a core
   listening on every interface such as `0.0.0.0`, a loopback address or an address of core's machine
   on that port also counts (such as the one the panel was reached by), of the listener's family (IPv4
   for `0.0.0.0`, IPv6 for `::`) or of either family when the listener takes both, as Go's does where
   the system allows it; `localhost` counts only then. When core's own address is not known, no address
   counts.
-- `needs-update`.
+- `needs-update`: the tool's files hold pluxy's setup but it is not complete or not current. Two cases that look
+  like something else: a Pi whose `settings.json` lists only the plugin folder an earlier pluxy named
+  (`./pluxy-cliproxyapi-provider`), and an OpenCode file that holds `providers.pluxy` (OpenCode 2's own form of the
+  provider), where `connect` refuses to write until it is removed.
 - `refused`: a file the desktop app's writer for that tool would refuse to change (for a tool read
   through its add-on, the add-on's own refusal). The pick that would
   write that tool's config is not suggested.

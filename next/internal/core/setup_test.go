@@ -92,15 +92,23 @@ func treeOf(t *testing.T, root string) map[string]string {
 	return out
 }
 
-func TestInspectClientStates(t *testing.T) {
-	const coreURL = "http://127.0.0.1:8317"
+func TestOpenCodePiAndOmpAreReadThroughTheirAddOns(t *testing.T) {
+	const coreURL = connectURL
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h, "opencode", "pi-setup", "omp-setup")
 	type step struct {
 		name  string
 		files map[string]string
 		want  string
 	}
-	run := func(t *testing.T, inspect func(env toolenv.Env, home, coreURL string) (string, string), steps []step) {
-		home := setTestHome(t)
+	run := func(t *testing.T, tool string, steps []step) {
+		for _, dir := range []string{".config/opencode", ".pi", ".omp"} {
+			if err := os.RemoveAll(filepath.Join(home, dir)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		spec, _ := clientSpecByID(tool)
 		for _, s := range steps {
 			for p, c := range s.files {
 				if c == "" {
@@ -109,7 +117,7 @@ func TestInspectClientStates(t *testing.T) {
 				}
 				writeTestFile(t, filepath.Join(home, p), c)
 			}
-			if _, got := inspect(toolenv.New(nil), home, coreURL); got != s.want {
+			if _, got := c.inspectAddon(context.Background(), spec, home, coreURL); got != s.want {
 				t.Errorf("%s: state %q, want %q", s.name, got, s.want)
 			}
 		}
@@ -135,7 +143,7 @@ func TestInspectClientStates(t *testing.T) {
 			},
 			"model": "pluxy/claude-opus-5-5",
 		}`
-		run(t, inspectOpenCode, []step{
+		run(t, "opencode", []step{
 			{"no file", nil, nc},
 			{"opencode.json alone", map[string]string{json: configured}, ok},
 			{"opencode.jsonc wins", map[string]string{jsonc: `{"model": "openai/gpt"}`}, nc},
@@ -143,7 +151,8 @@ func TestInspectClientStates(t *testing.T) {
 			{"model as an object", map[string]string{jsonc: strings.Replace(configured, `"pluxy/claude-opus-5-5"`, `{"providerID": "pluxy", "model": "claude-opus-5-5"}`, 1)}, ok},
 			{"default model not listed", map[string]string{jsonc: strings.Replace(configured, `"pluxy/claude-opus-5-5"`, `"pluxy/other"`, 1)}, nu},
 			{"another address", map[string]string{jsonc: strings.Replace(configured, "8317/v1", "8318/v1", 1)}, nu},
-			{"OpenCode 2's providers.pluxy", map[string]string{jsonc: strings.Replace(configured, `"model":`, `"providers": {"pluxy": {}}, "model":`, 1)}, ref},
+			{"OpenCode 2's providers.pluxy", map[string]string{jsonc: strings.Replace(configured, `"model":`, `"providers": {"pluxy": {}}, "model":`, 1)}, nu},
+			{"OpenCode 2's providers.pluxy alone", map[string]string{jsonc: `{"providers": {"pluxy": {}}}`}, nu},
 			{"byte-order mark", map[string]string{jsonc: "\xEF\xBB\xBF" + configured}, ref},
 			{"a key twice", map[string]string{jsonc: `{"provider": {"pluxy": {"npm": "a", "npm": "b"}}}`}, ref},
 			{"another schema", map[string]string{jsonc: `{"$schema": "https://example.com/s.json"}`}, ref},
@@ -159,8 +168,9 @@ func TestInspectClientStates(t *testing.T) {
 		const settings, cfg, marker = ".pi/agent/settings.json", ".pi/agent/pluxy.json", ".pi/agent/pluxy-provider/.pluxy-adapter.json"
 		const registered = `{"packages": ["./pluxy-provider"], "defaultProvider": "pluxy", "defaultModel": "gpt-6.1-sol"}`
 		const oldNames = `{"packages": ["./pluxy-cliproxyapi-provider"], "defaultProvider": "cliproxyapi", "defaultModel": "gpt-6.1-sol"}`
-		run(t, inspectPi, []step{
+		run(t, "pi", []step{
 			{"no files", nil, nc},
+			{"the plugin folder an earlier pluxy named, alone", map[string]string{settings: `{"packages": ["./pluxy-cliproxyapi-provider"]}`}, nu},
 			{"adapter not listed", map[string]string{settings: `{"packages": ["npm:other"]}`}, nc},
 			{"listed, no address", map[string]string{settings: registered}, nu},
 			{"listed with an address, no adapter", map[string]string{cfg: `{"baseUrl": "http://127.0.0.1:8317", "apiKey": "sk"}`}, nu},
@@ -179,7 +189,7 @@ func TestInspectClientStates(t *testing.T) {
 	t.Run("omp", func(t *testing.T) {
 		const models, config = ".omp/agent/models.yaml", ".omp/agent/config.yaml"
 		const provider = "providers:\n  pluxy:\n    baseUrl: http://127.0.0.1:8317/v1\n    apiKey: sk-client\n    api: openai-responses\n    discovery:\n      type: openai-models-list\n"
-		run(t, inspectOMP, []step{
+		run(t, "omp", []step{
 			{"no files", nil, nc},
 			{"provider, no default role", map[string]string{models: provider}, nu},
 			{"configured", map[string]string{config: "modelRoles:\n  default: pluxy/gpt-6.1-sol\n"}, ok},
@@ -193,48 +203,6 @@ func TestInspectClientStates(t *testing.T) {
 			{"not moved to YAML yet", map[string]string{models: "", config: "modelRoles:\n  default: pluxy/x\n", ".omp/agent/models.json": "{}"}, ref},
 		})
 	})
-}
-
-func TestClientSnippetsReadAsConfigured(t *testing.T) {
-	const coreURL = "http://127.0.0.1:8317"
-	for _, tool := range ClientSnippetTools {
-		t.Run(tool, func(t *testing.T) {
-			home := setTestHome(t)
-			snip, ok := ClientSnippetFor(tool, coreURL, "<client-key>", "")
-			if !ok || len(snip.Files) == 0 {
-				t.Fatalf("no snippet for %s", tool)
-			}
-			for _, f := range snip.Files {
-				rest, ok := homeRelative(f.Path)
-				if !ok {
-					t.Skipf("%s keeps %q outside the home folder on this system", tool, f.Path)
-				}
-				writeTestFile(t, filepath.Join(home, rest), f.Content)
-			}
-			if tool == "pi" {
-				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
-			}
-			spec, ok := clientSpecByID(tool)
-			if !ok {
-				t.Fatalf("no client spec for %s", tool)
-			}
-			if spec.inspect == nil {
-				t.Skipf("%s is read through its add-on: TestClientSnippetsReadThroughTheAddOns", tool)
-			}
-			if _, state := spec.inspect(toolenv.New(nil), home, coreURL); state != management.ClientStateConfigured {
-				t.Errorf("state %q, want configured; files: %+v", state, snip.Files)
-			}
-		})
-	}
-	if _, ok := ClientSnippetFor("pluxy/omp-setup", coreURL, "k", ""); !ok {
-		t.Error("the setup package's ID names no tool")
-	}
-	if snip, ok := ClientSnippetFor("claude", coreURL, "k", ""); !ok || snip.Tool != "claude-code" {
-		t.Errorf("claude is not taken as claude-code: %+v", snip)
-	}
-	if _, ok := ClientSnippetFor("cursor", coreURL, "k", ""); ok {
-		t.Error("an unknown tool has a snippet")
-	}
 }
 
 func TestClientSnippetsNameTheModel(t *testing.T) {
@@ -840,12 +808,11 @@ func TestSetupSkipWriteFailureIs500AndKeepsState(t *testing.T) {
 }
 
 func TestSetupScansOnlyAtFirstStart(t *testing.T) {
-	home := setTestHome(t)
-	t.Setenv("PATH", t.TempDir())
+	home := connectHome(t)
 	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
 		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://127.0.0.1:1234/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
 	path := filepath.Join(t.TempDir(), "config.json")
-	writeTestFile(t, path, safeConfig)
+	writeTestFile(t, path, `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "mgmt-key"}`)
 	openCodeState := func(f management.SetupFound) string {
 		for _, c := range f.Clients {
 			if c.ID == "opencode" {
@@ -859,6 +826,8 @@ func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installClientTools(t, c.Management(), "opencode")
+	t.Setenv("PATH", t.TempDir())
 	time.Sleep(200 * time.Millisecond)
 	if _, scanning, at, _ := c.setup.snapshot(); scanning || at != nil {
 		t.Fatalf("core scanned before it listened: scanning %v, scanned at %v", scanning, at)
@@ -897,7 +866,9 @@ func TestSetupScansOnlyAtFirstStart(t *testing.T) {
 }
 
 func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
-	home := setTestHome(t)
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h, "opencode")
 	writeTestFile(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
 		`{"provider": {"pluxy": {"npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "http://127.0.0.1:1234/v1", "apiKey": "k"}, "models": {"m": {"name": "m"}}}}, "model": "pluxy/m"}`)
 	dir := t.TempDir()
@@ -905,6 +876,7 @@ func TestSetupRefreshesClientStatesForTLS(t *testing.T) {
 	target := func() (string, bool) { return "127.0.0.1:1234", true }
 	m := newSetupManager(filepath.Join(dir, setupFileName), target, false)
 	defer m.stop()
+	m.inspectAddon = c.inspectAddon
 	m.listening("127.0.0.1:1234", true)
 	_, _, _, found := m.snapshot()
 	state := ""

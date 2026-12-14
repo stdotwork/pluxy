@@ -308,6 +308,23 @@ fn read_back_never_holds_the_key() {
 }
 
 #[test]
+fn the_plugin_folder_of_an_earlier_pluxy_alone_reads_needs_update() {
+    for packages in [
+        r#"["./pluxy-cliproxyapi-provider"]"#,
+        r#"[{"source": "pluxy-cliproxyapi-provider/"}]"#,
+    ] {
+        let settings = format!(r#"{{"packages": {packages}}}"#);
+        let v = pi::read_back(None, Some(settings.as_bytes()), None, false, pi::CONFIG).unwrap();
+        assert_eq!(v["state"], "needs-update", "{packages}");
+        assert_eq!(v["registered"], false, "{packages}");
+    }
+    let both = r#"{"packages": ["./pluxy-cliproxyapi-provider", "./pluxy-provider"]}"#;
+    let v = pi::read_back(None, Some(both.as_bytes()), None, false, pi::CONFIG).unwrap();
+    assert_eq!(v["state"], "needs-update");
+    assert_eq!(v["registered"], true);
+}
+
+#[test]
 fn entries_are_recognised_in_every_form() {
     use serde_json::json;
     for e in [

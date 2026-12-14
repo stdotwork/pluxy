@@ -661,7 +661,7 @@ func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
 	}
 	c.setup.found.Clients = []management.SetupClient{
 		{ID: "codex", Name: "Codex", Installed: true, Config: "~/.codex/config.toml", State: stateNotConfigured},
-		{ID: "pi", Name: "Pi", Installed: true, Config: "~/.pi/agent/settings.json", State: stateNotConfigured},
+		{ID: "pi", Name: "Pi", Installed: true, Config: "~/.pi/agent/pluxy.json", State: stateNotConfigured},
 	}
 	c.setup.mu.Unlock()
 
@@ -672,7 +672,7 @@ func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
 	_, _, _, found := c.setup.snapshot()
 	for _, want := range []struct{ id, cfg string }{
 		{"codex", filepath.Join(codexDir, "config.toml")},
-		{"pi", filepath.Join(piDir, "settings.json")},
+		{"pi", filepath.Join(piDir, "pluxy.json")},
 	} {
 		i := slices.IndexFunc(found.Clients, func(cl management.SetupClient) bool { return cl.ID == want.id })
 		if i < 0 || found.Clients[i].Config != want.cfg {

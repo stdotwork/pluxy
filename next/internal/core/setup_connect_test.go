@@ -21,7 +21,6 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
-	"github.com/stdotwork/pluxy/next/internal/toolenv"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -699,10 +698,11 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 	}
 	core := coreAddress("0.0.0.0:8317", false)
 	reached := "http://" + net.JoinHostPort(own, "8317")
-	for _, tool := range ClientSnippetTools {
+	home := connectHome(t)
+	c, h := startConnectCore(t, strings.Replace(servingCore, `"listen":"127.0.0.1:8317"`, `"listen":"0.0.0.0:8317"`, 1))
+	installClientTools(t, h, "opencode", "pi-setup", "omp-setup")
+	for _, tool := range []string{"opencode", "pi", "omp"} {
 		snip, _ := ClientSnippetFor(tool, reached, connectKey, "")
-		home := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 		for _, f := range snip.Files {
 			rest, ok := homeRelative(f.Path)
 			if !ok {
@@ -715,17 +715,11 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
 		}
 		spec, _ := clientSpecByID(tool)
-		if spec.inspect == nil {
-			continue
-		}
-		if _, state := spec.inspect(toolenv.New(nil), home, core); state != stateConfigured {
+		if _, state := c.inspectAddon(context.Background(), spec, home, core); state != stateConfigured {
 			t.Errorf("%s at %s reads %q against %s", tool, reached, state, core)
 		}
 	}
 
-	home := connectHome(t)
-	h, _ := startManagementCore(t, strings.Replace(servingCore, `"listen":"127.0.0.1:8317"`, `"listen":"0.0.0.0:8317"`, 1))
-	installClientTools(t, h)
 	code, reply, body := connectCall(t, h, "connect", "claude-code")
 	if code != http.StatusOK || reply.Client.State != stateConfigured {
 		t.Fatalf("connect with listen 0.0.0.0 = %d %s", code, body)
@@ -907,9 +901,7 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 	const model = "claude-sonnet-5-5"
 	tools := []struct{ tool, crate string }{{"claude-code", ""}}
 	for _, tc := range connectCases {
-		if spec, _ := clientSpecByID(tc.tool); spec.inspect == nil {
-			tools = append(tools, struct{ tool, crate string }{tc.tool, tc.crate})
-		}
+		tools = append(tools, struct{ tool, crate string }{tc.tool, tc.crate})
 	}
 	for _, tc := range tools {
 		t.Run(tc.tool, func(t *testing.T) {
@@ -930,6 +922,9 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 					t.Skipf("%s keeps %s outside the home folder on this system", tc.tool, f.Path)
 				}
 				writeTestFile(t, filepath.Join(home, rest), f.Content)
+			}
+			if tc.tool == "pi" {
+				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
 			}
 			spec, _ := clientSpecByID(tc.tool)
 			if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {

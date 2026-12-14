@@ -478,7 +478,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let (default, ours) = default_model(root.get("model"));
     let v2 = has_v2_provider(&root);
     let state = match p {
-        None => "not-configured",
+        None if !v2 => "not-configured",
         Some(p)
             if key_set
                 && !v2
@@ -491,7 +491,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
         {
             "configured"
         }
-        Some(_) => "needs-update",
+        _ => "needs-update",
     };
     Ok(json!({
         "state": state,
