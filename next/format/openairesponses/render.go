@@ -611,6 +611,25 @@ func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMes
 	return b
 }
 
+func (s *StreamWriter) Errored() bool { return s.failed }
+
+func (s *StreamWriter) Fail(id string, failure obj) error {
+	if id == "" {
+		id = s.b.id
+	}
+	if id == "" {
+		id = randID("resp_")
+	}
+	s.b.id = id
+	if s.b.created == 0 {
+		s.b.created = time.Now().Unix()
+	}
+	r := s.b.response(true)
+	r["status"] = "failed"
+	r["error"] = failure
+	return s.emit("response.failed", obj{"response": r})
+}
+
 func (s *StreamWriter) overflow(e *llm.Error) error {
 	s.failed = true
 	if err := s.emit("error", errorFields(e)); err != nil {

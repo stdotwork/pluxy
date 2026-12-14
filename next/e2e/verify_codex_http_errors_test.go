@@ -306,8 +306,14 @@ func TestVerifyCodexWebSocketErrorThroughProxy(t *testing.T) {
 			if err := json.Unmarshal(data, &m); err != nil {
 				t.Fatalf("message %q: %v", data, err)
 			}
-			if m["type"] == "response.completed" || m["type"] == "response.failed" {
+			if m["type"] == "response.completed" {
 				t.Fatalf("the failed turn reached the client as %v", m["type"])
+			}
+			if m["type"] == "response.failed" {
+				e, _ := m["response"].(map[string]any)["error"].(map[string]any)
+				if e["code"] != "server_error" {
+					t.Errorf("the failed turn's error = %v, want code server_error, which Codex retries", e)
+				}
 			}
 		}
 	})

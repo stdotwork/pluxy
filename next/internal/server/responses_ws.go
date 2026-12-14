@@ -702,7 +702,10 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 				if ev.Error.Code != llm.CodeCancelled {
 					turnTrace.failed = true
 				}
-				return s.turnFailed(r, ev.Error)
+				s.mu.Lock()
+				started := turn.responseID
+				s.mu.Unlock()
+				return s.turnFailed(r, ev.Error, sw, started)
 			}
 			m.fail(ev.Error, http.StatusOK)
 			if s.send(openairesponses.InterruptedMessage(id, output)) != nil {
@@ -826,7 +829,7 @@ func (s *wsSocket) nativeHeaders(req *llm.Request) {
 	}
 }
 
-func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error) bool {
+func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error, sw *openairesponses.StreamWriter, responseID string) bool {
 	if e.Code == llm.CodeCancelled {
 		return false
 	}
@@ -842,8 +845,43 @@ func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error) bool {
 	}
 	if exposed(e) || !e.QuotaResetsAt.IsZero() || s.quotaStops(e) {
 		_ = s.sendError(e)
+		return false
+	}
+	if sw.Errored() {
+		return false
+	}
+	if sw.Fail(responseID, s.failedError(e)) == nil {
+		_ = s.conn.Close(websocket.StatusInternalError, "the turn failed")
 	}
 	return false
+}
+
+func (s *wsSocket) failedError(e *llm.Error) map[string]any {
+	_, body := openaichat.ErrorResponse(e)
+	var b struct {
+		Error map[string]any `json:"error"`
+	}
+	if json.Unmarshal(body, &b) != nil || b.Error == nil {
+		b.Error = map[string]any{}
+	}
+	msg, _ := b.Error["message"].(string)
+	if cause, _ := b.Error["code"].(string); cause != "" {
+		msg += " (code " + cause + ", trace " + s.id + ")"
+	}
+	b.Error["message"] = msg
+	b.Error["code"] = failedCode(e)
+	if e.Explain != nil {
+		e.Explain.Trace = s.id
+		b.Error["pluxy"] = e.Explain
+	}
+	return b.Error
+}
+
+func failedCode(e *llm.Error) string {
+	if e.Code == llm.CodeRateLimit || e.Status == http.StatusTooManyRequests {
+		return "rate_limit_exceeded"
+	}
+	return "server_error"
 }
 
 func (s *wsSocket) quotaStops(e *llm.Error) bool {
