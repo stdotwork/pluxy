@@ -73,6 +73,18 @@ type DeviceReply struct {
 	Device Device `json:"device"`
 }
 
+type LentKey struct {
+	ID        string `json:"id"`
+	Extension string `json:"extension"`
+	Name      string `json:"name"`
+	Why       string `json:"why"`
+}
+
+type DeviceRemoved struct {
+	Device Device    `json:"device"`
+	Keys   []LentKey `json:"keys"`
+}
+
 const (
 	LinkNone    = "none"
 	LinkWaiting = "waiting"

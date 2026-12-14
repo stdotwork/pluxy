@@ -173,7 +173,7 @@ func (c *homeConn) poke() {
 	}
 }
 
-func (h *Home) sendLeases(ctx context.Context, c *homeConn) {
+func (h *Home) sendLeases(ctx context.Context, c *homeConn, device string) {
 	var sent uint64
 	for {
 		select {
@@ -181,10 +181,11 @@ func (h *Home) sendLeases(ctx context.Context, c *homeConn) {
 			return
 		case <-c.leases:
 		}
-		accounts, keep, rev := h.lending()
+		accounts, keep, keys, rev := h.lending()
 		if accounts == nil || rev == sent {
 			continue
 		}
+		h.recordKeys(device, keys)
 		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
 			c.end("")
 			return
@@ -260,7 +261,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
 	c.poke()
-	go h.sendLeases(ctx, c)
+	go h.sendLeases(ctx, c, d.ID)
 	defer func() {
 		h.disconnected(d.ID, c)
 		c.end("")

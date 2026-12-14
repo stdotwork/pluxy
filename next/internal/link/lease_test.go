@@ -39,7 +39,7 @@ func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
 	var got leaseLog
 	p.node.OnLeases(got.record)
 	p.approve(t, p.link(t).Match)
-	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"work"}`)}, nil)
+	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"work"}`)}, nil, nil)
 	eventually(t, "the device gets the home's set", func() bool {
 		set, _ := got.last()
 		return len(set) == 1 && set[0] == `{"id":"work"}`
@@ -47,7 +47,7 @@ func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
 	if _, n := got.last(); n != 1 {
 		t.Fatalf("the device got %d lease sets, want only the one the home decided on", n)
 	}
-	p.home.Lend(nil, []string{"kept"})
+	p.home.Lend(nil, []string{"kept"}, nil)
 	eventually(t, "the device gets the empty set", func() bool {
 		set, n := got.last()
 		return n >= 2 && len(set) == 0
@@ -63,7 +63,7 @@ func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
 	}
 	got.mu.Unlock()
 
-	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"again"}`)}, nil)
+	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"again"}`)}, nil, nil)
 	eventually(t, "the device gets the third set", func() bool {
 		set, _ := got.last()
 		return len(set) == 1 && set[0] == `{"id":"again"}`

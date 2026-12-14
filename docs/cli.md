@@ -927,7 +927,12 @@ Decline a link request, named by its match phrase (or the device's name or the r
 ### `pluxy device remove <device>`
 
 Unlink a device, named by its name or ID: its link token stops working, and a device online is told
-at once.
+at once. When the device was lent accounts whose credential keeps working after it is gone (API keys,
+setup-tokens, credentials with no expiry or a far one), the command lists them after `unlinked <name>`
+and says to replace each key at its provider and then in pluxy with `pluxy account set <id> api_key=-`
+(or `pluxy account login <id>` for a sign-in); it prints nothing more when there are none. With
+`--json` the reply holds them as `keys`. A device removed while offline is listed the same way: the
+device keeps the keys on its disk until it connects.
 
 ### `pluxy link <home>`
 

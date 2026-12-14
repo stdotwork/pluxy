@@ -1714,7 +1714,7 @@ How a home and its devices link is in [link.md](link.md). On the home:
 | `DELETE /devices/linking` | Stop taking link requests now; the requests still waiting are declined. Replies `linking` |
 | `POST /devices/requests/{id}/approve` | Links the device that asked: it gets its link token with its next look at the answer. `{"device": {...}}`. 404 `not_found` for no such request (or one expired), 409 `conflict` when it was already answered, or when this pluxy is linked to a home or waiting for one |
 | `POST /devices/requests/{id}/decline` | Turns the request down. 204; 404 and 409 as for approve |
-| `DELETE /devices/{id}` | Unlinks the device: its record and token are deleted, and a device online is told at once. `{"device": {...}}`, as it was; 404 `not_found` for no such device |
+| `DELETE /devices/{id}` | Unlinks the device: its record and token are deleted, and a device online is told at once. `{"device": {...}, "keys": [...]}`: the device as it was, and the accounts this pluxy lent it whose credential still works once it is gone (an `api_key` kind, such as an API key or a Claude setup-token, a credential with no expiry, or a token that is valid for more than a day after it was lent), each `{"id", "extension", "name", "why"}`; the home records them per device as it sends them, so they are listed for a device removed while offline too, and `keys` is empty when there are none. 404 `not_found` for no such device |
 
 On a device:
 
