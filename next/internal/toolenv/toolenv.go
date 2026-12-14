@@ -74,7 +74,7 @@ func Check(name, value string) error {
 	}
 	switch name {
 	case PiConfigDir:
-		if filepath.IsAbs(v) || strings.ContainsAny(v, `/\`) {
+		if filepath.IsAbs(v) || strings.ContainsAny(v, `/\`) || v == "." || v == ".." {
 			return fmt.Errorf("%s is a folder name inside the home folder, such as .omp, not a path", name)
 		}
 	case OMPProfile, PiProfile:
