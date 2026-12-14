@@ -347,6 +347,11 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
   what it cannot say marked unsupported, once their account's list has been read (`null` before). That
   list is newest first and pages with `limit` (default 20, at most 1000), `after_id` and
   `before_id`, and filters by `lifecycle` (default active and deprecated).
+- Each row of the OpenAI model list carries, besides `context_length` and `max_output_tokens`,
+  `supported_reasoning_levels` (the model's reasoning levels, when it has any) and
+  `input_modalities` (the listed ones in lower case, else `text` and `image` for a model that takes
+  images, else `text` when pluxy knows the model's capabilities), which tools that discover models
+  from the list read, such as Oh My Pi (`next/internal/server/models.go`).
 - The Grok CLI (a `grok-shell` User-Agent) gets the OpenAI model list with the fields it reads
   itself: `api_backend` `responses`, `context_window` from the model's context length, and
   `reasoning_efforts` from its reasoning levels (`next/internal/server/models.go`). The desktop
