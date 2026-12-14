@@ -38,7 +38,7 @@ use exe as format;
 
 use format::TARGET;
 const ACCEPT_WITHIN: Duration = Duration::from_secs(90);
-const KEEP: usize = 3;
+const KEEP: usize = 1;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 const MAX_ENTRIES: usize = 4096;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -711,6 +711,12 @@ fn evict(dir: &Path) {
     }
 }
 
+fn evict_when_settled(dir: &Path) {
+    if !dir.join("pending.json").exists() {
+        evict(dir);
+    }
+}
+
 fn restore(dir: &Path, p: &Pending) -> Result<(), String> {
     let kept = kept_path(dir, &p.from);
     let mut put_back = None;
@@ -915,6 +921,7 @@ pub fn accept(app: &AppHandle) -> Accepting {
 pub fn accepted(app: &AppHandle, accepting: Accepting) {
     if let Ok(dir) = dir(app) {
         sweep_downloads(&dir);
+        evict_when_settled(&dir);
     }
     #[cfg(windows)]
     if let Some(why) = accepting.not_started {
@@ -1303,7 +1310,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn keeping_pins_the_running_copy_and_keeps_three() {
+    fn keeping_pins_the_running_copy_and_keeps_one() {
         let tmp = temp("keep");
         let mut pins = vec![];
         let mut last = PathBuf::new();
@@ -1315,8 +1322,10 @@ pub(super) mod tests {
             last = image;
         }
         let h = history(&tmp.join("updates"));
-        assert_eq!(h.kept, pins[1..].iter().rev().cloned().collect::<Vec<_>>());
-        assert!(!kept_path(&tmp.join("updates"), &pins[0]).exists());
+        assert_eq!(h.kept, vec![pins[3].clone()]);
+        for gone in &pins[..3] {
+            assert!(!kept_path(&tmp.join("updates"), gone).exists());
+        }
         let newest = &pins[3];
         assert_eq!(newest.sha256, format::digest(&last).unwrap());
         assert_eq!(
@@ -1444,7 +1453,29 @@ pub(super) mod tests {
         evict(&dir);
         assert_eq!(history(&dir).kept.len(), KEEP);
         assert!(!kept_path(&dir, &pins[0]).exists());
-        assert!(kept_path(&dir, &pins[1]).exists());
+        assert!(!kept_path(&dir, &pins[2]).exists());
+        assert!(kept_path(&dir, &pins[3]).exists());
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn builds_kept_by_an_earlier_app_are_pruned_at_start_unless_an_update_is_unfinished() {
+        let tmp = temp("keep-start");
+        let dir = tmp.join("updates");
+        let mut pins = vec![];
+        for v in ["0.1.0", "0.2.0", "0.3.0"] {
+            let image = installed(&tmp, v);
+            let d = format::digest(&image).unwrap();
+            pins.push(keep(&dir, &image, v, &d).unwrap());
+        }
+        write_json(&dir.join("pending.json"), &"unfinished").unwrap();
+        evict_when_settled(&dir);
+        assert!(pins.iter().all(|p| kept_path(&dir, p).exists()));
+        fs::remove_file(dir.join("pending.json")).unwrap();
+        evict_when_settled(&dir);
+        assert_eq!(history(&dir).kept, vec![pins[2].clone()]);
+        assert!(!kept_path(&dir, &pins[0]).exists() && !kept_path(&dir, &pins[1]).exists());
+        assert!(kept_path(&dir, &pins[2]).exists());
         fs::remove_dir_all(&tmp).unwrap();
     }
 

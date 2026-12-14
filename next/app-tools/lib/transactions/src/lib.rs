@@ -400,6 +400,77 @@ impl<'a> Transactions<'a> {
         .map(|changed| json!({"outcome": "applied", "changed": changed}))
     }
 
+    pub fn adopt(&self, set: &str, input: &Value) -> Result<Value, Error> {
+        let bad = |what: &str| Error::invalid_request(format!("adopt: {what}"));
+        let pins = input["targets"]
+            .as_array()
+            .ok_or_else(|| bad("targets is a list of previewed targets"))?
+            .iter()
+            .map(Pin::from_json)
+            .collect::<Result<Vec<_>, _>>()?;
+        let carried = input["carried"]
+            .as_array()
+            .filter(|c| c.len() == pins.len())
+            .ok_or_else(|| bad("carried holds one entry for each target"))?;
+        let decode = |v: &Value| -> Result<Option<Vec<u8>>, Error> {
+            match v.as_str() {
+                None if v.is_null() => Ok(None),
+                None => Err(bad("a file's bytes are base64 text or null")),
+                Some(s) => b64::decode(s)
+                    .map(Some)
+                    .ok_or_else(|| bad("a file's bytes are not base64")),
+            }
+        };
+        let changes = self.open(set, &pins)?;
+        let mut state = self.load()?;
+        let rec = &state["sets"][set];
+        if !rec.is_null() {
+            return if matches(rec, &pins) {
+                Ok(json!({"outcome": "kept"}))
+            } else {
+                Err(bad(&format!("{set} is applied to other targets")))
+            };
+        }
+        let mut targets = Vec::new();
+        for (c, kept) in changes.iter().zip(carried) {
+            let (original, original_mode, applied) = if kept.is_null() {
+                (c.before.clone(), c.mode.clone(), c.before.clone())
+            } else {
+                (
+                    decode(&kept["original"])?,
+                    Mode::from_json(&kept["original_mode"]),
+                    decode(&kept["applied"])?,
+                )
+            };
+            let put = self
+                .put_image("original", original.as_deref())
+                .and_then(|o| Ok((o, self.put_image("applied", applied.as_deref())?)));
+            let (o, a) = match put {
+                Ok(p) => p,
+                Err(e) => {
+                    self.sweep(&state);
+                    return Err(e);
+                }
+            };
+            targets.push(record(
+                &c.target.pin,
+                o,
+                original_mode.as_ref(),
+                a,
+                sha256_of(applied.as_deref()),
+            ));
+        }
+        set_record(&mut state, set, Some(json!({"targets": targets})));
+        if let Err(e) = self.save(&state) {
+            if let Ok(before) = self.load() {
+                self.sweep(&before);
+            }
+            return Err(e);
+        }
+        self.sweep(&state);
+        Ok(json!({"outcome": "adopted"}))
+    }
+
     pub fn clear(
         &self,
         set: &str,

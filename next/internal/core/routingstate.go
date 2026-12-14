@@ -30,7 +30,10 @@ type routingDoc struct {
 	Bans   []route.SavedBan   `json:"bans,omitempty"`
 }
 
-const routingVersion = 1
+const (
+	routingVersion     = 1
+	routingUnversioned = 0
+)
 
 const checkIntervalEnv = "PLUXY_TEST_CHECK_INTERVAL_MS"
 
@@ -96,7 +99,7 @@ func (c *Core) loadRouting(r *routing) {
 	if err == nil {
 		err = json.Unmarshal(b, &doc)
 	}
-	if err == nil && doc.V != routingVersion {
+	if err == nil && doc.V != routingVersion && doc.V != routingUnversioned {
 		err = fmt.Errorf("it is version %d of the file, and this core reads version %d", doc.V, routingVersion)
 	}
 	if err != nil {
@@ -125,6 +128,10 @@ func (c *Core) loadRouting(r *routing) {
 	}
 	c.state.Load(doc.Blocks, time.Now(), known)
 	c.state.LoadBans(doc.Bans, time.Now(), known)
+	if doc.V == routingUnversioned {
+		log.Printf("migrate: %s was written before routing.json carried a version; it is saved again as version %d", r.path, routingVersion)
+		c.saveRouting(r)
+	}
 }
 
 func (c *Core) accountSecretsRemover(s *snapshot) func(string) string {

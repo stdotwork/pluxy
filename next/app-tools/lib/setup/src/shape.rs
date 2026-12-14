@@ -7,6 +7,7 @@ const SAVING: &str =
 pub struct Shape<'a> {
     pub id: &'a str,
     pub targets: usize,
+    pub adopts: &'a [&'a str],
     pub writes: &'a [&'a str],
     pub pinned: &'a [&'a str],
     pub reads: &'a [&'a str],
@@ -43,10 +44,13 @@ pub fn check(manifest_json: &str, shape: &Shape) {
         assert_eq!(o["effect"], "write", "{id}");
         assert!(o["description"].as_str().unwrap().ends_with(SAVING), "{id}");
     }
+    for id in shape.adopts {
+        assert_eq!(operation(&manifest, id)["effect"], "write", "{id}");
+    }
     for id in shape.reads {
         assert_eq!(operation(&manifest, id)["effect"], "read", "{id}");
     }
-    for id in shape.pinned {
+    for id in shape.pinned.iter().chain(shape.adopts) {
         let targets = &operation(&manifest, id)["input_schema"]["properties"]["targets"];
         assert_eq!(targets["items"], pin_schema(), "{id}");
         assert_eq!(

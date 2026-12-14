@@ -39,6 +39,7 @@ fn the_manifest_has_the_setup_tools_standard_shape() {
         &Shape {
             id: "pluxy/pi-setup",
             targets: 3,
+            adopts: &[],
             writes: &["apply", "uninstall", "clear", "restore"],
             pinned: &["apply", "update", "uninstall", "clear", "restore"],
             reads: &["preview", "status", "recipe"],

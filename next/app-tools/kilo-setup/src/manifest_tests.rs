@@ -24,6 +24,7 @@ fn the_manifest_has_the_setup_tools_standard_shape() {
         &Shape {
             id: "pluxy/kilo-setup",
             targets: 1,
+            adopts: &[],
             writes: &["apply", "clear", "restore"],
             pinned: &["apply", "clear", "restore"],
             reads: &["preview", "status", "recipe"],

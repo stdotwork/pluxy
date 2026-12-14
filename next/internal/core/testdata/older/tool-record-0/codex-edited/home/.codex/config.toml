@@ -1,0 +1,11 @@
+model = "gpt-5"
+model_provider = "pluxy"
+
+[tui]
+theme = "dark"
+
+[model_providers.pluxy]
+name = "pluxy"
+base_url = "http://127.0.0.1:8317/v1"
+wire_api = "responses"
+experimental_bearer_token = "sk-FIXTUREKEYOLDFORMAT00000000"
