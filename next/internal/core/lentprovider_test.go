@@ -116,7 +116,7 @@ func TestADeviceKeepsAPackageTheUserTurnedOffTurnedOff(t *testing.T) {
 func TestAnInstalledProviderThatDidNotStartIsSaidSo(t *testing.T) {
 	c := &Core{}
 	c.cur.Store(&snapshot{pkgs: packages.State{lentPackage: {ID: lentPackage, Enabled: true}}, failed: map[string]string{lentPackage: "exec: no such file"}})
-	why, action := newLentProviders(c).gap(lentPackage)
+	why, action := newLentProviders(c).gap(lentPackage, true)
 	if action != route.ActionCheckExtension || !strings.Contains(why, "did not start: exec: no such file") {
 		t.Fatalf("gap = %q, %q; want check_extension and why it did not start", why, action)
 	}
@@ -131,4 +131,13 @@ func TestADeviceTriesToInstallAProviderAgainAfterTheRetryWait(t *testing.T) {
 	waitUntil(t, "the device to try installing the package a second time", func() bool {
 		return strings.Count(logged.String(), "installing it from the packages pluxy vouches for") >= 2
 	})
+}
+
+func TestAnAccountOfThisPluxyWhoseExtensionIsNotInstalledSaysSo(t *testing.T) {
+	c := &Core{}
+	c.cur.Store(&snapshot{pkgs: packages.State{}})
+	why, action := newLentProviders(c).gap(lentPackage, false)
+	if action != route.ActionInstallExtension || !strings.Contains(why, "not installed on this pluxy") {
+		t.Fatalf("gap = %q, %q; want install_extension and that it is not installed on this pluxy", why, action)
+	}
 }

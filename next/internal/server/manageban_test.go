@@ -145,3 +145,27 @@ func TestPatchConfigAccountTurnOffAndOn(t *testing.T) {
 		t.Fatalf("PATCH when the change cannot be saved: %d %s, want 500 with the reason", rec.Code, rec.Body)
 	}
 }
+
+func TestAnAccountWhoseExtensionDoesNotRunIsNoProvider(t *testing.T) {
+	cfg := &Config{Extension: ExtensionConfig{ID: "ext", Accounts: []route.Account{{ID: "cfg-acct", Extension: "ext"}}}}
+	m := NewManagement(func() *Config { return cfg }, nil, route.NewState())
+	var asked []bool
+	m.ProviderGap = func(extension string, lent bool) (string, string) {
+		asked = append(asked, lent)
+		if extension != "ext" {
+			t.Errorf("asked about extension %q, want ext", extension)
+		}
+		return "the ext extension that serves this account is not installed on this pluxy", route.ActionInstallExtension
+	}
+	v, ok := m.View("cfg-acct")
+	if !ok || v.Health.State != mgmt.HealthNoProvider || v.Health.Action != route.ActionInstallExtension || !strings.Contains(v.Health.Why, "not installed") {
+		t.Fatalf("view = %+v, want no_provider with install_extension and why", v.Health)
+	}
+	if len(asked) != 1 || asked[0] {
+		t.Errorf("the gap was asked for lent = %v, want once for an account that is not lent", asked)
+	}
+	m.TurnedOff = func(string) bool { return true }
+	if v, _ := m.View("cfg-acct"); v.Health.State != mgmt.HealthDisabled {
+		t.Errorf("a turned-off account shows %q, want disabled", v.Health.State)
+	}
+}

@@ -98,7 +98,7 @@ type Management struct {
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
-	ProviderGap       func(extension string) (why, action string)
+	ProviderGap       func(extension string, lent bool) (why, action string)
 	Shape             func(extension string) *protocol.CredentialShape
 	AccountChanged    func(r *http.Request, before, after cred.Record)
 	state             *route.State
@@ -281,10 +281,8 @@ func (m *Management) view(r cred.Record) AccountView {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
 	hold := route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}
-	if r.Home != "" && m.ProviderGap != nil {
-		if gapWhy, action := m.ProviderGap(r.Extension); action != "" {
-			hold.NoProvider, hold.Why, hold.Action = true, gapWhy, action
-		}
+	if gapWhy, action := m.providerGap(r.Extension, r.Home != ""); action != "" {
+		hold.NoProvider, hold.Why, hold.Action = true, gapWhy, action
 	}
 	setFields(&v, a, m.state, hold, m.Redactor)
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
@@ -368,6 +366,13 @@ func decimalOf(s string) decimal {
 	return d
 }
 
+func (m *Management) providerGap(extension string, lent bool) (why, action string) {
+	if m.ProviderGap == nil {
+		return "", ""
+	}
+	return m.ProviderGap(extension, lent)
+}
+
 func (m *Management) readsOnlyQuota(extension string) bool {
 	return m.ReadsOnlyQuota != nil && m.ReadsOnlyQuota(extension)
 }
@@ -390,6 +395,9 @@ func (m *Management) configView(a route.Account) AccountView {
 	var hold route.Hold
 	if m.TurnedOff != nil && m.TurnedOff(a.ID) {
 		v.Disabled, hold.Disabled = true, true
+	}
+	if why, action := m.providerGap(a.Extension, false); action != "" {
+		hold.NoProvider, hold.Why, hold.Action = true, why, action
 	}
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(a.Extension)
 	setFields(&v, a, m.state, hold, m.Redactor)
