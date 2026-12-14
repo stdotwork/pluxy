@@ -63,7 +63,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	if err := sdk.DecodeSettings(raw, &s); err != nil {
 		return s, err
 	}
-	s.BaseURL = strings.TrimRight(s.BaseURL, "/")
+	s.BaseURL = sdk.BaseURL(s.BaseURL)
 	s.BaseURLSet = s.BaseURL != ""
 	if !s.BaseURLSet {
 		s.BaseURL = defaultBaseURL

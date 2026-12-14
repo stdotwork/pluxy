@@ -59,7 +59,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 	if err := sdk.DecodeSettings(raw, &s); err != nil {
 		return s, err
 	}
-	s.BaseURL = strings.TrimRight(s.BaseURL, "/")
+	s.BaseURL = sdk.BaseURL(s.BaseURL)
 	s.AuthBaseURL = strings.TrimRight(sdk.TestLoginHost(s.AuthBaseURL), "/")
 	if s.AuthBaseURL == "" {
 		s.AuthBaseURL = defaultAuthBaseURL
@@ -85,7 +85,7 @@ func target(s settings, c *protocol.Credential) (key, baseURL string, err error)
 		var d credentialData
 		_ = json.Unmarshal(c.Data, &d)
 		if baseURL == "" {
-			baseURL = strings.TrimRight(d.BaseURL, "/")
+			baseURL = sdk.BaseURL(d.BaseURL)
 		}
 	case c.Kind == protocol.CredentialAPIKey && c.APIKey != "" && !strings.HasPrefix(c.APIKey, "dca:"):
 		key = c.APIKey

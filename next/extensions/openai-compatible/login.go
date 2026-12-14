@@ -32,10 +32,8 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("unknown login method %q", call.Method), Scope: llm.ScopeRequest}
 	}
 	var set settings
-	if len(call.Account.Settings) > 0 && string(call.Account.Settings) != "null" {
-		if json.Unmarshal(call.Account.Settings, &set) != nil {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "account settings are not valid JSON", Scope: llm.ScopeCredential}
-		}
+	if err := sdk.DecodeSettings(call.Account.Settings, &set); err != nil {
+		return nil, err
 	}
 	var explicit map[string]json.RawMessage
 	_ = json.Unmarshal(call.Account.Settings, &explicit)
@@ -53,7 +51,7 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	if set.Quota == "" {
 		set.Quota = call.Input["quota"]
 	}
-	set.BaseURL = strings.TrimRight(strings.TrimSpace(set.BaseURL), "/")
+	set.BaseURL = sdk.BaseURL(set.BaseURL)
 	set.WireAPI = strings.TrimSpace(set.WireAPI)
 	set.Quota = strings.TrimSpace(set.Quota)
 	if set.WireAPI == "" {
