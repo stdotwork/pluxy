@@ -11,6 +11,7 @@ import {
   fresh,
   fromFile,
   PACKAGE,
+  pickerRows,
   type ReadBack,
   type Replaced,
   ROLES,
@@ -177,7 +178,8 @@ export function ClaudeCodePage() {
         ? t("oneMNoteCustom", { window: form.window.toLocaleString("en-US") })
         : t("oneMNoteEntered");
   const unmade = s.preview?.create_folder;
-  const input = () => connectInput(form, unmade);
+  const pool = s.served.data?.models;
+  const input = () => connectInput(form, unmade, pool ? pickerRows(pool) : undefined);
   const held = ready(form) ? [] : [t("ranges")];
   const dirty = JSON.stringify(form) !== JSON.stringify(read);
   const home = env.record?.home;

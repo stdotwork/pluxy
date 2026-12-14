@@ -446,6 +446,8 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		if err != nil {
 			return nil, "", nil, err
 		}
+		s := c.cur.Load()
+		input["picker"] = claudeCodePicker(served, func(ext string) string { return c.providerTitle(s, ext) })
 		startup, _ := input["startup_model"].(string)
 		if m, ok := input[startup].(string); ok && slices.Contains(claudeRoles, startup) {
 			startup = m

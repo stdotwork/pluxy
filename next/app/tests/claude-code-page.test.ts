@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   bestServed,
+  connectInput,
   fresh,
   fromFile,
+  pickerRows,
   ready,
   settingsNote,
   WINDOW_1M,
@@ -219,5 +221,31 @@ describe("models pluxy serves", () => {
     expect(withServedModels(f, ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])).toBe(f);
     expect(withServedModels(f, [])).toBe(f);
     expect(withServedModels(f, ["text-embedding-3"])).toBe(f);
+  });
+});
+
+describe("the /model picker", () => {
+  const pool = [
+    { id: "claude-opus-5-5", upstream: "claude-opus-5-5", extension: "pluxy/claude", accounts: ["a"] },
+    {
+      id: "gpt-6.2-sol",
+      display_name: "GPT-6.2 Sol",
+      upstream: "gpt-6.2-sol",
+      extension: "pluxy/codex",
+      accounts: ["b"],
+    },
+    { id: "grok-5", upstream: "grok-5", extension: "pluxy/xai", accounts: ["c"] },
+    { id: "text-embedding-4", upstream: "x", extension: "pluxy/codex", accounts: ["b"], chat: false },
+    { id: "has space", upstream: "x", extension: "pluxy/fake", accounts: ["d"] },
+  ];
+  test("lists the pool's models that Claude Code's own discovery leaves out, named by provider", () => {
+    expect(pickerRows(pool)).toEqual([
+      { model: "gpt-6.2-sol", label: "GPT-6.2 Sol", provider: "ChatGPT (Codex)" },
+      { model: "grok-5", label: "grok-5", provider: "Grok (xAI)" },
+    ]);
+  });
+  test("goes into the add-on's input only when the pool was read", () => {
+    expect(connectInput(fresh(), undefined, pickerRows(pool)).picker).toHaveLength(2);
+    expect("picker" in connectInput(fresh())).toBe(false);
   });
 });
