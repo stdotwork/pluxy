@@ -321,8 +321,7 @@
       "name": "listen",
       "type": "string",
       "default": null,
-      "restart": true,
-      "about": "The address pluxy serves on, as host:port; 0.0.0.0 or an empty host serves every address.",
+      "about": "The address pluxy serves on, as host:port; 0.0.0.0 or an empty host serves every address. Used at once, unless another program handed pluxy its listener: then after a restart.",
       "yaml": "server.host and server.port"
     },
     {
