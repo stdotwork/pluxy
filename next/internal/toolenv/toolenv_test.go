@@ -116,6 +116,8 @@ func TestCheckSaysWhyAValueIsRefused(t *testing.T) {
 		{PiCodingAgentDir, "x", "absolute"},
 		{PiConfigDir, ".omp-work", ""},
 		{PiConfigDir, "/abs", "folder name"},
+		{PiConfigDir, "..", "folder name"},
+		{PiConfigDir, ".", "folder name"},
 		{OMPProfile, "work", ""},
 		{OMPProfile, "a/b", "profile name"},
 		{HermesHome, "~/my-hermes", ""},
