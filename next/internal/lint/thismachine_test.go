@@ -52,6 +52,5 @@ func handLoopbackChecks(f *source) []ast.Node {
 
 var thismachineAllowed = map[string]int{
 	"internal/link/node.go":       1,
-	"internal/pages/pages.go":     1,
 	"internal/server/clientip.go": 1,
 }

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/bounded"
 	"github.com/stdotwork/pluxy/next/internal/mediatype"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 )
 
 // it goes into the policy, so nothing that could end a source expression.
@@ -164,6 +166,11 @@ func SameSite(a, b string) bool {
 	return tail(x) == tail(y)
 }
 
+func isAddr(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil
+}
+
 func Origin(configured, panelHost string, port int) (string, error) {
 	host := hostOnly(panelHost)
 	if configured != "" {
@@ -177,10 +184,10 @@ func Origin(configured, panelHost string, port int) (string, error) {
 		return configured, nil
 	}
 	var other string
-	switch host {
-	case "127.0.0.1", "::1":
+	switch {
+	case host == "127.0.0.1" || host == "::1":
 		other = "localhost"
-	case "localhost":
+	case !isAddr(host) && thismachine.IsLoopback(host):
 		other = "127.0.0.1"
 	default:
 		return "", errors.New("extension pages need extension_pages.url in core's config when core is reached by a name other than 127.0.0.1 or localhost")

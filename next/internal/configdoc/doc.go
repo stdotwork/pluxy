@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"gopkg.in/yaml.v3"
 )
 
@@ -64,7 +65,7 @@ func jsonErrorAt(b []byte, err error) error {
 		return err
 	}
 	off := int(syn.Offset) - 1 // the offset is after the byte that broke the syntax
-	early := syn.Error() == "unexpected end of JSON input"
+	early := jsonerr.EndsEarly(b)
 	if early {
 		off = len(bytes.TrimRight(b, " \t\r\n")) - 1
 	}

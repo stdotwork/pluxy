@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/jsonerr"
 	"github.com/stdotwork/pluxy/next/internal/legacy"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
@@ -791,7 +792,7 @@ func jsonConfigError(b []byte, err error) error {
 	switch {
 	case errors.As(err, &syn):
 		off := int(syn.Offset) - 1
-		if syn.Error() == "unexpected end of JSON input" {
+		if jsonerr.EndsEarly(b) {
 			off = len(bytes.TrimRight(b, " \t\r\n")) - 1
 		}
 		line, col := lineColumn(b, off)

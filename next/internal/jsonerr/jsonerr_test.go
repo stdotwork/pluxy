@@ -74,3 +74,28 @@ func TestTextKeepsOtherErrors(t *testing.T) {
 		t.Errorf("got %q, want %q", got, err.Error())
 	}
 }
+
+func TestEndsEarlyOnlyForInputThatStopsWhereMoreCouldFollow(t *testing.T) {
+	for body, want := range map[string]bool{
+		``:             true,
+		"  \n":         true,
+		`{`:            true,
+		"{\"a\": 1,\n": true,
+		`{"a":"x`:      true,
+		`[1, 2`:        true,
+		`{"a":1} {`:    false,
+		`{"a":1} x`:    false,
+		`[1,x`:         false,
+		`{"a" 1`:       false,
+		`[1,]`:         false,
+		`[t`:           false,
+		`1.`:           false,
+		`-`:            false,
+		`{"a":"\`:      false,
+		`{"a":1}`:      false,
+	} {
+		if got := EndsEarly([]byte(body)); got != want {
+			t.Errorf("EndsEarly(%q) = %v, want %v", body, got, want)
+		}
+	}
+}

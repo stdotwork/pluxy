@@ -247,11 +247,7 @@ func docsCommands(t *testing.T) {
 
 var envName = regexp.MustCompile(`PLUXY_[A-Z0-9_]*[A-Z0-9]`)
 
-var undocumentedEnv = map[string]string{
-	"PLUXY_BENCH_PROFILE": "", "PLUXY_BENCH_PROFILE_SECONDS": "", "PLUXY_BENCH_PROFILE_STOP": "",
-	"PLUXY_MODELS_DEV_URL":         "",
-	"PLUXY_TEST_CHECK_INTERVAL_MS": "",
-}
+var undocumentedEnv = map[string]string{}
 
 var envScanSkip = []string{".git", "node_modules", "target", "dist", ".private"}
 var envScanExt = []string{".go", ".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".yml", ".yaml"}
