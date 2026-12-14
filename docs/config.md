@@ -28,7 +28,8 @@ error. `pluxy help` prints the folder. Code: `next/internal/home`.
 Without `-config` (or `--config`), every `pluxy` command uses `config.json` in pluxy's home. A
 `config.json` in the current folder is read only when `-config config.json` names it: a file that
 merely sits in the folder you work in, such as a repository someone else controls, is never taken
-in place of your own config. When that file holds a key of a pluxy config, `pluxy serve` logs
+in place of your own config. When that file is a regular file (not a link) of at most 1 MiB, a JSON
+object holding a key of a pluxy config, `pluxy serve` logs
 `config: <path>, in this folder, was not used: pluxy serve -config config.json serves it`, and
 `pluxy status --verbose` says it was not read.
 

@@ -38,10 +38,11 @@ Flags may come before, between or after a command's arguments, with one dash or 
 The address and the key each come from the first of: `--url` and `--key`; the environment variables
 `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`; the config file (`--config <file>`, else `config.json` in
 pluxy's home; see [config.md](config.md)). A `config.json` that merely sits in the current folder is
-never read: a folder you work in, such as a repository someone else controls, cannot stand in for
-your own config. When it holds at least one key of a pluxy config (`listen`, `client_keys`,
-`management_key` and so on), `--verbose` and the error for a missing config name it and say that
-`--config config.json` reads it. From the config come
+never used: a folder you work in, such as a repository someone else controls, cannot stand in for
+your own config. Only to word a hint, pluxy looks at it when it is a regular file (not a link) of
+at most 1 MiB; when it is a JSON object with at least one key of a pluxy config (`listen`,
+`client_keys`, `management_key` and so on), `--verbose` and the error for a missing config name it
+and say that `--config config.json` reads it. From the config come
 its `listen` address and the management key: its `management_key` while that is still in clear, and
 otherwise core's local key, which core writes at each start to `state/local-management-key` beside
 the config and takes only from this computer
@@ -97,7 +98,7 @@ command exits 5 and says to start core or to give a key with `--key` or `PLUXY_M
 | --- | --- |
 | 0 | Done. |
 | 1 | The call failed (any error not listed below), including a 409 or 422 on a command that only reads (`pluxy log show` while logging to a file is off). |
-| 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core), or the key was not sent to a folder's address. |
+| 2 | The command line or the request is invalid (unknown command or flag, missing argument, malformed `--url`, a file argument that does not exist, a 400 from core). |
 | 3 | No core answered at the address. |
 | 4 | Refused: no key, a wrong key, a call from another machine, or a lockout (401 or 403). |
 | 5 | Not found: a 404 (an ID, name or package core does not have; a client tool it does not know), `route` for a model no account serves, `pluxy ext run` of a command its package does not have, or a command with no key to send: no config file to read, a config whose key the command does not send to that address (not on this computer), or a config that holds only a hash of the key and no local key beside it that the command may use. |
