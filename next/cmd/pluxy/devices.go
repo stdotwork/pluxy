@@ -233,9 +233,17 @@ func runDevicesRemove(x *invocation) error {
 	default:
 		return usageError{fmt.Sprintf("%d devices are named %q: name one by its ID", len(found), key)}
 	}
-	var d management.DeviceReply
+	var d management.DeviceRemoved
 	return x.call(http.MethodDelete, management.DevicePath(found[0].ID), nil, nil, &d, func() {
 		x.printf("unlinked %s\n", x.cell(d.Device.Name))
+		if len(d.Keys) == 0 {
+			return
+		}
+		x.printf("it was lent these accounts, whose keys keep working on it until they are replaced:\n")
+		for _, k := range d.Keys {
+			x.printf("  %s  %s (%s): %s\n", x.cell(k.ID), x.cell(k.Name), x.cell(k.Extension), x.cell(k.Why))
+		}
+		x.printf("replace each key at its provider, then in pluxy: pluxy account set <id> api_key=- (or pluxy account login <id> for a sign-in)\n")
 	})
 }
 

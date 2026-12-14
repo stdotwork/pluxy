@@ -34,6 +34,7 @@ type storedDevice struct {
 	LinkedAt    time.Time  `json:"linked_at"`
 	LastSeen    *time.Time `json:"last_seen,omitempty"`
 	Address     string     `json:"address,omitempty"`
+	Keys        []LentKey  `json:"keys,omitempty"`
 }
 
 type devicesFile struct {
@@ -67,6 +68,7 @@ type Home struct {
 	lent      []json.RawMessage
 	lentRev   uint64
 	keep      []string
+	keys      []LentKey
 }
 
 func NewHome(path string, self Self) *Home {
@@ -117,20 +119,48 @@ func (h *Home) OnAsk(f func(device, account string)) {
 	h.onAsk = f
 }
 
-func (h *Home) Lend(accounts []json.RawMessage, keep []string) {
+func (h *Home) Lend(accounts []json.RawMessage, keep []string, keys []LentKey) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.lent, h.keep = append([]json.RawMessage{}, accounts...), slices.Clone(keep)
+	h.lent, h.keep, h.keys = append([]json.RawMessage{}, accounts...), slices.Clone(keep), slices.Clone(keys)
 	h.lentRev++
 	for _, c := range h.conns {
 		c.poke()
 	}
 }
 
-func (h *Home) lending() ([]json.RawMessage, []string, uint64) {
+func (h *Home) lending() ([]json.RawMessage, []string, []LentKey, uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.lent, h.keep, h.lentRev
+	return h.lent, h.keep, h.keys, h.lentRev
+}
+
+func (h *Home) recordKeys(id string, keys []LentKey) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	i := h.devices.index(id)
+	if i < 0 || len(keys) == 0 {
+		return
+	}
+	have := slices.Clone(h.devices.list[i].Keys)
+	changed := false
+	for _, k := range keys {
+		j := slices.IndexFunc(have, func(o LentKey) bool { return o.ID == k.ID })
+		switch {
+		case j < 0:
+			have, changed = append(have, k), true
+		case have[j] != k:
+			have[j], changed = k, true
+		}
+	}
+	if !changed {
+		return
+	}
+	devices := slices.Clone(h.devices.list)
+	devices[i].Keys = have
+	if err := h.putDevices(devices); err != nil {
+		log.Printf("error: %v", err)
+	}
 }
 
 func (h *Home) Active() bool {
@@ -388,20 +418,20 @@ func (h *Home) settle(r *request, a answer) {
 	close(r.done)
 }
 
-func (h *Home) Remove(id string) (management.Device, error) {
+func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 	if h.devices.broken != nil {
-		return management.Device{}, h.devices.broken
+		return management.DeviceRemoved{}, h.devices.broken
 	}
 	h.mu.Lock()
 	i := h.devices.index(id)
 	if i < 0 {
 		h.mu.Unlock()
-		return management.Device{}, ErrNotFound
+		return management.DeviceRemoved{}, ErrNotFound
 	}
 	gone := h.devices.list[i]
 	if err := h.putDevices(slices.Delete(slices.Clone(h.devices.list), i, i+1)); err != nil {
 		h.mu.Unlock()
-		return management.Device{}, err
+		return management.DeviceRemoved{}, err
 	}
 	v := h.view(gone)
 	c := h.conns[id]
@@ -415,7 +445,7 @@ func (h *Home) Remove(id string) (management.Device, error) {
 		go c.end(EndedByHome)
 	}
 	log.Printf("link: %s (%s) unlinked", gone.Name, gone.ID)
-	return v, nil
+	return management.DeviceRemoved{Device: v, Keys: stillWorking(gone.Keys, h.now())}, nil
 }
 
 func (h *Home) deviceFor(token string) (storedDevice, bool) {

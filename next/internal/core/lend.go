@@ -41,6 +41,7 @@ type loan struct {
 	version uint64
 	expires int64
 	raw     json.RawMessage
+	key     *link.LentKey
 }
 
 type lender struct {
@@ -53,6 +54,7 @@ type lender struct {
 	retry   map[string]time.Time
 	sent    []json.RawMessage
 	kept    []string
+	keys    []link.LentKey
 
 	mu      sync.Mutex
 	view    []management.LentAccount
@@ -207,6 +209,9 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		delete(l.notLent, rec.ID)
 		delete(l.failing, rec.ID)
 		got := loan{version: rec.Version, expires: lease.ExpiresAt, raw: raw}
+		if link.LongLived(lease.Kind, lease.ExpiresAt, now) {
+			got.key = &link.LentKey{ID: rec.ID, Extension: rec.Extension, Name: rec.Name(), Kind: lease.Kind, ExpiresAt: lease.ExpiresAt}
+		}
 		l.loans[rec.ID] = got
 		delete(l.retry, rec.ID)
 		if l.due(got, now) {
@@ -278,6 +283,7 @@ func (l *lender) lease(ctx context.Context, rec cred.Record) (*protocol.Credenti
 func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
+	keys := []link.LentKey{}
 	size := 0
 	for id := range l.failing {
 		size += len(id) + 3
@@ -289,6 +295,9 @@ func (l *lender) publish() {
 			continue
 		}
 		out = append(out, raw)
+		if k := l.loans[id].key; k != nil {
+			keys = append(keys, *k)
+		}
 		view = append(view, management.LentAccount{ID: id, Lent: true})
 	}
 	for _, id := range slices.Sorted(maps.Keys(l.notLent)) {
@@ -306,11 +315,11 @@ func (l *lender) publish() {
 	l.view = view
 	l.mu.Unlock()
 	same := func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }
-	if l.sent != nil && slices.EqualFunc(out, l.sent, same) && slices.Equal(kept, l.kept) {
+	if l.sent != nil && slices.EqualFunc(out, l.sent, same) && slices.Equal(kept, l.kept) && slices.Equal(keys, l.keys) {
 		return
 	}
-	l.sent, l.kept = out, kept
-	l.c.home.Lend(out, kept)
+	l.sent, l.kept, l.keys = out, kept, keys
+	l.c.home.Lend(out, kept, keys)
 }
 
 func (l *lender) accounts() []management.LentAccount {

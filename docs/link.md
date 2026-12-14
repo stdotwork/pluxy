@@ -122,7 +122,11 @@ offline, with its version and when it was last seen.
 
 - On the home, `pluxy device remove <name or ID>` deletes the device's record and token. A device
   online is sent `unlinked` at once and is standalone within a second; one offline finds out when it
-  next connects.
+  next connects. The home remembers, per device, the accounts it sent whose credential outlives the
+  link (an API key or Claude setup-token, a credential with no expiry, or a token valid for more than
+  a day after it was sent), in `state/devices.json`, and `pluxy device remove` lists those still good
+  so you can replace them at their provider and in pluxy: a device that was offline keeps them on its
+  disk, and short-lived tokens stop working by themselves.
 - On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`. When
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.

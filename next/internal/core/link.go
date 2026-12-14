@@ -131,7 +131,7 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "device") {
 			return
 		}
-		respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
+		respond.JSON(w, http.StatusOK, d)
 	})
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.node.Status())
