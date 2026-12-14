@@ -450,6 +450,7 @@ async function mount(
     patch?: Reply<unknown>;
     slot?: Reply<unknown>;
     quota?: Reply<unknown>;
+    packages?: unknown[];
   } = {},
 ) {
   let round = -1;
@@ -478,6 +479,7 @@ async function mount(
       if (method === "PATCH") return once.patch ?? ok({});
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
+      if (path === "/packages") return once.packages ? ok({ packages: once.packages }) : hiccup;
       return ok({
         found: { clients: once.clients ?? [] },
         picks: ["claude", "codex", "gemini", "openai-compatible", "xai", "antigravity"].map((id) => ({
@@ -546,6 +548,41 @@ function parts(root: FakeNode, name: string, by: "data-part" | "class" = "data-p
 }
 
 describe("the page", () => {
+  test("an installed AI service with no account is listed under Not signed in yet, with a Sign in button", async () => {
+    const pkg = (id: string, more: Record<string, unknown> = {}) => ({
+      id,
+      enabled: true,
+      kinds: ["provider"],
+      ...more,
+    });
+    const page = await mount([good], {
+      packages: [
+        pkg(claude),
+        pkg("pluxy/xai"),
+        pkg("pluxy/codex"),
+        pkg("pluxy/gemini", { enabled: false }),
+        pkg("pluxy/secret-guard", { kinds: ["guard"] }),
+      ],
+    });
+    const box = parts(page.root, "not-signed-in")[0];
+    expect(box).toBeDefined();
+    if (!box) return;
+    expect(parts(box, "not-signed-in-row", "class").map((n) => attr(n, "data-extension"))).toEqual([
+      "pluxy/codex",
+      "pluxy/xai",
+    ]);
+    expect(all(box, "a").map((a) => [attr(a, "aria-label"), attr(a, "href")])).toEqual([
+      ["Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
+      ["Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
+    ]);
+    expect(box.textContent).toContain("Not signed in yet");
+  });
+
+  test("with every installed AI service signed in, Home lists none as not signed in", async () => {
+    const page = await mount([good], { packages: [{ id: claude, enabled: true, kinds: ["provider"] }] });
+    expect(parts(page.root, "not-signed-in")).toHaveLength(0);
+  });
+
   test("says it is checking before the first reply, and counts nothing", async () => {
     const pending = {
       call: () => new Promise(() => {}),
