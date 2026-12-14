@@ -671,10 +671,11 @@ totally-unknown-key: 1
 	if row, list := rowOf(t, res, "api-keys.claude[0]"); list != Changed || row.Why != `"c-b" under the name "same" left out: CLIProxyAPI serves a repeated name from its first entry ("c-a") here, and pools models only under openai-compatibility` {
 		t.Errorf("claude[0], a repeated name: %d %+v", list, row)
 	}
-	for _, item := range []string{"oauth.model-alias.codex", "api-keys.openai-compatibility[1]"} {
-		if row, list := rowOf(t, res, item); list != Brought || row.Why != "" {
-			t.Errorf("%s with force-mapping: %d %+v, want brought whole", item, list, row)
-		}
+	if row, list := rowOf(t, res, "api-keys.openai-compatibility[1]"); list != Brought || row.Why != "" {
+		t.Errorf("api-keys.openai-compatibility[1] with force-mapping: %d %+v, want brought whole", list, row)
+	}
+	if row, list := rowOf(t, res, "oauth.model-alias.codex"); list != Changed || row.Why != alsoAPIKeys || !strings.HasSuffix(row.As, "for every account") {
+		t.Errorf("oauth.model-alias.codex: %d %+v, want it changed to every account, saying API keys get it too", list, row)
 	}
 	allNotices := strings.Join(res.Notices, "\n")
 	for _, want := range []string{

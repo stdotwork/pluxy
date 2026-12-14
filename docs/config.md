@@ -428,8 +428,8 @@ which only `extension` takes: `extension.accounts` needs `extension.manifest`, a
 | `restart.max_backoff_ms` | whole number | `60000` | Most that wait grows to. Also the wait before core tries to start a quarantined extension once more; that wait doubles after each such try that fails, up to `restart.stable_ms` or `restart.max_backoff_ms`, whichever is longer. |
 | `restart.quarantine_after` | whole number | `5` | Crashes within `restart.stable_ms` after which the extension is quarantined: its requests fail with a 503 until core tries to start it once more after a wait (see `restart.max_backoff_ms`), or a reload starts it again at once. A start that fails counts as a crash. A crash after such a try, before the program has run for `restart.stable_ms`, quarantines it again with the wait doubled. |
 | `restart.stable_ms` | whole number | `600000` | How long a crash counts toward `restart.quarantine_after`: crashes older than this are dropped from the count. A program that ran this long, up to a crash or an idle stop, starts a new count and ends the doubling of the quarantine wait. |
-| `model_alias` | list | none | Renames models for every sign-in account of the extension, after the account's own `model_alias`. Same entries as an account's. A sign-in account here is one added by sign-in, or one written in the config with a `credential` whose `kind` is not `api_key`; API-key accounts and accounts with no `credential` get none. |
-| `excluded_models` | list of strings | none | Model name patterns no sign-in account of the extension (as above) serves, unless the account has its own `excluded_models`. |
+| `model_alias` | list | none | Renames models for every account of the extension, signed in or API key, after the account's own `model_alias`. Same entries as an account's. |
+| `excluded_models` | list of strings | none | Model name patterns no account of the extension serves, unless the account has its own `excluded_models`. |
 
 These timings are 0 to 30 days. For the `restart` keys, `0` means the default.
 
@@ -809,6 +809,9 @@ unknown keys; none of these stops core. Rules that differ from the JSON form:
   `sensitive-words`). `disable-codex-cloaking` is not ignored: it sets `codex_identity: false`.
 - `force-mapping` on an `oauth.model-alias` entry, on an `api-keys` model, and on an alias in an auth
   file is [`force_mapping`](#force_mapping). `display-name` on those entries is `display_name`.
+- `oauth.model-alias` and `oauth.excluded-models` become the extension's `model_alias` and
+  `excluded_models`, which pluxy applies to the extension's API keys too, where CLIProxyAPI applied
+  them to sign-ins only.
 - Where one `oauth.model-alias` channel or one auth file's aliases repeat an alias for another model,
   the first entry counts, as in CLIProxyAPI. Each entry left out is named: a channel's by the load
   and the import, an auth file's by the import.
