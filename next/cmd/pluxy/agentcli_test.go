@@ -61,9 +61,8 @@ func TestAConfigJSONInTheFolderNeverHijacksTheCommand(t *testing.T) {
 	if err := os.WriteFile(folderCfg, []byte(`{"name":"my-web-app"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := findCore(where{getenv: h.getenv})
-	if err != nil || got.ignoredFolder != "" {
-		t.Errorf("a web app's config.json was named as a pluxy config that was not read: %+v, %v", got, err)
+	if got := ignoredFolderConfig(h.homeCfg); got != "" {
+		t.Errorf("a web app's config.json was named as a pluxy config that was not read: %q", got)
 	}
 }
 

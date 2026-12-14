@@ -31,7 +31,6 @@ type target struct {
 	urlFrom, keyFrom string
 	config           string
 	configFrom       configSource
-	ignoredFolder    string
 	noKey            string
 	notStarted       bool
 }
@@ -72,14 +71,28 @@ func defaultConfig(getenv func(string) string) (path string, src configSource, e
 	return p, fromHome, err
 }
 
+const maxFolderConfig = 1 << 20
+
 func ignoredFolderConfig(used string) string {
-	if !exists(home.ConfigName) || !server.IsConfigFile(home.ConfigName) {
+	link, err := os.Lstat(home.ConfigName)
+	if err != nil || !link.Mode().IsRegular() || link.Size() > maxFolderConfig {
 		return ""
 	}
-	if a, err := os.Stat(home.ConfigName); err == nil {
-		if b, err := os.Stat(used); err == nil && os.SameFile(a, b) {
-			return ""
-		}
+	if u, err := os.Stat(used); err == nil && os.SameFile(link, u) {
+		return ""
+	}
+	f, err := openNoFollow(home.ConfigName)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || !os.SameFile(link, fi) {
+		return ""
+	}
+	b, err := bounded.ReadAll(f, maxFolderConfig)
+	if err != nil || !server.HasConfigKey(b) {
+		return ""
 	}
 	return absPath(home.ConfigName)
 }
@@ -112,9 +125,6 @@ func findCore(w where) (target, error) {
 		return t, nil
 	}
 	t.config, t.configFrom = path, src
-	if src == fromHome {
-		t.ignoredFolder = ignoredFolderConfig(path)
-	}
 	cfg, err := server.LoadConfig(path)
 	if err != nil {
 		switch {
@@ -469,8 +479,10 @@ func (t target) describe() string {
 			b.WriteString(", with no management key")
 		}
 	}
-	if t.ignoredFolder != "" && (t.urlFrom == fromConfig || t.keyFrom == fromConfig) {
-		fmt.Fprintf(&b, "; %s, in this folder, was not read: pass --config config.json to use it", t.ignoredFolder)
+	if t.configFrom == fromHome && (t.urlFrom == fromConfig || t.keyFrom == fromConfig || t.keyFrom == fromLocal) {
+		if ignored := ignoredFolderConfig(t.config); ignored != "" {
+			fmt.Fprintf(&b, "; %s, in this folder, was not read: pass --config config.json to use it", ignored)
+		}
 	}
 	return b.String()
 }

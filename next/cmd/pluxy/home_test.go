@@ -133,7 +133,7 @@ func TestFindCoreOrder(t *testing.T) {
 		emptyFolder(t)
 		writeConfig(t, h.homeCfg, 18404, "fake-home-key")
 		got, err := findCore(where{getenv: h.getenv})
-		if err != nil || got.url != "http://127.0.0.1:18404" || got.key != "fake-home-key" || got.config != h.homeCfg || got.configFrom != fromHome || got.ignoredFolder != "" {
+		if err != nil || got.url != "http://127.0.0.1:18404" || got.key != "fake-home-key" || got.config != h.homeCfg || got.configFrom != fromHome {
 			t.Fatalf("home: %+v %v", got, err)
 		}
 		mustContain(t, "describe", got.describe(), "core at http://127.0.0.1:18404", "its address and management key from "+h.homeCfg+" (pluxy's home)")
@@ -144,8 +144,11 @@ func TestFindCoreOrder(t *testing.T) {
 		dir := emptyFolder(t)
 		writeConfig(t, filepath.Join(dir, "config.json"), 18406, "fake-folder-key")
 		got, err := findCore(where{getenv: h.getenv})
-		if err != nil || got.url != "http://127.0.0.1:18405" || got.key != "fake-home-key" || got.configFrom != fromHome || got.ignoredFolder != filepath.Join(dir, "config.json") {
+		if err != nil || got.url != "http://127.0.0.1:18405" || got.key != "fake-home-key" || got.configFrom != fromHome {
 			t.Fatalf("folder and home: %+v %v", got, err)
+		}
+		if got := ignoredFolderConfig(h.homeCfg); got != filepath.Join(dir, "config.json") {
+			t.Errorf("ignoredFolderConfig = %q", got)
 		}
 		if path, src, err := defaultConfig(h.getenv); err != nil || path != h.homeCfg || src != fromHome {
 			t.Errorf("defaultConfig with config.json here: %q %v %v", path, src, err)

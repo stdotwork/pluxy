@@ -583,7 +583,7 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 		fmt.Fprintf(stderr, "The management key was not shown, as standard output is not a terminal. pluxy commands on this computer need none while core runs; for the web panel or another computer, %s makes one and shows it once.\n", rotate)
 	}
 	if src == fromHome {
-		fmt.Fprintf(stderr, "This is pluxy's home: pluxy serve and the pluxy commands find it from any folder without a config.json.\n")
+		fmt.Fprintf(stderr, "This is pluxy's home: pluxy serve and the pluxy commands find it from any folder.\n")
 		if app != "" {
 			fmt.Fprintf(stderr, "The desktop app keeps a separate pluxy at %s, with its own keys and accounts; this new one shares none of them.\n", app)
 		}
