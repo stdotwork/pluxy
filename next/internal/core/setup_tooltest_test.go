@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,5 +238,40 @@ func TestToolTestAfterConnectingEveryOtherTool(t *testing.T) {
 				t.Errorf("test result = %+v, want the connected key %s and model %q", reply.Result, conn.Key.ID, conn.Model)
 			}
 		})
+	}
+}
+
+func TestClaudeDesktopTestAndPasteUseTheModelItStartsWith(t *testing.T) {
+	connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["listen"] = "127.0.0.1:8317"
+		ext := doc["extension"].(map[string]any)
+		accounts := ext["accounts"].([]any)
+		accounts[0].(map[string]any)["models"] = []string{"claude-sonnet-5-5", "gpt-6.1-codex", "claude-haiku-5-5"}
+	})
+	h := r.core.Management()
+	installClientTools(t, h, "claude-desktop")
+	connected := manageCall(t, h, http.MethodPost, "/setup/clients/claude-desktop/connect", `{"model":"claude-haiku-5-5"}`)
+	var conn management.ClientConnection
+	if err := json.Unmarshal(connected.Body.Bytes(), &conn); connected.Code != http.StatusOK || err != nil || conn.Model != "claude-haiku-5-5" {
+		t.Fatalf("connect = %d %s", connected.Code, connected.Body)
+	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-desktop/test", "")
+	var reply management.ClientTestReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil || reply.Result.Model != "claude-haiku-5-5" {
+		t.Errorf("test = %d %s, want the model Claude Desktop starts with", rec.Code, rec.Body)
+	}
+	rec = manageCall(t, h, http.MethodGet, "/setup/clients/claude-desktop/paste", "")
+	var paste management.ClientPaste
+	if err := json.Unmarshal(rec.Body.Bytes(), &paste); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("paste = %d %s", rec.Code, rec.Body)
+	}
+	if paste.Model != "claude-haiku-5-5" || slices.Contains(paste.Models, "gpt-6.1-codex") || !slices.Contains(paste.Models, "claude-sonnet-5-5") {
+		t.Errorf("paste model %q from %v, want the model Claude Desktop starts with, from the Claude models only", paste.Model, paste.Models)
+	}
+	for _, g := range paste.ModelGroups {
+		if slices.Contains(g.Models, "gpt-6.1-codex") {
+			t.Errorf("model groups offer a model Claude Desktop cannot take: %+v", paste.ModelGroups)
+		}
 	}
 }

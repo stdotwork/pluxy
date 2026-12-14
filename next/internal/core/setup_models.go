@@ -99,10 +99,8 @@ func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []s
 	release()
 	var names []string
 	var groups []management.ClientModelGroup
+	served = usableModels(toolID(tool), served)
 	for _, m := range served {
-		if !m.AnswersChat() {
-			continue
-		}
 		names = append(names, m.ID)
 		i := slices.IndexFunc(groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })
 		if i < 0 {

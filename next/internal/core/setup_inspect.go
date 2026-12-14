@@ -24,6 +24,8 @@ type toolSettings struct {
 	Sonnet       string `json:"sonnet"`
 	Haiku        string `json:"haiku"`
 	Fable        string `json:"fable"`
+
+	Models []json.RawMessage `json:"models"`
 }
 
 func (c *Core) readTool(ctx context.Context, id, name, home string) (string, toolSettings, error) {
@@ -81,9 +83,31 @@ func pointsAtCore(tool, address, coreURL string) bool {
 }
 
 func (s toolSettings) fileModel(tool string) string {
-	if tool != "claude-code" && tool != "claude-desktop" {
-		return strings.TrimSpace(s.Model)
+	switch tool {
+	case "claude-desktop":
+		return s.desktopModel()
+	case "claude-code":
+		return s.claudeCodeModel()
 	}
+	return strings.TrimSpace(s.Model)
+}
+
+func (s toolSettings) desktopModel() string {
+	for _, raw := range s.Models {
+		var row struct {
+			Model string `json:"model"`
+			Alias string `json:"alias"`
+		}
+		if json.Unmarshal(raw, &row) == nil {
+			if name := strings.TrimSpace(cmp.Or(row.Alias, row.Model)); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+func (s toolSettings) claudeCodeModel() string {
 	roles := map[string]string{"best": s.Opus, "opus": s.Opus, "sonnet": s.Sonnet, "haiku": s.Haiku, "fable": s.Fable, "opusplan": s.Sonnet}
 	m := bareModel(s.StartupModel)
 	if mapped, ok := roles[strings.ToLower(m)]; ok {
