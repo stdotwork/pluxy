@@ -105,6 +105,9 @@ func (c *Core) handleQuotaKeys(m *server.Management) {
 		if c.refuseHomeKey(w, c.homeKeys().Quota, c.Config().QuotaKeys, r.PathValue("id"), "quota key") {
 			return
 		}
+		if c.refuseSharedKeyRemoval(w, c.homeKeys().Quota, c.Config().QuotaKeys, r.PathValue("id")) {
+			return
+		}
 		if err := c.removeQuotaKey(r, r.PathValue("id")); err != nil {
 			c.writeChangeError(w, err)
 			return

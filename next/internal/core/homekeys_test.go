@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -127,5 +128,86 @@ func TestADeviceListsItsHomesKeysAndRefusesToChangeThem(t *testing.T) {
 	}
 	if rec := manageCall(t, device.Management(), http.MethodDelete, "/client-keys/"+client.Key.ID, ""); rec.Code != http.StatusNotFound {
 		t.Errorf("removing the home's old key after unlinking = %d %s, want 404", rec.Code, rec.Body)
+	}
+}
+
+func editConfigJSON(t *testing.T, c *Core, edit func(m map[string]any)) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := manageCall(t, c.Management(), http.MethodGet, "/config", "")
+	var cfg management.Config
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &cfg) != nil {
+		t.Fatalf("GET /config = %d %s", rec.Code, rec.Body)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(cfg.Content), &m); err != nil {
+		t.Fatal(err)
+	}
+	edit(m)
+	content, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]string{"content": string(content)})
+	return manageCall(t, c.Management(), http.MethodPut, "/config", string(body))
+}
+
+func TestADeviceKeepsAHomeKeyItsConfigHoldsAndRefusesEditsThatWouldDropIt(t *testing.T) {
+	setTestHome(t)
+	home, device := startLinkCore(t), startLinkCore(t)
+	homeName := home.node.Status().Name
+	client := newKeyOn(t, home, "/client-keys", "home tools")
+	quota := newKeyOn(t, home, "/quota-keys", "home quota")
+	if rec := editConfigJSON(t, device, func(m map[string]any) {
+		m["client_keys"] = append(m["client_keys"].([]any), client.Value)
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("PUT /config on the device before linking = %d %s", rec.Code, rec.Body)
+	}
+	copyID := device.keyID(client.Value)
+	linkCores(t, home, device)
+	ownCopy := func() bool {
+		return slices.ContainsFunc(keysOf(t, device, "/client-keys"), func(k management.ClientKey) bool { return k.ID == copyID && k.Source == "" })
+	}
+	waitFor(t, "the device lists the key it has as its own, once", ownCopy)
+
+	rec := manageCall(t, device.Management(), http.MethodDelete, "/client-keys/"+copyID, "")
+	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), homeName) {
+		t.Errorf("DELETE of the device's copy of the home's key = %d %s, want 409 conflict naming the home %q", rec.Code, rec.Body, homeName)
+	}
+	for _, c := range []struct {
+		what string
+		edit func(m map[string]any)
+	}{
+		{"removing the device's copy of the home's key", func(m map[string]any) {
+			m["client_keys"] = []any{"fake-client-key-1"}
+		}},
+		{"relabelling a key only the home has", func(m map[string]any) {
+			m["client_key_labels"] = map[string]any{quota.Key.ID: "mine"}
+		}},
+	} {
+		rec := editConfigJSON(t, device, c.edit)
+		if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), homeName) {
+			t.Errorf("PUT /config %s = %d %s, want 409 conflict naming the home %q", c.what, rec.Code, rec.Body, homeName)
+		}
+	}
+	if rec := editConfigJSON(t, device, func(m map[string]any) {
+		m["client_key_labels"] = map[string]any{copyID: "my copy"}
+	}); rec.Code != http.StatusOK {
+		t.Errorf("PUT /config labelling the device's own copy of a shared key = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if !ownCopy() {
+		t.Error("the refused edits dropped the device's copy of the home's key")
+	}
+
+	if rec := manageCall(t, device.Management(), http.MethodDelete, "/link", ""); rec.Code != http.StatusOK {
+		t.Fatalf("DELETE /link = %d %s", rec.Code, rec.Body)
+	}
+	if rec := manageCall(t, device.Management(), http.MethodDelete, "/client-keys/"+copyID, ""); rec.Code != http.StatusNoContent {
+		t.Errorf("removing the device's own copy after unlinking = %d %s, want 204", rec.Code, rec.Body)
+	}
+}
+
+func TestHomeNameIsSafeWithoutALinkNode(t *testing.T) {
+	if got := (&Core{}).homeName(); got == "" {
+		t.Error("homeName() without a link node = an empty name, want a placeholder")
 	}
 }

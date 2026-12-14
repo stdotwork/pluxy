@@ -80,9 +80,60 @@ func (c *Core) homeKeys() link.HomeKeys {
 	return c.node.HomeKeys()
 }
 
+func (c *Core) refuseSharedKeyRemoval(w http.ResponseWriter, home []link.HomeKey, own []string, id string) bool {
+	i := slices.IndexFunc(own, func(k string) bool { return c.keyID(k) == id })
+	if i < 0 || !slices.ContainsFunc(home, func(k link.HomeKey) bool { return k.SHA256 == keySHA256(own[i]) }) {
+		return false
+	}
+	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through the home, so removing this copy changes nothing: unlink first, then remove it here", id, c.homeName()))
+	return true
+}
+
+func (c *Core) linkedHome() (string, bool) {
+	if c.node == nil || c.node.Status().State != management.LinkLinked {
+		return "", false
+	}
+	return c.homeName(), true
+}
+
+func (c *Core) refuseHomeKeyEdit(cur, next []byte) error {
+	home, linked := c.linkedHome()
+	if !linked {
+		return nil
+	}
+	before, err := server.ParseConfig(cur, c.opts.ConfigPath)
+	if err != nil {
+		return err
+	}
+	after, err := server.ParseConfig(next, c.opts.ConfigPath)
+	if err != nil {
+		return err
+	}
+	hashes := func(cfg *server.Config) []string {
+		var out []string
+		for _, k := range append(slices.Clone(cfg.ClientKeys), cfg.QuotaKeys...) {
+			out = append(out, keySHA256(k))
+		}
+		return out
+	}
+	ownBefore, ownAfter := hashes(before), hashes(after)
+	hk := c.homeKeys()
+	for _, k := range append(slices.Clone(hk.Client), hk.Quota...) {
+		switch {
+		case slices.Contains(ownBefore, k.SHA256) && !slices.Contains(ownAfter, k.SHA256):
+			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through the home: unlink first, then remove it here", k.ID, home)}
+		case !slices.Contains(ownBefore, k.SHA256) && before.ClientKeyLabels[k.ID] != after.ClientKeyLabels[k.ID]:
+			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s comes from your home %s: change its label there", k.ID, home)}
+		}
+	}
+	return nil
+}
+
 func (c *Core) homeName() string {
-	if s := c.node.Status(); s.Home != nil && s.Home.Name != "" {
-		return s.Home.Name
+	if c.node != nil {
+		if s := c.node.Status(); s.Home != nil && s.Home.Name != "" {
+			return s.Home.Name
+		}
 	}
 	return "(the pluxy this one is linked to)"
 }

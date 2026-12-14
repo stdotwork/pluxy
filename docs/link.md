@@ -240,7 +240,11 @@ On the device, `pluxy key list` and `pluxy key quota list` (`GET /client-keys` a
 /quota-keys`) list the home's keys after its own, each with `source` `home` ("from home"); a key
 the device has as its own as well is listed once, as its own. The device refuses to rename, show or
 remove a key of the home (409 `conflict`, with a message that names the home): change it on the
-home, and the device follows. The panel and the app list them as From your home, with no controls,
+home, and the device follows. The device also refuses to remove its own copy of a key the home has
+(409 `conflict`, naming the home): the home's copy keeps the key working while linked, so removing
+this one changes nothing until the device is unlinked. A config write (`PUT /config`, or a restore
+of a config history revision) that would remove such a copy, or change the label of a key only the
+home has, is refused the same way. The panel and the app list them as From your home, with no controls,
 in Settings, Keys & access and in Tools. A request made with a key of the home is recorded under
 that key's ID and label, as on the home.
 

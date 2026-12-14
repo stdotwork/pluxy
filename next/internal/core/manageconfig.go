@@ -566,6 +566,9 @@ func (c *Core) handleConfig(m *server.Management) {
 			if err != nil {
 				return b, err
 			}
+			if err := c.refuseHomeKeyEdit(cur, b); err != nil {
+				return nil, err
+			}
 			b, newKey = c.withKeyHashed(b)
 			return b, nil
 		})
@@ -685,6 +688,9 @@ func (c *Core) handleConfig(m *server.Management) {
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if c.refuseHomeKey(w, c.homeKeys().Client, c.Config().ClientKeys, id, "client key") {
+			return
+		}
+		if c.refuseSharedKeyRemoval(w, c.homeKeys().Client, c.Config().ClientKeys, id) {
 			return
 		}
 		err := c.writeConfigFor(r, "removed a client key", c.edit(func(d *configdoc.Doc) error {
