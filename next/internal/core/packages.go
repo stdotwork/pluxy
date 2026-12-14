@@ -404,6 +404,9 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 }
 
 func (c *Core) RemovePackage(id string, onlyTrial bool) error {
+	if !host.ValidID(id) {
+		return fmt.Errorf("%w: %q is not publisher/name", manage.ErrInvalidID, id)
+	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
 	p, ok := c.cur.Load().pkgs[id]
