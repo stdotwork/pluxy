@@ -6,15 +6,16 @@ a device asks to link, how the home approves it, what each keeps, and the connec
 open between them. The link carries the home's accounts to its devices ([Accounts a home lends](#accounts-a-home-lends)),
 so a device sends its requests straight to the providers with the home's sign-ins, and the home's
 client keys and quota keys ([Keys a home shares](#keys-a-home-shares)), so a tool set up with one of
-them works on every device. It does not carry the rest of core's own settings, such as the
-`routing` section of the home's config.
+them works on every device, and the settings the home owns: routing, fallback chains, model names
+and the extensions it has installed ([Settings a home manages](#settings-a-home-manages)). The
+device keeps the rest of its own settings, such as its address, logs and updates.
 
 ## Standalone, home and device
 
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
-| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, and `state/home-keys.json` once the home has sent its keys |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, and `state/home-keys.json` and `state/home-settings.json` once the home has sent its keys and settings |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
@@ -118,6 +119,7 @@ side sends JSON messages:
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
 | `{"type": "keys", "client", "quota"}` | home | the home's client keys and quota keys, whole: sent when the device connects and again each time one is added, removed or renamed. Each is `{"id", "sha256", "masked", "label"}`: its ID and label as `pluxy key list` shows them on the home, its masked form, and the SHA-256 of the key in hex, never the key itself. The device keeps exactly these, as below |
+| `{"type": "settings", "format", "config", "packages"}` | home | the settings the home owns, whole: sent when the device connects and again each time one changes. `format` is `1`; a device ignores a `format` it does not know and keeps what it had. `config` is a JSON object, at most 1 MiB, in the config file's own keys: the home's `routing` section and, for each extension with model names, its `model_alias` and `excluded_models` under `extensions`. `packages` lists the packages installed on the home (at most 256), each `{"id", "enabled"}`. The device keeps exactly these, as below |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 
@@ -153,8 +155,8 @@ offline, with its version and when it was last seen.
   in pluxy while the device was offline, so the device never got the new one, is not listed, since
   replacing it at the provider ended the old one. An account removed from the home (or turned off
   there) stays listed, saying so: its key may still work at the provider until you revoke it there.
-- On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`
-  and `state/home-keys.json`. When
+- On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`,
+  `state/home-keys.json` and `state/home-settings.json`. When
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.
 
@@ -247,6 +249,59 @@ of a config history revision) that would remove such a copy, or change the label
 home has, is refused the same way. The panel and the app list them as From your home, with no controls,
 in Settings, Keys & access and in Tools. A request made with a key of the home is recorded under
 that key's ID and label, as on the home.
+
+## Settings a home manages
+
+A linked device routes the way its home does: the home owns its routing, its fallback chains, its
+model names and the set of extensions it has installed, and sends them to each device (the
+`settings` message). The device applies them on top of its own config file, as if they were written
+there, and keeps everything else its own. Anything not in this table that holds for one machine
+only stays with the device as well.
+
+| Config key | Who owns it on a device | |
+| --- | --- | --- |
+| `client_keys`, `client_key_labels`, `quota_keys` | both | the home's keys work beside the device's own ([Keys a home shares](#keys-a-home-shares)) |
+| `routing`, with `routing.chains` | home | strategy, session affinity, tries, waits, cooldowns, time limits, quota replies and fallback chains: the home's whole section replaces the device's |
+| `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | home | the home's model names, for every extension: the device's own are set aside while it is linked |
+| installed extensions | home, and the device's own | the device installs the home's, as below, and keeps the ones only it has |
+| an account's `spend_paid_usage` and the rest of its routing fields | the account's owner | the accounts the home lends carry the home's ([Accounts a home lends](#accounts-a-home-lends)); the device's own accounts keep theirs |
+| `extensions.<id>.accounts`, `idle_stop_ms`, `drain_timeout_ms`, `restart`, `extension` | device | how this machine runs its extensions, and its own accounts |
+| `listen`, `tls`, `cors`, `trusted_proxies`, `management_key`, `management_allow_remote`, `proxy_url` | device | its network |
+| `tools` | device | the coding tools on this machine |
+| `logs`, `usage`, `pprof` | device | its logs and records |
+| `update`, `packages` | device | its updates |
+| `models` (`catalogue_refresh`, `prices`), `payload`, `drop_policy`, `token_count_estimate` | device | kept by the device for now |
+| `credentials_dir`, `extension_pages` | device | its folders and pages |
+| appearance (`state/appearance.json`) | device | how its panel and app look |
+
+The device keeps what it gets in `state/home-settings.json`, readable by its owner only (mode 0600),
+with the home's core id, so a device that restarts while its home is away starts with them. Its own
+config file is never written: its own values stay there. Each time the settings change, the device
+reloads its config with the home's on top (`config.changed` with the reason `settings from the
+home`). While the home is away it keeps routing with the last settings it got. When the link ends,
+here or by the home, it deletes the file and reloads, and its own values are back; at start it
+deletes one that names a home it is no longer linked to. Settings that fail its checks (a strategy it
+does not know, a malformed alias) are not applied: the device says so in its log and keeps what it
+had.
+
+While it is linked, the device refuses to change what the home owns, with 409 `conflict` and a
+message that names the home: `pluxy settings set` of a `routing.` or `extensions.<id>.` setting
+(`PATCH /settings`), and `pluxy chain set` and `pluxy chain remove` (`PUT` and `DELETE
+/chains/{name}`). Change them on the home, and the device follows. `pluxy settings list` and the
+settings schema mark them as managed on the home (`home` in `GET /settings/schema`), `pluxy chain
+list` says so (`home` in `GET /chains`), and the panel and the app show those rows turned off,
+saying "Managed on your home" with its name. Editing the config file by hand is still allowed: it is
+the device's own, and the home's values stay on top of it until the link ends.
+
+A device installs the extensions installed and turned on at its home, as it installs the providers
+of the accounts it is lent: only a package pluxy vouches for (one that comes with pluxy, or one from
+a verified registry the device trusts), never an unverified one without a person's consent, logged
+as `link: installed the <id> extension the home has installed`, and tried again 10 minutes after a
+failure. It never removes an extension: one it has that the home does not stays installed, and one
+the home removes stays on the device, also after the link ends. An extension turned off at the home
+is not installed on a device that lacks it; one the device already has keeps the device's own on or
+off state, so turning an extension off at the home does not turn it off on its devices, while the
+accounts the home lends of it are taken off them.
 
 ## Addresses and transport
 

@@ -13,6 +13,9 @@ import (
 func runChainList(x *invocation) error {
 	var r management.ChainsReply
 	return x.call(http.MethodGet, "/chains", nil, nil, &r, func() {
+		if r.Home != "" {
+			x.eprintf("managed on your home %s: change them there\n", r.Home)
+		}
 		if len(r.Chains) == 0 {
 			x.printf("no chains: each model is served by the accounts of one provider\n")
 			return

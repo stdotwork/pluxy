@@ -123,6 +123,7 @@ export interface SettingInfo {
   restart?: boolean;
   about: string;
   yaml?: string;
+  home?: string;
 }
 
 export interface CoreSettingsSchema {

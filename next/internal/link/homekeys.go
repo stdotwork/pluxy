@@ -30,11 +30,6 @@ type keysMessage struct {
 	HomeKeys
 }
 
-type keysFile struct {
-	HomeID string `json:"home_id"`
-	HomeKeys
-}
-
 func (k HomeKeys) equal(o HomeKeys) bool {
 	return slices.Equal(k.Client, o.Client) && slices.Equal(k.Quota, o.Quota)
 }
@@ -61,74 +56,25 @@ func checkedKeys(in []HomeKey) []HomeKey {
 }
 
 func (h *Home) ShareKeys(k HomeKeys) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.keysSet && h.shared.equal(k) {
-		return
-	}
-	h.shared, h.keysSet = k, true
-	h.keysRev++
-	for _, c := range h.conns {
-		c.poke()
-	}
+	h.share(func() bool { return h.sharedKeys.share(k) })
 }
 
-func (h *Home) sharing() (HomeKeys, bool, uint64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.shared, h.keysSet, h.keysRev
-}
+func keysOut(k HomeKeys) any { return keysMessage{Type: msgKeys, HomeKeys: k} }
 
 func (n *Node) HomeKeys() HomeKeys {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.keys
+	return n.keys.value
 }
 
 func (n *Node) OnKeys(f func(HomeKeys)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.onKeys = f
+	n.keys.on = f
 }
 
-func (n *Node) loadKeys() {
-	f, found, err := n.keysFile.load()
-	switch {
-	case err != nil:
-		log.Printf("error: link: %s cannot be read, so the home's keys work here only once it connects again: %v", n.keysFile.path, err)
-	case !found:
-		return
-	case n.link != nil && f.HomeID == n.link.HomeID:
-		n.keys = f.HomeKeys.checked()
-		return
-	}
-	if err := n.keysFile.remove(); err != nil {
-		log.Printf("error: %v", err)
-	}
-}
-
-func (n *Node) setKeys(l *homeLink, k HomeKeys) {
-	k = k.checked()
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.link != l || n.keys.equal(k) {
-		return
-	}
-	if err := n.keysFile.save(keysFile{HomeID: l.HomeID, HomeKeys: k}); err != nil {
-		log.Printf("error: link: the home's keys work until this pluxy stops, but not after a restart while the home is away: %v", err)
-	}
-	n.keys = k
-	if n.onKeys != nil {
-		n.onKeys(k)
-	}
-}
-
-func (n *Node) dropKeys() {
-	if err := n.keysFile.remove(); err != nil {
-		log.Printf("error: %v", err)
-	}
-	n.keys = HomeKeys{}
-	if n.onKeys != nil {
-		n.onKeys(n.keys)
-	}
+func newKeptKeys(path string) keptCopy[HomeKeys] {
+	empty := HomeKeys{Client: []HomeKey{}, Quota: []HomeKey{}}
+	return keptCopy[HomeKeys]{file: jsonFile[homeCopy[HomeKeys]]{path: path}, what: "keys", value: empty, empty: empty,
+		equal: HomeKeys.equal, check: HomeKeys.checked}
 }

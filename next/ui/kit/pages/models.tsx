@@ -8,6 +8,7 @@ import { rich, strings } from "../strings";
 import { Button, List, Notice, PageHead, useKit, useLoad } from "../ui";
 import { modelRow, servedNames } from "./accountSettings.helpers";
 import { clientNames } from "./accountTools";
+import { configText } from "./configStrings";
 import { CopyButton } from "./copyButton";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import {
@@ -184,6 +185,8 @@ function ruleKey(entry: FlatPayloadRule): string {
   return `${entry.kind}:${entry.index}:${JSON.stringify(entry.rule)}`;
 }
 
+const MODEL_ALIAS = "extensions.<id>.model_alias";
+
 export function ModelsPage() {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
@@ -192,6 +195,8 @@ export function ModelsPage() {
   const pools = useLoad(() => loadPools(api));
   const packages = useLoad(api.packages);
   const accounts = useLoad(api.accounts);
+  const schema = useLoad(api.settingsSchema);
+  const modelNamesHome = schema.data?.settings.find((s) => s.name === MODEL_ALIAS)?.home;
   const naming = useNaming(accounts.data?.accounts);
   const [editingService, setEditingService] = useState<string>();
   const [payloadDialog, setPayloadDialog] = useState<{ editing?: FlatPayloadRule }>();
@@ -245,7 +250,10 @@ export function ModelsPage() {
             const match = services.find((id) => channelOf(id).toLowerCase() === channel.toLowerCase());
             return match ? providerName(match) : providerName(channel);
           };
-          const modelNamesDisabled = core.disabled ?? (core.format === "yaml" ? yamlDisabled : undefined);
+          const modelNamesDisabled =
+            core.disabled ??
+            (modelNamesHome ? configText("managedOnHome", { home: modelNamesHome }) : undefined) ??
+            (core.format === "yaml" ? yamlDisabled : undefined);
           const removeOnce = async (entry: FlatPayloadRule) => {
             const key = ruleKey(entry);
             const result = await patchWholeSettings(api, (fresh) => {

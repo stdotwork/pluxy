@@ -1895,3 +1895,48 @@ test("Say in replies how pluxy routed them sends routing.explain", async () => {
   await flip(box);
   expect(page.changes()[0]?.body).toEqual({ routing: { explain: false } });
 });
+
+const managedOnHome = (home: string) => ({
+  ...SETTINGS_SCHEMA,
+  settings: SETTINGS_SCHEMA.settings.map((s) => (s.name.startsWith("routing.") ? { ...s, home } : s)),
+});
+
+test("on a device its home manages, every rule is shown turned off, naming the home", async () => {
+  const page = await mountRules({ "GET /settings/schema": ok(managedOnHome("studio")) });
+  const rows = all(page.root, "div").filter(
+    (d) => attr(d, "data-part") === "setting-row" && all(d, "input").length + all(d, "select").length > 0,
+  );
+  expect(rows.length).toBeGreaterThan(10);
+  for (const row of rows) {
+    expect(attr(row, "data-disabled")).toBe("");
+    expect(row.textContent).toContain("Managed on your home studio. Change it there.");
+  }
+  for (const name of [
+    "How a group shares requests",
+    "Keep a conversation on one account",
+    "Most tries per request",
+  ])
+    expect(rows.some((r) => r.textContent.includes(name))).toBe(true);
+});
+
+test("on a device its home manages, fallbacks are listed with no way to add, edit or remove one", async () => {
+  const page = await mount({
+    "GET /chains": ok({
+      home: "studio",
+      chains: [
+        {
+          name: "smart",
+          steps: [{ model: "claude-opus-4-7" }, { model: "gpt-5.5", provider: "pluxy/codex" }],
+        },
+      ],
+    }),
+  });
+  expect(page.text()).toContain(
+    "Managed on your home studio: change fallbacks there, and this pluxy follows.",
+  );
+  expect(page.text()).toContain("smartclaude-opus-4-7 → gpt-5.5 (ChatGPT (Codex))");
+  const labels = all(page.root, "button").map((b) => attr(b, "aria-label") ?? b.textContent);
+  expect(labels).not.toContain("+ Add a fallback");
+  expect(labels).not.toContain("Edit the fallback for smart");
+  expect(labels.some((l) => l.startsWith("Remove"))).toBe(false);
+});

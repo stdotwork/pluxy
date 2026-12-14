@@ -104,6 +104,8 @@ type Core struct {
 	home           *link.Home
 	lender         *lender
 	shared         *server.SharedKeys
+	overlay        atomic.Pointer[json.RawMessage]
+	homeApply      chan struct{}
 	lentProviders  *lentProviders
 	leaseWakeMu    sync.Mutex
 	leaseWake      *time.Timer
@@ -219,7 +221,7 @@ func Start(opts Options) (*Core, error) {
 	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
 		bgCtx: bgCtx, bgCancel: bgCancel, catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
-		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
+		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, homeApply: make(chan struct{}, 1), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
 	c.lentProviders = newLentProviders(c)
 	c.loadPublicKey()
@@ -305,6 +307,7 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.initRouting()
+	c.openLink()
 	if err := c.reload(true, "start"); err != nil {
 		bgCancel()
 		c.checks.stop()
@@ -627,6 +630,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		return nil, err
 	}
 	cfg.UseSharedKeys(c.shared)
+	c.overlayHome(cfg)
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
 	}

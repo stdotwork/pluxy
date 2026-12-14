@@ -11,6 +11,7 @@ export const configText = strings("config", {
   restartNoAnswer: "pluxy has not answered since it was asked to restart. Check that it is running.",
   listenWaits: "Saved. Until pluxy restarts, it answers at {now}.",
   tlsWaits: "Saved. Until pluxy restarts, it answers over {now}.",
+  managedOnHome: "Managed on your home {home}. Change it there.",
   jsonOnly:
     "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.",
   listenNeedsRemote:

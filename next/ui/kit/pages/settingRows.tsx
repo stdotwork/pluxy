@@ -11,7 +11,7 @@ import { ConfigDialog } from "./configDialog";
 import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
 import { fromShown, numberText, parseNumber, settingAt } from "./routing.rules";
-import { configKeyOf, onlyInJSON, useSettingInfo } from "./settingsSchema";
+import { configKeyOf, lockedBecause, useSettingInfo } from "./settingsSchema";
 
 export interface Field {
   key: string;
@@ -150,8 +150,7 @@ function Row(
   const f = props.field;
   const info = useSettingInfo(f.key);
   const note = props.note ?? f.note;
-  const disabled =
-    props.disabled ?? (onlyInJSON(info, props.format) ? t("jsonOnly") : undefined) ?? f.disabled;
+  const disabled = props.disabled ?? lockedBecause(info, props.format) ?? f.disabled;
   return (
     <SettingRow
       name={f.name}

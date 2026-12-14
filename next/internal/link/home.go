@@ -62,24 +62,24 @@ type Home struct {
 	stop     context.CancelFunc
 	handlers sync.WaitGroup
 
-	mu        sync.Mutex
-	stopped   bool
-	devices   *deviceStore
-	openUntil time.Time
-	requests  map[string]*request
-	conns     map[string]*homeConn
-	lent      []json.RawMessage
-	lentRev   uint64
-	keep      []string
-	keys      []LentKey
-	shared    HomeKeys
-	keysSet   bool
-	keysRev   uint64
-	timer     *time.Timer
+	mu             sync.Mutex
+	stopped        bool
+	devices        *deviceStore
+	openUntil      time.Time
+	requests       map[string]*request
+	conns          map[string]*homeConn
+	lent           []json.RawMessage
+	lentRev        uint64
+	keep           []string
+	keys           []LentKey
+	sharedKeys     sharedCopy[HomeKeys]
+	sharedSettings sharedCopy[HomeSettings]
+	timer          *time.Timer
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}}
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{},
+		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	return h
 }

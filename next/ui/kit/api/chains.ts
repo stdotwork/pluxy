@@ -14,7 +14,7 @@ export interface Chain {
 }
 
 export const chainsApi = (host: Host) => ({
-  chains: () => withEtag(host.call<{ chains: Chain[] }>("GET", "/chains")),
+  chains: () => withEtag(host.call<{ chains: Chain[]; home?: string }>("GET", "/chains")),
   saveChain: (name: string, steps: ChainStep[], ifMatch?: string) =>
     host.call<Chain>("PUT", `/chains/${one(name)}`, { steps }, { ifMatch }),
   deleteChain: (name: string, ifMatch?: string) =>

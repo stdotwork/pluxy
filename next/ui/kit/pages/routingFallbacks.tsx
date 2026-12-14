@@ -37,6 +37,7 @@ const t = strings("routing.fallbacks", {
   none: "No fallbacks yet. When every account for a model is out, its requests wait or fail until one is back.",
   loading: "Loading fallbacks…",
   failed: "Could not read the fallbacks.",
+  managedOnHome: "Managed on your home {home}: change fallbacks there, and this pluxy follows.",
   yaml: "pluxy's settings file is CLIProxyAPI's config.yaml, which cannot hold fallbacks. Move it to pluxy's own format with pluxy import cpa, then add fallbacks here.",
   edit: "Edit",
   editFor: "Edit the fallback for {model}",
@@ -272,7 +273,7 @@ function Editor(props: {
 }
 
 export function Fallbacks(props: {
-  chains: Loaded<Tagged<{ chains: Chain[] }>>;
+  chains: Loaded<Tagged<{ chains: Chain[]; home?: string }>>;
   accounts: Account[];
   models?: ServedModel[];
   running?: ReadonlySet<string>;
@@ -294,6 +295,7 @@ export function Fallbacks(props: {
   const [removeError, setRemoveError] = useState<string>();
   const [base, setBase] = useState<{ etag?: string; steps?: Chain["steps"] }>({});
   const names = props.chains.data?.chains.map((c) => c.name) ?? [];
+  const home = props.chains.data?.home;
   const identities = props.accounts.flatMap(accountIdentities);
   const providers = servingProviders(props.accounts)
     .filter((id) => !props.running || props.running.has(id))
@@ -392,7 +394,7 @@ export function Fallbacks(props: {
     <section class="routing-fallbacks" aria-labelledby="routing-fallbacks-h">
       <div class="routing-section-head">
         <h2 id="routing-fallbacks-h">{t("heading")}</h2>
-        {!props.yaml && (
+        {!props.yaml && !home && (
           <Button disabled={props.chains.data === undefined || !!draft} onClick={() => open(newDraft())}>
             {t("add")}
           </Button>
@@ -400,6 +402,7 @@ export function Fallbacks(props: {
       </div>
       <p class="routing-section-intro">{t("intro")}</p>
       {props.yaml && <Notice tone="warn">{t("yaml")}</Notice>}
+      {home && <Notice tone="info">{t("managedOnHome", { home })}</Notice>}
       {removeError && <Notice tone="danger">{p.text(removeError, identities)}</Notice>}
       {props.chains.phase === "loading" ? (
         <StatePane kind="loading" title={t("loading")} />
@@ -424,22 +427,24 @@ export function Fallbacks(props: {
                   <span class="fallback-ask mono" title={chain.name}>
                     {chain.name}
                   </span>
-                  <span class="fallback-actions">
-                    <Button
-                      label={t("editFor", { model: chain.name })}
-                      onClick={() => open(draftOf(chain.name, chain.steps))}
-                    >
-                      {t("edit")}
-                    </Button>
-                    <ConfirmButton
-                      label={t("removeFor", { model: chain.name })}
-                      confirmLabel={t("removeNow")}
-                      question={t("removeQuestion", { model: chain.name })}
-                      onConfirm={() => remove(chain.name)}
-                    >
-                      {t("remove")}
-                    </ConfirmButton>
-                  </span>
+                  {!home && (
+                    <span class="fallback-actions">
+                      <Button
+                        label={t("editFor", { model: chain.name })}
+                        onClick={() => open(draftOf(chain.name, chain.steps))}
+                      >
+                        {t("edit")}
+                      </Button>
+                      <ConfirmButton
+                        label={t("removeFor", { model: chain.name })}
+                        confirmLabel={t("removeNow")}
+                        question={t("removeQuestion", { model: chain.name })}
+                        onConfirm={() => remove(chain.name)}
+                      >
+                        {t("remove")}
+                      </ConfirmButton>
+                    </span>
+                  )}
                 </div>
                 <div class="fallback-line">
                   {chain.steps.map((s, i) => {

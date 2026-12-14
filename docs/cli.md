@@ -576,7 +576,9 @@ its unit, such as `integer, ms`, or the words a text setting takes) and `ABOUT` 
 setting used only after a restart says so). A group, such as `routing` or `logs`, shows only its
 settings. The names are the ones `pluxy settings get` and `pluxy settings set` take, and the panel
 shows under each setting. `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` get a
-row per extension that sets them. With `--json` it prints `{"settings": [...], "hash": "..."}`: each
+row per extension that sets them. On a device whose home manages a setting (the `routing` group and
+the model names), its `ABOUT` starts with `Managed on your home <name>.`
+([link.md](link.md#settings-a-home-manages)). With `--json` it prints `{"settings": [...], "hash": "..."}`: each
 setting as [`GET /settings/schema`](management-api.md#settings) describes it, with its `value`, and the
 config's `hash` for `--if-match`. A group that holds no setting exits 2 and names the close ones.
 
@@ -599,7 +601,7 @@ one pair; a word without `=` exits 2. A name given twice, or also as the start o
 (`routing=1` with `routing.strategy=x`), exits 2 and sends nothing. It prints each setting named
 with its new value. Core's refusal of a name or value is exit 2, with the close names when the name
 is not a setting, and of a setting a CLIProxyAPI `config.yaml` has no place for (409 `conflict`)
-exit 6. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
+exit 6, as is a setting a device's home manages, with a message that names the home. Core answers the change as [`PATCH /settings`](management-api.md#settings) does.
 
 After a change of `listen`, standard error carries notes on what the new address leaves behind: that the address applied at once or waits for a restart (`pluxy restart` applies it), the coding tools that are not set up for it (`pluxy tool connect --all` updates them, T3 Code on this computer included), and that programs pluxy cannot update itself, such as T3 Code on another computer, need the new address.
 
@@ -1072,11 +1074,13 @@ each does. Select one with `pluxy settings set routing.strategy=<strategy>`; a p
 
 ### `pluxy chain list`
 
-The fallback chains.
+The fallback chains. On a device whose home manages them, they are the home's, and standard error
+says `managed on your home <name>: change them there` ([link.md](link.md#settings-a-home-manages)).
 
 ### `pluxy chain set <name> <step>...`
 
-Set a model name's fallback chain; a step is `model[@provider][+kind][:account,account]`, where `kind` is the kind of access of an account: `oauth` (a subscription sign-in), `api_key`, or one an extension defines such as `service_account`, in lowercase letters, digits and underscores (a model with a colon, or a `+` and such a word at its end, ends with `@`: `llama3:8b@`; what follows the last `@` is a provider only when it is an extension ID, so `claude-opus-4-7@20260416` is a model).
+Set a model name's fallback chain; a step is `model[@provider][+kind][:account,account]`, where `kind` is the kind of access of an account: `oauth` (a subscription sign-in), `api_key`, or one an extension defines such as `service_account`, in lowercase letters, digits and underscores (a model with a colon, or a `+` and such a word at its end, ends with `@`: `llama3:8b@`; what follows the last `@` is a provider only when it is an extension ID, so `claude-opus-4-7@20260416` is a model). On a device whose home manages its chains it exits 6 and
+names the home, as `pluxy chain remove` does.
 
 ### `pluxy chain remove <name>`
 

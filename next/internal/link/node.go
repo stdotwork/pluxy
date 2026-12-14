@@ -62,15 +62,14 @@ type attempt struct {
 }
 
 type Node struct {
-	file     jsonFile[homeLink]
-	ends     jsonFile[management.LinkEnded]
-	keysFile jsonFile[keysFile]
-	self     Self
-	now      func() time.Time
-	isHome   func() error
-	ctx      context.Context
-	stop     context.CancelFunc
-	wg       sync.WaitGroup
+	file   jsonFile[homeLink]
+	ends   jsonFile[management.LinkEnded]
+	self   Self
+	now    func() time.Time
+	isHome func() error
+	ctx    context.Context
+	stop   context.CancelFunc
+	wg     sync.WaitGroup
 
 	mu         sync.Mutex
 	link       *homeLink
@@ -88,15 +87,15 @@ type Node struct {
 	missingOut chan struct{}
 	onOnline   func()
 	onChange   func()
-	keys       HomeKeys
-	onKeys     func(HomeKeys)
+	keys       keptCopy[HomeKeys]
+	settings   keptCopy[HomeSettings]
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
-		keysFile: jsonFile[keysFile]{path: filepath.Join(filepath.Dir(path), HomeKeysFile)}, self: self, now: time.Now, ctx: ctx, stop: stop,
-		missingOut: make(chan struct{}, 1)}
+		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile)),
+		self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1)}
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)
 	if err != nil {
@@ -105,7 +104,12 @@ func NewNode(path, endedPath string, self Self) *Node {
 	if found {
 		n.link, n.ended = &l, nil
 	}
-	n.loadKeys()
+	home := ""
+	if n.link != nil {
+		home = n.link.HomeID
+	}
+	n.keys.load(home)
+	n.settings.load(home)
 	return n
 }
 
@@ -492,7 +496,8 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
-	n.dropKeys()
+	n.keys.drop()
+	n.settings.drop()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
 	if n.onHome != nil {
@@ -677,13 +682,30 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			return nil
 		},
 		msgKeys: on(func(_ context.Context, m keysMessage) error {
-			n.setKeys(l, m.HomeKeys)
+			n.keep(l, func() { n.keys.set(l.HomeID, m.HomeKeys) })
 			return nil
 		}),
+		msgSettings: func(_ context.Context, raw json.RawMessage) error {
+			var m settingsMessage
+			if err := json.Unmarshal(raw, &m); err != nil || m.Format != SettingsFormat {
+				log.Printf("error: link: the home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
+				return nil
+			}
+			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
+			return nil
+		},
 		msgUnlinked: on(func(_ context.Context, m message) error {
 			_ = p.ws.Close(websocket.StatusNormalClosure, "")
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
 		}),
+	}
+}
+
+func (n *Node) keep(l *homeLink, set func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.link == l {
+		set()
 	}
 }
 

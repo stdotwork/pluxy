@@ -19,7 +19,7 @@ import {
   switchValue,
   withPackageStrategies,
 } from "./routing.rules";
-import { configKeyOf, onlyInJSON, useSettingInfo } from "./settingsSchema";
+import { configKeyOf, lockedBecause, useSettingInfo } from "./settingsSchema";
 import { changeSettingGuarded, settingsAfterSave } from "./settingsWrite.rules";
 
 const t = strings("routing.rulesPane", {
@@ -98,6 +98,7 @@ export function SwitchRule(props: RuleProps) {
         configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
+        disabled={lockedBecause(info, props.format)}
       >
         <span class="routing-control-wrap">
           <SavedTick shown={saved && !s.saving && !s.error} />
@@ -126,6 +127,7 @@ export function StrategyRule(props: RuleProps) {
         configKey={configKeyOf(def.key, info, props.format)}
         saving={s.saving}
         error={s.error}
+        disabled={lockedBecause(info, props.format)}
       >
         <span class="routing-control-wrap">
           <select
@@ -164,7 +166,7 @@ export function FieldRule(props: RuleProps) {
     },
     { keepOnError: true },
   );
-  const disabled = onlyInJSON(info, props.format) ? configText("jsonOnly") : undefined;
+  const disabled = lockedBecause(info, props.format);
   const [draft, setDraft] = useState(s.value);
   useEffect(() => setDraft(s.value), [s.value]);
   const commit = () => {
