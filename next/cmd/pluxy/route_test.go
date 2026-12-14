@@ -163,6 +163,15 @@ func TestRouteAccountsThatDoNotOfferTheModel(t *testing.T) {
 	if out, errOut, code := run("route", "off"); code != exitNotFound || out != "\n1 account of p/q is not considered: the provider is turned off\n" || !strings.Contains(errOut, "no account serves off") {
 		t.Errorf("route off: code=%d out=%q err=%q", code, out, errOut)
 	}
+	for model, reply := range map[string]string{
+		"nobody": `{"model":"nobody","order":[],"left_out":[` + miss("A", "B") + `]}`,
+		"off":    `{"model":"off","order":[],"left_out":[],"providers_off":[{"provider":"p/q","state":"turned_off","accounts":["z"]}]}`,
+	} {
+		wantErr := `{"error":{"code":"not_found","message":"no account serves ` + model + `. See pluxy model list."}}` + "\n"
+		if out, errOut, code := run("route", model, "--json"); code != exitNotFound || out != reply || errOut != wantErr {
+			t.Errorf("route %s --json: code=%d out=%q err=%q, want the reply on stdout and %q on stderr", model, code, out, errOut, wantErr)
+		}
+	}
 	if out, _, code := run("route", "chained"); code != exitOK || squeeze(out) != "chain chained: x -> y\n\nno account would be tried for chained\n\nleft out:\nA does not offer a model of chain chained\n" {
 		t.Errorf("route chained: code=%d out:\n%s", code, out)
 	}
