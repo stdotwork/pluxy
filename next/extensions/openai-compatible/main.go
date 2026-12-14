@@ -19,8 +19,10 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 	"github.com/stdotwork/pluxy/next/format/openaichat"
 	"github.com/stdotwork/pluxy/next/format/openairesponses"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
+	"github.com/stdotwork/pluxy/next/protocol/nativeonly"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -32,7 +34,8 @@ const (
 
 func main() {
 	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Lease: lease, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall), EndpointFormats: []string{llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST, llm.FormatXAIVideosRetrieve, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions},
-		Catalogue: &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
+		SendsNative: nativeonly.Formats(),
+		Catalogue:   &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
 		Credential: &protocol.CredentialShape{KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-or-v1-", "sk-kimi-", "sk-", "xai-", "gsk_"}}}); err != nil {
 		fmt.Fprintln(os.Stderr, "openai-compatible:", err)
 		os.Exit(1)
@@ -80,6 +83,8 @@ func endpoint(wire string, req llm.Request) string {
 }
 
 var client = sdk.NewClient()
+
+var toolCache anthropicmessages.ToolCache
 
 const credentialNone = "none"
 
@@ -133,7 +138,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err := continuesOffResponsesWire(call.Request, wire); err != nil {
 		return err
 	}
-	body, tr, err := upstreamBody(call.Request, wire.format, s)
+	if err := ensureParsed(&call.Request, wire.format); err != nil {
+		return err
+	}
+	body, tr, err := upstreamBodyFor(call.Request, wire.format, s, call.Account.ID)
 	if err != nil {
 		return err
 	}
@@ -169,8 +177,25 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	return nil
 }
 
+func ensureParsed(req *llm.Request, target string) error {
+	if req.Native == nil || req.Native.Format == target {
+		return nil
+	}
+	if len(req.Items) > 0 || len(req.Tools) > 0 || req.Origin != nil {
+		return nil
+	}
+	if err := nativeonly.Parse(req); err != nil {
+		return &llm.Error{Code: llm.CodeInternal, Message: "the request's native body does not parse: " + err.Error()}
+	}
+	return nil
+}
+
 func upstreamBody(req llm.Request, format string, s settings) ([]byte, *llm.Translation, error) {
-	body, tr, err := buildBody(req, format, s)
+	return upstreamBodyFor(req, format, s, "")
+}
+
+func upstreamBodyFor(req llm.Request, format string, s settings, cacheScope string) ([]byte, *llm.Translation, error) {
+	body, tr, err := buildBodyFor(req, format, s, cacheScope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,12 +226,12 @@ func upstreamBody(req llm.Request, format string, s settings) ([]byte, *llm.Tran
 
 func withStreamUsage(body []byte) []byte {
 	var top map[string]json.RawMessage
-	if json.Unmarshal(body, &top) != nil || top == nil {
+	if jsonscan.Unmarshal(body, &top) != nil || top == nil {
 		return body
 	}
 	var opts map[string]json.RawMessage
 	if raw, ok := top["stream_options"]; ok && string(raw) != "null" {
-		if json.Unmarshal(raw, &opts) != nil || opts == nil {
+		if jsonscan.Unmarshal(raw, &opts) != nil || opts == nil {
 			return body
 		}
 	}
@@ -218,10 +243,10 @@ func withStreamUsage(body []byte) []byte {
 	}
 	opts["include_usage"] = json.RawMessage("true")
 	var err error
-	if top["stream_options"], err = json.Marshal(opts); err != nil {
+	if top["stream_options"], err = jsonscan.Marshal(opts); err != nil {
 		return body
 	}
-	out, err := json.Marshal(top)
+	out, err := jsonscan.Marshal(top)
 	if err != nil {
 		return body
 	}
@@ -444,7 +469,11 @@ func countTokens(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 			Message: "this account's upstream speaks " + formatNames[wire.format] + ", which has no token count endpoint"}
 	}
-	body, tr, err := buildBody(req, wire.format, s)
+	if err := ensureParsed(&req, wire.format); err != nil {
+		return err
+	}
+	call.Request = req
+	body, tr, err := buildBodyFor(req, wire.format, s, call.Account.ID)
 	if err != nil {
 		return err
 	}
@@ -501,6 +530,10 @@ var formatNames = map[string]string{
 }
 
 func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
+	return buildBodyFor(req, target, s, "")
+}
+
+func buildBodyFor(req llm.Request, target string, s settings, cacheScope string) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: target}
 	dropBilling := !keepsBillingLine(s)
 	if n := req.Native; n != nil {
@@ -541,7 +574,17 @@ func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Transla
 		}
 	case llm.FormatAnthropicMessages:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {
-			return anthropicmessages.EncodeRequestWith(r, anthropicmessages.EncodeOptions{ServiceTier: f.serviceTier, WebSearch: f.webSearch, CodeExecution: f.codeExecution, StructuredOutputRules: f.structuredOutput})
+			opts := anthropicmessages.EncodeOptions{
+				ServiceTier:           f.serviceTier,
+				WebSearch:             f.webSearch,
+				CodeExecution:         f.codeExecution,
+				StructuredOutputRules: f.structuredOutput,
+			}
+			if cacheScope != "" {
+				opts.ToolCache = &toolCache
+				opts.CacheScope = cacheScope
+			}
+			return anthropicmessages.EncodeRequestWith(r, opts)
 		}
 	case llm.FormatGeminiGenerate:
 		encode = func(r llm.Request) ([]byte, []llm.Loss, error) {
