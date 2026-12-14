@@ -102,7 +102,10 @@ func TestInstallFromEverySourceWhileCoreRuns(t *testing.T) {
 	if len(archives) != 1 {
 		t.Fatalf("pluxy-pack wrote %v", archives)
 	}
-	work := t.TempDir()
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(archives[0], filepath.Join(work, "file-themes.tar.gz")); err != nil {
 		t.Fatal(err)
 	}

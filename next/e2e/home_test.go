@@ -179,14 +179,21 @@ func TestPluxysHomeNotFound(t *testing.T) {
 		t.Errorf("the refused serve made pluxy's home: %v", err)
 	}
 	r = h.run(t, t.TempDir(), nil, "status")
-	if r.code != 5 || !strings.Contains(r.stderr, "--config "+h.appCfg) || !strings.Contains(r.stderr, "pluxy init") {
+	if r.code != 5 || !strings.Contains(r.stderr, "--config "+shellArg(h.appCfg)) || !strings.Contains(r.stderr, "pluxy init") {
 		t.Errorf("status beside the app's own core: %s", r)
 	}
 	if strings.Count(r.stderr, "pluxy serve") != strings.Count(r.stderr, "pluxy serve -config ") {
 		t.Errorf("status beside the app's own core offers a plain pluxy serve, which refuses: %s", r)
 	}
 	r = h.run(t, t.TempDir(), nil, "key", "management")
-	if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "--config "+h.appCfg) {
+	if r.code != 5 || r.stdout != "" || !strings.Contains(r.stderr, h.homeCfg) || !strings.Contains(r.stderr, "--config "+shellArg(h.appCfg)) {
 		t.Errorf("key management beside the app's own core: %s", r)
 	}
+}
+
+func shellArg(s string) string {
+	if strings.ContainsAny(s, " \t") {
+		return `"` + s + `"`
+	}
+	return s
 }
