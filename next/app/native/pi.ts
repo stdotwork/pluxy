@@ -13,7 +13,7 @@ import { artifact, type Fixture, platform, writeTrustProfile } from "./admission
 import { index, type Package, pack } from "./routing";
 
 export const PI = "pluxy/pi-setup";
-const ADAPTER = "pluxy-cliproxyapi-provider";
+const ADAPTER = "pluxy-provider";
 
 export interface Pi {
   registries: { name: string; url: string }[];
@@ -59,7 +59,7 @@ const SETTINGS = { base_url: "http://127.0.0.1:41999", model: "gpt-6.1-sol" };
 const marker = (version: string) =>
   `{
   "package": "pluxy/pi-setup",
-  "adapter": "@router-for-me/pi-cliproxyapi-provider",
+  "adapter": "pluxy-pi-provider",
   "version": "${version}"
 }
 `;
@@ -86,7 +86,7 @@ const SETTINGS_ORIGINAL = `{
 
 const SETTINGS_APPLIED = `{
   "theme": "dark",
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol",
   "packages": [
     "npm:pi-subagents",
@@ -94,7 +94,7 @@ const SETTINGS_APPLIED = `{
       "source": "git:github.com/example/pi-tools@v1",
       "skills": []
     },
-    "./pluxy-cliproxyapi-provider"
+    "./pluxy-provider"
   ],
   "futureSetting": [
     1,
@@ -106,7 +106,7 @@ const SETTINGS_APPLIED = `{
 
 const SETTINGS_UNINSTALLED = `{
   "theme": "dark",
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol",
   "packages": [
     "npm:pi-subagents",
@@ -145,14 +145,14 @@ const SETTINGS_CLEARED = `{
 }
 `;
 
-const CLIPROXY_ORIGINAL = `{
+const CONFIG_ORIGINAL = `{
   "baseUrl": "http://127.0.0.1:8317",
   "fast": true,
   "pause": false
 }
 `;
 
-const CLIPROXY_APPLIED = `{
+const CONFIG_APPLIED = `{
   "baseUrl": "http://127.0.0.1:41999",
   "fast": true,
   "pause": false,
@@ -170,19 +170,19 @@ const STOW_SETTINGS = `{
 const STOW_SETTINGS_APPLIED = `{
   "theme": "dark",
   "packages": [
-    "./pluxy-cliproxyapi-provider"
+    "./pluxy-provider"
   ],
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol"
 }
 `;
 
-const STOW_CLIPROXY = `{
+const STOW_CONFIG = `{
   "fast": false
 }
 `;
 
-const STOW_CLIPROXY_APPLIED = `{
+const STOW_CONFIG_APPLIED = `{
   "fast": false,
   "baseUrl": "http://127.0.0.1:41999",
   "apiKey": "@KEY@"
@@ -191,14 +191,14 @@ const STOW_CLIPROXY_APPLIED = `{
 
 const ROOT_SETTINGS = `{
   "packages": [
-    "./pluxy-cliproxyapi-provider"
+    "./pluxy-provider"
   ],
-  "defaultProvider": "cliproxyapi",
+  "defaultProvider": "pluxy",
   "defaultModel": "gpt-6.1-sol"
 }
 `;
 
-const ROOT_CLIPROXY = `{
+const ROOT_CONFIG = `{
   "baseUrl": "http://127.0.0.1:41999",
   "apiKey": "@KEY@"
 }
@@ -221,8 +221,8 @@ const KEEP = `{"keep": true}\n`;
 function configs(home: string, login: string) {
   const agent = join(home, ".pi", "agent");
   const settings = join(agent, "settings.json");
-  const cliproxy = join(agent, "cliproxyapi.json");
-  const cache = join(agent, "cliproxyapi-models.json");
+  const config = join(agent, "pluxy.json");
+  const cache = join(agent, "pluxy-models.json");
   const auth = join(agent, "auth.json");
   const dotfiles = join(home, "dotfiles", "pi", ".pi", "agent");
   const stow = join(home, ".pi-stow");
@@ -232,15 +232,15 @@ function configs(home: string, login: string) {
   const authText = `{"credential": "${login}"}\n`;
 
   put(settings, SETTINGS_ORIGINAL);
-  put(cliproxy, CLIPROXY_ORIGINAL, 0o600);
+  put(config, CONFIG_ORIGINAL, 0o600);
   put(cache, CACHE_ORIGINAL);
   put(auth, authText, 0o600);
   put(join(dotfiles, "settings.json"), STOW_SETTINGS, 0o640);
-  put(join(dotfiles, "cliproxyapi.json"), STOW_CLIPROXY);
+  put(join(dotfiles, "pluxy.json"), STOW_CONFIG);
   put(join(dotfiles, "keep.json"), KEEP);
   mkdirSync(stow, { recursive: true });
   symlinkSync("../dotfiles/pi/.pi/agent/settings.json", join(stow, "settings.json"));
-  symlinkSync("../dotfiles/pi/.pi/agent/cliproxyapi.json", join(stow, "cliproxyapi.json"));
+  symlinkSync("../dotfiles/pi/.pi/agent/pluxy.json", join(stow, "pluxy.json"));
   mkdirSync(chezmoi, { recursive: true });
   symlinkSync(chezmoi, rootLink);
   put(join(home, "unknown", "settings.json"), UNKNOWN);
@@ -252,18 +252,18 @@ function configs(home: string, login: string) {
     home,
     agent,
     settings,
-    cliproxy,
+    config,
     cache,
     auth,
     adapter: join(agent, ADAPTER),
     stow: {
       folder: stow,
       settings: join(stow, "settings.json"),
-      cliproxy: join(stow, "cliproxyapi.json"),
+      config: join(stow, "pluxy.json"),
       settings_text: "../dotfiles/pi/.pi/agent/settings.json",
-      cliproxy_text: "../dotfiles/pi/.pi/agent/cliproxyapi.json",
+      config_text: "../dotfiles/pi/.pi/agent/pluxy.json",
       target_settings: join(dotfiles, "settings.json"),
-      target_cliproxy: join(dotfiles, "cliproxyapi.json"),
+      target_config: join(dotfiles, "pluxy.json"),
       target_folder: dotfiles,
     },
     root: { link: rootLink, folder: chezmoi },
@@ -272,14 +272,14 @@ function configs(home: string, login: string) {
     foreign: {
       folder: foreign,
       settings: join(foreign, "settings.json"),
-      cliproxy: join(foreign, "cliproxyapi.json"),
+      config: join(foreign, "pluxy.json"),
       package: join(foreign, ADAPTER, "package.json"),
     },
     settings_input: SETTINGS,
     edits: {
       theme: ['"theme": "dark"', '"theme": "light"'],
       quiet: ['"theme": "dark",', '"theme": "dark",\n  "quietStartup": true,'],
-      mcp: ['"./pluxy-cliproxyapi-provider"\n', '"./pluxy-cliproxyapi-provider",\n    "npm:pi-mcp"\n'],
+      mcp: ['"./pluxy-provider"\n', '"./pluxy-provider",\n    "npm:pi-mcp"\n'],
       backup: ['"theme": "dark"', '"theme": "pi-theme-canary"'],
       corrupt: ['"theme": "dark",', '"theme": "dark",,'],
       model_shape: ['"defaultModel": "gpt-6.1-sol",', '"defaultModel": 5,'],
@@ -294,8 +294,8 @@ function configs(home: string, login: string) {
       settings_applied: SETTINGS_APPLIED,
       settings_uninstalled: SETTINGS_UNINSTALLED,
       settings_cleared: SETTINGS_CLEARED,
-      cliproxy_original: CLIPROXY_ORIGINAL,
-      cliproxy_applied: CLIPROXY_APPLIED,
+      config_original: CONFIG_ORIGINAL,
+      config_applied: CONFIG_APPLIED,
       cache_original: CACHE_ORIGINAL,
       auth: authText,
       keep: KEEP,
@@ -304,12 +304,12 @@ function configs(home: string, login: string) {
       foreign_settings: "{}\n",
       foreign_package: '{"name":"someone-else"}\n',
       stow_settings: STOW_SETTINGS,
-      stow_cliproxy: STOW_CLIPROXY,
+      stow_config: STOW_CONFIG,
       stow_settings_applied: STOW_SETTINGS_APPLIED,
-      stow_cliproxy_applied: STOW_CLIPROXY_APPLIED,
+      stow_config_applied: STOW_CONFIG_APPLIED,
       root_settings: ROOT_SETTINGS,
-      root_cliproxy: ROOT_CLIPROXY,
-      marker: marker("1.4.25-pluxy.1"),
+      root_config: ROOT_CONFIG,
+      marker: marker("1.4.25-pluxy.2"),
       marker_stale: marker("1.4.24-pluxy.1"),
       stale: "// stale\n",
     },
