@@ -38,11 +38,22 @@ export interface LentAccount {
   why?: string;
 }
 
+export type AddressKind = "tailnet" | "home" | "other";
+export type NoAddressWhy = "loopback" | "needs_https" | "no_address";
+
+export interface HomeAddress {
+  url: string;
+  kind: AddressKind;
+}
+
 export interface DevicesReply {
   linking: Linking;
   devices: Device[];
   requests: LinkRequest[];
   accounts: LentAccount[];
+  addresses: HomeAddress[];
+  reachable: boolean;
+  why?: NoAddressWhy;
 }
 
 export interface LentKey {

@@ -5,11 +5,13 @@ import {
   type Device,
   type DeviceRemoved,
   type DevicesReply,
+  type HomeAddress,
   LINK_CHANGED,
   type LinkRequest,
   type LinkStatus,
+  type NoAddressWhy,
 } from "../api/devices";
-import { StateChip } from "../base";
+import { SegmentedControl, StateChip } from "../base";
 import type { Reply } from "../host";
 import { accountHref, ProviderMark, SettingRow, StatePane } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -63,11 +65,22 @@ const t = strings("devices", {
   stop: "Stop",
   onDevice: "On the device, run:",
   copyCommand: "Copy the command",
-  networkCommand: "On the device, run {command}, with this computer's address on your network.",
+  addressChoice: "Address of this computer",
+  tailnet: "Tailnet",
+  homeNetwork: "Home network",
+  otherNetwork: "Other",
   local:
-    "This pluxy only listens on this computer, so no other computer can reach it. Turn on Open to other computers in {network}, then let a device link.",
-  unknownAddress: "On the device, run {command} with this computer's address.",
-  network: "Network",
+    "This pluxy only listens on this computer, so no other computer can reach it, and no device can link yet.",
+  localHow: "Turn on {network}, then come back here.",
+  localHowApp: "Turn on {network}, or share it on your tailnet from {sharing}. Then come back here.",
+  needsHttps:
+    "This computer's addresses are not on a home network or a tailnet, and a device links to those only over https.",
+  needsHttpsHow: "Turn on Use HTTPS in {network}, then come back here.",
+  noAddress: "This computer has no network address a device could reach this pluxy at.",
+  noAddressHow: "Connect it to a network, or check {network}.",
+  network: "Network settings",
+  openToOthers: "Open to other computers",
+  sharing: "Sharing",
   waiting: "Waiting for you",
   waitingAbout: "Check that your device shows the same three words before you approve it.",
   request: "Link request from {name}",
@@ -216,8 +229,6 @@ function LetLinkButton(props: { reload: () => void; variant?: "primary" | "quiet
   );
 }
 
-const code = (text: string) => <code class="mono">{text}</code>;
-
 function Standalone(props: { link: LinkStatus; reload: () => void }) {
   return (
     <>
@@ -257,7 +268,6 @@ function HomeView(props: { devices: DevicesReply; reload: () => void; removed: (
 
 function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
   const { api, host } = useKit();
-  const status = useLoad(api.status);
   const { error, run } = useRun(props.reload);
   const linking = props.devices.linking;
   if (!linking.open || !linking.until) {
@@ -278,48 +288,104 @@ function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
           <span class="devices-spacer" />
           <Button onClick={() => run(() => api.closeLinking())}>{t("stop")}</Button>
         </div>
-        <LinkHowTo address={linkAddress(host.address, status.data?.listen)} />
+        <LinkHowTo
+          address={linkAddress(host.address, props.devices)}
+          sharing={host.features.has("sharing")}
+        />
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
     </SettingGroup>
   );
 }
 
-function LinkHowTo(props: { address: LinkAddress }) {
+const kindName = (kind: HomeAddress["kind"]): string =>
+  kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
+
+function CommandLine(props: { address: string }) {
+  const command = linkCommand(props.address);
+  return (
+    <div class="devices-command-line">
+      <code class="mono">{command}</code>
+      <CopyButton value={command} name={t("copyCommand")} />
+    </div>
+  );
+}
+
+function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
+  const [chosen, setChosen] = useState(props.addresses[0]?.url);
+  const shown = props.addresses.find((a) => a.url === chosen) ?? props.addresses[0];
+  if (!shown) return null;
+  return (
+    <div class="devices-command">
+      <span class="devices-muted">{t("onDevice")}</span>
+      <CommandLine address={shown.url} />
+      {props.addresses.length > 1 && (
+        <SegmentedControl
+          label={t("addressChoice")}
+          choices={props.addresses.map((a) => ({
+            value: a.url,
+            label: `${kindName(a.kind)} ${new URL(a.url).hostname}`,
+          }))}
+          value={shown.url}
+          onChange={setChosen}
+        />
+      )}
+    </div>
+  );
+}
+
+function LinkHowTo(props: { address: LinkAddress; sharing: boolean }) {
   const a = props.address;
   switch (a.kind) {
-    case "reached": {
-      const command = linkCommand(a.address);
+    case "listed":
+      return <ListedCommand addresses={a.addresses} />;
+    case "reached":
       return (
         <div class="devices-command">
           <span class="devices-muted">{t("onDevice")}</span>
-          <div class="devices-command-line">
-            <code class="mono">{command}</code>
-            <CopyButton value={command} name={t("copyCommand")} />
-          </div>
+          <CommandLine address={a.address} />
         </div>
       );
-    }
-    case "network":
-      return (
-        <p class="devices-muted devices-how">
-          {rich(t("networkCommand"), { command: code(linkCommand(`<address>:${a.port}`)) })}
-        </p>
-      );
-    case "local":
-      return (
-        <Notice tone="warn">
-          {rich(t("local"), { network: <a href="#/settings/network">{t("network")}</a> })}
-        </Notice>
-      );
-    case "unknown":
-      return (
-        <p class="devices-muted devices-how">
-          {rich(t("unknownAddress"), { command: code(linkCommand("<address>")) })}
-        </p>
-      );
+    case "closed":
+      return <NoAddress why={a.why} sharing={props.sharing} />;
     default: {
       const _exhaustive: never = a;
+      return _exhaustive;
+    }
+  }
+}
+
+function NoAddress(props: { why: NoAddressWhy; sharing: boolean }) {
+  const network = <a href="#/settings/network">{t("network")}</a>;
+  switch (props.why) {
+    case "loopback":
+      return (
+        <Notice tone="warn">
+          <p>{t("local")}</p>
+          <p>
+            {rich(t(props.sharing ? "localHowApp" : "localHow"), {
+              network: <a href="#/settings/network">{t("openToOthers")}</a>,
+              sharing: <a href="#/settings/sharing">{t("sharing")}</a>,
+            })}
+          </p>
+        </Notice>
+      );
+    case "needs_https":
+      return (
+        <Notice tone="warn">
+          <p>{t("needsHttps")}</p>
+          <p>{rich(t("needsHttpsHow"), { network })}</p>
+        </Notice>
+      );
+    case "no_address":
+      return (
+        <Notice tone="warn">
+          <p>{t("noAddress")}</p>
+          <p>{rich(t("noAddressHow"), { network })}</p>
+        </Notice>
+      );
+    default: {
+      const _exhaustive: never = props.why;
       return _exhaustive;
     }
   }

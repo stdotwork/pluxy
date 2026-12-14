@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
-import { type Account, api, type DeviceRemoved, type DevicesReply, type LinkStatus } from "../kit/api";
+import {
+  type Account,
+  api,
+  type DeviceRemoved,
+  type DevicesReply,
+  type LinkStatus,
+  type NoAddressWhy,
+} from "../kit/api";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
@@ -34,6 +41,16 @@ const standalone = (): DevicesReply => ({
   devices: [],
   requests: [],
   accounts: [],
+  addresses: [
+    { url: "http://100.100.7.7:7589", kind: "tailnet" },
+    { url: "http://192.168.1.20:7589", kind: "home" },
+  ],
+  reachable: true,
+});
+const closedHome = (why: NoAddressWhy): Pick<DevicesReply, "addresses" | "reachable" | "why"> => ({
+  addresses: [],
+  reachable: false,
+  why,
 });
 
 const laptop = {
@@ -89,7 +106,7 @@ function world(opts: {
   devices: DevicesReply;
   link?: LinkStatus;
   address?: string;
-  listen?: string;
+  sharing?: boolean;
   removed?: DeviceRemoved;
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
@@ -105,8 +122,6 @@ function world(opts: {
       calls.push({ method, path, body });
       if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
-      if (method === "GET" && path === "/status")
-        return reply<T>(200, { listen: opts.listen ?? "0.0.0.0:7589" });
       if (method === "GET" && path === "/accounts") return reply<T>(200, { accounts: opts.accounts ?? [] });
       if (method === "POST" && path === "/devices/linking") {
         state.devices = { ...state.devices, linking: { open: true, until: LATER } };
@@ -158,7 +173,7 @@ function world(opts: {
     signIn: async () => undefined,
     signOut: () => {},
     prefs: { get: () => null, set: () => {} },
-    features: new Set<Feature>(),
+    features: new Set<Feature>(opts.sharing ? ["sharing"] : []),
     address: opts.address ?? "http://192.168.1.20:7589",
     homesNearby: opts.nearby ? async () => opts.nearby ?? [] : undefined,
     events: (_types, on) => {
@@ -224,19 +239,24 @@ test("a pluxy is a device once it asked a home, a home once it takes requests or
   expect(devicesMode(standalone(), { ...none, state: "linked" }).kind).toBe("device");
 });
 
-test("the command uses the address the page reached core at, unless that is this computer", () => {
-  expect(linkAddress("http://192.168.1.20:7589", "0.0.0.0:7589")).toEqual({
-    kind: "reached",
-    address: "http://192.168.1.20:7589",
+test("the command takes the best address core lists, and the browser's address only when core lists none", () => {
+  const listed = standalone();
+  expect(linkAddress("http://127.0.0.1:7589", listed)).toEqual({
+    kind: "listed",
+    addresses: listed.addresses,
   });
-  expect(linkAddress("https://pluxy.example.com/", "127.0.0.1:7589")).toEqual({
+  expect(linkAddress("http://192.168.1.20:7589", listed).kind).toBe("listed");
+  const none = closedHome("loopback");
+  expect(linkAddress("https://pluxy.example.com/", none)).toEqual({
     kind: "reached",
     address: "https://pluxy.example.com",
   });
-  expect(linkAddress("http://127.0.0.1:7589", "127.0.0.1:7589")).toEqual({ kind: "local" });
-  expect(linkAddress("http://localhost:7589", "[::1]:7589")).toEqual({ kind: "local" });
-  expect(linkAddress("http://127.0.0.1:7589", "0.0.0.0:8000")).toEqual({ kind: "network", port: 8000 });
-  expect(linkAddress(undefined, undefined)).toEqual({ kind: "unknown" });
+  expect(linkAddress("http://127.0.0.1:7589", none)).toEqual({ kind: "closed", why: "loopback" });
+  expect(linkAddress("http://localhost:7589", closedHome("needs_https"))).toEqual({
+    kind: "closed",
+    why: "needs_https",
+  });
+  expect(linkAddress(undefined, { addresses: [] })).toEqual({ kind: "closed", why: "no_address" });
   expect(linkCommand("http://192.168.1.20:7589")).toBe("pluxy link http://192.168.1.20:7589");
 });
 
@@ -286,7 +306,7 @@ test("lent accounts are named from the account list, and fall back to their ID",
   ]);
 });
 
-test("standalone offers both choices; letting a device link shows the command with this page's address", async () => {
+test("standalone offers both choices; letting a device link shows the command with the best address", async () => {
   const w = world({ devices: standalone() });
   const m = await w.mount();
   expect(m.text()).toContain("Let your other computers link to this pluxy");
@@ -294,24 +314,70 @@ test("standalone offers both choices; letting a device link shows the command wi
   await w.click(button(m.root, "Let a device link"));
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/devices/linking")).toBe(true);
   expect(m.text()).toContain("Taking link requests");
-  expect(m.text()).toContain("pluxy link http://192.168.1.20:7589");
+  expect(m.text()).toContain("pluxy link http://100.100.7.7:7589");
   expect(m.text()).toContain("Closes in 9m");
   await w.click(button(m.root, "Stop"));
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/devices/linking")).toBe(true);
   expect(m.text()).toContain("Let your other computers link to this pluxy");
 });
 
-test("a home that only listens on this computer says so instead of a command", async () => {
+test("the other addresses can be chosen, and the command follows the choice", async () => {
+  const w = world({ devices: { ...standalone(), linking: { open: true, until: LATER } } });
+  const m = await w.mount();
+  expect(m.text()).toContain("Tailnet 100.100.7.7");
+  expect(m.text()).toContain("Home network 192.168.1.20");
+  const other = all(m.root, "input").find((i) => i.value === "http://192.168.1.20:7589");
+  expect(other).toBeDefined();
+  await act(async () => {
+    (other as FakeNode).dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(m.text()).toContain("pluxy link http://192.168.1.20:7589");
+  expect(m.text()).not.toContain("pluxy link http://100.100.7.7:7589");
+});
+
+test("a home that only listens on this computer warns, and points to Network and Sharing", async () => {
   const w = world({
-    devices: { ...standalone(), linking: { open: true, until: LATER } },
+    devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "http://127.0.0.1:7589",
-    listen: "127.0.0.1:7589",
+    sharing: true,
   });
   const m = await w.mount();
   expect(m.text()).toContain("only listens on this computer");
   expect(m.text()).not.toContain("pluxy link http");
-  const link = all(m.root, "a").find((a) => a.textContent === "Network");
-  expect(link?.attributes.find((a) => a.name === "href")?.value).toBe("#/settings/network");
+  const hrefOf = (name: string) =>
+    all(m.root, "a")
+      .find((a) => a.textContent === name)
+      ?.attributes.find((a) => a.name === "href")?.value;
+  expect(hrefOf("Open to other computers")).toBe("#/settings/network");
+  expect(hrefOf("Sharing")).toBe("#/settings/sharing");
+});
+
+test("the web panel offers no Sharing link, and a core behind a proxy keeps the address the page reached", async () => {
+  const w = world({
+    devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
+    address: "http://127.0.0.1:7589",
+  });
+  const m = await w.mount();
+  expect(all(m.root, "a").some((a) => a.textContent === "Sharing")).toBe(false);
+  expect(m.text()).toContain("Turn on Open to other computers, then come back here.");
+  const proxied = world({
+    devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
+    address: "https://pluxy.example.com",
+  });
+  const p = await proxied.mount();
+  expect(p.text()).toContain("pluxy link https://pluxy.example.com");
+  expect(p.text()).not.toContain("only listens on this computer");
+});
+
+test("a home whose addresses a device would refuse over plain http says to use https", async () => {
+  const w = world({
+    devices: { ...standalone(), ...closedHome("needs_https"), linking: { open: true, until: LATER } },
+    address: "http://127.0.0.1:7589",
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("only over https");
+  expect(m.text()).not.toContain("pluxy link http");
 });
 
 test("a waiting request shows its phrase and where it comes from, and Approve links it", async () => {
