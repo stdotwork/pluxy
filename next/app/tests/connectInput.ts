@@ -22,7 +22,7 @@ export function connectInputFor(c: Case): { input: unknown; import_input?: unkno
     return { import_input: codex.importInput(c.served), input: codex.connectInput(f, c.create_folder) };
   }
   let f = claude.fromFile(c.settings as claude.ReadBack);
-  if (c.settings.state === "not-configured") {
+  if (c.settings.state === "not-configured" || c.settings.state === "needs-update") {
     f = claude.withServedModels(
       f,
       c.served.map((m) => m.id),
