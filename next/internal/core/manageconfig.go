@@ -587,9 +587,11 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("GET /client-keys", func(w http.ResponseWriter, r *http.Request) {
 		keys := []clientKeyView{}
-		for _, k := range c.Config().ClientKeys {
+		own := c.Config().ClientKeys
+		for _, k := range own {
 			keys = append(keys, c.keyView(k))
 		}
+		keys = append(keys, homeKeyViews(c.homeKeys().Client, own)...)
 		c.setLoadedETag(w)
 		respond.JSON(w, http.StatusOK, management.ClientKeysReply{Keys: keys})
 	})
@@ -626,6 +628,9 @@ func (c *Core) handleConfig(m *server.Management) {
 		id := r.PathValue("id")
 		keys := c.Config().ClientKeys
 		i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == id })
+		if i < 0 && c.refuseHomeKey(w, c.homeKeys().Client, keys, id, "client key") {
+			return
+		}
 		if i < 0 {
 			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id))
 			return
@@ -636,6 +641,9 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("PATCH /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if c.refuseHomeKey(w, c.homeKeys().Client, c.Config().ClientKeys, id, "client key") {
+			return
+		}
 		var req struct {
 			Label json.RawMessage `json:"label"`
 		}
@@ -676,6 +684,9 @@ func (c *Core) handleConfig(m *server.Management) {
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
+		if c.refuseHomeKey(w, c.homeKeys().Client, c.Config().ClientKeys, id, "client key") {
+			return
+		}
 		err := c.writeConfigFor(r, "removed a client key", c.edit(func(d *configdoc.Doc) error {
 			found := false
 			left, err := d.RemoveClientKeys(func(k string) bool {

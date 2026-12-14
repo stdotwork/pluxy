@@ -5,6 +5,7 @@ export interface ClientKey {
   id: string;
   masked: string;
   label?: string;
+  source?: "home";
 }
 
 export interface ConfigDocument {

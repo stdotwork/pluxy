@@ -72,6 +72,9 @@ type Home struct {
 	lentRev   uint64
 	keep      []string
 	keys      []LentKey
+	shared    HomeKeys
+	keysSet   bool
+	keysRev   uint64
 	timer     *time.Timer
 }
 

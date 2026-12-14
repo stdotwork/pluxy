@@ -1381,3 +1381,23 @@ test("Show key, in a key's menu, shows the key with Copy", async () => {
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/client-keys/k1/reveal")).toBe(true);
   expect(m.text()).toContain("Script. Copy this key into your tool's settings.sk-shown-k1");
 });
+
+test("a key from the home says so and has no actions, and the device's own key counts as its only one", async () => {
+  const w = world({
+    keys: [
+      { id: "k1", masked: "sk-***11", label: "Script" },
+      { id: "h1", masked: "sk-***99", label: "Home tools", source: "home" },
+    ],
+    used: { h1: 3 },
+  });
+  const m = await w.mount(<ToolsPage />);
+  const [own, home] = keyRows(m.root) as [FakeNode, FakeNode];
+  expect(home.textContent).toContain("Home tools");
+  expect(home.textContent).toContain("sk-***99");
+  expect(home.textContent).toContain("3 requests this week");
+  expect(home.textContent).toContain("From your home");
+  expect(all(home, "button")).toHaveLength(0);
+  expect(own.textContent).not.toContain("From your home");
+  await openKeyMenu(own);
+  expect(buttonIn(own, "Delete").disabled).toBe(true);
+});

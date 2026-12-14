@@ -4,15 +4,17 @@ One pluxy, usually on a server that runs all day, can be your **home**; the plux
 other computers can be linked to it as a **device**. This page describes the link between them: how
 a device asks to link, how the home approves it, what each keeps, and the connection that stays
 open between them. The link carries the home's accounts to its devices ([Accounts a home lends](#accounts-a-home-lends)),
-so a device sends its requests straight to the providers with the home's sign-ins. It does not
-carry core's own settings, such as client keys and the `routing` section of the home's config.
+so a device sends its requests straight to the providers with the home's sign-ins, and the home's
+client keys and quota keys ([Keys a home shares](#keys-a-home-shares)), so a tool set up with one of
+them works on every device. It does not carry the rest of core's own settings, such as the
+`routing` section of the home's config.
 
 ## Standalone, home and device
 
 | | Standalone | Home | Device |
 | --- | --- | --- | --- |
 | Becomes one by | nothing: every pluxy starts this way | `pluxy device add` (it takes link requests for a while), then approving one | `pluxy link <home>`, once the home approves it |
-| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json` |
+| Files it adds | none, or `state/link-ended.json` once a link or link request has ended | `state/devices.json` | `state/home-link.json`, and `state/home-keys.json` once the home has sent its keys |
 | Runs | nothing for linking | one WebSocket per device online | one WebSocket to its home |
 
 A standalone pluxy runs no link code, writes no link file (beyond `state/link-ended.json`, which says why its last link or link request ended) and answers 404 to everything under
@@ -115,6 +117,7 @@ side sends JSON messages:
 | `{"type": "ping"}`, `{"type": "pong"}` | device, home | a ping every 30 seconds; either side counts the connection as down after 90 seconds with no message |
 | `{"type": "unlinked", "reason"}` | home | the device was removed, or its core id is not the one it linked with: it deletes `state/home-link.json` and is standalone again |
 | `{"type": "leases", "accounts", "keep"}` | home | every account the home lends the device, whole: sent once the home knows them after the device connects, and again each time one changes. The device keeps exactly these, and those `keep` names, as below |
+| `{"type": "keys", "client", "quota"}` | home | the home's client keys and quota keys, whole: sent when the device connects and again each time one is added, removed or renamed. Each is `{"id", "sha256", "masked", "label"}`: its ID and label as `pluxy key list` shows them on the home, its masked form, and the SHA-256 of the key in hex, never the key itself. The device keeps exactly these, as below |
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 
@@ -150,7 +153,8 @@ offline, with its version and when it was last seen.
   in pluxy while the device was offline, so the device never got the new one, is not listed, since
   replacing it at the provider ended the old one. An account removed from the home (or turned off
   there) stays listed, saying so: its key may still work at the provider until you revoke it there.
-- On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`. When
+- On the device, `pluxy unlink` tells the home to forget it and deletes `state/home-link.json`
+  and `state/home-keys.json`. When
   the home cannot be reached, the device unlinks anyway and says so; the home lists it until it is
   removed there. `pluxy unlink` also withdraws a request still waiting.
 
@@ -217,6 +221,28 @@ other state stays. What routing knows of it (a session kept on it, a used-up lim
 while it waits. When the connection to the home comes back, the device asks again about each account
 still refused. A request already running on a lent account when the link ends goes
 on to its end.
+
+## Keys a home shares
+
+A device takes the home's client keys and quota keys besides its own: a tool set up with a key of
+the home works with every device too. The device's own keys keep working, so tools already set up
+on it go on as before. Core checks a client key by its SHA-256, so the home sends only that hash
+with each key's ID, label and masked form; the key itself never leaves the home, and a device cannot
+show it. The home leaves out the example config's public keys.
+
+The device keeps what it gets in `state/home-keys.json`, readable by its owner only (mode 0600),
+with the home's core id, so a device that restarts while its home is away still takes them. It
+uses them until the link ends: when it is unlinked, here or by the home, it deletes the file and
+the home's keys stop working at once (401); at start it deletes one that names a home it is no
+longer linked to.
+
+On the device, `pluxy key list` and `pluxy key quota list` (`GET /client-keys` and `GET
+/quota-keys`) list the home's keys after its own, each with `source` `home` ("from home"); a key
+the device has as its own as well is listed once, as its own. The device refuses to rename, show or
+remove a key of the home (409 `conflict`, with a message that names the home): change it on the
+home, and the device follows. The panel and the app list them as From your home, with no controls,
+in Settings, Keys & access and in Tools. A request made with a key of the home is recorded under
+that key's ID and label, as on the home.
 
 ## Addresses and transport
 

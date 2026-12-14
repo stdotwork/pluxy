@@ -1522,7 +1522,10 @@ Empty main.log and delete its rotated files; request logs and error logs stay. W
 
 ### `pluxy key list`
 
-The client keys, masked.
+The client keys, masked, with where each comes from: `this pluxy`, or `from home` on a device
+linked to a home, whose client keys work there too ([link.md](link.md#keys-a-home-shares)). A
+device refuses `pluxy key show`, `pluxy key set` and `pluxy key remove` of a key from its home
+(exit 6): change it on the home.
 
 ### `pluxy key add`
 
@@ -1548,7 +1551,8 @@ Remove a client key.
 
 ### `pluxy key quota list`
 
-The quota keys, masked: keys that read pluxy's quota and nothing else.
+The quota keys, masked: keys that read pluxy's quota and nothing else. On a device, the home's quota
+keys are listed too, `from home`, and are refused for `show`, `set` and `remove` as client keys are.
 
 ### `pluxy key quota add`
 

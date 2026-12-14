@@ -165,26 +165,33 @@ type homeConn struct {
 	last    time.Time
 	once    sync.Once
 	cancel  context.CancelFunc
-	leases  chan struct{}
+	wake    chan struct{}
 }
 
 func (c *homeConn) poke() {
 	select {
-	case c.leases <- struct{}{}:
+	case c.wake <- struct{}{}:
 	default:
 	}
 }
 
-func (h *Home) sendLeases(ctx context.Context, c *homeConn, device string) {
-	var sent uint64
+func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
+	var sentLeases, sentKeys uint64
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-c.leases:
+		case <-c.wake:
+		}
+		if shared, set, rev := h.sharing(); set && rev != sentKeys {
+			if err := c.send(ctx, keysMessage{Type: msgKeys, HomeKeys: shared}); err != nil {
+				c.end("")
+				return
+			}
+			sentKeys = rev
 		}
 		accounts, keep, keys, rev := h.lending()
-		if accounts == nil || rev == sent {
+		if accounts == nil || rev == sentLeases {
 			continue
 		}
 		h.recordKeys(device, keys)
@@ -192,7 +199,7 @@ func (h *Home) sendLeases(ctx context.Context, c *homeConn, device string) {
 			c.end("")
 			return
 		}
-		sent = rev
+		sentLeases = rev
 	}
 }
 
@@ -239,7 +246,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel, leases: make(chan struct{}, 1)}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
@@ -263,7 +270,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
 	c.poke()
-	go h.sendLeases(ctx, c, d.ID)
+	go h.sendShared(ctx, c, d.ID)
 	defer func() {
 		h.disconnected(d.ID, c)
 		c.end("")

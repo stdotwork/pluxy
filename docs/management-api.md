@@ -518,11 +518,14 @@ optional `label`.
 
 | Call | What it does |
 | --- | --- |
-| `GET /client-keys` | `{"keys": [{"id", "masked", "label"?}]}`. `masked` keeps a key's first and last two characters; a key shorter than 8 characters is hidden whole |
+| `GET /client-keys` | `{"keys": [{"id", "masked", "label"?, "source"?}]}`. `masked` keeps a key's first and last two characters; a key shorter than 8 characters is hidden whole. On a device linked to a home, the home's keys follow its own, with `source` `home` ([link.md](link.md#keys-a-home-shares)) |
 | `POST /client-keys` | Adds a random client key (`sk-` and 26 random characters). An optional body `{"label": "..."}` names it. 201 with `{"key": {...}, "value": "<the key>"}` |
 | `POST /client-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`: the key itself, to point a tool at core with it. Like every management call it needs the management key and, unless `management_allow_remote` is on, a caller on this machine. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no key has |
 | `PATCH /client-keys/{id}` | `{"label": "..."}` names a key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no key has; 422 `refused` when a `config.yaml` sets the label through a YAML alias or merge key (`<<`), which core cannot change in place |
 | `DELETE /client-keys/{id}` | Removes the key and its label: 204. 404 for an ID no key has; 409 for the last key, since core refuses a config without client keys |
+
+On a device, `POST /client-keys/{id}/reveal`, `PATCH` and `DELETE` of a key from its home answer
+409 `conflict`, with a message that names the home; the same goes for its quota keys.
 
 A label is trimmed, one line, at most 64 characters, and never a client key or the management key
 (400 `invalid_request` otherwise). The labels are kept in the config file as `client_key_labels`,
@@ -545,7 +548,7 @@ labels in `client_key_labels`, by the key's `id`.
 
 | Call | What it does |
 | --- | --- |
-| `GET /quota-keys` | `{"keys": [{"id", "masked", "label"?}]}`, as `GET /client-keys` lists client keys |
+| `GET /quota-keys` | `{"keys": [{"id", "masked", "label"?, "source"?}]}`, as `GET /client-keys` lists client keys, with a home's keys on a device |
 | `POST /quota-keys` | Adds a random quota key (`pq-` and 26 random characters). An optional body `{"label": "..."}` names it, as for a client key. 201 with `{"key": {...}, "value": "<the key>"}` |
 | `POST /quota-keys/{id}/reveal` | 200 with `{"key": {...}, "value": "<the key>"}`. Core logs that the key was shown, with its ID and the caller's address, never the key. 404 `not_found` for an ID no quota key has |
 | `PATCH /quota-keys/{id}` | `{"label": "..."}` names a quota key; `""` or `null` removes the name. 200 with the key as stored. 404 for an ID no quota key has |
@@ -1810,7 +1813,7 @@ from 1 while core runs, shared by all streams), `type`, `at` (UTC), `lost` (left
 | `core.started` | Core started or a person asked it to reload: `version`, `revision` (the active config revision) and `reason`, `start` once when core has finished starting or `reload` after `POST /reload` or SIGHUP has applied a revision. A stream is opened after core started, so it sees `reload` only |
 | `pieces.changed` | What some slots show changed: `slots`, the [slots](#pieces) to read again with `GET /pieces`. It is sent when a package with pieces is installed, removed, turned on or off or changes version, when a package that a registry suggests for a slot is installed or removed, at most every 2 seconds while a package's daily counters behind its pieces change, and at most every 2 seconds while quota readings arrive and some `quota.account` or `quota.pool` piece shows them. A `quota.history` piece sends none: the panel and the app read it again every `refresh_seconds` |
 | `devices.changed` | On a home, what `GET /devices` shows changed: linking opened, was closed or ran out; a device asked to link, or its request was approved, declined, withdrawn or expired; a device connected, disconnected or was removed; a device reported a different list of missing providers; or which accounts it lends changed. `data` is `{}`: read `GET /devices` again |
-| `link.changed` | On a device, what `GET /link` shows changed: it asked a home to link, the request was approved, declined or expired, it was unlinked here or by its home, or its connection to the home went online, connecting or offline, or got a new last error. `data` is `{}`: read `GET /link` again |
+| `link.changed` | On a device, what `GET /link` shows changed: it asked a home to link, the request was approved, declined or expired, it was unlinked here or by its home, or its connection to the home went online, connecting or offline, or got a new last error; or the keys it got from its home changed (read `GET /client-keys` and `GET /quota-keys` again). `data` is `{}`: read `GET /link` again |
 | `package.log` | One line a package on trial wrote to its stderr, or that core logged about its program (such as how it exited): `id`, `version`, `line`. Only packages on [trial](#trials) send it, and only while a stream is open |
 
 A client should read again what it shows when it gets `package.changed`, `account.changed`,

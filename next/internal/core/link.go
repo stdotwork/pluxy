@@ -53,6 +53,8 @@ func (c *Core) startLink() {
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
 	c.node.OnOnline(c.creds.AskAgain)
+	c.useHomeKeys(c.node.HomeKeys())
+	c.node.OnKeys(c.useHomeKeys)
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })

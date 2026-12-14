@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,14 +62,15 @@ type attempt struct {
 }
 
 type Node struct {
-	file   jsonFile[homeLink]
-	ends   jsonFile[management.LinkEnded]
-	self   Self
-	now    func() time.Time
-	isHome func() error
-	ctx    context.Context
-	stop   context.CancelFunc
-	wg     sync.WaitGroup
+	file     jsonFile[homeLink]
+	ends     jsonFile[management.LinkEnded]
+	keysFile jsonFile[keysFile]
+	self     Self
+	now      func() time.Time
+	isHome   func() error
+	ctx      context.Context
+	stop     context.CancelFunc
+	wg       sync.WaitGroup
 
 	mu         sync.Mutex
 	link       *homeLink
@@ -86,11 +88,14 @@ type Node struct {
 	missingOut chan struct{}
 	onOnline   func()
 	onChange   func()
+	keys       HomeKeys
+	onKeys     func(HomeKeys)
 }
 
 func NewNode(path, endedPath string, self Self) *Node {
 	ctx, stop := context.WithCancel(context.Background())
-	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath}, self: self, now: time.Now, ctx: ctx, stop: stop,
+	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
+		keysFile: jsonFile[keysFile]{path: filepath.Join(filepath.Dir(path), HomeKeysFile)}, self: self, now: time.Now, ctx: ctx, stop: stop,
 		missingOut: make(chan struct{}, 1)}
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)
@@ -100,6 +105,7 @@ func NewNode(path, endedPath string, self Self) *Node {
 	if found {
 		n.link, n.ended = &l, nil
 	}
+	n.loadKeys()
 	return n
 }
 
@@ -486,6 +492,7 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
+	n.dropKeys()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
 	if n.onHome != nil {
@@ -669,6 +676,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			}
 			return nil
 		},
+		msgKeys: on(func(_ context.Context, m keysMessage) error {
+			n.setKeys(l, m.HomeKeys)
+			return nil
+		}),
 		msgUnlinked: on(func(_ context.Context, m message) error {
 			_ = p.ws.Close(websocket.StatusNormalClosure, "")
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}

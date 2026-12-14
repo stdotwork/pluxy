@@ -205,12 +205,20 @@ func absPath(path string) string {
 func runKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/client-keys", nil, nil, &r, func() {
-		rows := [][]string{{"ID", "KEY", "LABEL"}}
-		for _, k := range r.Keys {
-			rows = append(rows, []string{k.ID, k.Masked, dash(k.Label)})
-		}
-		x.table(rows)
+		x.table(keyRows(r.Keys))
 	})
+}
+
+func keyRows(keys []management.ClientKey) [][]string {
+	rows := [][]string{{"ID", "KEY", "LABEL", "SOURCE"}}
+	for _, k := range keys {
+		source := "this pluxy"
+		if k.Source == management.KeySourceHome {
+			source = "from home"
+		}
+		rows = append(rows, []string{k.ID, k.Masked, dash(k.Label), source})
+	}
+	return rows
 }
 
 func runKeyAdd(x *invocation) error {
@@ -264,11 +272,7 @@ func setKeyLabel(x *invocation, kind, path string) error {
 func runQuotaKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/quota-keys", nil, nil, &r, func() {
-		rows := [][]string{{"ID", "KEY", "LABEL"}}
-		for _, k := range r.Keys {
-			rows = append(rows, []string{k.ID, k.Masked, dash(k.Label)})
-		}
-		x.table(rows)
+		x.table(keyRows(r.Keys))
 	})
 }
 

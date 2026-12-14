@@ -56,7 +56,7 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 		m.ev.KeyID = g.keyIDOf(key)
 	}
 	if m.ev.KeyID != "" {
-		m.ev.Label = g.Config.ClientKeyLabels[m.ev.KeyID]
+		m.ev.Label = g.Config.KeyLabel(m.ev.KeyID)
 	}
 	if a := ClientIP(r); a.IsValid() {
 		m.ev.ClientIP = a.String()
@@ -65,6 +65,9 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 }
 
 func (g *Generation) keyIDOf(key string) string {
+	if k, ok := g.Config.sharedClientKey(key); ok && !g.Config.matches(key, g.Config.clientKeyDigests()) {
+		return k.ID
+	}
 	if len(g.Config.ClientKeys) > 0 && key != "" && g.KeyID != nil {
 		return g.KeyID(key)
 	}

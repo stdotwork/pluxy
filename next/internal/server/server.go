@@ -419,11 +419,13 @@ var errClientKey = &llm.Error{Code: llm.CodeAuth, Message: "missing or invalid A
 const ExampleKeyCode = "unsafe_example_api_key"
 
 func (c *Config) isClientKey(token string) bool {
-	return c.matches(token, c.clientKeyDigests())
+	_, shared := c.sharedClientKey(token)
+	return c.matches(token, c.clientKeyDigests()) || shared
 }
 
 func (c *Config) isQuotaKey(token string) bool {
-	return c.matches(token, c.quotaKeyDigests())
+	_, shared := matchShared(c.shared.Quota(), token)
+	return c.matches(token, c.quotaKeyDigests()) || shared
 }
 
 func (c *Config) matches(token string, digests [][sha256.Size]byte) bool {
