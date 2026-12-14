@@ -1718,3 +1718,19 @@ func TestCLIClientList(t *testing.T) {
 		t.Errorf("client list --json's tool that is not found = %v", c)
 	}
 }
+
+func TestStatusSaysARevisionIsBeingAppliedUntilCoreRefusesIt(t *testing.T) {
+	for _, c := range []struct {
+		desired management.Revision
+		want    string
+	}{
+		{management.Revision{Revision: 2}, "config revision 1 active; revision 2 is being applied"},
+		{management.Revision{Revision: 2, Error: "bad route"}, "config revision 1 active; revision 2 refused: bad route"},
+	} {
+		var out bytes.Buffer
+		printStatus(&invocation{stdout: &out}, management.Status{Version: "1.2.3", Active: management.Revision{Revision: 1}, Desired: c.desired})
+		if lines := strings.Split(out.String(), "\n"); len(lines) < 2 || lines[1] != c.want {
+			t.Errorf("status with desired %+v printed %q, want the line %q", c.desired, out.String(), c.want)
+		}
+	}
+}
