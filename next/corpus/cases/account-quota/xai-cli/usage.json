@@ -277,12 +277,13 @@
               "id": "pay_as_you_go",
               "label": "Pay as you go",
               "limit": 100,
+              "paid": true,
               "remaining": 100,
               "unit": "usd",
               "used": 0,
               "used_percent": 0
             },
-            {"id":"prepaid","label":"Prepaid","remaining":25,"unit":"usd"}
+            {"id":"prepaid","label":"Prepaid","paid":true,"remaining":25,"unit":"usd"}
           ],
           "plan": "SuperGrok",
           "plan_tier": "30",
