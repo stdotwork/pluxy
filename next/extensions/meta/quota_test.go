@@ -98,8 +98,8 @@ func TestQuotaKeyEndpointNotBaseURL(t *testing.T) {
 func TestQuotaAPIKeyUnsupported(t *testing.T) {
 	srv := metatest.New(t)
 	_, err := quotaOf(t, srv, nil, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"})
-	if e := llmErr(err); e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error %#v", err)
+	if e := llmErr(err); e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || e.Message != sdk.NoPlanQuotaMessage {
+		t.Errorf("error %#v, want the shared no-plan wording", err)
 	}
 	if n := len(srv.KeyRequests()); n != 0 {
 		t.Errorf("%d key calls for an API key", n)

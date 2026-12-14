@@ -29,7 +29,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		return nil, err
 	}
 	if c.Kind != protocol.CredentialOAuth {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "only a Kimi Code login has a plan to report, not an API key", Scope: llm.ScopeCredential}
+		return nil, sdk.NoPlanQuota()
 	}
 	body, err := kimiGet(ctx, s.BaseURL+"/v1/usages", token, data.DeviceID)
 	if err != nil {

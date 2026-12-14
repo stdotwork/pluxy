@@ -121,8 +121,8 @@ func TestQuotaAPIKeyIsUnsupported(t *testing.T) {
 	srv := claudetest.New(t)
 	_, e := readQuota(t, protocol.Account{ID: "claude", Settings: srv.Settings(""),
 		Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.IssueKey()}})
-	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error = %+v, want code unsupported, scope credential", e)
+	if e == nil || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || e.Message != sdk.NoPlanQuotaMessage {
+		t.Errorf("error = %+v, want code unsupported, scope credential, the shared no-plan wording", e)
 	}
 	if n := len(srv.OAuthRequests()) + len(srv.Requests()); n != 0 {
 		t.Errorf("the fake saw %d requests, want none", n)
