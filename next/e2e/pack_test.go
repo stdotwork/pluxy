@@ -455,7 +455,8 @@ func TestPackToolPacksAppTools(t *testing.T) {
 	for id := range manifests {
 		appTier[id] = "verified"
 	}
-	for _, id := range []string{"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup"} {
+	for _, id := range []string{"pluxy/claude-code", "pluxy/codex-setup", "pluxy/opencode", "pluxy/pi-setup", "pluxy/omp-setup",
+		"pluxy/claude-desktop", "pluxy/grok-setup", "pluxy/hermes-setup", "pluxy/gemini-setup", "pluxy/aider-setup", "pluxy/crush-setup", "pluxy/kilo-setup"} {
 		appTier[id] = "pick"
 	}
 	clients := 0

@@ -646,8 +646,9 @@ by the config file's path.
 account kind such as Claude or Codex) is pointed to by its tool being installed or by a sign-in found
 there (`~/.claude/.credentials.json` or `~/.codex/auth.json`); `because` says which ("Claude Code is
 installed and signed in on this computer", "Claude Code is installed on this computer" or "Claude Code
-is signed in on this computer"). A pick that sets up a tool is pointed to by the tool being installed
-(unless that tool's config is in state `refused`). A machine where nothing was found gets the same list
+is signed in on this computer"). A pick that sets up a tool, the add-on of any of the twelve tools
+`connect` takes, is pointed to by the tool being installed (unless that tool's config is in state
+`refused`). A machine where nothing was found gets the same list
 with nothing suggested.
 
 A provider pick the person passed over has `declined: true` and `suggested: false`, and no `because`.
