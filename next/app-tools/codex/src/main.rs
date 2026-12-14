@@ -428,20 +428,33 @@ fn write(
 fn undo(
     tx: &Transactions,
     pins: &[Pin; 3],
+    check_sign: impl Fn(&Pin) -> Result<(), Error>,
     run: impl Fn(&str, &[Pin], &dyn Merge) -> Result<Value, Error>,
 ) -> Result<Value, Error> {
     let sign = applied_in(tx, AUTH_SET, &pins[AUTH..])?;
     let files = applied_in(tx, SET, &pins[..AUTH])?;
+    if sign {
+        check_sign(&pins[AUTH])?;
+    }
+    let first = if files || !sign {
+        Some(run(SET, &pins[..AUTH], &Checked)?)
+    } else {
+        None
+    };
     let mut out = json!({"changed": []});
     if sign {
         out = run(AUTH_SET, &pins[AUTH..], &auth::Checked)?;
     }
-    if files || !sign {
-        let r = run(SET, &pins[..AUTH], &Checked)?;
+    if let Some(r) = first {
         out["changed"] = joined(out.clone(), r.clone(), "changed");
         out["outcome"] = r["outcome"].clone();
     }
     Ok(out)
+}
+
+fn sign_in_readable(pin: &Pin) -> Result<(), Error> {
+    let (_, now) = Target::pinned(pin)?.read_now()?;
+    auth::parse(now.as_deref()).map(|_| ())
 }
 
 fn adopt(tx: &Transactions, input: &Value) -> Result<Value, Error> {
@@ -459,13 +472,18 @@ fn adopt(tx: &Transactions, input: &Value) -> Result<Value, Error> {
 }
 
 fn clear(tx: &Transactions, pins: &[Pin; 3]) -> Result<Value, Error> {
-    undo(tx, pins, |set, pins, merge| {
+    undo(tx, pins, sign_in_readable, |set, pins, merge| {
         tx.clear(set, pins, merge, &mut |_| {})
     })
 }
 
 fn restore(tx: &Transactions, pins: &[Pin; 3]) -> Result<Value, Error> {
-    undo(tx, pins, |set, pins, _| tx.restore(set, pins, &mut |_| {}))
+    undo(
+        tx,
+        pins,
+        |_| Ok(()),
+        |set, pins, _| tx.restore(set, pins, &mut |_| {}),
+    )
 }
 
 fn recipe(target: &str, program: Option<&str>) -> Result<Value, Error> {
