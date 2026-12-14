@@ -161,8 +161,8 @@ var Settings = []*Setting{
 		About: "Rules that set, fill in or remove fields of request bodies sent upstream: default, default-raw, override, override-raw and filter."},
 	{Name: "management_allow_remote", Kind: Boolean, Default: false, YAML: []string{"management.allow-remote", "remote-management.allow-remote"},
 		About: "Lets other computers use the management API and the web panel."},
-	{Name: "listen", Kind: Text, Default: nil, Restart: true, Fixed: true, YAMLShown: "server.host and server.port", write: writeListen,
-		About: "The address pluxy serves on, as host:port; 0.0.0.0 or an empty host serves every address."},
+	{Name: "listen", Kind: Text, Default: nil, Fixed: true, YAMLShown: "server.host and server.port", write: writeListen,
+		About: "The address pluxy serves on, as host:port; 0.0.0.0 or an empty host serves every address. Used at once, unless another program handed pluxy its listener: then after a restart."},
 	{Name: "tls.enable", Kind: Boolean, Default: false, Restart: true, YAML: []string{"server.tls.enable", "tls.enable"},
 		About: "Serves listen over HTTPS; needs tls.cert and tls.key."},
 	{Name: "tls.cert", Kind: Text, Default: "", Restart: true, YAML: []string{"server.tls.cert", "tls.cert"},
@@ -335,11 +335,33 @@ func unknownSetting(name string) string {
 	if now, ok := renamed[name]; ok {
 		return fmt.Sprintf("there is no setting %q: it is now %s", name, now)
 	}
+	if s := settingNamed(name); s != nil && !strings.Contains(name, anyExtension) {
+		return fmt.Sprintf("%q is a setting's name, but a body nests its settings: send %s", name, nestedBody(s.path()))
+	}
 	close := Suggest(name)
 	if len(close) == 0 {
 		return fmt.Sprintf("there is no setting %q", name)
 	}
 	return fmt.Sprintf("there is no setting %q: did you mean %s?", name, orList(close))
+}
+
+func settingNamed(name string) *Setting {
+	for _, s := range Settings {
+		if s.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+func nestedBody(path []string) string {
+	var b strings.Builder
+	for _, k := range path {
+		fmt.Fprintf(&b, "{%q: ", k)
+	}
+	b.WriteString("<value>")
+	b.WriteString(strings.Repeat("}", len(path)))
+	return b.String()
 }
 
 func orList(items []string) string {
