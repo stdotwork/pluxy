@@ -113,7 +113,7 @@ func ThisUser(t *testing.T) (me, defaultOwner string) {
 		t.Fatal(err)
 	}
 	var n uint32
-	syscall.GetTokenInformation(token, syscall.TokenOwner, nil, 0, &n) // fails with the size in n
+	syscall.GetTokenInformation(token, syscall.TokenOwner, nil, 0, &n)
 	buf := make([]uintptr, int(n)/int(unsafe.Sizeof(uintptr(0)))+1)
 	if err := syscall.GetTokenInformation(token, syscall.TokenOwner, (*byte)(unsafe.Pointer(&buf[0])), n, &n); err != nil {
 		t.Fatal(err)

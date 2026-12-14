@@ -51,8 +51,6 @@ func (c *Core) writeConfigAs(who, why string, edit func(cur []byte) ([]byte, err
 	return c.transactAs(who, true, why, nil, nil, edit)
 }
 
-// On Windows, a mode sets only the read-only attribute. A temporary file made the usual way would
-// take its folder's list, which may let in users the config's own list keeps out.
 func writeFileAtomic(path string, b []byte) error {
 	return writeFileAtomicIf(path, b, nil)
 }

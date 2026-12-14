@@ -70,8 +70,6 @@ type Manager struct {
 	now      func() time.Time
 	random   io.Reader
 
-	// a client that gives up waiting never cancels a renewal halfway (the provider may already have
-	// rotated the refresh token, RFC 9700 section 4.14).
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup

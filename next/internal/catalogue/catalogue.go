@@ -541,7 +541,6 @@ func indexKeys(id string) []string {
 	if i := strings.LastIndexByte(low, '/'); i >= 0 && i+1 < len(low) {
 		add(low[i+1:])
 	}
-	// Vertex Anthropic names dated models with @YYYYMMDD or @default.
 	if idx := strings.IndexByte(low, '@'); idx > 0 {
 		base, suffix := low[:idx], low[idx+1:]
 		if suffix == "default" {

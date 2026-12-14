@@ -9,7 +9,6 @@ import (
 
 const pprofBuilt = true
 
-// Importing net/http/pprof also registers them on http.DefaultServeMux.
 func pprofHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/debug/pprof/", pprof.Index)

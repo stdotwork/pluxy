@@ -65,8 +65,7 @@ func dataDir(goos string, getenv func(string) string) (string, error) {
 		}
 		return filepath.Join(h, "Library", "Application Support"), nil
 	default:
-		// The XDG Base Directory Specification: a relative path in XDG_DATA_HOME is invalid and
-		// is ignored.
+		// https://specifications.freedesktop.org/basedir-spec/latest/
 		if d := getenv("XDG_DATA_HOME"); d != "" && filepath.IsAbs(d) {
 			return d, nil
 		}

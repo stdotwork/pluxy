@@ -225,7 +225,7 @@ func TestHeldLinesAreRedactedWithOneRedactor(t *testing.T) {
 
 func inProcess(t *testing.T, log io.Writer, serve func(conn net.Conn, stderr io.Writer)) *Extension {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "pluxy-out-") // short: a socket path is limited
+	dir, err := os.MkdirTemp("", "pluxy-out-")
 	if err != nil {
 		t.Fatal(err)
 	}

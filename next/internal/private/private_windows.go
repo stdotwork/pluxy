@@ -12,13 +12,6 @@ import (
 	"unsafe"
 )
 
-// On Windows, Go applies only the read-only bit of a mode, so a new folder or file would take
-// its parent's access list, which may let other local users read it.
-//
-// The security calls go through advapi32.dll, and new files are made with ntdll.dll's
-// NtCreateFile; the standard library registers both as system DLLs, so they are loaded from
-// System32 only.
-
 var (
 	advapi32                      = syscall.NewLazyDLL("advapi32.dll")
 	procStringToSD                = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
@@ -86,8 +79,8 @@ func tokenSIDs() (user, owner string, err error) {
 		return "", "", err
 	}
 	var n uint32
-	syscall.GetTokenInformation(token, syscall.TokenOwner, nil, 0, &n) // fails with the size in n
-	buf := make([]uintptr, int(n)/int(unsafe.Sizeof(uintptr(0)))+1)    // aligned for the pointer it holds
+	syscall.GetTokenInformation(token, syscall.TokenOwner, nil, 0, &n)
+	buf := make([]uintptr, int(n)/int(unsafe.Sizeof(uintptr(0)))+1)
 	if err := syscall.GetTokenInformation(token, syscall.TokenOwner, (*byte)(unsafe.Pointer(&buf[0])),
 		uint32(len(buf))*uint32(unsafe.Sizeof(uintptr(0))), &n); err != nil {
 		return "", "", err
@@ -313,8 +306,6 @@ func filePrivate(f *os.File) (bool, error) {
 	return isPrivate(sd, dacl, me)
 }
 
-// only src's own entries are copied (Windows leaves out those src inherited and adds those dst's
-// folder passes on).
 func copyAccess(src, dst string) error {
 	from, err := syscall.UTF16PtrFromString(src)
 	if err != nil {

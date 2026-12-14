@@ -35,7 +35,6 @@ func TestTrackedFiles(t *testing.T) {
 			continue
 		}
 		mode := string(bytes.Fields(meta)[0])
-		// symbolic links and submodules have no content here
 		if mode == "120000" || mode == "160000" {
 			continue
 		}
@@ -113,13 +112,10 @@ func builtProgram(head []byte) string {
 	case magic == 0xfeedface || magic == 0xfeedfacf || magic == 0xcefaedfe || magic == 0xcffaedfe:
 		return "Mach-O"
 	case magic == 0xcafebabe || magic == 0xcafebabf:
-		// A universal Mach-O counts its architectures here; a Java class file has its version (45 or
-		// more) in the same place.
 		if n := binary.BigEndian.Uint32(head[4:]); n >= 1 && n <= 20 {
 			return "universal Mach-O"
 		}
 	case len(head) >= 0x40 && bytes.HasPrefix(head, []byte("MZ")):
-		// A PE file has "PE\0\0" at the offset its DOS header gives.
 		off := uint64(binary.LittleEndian.Uint32(head[0x3c:]))
 		if off+4 <= uint64(len(head)) && bytes.Equal(head[off:off+4], []byte("PE\x00\x00")) {
 			return "Windows (PE)"
