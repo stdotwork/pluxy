@@ -84,6 +84,14 @@ const t = strings("account", {
   otherKind: "{provider} account",
   inFile: "Set in pluxy's settings file",
   fromHome: "From your home",
+  moveToHome: "Move to home",
+  moveAbout:
+    "Your home keeps this sign-in and lends it back to this pluxy. This pluxy then stops refreshing it, and only your home refreshes it.",
+  moveOffline: "{home} is not online, so nothing can move now.",
+  moveTitle: "Move {name} to your home?",
+  moveText:
+    "{home} takes this sign-in, refresh token included, and lends it back to this pluxy. This pluxy then deletes its own copy. Until your home answers, this sign-in does not refresh.",
+  moveNow: "Move the sign-in",
   managedOnHome:
     "Managed on your home {home}. Sign in again, change or remove it there; here you can turn it off and on.",
   managedOnYourHome:
@@ -711,6 +719,49 @@ function HowUsed(props: {
   );
 }
 
+function MoveToHome(props: { account: Account; name: string; reload: () => void }) {
+  const { api } = useKit();
+  const link = useLoad(api.linkStatus);
+  const act = useRun(props.reload);
+  const [asking, setAsking] = useState(false);
+  const home = link.data?.home?.name || link.data?.home?.address;
+  if (link.data?.state !== "linked" || !home) return null;
+  const online = link.data.connection === "online";
+  return (
+    <section class="account-move" data-part="account-move">
+      <p class="muted">{t("moveAbout")}</p>
+      {!online && <p class="muted">{t("moveOffline", { home })}</p>}
+      <div class="actions">
+        <Button disabled={act.busy || !online} onClick={() => setAsking(true)}>
+          {t("moveToHome")}
+        </Button>
+      </div>
+      {act.error && <Notice tone="danger">{act.error}</Notice>}
+      {asking && (
+        <ConfigDialog title={t("moveTitle", { name: props.name })} close={() => setAsking(false)}>
+          <p>{t("moveText", { home })}</p>
+          {act.error && <Notice tone="danger">{act.error}</Notice>}
+          <div class="actions">
+            <Button
+              variant="primary"
+              disabled={act.busy}
+              onClick={() =>
+                act.run(
+                  () => api.moveToHome(props.account.id),
+                  () => setAsking(false),
+                )
+              }
+            >
+              {t("moveNow")}
+            </Button>
+            <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
+          </div>
+        </ConfigDialog>
+      )}
+    </section>
+  );
+}
+
 function ManagedOnHome() {
   const { api } = useKit();
   const link = useLoad(api.linkStatus);
@@ -792,6 +843,9 @@ function More(props: {
             />
           )}
           {!props.broken && <AccountTools account={a} onChanged={props.reload} />}
+          {!props.broken && a.source === "login" && (
+            <MoveToHome account={a} name={props.name} reload={props.reload} />
+          )}
           {a.source === "login" && (
             <div class="account-remove">
               <p class="muted">{t("removeHint")}</p>

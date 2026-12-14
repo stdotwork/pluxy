@@ -1,15 +1,29 @@
 import { useState } from "preact/hooks";
-import type { LinkEnded, LinkStatus, UnlinkReply } from "../api/devices";
+import type { LinkEnded, LinkStatus, TakeOverReply, UnlinkReply } from "../api/devices";
 import { StateChip } from "../base";
 import type { NearbyHome, Reply } from "../host";
+import { SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { Button, ConfirmButton, Notice, Time, useKit } from "../ui";
+import { ConfigDialog } from "./configDialog";
 import { connectionTone, homeName } from "./devices.helpers";
 import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
   linkTo: "Link to a home",
+  makeHome: "Make this pluxy the home",
+  makeHomeAbout:
+    "Only when your home is gone for good: take its sign-ins from a backup, and other devices link to this pluxy.",
+  makeHomeTitle: "Make this pluxy the home?",
+  makeHomeText:
+    "This pluxy unlinks from its old home and takes the sign-ins in the backup folder as its own. Other devices then unlink and link to this pluxy. The backup is a copy of the old home's account files.",
+  makeHomeFolder: "Backup folder",
+  makeHomePicked: "{folder}: {count} sign-ins",
+  makeHomeNone: "That folder holds no account records.",
+  makeHomeBad: "A file in that folder is not an account record.",
+  makeHomeNow: "Take these sign-ins",
+  madeHome: "This pluxy is the home now, with {count} sign-ins.",
   address: "Your home's address",
   addressAbout:
     "As pluxy link takes it: http://host:port, https://host, or host:port, where http and port 7589 are the default.",
@@ -253,6 +267,87 @@ export function NotToldNotice(props: { home: string; dismiss: () => void; dismis
   );
 }
 
+const isTakeOverReply = (body: unknown): body is TakeOverReply =>
+  typeof body === "object" && body !== null && "accounts" in body && "unlinked" in body;
+
+export function MakeHomeRow(props: { home?: string; reload: () => void; notTold: (home: string) => void }) {
+  return (
+    <SettingRow name={t("makeHome")} description={t("makeHomeAbout")}>
+      <MakeHome home={props.home} reload={props.reload} notTold={props.notTold} />
+    </SettingRow>
+  );
+}
+
+function MakeHome(props: { home?: string; reload: () => void; notTold: (home: string) => void }) {
+  const { api, toasts } = useKit();
+  const [asking, setAsking] = useState(false);
+  const [accounts, setAccounts] = useState<unknown[]>();
+  const [picked, setPicked] = useState<string>();
+  const [readError, setReadError] = useState<string>();
+  const act = useLinkRun(props.reload);
+  const readFolder = async (files: FileList | null) => {
+    setReadError(undefined);
+    setAccounts(undefined);
+    setPicked(undefined);
+    const first = files?.[0];
+    if (!files || !first) return;
+    const list = Array.from(files).filter(
+      (f) => f.name.toLowerCase().endsWith(".json") && f.webkitRelativePath.split("/").length === 2,
+    );
+    try {
+      const parsed: unknown[] = await Promise.all(
+        list.map(async (f) => JSON.parse(await f.text()) as unknown),
+      );
+      setPicked(first.webkitRelativePath.split("/")[0]);
+      setAccounts(parsed);
+      if (parsed.length === 0) setReadError(t("makeHomeNone"));
+    } catch {
+      setReadError(t("makeHomeBad"));
+    }
+  };
+  const confirm = async () => {
+    if (!accounts || accounts.length === 0) return;
+    const r = await act.run(() => api.takeOver(accounts));
+    if (!r || r.status >= 300 || r.status === 0) return;
+    setAsking(false);
+    const body = isTakeOverReply(r.body) ? r.body : undefined;
+    if (body?.unlinked && !body.home_told && props.home) props.notTold(props.home);
+    toasts?.show({ kind: "note", tone: "good", title: t("madeHome", { count: body?.accounts.length ?? 0 }) });
+  };
+  return (
+    <>
+      <Button variant="quiet" onClick={() => setAsking(true)}>
+        {t("makeHome")}
+      </Button>
+      {asking && (
+        <ConfigDialog title={t("makeHomeTitle")} close={() => setAsking(false)}>
+          <p>{t("makeHomeText")}</p>
+          <label class="devices-backup">
+            <span>{t("makeHomeFolder")}</span>
+            <input
+              type="file"
+              multiple
+              ref={(el) => el?.setAttribute("webkitdirectory", "")}
+              onChange={(e) => readFolder(e.currentTarget.files)}
+            />
+          </label>
+          {picked && accounts && (
+            <p class="devices-muted">{t("makeHomePicked", { folder: picked, count: accounts.length })}</p>
+          )}
+          {readError && <Notice tone="danger">{readError}</Notice>}
+          {act.error && <Notice tone="danger">{act.error}</Notice>}
+          <div class="actions">
+            <Button variant="primary" disabled={act.busy || !accounts?.length} onClick={confirm}>
+              {t("makeHomeNow")}
+            </Button>
+            <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
+          </div>
+        </ConfigDialog>
+      )}
+    </>
+  );
+}
+
 export function DeviceView(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
   return props.link.state === "waiting" ? (
     <Waiting link={props.link} reload={props.reload} />
@@ -328,6 +423,7 @@ function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: s
           </ConfirmButton>
         </div>
       </div>
+      <MakeHomeRow home={home} reload={props.reload} notTold={props.notTold} />
     </SettingGroup>
   );
 }
