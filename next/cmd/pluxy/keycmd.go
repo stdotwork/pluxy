@@ -323,7 +323,11 @@ func runQuotaSourceConnect(x *invocation, verb string) error {
 	return x.call(http.MethodPost, "/setup/quota-source/"+url.PathEscape(x.args[0])+"/"+verb, nil, nil, &r, func() {
 		name := x.cell(r.Tool.Name)
 		if r.Tool.Settings != "" {
-			x.printf("%s: %s\n", x.cell(r.Tool.Settings), x.cell(r.Change))
+			change := r.Change
+			if change == "removed" {
+				change = "changed"
+			}
+			x.printf("%s: %s\n", x.cell(r.Tool.Settings), x.cell(change))
 		}
 		if verb == "connect" {
 			x.printf("%s reads pluxy's quota now, with a key that can only read it. It picks up the change by itself.\n", name)
