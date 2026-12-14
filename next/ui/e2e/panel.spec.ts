@@ -164,6 +164,11 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await goTo(page, "Appearance");
   await expect(page.getByRole("switch", { name: "Custom CSS" })).not.toBeChecked();
 
+  await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: "Default" }).check();
+  await page.getByRole("button", { name: "Reset layout", exact: true }).click();
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  await expect(root(page)).not.toHaveAttribute("data-list", "cards");
+
   const keyed = requests.filter((r) => r.auth !== undefined);
   expect(keyed.length).toBeGreaterThan(0);
   for (const r of keyed) {
@@ -185,9 +190,13 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   const dawn = readFileSync(join(fixtures, "t3-short-variants-css.json"), "utf8");
   interface Themes {
     current: string;
-    themes: { id: string; name: string }[];
+    themes: { id: string; name: string; source: string }[];
   }
-  const stored = async () => (await core.mgmt<Themes>("GET", "/themes")).body;
+  const listed = async () => (await core.mgmt<Themes>("GET", "/themes")).body;
+  const stored = async () => {
+    const all = await listed();
+    return { ...all, themes: all.themes.filter((t) => t.source !== "built-in") };
+  };
   const variable = (name: string) =>
     page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
   const picker = page.getByRole("radiogroup", { name: "Theme" });
@@ -196,6 +205,11 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await signIn(page, core);
   await goTo(page, "Appearance");
   await expect(picker.getByRole("radio", { name: "Default" })).toBeChecked();
+  expect((await listed()).themes).toEqual([
+    { id: "pluxy/default", name: "Default", bytes: 0, source: "built-in" },
+    { id: "pluxy/paper", name: "Paper", bytes: 0, source: "built-in" },
+    { id: "pluxy/terminal", name: "Terminal", bytes: 0, source: "built-in" },
+  ]);
   const defaultBg = await variable("--px-color-bg");
   expect(await variable("--app-theme-canvas")).toBe("");
 
@@ -274,7 +288,9 @@ test("the Appearance page says what is still true, and what to do about a file i
   const add = page.getByRole("button", { name: "Add", exact: true });
   const alerts = page.getByRole("alert");
   const ids = async () =>
-    (await core.mgmt<{ themes: { id: string }[] }>("GET", "/themes")).body.themes.map((t) => t.id);
+    (await core.mgmt<{ themes: { id: string; source: string }[] }>("GET", "/themes")).body.themes
+      .filter((t) => t.source !== "built-in")
+      .map((t) => t.id);
 
   const { problems } = await open(page);
   await signIn(page, core);
@@ -483,7 +499,9 @@ test("the sign-in page fills the window, says how to open the panel without cust
   if (!box) throw new Error("no sign-in card");
   expect(box.width).toBeGreaterThan(300);
   expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
-  await expect(page.locator('main[data-part="main"]')).toContainText("add ?safe to the URL to disable it.");
+  await expect(page.locator('main[data-part="main"]')).toContainText(
+    "add ?safe to the end of the address in your browser's address bar and press Enter.",
+  );
 
   await signIn(page, core);
   await goTo(page, "Appearance");
@@ -503,7 +521,9 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(Math.abs(again.y + again.height / 2 - 400)).toBeLessThan(2);
 
   await page.setViewportSize({ width: 1280, height: 420 });
-  const safeHint = page.getByText("add ?safe to the URL to disable it.");
+  const safeHint = page.getByText(
+    "add ?safe to the end of the address in your browser's address bar and press Enter.",
+  );
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(safeHint).toBeInViewport({ ratio: 1 });
   const [mainBox, hintBox] = await Promise.all([
