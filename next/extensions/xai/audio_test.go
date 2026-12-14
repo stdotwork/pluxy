@@ -329,7 +329,7 @@ func TestTranscriptionErrors(t *testing.T) {
 
 func TestEndpointDoesNotServeTheRest(t *testing.T) {
 	r := newMediaRig(t)
-	for _, format := range []string{llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIEmbeddings, llm.FormatCodexAlphaSearch} {
+	for _, format := range []string{llm.FormatOpenAIAudioTranslations, llm.FormatCodexAlphaSearch} {
 		t.Run(format, func(t *testing.T) {
 			wantError(t, r.call(protocol.CredentialAPIKey, format, "grok-4.7", false, `{"model":"grok-4.7"}`), llm.CodeUnsupported, llm.ScopeCredential, true)
 		})

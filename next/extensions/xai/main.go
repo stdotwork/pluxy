@@ -28,7 +28,7 @@ const cliChatBaseURL = "https://cli-chat-proxy.grok.com/v1"
 const cliVersion = "1.0.46"
 
 func main() {
-	err := sdk.Serve(sdk.Extension{ID: id, Version: version, Generate: generate, Endpoint: endpoint, StoredResponses: keyAccount, EndpointFormats: []string{llm.FormatXAIVideosGenerations, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions, llm.FormatXAIVideosRetrieve, llm.FormatOpenAIREST, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions},
+	err := sdk.Serve(sdk.Extension{ID: id, Version: version, Generate: generate, Endpoint: endpoint, StoredResponses: keyAccount, EndpointFormats: []string{llm.FormatXAIVideosGenerations, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions, llm.FormatXAIVideosRetrieve, llm.FormatOpenAIREST, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIEmbeddings},
 		LoginMethods: loginMethods, Login: login, Refresh: refresh, Lease: lease, Models: models, Check: check, Quota: quota,
 		Catalogue:  &protocol.Catalogue{Providers: []string{"xai"}},
 		Credential: &protocol.CredentialShape{Public: []string{"token_endpoint", "sub"}, KeyPrefixes: []string{"xai-"}}})

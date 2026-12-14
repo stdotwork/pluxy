@@ -329,7 +329,7 @@ func (s *Server) video(w http.ResponseWriter, r *http.Request, key string, req R
 	}
 }
 
-var mediaPaths = map[string]bool{"/v1/images/generations": true, "/v1/images/edits": true, "/v1/tts": true, "/v1/stt": true}
+var mediaPaths = map[string]bool{"/v1/images/generations": true, "/v1/images/edits": true, "/v1/tts": true, "/v1/stt": true, "/v1/embeddings": true}
 
 const ImageB64 = "aW1hZ2UtYnl0ZXM="
 
@@ -341,6 +341,9 @@ const TranscriptBody = `{"text":"hello from xaitest","language":"en","duration":
 
 func mediaReply(w http.ResponseWriter, r *http.Request, req Request) {
 	switch r.URL.Path {
+	case "/v1/embeddings":
+		embeddingsReply(w, req)
+		return
 	case "/v1/tts":
 		var in struct {
 			OutputFormat struct {
@@ -489,4 +492,29 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func embeddingsReply(w http.ResponseWriter, req Request) {
+	var in struct {
+		Model string          `json:"model"`
+		Input json.RawMessage `json:"input"`
+	}
+	_ = json.Unmarshal(req.Body, &in)
+	var texts []string
+	if json.Unmarshal(in.Input, &texts) != nil {
+		var one string
+		if json.Unmarshal(in.Input, &one) != nil || one == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "Client specified an invalid argument", "error": "input must be a non-empty string or a list of strings"})
+			return
+		}
+		texts = []string{one}
+	}
+	data := []map[string]any{}
+	tokens := 0
+	for i, t := range texts {
+		tokens += len(strings.Fields(t))
+		data = append(data, map[string]any{"index": i, "object": "embedding", "embedding": []float64{float64(len(t)), 0.25, -0.5}})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "model": in.Model, "data": data,
+		"usage": map[string]int{"prompt_tokens": tokens, "total_tokens": tokens}})
 }

@@ -34,6 +34,8 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 			return speech(ctx, call, out)
 		case llm.FormatOpenAIAudioTranscriptions:
 			return transcription(ctx, call, out)
+		case llm.FormatOpenAIEmbeddings:
+			return embeddings(ctx, call, out)
 		}
 	}
 	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "the xAI extension does not serve this endpoint call"}

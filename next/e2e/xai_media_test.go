@@ -242,3 +242,47 @@ func TestXAIMediaEndpoints(t *testing.T) {
 		}
 	})
 }
+
+func TestXAIEmbeddings(t *testing.T) {
+	srv := xaitest.New(t)
+	srv.ListModels = true
+	key := srv.Key()
+	base := runCore(t, map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "xai", "pluxy-extension.json"),
+			"accounts": []any{map[string]any{
+				"id":         "xai-embed",
+				"settings":   map[string]any{"base_url": srv.URL + "/v1"},
+				"credential": map[string]any{"kind": "api_key", "api_key": key},
+			}},
+		},
+	})
+	status, header, reply := xaiMediaPost(t, base, "/v1/embeddings", "application/json",
+		[]byte(`{"model":"grok-embedding-1","input":["query: hello world","passage: a second text"],"encoding_format":"float"}`))
+	if status != http.StatusOK || !strings.HasPrefix(header.Get("Content-Type"), "application/json") {
+		t.Fatalf("status %d %s: %s", status, header.Get("Content-Type"), reply)
+	}
+	var got struct {
+		Object string `json:"object"`
+		Data   []struct {
+			Index     int       `json:"index"`
+			Embedding []float64 `json:"embedding"`
+		} `json:"data"`
+		Usage struct {
+			PromptTokens int `json:"prompt_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(reply, &got); err != nil || got.Object != "list" || len(got.Data) != 2 || got.Data[1].Index != 1 || len(got.Data[0].Embedding) == 0 || got.Usage.PromptTokens != 7 {
+		t.Fatalf("reply %s: %v", reply, err)
+	}
+	reqs := srv.Requests()
+	up := reqs[len(reqs)-1]
+	var sent map[string]any
+	if up.Path != "/v1/embeddings" || up.Header.Get("Authorization") != "Bearer "+key || json.Unmarshal(up.Body, &sent) != nil ||
+		sent["model"] != "grok-embedding-1" || sent["encoding_format"] != "float" {
+		t.Errorf("upstream request = %s %v: %s", up.Path, up.Header, up.Body)
+	}
+}
