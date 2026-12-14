@@ -189,4 +189,18 @@ func TestSettingsListAndGet(t *testing.T) {
 	if _, errOut, code := runLogs(srv, false, "settings", "get", "observability.logs.logging-to-file"); code != exitUsage || !strings.Contains(errOut, "it is now logs.to_file") {
 		t.Errorf("settings get of an old name: %d %q", code, errOut)
 	}
+	if out, errOut, code := runLogs(srv, false, "settings", "get", "extensions.acme.io/tool.excluded_models"); code != 0 || errOut != "" || out != "[\"a-*\"]\n" {
+		t.Errorf("settings get of an extension's setting: %d %q %q", code, out, errOut)
+	}
+	for _, name := range []string{"extensions.acme.io/tool.model_alias", "extensions.pluxy/openai-compatible.excluded_models"} {
+		if out, errOut, code := runLogs(srv, false, "settings", "get", name); code != 0 || errOut != "" || out != "\n" {
+			t.Errorf("settings get %s, which no value is set for: %d %q %q, want it empty like any setting not set", name, code, out, errOut)
+		}
+	}
+	if out, errOut, code := runLogs(srv, false, "settings", "get", "--json", "extensions.pluxy/openai-compatible.model_alias"); code != 0 || errOut != "" || !strings.Contains(out, `"extensions.pluxy/openai-compatible.model_alias": null`) {
+		t.Errorf("settings get --json of an extension's setting not set: %d %q %q", code, out, errOut)
+	}
+	if _, errOut, code := runLogs(srv, false, "settings", "get", "extensions.acme.io/tool.nope"); code != exitUsage || !strings.Contains(errOut, `there is no setting "extensions.acme.io/tool.nope"`) {
+		t.Errorf("settings get of an extension setting that does not exist: %d %q", code, errOut)
+	}
 }
