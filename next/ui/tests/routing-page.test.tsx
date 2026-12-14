@@ -691,6 +691,36 @@ test("Save checks the editor and asks core nothing while something is wrong", as
   expect(page.changes()).toEqual([]);
 });
 
+test("a fallback refused because no account serves a step says what to do next", async () => {
+  const page = await mount({
+    "PUT /chains/m": {
+      status: 422,
+      error: { code: "unserved", message: "chain m: step 2, other: no account serves it" },
+    },
+  });
+  await act(async () => {
+    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
+  });
+  const [name] = editors(page.root)[0] ? all(editors(page.root)[0] as FakeNode, "input") : [];
+  if (!name) throw new Error("no editor");
+  name.value = "m";
+  await act(async () => {
+    name.dispatchEvent(new Event("input"));
+  });
+  const step2 = byLabel(page.root, "input", "Model, step 2");
+  step2.value = "other";
+  await act(async () => {
+    step2.dispatchEvent(new Event("input"));
+  });
+  await act(async () => {
+    editors(page.root)[0]?.dispatchEvent(new Event("submit"));
+  });
+  await settle();
+  expect(page.text()).toContain(
+    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+  );
+});
+
 test("a fallback core refuses keeps the editor open with core's message", async () => {
   const page = await mount({
     "PUT /chains/m": { status: 422, error: { code: "refused", message: "no account serves step 2" } },
