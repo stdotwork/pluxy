@@ -9,14 +9,15 @@ import { barFigures } from "../kit/pages/usageChart";
 import { exactMoney, money, priceLine, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
 
-test("money keeps two significant digits under a dollar, cents up to a thousand, then whole dollars", () => {
+test("money shows cents, and two significant digits only below a cent", () => {
   expect(money(0)).toBe("$0.00");
   expect(money(0.000043)).toBe("<$0.0001");
   expect(money(0.0001)).toBe("$0.0001");
-  expect(money(0.012345)).toBe("$0.012");
+  expect(money(0.012345)).toBe("$0.01");
+  expect(money(0.0042)).toBe("$0.0042");
+  expect(money(1234.5)).toBe("$1,234.50");
   expect(money(0.5)).toBe("$0.50");
   expect(money(2.175912775)).toBe("$2.18");
-  expect(money(1234.5)).toBe("$1,235");
   for (const near of [0.996, 0.999]) expect(money(near)).toBe("$1.00");
   expect(exactMoney(0.000123456)).toBe("$0.000123456");
 });

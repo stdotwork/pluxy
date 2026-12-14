@@ -1887,22 +1887,29 @@ func quotaLeft(l protocol.QuotaLimit) string {
 
 func quotaAmount(l protocol.QuotaLimit) string {
 	var parts []string
-	unit := ""
-	if l.Unit != "" {
-		unit = " " + l.Unit
+	unit := strings.ToLower(strings.TrimSpace(l.Unit))
+	amount := func(v float64) string {
+		if unit == "usd" {
+			return usd(v)
+		}
+		return comma(v)
+	}
+	suffix := ""
+	if unit != "" && unit != "usd" {
+		suffix = " " + l.Unit
 	}
 	switch {
 	case l.Unlimited:
 		parts = append(parts, "unlimited")
 	case l.Used != nil && l.Limit != nil:
-		parts = append(parts, comma(*l.Used)+" / "+comma(*l.Limit)+unit)
+		parts = append(parts, amount(*l.Used)+" / "+amount(*l.Limit)+suffix)
 	case l.Used != nil:
-		parts = append(parts, comma(*l.Used)+unit+" used")
+		parts = append(parts, amount(*l.Used)+suffix+" used")
 	case l.Limit != nil:
-		parts = append(parts, "limit "+comma(*l.Limit)+unit)
+		parts = append(parts, "limit "+amount(*l.Limit)+suffix)
 	}
 	if l.Remaining != nil {
-		parts = append(parts, comma(*l.Remaining)+unit+" remaining")
+		parts = append(parts, amount(*l.Remaining)+suffix+" left")
 	}
 	if len(parts) == 0 {
 		return "-"
