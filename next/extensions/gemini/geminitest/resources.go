@@ -216,6 +216,12 @@ func (s *Server) named(w http.ResponseWriter, r *http.Request, key, collection, 
 		fmt.Fprintf(w, "event: interaction.start\ndata: {\"event_type\":\"interaction.start\",\"interaction\":{\"id\":%q}}\n\n", id)
 		io.WriteString(w, "event: content.delta\ndata: {\"event_type\":\"content.delta\",\"delta\":{\"type\":\"text\",\"text\":\"Hello\"}}\n\n")
 		io.WriteString(w, "event: interaction.complete\ndata: {\"event_type\":\"interaction.complete\"}\n\n")
+	case r.Method == http.MethodGet && collection == "files" && action == "download" && r.URL.Query().Get("alt") == "media":
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		mime, _ := h.body["mimeType"].(string)
+		w.Header().Set("Content-Type", mime)
+		_, _ = w.Write(s.bytes[name])
 	case r.Method == http.MethodGet && action == "":
 		s.mu.Lock()
 		defer s.mu.Unlock()

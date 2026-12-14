@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -278,5 +279,43 @@ func TestGeminiUploadedFileStaysOnItsAccount(t *testing.T) {
 	}
 	if keys := p.generateKeys(n); len(keys) != 1 || keys[0] != p.maker {
 		t.Errorf("the generate with the uploaded file went with keys %q, want its account alone", keys)
+	}
+}
+
+func TestGeminiFileDownloadKeepsItsBytes(t *testing.T) {
+	p := startGeminiPoolServing(t, "gemini-2.5-flash")
+	data := make([]byte, 3*256*1024+7)
+	for i := range data {
+		data[i] = byte(i * 31)
+	}
+	code, h, raw := p.do(t, http.MethodPost, "/upload/v1beta/files", `{"file":{"displayName":"clip"}}`, map[string]string{
+		"X-Pluxy-Account": "g-maker", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
+		"X-Goog-Upload-Header-Content-Length": strconv.Itoa(len(data)), "X-Goog-Upload-Header-Content-Type": "video/mp4"})
+	if code != http.StatusOK {
+		t.Fatalf("start: status %d: %s", code, raw)
+	}
+	req, _ := http.NewRequest(http.MethodPost, h.Get("X-Goog-Upload-URL"), bytes.NewReader(data))
+	req.Header.Set("X-Goog-Upload-Command", "upload, finalize")
+	req.Header.Set("X-Goog-Upload-Offset", "0")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	var made struct{ File struct{ Name string } }
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &made) != nil || made.File.Name == "" {
+		t.Fatalf("upload: status %d: %s", resp.StatusCode, raw)
+	}
+
+	code, h, raw = p.do(t, http.MethodGet, "/v1beta/"+made.File.Name+":download?alt=media", "", nil)
+	if code != http.StatusOK {
+		t.Fatalf("download: status %d: %.200s", code, raw)
+	}
+	if ct := h.Get("Content-Type"); !strings.EqualFold(ct, "video/mp4") {
+		t.Errorf("download Content-Type = %q, want the file's video/mp4", ct)
+	}
+	if !bytes.Equal(raw, data) {
+		t.Errorf("download gave %d bytes, want the %d uploaded, byte for byte", len(raw), len(data))
 	}
 }
