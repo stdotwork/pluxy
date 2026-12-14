@@ -280,7 +280,7 @@
               "window_seconds": 604800,
               "models": ["gpt-6.1-codex-spark"]
             },
-            {"id":"credits","label":"Credit balance","remaining":12.5,"unit":"credits"}
+            {"id":"credits","label":"Credit balance","paid":true,"remaining":12.5,"unit":"credits"}
           ],
           "plan_ends_at": 1924992000,
           "plan": "plus",
