@@ -81,7 +81,7 @@ func Check(name, value string) error {
 		if v != "default" && !profileName(v) {
 			return fmt.Errorf("%s is a profile name: lowercase letters, digits, dots, underscores and dashes", name)
 		}
-	case PiCodingAgentDir, T3CodeHome:
+	case PiCodingAgentDir, HermesHome, T3CodeHome:
 		if !filepath.IsAbs(v) && v != "~" && !strings.HasPrefix(v, "~/") {
 			return fmt.Errorf("%s must be an absolute path (or start with ~/), not %q", name, value)
 		}
@@ -169,7 +169,7 @@ func Folder(tool string, e Env, home, goos string) (string, error) {
 	case "omp":
 		return OMPAgent(e, home)
 	case "hermes":
-		return orDefault(absolute(e, HermesHome))(HermesRoot(e, home, goos))
+		return orDefault(agentDir(e, HermesHome, home))(HermesRoot(e, home, goos))
 	}
 	return "", fmt.Errorf("no folder is known for %q", tool)
 }

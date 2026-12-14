@@ -1079,6 +1079,9 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		c.loadRouting(c.routing)
 	}
 	swapPprof(next, prev)
+	if prev != nil && c.setup != nil && !maps.Equal(prev.Config.Tools.Env, next.Config.Tools.Env) {
+		c.setup.refreshClients(c.setupCoreTarget())
+	}
 	c.checkAccounts(next, inService(accounts))
 	c.logUnservedSteps(next)
 	for _, g := range old {

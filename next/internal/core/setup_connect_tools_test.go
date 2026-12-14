@@ -528,3 +528,59 @@ func TestT3CodeHomeFollowsTheToolsEnvSetting(t *testing.T) {
 		t.Errorf("~/.t3: %v", err)
 	}
 }
+
+func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
+	home := connectHome(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexDir := filepath.Join(root, "codex-home")
+	piDir := filepath.Join(root, "pi-agent")
+	c, h := startConnectCore(t, servingCore)
+	c.setup.mu.Lock()
+	now := c.setup.scannedAt
+	if now == nil {
+		t0 := c.active.At
+		c.setup.scannedAt = &t0
+	}
+	c.setup.found.Clients = []management.SetupClient{
+		{ID: "codex", Name: "Codex CLI", Installed: true, Config: "~/.codex/config.toml", State: stateNotConfigured},
+		{ID: "pi", Name: "Pi", Installed: true, Config: "~/.pi/agent/settings.json", State: stateNotConfigured},
+	}
+	c.setup.mu.Unlock()
+
+	rec := manageCall(t, h, http.MethodPatch, "/settings", `{"tools":{"env":{"CODEX_HOME":`+strconvQuote(codexDir)+`,"PI_CODING_AGENT_DIR":`+strconvQuote(piDir)+`}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH /settings = %d %s", rec.Code, rec.Body)
+	}
+	_, _, _, found := c.setup.snapshot()
+	for _, want := range []struct{ id, cfg string }{
+		{"codex", filepath.Join(codexDir, "config.toml")},
+		{"pi", filepath.Join(piDir, "settings.json")},
+	} {
+		i := slices.IndexFunc(found.Clients, func(cl management.SetupClient) bool { return cl.ID == want.id })
+		if i < 0 || found.Clients[i].Config != want.cfg {
+			t.Errorf("after PATCH tools.env, %s config = %+v, want %q", want.id, found.Clients, want.cfg)
+		}
+	}
+
+	pasteRec := manageCall(t, h, http.MethodGet, "/setup/clients/codex/paste", "")
+	var p management.ClientPaste
+	if pasteRec.Code != http.StatusOK || json.Unmarshal(pasteRec.Body.Bytes(), &p) != nil {
+		t.Fatalf("GET paste codex = %d %s", pasteRec.Code, pasteRec.Body)
+	}
+	if len(p.Files) < 2 || p.Files[0].Path != filepath.Join(codexDir, "config.toml") || p.Files[1].Path != filepath.Join(codexDir, "auth.json") {
+		t.Errorf("codex paste files = %+v, want files in %s", p.Files, codexDir)
+	}
+
+	piPasteRec := manageCall(t, h, http.MethodGet, "/setup/clients/pi/paste", "")
+	var pp management.ClientPaste
+	if piPasteRec.Code != http.StatusOK || json.Unmarshal(piPasteRec.Body.Bytes(), &pp) != nil {
+		t.Fatalf("GET paste pi = %d %s", piPasteRec.Code, piPasteRec.Body)
+	}
+	if len(pp.Files) < 2 || pp.Files[0].Path != filepath.Join(piDir, "cliproxyapi.json") || !strings.Contains(pp.Note, filepath.Join(piDir, piAdapterFolder)) {
+		t.Errorf("pi paste = %+v, want files and adapter note in %s", pp, piDir)
+	}
+	_ = home
+}

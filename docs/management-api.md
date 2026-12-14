@@ -746,7 +746,7 @@ back.
   table and `model_provider = "pluxy"` written by an earlier pluxy are taken out, and a disconnect
   puts both files back as they were.
 - Each tool's folder is the one the tool itself reads, so a person who moved it is not connected in the
-  wrong place: `files` and `config` give the real paths, and detection, `GET /setup`, `test`, connect and
+  wrong place: `files`, `config` and local `paste` snippets give the real paths, and detection, `GET /setup`, `test`, connect and
   disconnect all use them. The variables, each as its tool reads it:
 
   | Tool | Variable | Folder |
@@ -756,7 +756,7 @@ back.
   | `opencode` | `XDG_CONFIG_HOME` | `opencode` inside it, else `~/.config/opencode` (on Windows too) |
   | `pi` | `PI_CODING_AGENT_DIR` (a leading `~/` is the home folder) | that folder, else `~/.pi/agent` |
   | `omp` | `OMP_PROFILE` (else `PI_PROFILE`; `default` or empty is no profile), `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR` | `<home>/<PI_CONFIG_DIR, else .omp>/profiles/<profile>/agent` when a profile is set, else `PI_CODING_AGENT_DIR`, else `<home>/<PI_CONFIG_DIR, else .omp>/agent` |
-  | `hermes` | `HERMES_HOME` | that folder itself (no active profile is looked up), else `~/.hermes` (`%LOCALAPPDATA%\hermes` on Windows) and its active profile |
+  | `hermes` | `HERMES_HOME` (a leading `~/` is the home folder) | that folder itself (no active profile is looked up), else `~/.hermes` (`%LOCALAPPDATA%\hermes` on Windows) and its active profile |
   | `grok-build` | `GROK_HOME` | that folder, else `~/.grok` |
   | `gemini-cli` | `GEMINI_CLI_HOME` | `.gemini` inside it, else `~/.gemini` |
   | `crush` | `CRUSH_GLOBAL_CONFIG`, `XDG_CONFIG_HOME` | `CRUSH_GLOBAL_CONFIG` itself, else `crush` inside `XDG_CONFIG_HOME`, else `~/.config/crush` (on Windows too) |
