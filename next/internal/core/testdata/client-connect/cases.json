@@ -822,6 +822,62 @@
       }
     },
     {
+      "name": "Claude Code, a file pointing at another proxy, pluxy serves no Claude model",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "gpt-6.1-codex",
+          "upstream": "gpt-6.1-codex",
+          "extension": "pluxy/codex",
+          "accounts": [
+            "a"
+          ]
+        },
+        {
+          "id": "grok-5",
+          "upstream": "grok-5",
+          "extension": "pluxy/xai",
+          "accounts": [
+            "x"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "needs-update",
+        "base_url": "http://127.0.0.1:8317",
+        "key_set": true,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "model": "",
+      "input": {
+        "opus": "gpt-6.1-codex",
+        "opus_1m": false,
+        "sonnet": "gpt-6.1-codex",
+        "sonnet_1m": false,
+        "haiku": "gpt-6.1-codex",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
       "name": "Claude Code, a model asked for starts the tool on it and leaves the tiers to the served models",
       "tool": "claude-code",
       "served": [

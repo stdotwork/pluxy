@@ -133,7 +133,8 @@ export function ClaudeCodePage() {
   const [preselected, setPreselected] = useState<string>();
   const servedKey = served ? `${[...served].join("\n")}\0${own.join("\n")}` : "";
   useEffect(() => {
-    if (!served || s.settings?.state !== "not-configured") return;
+    const state = s.settings?.state;
+    if (!served || (state !== "not-configured" && state !== "needs-update")) return;
     const next = withServedModels(form, [...served], own);
     if (next === form || JSON.stringify(form) !== JSON.stringify(read)) return;
     setForm(next);
