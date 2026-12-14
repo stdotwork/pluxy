@@ -244,7 +244,7 @@ const LADDER: Readonly<Record<TierStep, string>> = {
   "500": "Pro",
   "200": "Ultra",
   api: "API",
-  "100": "Max 5x",
+  "100": "Max",
   "80": "Business",
   "50": "Premium",
   "30": "Team",

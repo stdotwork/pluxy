@@ -57,23 +57,51 @@ describe("a plan's look from its provider and name", () => {
     [
       "pluxy/claude",
       "Max 5x",
-      "Max 5x",
+      "Max",
       "100",
-      "Claude Max 5x: a subscription of about US$100 a month, with 5 times Pro's usage",
+      "Claude Max: a subscription of about US$100 a month, with 5 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "max_5x",
+      "Max",
+      "100",
+      "Claude Max: a subscription of about US$100 a month, with 5 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "Claude Max 5x",
+      "Max",
+      "100",
+      "Claude Max: a subscription of about US$100 a month, with 5 times Pro's usage",
     ],
     [
       "pluxy/claude",
       "max  20x",
-      "Max 20x",
+      "Ultra",
       "200",
-      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+      "Claude Ultra: a subscription of about US$200 a month, with 20 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "Max 20x",
+      "Ultra",
+      "200",
+      "Claude Ultra: a subscription of about US$200 a month, with 20 times Pro's usage",
+    ],
+    [
+      "pluxy/claude",
+      "max_20x",
+      "Ultra",
+      "200",
+      "Claude Ultra: a subscription of about US$200 a month, with 20 times Pro's usage",
     ],
     [
       "pluxy/claude",
       "Ultra",
-      "Max 20x",
+      "Ultra",
       "200",
-      "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+      "Claude Ultra: a subscription of about US$200 a month, with 20 times Pro's usage",
     ],
     ["pluxy/claude", "Team", "Team", "30", "Claude Team: a subscription of about US$30 a month"],
     ["pluxy/claude", "API", "API", "api", "Claude API: paid per use, with an API key"],
@@ -203,7 +231,7 @@ describe("a plan's step from core and its explanation", () => {
     });
   });
 
-  test("Claude Max 20x, ChatGPT Pro 500, Gemini's plans and the SuperGrok plans have their steps", () => {
+  test("Claude Ultra, ChatGPT Pro 500, Gemini's plans and the SuperGrok plans have their steps", () => {
     const looks = [
       ["pluxy/claude", "Ultra"],
       ["pluxy/codex", "pro 500"],
@@ -214,9 +242,9 @@ describe("a plan's step from core and its explanation", () => {
     ].map(([provider = "", plan = ""]) => planLook({ provider, plan }));
     expect(looks).toEqual([
       {
-        name: "Max 20x",
+        name: "Ultra",
         step: "200",
-        about: "Claude Max 20x: a subscription of about US$200 a month, with 20 times Pro's usage",
+        about: "Claude Ultra: a subscription of about US$200 a month, with 20 times Pro's usage",
       },
       { name: "Pro", step: "500", about: "ChatGPT Pro: a subscription of about US$500 a month" },
       { name: "Ultra", step: "200", about: "Gemini Ultra: a subscription of about US$200 a month" },

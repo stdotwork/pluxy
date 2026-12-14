@@ -88,8 +88,8 @@ func TestQuotaReadsUsageAndProfile(t *testing.T) {
 		t.Errorf("the fake saw %d Messages requests, want none (a quota read must not generate)", n)
 	}
 
-	if q.Plan != "Max 5x" {
-		t.Errorf("plan = %q, want Max 5x", q.Plan)
+	if q.Plan != "Max" {
+		t.Errorf("plan = %q, want Max", q.Plan)
 	}
 	ids := []string{}
 	for _, l := range q.Limits {
@@ -245,8 +245,8 @@ func TestPlanOf(t *testing.T) {
 		{"team", `{"organization":{"organization_type":"claude_team","subscription_status":"active"},"account":{"has_claude_pro":true}}`, "Team", ""},
 		{"lapsed team, flags off", `{"organization":{"organization_type":"claude_team","subscription_status":"canceled"},"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", ""},
 		{"enterprise, flags off", `{"organization":{"organization_type":"claude_enterprise"},"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", ""},
-		{"max 20x", `{"organization":{"rate_limit_tier":"default_claude_max_20x"},"account":{"has_claude_max":true}}`, "Max 20x", "200"},
-		{"max 5x", `{"organization":{"rate_limit_tier":"default_claude_max_5x"}}`, "Max 5x", "100"},
+		{"max 20x", `{"organization":{"rate_limit_tier":"default_claude_max_20x"},"account":{"has_claude_max":true}}`, "Ultra", "200"},
+		{"max 5x", `{"organization":{"rate_limit_tier":"default_claude_max_5x"}}`, "Max", "100"},
 		{"max of unknown size", `{"account":{"has_claude_max":true,"has_claude_pro":true}}`, "Max", ""},
 		{"pro", `{"account":{"has_claude_max":false,"has_claude_pro":"true"}}`, "Pro", "20"},
 		{"free", `{"account":{"has_claude_max":false,"has_claude_pro":false}}`, "Free", "free"},
@@ -269,8 +269,8 @@ func TestPlanTierReachesCore(t *testing.T) {
 	if e != nil {
 		t.Fatalf("quota failed: %+v", e)
 	}
-	if q.Plan != "Max 5x" || q.PlanTier != "100" {
-		t.Errorf("plan %q, tier %q; want Max 5x, 100", q.Plan, q.PlanTier)
+	if q.Plan != "Max" || q.PlanTier != "100" {
+		t.Errorf("plan %q, tier %q; want Max, 100", q.Plan, q.PlanTier)
 	}
 }
 

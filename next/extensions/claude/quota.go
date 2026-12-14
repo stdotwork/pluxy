@@ -334,7 +334,7 @@ func extraUsageOffNote(reason json.RawMessage, user bool) string {
 }
 
 // Monthly list prices in US dollars: https://claude.com/pricing
-var planTiers = map[string]string{"Free": "free", "Pro": "20", "Max 5x": "100", "Max 20x": "200"}
+var planTiers = map[string]string{"Free": "free", "Pro": "20"}
 
 func planOf(profile json.RawMessage) (plan, tier string) {
 	var p struct {
@@ -358,9 +358,9 @@ func planOf(profile json.RawMessage) (plan, tier string) {
 	case organization == "claude_team" && lower(o.SubscriptionStatus) == "active":
 		plan = "Team"
 	case strings.HasSuffix(rateLimits, "claude_max_20x"):
-		plan = "Max 20x"
+		plan, tier = "Ultra", "200"
 	case strings.HasSuffix(rateLimits, "claude_max_5x"):
-		plan = "Max 5x"
+		plan, tier = "Max", "100"
 	case p.Account.HasClaudeMax.on():
 		plan = "Max"
 	case p.Account.HasClaudePro.on():
@@ -368,8 +368,11 @@ func planOf(profile json.RawMessage) (plan, tier string) {
 	case p.Account.HasClaudeMax.off() && p.Account.HasClaudePro.off():
 		plan = "Free"
 	}
-	if organization != "claude_team" && organization != "claude_enterprise" {
+	if tier == "" {
 		tier = planTiers[plan]
+	}
+	if organization == "claude_team" || organization == "claude_enterprise" {
+		tier = ""
 	}
 	return plan, tier
 }
