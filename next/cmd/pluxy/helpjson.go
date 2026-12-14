@@ -64,6 +64,7 @@ func standaloneCommands() []helpCommand {
 		ownFlagsCommand("serve", "pluxy serve [flags]", "run core in the foreground until Ctrl-C (pluxy with no command does too)", func(fs *flag.FlagSet) { defineServeFlags(fs) }),
 		ownFlagsCommand("init", "pluxy init [flags]", "write a first config with a new client key and management key, without starting core", func(fs *flag.FlagSet) { defineInitFlags(fs) }),
 		ownFlagsCommand("version", "pluxy version [--json]", "print the build's version, commit and build date", func(fs *flag.FlagSet) { defineVersionFlags(fs) }),
+		ownFlagsCommand("mcp", "pluxy mcp [--config file | --url address --key key]", "serve pluxy's tools to a coding agent over MCP on standard input and output: quota, models, routes, failed requests, coding tools", func(fs *flag.FlagSet) { defineMCPFlags(fs, new(string), new(string), new(string)) }),
 		{Command: "completion", Usage: "pluxy completion <bash|zsh|fish|powershell>", Summary: "print the script that completes pluxy commands and flags in that shell", Flags: []helpFlag{}, Examples: []helpExample{
 			{Line: "pluxy completion bash > /etc/bash_completion.d/pluxy"},
 			{Line: "pluxy completion zsh > \"${fpath[1]}/_pluxy\""},
