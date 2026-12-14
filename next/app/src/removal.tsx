@@ -40,6 +40,7 @@ const TITLES: Record<string, string> = {
   core: "Coding tools and background service",
   key: "Kept keys",
   autostart: "Open at sign-in",
+  path: "PATH entry",
   data: "Data and caches",
   program: "The app",
 };
