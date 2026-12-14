@@ -2045,7 +2045,7 @@ same lists in its own log line for the error.
   `Retry-After` or `X-Should-Retry` in its `headers`, before the socket closes, and so does a plain 429
   that stops the client, as over HTTP; with `retryable`, every account out of quota until a known reset also
   comes as an `error` message, with `Retry-After` and `X-Should-Retry` `true` in its `headers` and the reset not told; every
-  other failure of a turn is the `response.failed` event described above, as in `usage-limit` mode. While any account can still serve the
+  other failure of a turn is the `response.failed` event described above, including a rate limit or cooldown more than 5 minutes away, which `usage-limit` sends as an `error` message with `X-Should-Retry` `false`. While any account can still serve the
   request, nothing here applies.
 - `routing.explain: false` leaves out the `X-Pluxy-*` headers and `pluxy` (the trace ID header
   stays).
