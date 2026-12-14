@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -247,7 +246,7 @@ func routeQuota(q *route.PlanQuota) string {
 	if q == nil {
 		return "-"
 	}
-	left := strconv.FormatFloat(math.Round(q.LeftPercent*100)/100, 'f', -1, 64) + "%"
+	left := strconv.Itoa(wholeLeft(q.LeftPercent)) + "%"
 	if q.Label == "" {
 		return left + " left"
 	}
