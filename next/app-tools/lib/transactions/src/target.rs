@@ -36,6 +36,7 @@ pub enum WriteMode {
     Keep,
     OwnerOnly,
     Exact,
+    Restore,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -960,6 +961,7 @@ type Give = Option<String>;
 fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give {
     let bits = match (rule, given, now) {
         (WriteMode::Exact, Some(m), _) => m.0 & 0o777,
+        (WriteMode::Restore, Some(m), Some(now)) if now.0 == m.0 & 0o777 & !0o077 => m.0 & 0o777,
         (_, _, Some(m)) => m.0,
         (_, given, None) => given.map_or(NEW_FILE_MODE, |m| m.0) & 0o777,
     };
