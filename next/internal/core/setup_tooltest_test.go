@@ -2,12 +2,16 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -272,6 +276,55 @@ func TestClaudeDesktopTestAndPasteUseTheModelItStartsWith(t *testing.T) {
 	for _, g := range paste.ModelGroups {
 		if slices.Contains(g.Models, "gpt-6.1-codex") {
 			t.Errorf("model groups offer a model Claude Desktop cannot take: %+v", paste.ModelGroups)
+		}
+	}
+}
+
+func TestToolTestErrorIsCutAtAWord(t *testing.T) {
+	connectHome(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		var models []string
+		for i := range 12 {
+			models = append(models, fmt.Sprintf("served-model-with-a-long-name-%02d", i))
+		}
+		doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"] = models
+	})
+	h := r.core.Management()
+	keys := clientKeys(t, h)
+	const asked = "a-model-no-account-serves-whose-name-is-long-enough-to-push-the-message-past-the-limit"
+	body := `{"model":"` + asked + `","messages":[{"role":"user","content":"Hi"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer fake-client-key-1")
+	req.Header.Set("Content-Type", "application/json")
+	direct := httptest.NewRecorder()
+	r.handler.ServeHTTP(direct, req)
+	full := extractToolTestError(direct.Code, direct.Body.Bytes())
+	if utf8.RuneCountInString(full) <= toolTestErrorLimit {
+		t.Fatalf("the error is %d characters, too short to be cut: %q", utf8.RuneCountInString(full), full)
+	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/opencode/test", `{"key_id":"`+keys[0].ID+`","model":"`+asked+`"}`)
+	var reply management.ClientTestReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("test = %d %s", rec.Code, rec.Body)
+	}
+	got := reply.Result.Error
+	kept, cut := strings.CutSuffix(got, "…")
+	next, _ := utf8.DecodeRuneInString(full[len(kept):])
+	if !cut || !strings.HasPrefix(full, kept) || utf8.RuneCountInString(kept) > toolTestErrorLimit || !(unicode.IsSpace(next) || unicode.IsPunct(next)) {
+		t.Errorf("the error is cut as %q, want a whole-word start of %q and …", got, full)
+	}
+}
+
+func TestToolTestTextIsCutAtAWord(t *testing.T) {
+	long := strings.Repeat("word ", 70) + "add an account"
+	for _, c := range []struct{ in, want string }{
+		{"short and whole.", "short and whole."},
+		{long, strings.TrimSpace(strings.Repeat("word ", 60)) + "…"},
+		{strings.Repeat("x", 400), strings.Repeat("x", 300) + "…"},
+		{strings.Repeat("ab, ", 100), strings.TrimSuffix(strings.Repeat("ab, ", 75), ", ") + "…"},
+	} {
+		if got := cutAtWord(c.in, toolTestErrorLimit); got != c.want {
+			t.Errorf("cutAtWord(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
