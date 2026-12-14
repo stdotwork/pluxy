@@ -382,6 +382,11 @@ func heldBy(h *hold, pre, post []llm.Event) func(context.Context) route.Stream {
 
 func newFailoverCore(t *testing.T, everyMS int64, replies map[string]func(context.Context) route.Stream, ids ...string) *keepOpenCore {
 	t.Helper()
+	return newRoutedKeepOpenCore(t, everyMS, route.Config{}, replies, ids...)
+}
+
+func newRoutedKeepOpenCore(t *testing.T, everyMS int64, cfg route.Config, replies map[string]func(context.Context) route.Stream, ids ...string) *keepOpenCore {
+	t.Helper()
 	c := newKeepOpenCore(t, everyMS)
 	attempt := func(ctx context.Context, _ string, a protocol.Account, _ llm.Request) route.Stream {
 		return replies[a.ID](ctx)
@@ -390,7 +395,8 @@ func newFailoverCore(t *testing.T, everyMS int64, replies map[string]func(contex
 	for _, id := range ids {
 		accounts = append(accounts, route.Account{ID: id, Extension: "test-ext"})
 	}
-	router, err := route.New(route.Config{Strategy: route.StrategyFillFirst}, accounts, attempt, c.state)
+	cfg.Strategy = route.StrategyFillFirst
+	router, err := route.New(cfg, accounts, attempt, c.state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +439,7 @@ func TestNonStreamedKeepAliveWaitsForFailoverBeforeCommittingTheStatus(t *testin
 
 func TestNonStreamedKeepAliveWhenEveryAccountTimesOut(t *testing.T) {
 	t.Run("each within the interval", func(t *testing.T) {
-		c := newFailoverCore(t, 300, map[string]func(context.Context) route.Stream{"a": silentFor(200 * time.Millisecond), "b": silentFor(200 * time.Millisecond)}, "a", "b")
+		c := newFailoverCore(t, 800, map[string]func(context.Context) route.Stream{"a": silentFor(500 * time.Millisecond), "b": silentFor(500 * time.Millisecond)}, "a", "b")
 		resp, body, _ := c.whole(t)
 		if resp.StatusCode != http.StatusGatewayTimeout || !strings.HasPrefix(body, "{") {
 			t.Fatalf("a and b each timed out within the interval, together past it: status %d, body %q; want 504 with the error and no blank line before it", resp.StatusCode, body)
@@ -566,6 +572,89 @@ func TestNonStreamedKeepAliveSendsNothingWhileAnotherAccountRemains(t *testing.T
 	}
 	if r.resp.StatusCode != http.StatusOK || !strings.HasPrefix(string(b), "{") {
 		t.Errorf("status %d, body %q; want a's answer with nothing before it", r.resp.StatusCode, b)
+	}
+	c.waitEmpty(t)
+}
+
+func TestNonStreamedKeepAliveHoldsAWaitForACoolingAccountOpen(t *testing.T) {
+	var calls atomic.Int64
+	limited := func(ctx context.Context) route.Stream {
+		if calls.Add(1) == 1 {
+			return &sliceStream{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: 3000, Message: "slow down"}}}}
+		}
+		return answering(ctx)
+	}
+	c := newRoutedKeepOpenCore(t, 20, route.Config{MaxWaitMS: 2000}, map[string]func(context.Context) route.Stream{"a": limited}, "a")
+	if resp, body, _ := c.whole(t); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("the first request: status %d, body %q; want the 429 that cools the account for longer than max_wait_ms", resp.StatusCode, body)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	resp, body, headed := c.whole(t)
+	if headed > time.Second || resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") {
+		t.Errorf("the only account cooling for 1.5s more, max_wait_ms 2000: status %d after %v, body %q; want 200 and blank lines while pluxy waits", resp.StatusCode, headed, body)
+	}
+	if replyJSON(t, strings.TrimLeft(body, "\n"))["choices"] == nil {
+		t.Errorf("body %q, want the answer after the wait", body)
+	}
+}
+
+func TestNonStreamedKeepAliveHoldsAWaitAfterFailoverOpen(t *testing.T) {
+	limited := func(ms int64) []llm.Event {
+		return []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: ms, Message: "slow down"}}}
+	}
+	h := newHold()
+	var calls atomic.Int64
+	limitedOnce := func(ctx context.Context) route.Stream {
+		if calls.Add(1) == 1 {
+			return &sliceStream{evs: limited(1500)}
+		}
+		return answering(ctx)
+	}
+	c := newRoutedKeepOpenCore(t, 20, route.Config{MaxWaitMS: 5000}, map[string]func(context.Context) route.Stream{"a": heldBy(h, nil, limited(60_000)), "b": limitedOnce}, "a", "b")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	type result struct {
+		resp *http.Response
+		body []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		done <- result{resp, b, err}
+	}()
+	waitEntered(t, h, 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/v1/chat/completions", strings.NewReader(heldChatBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set(PinHeader, "b")
+	go func() {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	for calls.Load() == 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal("the request pinned to b never reached it")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	close(h.release)
+	r := <-done
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if body := string(r.body); r.resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") || replyJSON(t, strings.TrimLeft(body, "\n"))["choices"] == nil {
+		t.Errorf("a refused, then pluxy waited about 1.5s for b: status %d, body %q; want 200 and blank lines while it waits, then b's answer", r.resp.StatusCode, body)
 	}
 	c.waitEmpty(t)
 }

@@ -171,6 +171,7 @@ type Request struct {
 	Once          bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
+	Waiting       func()
 	AttemptFailed func(llm.Tried)
 }
 
@@ -669,6 +670,13 @@ func (c *call) attempts() llm.Event {
 		}
 		now, up := r.now(), t.a.upstreamKey()
 		pauses := r.state.pausesOnNextFailure(t.a, r.cfg.PauseAfter())
+		cools, member := r.cooling(t.a) && r.cfg.TransientErrorCooldown() >= 0, c.inPool(t)
+		blocked := func(u target) bool {
+			if member {
+				return u.a == t.a && u.model == t.model
+			}
+			return u.a.endpoint() == t.a.endpoint()
+		}
 		other, preferred, preferBusy := false, false, false
 		for _, u := range capable {
 			key, failing := u.a.upstreamKey(), 0
@@ -684,7 +692,9 @@ func (c *call) attempts() llm.Event {
 				preferBusy = preferBusy || prefer && st.until.IsZero()
 				continue
 			}
-			if !st.until.IsZero() || tried[u.key()] || u.a.endpoint() == t.a.endpoint() || key == up && pauses ||
+			at, limitedAt := limited[u.a.ID]
+			if !st.until.IsZero() || limitedAt && r.cooling(u.a) && at.Add(roundRateLimitFloor).After(now) ||
+				tried[u.key()] || cools && blocked(u) || key == up && pauses ||
 				r.cfg.MaxAccounts > 0 && len(used) >= r.cfg.MaxAccounts && !used[u.a.ID] ||
 				providerCap > 0 && perProvider[key]+failing >= providerCap {
 				continue
@@ -874,6 +884,9 @@ func (c *call) attempts() llm.Event {
 		jitter := min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
 		wait += jitter
 		if wait > 0 {
+			if c.req.Waiting != nil {
+				c.req.Waiting()
+			}
 			if err := r.sleep(c.ctx, wait); err != nil {
 				return errorEvent(&llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"})
 			}

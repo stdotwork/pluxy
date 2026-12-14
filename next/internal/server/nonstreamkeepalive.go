@@ -22,16 +22,18 @@ type openReply struct {
 }
 
 func keepOpen(w http.ResponseWriter, every time.Duration) *openReply {
-	return &openReply{w: w, every: every, header: w.Header().Clone()}
+	o := &openReply{w: w, every: every, header: w.Header().Clone()}
+	o.keepAlive(true)
+	return o
 }
 
-func (o *openReply) lastChance(last bool) {
+func (o *openReply) keepAlive(on bool) {
 	if o == nil {
 		return
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.stopped || o.committed || last && o.timer != nil {
+	if o.stopped || o.committed || on && o.timer != nil {
 		return
 	}
 	o.armed++
@@ -39,7 +41,7 @@ func (o *openReply) lastChance(last bool) {
 		o.timer.Stop()
 		o.timer = nil
 	}
-	if last {
+	if on {
 		armed := o.armed
 		o.timer = time.AfterFunc(o.every, func() { o.fill(armed) })
 	}

@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"testing"
@@ -20,9 +21,22 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 		}
 		return out
 	}
+	sharing := func(ids ...string) []Account {
+		out := accts(ids...)
+		for i := range out {
+			out[i].Endpoint = "shared"
+		}
+		return out
+	}
+	coolingOff := true
+	ownCoolingOff := sharing("a", "b")
+	ownCoolingOff[0].DisableCooling = &coolingOff
+	poolBeside := Account{ID: "b", ProxyURL: "http://proxy-b", Models: []ModelEntry{{Name: "m3", Alias: "pub"}}}
+	steps := Account{ID: "a", Models: []ModelEntry{{Name: "x"}, {Name: "y"}}}
 	for _, tc := range []struct {
 		name     string
 		cfg      Config
+		model    string
 		accounts []Account
 		prepare  func(h *harness)
 		request  func(r *Request)
@@ -45,7 +59,15 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 			h.run(r)
 			h.attempts = nil
 		}, want: []string{"a"}},
-		{name: "fallback chain", cfg: Config{Chains: opusChain()}, accounts: chainAccounts()[1:], want: []string{"c2", "x1"}},
+		{name: "fallback chain", cfg: Config{Chains: opusChain()}, model: "opus", accounts: chainAccounts()[1:], want: []string{"c2", "x1"}},
+		{name: "a pool on one account", model: "pub", accounts: []Account{pooled("a", "m1", "m2")}, want: []string{"a", "a"}},
+		{name: "a pool beside another account", model: "pub", accounts: []Account{pooled("a", "m1", "m2"), poolBeside}, want: []string{"a", "a", "b"}},
+		{name: "a shared endpoint", accounts: sharing("a", "b"), want: []string{"a"}},
+		{name: "a shared endpoint, disable_cooling", cfg: Config{DisableCooling: true}, accounts: sharing("a", "b"), want: []string{"a", "b"}},
+		{name: "a shared endpoint, the account's own disable_cooling", accounts: ownCoolingOff, want: []string{"a", "b"}},
+		{name: "a shared endpoint, transient_error_cooldown_ms -1", cfg: noBlocks(Config{}), accounts: sharing("a", "b"), want: []string{"a", "b"}},
+		{name: "chain steps on one account", cfg: Config{Chains: map[string][]Step{"c": {{Model: "x"}, {Model: "y"}}}}, model: "c", accounts: []Account{steps}, want: []string{"a"}},
+		{name: "chain steps on one account, disable_cooling", cfg: Config{DisableCooling: true, Chains: map[string][]Step{"c": {{Model: "x"}, {Model: "y"}}}}, model: "c", accounts: []Account{steps}, want: []string{"a", "a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := tc.cfg
@@ -57,11 +79,7 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 			for _, a := range tc.accounts {
 				h.on(a.ID, timedOut())
 			}
-			model := "m"
-			if tc.cfg.Chains != nil {
-				model = "opus"
-			}
-			r := h.req(model)
+			r := h.req(cmp.Or(tc.model, "m"))
 			var last []bool
 			r.Attempting = func(a Attempt) { last = append(last, a.LastChance) }
 			if tc.request != nil {
@@ -75,6 +93,53 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 			want[len(want)-1] = true
 			if !slices.Equal(last, want) {
 				t.Errorf("LastChance per attempt %v, want %v: only the attempt routing could not move on from is the last chance", last, want)
+			}
+		})
+	}
+}
+
+func TestAttemptCountsTheRoundRateLimitFloor(t *testing.T) {
+	retry := 1
+	h := newHarness(t, Config{Strategy: StrategyFillFirst, RequestRetry: &retry, MaxWaitMS: time.Minute.Milliseconds()}, accts("a", "b")...)
+	timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: "timed out"})
+	h.on("a", rateLimited(time.Second), timedOut)
+	h.on("b", rateLimited(time.Second))
+	h.onAttempt = func(id string) {
+		if id == "b" {
+			h.now = h.now.Add(5 * time.Second)
+		}
+	}
+	r := h.req("m")
+	var last []bool
+	r.Attempting = func(a Attempt) { last = append(last, a.LastChance) }
+	h.run(r)
+	h.wantAttempts("a", "b", "a")
+	if len(last) != 3 || !last[2] {
+		t.Errorf("LastChance per attempt %v: in the second round b is held back for 10 seconds after its rate limit, so a is the last chance", last)
+	}
+}
+
+func TestRoutingSaysWhenItWaits(t *testing.T) {
+	retry := 1
+	for _, tc := range []struct {
+		name string
+		cfg  Config
+	}{
+		{"max_wait_ms", Config{MaxWaitMS: time.Minute.Milliseconds()}},
+		{"request_retry round", Config{MaxWaitMS: time.Minute.Milliseconds(), RequestRetry: &retry}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.cfg, accts("a")...)
+			h.on("a", rateLimited(time.Second), ok())
+			r := h.req("m")
+			var sleptBefore []int
+			r.Waiting = func() { sleptBefore = append(sleptBefore, len(h.slept)) }
+			if ev := lastEvent(h.run(r)); ev.Type != llm.EventFinish {
+				t.Fatalf("ended with %+v", ev)
+			}
+			h.wantAttempts("a", "a")
+			if len(h.slept) != 1 || !slices.Equal(sleptBefore, []int{0}) {
+				t.Errorf("slept %v, Waiting called before sleeps %v; want one call before the one wait", h.slept, sleptBefore)
 			}
 		})
 	}

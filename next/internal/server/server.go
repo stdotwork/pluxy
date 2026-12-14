@@ -584,8 +584,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		served.Store(&a)
 		t.attempt(a)
 		m.attempt(a, t.id)
-		open.lastChance(a.LastChance)
+		open.keepAlive(a.LastChance)
 	}
+	rr.Waiting = func() { open.keepAlive(true) }
 	rr.AttemptFailed = m.attemptFailed
 	ctx := host.WithPayloadClient(r.Context(), askedModel(req), r.Header)
 	var routed Stream = g.Router.Generate(ctx, rr)
@@ -621,7 +622,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		fail(ev.Error)
 		return
 	}
-	open.lastChance(true)
+	open.keepAlive(true)
 	if a := served.Load(); a != nil {
 		bindAll(bindings, used, resources.Owner{Account: a.Public})
 	}
