@@ -5,13 +5,14 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/stdotwork/pluxy/next/internal/jsonscan"
 	"strconv"
 	"strings"
 )
 
 func fixBody(body []byte) ([]byte, error) {
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := jsonscan.Unmarshal(body, &m); err != nil {
 		return nil, err
 	}
 	tools, toolsChanged := dropEmptyDomains(m["tools"])
@@ -25,7 +26,7 @@ func fixBody(body []byte) ([]byte, error) {
 	if messagesChanged {
 		m["messages"] = messages
 	}
-	return json.Marshal(m)
+	return jsonscan.Marshal(m)
 }
 
 // dropEmptyDomains removes an empty allowed_domains or blocked_domains list from each built-in
@@ -33,18 +34,18 @@ func fixBody(body []byte) ([]byte, error) {
 // field out means the same as the empty list meant to the client: no restriction.
 func dropEmptyDomains(raw json.RawMessage) (json.RawMessage, bool) {
 	var tools []map[string]json.RawMessage
-	if json.Unmarshal(raw, &tools) != nil {
+	if jsonscan.Unmarshal(raw, &tools) != nil {
 		return raw, false
 	}
 	changed := false
 	for _, t := range tools {
 		var typ string
-		if json.Unmarshal(t["type"], &typ) != nil || !strings.HasPrefix(typ, "web_search_") {
+		if jsonscan.Unmarshal(t["type"], &typ) != nil || !strings.HasPrefix(typ, "web_search_") {
 			continue
 		}
 		for _, field := range []string{"allowed_domains", "blocked_domains"} {
 			var list []json.RawMessage
-			if v, ok := t[field]; ok && json.Unmarshal(v, &list) == nil && list != nil && len(list) == 0 {
+			if v, ok := t[field]; ok && jsonscan.Unmarshal(v, &list) == nil && list != nil && len(list) == 0 {
 				delete(t, field)
 				changed = true
 			}
@@ -53,7 +54,7 @@ func dropEmptyDomains(raw json.RawMessage) (json.RawMessage, bool) {
 	if !changed {
 		return raw, false
 	}
-	b, err := json.Marshal(tools)
+	b, err := jsonscan.Marshal(tools)
 	if err != nil {
 		return raw, false
 	}
@@ -81,7 +82,7 @@ func portableID(id string) bool {
 
 func repairToolIDs(raw json.RawMessage) (json.RawMessage, bool) {
 	var messages []map[string]json.RawMessage
-	if json.Unmarshal(raw, &messages) != nil {
+	if jsonscan.Unmarshal(raw, &messages) != nil {
 		return raw, false
 	}
 	type target struct {
@@ -94,15 +95,15 @@ func repairToolIDs(raw json.RawMessage) (json.RawMessage, bool) {
 	contents := make([][]map[string]json.RawMessage, len(messages))
 	used := map[string]bool{}
 	for i, msg := range messages {
-		if json.Unmarshal(msg["content"], &contents[i]) != nil {
+		if jsonscan.Unmarshal(msg["content"], &contents[i]) != nil {
 			continue
 		}
 		for _, b := range contents[i] {
 			var typ string
-			_ = json.Unmarshal(b["type"], &typ)
+			_ = jsonscan.Unmarshal(b["type"], &typ)
 			field := map[string]string{"tool_use": "id", "tool_result": "tool_use_id"}[typ]
 			var id string
-			if field == "" || json.Unmarshal(b[field], &id) != nil || id == "" {
+			if field == "" || jsonscan.Unmarshal(b[field], &id) != nil || id == "" {
 				continue
 			}
 			if portableID(id) {
@@ -124,13 +125,13 @@ func repairToolIDs(raw json.RawMessage) (json.RawMessage, bool) {
 			mapped[t.id] = id
 			used[id] = true
 		}
-		t.block[t.field], _ = json.Marshal(id)
+		t.block[t.field], _ = jsonscan.Marshal(id)
 		dirty[t.msg] = true
 	}
 	for i := range dirty {
-		messages[i]["content"], _ = json.Marshal(contents[i])
+		messages[i]["content"], _ = jsonscan.Marshal(contents[i])
 	}
-	b, err := json.Marshal(messages)
+	b, err := jsonscan.Marshal(messages)
 	if err != nil {
 		return raw, false
 	}
