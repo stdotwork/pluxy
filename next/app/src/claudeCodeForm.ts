@@ -1,3 +1,4 @@
+import type { ClaudeCodeModels, ClientModelChange } from "../../ui/kit/api/setup";
 import type { ServedModel } from "../../ui/kit/api/system";
 import { providerName } from "../../ui/kit/parts/account";
 import { inHome } from "./environment";
@@ -102,221 +103,23 @@ export function ready(f: Form): boolean {
   );
 }
 
-const NOT_CHAT = /embed|image|tts|whisper|moderation|dall-e|audio|realtime|transcribe/i;
+export type Replaced = ClientModelChange;
 
-function preferred(names: readonly string[]): string | undefined {
-  const chat = names.filter((m) => !NOT_CHAT.test(m));
-  for (const word of ["claude-opus", "claude-sonnet", "claude"]) {
-    const found = chat.find((m) => m.toLowerCase().includes(word));
-    if (found) return found;
-  }
-  return bestModelName(chat);
-}
+export const isRole = (name: string): name is Role => ROLES.some((r) => r === name);
 
-export function bestServed(served: readonly string[], own: readonly string[] = []): string | undefined {
-  return preferred(own) ?? preferred(served);
-}
-
-const TIERS: readonly Role[] = ["fable", "opus", "sonnet", "haiku"];
-const DEFAULT_MODELS = fresh().models;
-
-const isLetter = (code: number) => (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
-const isDigit = (code: number) => code >= 48 && code <= 57;
-
-function hasAlphaWord(s: string, word: string): boolean {
-  for (let i = 0; i < s.length; ) {
-    const start = s.indexOf(word, i);
-    if (start < 0) return false;
-    const end = start + word.length;
-    if (
-      (start === 0 || !isLetter(s.charCodeAt(start - 1))) &&
-      (end === s.length || !isLetter(s.charCodeAt(end)))
-    ) {
-      return true;
-    }
-    i = start + 1;
-  }
-  return false;
-}
-
-interface TierRank {
-  version: number[];
-  date: number;
-  length: number;
-}
-
-function parseTierRank(id: string): TierRank {
-  const lower = id.toLowerCase();
-  const version: number[] = [];
-  let date = 0;
-  for (let i = 0; i < lower.length; ) {
-    if (!isDigit(lower.charCodeAt(i))) {
-      i++;
-      continue;
-    }
-    let j = i;
-    while (j < lower.length && isDigit(lower.charCodeAt(j))) j++;
-    if (j < lower.length && isLetter(lower.charCodeAt(j))) {
-      i = j;
-      continue;
-    }
-    const seg = lower.slice(i, j);
-    if (seg.length <= 9) {
-      const n = Number(seg);
-      if (seg.length === 8 && seg.startsWith("20")) {
-        if (n > date) date = n;
-      } else if (version.length < 3) {
-        version.push(n);
-      }
-    }
-    i = j;
-  }
-  return { version, date, length: id.length };
-}
-
-function betterTierRank(a: TierRank, b: TierRank): boolean {
-  const n = Math.max(a.version.length, b.version.length);
-  for (let i = 0; i < n; i++) {
-    const av = a.version[i] ?? 0;
-    const bv = b.version[i] ?? 0;
-    if (av !== bv) return av > bv;
-  }
-  if ((a.date === 0) !== (b.date === 0)) return a.date === 0;
-  if (a.date !== b.date) return a.date > b.date;
-  return a.length < b.length;
-}
-
-const HIGH_TIER = ["fable", "opus", "pro", "max", "ultra", "large"];
-const LOW_TIER = ["mini", "nano", "lite", "flash", "fast", "haiku", "small", "tiny", "micro", "air"];
-
-function modelTier(id: string): number {
-  const lower = id.toLowerCase();
-  if (LOW_TIER.some((w) => hasAlphaWord(lower, w))) return 0;
-  if (HIGH_TIER.some((w) => hasAlphaWord(lower, w))) return 2;
-  return 1;
-}
-
-function bestModelName(names: readonly string[]): string | undefined {
-  let best: string | undefined;
-  let bestTier = -1;
-  let bestRank: TierRank | undefined;
-  for (const n of names) {
-    const tier = modelTier(n);
-    const rank = parseTierRank(n);
-    if (!bestRank || tier > bestTier || (tier === bestTier && betterTierRank(rank, bestRank))) {
-      best = n;
-      bestTier = tier;
-      bestRank = rank;
-    }
-  }
-  return best;
-}
-
-function bestTierModel(role: Role, pool: readonly string[]): string | undefined {
-  let best: string | undefined;
-  let bestRank: TierRank | undefined;
-  for (const id of pool) {
-    const lower = id.toLowerCase();
-    if (!lower.includes("claude") || !hasAlphaWord(lower, role)) continue;
-    const rank = parseTierRank(id);
-    if (!bestRank || betterTierRank(rank, bestRank)) {
-      best = id;
-      bestRank = rank;
-    }
-  }
-  return best;
-}
-
-function fillTiers(
-  f: Form,
-  served: readonly string[],
-  own: readonly string[],
-  open: (role: Role) => boolean,
-): Form {
-  const best = bestServed(served, own);
-  if (!best) return f;
-  const ownChat = own.filter((m) => !NOT_CHAT.test(m));
-  const pool = ownChat.length > 0 ? ownChat : served.filter((m) => !NOT_CHAT.test(m));
-  const named = TIERS.filter((r) => f.models[r].trim() !== "");
+export function withCoreModels(f: Form, core: ClaudeCodeModels): Form {
   const models = { ...f.models };
-  const live: Role[] = [];
   let changed = false;
-  for (const role of named) {
-    if (!open(role)) {
-      if (served.includes(bare(f.models[role]))) live.push(role);
-      continue;
-    }
-    const picked = bestTierModel(role, pool);
-    if (picked) {
-      if (picked !== models[role]) {
-        models[role] = picked;
-        changed = true;
-      }
-      live.push(role);
-    }
-  }
-  const gap = (a: Role, b: Role) => Math.abs(TIERS.indexOf(a) - TIERS.indexOf(b));
-  for (const role of named) {
-    if (live.includes(role) || !open(role)) continue;
-    const near = live.reduce<Role | undefined>(
-      (n, r) => (!n || gap(r, role) < gap(n, role) ? r : n),
-      undefined,
-    );
-    models[role] = near ? bare(models[near]) : best;
-    changed = true;
-  }
-  return changed ? { ...f, models } : f;
-}
-
-export function withServedModels(f: Form, served: readonly string[], own: readonly string[] = []): Form {
-  return fillTiers(f, served, own, (role) => f.models[role].trim() === DEFAULT_MODELS[role]);
-}
-
-export const ALIASES = ["best", "opus", "sonnet", "haiku", "fable", "opusplan"];
-
-export interface Replaced {
-  what: Role | "startup" | "subagent";
-  from: string;
-  to: string;
-}
-
-const serves = (served: readonly string[], model: string) => {
-  const b = bare(model);
-  return b === "" || served.includes(b) || ALIASES.includes(b.toLowerCase());
-};
-
-const suffix = (model: string) => model.trim().slice(bare(model).length);
-
-export function withUnservedReplaced(
-  f: Form,
-  served: readonly string[],
-  own: readonly string[] = [],
-): { form: Form; replaced: Replaced[] } {
-  if (!served.some((m) => !NOT_CHAT.test(m))) return { form: f, replaced: [] };
-  const filled = fillTiers(f, served, own, (role) => !serves(served, f.models[role]));
-  const models = { ...filled.models };
-  const replaced: Replaced[] = [];
   for (const role of ROLES) {
-    if (models[role] !== f.models[role]) {
-      models[role] += suffix(f.models[role]);
-      replaced.push({ what: role, from: f.models[role], to: models[role] });
+    if (core.models[role] !== f.models[role].trim()) {
+      models[role] = core.models[role];
+      changed = true;
     }
   }
-  const instead = (model: string) => {
-    const lower = bare(model).toLowerCase();
-    const tier = TIERS.find((r) => hasAlphaWord(lower, r));
-    return (tier ?? bestServed(served, own) ?? "") + suffix(model);
-  };
-  const keep = (what: "startup" | "subagent", model: string) => {
-    if (serves(served, model)) return model;
-    const to = instead(model);
-    replaced.push({ what, from: model, to });
-    return to;
-  };
-  const startup = keep("startup", f.startup);
-  const subagent = keep("subagent", f.subagent);
-  if (replaced.length === 0) return { form: f, replaced };
-  return { form: { ...f, models, startup, subagent }, replaced };
+  const startup = core.startup_model === f.startup.trim() ? f.startup : core.startup_model;
+  const subagent = core.subagent_model === f.subagent.trim() ? f.subagent : core.subagent_model;
+  if (!changed && startup === f.startup && subagent === f.subagent) return f;
+  return { ...f, models, startup, subagent };
 }
 
 export interface PickerRow {

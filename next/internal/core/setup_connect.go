@@ -458,6 +458,27 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 	return input, chosen, nil, err
 }
 
+func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (management.ClaudeCodeModels, error) {
+	served := c.ServedModels(ctx)
+	choice, err := claudeCodeChoice(settings, modelIDs(served), ownModels("claude-code", served), "")
+	if err != nil {
+		return management.ClaudeCodeModels{}, err
+	}
+	reply := management.ClaudeCodeModels{
+		Models:        map[string]string{},
+		StartupModel:  strings.TrimSpace(choice.startup),
+		SubagentModel: strings.TrimSpace(choice.subagent),
+		Replaced:      choice.changes,
+	}
+	for _, r := range claudeRoles {
+		reply.Models[r] = strings.TrimSpace(choice.models[r])
+	}
+	if choice.preselecting {
+		reply.Preselected = strings.TrimSpace(choice.preselected)
+	}
+	return reply, nil
+}
+
 func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
@@ -797,6 +818,32 @@ func (c *Core) handleConnect(m *server.Management) {
 		}
 		v, err := c.ConnectClient(r.Context(), r.PathValue("id"), label, model)
 		reply(w, v, err)
+	})
+	m.Handle("POST /setup/clients/{id}/models", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Settings json.RawMessage `json:"settings"`
+		}
+		if !respond.ReadOptional(w, r, &req) {
+			return
+		}
+		if len(req.Settings) == 0 {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "settings is missing")
+			return
+		}
+		id, _, err := canonicalTool(r.PathValue("id"))
+		if err == nil && id != "claude-code" {
+			err = &editError{http.StatusNotFound, "not_found", "pluxy chooses models ahead of a connect for claude-code only"}
+		}
+		if err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
+		v, err := c.ClaudeCodeModels(r.Context(), req.Settings)
+		if err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
+		respond.JSON(w, http.StatusOK, v)
 	})
 	m.Handle("POST /setup/clients/{id}/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}

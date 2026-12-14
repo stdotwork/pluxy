@@ -583,6 +583,7 @@ only on `POST /setup/scan`.
 | `POST /setup/switch/back` | Undoes the switch; see [Switch from CLIProxyAPI](#switch-from-cliproxyapi) |
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points a coding tool on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/clients/claude-code/models` | The models core would give Claude Code's tiers, start and subagent for the settings a caller read; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
@@ -903,6 +904,15 @@ back.
   A disconnect before the move puts the old files back the same way. Detection reports such a Pi as
   `needs-update`.
 - A connect again keeps the client key the last connect made, while core still holds it.
+
+`POST /setup/clients/claude-code/models` (`claude` too) tells a caller that reads and writes Claude Code's
+settings itself, as the desktop app does, which models core would put there, and changes nothing. The body is
+`{"settings": {...}}`, what the `pluxy/claude-code` add-on's `preview` reads back (400 `invalid_request`
+without it; 422 `refused`, with the add-on's reason, when its `state` is `refused`; 404 `not_found` for any
+other tool). The reply is `{"models": {"opus", "sonnet", "haiku", "fable"}, "startup_model",
+"subagent_model", "replaced", "preselected"}`: the models a `connect` of that file would write by the rules
+above, `replaced` as in `connect`'s reply (left out when none), and `preselected` (left out when none), the
+Opus model core chose in place of Claude Code's own default names, for a file that is not yet `configured`.
 
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
 it was before the first connect when nobody changed it since (`restored`), else each setting the

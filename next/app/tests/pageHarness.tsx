@@ -435,6 +435,7 @@ export async function mount(
   o: {
     privacy?: boolean;
     testClient?: (id: string, body?: unknown) => unknown;
+    claudeCodeModels?: (settings: unknown) => unknown;
     prefs?: Record<string, string>;
   } = {},
 ) {
@@ -449,6 +450,10 @@ export async function mount(
       }),
       setup: async () => ({ status: 200, body: { found: { clients: found } } }),
       testClient: async (id: string, body?: unknown) => o.testClient?.(id, body),
+      claudeCodeModels: async (settings: unknown) =>
+        o.claudeCodeModels
+          ? { status: 200, body: o.claudeCodeModels(settings) }
+          : { status: 503, body: undefined },
       scanSetup: async () => {
         scans.push(Date.now());
         return { status: 202 };

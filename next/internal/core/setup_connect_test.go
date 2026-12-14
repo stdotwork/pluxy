@@ -1148,3 +1148,47 @@ func TestReconnectClaudeCodeReplacesOnlyTheModelsPluxyDoesNotServe(t *testing.T)
 		t.Errorf("a connect with every model served = %d %+v %s, want nothing replaced and the file unchanged", code, third, body)
 	}
 }
+
+func TestClaudeCodeModelsAnswersWhatConnectWouldPickWithoutTheAddOn(t *testing.T) {
+	h, _ := startManagementCore(t, servingCore)
+	ask := func(tool, body string) (int, management.ClaudeCodeModels, string) {
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tool+"/models", body)
+		var got management.ClaudeCodeModels
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		return rec.Code, got, rec.Body.String()
+	}
+
+	code, got, body := ask("claude-code", `{"settings":{"state":"not-configured"}}`)
+	want := management.ClaudeCodeModels{
+		Models:       map[string]string{"opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "fable": ""},
+		StartupModel: "opus",
+		Preselected:  "claude-sonnet-5-5",
+	}
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("a file Claude Code has not written = %d %s, want %+v", code, body, want)
+	}
+
+	code, got, body = ask("claude", `{"settings":{"state":"configured","opus":"claude-opus-5-5","sonnet":"claude-sonnet-5-5","haiku":"claude-sonnet-5-5","sonnet_1m":true,"startup_model":"claude-opus-5-5 [1m]","subagent_model":"haiku"}}`)
+	want = management.ClaudeCodeModels{
+		Models:        map[string]string{"opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "fable": ""},
+		StartupModel:  "opus [1m]",
+		SubagentModel: "haiku",
+		Replaced: []management.ClientModelChange{
+			{What: "opus", From: "claude-opus-5-5", To: "claude-sonnet-5-5"},
+			{What: "startup", From: "claude-opus-5-5 [1m]", To: "opus [1m]"},
+		},
+	}
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("a configured file naming a model pluxy does not serve = %d %s, want %+v", code, body, want)
+	}
+
+	if code, _, body := ask("claude-code", `{"settings":{"state":"refused","reason":"not ours"}}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, "not ours") {
+		t.Errorf("a refused file = %d %s, want 422 with the reason", code, body)
+	}
+	if code, _, body := ask("claude-code", `{}`); code != http.StatusBadRequest {
+		t.Errorf("no settings = %d %s, want 400", code, body)
+	}
+	if code, _, body := ask("codex", `{"settings":{"state":"not-configured"}}`); code != http.StatusNotFound {
+		t.Errorf("another tool = %d %s, want 404", code, body)
+	}
+}

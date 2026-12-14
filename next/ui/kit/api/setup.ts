@@ -36,6 +36,14 @@ export interface ClientModelChange {
   to: string;
 }
 
+export interface ClaudeCodeModels {
+  models: Record<"opus" | "sonnet" | "haiku" | "fable", string>;
+  startup_model: string;
+  subagent_model: string;
+  replaced?: ClientModelChange[];
+  preselected?: string;
+}
+
 export interface SetupSignIn {
   provider: string;
   from: string;
@@ -243,6 +251,8 @@ export const setupApi = (host: Host) => ({
       Object.keys(body).length > 0 ? body : undefined,
     );
   },
+  claudeCodeModels: (settings: unknown) =>
+    host.call<ClaudeCodeModels>("POST", "/setup/clients/claude-code/models", { settings }),
   useSignIn: (from: string) => host.call<SignInMoved>("POST", `/setup/sign-ins/${one(from)}/use`),
   disconnectClient: (id: string) =>
     host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/disconnect`),

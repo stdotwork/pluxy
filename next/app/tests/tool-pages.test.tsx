@@ -610,6 +610,22 @@ describe("the add-on first", () => {
   });
 });
 
+const coreChose = (
+  models: Partial<Record<"opus" | "sonnet" | "haiku" | "fable", string>>,
+  more: Record<string, unknown> = {},
+) => ({
+  models: {
+    opus: "claude-opus-5-5",
+    sonnet: "claude-sonnet-5-5",
+    haiku: "claude-haiku-5-5",
+    fable: "",
+    ...models,
+  },
+  startup_model: "",
+  subagent_model: "",
+  ...more,
+});
+
 describe("models", () => {
   test("a model pluxy's accounts do not serve has its line, and Connect still writes it", async () => {
     const ch = channel();
@@ -623,16 +639,36 @@ describe("models", () => {
     expect(applies(ch).map((w) => w.input.opus)).toEqual(["claude-opus-9"]);
   });
 
-  test("a file pluxy has not set up starts with the models pluxy serves when Claude Code's own are not served, and Connect writes them", async () => {
+  test("a file pluxy has not set up shows the models core chose when Claude Code's own are not served, and Connect writes them", async () => {
     const ch = channel();
-    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1", "fake-gpt-mini"]);
-    ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
+    const asked: unknown[] = [];
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1", "fake-gpt-mini"], [], {
+      claudeCodeModels: (settings) => {
+        asked.push(settings);
+        return coreChose(
+          { opus: "fake-gpt-mini", sonnet: "fake-gpt-mini", haiku: "fake-gpt-mini" },
+          { startup_model: "opus", preselected: "fake-gpt-mini" },
+        );
+      },
+    });
+    const read = claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" });
+    ch.reads[0]?.answer(read);
     await settle();
+    expect(asked).toEqual([read.settings]);
     expect(page.text()).toContain("start as the nearest model they do serve.");
     expect(page.text()).not.toContain("Your accounts do not offer");
+    expect([page.shown("Opus"), page.shown("Sonnet"), page.shown("Haiku")]).toEqual([
+      "fake-gpt-mini",
+      "fake-gpt-mini",
+      "fake-gpt-mini",
+    ]);
     await page.click("Connect Claude Code");
     const input = applies(ch)[0]?.input;
-    expect([input?.opus, input?.sonnet, input?.haiku]).toEqual(["fake-gpt-1", "fake-gpt-1", "fake-gpt-1"]);
+    expect([input?.opus, input?.sonnet, input?.haiku]).toEqual([
+      "fake-gpt-mini",
+      "fake-gpt-mini",
+      "fake-gpt-mini",
+    ]);
   });
 
   test("a file pluxy has not set up keeps Claude Code's own names when pluxy serves no model, and Connect writes them", async () => {
@@ -651,9 +687,20 @@ describe("models", () => {
     ]);
   });
 
-  test("a file pluxy already set up keeps the models pluxy serves, and Save puts served ones in place of the rest", async () => {
+  test("a file pluxy already set up shows what core replaced, and Save puts those in place of the rest", async () => {
     const ch = channel();
-    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1", "my-sonnet"]);
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1", "my-sonnet"], [], {
+      claudeCodeModels: () =>
+        coreChose(
+          { opus: "my-sonnet", sonnet: "my-sonnet", haiku: "my-sonnet" },
+          {
+            replaced: [
+              { what: "opus", from: "my-opus", to: "my-sonnet" },
+              { what: "haiku", from: "my-haiku", to: "my-sonnet" },
+            ],
+          },
+        ),
+    });
     ch.reads[0]?.answer(
       claudeCode("configured", { opus: "my-opus", sonnet: "my-sonnet", haiku: "my-haiku" }),
     );
@@ -673,6 +720,21 @@ describe("models", () => {
     expect([input?.opus, input?.sonnet, input?.haiku]).toEqual(["my-sonnet", "my-sonnet", "my-sonnet"]);
   });
 
+  test("a file the models are as core would pick shows them as they are, with no notice", async () => {
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, SERVED, [], {
+      claudeCodeModels: () => coreChose({}),
+    });
+    ch.reads[0]?.answer(claudeCode("configured"));
+    await settle();
+    expect(page.text()).not.toContain("which pluxy does not serve");
+    expect([page.shown("Opus"), page.shown("Sonnet"), page.shown("Haiku")]).toEqual([
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+    ]);
+  });
+
   test("a file pluxy already set up keeps its models when pluxy serves none", async () => {
     const ch = channel();
     const page = await mount(() => <ClaudeCodePage />, ch.invoke, []);
@@ -687,7 +749,13 @@ describe("models", () => {
 
   test("Claude Code model pickers offer every served model whatever they hold, and Other model lets a custom name be typed", async () => {
     const ch = channel();
-    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1", "walk-model-2"]);
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1", "walk-model-2"], [], {
+      claudeCodeModels: () =>
+        coreChose(
+          { opus: "walk-model-2", sonnet: "walk-model-2", haiku: "walk-model-2" },
+          { startup_model: "opus" },
+        ),
+    });
     ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
     await settle();
 
@@ -2000,7 +2068,9 @@ describe("intent from address query", () => {
   test("do=connect strips the query, writes once with served models, and shows the Connected note", async () => {
     const replaced = withHash("#/tools/claude-code?do=connect");
     const ch = channel();
-    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["gpt-6.1-sol"]);
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["gpt-6.1-sol"], [], {
+      claudeCodeModels: () => coreChose({ opus: "gpt-6.1-sol", sonnet: "gpt-6.1-sol", haiku: "gpt-6.1-sol" }),
+    });
     expect(replaced).toEqual(["/#/tools/claude-code"]);
     ch.reads[0]?.answer(claudeCode("not-configured"));
     await settle();
