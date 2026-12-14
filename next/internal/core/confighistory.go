@@ -286,7 +286,7 @@ func (c *Core) historyFile(w http.ResponseWriter, r *http.Request) (historyFile,
 	}
 	f, ok := c.history.get(id)
 	if !ok {
-		respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no config revision %d is kept (pluxy config history lists them)", id))
+		respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no config revision %d is kept", id))
 	}
 	return f, ok
 }
