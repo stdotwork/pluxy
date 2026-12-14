@@ -12,6 +12,7 @@ import (
 var (
 	ErrNotStarted     = errors.New("not applied")
 	ErrInvalidInstall = errors.New("invalid install request")
+	ErrInvalidID      = errors.New("invalid package ID")
 	ErrTooManyUploads = errors.New("too many uploads")
 )
 
@@ -37,7 +38,7 @@ func WritePackage(w http.ResponseWriter, v management.Package, err error) {
 	}
 	code, kind := http.StatusInternalServerError, "internal"
 	switch {
-	case errors.Is(err, ErrInvalidInstall):
+	case errors.Is(err, ErrInvalidInstall), errors.Is(err, ErrInvalidID):
 		code, kind = http.StatusBadRequest, "invalid_request"
 	case errors.Is(err, ErrTooManyUploads):
 		code, kind = http.StatusTooManyRequests, "rate_limit"

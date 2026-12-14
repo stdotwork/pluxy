@@ -261,3 +261,21 @@ func TestSettingsRoutingTimeouts(t *testing.T) {
 		t.Errorf("the config file still holds timeouts (%v):\n%s", err, b)
 	}
 }
+
+func TestRemovingAPackageWhoseIDIsNotAnIDIsABadRequest(t *testing.T) {
+	h, _ := startManagementCore(t, managementTestConfig)
+	for _, target := range []string{
+		"/packages/..%2F..%2F/outside.txt",
+		"/packages/..%2F../outside",
+		"/packages/Pub%20lisher/name",
+	} {
+		rec := manageCall(t, h, http.MethodDelete, target, "")
+		if rec.Code != http.StatusBadRequest || errorCodeOf(t, rec) != "invalid_request" {
+			t.Errorf("DELETE %s = %d %s, want 400 invalid_request", target, rec.Code, rec.Body)
+		}
+	}
+	rec := manageCall(t, h, http.MethodDelete, "/packages/acme/none", "")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("DELETE of a valid ID that is not installed = %d %s, want 404", rec.Code, rec.Body)
+	}
+}

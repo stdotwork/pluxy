@@ -60,8 +60,23 @@ func TestQuotaKeyReadsQuotaOnly(t *testing.T) {
 			t.Errorf("GET %s with %q: %d, want 401", QuotaPath, key, rec.Code)
 		}
 	}
-	if rec := quotaRequest(reading, http.MethodPost, QuotaPath, quotaTestQuotaKey, "{}", false); rec.Code == http.StatusOK {
-		t.Errorf("POST %s: %d", QuotaPath, rec.Code)
+	rec := quotaRequest(reading, http.MethodGet, QuotaPath, quotaTestClientKey, "", false)
+	if msg := errorMessage(t, rec); !strings.Contains(msg, "quota key") || !strings.Contains(msg, "pluxy key quota add") {
+		t.Errorf("a client key on %s was told %q, want it to name the quota key and pluxy key quota add", QuotaPath, msg)
+	}
+	if got := rec.Header().Get("X-Should-Retry"); got != "false" {
+		t.Errorf("a client key on %s: X-Should-Retry = %q, want false", QuotaPath, got)
+	}
+	rec = quotaRequest(reading, http.MethodGet, QuotaPath, "pq-wrong", "", false)
+	if msg := errorMessage(t, rec); msg != "missing or invalid API key" {
+		t.Errorf("a wrong key on %s was told %q", QuotaPath, msg)
+	}
+	rec = quotaRequest(reading, http.MethodPost, QuotaPath, quotaTestQuotaKey, "{}", false)
+	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Errorf("POST %s: %d %q %s, want 405 with Allow and a JSON body", QuotaPath, rec.Code, rec.Header(), rec.Body)
+	}
+	if msg := errorMessage(t, rec); msg != QuotaPath+" takes GET, not POST" {
+		t.Errorf("POST %s was told %q", QuotaPath, msg)
 	}
 
 	h := testHandler(t, cfg, hello)
@@ -193,4 +208,17 @@ func TestClientKeyGuessesOnQuotaRouteCountThere(t *testing.T) {
 	if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusTooManyRequests {
 		t.Errorf("quota key after %d client keys on the quota route: %d, want 429", lockoutFailures, w.Code)
 	}
+}
+
+func errorMessage(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("reply %q is not an error body: %v", rec.Body, err)
+	}
+	return body.Error.Message
 }

@@ -111,7 +111,7 @@ func codexConnectInput(settings json.RawMessage, createFolder any, served []conn
 	switch {
 	case model != "":
 		if !slices.Contains(all, model) {
-			return nil, fmt.Errorf("pluxy does not serve %s", model)
+			return nil, fmt.Errorf("pluxy does not serve %s: pluxy model list shows the models it serves", model)
 		}
 	case rb.Model != nil && (slices.Contains(slugs, strings.TrimSpace(*rb.Model)) || slices.Contains(all, strings.TrimSpace(*rb.Model))):
 		model = strings.TrimSpace(*rb.Model)
