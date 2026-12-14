@@ -578,6 +578,21 @@ test("limitTitle keeps scoped labels and isBalanceLimit formats USD credits with
   expect(balanceLabel(credit)).toEqual({ title: "Monthly credits", value: "$42.10 left" });
 });
 
+test("a balance in another unit, such as Codex credits, shows its amount and unit", () => {
+  const credits: QuotaLimit = {
+    id: "credits",
+    label: "Credit balance",
+    remaining: 12.5,
+    unit: "credits",
+    paid: true,
+  };
+  expect(isBalanceLimit(credits)).toBe(true);
+  expect(balanceLabel(credits)).toEqual({ title: "Credit balance", value: "12.5 credits left" });
+  expect(balanceLabel({ id: "tokens", remaining: 1200, unit: "tokens" }).value).toBe("1,200 tokens left");
+  expect(isBalanceLimit({ id: "w", remaining: 3, unit: "credits", window_seconds: 3600 })).toBe(false);
+  expect(isBalanceLimit({ id: "c", remaining: 3, limit: 10, unit: "credits" })).toBe(false);
+});
+
 test("the page renders the header mark, plan pill, full-width limits with pace and resets, and balance", async () => {
   const now = Date.now();
   const fiveH = 5 * 3600;
