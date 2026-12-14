@@ -701,7 +701,7 @@ back.
   valid UTF-8, no control characters, else 400 `invalid_request`). For Claude Code, `model` is the
   model it starts with (its `model` setting); the models of its Opus, Sonnet, Haiku and Fable roles are
   not changed by it. Without `model`, the tool keeps the models it has, and a tool not yet pointed at
-  pluxy gets Claude Code's own models; for each role whose model core does not serve, it takes the
+  pluxy (its file names no address, or another one, such as another proxy's) gets Claude Code's own models; for each role whose model core does not serve, it takes the
   nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
   tie), or, when it serves none of Claude Code's, the best match (see `model` of the paste call above). A model
   the settings file already names is kept unless `model` asks for another. For Codex, `model` is any
