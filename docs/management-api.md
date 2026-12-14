@@ -646,8 +646,9 @@ by the config file's path.
 account kind such as Claude or Codex) is pointed to by its tool being installed or by a sign-in found
 there (`~/.claude/.credentials.json` or `~/.codex/auth.json`); `because` says which ("Claude Code is
 installed and signed in on this computer", "Claude Code is installed on this computer" or "Claude Code
-is signed in on this computer"). A pick that sets up a tool is pointed to by the tool being installed
-(unless that tool's config is in state `refused`). A machine where nothing was found gets the same list
+is signed in on this computer"). A pick that sets up a tool, the add-on of any of the twelve tools
+`connect` takes, is pointed to by the tool being installed (unless that tool's config is in state
+`refused`). A machine where nothing was found gets the same list
 with nothing suggested.
 
 A provider pick the person passed over has `declined: true` and `suggested: false`, and no `because`.
@@ -770,7 +771,7 @@ back.
   422 `refused` ("add an account first"), before anything is written.
 - The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
   `codex` `~/.codex/config.toml` and `~/.codex/auth.json`, `opencode` `~/.config/opencode/opencode.jsonc` (or
-  `.json`), `pi` `~/.pi/agent` (`cliproxyapi.json`, `settings.json`, `cliproxyapi-models.json`), `omp`
+  `.json`), `pi` `~/.pi/agent` (`pluxy.json`, `settings.json`, `pluxy-models.json`, and pluxy's Pi plugin in `pluxy-provider`), `omp`
   `~/.omp/agent` (`models.yml`, `config.yml`), `hermes` `~/.hermes/config.yaml` (the active profile's
   folder when one is chosen), `grok-build` `~/.grok/config.toml`, `gemini-cli` `~/.gemini/.env` (its address, key and
   model as `GOOGLE_GEMINI_BASE_URL`, `GEMINI_API_KEY` and `GEMINI_MODEL`) and `~/.gemini/settings.json` (the API key sign-in), `aider`
@@ -779,7 +780,9 @@ back.
   `claude_desktop_config.json` and gateway profile in `~/.config/Claude-3p` (the folders of macOS and
   Windows in `found.clients[].config`). When the tool's folder does not exist yet (the tool has not
   run on the machine), its add-on makes it, private to the user. Every other setting in the file stays as written;
-  settings that would send another credential are taken out.
+  settings that would send another credential are taken out. A file connect writes is readable by its
+  owner only, since it holds the key; disconnect gives it back the mode it had before, unless it was
+  given another mode since.
 - Codex keeps its built-in provider, so its earlier conversations stay listed and can be resumed:
   the connect sets `openai_base_url` to core's address and the model in `config.toml`, and turns
   `auth.json` to API-key mode with the tool's client key, keeping the ChatGPT sign-in it holds there
@@ -837,13 +840,23 @@ back.
   when core cannot carry it over yet (the add-on cannot be installed or run, or the file the earlier
   pluxy kept is not one the add-on handles now); the record stays as it was, and core tries again at
   its next start.
+- Pi connected by an earlier pluxy, under the names it used then (`cliproxyapi.json`,
+  `cliproxyapi-models.json`, the provider `cliproxyapi` and the plugin folder
+  `pluxy-cliproxyapi-provider`), moves to pluxy's names when core starts, once the add-on that comes
+  with this core is installed, and at its next connect if that comes first: the add-on puts the old
+  files back as they were before that connect (a file the connect made goes), removes the old plugin
+  folder, and connects again with the same model and client key. `files` names both: the new files
+  (`created` or `changed`) and the old ones (`removed`, or `restored` when the file was there before).
+  A disconnect before the move puts the old files back the same way. Detection reports such a Pi as
+  `needs-update`.
 - A connect again keeps the client key the last connect made, while core still holds it.
 
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
 it was before the first connect when nobody changed it since (`restored`), else each setting the
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
 The client key the connect made goes too, unless another connected tool sends it or it is the last
-client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back, and
+client key. 409 `conflict` when core did not connect the tool, so it has nothing to undo (the message
+says so, and, for a tool pointed at core by hand, which file to change to stop that), and
 when the add-on keeps no copy of the files as they were (its state was lost or is for other files):
 core then stops counting the tool as connected and
 changes no file, and the client key stays until it is removed. Change the file by hand before
@@ -854,7 +867,7 @@ The reply to connect and disconnect has:
 | Member | Meaning |
 | --- | --- |
 | `client` | The tool as `found.clients` lists it, read again |
-| `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect; `restored`, `merged`, `removed` or `unchanged` for a disconnect |
+| `files` | Each file: `path` from the home folder, and `change`: `created`, `changed` or `unchanged` for a connect (and `removed` or `restored` for a file a connect moved Pi away from); `restored`, `merged`, `removed` or `unchanged` for a disconnect |
 | `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
 | `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with; for Claude Desktop, the first it lists); left out on disconnect |

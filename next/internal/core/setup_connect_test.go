@@ -778,7 +778,7 @@ func TestDisconnectWithNothingToPutBack(t *testing.T) {
 	if keys := clientKeys(t, h); len(keys) != 2 {
 		t.Errorf("client keys = %+v, want the key the file still sends kept", keys)
 	}
-	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusConflict || !strings.Contains(body, "did not connect") {
+	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusConflict || !strings.Contains(body, "pluxy has nothing to undo for Claude Code") {
 		t.Errorf("disconnect again = %d %s", code, body)
 	}
 }

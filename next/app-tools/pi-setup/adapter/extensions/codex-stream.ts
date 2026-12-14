@@ -1,17 +1,3 @@
-/**
- * Load a patched openai-codex-responses implementation for CLIProxyAPI.
- *
- * Differences from stock pi-ai:
- * - extractAccountId never throws; plain API keys are allowed
- * - chatgpt-account-id header is omitted when account id is unavailable
- * - provider id(s) are added to CODEX_TOOL_CALL_PROVIDERS for tool-call id handling
- * - model/message api id uses cliproxyapi-codex-responses
- *
- * The patched module is derived at runtime from the installed
- * @earendil-works/pi-ai openai-codex-responses implementation so we track
- * upstream protocol fixes without vendoring 1200+ lines.
- */
-
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
@@ -21,9 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Api, AssistantMessageEventStream, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { getPackageDir } from "@earendil-works/pi-coding-agent";
 
-export const CLIPROXYAPI_CODEX_API = "cliproxyapi-codex-responses" as const;
+export const PLUXY_CODEX_API = "pluxy-codex-responses" as const;
 
-export type CliproxyCodexStreamSimple = (
+export type PluxyCodexStreamSimple = (
 	model: Model<Api>,
 	context: Context,
 	options?: SimpleStreamOptions,
@@ -31,16 +17,16 @@ export type CliproxyCodexStreamSimple = (
 
 export type CloseCodexWebSocketSessions = (sessionId?: string) => void;
 
-export type CliproxyCodexStreams = {
-	streamSimple: CliproxyCodexStreamSimple;
-	stream: CliproxyCodexStreamSimple;
-	rawStreamSimple: CliproxyCodexStreamSimple;
-	rawStream: CliproxyCodexStreamSimple;
-	api: typeof CLIPROXYAPI_CODEX_API;
+export type PluxyCodexStreams = {
+	streamSimple: PluxyCodexStreamSimple;
+	stream: PluxyCodexStreamSimple;
+	rawStreamSimple: PluxyCodexStreamSimple;
+	rawStream: PluxyCodexStreamSimple;
+	api: typeof PLUXY_CODEX_API;
 	closeOpenAICodexWebSocketSessions: CloseCodexWebSocketSessions;
 };
 
-export interface CliproxyCodexStreamOptions {
+export interface PluxyCodexStreamOptions {
 	shouldUseFast?: (model: Model<Api>) => boolean;
 }
 
@@ -216,9 +202,9 @@ export async function applyFastPayloadHook(
 }
 
 export function wrapStreamSimpleForFast(
-	streamSimple: CliproxyCodexStreamSimple,
+	streamSimple: PluxyCodexStreamSimple,
 	shouldUseFast?: (model: Model<Api>) => boolean,
-): CliproxyCodexStreamSimple {
+): PluxyCodexStreamSimple {
 	return (model, context, streamOptions) => {
 		if (!shouldUseFast?.(model)) {
 			return streamSimple(model, context, streamOptions);
@@ -231,7 +217,7 @@ export function wrapStreamSimpleForFast(
 }
 
 const EXTRACT_ACCOUNT_ID_PATCH = `function extractAccountId(token) {
-    // CLIProxyAPI accepts plain API keys as well as ChatGPT JWTs.
+    // pluxy accepts plain API keys as well as ChatGPT JWTs.
     // Never throw: missing account id simply means no chatgpt-account-id header.
     try {
         const parts = token.split(".");
@@ -970,7 +956,7 @@ function patchWebSocketTransport(source: string): string {
 	return source
 		.replace(
 			transportDefinition,
-			'const transport = (process.env.CLIPROXYAPI_TRANSPORT || options?.transport || "auto");\n            options = options ? { ...options, transport } : { transport };',
+			'const transport = (process.env.PLUXY_PI_TRANSPORT || options?.transport || "auto");\n            options = options ? { ...options, transport } : { transport };',
 		)
 		.replace(
 			retryVariables,
@@ -1008,7 +994,7 @@ function patchWebSocketTransport(source: string): string {
 		)
 		.replace(
 			idleTtlDefinition,
-			'const SESSION_WEBSOCKET_CACHE_TTL_MS = (() => { const raw = Number.parseInt(process.env.CLIPROXYAPI_WS_IDLE_TTL_MS || "", 10); return Number.isFinite(raw) && raw > 0 && raw <= 2147483647 ? raw : 30 * 60 * 1000; })();',
+			'const SESSION_WEBSOCKET_CACHE_TTL_MS = (() => { const raw = Number.parseInt(process.env.PLUXY_PI_WS_IDLE_TTL_MS || "", 10); return Number.isFinite(raw) && raw > 0 && raw <= 2147483647 ? raw : 30 * 60 * 1000; })();',
 		);
 }
 
@@ -1048,10 +1034,8 @@ export function patchCodexSource(source: string, providerIds: string[], options:
 	);
 
 	// Keep assistant message api metadata aligned with the registered custom api id.
-	src = src.replaceAll(`api: "openai-codex-responses"`, `api: ${JSON.stringify(CLIPROXYAPI_CODEX_API)}`);
+	src = src.replaceAll(`api: "openai-codex-responses"`, `api: ${JSON.stringify(PLUXY_CODEX_API)}`);
 
-	// CLIProxyAPI prefers a persistent WebSocket transport. Reconnect before the
-	// response starts, and gracefully fall back to SSE if retries are exhausted.
 	// Cache-preserving thinking level changes (pi 1.3.0 openai-responses parity).
 	// Requires a shared converter that honors configurationUpdateEffort; skipped
 	// when the source already implements the resolver with upstream wiring.
@@ -1342,10 +1326,10 @@ export function resolveOriginalCodexModulePath(options: ResolveOriginalCodexModu
 	throw new Error(`Cannot resolve openai-codex-responses.js (tried: ${candidates.join(", ") || "none"})`);
 }
 
-export async function loadCliproxyCodexStreams(
-	providerIds: string[] = ["cliproxyapi"],
-	options: CliproxyCodexStreamOptions = {},
-): Promise<CliproxyCodexStreams> {
+export async function loadPluxyCodexStreams(
+	providerIds: string[] = ["pluxy"],
+	options: PluxyCodexStreamOptions = {},
+): Promise<PluxyCodexStreams> {
 	const { path: originalPath } = resolveOriginalCodexModulePath();
 	const originalSource = readFileSync(originalPath, "utf8");
 
@@ -1379,8 +1363,8 @@ export async function loadCliproxyCodexStreams(
 	}
 
 	const mod = (await import(pathToFileURL(outPath).href)) as {
-		streamSimple: CliproxyCodexStreamSimple;
-		stream: CliproxyCodexStreamSimple;
+		streamSimple: PluxyCodexStreamSimple;
+		stream: PluxyCodexStreamSimple;
 		closeOpenAICodexWebSocketSessions?: CloseCodexWebSocketSessions;
 	};
 
@@ -1395,7 +1379,7 @@ export async function loadCliproxyCodexStreams(
 			? mod.closeOpenAICodexWebSocketSessions
 			: () => {
 					console.warn(
-						"[pi-cliproxyapi-provider] patched openai-codex-responses module is missing closeOpenAICodexWebSocketSessions export",
+						"[pluxy-pi-provider] patched openai-codex-responses module is missing closeOpenAICodexWebSocketSessions export",
 					);
 				};
 
@@ -1428,10 +1412,10 @@ export async function loadCliproxyCodexStreams(
 		};
 	};
 
-	const adaptedStreamSimple: CliproxyCodexStreamSimple = (model, context, streamOptions) => {
+	const adaptedStreamSimple: PluxyCodexStreamSimple = (model, context, streamOptions) => {
 		return mod.streamSimple(adaptModel(model), adaptContext(context), adaptOptions(streamOptions));
 	};
-	const adaptedStream: CliproxyCodexStreamSimple = (model, context, streamOptions) => {
+	const adaptedStream: PluxyCodexStreamSimple = (model, context, streamOptions) => {
 		return mod.stream(adaptModel(model), adaptContext(context), adaptOptions(streamOptions));
 	};
 
@@ -1439,7 +1423,7 @@ export async function loadCliproxyCodexStreams(
 	const stream = wrapStreamSimpleForFast(adaptedStream, options.shouldUseFast);
 
 	return {
-		api: CLIPROXYAPI_CODEX_API,
+		api: PLUXY_CODEX_API,
 		streamSimple,
 		stream,
 		rawStreamSimple: adaptedStreamSimple,

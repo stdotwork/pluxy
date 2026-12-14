@@ -154,8 +154,9 @@ func TestInspectClientStates(t *testing.T) {
 	})
 
 	t.Run("pi", func(t *testing.T) {
-		const settings, cfg, marker = ".pi/agent/settings.json", ".pi/agent/cliproxyapi.json", ".pi/agent/pluxy-cliproxyapi-provider/.pluxy-adapter.json"
-		const registered = `{"packages": ["./pluxy-cliproxyapi-provider"], "defaultProvider": "cliproxyapi", "defaultModel": "gpt-6.1-sol"}`
+		const settings, cfg, marker = ".pi/agent/settings.json", ".pi/agent/pluxy.json", ".pi/agent/pluxy-provider/.pluxy-adapter.json"
+		const registered = `{"packages": ["./pluxy-provider"], "defaultProvider": "pluxy", "defaultModel": "gpt-6.1-sol"}`
+		const oldNames = `{"packages": ["./pluxy-cliproxyapi-provider"], "defaultProvider": "cliproxyapi", "defaultModel": "gpt-6.1-sol"}`
 		run(t, inspectPi, []step{
 			{"no files", nil, nc},
 			{"adapter not listed", map[string]string{settings: `{"packages": ["npm:other"]}`}, nc},
@@ -169,6 +170,7 @@ func TestInspectClientStates(t *testing.T) {
 			{"empty settings file", map[string]string{settings: " "}, ref},
 			{"byte-order mark", map[string]string{settings: "\xEF\xBB\xBF" + registered}, ref},
 			{"key not text", map[string]string{settings: registered, cfg: `{"apiKey": 1}`}, ref},
+			{"set up under the names an earlier pluxy gave it", map[string]string{settings: oldNames, cfg: `{}`, ".pi/agent/cliproxyapi.json": `{"baseUrl": "http://127.0.0.1:8317", "apiKey": "sk"}`}, nu},
 		})
 	})
 
@@ -1420,5 +1422,21 @@ func TestSetupPools(t *testing.T) {
 	}
 	if got := setupPools(nil); got == nil || len(got) != 0 {
 		t.Errorf("no accounts: pools = %#v, want an empty list", got)
+	}
+}
+
+func TestSetupOffersTheAddOnOfEveryToolItFinds(t *testing.T) {
+	for _, id := range connectableTools() {
+		pkg := clientPackages[id]
+		if !slices.Contains(packages.SetupPickOrder, pkg) {
+			t.Errorf("%s, the add-on that connects %s, is not a setup pick", pkg, id)
+		}
+		regs := []management.Registry{{Packages: []management.RegistryPackage{{ID: pkg, Kind: "client", Tier: "pick", Suggest: []string{packages.SuggestSetup}, Title: pkg, Summary: pkg}}}}
+		picks := buildSetupPicks(regs, packages.State{}, management.SetupFound{
+			Clients: []management.SetupClient{{ID: id, Installed: true, State: management.ClientStateNotConfigured}},
+		}, nil)
+		if len(picks) != 1 || !picks[0].Suggested || !strings.HasSuffix(picks[0].Because, " is installed on this computer") {
+			t.Errorf("setup with %s found = %+v, want %s suggested", id, picks, pkg)
+		}
 	}
 }

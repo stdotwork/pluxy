@@ -1,6 +1,6 @@
 import { type Api, type AssistantMessage, createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
 import { type ExtensionAPI, SettingsManager } from "@earendil-works/pi-coding-agent";
-import type { CliproxyCodexStreamSimple, CloseCodexWebSocketSessions } from "./codex-stream.ts";
+import type { PluxyCodexStreamSimple, CloseCodexWebSocketSessions } from "./codex-stream.ts";
 
 export const PROACTIVE_COMPACTION_ERROR_PREFIX = "context_length_exceeded: proactive compaction threshold reached";
 
@@ -199,9 +199,6 @@ export class ProactiveCompactionController {
 
 		pi.on("session_compact", (_event, ctx) => {
 			this.pending = undefined;
-			// CLIProxyAPI binds server-side Codex context to the WebSocket. Compaction
-			// only rewrites the client message list, so reuse would keep cacheRead high
-			// and retrigger proactive compaction on a now-small session.
 			this.resetWebSocketSession(resolveCompactionSessionId(ctx));
 		});
 
@@ -255,7 +252,7 @@ export class ProactiveCompactionController {
 		return current ?? this.cachedCompactionSettings;
 	}
 
-	wrapStreamSimple(streamSimple: CliproxyCodexStreamSimple): CliproxyCodexStreamSimple {
+	wrapStreamSimple(streamSimple: PluxyCodexStreamSimple): PluxyCodexStreamSimple {
 		return (model, context, options) => {
 			const pending = this.pending;
 			if (!pending || pending.modelKey !== this.modelKey(model)) {
@@ -276,7 +273,7 @@ export class ProactiveCompactionController {
 			this.closeWebSocketSessions(sessionId);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			console.warn(`[pi-cliproxyapi-provider] failed to close Codex WebSocket for session ${sessionId}: ${message}`);
+			console.warn(`[pluxy-pi-provider] failed to close Codex WebSocket for session ${sessionId}: ${message}`);
 		}
 	}
 
