@@ -854,7 +854,8 @@ back.
 it was before the first connect when nobody changed it since (`restored`), else each setting the
 connect changed, keeping the changes made since (`merged`); a file the connect made goes (`removed`).
 The client key the connect made goes too, unless another connected tool sends it or it is the last
-client key. 409 `conflict` when core did not connect the tool, so it keeps nothing to put back, and
+client key. 409 `conflict` when core did not connect the tool, so it has nothing to undo (the message
+says so, and, for a tool pointed at core by hand, which file to change to stop that), and
 when the add-on keeps no copy of the files as they were (its state was lost or is for other files):
 core then stops counting the tool as connected and
 changes no file, and the client key stays until it is removed. Change the file by hand before
