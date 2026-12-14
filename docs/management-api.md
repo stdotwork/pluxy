@@ -1057,8 +1057,9 @@ settings file, so the client key never leaves core.
   picks the best match as `GET /setup/clients/{tool}/paste` does. When no model can be chosen: 422
   `invalid_request`.
 - **Request.** `claude-code` and `claude-desktop` call `POST /v1/messages` (`api`: `messages`);
-  `codex` calls `POST /v1/responses` (`api`: `responses`); every other tool calls
-  `POST /v1/chat/completions` (`api`: `chat`). The test has a 60-second limit and ends when the
+  `codex`, `pi`, `omp` and `grok-build`, which speak the Responses API, call `POST /v1/responses`
+  (`api`: `responses`); `gemini-cli` calls `POST /v1beta/models/{model}:generateContent` (`api`:
+  `gemini`); every other tool calls `POST /v1/chat/completions` (`api`: `chat`). The test has a 60-second limit and ends when the
   management call is cancelled.
 
 Replies 200 `{"result": {...}}` whether the test request succeeded or not:
@@ -1067,7 +1068,7 @@ Replies 200 `{"result": {...}}` whether the test request succeeded or not:
 | --- | --- |
 | `ok` | True when the client API answered with a 2xx HTTP status |
 | `tool` | The tool's canonical ID |
-| `api` | `messages`, `responses` or `chat` |
+| `api` | `messages`, `responses`, `gemini` or `chat` |
 | `model` | The model asked for |
 | `served_model` | The model that answered, when core knows it |
 | `provider` | The AI service that answered, when routing chose one |

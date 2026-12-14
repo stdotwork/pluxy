@@ -70,7 +70,7 @@ func toolTestRequestSpec(id, model string) (api, endpoint string, body []byte, e
 			"max_tokens": toolTestMaxTokens,
 			"messages":   []map[string]string{{"role": "user", "content": toolTestPrompt}},
 		}
-	case "codex":
+	case "codex", "pi", "omp", "grok-build":
 		api, endpoint = "responses", "/v1/responses"
 		payload = map[string]any{
 			"model":             model,

@@ -82,6 +82,10 @@ func TestToolTestWithKeyIDAndAPIFormats(t *testing.T) {
 	}{
 		{"opencode", "opencode", "chat", "gpt-6.1-codex"},
 		{"codex", "codex", "responses", "gpt-6.1-codex"},
+		{"pi", "pi", "responses", "gpt-6.1-codex"},
+		{"omp", "omp", "responses", "gpt-6.1-codex"},
+		{"grok-build", "grok-build", "responses", "gpt-6.1-codex"},
+		{"hermes", "hermes", "chat", "gpt-6.1-codex"},
 		{"claude", "claude-code", "messages", "claude-sonnet-5-5"},
 	} {
 		reqBody, _ := json.Marshal(management.ClientTestRequest{KeyID: keys[0].ID})
