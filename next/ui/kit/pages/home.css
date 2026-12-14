@@ -90,6 +90,34 @@
     background: var(--px-tone-bad);
   }
 
+  .home-flight {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--b-s) calc(var(--b-s) * 3);
+  }
+
+  .home-flight-title {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    font-weight: inherit;
+  }
+
+  .home-flight-line,
+  .home-flight-by {
+    margin: 0;
+  }
+
+  .home-flight-by {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .home-flight-count {
+    font-weight: 600;
+  }
+
   .home-status-text {
     display: grid;
     gap: var(--b-s);

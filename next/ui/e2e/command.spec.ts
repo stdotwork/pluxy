@@ -156,6 +156,7 @@ test("with nothing typed it offers the destinations and the actions", async ({ p
     "Copy address for tools",
     "Add an account",
     "Refresh this page",
+    "Show keyboard shortcuts",
     "Switch to dark appearance",
   ]);
   await expect(menu(page).getByRole("group", { name: "Pages" })).toBeVisible();
@@ -413,4 +414,33 @@ test("a very long account name stays inside the menu", async ({ page }) => {
     .locator('[data-part="command-list"]')
     .evaluate((el) => el.scrollWidth > el.clientWidth);
   expect(list).toBe(false);
+});
+
+const shortcuts = (page: Page) => page.getByRole("dialog", { name: "Keyboard shortcuts" });
+
+test("? lists the keyboard shortcuts, Escape closes it, and typing a ? in a field does not open it", async ({
+  page,
+}) => {
+  await page.keyboard.press("?");
+  await expect(shortcuts(page)).toBeVisible();
+  await expect(shortcuts(page)).toContainText("Search pluxy and run actions");
+  await expect(shortcuts(page).locator('[data-shortcut="place:requests"]')).toContainText(
+    "Go to RequestsGthenR",
+  );
+  await page.keyboard.press("Escape");
+  await expect(shortcuts(page)).toHaveCount(0);
+  await field(page).click();
+  await input(page).fill("?");
+  await expect(shortcuts(page)).toHaveCount(0);
+  await expect(menu(page)).toBeVisible();
+});
+
+test("the menu has Show keyboard shortcuts, which opens the same list", async ({ page }) => {
+  await open(page);
+  await input(page).fill("shortcuts");
+  await expect(rows(page).first()).toContainText("Show keyboard shortcuts");
+  await page.keyboard.press("Enter");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(shortcuts(page)).toBeVisible();
+  await expect(shortcuts(page).locator('[data-shortcut="menu"]')).toContainText("CtrlK");
 });

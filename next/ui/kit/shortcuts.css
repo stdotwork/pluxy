@@ -1,0 +1,48 @@
+@layer kit {
+  .shortcuts {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    margin: 0;
+  }
+
+  .shortcuts-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--s) * 4);
+  }
+
+  .shortcuts-row dt {
+    min-width: 0;
+  }
+
+  .shortcuts-row dd {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+    margin: 0;
+  }
+
+  .shortcuts-row dd > span {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .shortcuts kbd {
+    min-width: 18px;
+    padding: calc(var(--s) * 0.75) calc(var(--s) * 1.25);
+    border-radius: var(--r-chip);
+    background: color-mix(in srgb, var(--px-color-text) 8%, transparent);
+    font: inherit;
+    font-size: var(--px-font-size-label);
+    line-height: 1;
+    text-align: center;
+  }
+
+  .shortcuts-then {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+}

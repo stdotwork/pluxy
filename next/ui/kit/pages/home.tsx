@@ -41,6 +41,7 @@ import {
   weekStart,
 } from "./home.helpers";
 import { Activity } from "./homeActivity";
+import { InFlightNow } from "./homeInFlight";
 import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
 import { StaleToolsNotice } from "./network";
 import { NotSignedIn, notSignedIn } from "./notSignedIn";
@@ -540,6 +541,13 @@ export function HomePage() {
           stale={settings?.stale_clients ?? []}
           address={settings?.listen ?? ""}
           onUpdated={readSettings}
+        />
+        <InFlightNow
+          keys={keys}
+          packages={packages}
+          accounts={list}
+          refreshed={refreshed}
+          pollMs={HOME_POLL_MS}
         />
         <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
         <NotSignedIn services={notSignedIn(packages, list)} />

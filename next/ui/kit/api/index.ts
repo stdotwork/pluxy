@@ -10,6 +10,7 @@ import { packagesApi } from "./packages";
 import { piecesApi } from "./pieces";
 import { quotaApi } from "./quota";
 import { quotaSourceApi } from "./quotaSource";
+import { requestsApi } from "./requests";
 import { routeApi } from "./route";
 import { settingsApi } from "./settings";
 import { setupApi } from "./setup";
@@ -30,6 +31,7 @@ export * from "./packages";
 export * from "./pieces";
 export * from "./quota";
 export * from "./quotaSource";
+export * from "./requests";
 export * from "./route";
 export * from "./settings";
 export * from "./setup";
@@ -50,6 +52,7 @@ export const api = (host: Host) => ({
   ...piecesApi(host),
   ...quotaApi(host),
   ...quotaSourceApi(host),
+  ...requestsApi(host),
   ...routeApi(host),
   ...extensionsApi(host),
   ...loginsApi(host),

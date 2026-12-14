@@ -31,16 +31,18 @@ import {
   type Filters,
   filtersOf,
   hasFilters,
-  NO_FILTERS,
+  matchesSearch,
   type Picked,
   queryOf,
   readDownTo,
   readNewest,
   SAVE_LIMIT,
+  searchOf,
   shortCount,
   traceMode,
   useAddressQuery,
   whyOf,
+  withSearch,
 } from "./activity";
 import { FilterChip, FilterMenu, WordChip } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
@@ -52,6 +54,11 @@ const t = strings("requests", {
   save: "Save as spreadsheet",
   showOlder: "Show older",
   clearFilters: "Clear filters",
+  find: "Search requests",
+  clearSearch: "Clear search",
+  findPlaceholder: "Search requests",
+  noFound: "No loaded request matches “{search}”.",
+  searchLoaded: "Searching the {count} newest requests loaded. Show older to search further.",
   which: "Which requests",
   all: "All",
   failed: "Failed",
@@ -147,6 +154,7 @@ export function RequestsPage() {
   const [query, setQuery] = useAddressQuery();
   const filters = filtersOf(query);
   const trace = query.get("trace") ?? "";
+  const search = searchOf(query);
   const key = queryOf(filters, trace);
   const accounts = useLoad(api.accounts);
   const keys = useLoad(api.clientKeys);
@@ -245,7 +253,8 @@ export function RequestsPage() {
   }, [stamp]);
 
   const shown = list && list.key === key ? list : undefined;
-  const setFilters = (next: Filters) => setQuery(queryOf(next));
+  const setFilters = (next: Filters) => setQuery(withSearch(queryOf(next), search));
+  const setSearch = (next: string) => setQuery(withSearch(queryOf(filters), next));
   const refresh = () => {
     setRevision((n) => n + 1);
     accounts.reload();
@@ -346,7 +355,24 @@ export function RequestsPage() {
   const reasons = seen ? reasonCounts(seen) : [];
   if (filters.reason && !reasons.some((r) => r.group === filters.reason))
     reasons.push({ group: filters.reason, count: 0 });
-  const subscriptionCosts = shown?.rows.some((e) => requestCost(e).kind === "subscription") ?? false;
+  const found = (e: UsageEvent) =>
+    matchesSearch(
+      e,
+      search,
+      {
+        model: p.text(e.model),
+        account: e.account ? naming.byId(e.account, e.account_name) : undefined,
+        source: requestSource({
+          event: e,
+          keys: keys.data?.keys,
+          packages: packages.data?.packages,
+          mask: p.id,
+        })?.name,
+      },
+      providerName,
+    );
+  const matching = shown ? shown.rows.filter(found) : [];
+  const subscriptionCosts = matching.some((e) => requestCost(e).kind === "subscription");
 
   const table = (rows: UsageEvent[]) => (
     <TableFrame>
@@ -416,7 +442,7 @@ export function RequestsPage() {
         return (
           <>
             {stale}
-            <Empty onClear={() => setFilters(NO_FILTERS)}>{t("noMatch")}</Empty>
+            <Empty onClear={() => setQuery("")}>{t("noMatch")}</Empty>
           </>
         );
       const counted = (summary.data?.total_requests ?? 0) > 0;
@@ -435,6 +461,23 @@ export function RequestsPage() {
         </>
       );
     }
+    if (matching.length === 0 && search.trim() !== "") {
+      return (
+        <>
+          {stale}
+          <Empty onClear={() => setSearch("")} clearLabel={t("clearSearch")}>
+            {t("noFound", { search: search.trim() })}
+          </Empty>
+          {shown.more && (
+            <p class="activity-end">
+              <Button onClick={showOlder} busy={older}>
+                {t("showOlder")}
+              </Button>
+            </p>
+          )}
+        </>
+      );
+    }
     return (
       <>
         {stale}
@@ -443,7 +486,10 @@ export function RequestsPage() {
           list={
             <div class="activity-list">
               {subscriptionCosts && <p class="req-cost-note">{t("costNote")}</p>}
-              {table(shown.rows)}
+              {table(matching)}
+              {search.trim() !== "" && shown.more && (
+                <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
+              )}
               <p class="activity-end">
                 {shown.more ? (
                   <Button onClick={showOlder} busy={older}>
@@ -452,7 +498,9 @@ export function RequestsPage() {
                 ) : (
                   last && (
                     <>
-                      {t(hasFilters(filters) ? "endMatching" : "end", { when: endWhen(last.timestamp) })}
+                      {t(hasFilters(filters) || search.trim() !== "" ? "endMatching" : "end", {
+                        when: endWhen(last.timestamp),
+                      })}
                       {usageOlder && (
                         <>
                           {" "}
@@ -517,6 +565,17 @@ export function RequestsPage() {
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
       {!recordOff && (
         <div class="activity-filters" data-part="activity-filters">
+          <label class="activity-find" data-part="requests-search">
+            <Icon name="search" size={14} />
+            <span class="sr-only">{t("find")}</span>
+            <input
+              data-slot="input"
+              type="search"
+              placeholder={t("findPlaceholder")}
+              value={search}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+            />
+          </label>
           <Choices
             label={t("which")}
             value={filters.failed ? "failed" : "all"}
@@ -538,8 +597,8 @@ export function RequestsPage() {
               onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
             />
           ))}
-          {hasFilters(filters) && !(shown && shown.rows.length === 0) && (
-            <Button variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
+          {(hasFilters(filters) || search !== "") && !(shown && shown.rows.length === 0) && (
+            <Button variant="ghost" onClick={() => setQuery("")}>
               {t("clearFilters")}
             </Button>
           )}

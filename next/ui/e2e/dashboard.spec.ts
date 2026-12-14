@@ -119,6 +119,26 @@ test.describe("a core with accounts and requests", () => {
     for (let i = 0; i < 3; i++) expect(await chat("server-error")).toBeGreaterThanOrEqual(500);
   });
 
+  test("Home says what is in flight now, by tool and account, and Nothing in flight when it is quiet", async ({
+    page,
+  }) => {
+    let requests: unknown[] = [
+      { id: "t1", started_at: new Date().toISOString(), model: "fake-model", account: "dash-a" },
+      { id: "t2", started_at: new Date().toISOString(), model: "fake-model" },
+    ];
+    await page.route("**/v0/management/requests", (route) => route.fulfill({ json: { requests } }));
+    await openPanel(page, core, "/panel/#/home");
+    await signIn(page, core);
+    const flight = page.locator('[data-part="home-inflight"]');
+    await expect(flight).toContainText("In flight now");
+    await expect(flight).toContainText("2 requests being served");
+    await expect(flight).toContainText("Test account (1)");
+    await expect(flight).toContainText("No account yet (1)");
+    requests = [];
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(flight).toContainText("Nothing in flight");
+  });
+
   async function withLimits(page: Page) {
     await page.route("**/v0/management/accounts", async (route) => {
       if (route.request().method() !== "GET") return route.fallback();

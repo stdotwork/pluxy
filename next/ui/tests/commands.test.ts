@@ -11,10 +11,12 @@ import {
   marks,
   openKeys,
   opensMenu,
+  opensShortcuts,
   pageCommands,
   pushRecent,
   rank,
   readRecents,
+  shortcutRows,
   step,
 } from "../kit/commands";
 import { buildNav } from "../kit/nav";
@@ -328,5 +330,44 @@ describe("the key that opens it", () => {
   test("the Search field shows the keys of this computer", () => {
     expect(openKeys(true)).toEqual(["⌘", "K"]);
     expect(openKeys(false)).toEqual(["Ctrl", "K"]);
+  });
+});
+
+describe("the shortcut list", () => {
+  const press = (key: string, more: Partial<Record<"ctrlKey" | "metaKey" | "altKey", boolean>> = {}) => ({
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    ...more,
+  });
+
+  test("lists the menu, the list itself and every G shortcut the menu shows, in the menu's own words", () => {
+    const rows = shortcutRows(pages, false);
+    expect(rows.slice(0, 2).map((r) => [r.label, r.keys, r.sequence])).toEqual([
+      ["Search pluxy and run actions", ["Ctrl", "K"], false],
+      ["Show keyboard shortcuts", ["?"], false],
+    ]);
+    const fromMenu = pages.flatMap((c) => (c.shortcut ? [[c.label, c.shortcut]] : []));
+    expect(rows.slice(2).map((r) => [r.label.replace("Go to ", ""), r.keys])).toEqual(fromMenu);
+    expect(rows.slice(2).every((r) => r.sequence)).toBe(true);
+    expect(rows.map((r) => r.keys.join(" ")).join("|")).toContain("G R");
+  });
+
+  test("a page that is not in the panel is not listed, and the Mac menu key is its own", () => {
+    const rows = shortcutRows(
+      pages.filter((c) => c.id !== "place:requests"),
+      true,
+    );
+    expect(rows.some((r) => r.label === "Go to Requests")).toBe(false);
+    expect(rows[0]?.keys).toEqual(["⌘", "K"]);
+  });
+
+  test("? opens it, with or without Shift, and a chord does not", () => {
+    expect(opensShortcuts(press("?"))).toBe(true);
+    expect(opensShortcuts(press("/"))).toBe(false);
+    expect(opensShortcuts(press("?", { ctrlKey: true }))).toBe(false);
+    expect(opensShortcuts(press("?", { metaKey: true }))).toBe(false);
+    expect(opensShortcuts(press("?", { altKey: true }))).toBe(false);
   });
 });

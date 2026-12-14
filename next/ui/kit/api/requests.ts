@@ -1,0 +1,25 @@
+import type { Host } from "../host";
+
+export interface ActiveRequest {
+  id: string;
+  started_at: string;
+  endpoint?: string;
+  format?: string;
+  stream?: boolean;
+  model?: string;
+  key_id?: string;
+  client_ip?: string;
+  account?: string;
+  account_name?: string;
+  provider?: string;
+  upstream_model?: string;
+  attempts?: number;
+}
+
+export interface ActiveRequestsReply {
+  requests: ActiveRequest[];
+}
+
+export const requestsApi = (host: Host) => ({
+  requestsNow: () => host.call<ActiveRequestsReply>("GET", "/requests"),
+});

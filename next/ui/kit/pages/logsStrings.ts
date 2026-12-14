@@ -39,6 +39,8 @@ export const t = strings("logs", {
   traceId: "Trace ID",
   open: "Open",
   copyTrace: "Copy trace ID",
+  copyRequest: "Copy request body",
+  copyResponse: "Copy response body",
   copied: "Copied",
   colRequest: "Request",
   colTime: "Time",

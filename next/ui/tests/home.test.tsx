@@ -452,6 +452,7 @@ async function mount(
     quota?: Reply<unknown>;
     packages?: unknown[];
     settings?: () => Reply<unknown>;
+    inflight?: Reply<unknown>;
   } = {},
 ) {
   let round = -1;
@@ -464,6 +465,7 @@ async function mount(
       const now = rounds[Math.min(round, rounds.length - 1)];
       if (method === "GET" && path === "/accounts") return now?.accounts ?? hiccup;
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
+      if (method === "GET" && path === "/requests") return once.inflight ?? hiccup;
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (/\/quota(\?|$)/.test(path)) return once.quota ?? { status: 422 };
@@ -563,6 +565,55 @@ function parts(root: FakeNode, name: string, by: "data-part" | "class" = "data-p
 }
 
 describe("the page", () => {
+  const flight = (id: string, more: Record<string, unknown> = {}) => ({
+    id,
+    started_at: "2026-12-01T03:00:00Z",
+    endpoint: "/v1/chat/completions",
+    model: "claude-sonnet",
+    ...more,
+  });
+
+  test("In flight now counts the requests being served, by tool and by account", async () => {
+    const page = await mount([good], {
+      keys: [{ id: "k1", label: "Zed", masked: "sk-****1234" }],
+      inflight: ok({
+        requests: [
+          flight("t1", { key_id: "k1", account: "work-1", account_name: "Work" }),
+          flight("t2", { key_id: "k1", account: "work-1", account_name: "Work" }),
+          flight("t3", { account: "work-2" }),
+          flight("t4"),
+        ],
+      }),
+    });
+    const box = parts(page.root, "home-inflight")[0];
+    expect(box).toBeDefined();
+    if (!box) return;
+    expect(box.textContent).toContain("In flight now");
+    expect(box.textContent).toContain("4 requests being served");
+    expect(box.textContent).toContain("Zed (2)");
+    expect(box.textContent).toContain("Not from a tool (2)");
+    expect(box.textContent).toContain("work-1 (2)");
+    expect(box.textContent).toContain("work-2 (1)");
+    expect(box.textContent).toContain("No account yet (1)");
+    expect(page.calls.filter((c) => c === "GET /requests")).toHaveLength(1);
+  });
+
+  test("one request reads in the singular, and none says Nothing in flight", async () => {
+    const one = await mount([good], { inflight: ok({ requests: [flight("t1")] }) });
+    expect(parts(one.root, "home-inflight")[0]?.textContent).toContain("1 request being served");
+    await one.unmount();
+    const none = await mount([good], { inflight: ok({ requests: [] }) });
+    const box = parts(none.root, "home-inflight")[0];
+    expect(box?.textContent).toContain("Nothing in flight");
+    expect(box?.textContent).not.toContain("being served");
+  });
+
+  test("In flight now says nothing when the requests cannot be read, instead of claiming none", async () => {
+    const page = await mount([good], { inflight: hiccup });
+    expect(parts(page.root, "home-inflight")).toHaveLength(0);
+    expect(page.text()).not.toContain("Nothing in flight");
+  });
+
   test("an installed AI service with no account is listed under Not signed in yet, with a Sign in button", async () => {
     const pkg = (id: string, more: Record<string, unknown> = {}) => ({
       id,

@@ -499,3 +499,32 @@ test("a narrow Requests list keeps the detour chip visible and shrinks the accou
   expect(layout.nameShrunk).toBe(true);
   expect(layout.chipFits).toBe(true);
 });
+
+test("Requests can be searched by what a row shows, and the address carries the search", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/requests`);
+  await expect(row(page, trace.named ?? "")).toBeVisible();
+  const all = await rows(page).count();
+  expect(all).toBeGreaterThanOrEqual(3);
+  const search = page.getByRole("searchbox", { name: "Search requests" });
+  await search.fill("server-error");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("server-error");
+  expect(new URL(page.url()).hash).toBe("#/requests?q=server-error");
+  await search.fill("claude code");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("usage-second");
+  await search.fill(trace.ok ?? "");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("usage-account");
+  await search.fill("no-such-thing");
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByRole("main")).toContainText("No loaded request matches “no-such-thing”.");
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect(rows(page)).toHaveCount(all);
+  expect(new URL(page.url()).hash).toBe("#/requests");
+  await page.goto(`${core.base}/panel/#/requests?q=usage-second`);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(search).toHaveValue("usage-second");
+});
