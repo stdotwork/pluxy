@@ -12,6 +12,7 @@ command after it (`pluxy account`, `pluxy key`, `pluxy ext`) prints its commands
 
 For an agent: `pluxy help --json` lists every command and flag once, `pluxy <command> --json` prints
 core's reply, `--fields` cuts it down, and `pluxy completion <shell>` makes a shell complete them.
+A coding agent that should not or cannot run shell commands can use [`pluxy mcp`](#pluxy-mcp) instead.
 Core's own index of its API calls is `GET /v0/management/` ([management-api.md](management-api.md#the-index)).
 
 ## Flags every client command takes
@@ -204,6 +205,50 @@ Prints the script that completes `pluxy` commands and flags in `bash`, `zsh`, `f
 `pluxy completion bash > /etc/bash_completion.d/pluxy`. The script asks `pluxy` for the words that fit
 the line so far, so it follows the program. Any other shell exits 2.
 
+### `pluxy mcp`
+
+Serves pluxy's tools to a coding agent over MCP (the Model Context Protocol), on standard input and
+output, so an agent can ask pluxy itself how much quota is left, why a request failed or which model
+to use. A coding tool starts it as an MCP server and stops it when the tool exits, by closing its
+input; nothing else runs it, and core does not change. Each tool runs a `pluxy` command against the
+core it finds as every client command does, so on core's computer it needs no key: it uses core's
+local key, and the tool's config holds only the command. `--url` points it at a core on another
+computer, with the management key in `$PLUXY_MANAGEMENT_KEY`; `--config` and `--key` are as for
+[every client command](#flags-every-client-command-takes).
+
+| Tool | What it answers |
+| --- | --- |
+| `status` | Whether anything needs the person (accounts signed out, broken, cooling or out of quota, with why, until when and the fix), and the quota left per provider and when it resets, as `pluxy glance` and `pluxy account list` |
+| `quota` | Each account's plan, health and limits, with share left and reset time; `provider` narrows it to one provider |
+| `refresh_quota` | Reads one account's quota from its provider now, as `pluxy account quota <id>`; it sends no model request |
+| `models` | The models clients can ask for, with their provider and accounts; `provider` narrows it |
+| `route` | The accounts a request for a model would try now, in order, and why each other account that offers it is left out, as `pluxy route`; a model no account offers is an answer with `served` `false`, not an error |
+| `recent_requests` | The newest requests, newest first (`limit`, at most 50), only failed ones with `failed` `true`, and only recent ones with `since` (such as `24h`), each with its trace ID, status and error code |
+| `request_detail` | One request's log by its trace ID, as `pluxy log request`, without the request bodies (the prompts) unless `include_bodies` is `true` |
+| `clients` | The coding tools on core's computer, whether each is connected, and the model it starts with |
+| `set_client_model` | Connects a coding tool, or changes the model it starts with, as `pluxy client connect <tool> --model <model>` |
+
+Every tool but `set_client_model` only reads, and says so in its MCP annotations. A tool's answer is
+compact JSON, given both as text and as structured content; times are RFC 3339 in UTC, and
+`resets_in` is the time left when the tool answered. A command that fails is a tool error whose text
+is the command's error message. `pluxy mcp` speaks protocol revision `2026-07-28` and the revisions
+before it that start with `initialize` (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`), so
+older clients work too. To add it by hand:
+
+```bash
+claude mcp add pluxy -- pluxy mcp
+codex mcp add pluxy -- pluxy mcp
+```
+
+Other tools take the same command, `pluxy mcp`, as a stdio server in their MCP settings. An argument
+other than its flags exits 2; `pluxy mcp -h` prints its flags.
+
+| Flag | What it does |
+| --- | --- |
+| `--config <file>` | the config file to read core's address from, and the management key for a core on this computer (default: the config in pluxy's home) |
+| `--key <value>` | the management key (default: `$PLUXY_MANAGEMENT_KEY`, else, for a core on this computer, core's local key) |
+| `--url <value>` | core's address, such as `http://127.0.0.1:7589` (default: `$PLUXY_URL`, else from the config) |
+
 ### `pluxy help`
 
 Starts with where to begin (`pluxy setup` on a terminal, `pluxy setup --yes --json` for scripts and
@@ -224,10 +269,10 @@ ID) and, for a core on another computer, where it runs; a name that is nobody's 
 `pluxy help --json` (or `pluxy help <name> --json`) prints pluxy's own commands, or those whose names
 start with `<name>`, as one JSON object for scripts and agents. `global_flags` holds, once, the flags of
 [every client command](#flags-every-client-command-takes) (`--json`, `--config`, `--url`, `--key`,
-`--verbose`, `--fields`); `commands` has `serve`, `init`, `version`, `completion` and every client
+`--verbose`, `--fields`); `commands` has `serve`, `init`, `version`, `completion`, `mcp` and every client
 command, each with `command`, `usage`, `summary`, `flags` (each flag's `name`, the `value` it takes,
 its `default` and `usage`; only the flags of that command) and `examples` (`line` and `what`). A
-command that does not take the global flags (`serve`, `init`, `version`, `service ...`,
+command that does not take the global flags (`serve`, `init`, `version`, `mcp`, `service ...`,
 `ext new`) has `"global_flags": false` and lists the flags it takes, `--json` and `--config` among them
 where it has them. An older spelling of a command (`pluxy logs`, `pluxy requests`, `pluxy devices`)
 still works, and is not listed. It does not ask core, so extension commands are not in it; `pluxy ext

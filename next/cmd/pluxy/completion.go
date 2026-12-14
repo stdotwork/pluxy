@@ -90,7 +90,7 @@ func completions(line string) []string {
 func wordCandidates(prior []string) []string {
 	var out []string
 	if len(prior) == 0 {
-		out = append(out, "help", "serve", "init", "version", "completion")
+		out = append(out, "help", "serve", "init", "version", "completion", "mcp")
 	}
 	if len(prior) == 1 && prior[0] == "completion" {
 		return slices.Clone(shells)
@@ -119,6 +119,9 @@ func flagCandidates(prior []string) []string {
 	case len(prior) > 0 && prior[0] == "version":
 		fs = flag.NewFlagSet("version", flag.ContinueOnError)
 		defineVersionFlags(fs)
+	case len(prior) > 0 && prior[0] == "mcp":
+		fs = flag.NewFlagSet("mcp", flag.ContinueOnError)
+		defineMCPFlags(fs, new(string), new(string), new(string))
 	default:
 		cmd, _ := find(prior)
 		if cmd == nil {

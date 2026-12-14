@@ -52,6 +52,8 @@ func main() {
 		os.Exit(runVersion(args[1:], os.Stdout, os.Stderr))
 	case args[0] == "completion":
 		os.Exit(runCompletion(args[1:], os.Stdout, os.Stderr))
+	case args[0] == "mcp":
+		os.Exit(runMCP(args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	case args[0] == completeWord:
 		os.Exit(runComplete(args[1:], os.Stdout))
 	default:

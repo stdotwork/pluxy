@@ -143,6 +143,27 @@ of Claude Code or Codex is handed to the tool's add-on, so disconnect still rest
 file. A file written by a newer pluxy is left alone. The desktop app keeps one previous build for
 rollback. Pull request #1563.
 
+## Agent tools
+
+Coding agents reach pluxy through `pluxy mcp`, a small MCP server inside the `pluxy` program, as
+well as through the CLI. It runs only while a coding tool that was set up to use it is open, and
+core does not change: each of its tools runs a `pluxy` command and shapes the reply, so the CLI and
+the agent tools stay one surface and a fix to one reaches the other. It is not an extension, because
+an extension cannot read from standard input or answer on core's address, and it is not a route in
+core, because a local server needs neither a port nor a new key: on core's computer it uses core's
+local key, as the CLI does, so a coding tool's config never holds a secret, and an agent gains
+nothing it could not already do by running `pluxy`.
+
+The tools answer what an agent needs while it works: quota left and when it resets, the models it
+can ask for, which accounts would serve a model and why the others are left out, which requests
+failed and why, and which coding tools are connected. Agents may read, read an account's quota
+again, and change the model a coding tool starts with; turning accounts off, settings, keys and
+extensions stay with the person. The set is small on purpose, since each tool's description costs
+the agent context, and a request's log leaves out the prompts unless asked. The server speaks the
+current protocol revision and the earlier ones that start with `initialize`, because coding tools
+move to new revisions at different times. A server for agents on other computers, over HTTP with a
+key of its own, is left for later. See [cli.md](../cli.md#pluxy-mcp).
+
 ## Installers ask first
 
 An installer turns on nothing that runs on its own or changes the person's environment unless they

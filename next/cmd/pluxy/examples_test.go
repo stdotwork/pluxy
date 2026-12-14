@@ -119,7 +119,7 @@ func TestEveryCommandHasExamplesThatParse(t *testing.T) {
 		}
 	}
 	for words := range commandExamples {
-		if words == "init" || words == "serve" {
+		if words == "init" || words == "serve" || words == "mcp" {
 			continue
 		}
 		if c, rest := find(strings.Fields(words)); c == nil || len(rest) > 0 {

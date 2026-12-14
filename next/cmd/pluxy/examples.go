@@ -22,6 +22,11 @@ func printExamples(w io.Writer, words string) {
 }
 
 var commandExamples = map[string][]example{
+	"mcp": {
+		{"claude mcp add pluxy -- pluxy mcp", "let Claude Code's agent use pluxy's tools, for a core on this computer"},
+		{"codex mcp add pluxy -- pluxy mcp", "the same for Codex"},
+		{"pluxy mcp --url https://home.example:7589", "serve the tools of a core on another computer; the key comes from $PLUXY_MANAGEMENT_KEY"},
+	},
 	"init": {
 		{"pluxy init", "write a first config with a new client key and management key, without starting core"},
 		{"pluxy init -config ./config.json -port 9000", "write the config to this file, with core listening on port 9000"},

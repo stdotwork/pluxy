@@ -135,6 +135,11 @@ func parsePluxyUse(text string) (pluxyUse, bool) {
 	if m == nil {
 		return pluxyUse{}, false
 	}
+	if fields := strings.Fields(m[1]); slices.Contains(fields, "--") {
+		if u, ok := parsePluxyUse(strings.Join(fields[slices.Index(fields, "--")+1:], " ")); ok {
+			return u, true
+		}
+	}
 	var u pluxyUse
 	for _, tok := range strings.Fields(m[1]) {
 		if strings.HasPrefix(tok, "(") || strings.HasSuffix(tok, ",") {
@@ -172,7 +177,7 @@ var plannedCommands []string
 
 func checkPluxyUse(u pluxyUse) string {
 	switch u.words[0] {
-	case "serve", "init", "help", "version", "completion":
+	case "serve", "init", "help", "version", "completion", "mcp":
 		return ""
 	}
 	cmd, rest := find(u.words)
@@ -214,7 +219,7 @@ func commandHint(group string) string {
 		}
 	}
 	if group == "" {
-		out = append(out, "serve", "init", "help", "version", "completion")
+		out = append(out, "serve", "init", "help", "version", "completion", "mcp")
 		return "the commands are " + strings.Join(out, ", ") + " (pluxy help lists them); name one of them or take the line out"
 	}
 	return "the commands in the group are " + strings.Join(out, ", ") + "; name one of them or take the line out"

@@ -599,7 +599,10 @@ management-api.md's Errors rule gives; `TestManagementErrorTable` checks each co
 routes write is in its table (the link routes' codes are in link.md). The CLI ([cli.md](cli.md)) is in `next/cmd/pluxy`: `cli.go` holds the command table and its flags,
 each command's code sits in the file of its area (such as `account.go`, `theme.go` or `usage.go`), and
 how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails when a route has no
-command. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
+command. `pluxy mcp` (`mcp.go`) serves a few of those commands to coding agents as MCP tools over
+standard input and output: each tool runs its commands in the same process with `--json`, as
+`runCLIWithInput`, and shapes the reply; `mcp_test.go` drives it against a fake core and
+`e2e/mcp_test.go` against a real one. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
 closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).

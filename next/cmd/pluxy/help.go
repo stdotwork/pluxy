@@ -89,6 +89,7 @@ func help(w io.Writer, prefix string) {
 	fmt.Fprintln(w, "       pluxy <command> [--json] [--verbose] [--config file | --url address --key key]")
 	fmt.Fprintln(w, "       pluxy version [--json]                         print the build's version, commit and build date")
 	fmt.Fprintln(w, "       pluxy completion <bash|zsh|fish|powershell>    print the script that completes pluxy in that shell")
+	fmt.Fprintln(w, "       pluxy mcp [--config file | --url address --key key]  serve pluxy's tools to a coding agent over MCP")
 	if prefix == "" {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "start here:")
@@ -156,6 +157,11 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 	}
 	if len(args) == 1 && args[0] == "version" {
 		fmt.Fprintln(stdout, "usage: pluxy version [--json]  print the build's version, commit and build date")
+		return exitOK
+	}
+	if len(args) == 1 && args[0] == "mcp" {
+		fmt.Fprintln(stdout, mcpUsage)
+		fmt.Fprintln(stdout, "  run pluxy mcp -h for flags")
 		return exitOK
 	}
 	if len(args) == 1 && args[0] == "completion" {
