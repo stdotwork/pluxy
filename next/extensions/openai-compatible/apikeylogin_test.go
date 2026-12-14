@@ -207,3 +207,20 @@ func TestAPIKeyLoginNullSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIKeyLoginToAHostWithNoModelList(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented} {
+		var asked atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/models" {
+				asked.Add(1)
+			}
+			w.WriteHeader(status)
+		}))
+		grant, err := login(context.Background(), apiKeyCall(srv.URL+"/v1", "made-up-login-key"), nil)
+		srv.Close()
+		if err != nil || grant == nil || grant.Credential.APIKey != "made-up-login-key" || asked.Load() != 1 {
+			t.Errorf("a host answering %d to /models: grant %+v, error %v, asked %d", status, grant, err, asked.Load())
+		}
+	}
+}
