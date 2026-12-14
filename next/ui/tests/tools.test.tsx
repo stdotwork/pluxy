@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api, type ClientKey, type Setup, type SetupClient } from "../kit/api";
 import type { CallOptions, Feature, Host, Method, Reply } from "../kit/host";
-import { Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
+import { ROW_NOTE_MS, Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
 import { toolKeyName } from "../kit/pages/tools.helpers";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -668,6 +668,44 @@ test("Connect sends the row's name for the key, reads the tools and keys again, 
   const testLink = all(row, "a").find((a) => a.textContent === "Test it");
   expect(testLink && attribute(testLink, "href")).toBe("#/tools/claude-code");
   expect(all(row, "button").map((b) => b.textContent)).toEqual(["Disconnect"]);
+});
+
+test("one row at a time shows what Connect did, and a success goes away by itself while a failure stays", async () => {
+  jest.useFakeTimers();
+  const OTHER = client("opencode", "OpenCode", {
+    can_connect: true,
+    config: "~/.config/opencode/opencode.jsonc",
+  });
+  const w = world({
+    clients: [CAN, OTHER],
+    connect: (call) =>
+      call.path.includes("/opencode/")
+        ? { status: 422, error: { code: "refused", message: "opencode.jsonc is a link." } }
+        : { status: 200, body: { client: { ...CAN, state: "configured" }, files: [] } },
+  });
+  const m = await w.mount(<ToolsPage />);
+  const notesIn = (name: string) =>
+    all(rowOf(m.root, name), "div").filter((d) => attribute(d, "data-part") === "tool-note");
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
+  expect(notesIn("Claude Code")).toHaveLength(1);
+  await press(buttonIn(rowOf(m.root, "OpenCode"), "Connect"));
+  expect(notesIn("Claude Code")).toHaveLength(0);
+  expect(notesIn("OpenCode")).toHaveLength(1);
+  await act(async () => {
+    jest.advanceTimersByTime(ROW_NOTE_MS * 2);
+  });
+  await settle();
+  expect(rowOf(m.root, "OpenCode").textContent).toContain(
+    "Could not connect OpenCode. opencode.jsonc is a link.",
+  );
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
+  expect(notesIn("OpenCode")).toHaveLength(0);
+  expect(notesIn("Claude Code")).toHaveLength(1);
+  await act(async () => {
+    jest.advanceTimersByTime(ROW_NOTE_MS);
+  });
+  await settle();
+  expect(notesIn("Claude Code")).toHaveLength(0);
 });
 
 test("a refused Connect says why under the row, and Disconnect says what it did to the file without Test it", async () => {
