@@ -17,7 +17,7 @@ const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Pi key";
 const CLIENT: &str = "Pi";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-const ADAPTER: &str = "pluxy-cliproxyapi-provider";
+const ADAPTER: &str = "pluxy-provider";
 const MARKER: &str = ".pluxy-adapter.json";
 const ARMED: Duration = Duration::from_millis(1300);
 
@@ -173,10 +173,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let login = s(&x["login"]);
     let w = PACKAGE;
     let home = p(&x["home"]);
-    let (agent, settings, cliproxy, cache, auth) = (
+    let (agent, settings, config, cache, auth) = (
         p(&x["agent"]),
         p(&x["settings"]),
-        p(&x["cliproxy"]),
+        p(&x["config"]),
         p(&x["cache"]),
         p(&x["auth"]),
     );
@@ -196,23 +196,21 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         p(&x["broken"]),
         p(&x["foreign"]["folder"]),
     );
-    let (foreign_settings, foreign_cliproxy, foreign_package) = (
+    let (foreign_settings, foreign_config, foreign_package) = (
         p(&x["foreign"]["settings"]),
-        p(&x["foreign"]["cliproxy"]),
+        p(&x["foreign"]["config"]),
         p(&x["foreign"]["package"]),
     );
-    let (stow, stow_settings, stow_cliproxy) = (
+    let (stow, stow_settings, stow_config) = (
         p(&x["stow"]["folder"]),
         p(&x["stow"]["settings"]),
-        p(&x["stow"]["cliproxy"]),
+        p(&x["stow"]["config"]),
     );
-    let (stow_settings_text, stow_cliproxy_text) = (
-        s(&x["stow"]["settings_text"]),
-        s(&x["stow"]["cliproxy_text"]),
-    );
-    let (stow_target_settings, stow_target_cliproxy, dotfiles) = (
+    let (stow_settings_text, stow_config_text) =
+        (s(&x["stow"]["settings_text"]), s(&x["stow"]["config_text"]));
+    let (stow_target_settings, stow_target_config, dotfiles) = (
         p(&x["stow"]["target_settings"]),
-        p(&x["stow"]["target_cliproxy"]),
+        p(&x["stow"]["target_config"]),
         p(&x["stow"]["target_folder"]),
     );
     let (root_link, root_folder) = (p(&x["root"]["link"]), p(&x["root"]["folder"]));
@@ -310,7 +308,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "apply",
                 apply_input(&fv, &secret),
-                &[&txt(&foreign_cliproxy), &txt(&foreign_settings), LABEL],
+                &[&txt(&foreign_config), &txt(&foreign_settings), LABEL],
                 &hidden,
             )?;
             require(
@@ -333,7 +331,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let c = &v["pi"];
             require(
                 v["applied"] == false
-                    && v["targets"][0]["selected"] == json!(txt(&cliproxy))
+                    && v["targets"][0]["selected"] == json!(txt(&config))
                     && v["targets"][1]["selected"] == json!(txt(&settings))
                     && v["targets"][2]["selected"] == json!(txt(&cache))
                     && c["state"] == "not-configured"
@@ -341,17 +339,17 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && c["base_url"] == "http://127.0.0.1:8317"
                     && c["model"] == "claude-sonnet-5-5"
                     && c["default_provider"] == "anthropic"
-                    && c["provider"] == "cliproxyapi"
+                    && c["provider"] == "pluxy"
                     && c["registered"] == false
                     && c["legacy"] == true
                     && c["adapter"]["installed"] == false
                     && c["adapter"]["version"].is_null()
-                    && c["adapter"]["bundled"] == "1.4.25-pluxy.1",
+                    && c["adapter"]["bundled"] == "1.4.25-pluxy.2",
                 format!("the default preview: {v}"),
             )?;
             require(
                 read(&settings) == Some(bytes("settings_original"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_original"))
+                    && read(&config) == Some(bytes("config_original"))
                     && read(&cache) == Some(bytes("cache_original")),
                 "a preview changed the files",
             )?;
@@ -376,7 +374,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "apply",
                 apply_input(&v, &secret),
                 &[
-                    &txt(&cliproxy),
+                    &txt(&config),
                     &txt(&settings),
                     &txt(&cache),
                     LABEL,
@@ -386,14 +384,14 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(o["outcome"] == "applied", format!("the apply: {o}"))?;
             require(
-                read(&cliproxy) == Some(bytes("cliproxy_applied"))
-                    && mode(&cliproxy) == 0o600
+                read(&config) == Some(bytes("config_applied"))
+                    && mode(&config) == 0o600
                     && read(&settings) == Some(bytes("settings_applied"))
                     && mode(&settings) == 0o600
                     && !cache.exists(),
                 format!(
                     "the applied files: {:?} {:?} cache present: {}",
-                    read(&cliproxy),
+                    read(&config),
                     read(&settings),
                     cache.exists()
                 ),
@@ -412,11 +410,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && c["key_set"] == true
                     && c["base_url"] == "http://127.0.0.1:41999"
                     && c["model"] == "gpt-6.1-sol"
-                    && c["default_provider"] == "cliproxyapi"
+                    && c["default_provider"] == "pluxy"
                     && c["registered"] == true
                     && c["legacy"] == false
                     && c["adapter"]["installed"] == true
-                    && c["adapter"]["version"] == "1.4.25-pluxy.1"
+                    && c["adapter"]["version"] == "1.4.25-pluxy.2"
                     && c["adapter"]["update"] == false,
                 format!("the applied config read back: {v}"),
             )?;
@@ -454,15 +452,15 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .any(|e| {
                     e.file_name()
                         .to_string_lossy()
-                        .starts_with(".pluxy-cliproxyapi-provider")
+                        .starts_with(".pluxy-provider")
                 });
             require(
                 !stray,
-                "the update left a .pluxy-cliproxyapi-provider entry in the agent folder",
+                "the update left a .pluxy-provider entry in the agent folder",
             )?;
             require(
                 read(&settings) == Some(bytes("settings_applied"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_applied"))
+                    && read(&config) == Some(bytes("config_applied"))
                     && !cache.exists(),
                 "the update changed a config file",
             )?;
@@ -486,7 +484,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(
                 read(&settings) == Some(bytes("settings_uninstalled"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_applied"))
+                    && read(&config) == Some(bytes("config_applied"))
                     && !adapter.exists(),
                 format!(
                     "the uninstalled files: {:?} adapter present: {}",
@@ -516,12 +514,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "apply",
                 apply_input(&v, &secret),
-                &[&txt(&cliproxy), &txt(&settings), &txt(&cache), LABEL],
+                &[&txt(&config), &txt(&settings), &txt(&cache), LABEL],
                 &hidden,
             )?;
             require(
                 read(&settings) == Some(bytes("settings_applied"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_applied"))
+                    && read(&config) == Some(bytes("config_applied"))
                     && !cache.exists(),
                 "the apply again",
             )?;
@@ -539,21 +537,21 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "restore",
                 json!({"targets": v["targets"]}),
-                &[&txt(&cliproxy), &txt(&settings), &txt(&cache)],
+                &[&txt(&config), &txt(&settings), &txt(&cache)],
                 &hidden,
             )?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
                 read(&settings) == Some(bytes("settings_original"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_original"))
+                    && read(&config) == Some(bytes("config_original"))
                     && read(&cache) == Some(bytes("cache_original"))
-                    && mode(&cliproxy) == 0o600
-                    && mode(&settings) == 0o600
+                    && mode(&config) == 0o600
+                    && mode(&settings) == 0o644
                     && !adapter.exists(),
                 format!(
                     "the restored files: {:?} {:?} {:?}",
                     read(&settings),
-                    read(&cliproxy),
+                    read(&config),
                     read(&cache)
                 ),
             )?;
@@ -572,12 +570,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "apply",
                 apply_input(&v, &secret),
-                &[&txt(&cliproxy), &txt(&settings), &txt(&cache), LABEL],
+                &[&txt(&config), &txt(&settings), &txt(&cache), LABEL],
                 &hidden,
             )?;
             require(
                 read(&settings) == Some(bytes("settings_applied"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_applied"))
+                    && read(&config) == Some(bytes("config_applied"))
                     && !cache.exists(),
                 "the second apply",
             )?;
@@ -593,19 +591,19 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "clear",
                 json!({"targets": v["targets"]}),
-                &[&txt(&cliproxy), &txt(&settings), &txt(&cache)],
+                &[&txt(&config), &txt(&settings), &txt(&cache)],
                 &hidden,
             )?;
             require(o["outcome"] == "cleared", format!("the clear: {o}"))?;
             require(
                 read(&settings) == Some(bytes("settings_cleared"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_original"))
+                    && read(&config) == Some(bytes("config_original"))
                     && read(&cache) == Some(bytes("cache_original"))
                     && !adapter.exists(),
                 format!(
                     "the cleared files: {:?} {:?} {:?}",
                     read(&settings),
-                    read(&cliproxy),
+                    read(&config),
                     read(&cache)
                 ),
             )?;
@@ -620,7 +618,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             for (file, pair, says) in [
                 (&settings, "corrupt", "JSON"),
                 (&settings, "model_shape", "defaultModel"),
-                (&cliproxy, "provider_shape", "providerId"),
+                (&config, "provider_shape", "providerId"),
             ] {
                 let v = read_op(main, &seen, "preview", json!({}))?;
                 written(
@@ -629,13 +627,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     &seen,
                     "apply",
                     apply_input(&v, &secret),
-                    &[&txt(&cliproxy), &txt(&settings), &txt(&cache), LABEL],
+                    &[&txt(&config), &txt(&settings), &txt(&cache), LABEL],
                     &hidden,
                 )?;
                 adapter_is(&adapter, &bundled(&x, &marker)?)?;
                 let (from, to) = edit_pair(pair);
                 edit(file, &from, &to)?;
-                let before = (read(&settings), read(&cliproxy));
+                let before = (read(&settings), read(&config));
                 let v = read_op(main, &seen, "preview", json!({}))?;
                 let c = &v["pi"];
                 require(
@@ -656,7 +654,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                         format!("a {op} of the {pair} files should be refused: {r}"),
                     )?;
                     require(
-                        (read(&settings), read(&cliproxy)) == before && adapter.exists(),
+                        (read(&settings), read(&config)) == before && adapter.exists(),
                         format!("the refused {op} of the {pair} files changed them"),
                     )?;
                 }
@@ -672,13 +670,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 require(o["outcome"] == "restored", format!("the restore: {o}"))?;
                 require(
                     read(&settings) == Some(bytes("settings_cleared"))
-                        && read(&cliproxy) == Some(bytes("cliproxy_original"))
+                        && read(&config) == Some(bytes("config_original"))
                         && read(&cache) == Some(bytes("cache_original"))
                         && !adapter.exists(),
                     format!(
                         "the {pair} files restored: {:?} {:?} {:?}",
                         read(&settings),
-                        read(&cliproxy),
+                        read(&config),
                         read(&cache)
                     ),
                 )?;
@@ -698,7 +696,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "backup-create",
                 json!({"targets": v["targets"]}),
-                &[&txt(&cliproxy), &txt(&settings), &txt(&cache)],
+                &[&txt(&config), &txt(&settings), &txt(&cache)],
                 &hidden,
             )?;
             let id = s(&b["backup"]);
@@ -730,17 +728,17 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &seen,
                 "backup-restore",
                 json!({"backup": id, "targets": v["targets"]}),
-                &[&txt(&cliproxy), &txt(&settings), &txt(&cache)],
+                &[&txt(&config), &txt(&settings), &txt(&cache)],
                 &hidden,
             )?;
             require(
                 read(&settings) == Some(bytes("settings_cleared"))
-                    && read(&cliproxy) == Some(bytes("cliproxy_original"))
+                    && read(&config) == Some(bytes("config_original"))
                     && read(&cache) == Some(bytes("cache_original")),
                 format!(
                     "the restored backup: {:?} {:?} {:?}",
                     read(&settings),
-                    read(&cliproxy),
+                    read(&config),
                     read(&cache)
                 ),
             )?;
@@ -767,16 +765,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "stow",
         (|| {
             let stow_sel = json!({"targets": [
-                {"file": txt(&stow_cliproxy)},
+                {"file": txt(&stow_config)},
                 {"file": txt(&stow_settings)},
-                {"file": txt(&stow.join("cliproxyapi-models.json"))},
+                {"file": txt(&stow.join("pluxy-models.json"))},
             ]});
             let (ino_settings, _) = link(&stow_settings)?;
-            let (ino_cliproxy, _) = link(&stow_cliproxy)?;
+            let (ino_config, _) = link(&stow_config)?;
             let v = read_op(main, &seen, "preview", stow_sel.clone())?;
             require(
-                v["targets"][0]["target"] == json!(txt(&stow_target_cliproxy))
-                    && v["targets"][0]["link"] == json!(stow_cliproxy_text)
+                v["targets"][0]["target"] == json!(txt(&stow_target_config))
+                    && v["targets"][0]["link"] == json!(stow_config_text)
                     && v["targets"][1]["target"] == json!(txt(&stow_target_settings))
                     && v["targets"][1]["link"] == json!(stow_settings_text),
                 format!("the stow preview: {v}"),
@@ -793,16 +791,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             require(
                 read(&stow_target_settings) == Some(bytes("stow_settings_applied"))
                     && mode(&stow_target_settings) == 0o600
-                    && read(&stow_target_cliproxy) == Some(bytes("stow_cliproxy_applied")),
+                    && read(&stow_target_config) == Some(bytes("stow_config_applied")),
                 format!(
                     "the stow targets after apply: {:?} {:?}",
                     read(&stow_target_settings),
-                    read(&stow_target_cliproxy)
+                    read(&stow_target_config)
                 ),
             )?;
             require(
                 link(&stow_settings)? == (ino_settings, PathBuf::from(&stow_settings_text))
-                    && link(&stow_cliproxy)? == (ino_cliproxy, PathBuf::from(&stow_cliproxy_text)),
+                    && link(&stow_config)? == (ino_config, PathBuf::from(&stow_config_text)),
                 "a stow link is not the same link with the same text",
             )?;
             require(
@@ -849,17 +847,17 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(
                 read(&stow_target_settings) == Some(bytes("stow_settings"))
-                    && read(&stow_target_cliproxy) == Some(bytes("stow_cliproxy"))
+                    && read(&stow_target_config) == Some(bytes("stow_config"))
                     && !stow.join(ADAPTER).exists(),
                 format!(
                     "the stow targets after restore: {:?} {:?}",
                     read(&stow_target_settings),
-                    read(&stow_target_cliproxy)
+                    read(&stow_target_config)
                 ),
             )?;
             require(
                 link(&stow_settings)? == (ino_settings, PathBuf::from(&stow_settings_text))
-                    && link(&stow_cliproxy)? == (ino_cliproxy, PathBuf::from(&stow_cliproxy_text)),
+                    && link(&stow_config)? == (ino_config, PathBuf::from(&stow_config_text)),
                 "a stow link changed",
             )?;
             Ok(())
@@ -884,12 +882,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             require(
                 read(&root_folder.join("settings.json")) == Some(bytes("root_settings"))
-                    && read(&root_folder.join("cliproxyapi.json")) == Some(bytes("root_cliproxy"))
-                    && !root_folder.join("cliproxyapi-models.json").exists(),
+                    && read(&root_folder.join("pluxy.json")) == Some(bytes("root_config"))
+                    && !root_folder.join("pluxy-models.json").exists(),
                 format!(
                     "the root's files after apply: {:?} {:?}",
                     read(&root_folder.join("settings.json")),
-                    read(&root_folder.join("cliproxyapi.json"))
+                    read(&root_folder.join("pluxy.json"))
                 ),
             )?;
             adapter_is(&root_folder.join(ADAPTER), &bundled(&x, &marker)?)?;
@@ -1038,14 +1036,14 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "uninstall",
         (|| {
-            let before = (read(&settings), read(&cliproxy), read(&cache));
+            let before = (read(&settings), read(&config), read(&cache));
             seen.add(ok(main, "device_enable", json!({"id": w, "enabled": false}))?.to_string());
             seen.add(ok(main, "device_remove", json!({"id": w}))?.to_string());
             wait_for("no pluxy/pi-setup process once removed", || {
                 processes(&tool_program).is_empty().then_some(())
             })?;
             require(
-                (read(&settings), read(&cliproxy), read(&cache)) == before,
+                (read(&settings), read(&config), read(&cache)) == before,
                 "removing the package changed a file",
             )?;
             Ok(())
