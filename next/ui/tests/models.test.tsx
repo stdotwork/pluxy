@@ -79,6 +79,7 @@ function world(
     packages?: { id: string; kinds?: string[] }[];
     format?: ConfigDocument["format"];
     hash?: boolean;
+    privacy?: boolean;
     answer?: (call: Call) => Reply<unknown> | Promise<Reply<unknown> | undefined> | undefined;
   } = {},
 ) {
@@ -159,7 +160,7 @@ function world(
   const mount = async () => {
     const m = await mountIn(
       <KitContext.Provider value={kit}>
-        <PrivacyContext.Provider value={privacyMasks(false)}>
+        <PrivacyContext.Provider value={privacyMasks(opts.privacy ?? false)}>
           <ModelsPage />
         </PrivacyContext.Provider>
       </KitContext.Provider>,
@@ -698,6 +699,37 @@ test("the models your tools can ask for name each account by its name, not its I
   const group = descend(root).find((n) => attr(n, "data-part") === "model-group");
   expect(group?.textContent).toContain("Work OpenRouter, acc_unnamed");
   expect(group?.textContent).not.toContain("acc_fa49bf33");
+});
+
+test("in privacy mode the models your tools can ask for mask each account's name, however short", async () => {
+  const w = world({
+    privacy: true,
+    models: [
+      {
+        id: "fake-model",
+        upstream: "fake-model",
+        extension: "pluxy/openai-compatible",
+        accounts: ["acc_short", "acc_mail"],
+      },
+    ],
+    answer: (c) =>
+      c.method === "GET" && c.path === "/accounts"
+        ? {
+            status: 200,
+            body: {
+              accounts: [
+                { id: "acc_short", label: "@x", extension: "pluxy/openai-compatible" },
+                { id: "acc_mail", label: "bob.jones@example.com", extension: "pluxy/openai-compatible" },
+              ],
+            },
+          }
+        : undefined,
+  });
+  const { root } = await w.mount();
+  const group = descend(root).find((n) => attr(n, "data-part") === "model-group");
+  expect(group?.textContent).toContain("***, bo***@e***.com");
+  expect(group?.textContent).not.toContain("@x");
+  expect(group?.textContent).not.toContain("bob.jones");
 });
 
 test("Model names lists every installed AI service, also one that serves no model yet", async () => {
