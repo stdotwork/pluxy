@@ -1016,6 +1016,162 @@
         "auto_compact_pct": 80,
         "disable_auto_compact": true
       }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves Claude 4.x tiers with multiple versions",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-3-5-haiku-20241022",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-haiku-4-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-opus-4-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-opus-4-6",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-opus-4-6-20260115",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-sonnet-4-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-opus-4-6",
+        "opus_1m": false,
+        "sonnet": "claude-sonnet-4-6",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-4-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a fresh file, pluxy serves Claude 4.x Opus and Haiku without Sonnet",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-haiku-4-5",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-opus-4-6",
+          "upstream": "",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "not-configured",
+        "base_url": null,
+        "key_set": false,
+        "startup_model": null,
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "",
+        "opus_1m": false,
+        "sonnet": "",
+        "sonnet_1m": false,
+        "haiku": "",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "create_folder": "/home/a/.claude",
+      "model": "",
+      "input": {
+        "create_folder": "/home/a/.claude",
+        "opus": "claude-opus-4-6",
+        "opus_1m": false,
+        "sonnet": "claude-opus-4-6",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-4-5",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
     }
   ]
 }
