@@ -74,6 +74,9 @@ func TestSelfUpdateCheckCutOffByStopSavesNothing(t *testing.T) {
 
 func TestSelfUpdateUndoneRestartForgetsTheUpdate(t *testing.T) {
 	c := selfUpdateCore(t)
+	if c.restartMode() == management.CoreRestartManual {
+		t.Skip("a core started by hand on Windows does not restart itself, so it never undoes a restart")
+	}
 	u := c.self
 	earlier := &management.CoreUpdateDone{Action: management.CoreUpdateActionUpdate, From: "0.9.0", To: "1.0.0", At: time.Now().UTC().Truncate(time.Second)}
 	u.rec.Last = earlier
@@ -82,7 +85,12 @@ func TestSelfUpdateUndoneRestartForgetsTheUpdate(t *testing.T) {
 	}
 	undone := false
 	c.installed(management.CoreUpdateActionUpdate, "/opt/pluxy/pluxy", "1.1.0", func() error { undone = true; return nil })
-	r := <-c.UpdateRestartAsked()
+	var r Restart
+	select {
+	case r = <-c.UpdateRestartAsked():
+	case <-time.After(10 * time.Second):
+		t.Fatal("core did not ask for a restart after the update was installed")
+	}
 	if r.Program != "/opt/pluxy/pluxy" {
 		t.Errorf("restart runs %q, want the install's program", r.Program)
 	}
