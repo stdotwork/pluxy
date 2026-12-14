@@ -45,9 +45,12 @@ Linux, `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows). T
 that core and says so on standard error, one line, `pluxy: using the desktop app's pluxy at <address>
 (<config>), ...`; with `--json` the line is `{"notice":{"code":"app_core","message":"..."}}`, and
 standard output holds the reply alone. `--verbose` names that config as the desktop app's core instead.
-When the app's core is not running, the command says to start the desktop app. `pluxy serve`, `pluxy init`,
-`pluxy setup` and `pluxy update` do not take this step: they act on pluxy's home, or on the config
-`--config` names. A `config.json` that merely sits in the current folder is
+A key given with `--key` or `PLUXY_MANAGEMENT_KEY` and no address goes to that core too. Every client
+command takes this step, `pluxy stop` and `pluxy restart` included, which then stop or restart the
+app's core. When the app's core is not running, the command says to start the desktop app.
+`pluxy serve`, `pluxy init`, `pluxy setup`, `pluxy update`, `pluxy service`, `pluxy uninstall`,
+`pluxy key management` and extension commands do not take this step: they act on pluxy's home, or on
+the config `--config` names. A `config.json` that merely sits in the current folder is
 never used: a folder you work in, such as a repository someone else controls, cannot stand in for
 your own config. Only to word a hint, pluxy looks at it when it is a regular file (not a link) of
 at most 1 MiB; when it is a JSON object with at least one key of a pluxy config (`listen`,

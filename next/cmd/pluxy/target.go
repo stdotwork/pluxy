@@ -233,9 +233,9 @@ func (t *target) useLocalKey(config string) {
 	switch {
 	case errors.As(err, &refused):
 		t.noKey = fmt.Sprintf("no management key for the core of %s: its config keeps only a hash of the key, and core's local key, %s, is refused: %s. "+
-			"Core writes that file at each start, readable and writable by your user only: remove it and start core again (pluxy serve -config %s), "+
+			"Core writes that file at each start, readable and writable by your user only: remove it and %s, "+
 			"or give a key with --key or PLUXY_MANAGEMENT_KEY (pluxy key rotate-management --show-key on core's computer makes one)",
-			absPath(config), path, refused.why, quoteArg(config))
+			absPath(config), path, refused.why, t.restartHint(config))
 		return
 	case err != nil:
 		t.notStarted = errors.Is(err, fs.ErrNotExist)
@@ -267,6 +267,13 @@ func (t target) startHint(config string) string {
 		return "start the desktop app, which runs it (or, without the app: pluxy serve -config " + quoteArg(config) + ")"
 	}
 	return "start it (pluxy serve -config " + quoteArg(config) + ")"
+}
+
+func (t target) restartHint(config string) string {
+	if t.configFrom == fromApp {
+		return "restart the desktop app, which runs that core (or, without the app: pluxy serve -config " + quoteArg(config) + ")"
+	}
+	return "start core again (pluxy serve -config " + quoteArg(config) + ")"
 }
 
 func (t target) usingAppNotice() string {

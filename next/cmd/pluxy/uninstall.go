@@ -59,7 +59,9 @@ func runStop(x *invocation) error {
 	if err := waitStopped(x, x.target); err != nil {
 		return err
 	}
-	if !x.json {
+	if !x.json && x.target.configFrom == fromApp {
+		x.printf("pluxy at %s, the desktop app's core, is stopped. Restart the desktop app to run it again (or, without the app: pluxy serve -config %s).\n", x.cell(x.target.url), x.cell(quoteArg(x.target.config)))
+	} else if !x.json {
 		x.printf("pluxy at %s is stopped. pluxy serve, or pluxy setup, starts it again.\n", x.cell(x.target.url))
 	}
 	return nil

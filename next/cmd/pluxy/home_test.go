@@ -1043,3 +1043,35 @@ func TestTerminalCallsTheAppsCoreWhenItsHomeHasNone(t *testing.T) {
 		}
 	})
 }
+
+func TestStoppingTheAppsCoreSaysTheAppRunsItAgain(t *testing.T) {
+	const key = "fake-app-core-key"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop") {
+			w.Write([]byte(`{}`))
+			go func() {
+				srv.Listener.Close()
+				srv.CloseClientConnections()
+			}()
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	h := newTestHome(t)
+	emptyFolder(t)
+	writeConfig(t, h.appCfg, srv.Listener.Addr().(*net.TCPAddr).Port, key)
+	var out, errOut bytes.Buffer
+	if code := runCLIWithInput([]string{"stop"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK {
+		t.Fatalf("stop: %d %q %q", code, out.String(), errOut.String())
+	}
+	mustContain(t, "stop", out.String(), "the desktop app's core, is stopped. Restart the desktop app to run it again", "pluxy serve -config "+quoteArg(h.appCfg))
+	if strings.Contains(out.String(), "pluxy setup") {
+		t.Errorf("stop names pluxy setup for the app's core: %q", out.String())
+	}
+}
