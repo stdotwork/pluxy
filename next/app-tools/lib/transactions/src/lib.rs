@@ -19,7 +19,7 @@ pub use backups::{backup_call, backup_operations, json_leaves};
 pub use folder::Folder;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use folder::{hook, Step};
-pub use merge::{merge_value, Json, Merge};
+pub use merge::{merge_lists, merge_value, Json, Merge};
 pub use target::{pin_schema, sha256_of, Id, Pin, Selection, Target, MAX_FILE};
 use target::{Mode, WriteMode};
 

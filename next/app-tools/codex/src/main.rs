@@ -1,3 +1,4 @@
+mod agent;
 mod auth;
 mod catalog;
 mod config;
@@ -534,6 +535,8 @@ impl Handler for Codex {
                 &Transactions::new(call, data_dir()?),
                 &targets::<_, 3>(input, TARGETS, Pin::from_json)?,
             ),
+            "agent-tools-apply" => agent::apply(call, data_dir()?, input, base()),
+            "agent-tools-clear" => agent::clear(call, data_dir()?, base()),
             "adopt" => adopt(&Transactions::new(call, data_dir()?), input),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => recipe(

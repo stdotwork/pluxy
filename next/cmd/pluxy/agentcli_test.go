@@ -243,6 +243,35 @@ func TestLabelsReachCoreFromAddAndConnect(t *testing.T) {
 	}
 }
 
+func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
+	_, _, _, got := runRecording(t, `{}`, "client", "connect", "claude-code")
+	if len(got) != 1 || got[0].body != "" {
+		t.Errorf("client connect with no --agent-tools sent %+v", got)
+	}
+	for flag, want := range map[string]string{"--agent-tools": `{"agent_tools":true}`, "--agent-tools=false": `{"agent_tools":false}`} {
+		_, _, _, got = runRecording(t, `{}`, "client", "connect", "codex", flag)
+		if len(got) != 1 || got[0].path != "/setup/clients/codex/connect" || got[0].body != want {
+			t.Errorf("client connect codex %s sent %+v", flag, got)
+		}
+	}
+	reply := `{"client":{"id":"claude-code","name":"Claude Code","agent_tools":"off"},"files":[{"path":"~/.claude.json","change":"removed"}]}`
+	out, errOut, code, got := runRecording(t, reply, "client", "agent-tools", "claude-code", "off")
+	if code != exitOK || errOut != "" || len(got) != 1 || got[0].method != http.MethodPost || got[0].path != "/setup/clients/claude-code/agent-tools" || got[0].body != `{"on":false}` {
+		t.Fatalf("client agent-tools off: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+	mustContain(t, "client agent-tools off", out, "~/.claude.json: removed", "out of Claude Code")
+	reply = `{"client":{"id":"codex","name":"Codex","agent_tools":"on"},"files":[{"path":"~/.codex/config.toml","change":"changed"}]}`
+	out, _, code, got = runRecording(t, reply, "client", "agent-tools", "codex", "on")
+	if code != exitOK || len(got) != 1 || got[0].body != `{"on":true}` {
+		t.Fatalf("client agent-tools on: exit %d, calls %+v", code, got)
+	}
+	mustContain(t, "client agent-tools on", out, "Codex can use pluxy's agent tools", "Start Codex again")
+	_, errOut, code, got = runRecording(t, `{}`, "client", "agent-tools", "codex", "maybe")
+	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
+		t.Errorf("client agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)
+	}
+}
+
 func TestUsageErrorCodeIsAskedOfCore(t *testing.T) {
 	_, _, _, got := runRecording(t, `{"enabled":true,"events":[]}`, "usage", "events", "--error-code", "rate_limit")
 	if len(got) != 1 || got[0].query.Get("error_code") != "rate_limit" {

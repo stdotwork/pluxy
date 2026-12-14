@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/agenttools"
 	"github.com/stdotwork/pluxy/next/internal/buildinfo"
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -51,7 +52,7 @@ type mcpTool struct {
 	name, title, description string
 	properties               map[string]any
 	required                 []string
-	readOnly, openWorld      bool
+	openWorld                bool
 	run                      func(c *mcpCaller, a mcpArgs) (any, error)
 }
 
@@ -61,38 +62,38 @@ func mcpString(description string) map[string]any {
 
 var mcpTools = []mcpTool{
 	{
-		name: "status", title: "pluxy status", readOnly: true,
+		name: "status", title: "pluxy status",
 		description: "Whether anything needs the person (accounts signed out, broken, cooling or out of quota, with why, until when and the fix), and the quota left per provider with when it resets.",
 		run:         mcpStatus,
 	},
 	{
-		name: "quota", title: "Quota by account", readOnly: true,
+		name: "quota", title: "Quota by account",
 		description: "Each account's plan, health and limits: share left and when each resets. Optionally one provider's accounts.",
 		properties:  map[string]any{"provider": mcpString("only this provider's accounts, such as pluxy/claude (the provider ids are in status)")},
 		run:         mcpQuota,
 	},
 	{
-		name: "refresh_quota", title: "Read an account's quota now", readOnly: true, openWorld: true,
+		name: "refresh_quota", title: "Read an account's quota now", openWorld: true,
 		description: "Ask one account's provider for its quota now instead of using the last reading. It reads quota only and sends no model request.",
 		properties:  map[string]any{"account": mcpString("the account's id from quota or status")},
 		required:    []string{"account"},
 		run:         mcpRefreshQuota,
 	},
 	{
-		name: "models", title: "Models", readOnly: true,
+		name: "models", title: "Models",
 		description: "Every model a client can ask pluxy for, with its provider and the accounts that serve it. Optionally one provider's models.",
 		properties:  map[string]any{"provider": mcpString("only this provider's models, such as pluxy/codex")},
 		run:         mcpModels,
 	},
 	{
-		name: "route", title: "Who would serve a model", readOnly: true,
+		name: "route", title: "Who would serve a model",
 		description: "The accounts a request for this model would try now, in order, and why each other account that offers it is left out (out of quota, cooling down, needs sign-in, turned off), with until when.",
 		properties:  map[string]any{"model": mcpString("the model name as a client sends it")},
 		required:    []string{"model"},
 		run:         mcpRoute,
 	},
 	{
-		name: "recent_requests", title: "Recent requests", readOnly: true,
+		name: "recent_requests", title: "Recent requests",
 		description: "The latest requests pluxy served, newest first: model, provider, account, status, error and when to retry. Pass failed=true for failures only. Each has an id for request_detail.",
 		properties: map[string]any{
 			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "how many (default 10)"},
@@ -102,7 +103,7 @@ var mcpTools = []mcpTool{
 		run: mcpRecentRequests,
 	},
 	{
-		name: "request_detail", title: "One request in detail", readOnly: true,
+		name: "request_detail", title: "One request in detail",
 		description: "One request by its id: what the client sent pluxy, each attempt upstream with its status, and the reply or error. Request bodies are left out unless include_bodies is true.",
 		properties: map[string]any{
 			"id":             mcpString("the request's id from recent_requests"),
@@ -112,7 +113,7 @@ var mcpTools = []mcpTool{
 		run:      mcpRequestDetail,
 	},
 	{
-		name: "clients", title: "Coding tools", readOnly: true,
+		name: "clients", title: "Coding tools",
 		description: "The coding tools on pluxy's computer: whether each is found and connected to pluxy, and the model it starts with.",
 		run:         mcpClients,
 	},
@@ -702,7 +703,7 @@ func mcpToolList() []any {
 		}
 		tools = append(tools, map[string]any{
 			"name": t.name, "title": t.title, "description": t.description, "inputSchema": schema,
-			"annotations": map[string]any{"title": t.title, "readOnlyHint": t.readOnly, "destructiveHint": false, "idempotentHint": true, "openWorldHint": t.openWorld},
+			"annotations": map[string]any{"title": t.title, "readOnlyHint": agenttools.IsReadOnly(t.name), "destructiveHint": false, "idempotentHint": true, "openWorldHint": t.openWorld},
 		})
 	}
 	return tools

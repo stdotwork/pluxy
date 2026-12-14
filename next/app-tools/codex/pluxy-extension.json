@@ -664,6 +664,80 @@
         }
       },
       {
+        "id": "agent-tools-apply",
+        "description": "Add an MCP server (a command and its arguments, never a secret) to config.toml as [mcp_servers.<server>], whose tools ask before they run (default_tools_approval_mode is prompt) except the listed ones, which run without asking (their approval_mode is approve); Codex's folder must exist. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "args": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "allow": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            }
+          },
+          "required": [
+            "server",
+            "command",
+            "args",
+            "allow"
+          ],
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "changed",
+            "targets",
+            "absent",
+            "edited"
+          ]
+        }
+      },
+      {
+        "id": "agent-tools-clear",
+        "description": "Take out the MCP server table agent-tools-apply added, keeping every edit made since; a file it made goes. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "effect": "write",
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "outcome",
+            "changed",
+            "targets",
+            "absent",
+            "edited"
+          ]
+        }
+      },
+      {
         "id": "adopt",
         "description": "Adopt what an earlier pluxy kept of connecting this tool: record, as the original and as what Apply wrote, the bytes it kept for the previewed Codex files, so Clear and Restore Backup treat them like any other Apply; a target with no kept bytes is recorded as it is now, and an Apply that is already recorded is left as it is. Nothing is written to the tool's files.",
         "effect": "write",

@@ -233,7 +233,12 @@ compact JSON, given both as text and as structured content; times are RFC 3339 i
 `resets_in` is the time left when the tool answered. A command that fails is a tool error whose text
 is the command's error message. `pluxy mcp` speaks protocol revision `2026-07-28` and the revisions
 before it that start with `initialize` (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`), so
-older clients work too. To add it by hand:
+older clients work too.
+
+[`pluxy client connect`](#pluxy-client-connect-tool) adds it to Claude Code and Codex by itself, as
+the server `pluxy`, with every tool but `set_client_model` allowed to run without asking;
+[`pluxy client agent-tools`](#pluxy-client-agent-tools-tool-onoff) turns that off and on again. To add
+it by hand, or to another tool:
 
 ```bash
 claude mcp add pluxy -- pluxy mcp
@@ -717,9 +722,11 @@ The coding tools pluxy knows, after core looks for them again (as `pluxy setup s
 up to ten seconds, then shows the last look's result and says so), in a table of `TOOL`, `NAME`, `FOUND` (whether it is on core's computer), `CONNECTED` (`yes`; `yes, set
 up by hand` for a tool pointed at core outside pluxy, which pluxy has no copy to put back for;
 `points elsewhere`; `can't change`; `not checked`; or `no`), `MODEL` (the model a tool pluxy
-connected starts with, read from its file) and `CONFIG` (its config file). With `--json` it prints
+connected starts with, read from its file), `AGENT TOOLS` (`on` when pluxy added [`pluxy mcp`](#pluxy-mcp) to
+the tool, `off`, or `-` for a tool it cannot add it to) and `CONFIG` (its config file). With `--json` it prints
 `{"clients": [...]}`, each tool with `id`, `name`, `found`, `connected`, `connected_by_pluxy`,
-`state` (as `GET /setup` gives it), `model` (left out when not known) and `config`.
+`state` (as `GET /setup` gives it), `model` (left out when not known), `agent_tools` (`on`, `off` or
+`unsupported`) and `config`.
 
 ### `pluxy client show <tool>`
 
@@ -734,15 +741,22 @@ Print what to paste into a client tool's config to point it at core, for each to
 
 Point a client tool on core's machine at core, in one step: core runs the tool's add-on, as the desktop app does, which writes its settings with a key made for it and keeps the file as it was. It works for `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`, `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo` (`grok`, `hermes-agent`, `gemini`, `kilo-cli` and `kilocode` name some of them too), installing the add-on from the packages that come with pluxy when it is not there, and picks the models the tool starts with from the ones core serves; `--model` names the first, and the command says the model the tool starts with. With no account yet, so that core serves no model, a first connect exits 6, writes nothing and says to add an account first. Connecting Claude Code again keeps the models core serves and puts a served one in place of each model core does not serve (by the same tier rule as the first connect), and says which it replaced. A `--model` core does not serve exits 6, writes nothing, and names `pluxy model list`; Claude Code also takes the aliases it resolves itself (`opus`, `sonnet`, `haiku`, `fable`, `best`, `opusplan`) and the `[1m]` suffix, and for Claude Desktop, which takes only Claude model names, a served model of another family is refused with how to give it a Claude name. Pass `--all` instead of a tool name to update every tool that is not set up for the address core answers at now (such as after changing pluxy's port), T3 Code on this computer included; it prints a line per tool and exits 0 unless one could not be updated. `pluxy client disconnect <tool>` puts the files back and removes what connect added. Each tool's files are where the tool itself reads them, honouring its folder variable (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` for OpenCode, Crush and Kilo CLI, `PI_CODING_AGENT_DIR`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME` and the others in [the management API](management-api.md#connect-and-disconnect-a-coding-tool)), and the command prints the paths it changed; a core that does not see your shell is told the folders with `pluxy settings set tools.env='{"CODEX_HOME":"/path"}'`.
 
+Connecting Claude Code or Codex also gives it pluxy's agent tools: core adds [`pluxy mcp`](#pluxy-mcp) as the tool's MCP server `pluxy` (in Claude Code's `~/.claude.json`, in Codex's `config.toml`), started as this pluxy program with `mcp --config <the config core runs on>`, so the agent always reaches this core with core's local key and the tool's files hold no secret. Its read-only tools run without asking (Claude Code's `permissions.allow` in its settings file lists them; Codex approves them one by one and asks for the rest); `set_client_model`, which changes a tool's settings, still asks. A new connection gets them unless `--agent-tools=false` is given; connecting again keeps them as they are unless `--agent-tools` says otherwise. When they cannot be added the tool is still connected, and the command says why on standard error. [`pluxy client agent-tools`](#pluxy-client-agent-tools-tool-onoff) turns them off and on alone.
+
 | Flag | What it does |
 | --- | --- |
+| `--agent-tools` | also add pluxy mcp as the tool's MCP server, with its read-only tools allowed without asking (default: on for a new connection, else as it was; `--agent-tools=false` leaves them out) |
 | `--all` | update every tool that is not set up for the address core answers at now |
 | `--label <value>` | a name for the client key made for the tool (default: the tool's name) |
 | `--model <value>` | model the tool starts with, one from pluxy model list (default: the best match) |
 
+### `pluxy client agent-tools <tool> on|off`
+
+Add [`pluxy mcp`](#pluxy-mcp) to a Claude Code or Codex that pluxy connected, as `pluxy client connect` does (`on`), or take out the MCP server and the permissions it added (`off`), leaving the rest of the connection and every other setting as they are; it prints the files it changed. A tool pluxy did not connect (connect it first) and a tool other than Claude Code and Codex exit 6 and change nothing; a word other than `on` or `off` exits 2. Start the tool again so it reads the change.
+
 ### `pluxy client disconnect <tool>`
 
-Put back a client tool's settings as they were before pluxy client connect, remove the client key it made and the add-on it installed.
+Put back a client tool's settings as they were before pluxy client connect, remove the client key it made and the add-on it installed. Pluxy's agent tools go with them: the MCP server and the permissions connect added are taken out, and a file connect made for them is removed.
 
 ### `pluxy client test <tool>`
 

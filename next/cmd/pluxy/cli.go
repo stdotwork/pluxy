@@ -63,6 +63,7 @@ type opts struct {
 	format                                         string
 	check, rollback                                bool
 	updateCheck                                    optionalBool
+	agentTools                                     optionalBool
 	start, cpa                                     string
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration

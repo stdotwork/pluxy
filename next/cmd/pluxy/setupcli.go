@@ -202,8 +202,16 @@ func setupCommands() []command {
 				fs.StringVar(&o.model, "model", "", "model the tool starts with, one from pluxy model list (default: the best match)")
 				fs.StringVar(&o.label, "label", "", "a name for the client key made for the tool (default: the tool's name)")
 				fs.BoolVar(&o.all, "all", false, "update every tool that is not set up for the address core answers at now")
+				fs.Var(&o.agentTools, "agent-tools", "also add pluxy mcp as the tool's MCP server, with its read-only tools allowed without asking (default: on for a new connection, else as it was; --agent-tools=false leaves them out)")
 			},
 			run: func(x *invocation) error { return runClientConnect(x, "connect") },
+		},
+		{
+			words:   "client agent-tools",
+			args:    []string{"tool", "on|off"},
+			routes:  []string{"POST /setup/clients/{id}/agent-tools"},
+			summary: "add pluxy mcp to a tool pluxy connected as its MCP server, with its read-only tools allowed without asking (on), or take it out again (off); the rest of the connection stays",
+			run:     runClientAgentTools,
 		},
 		{
 			words:   "client disconnect",
@@ -235,6 +243,7 @@ type clientListRow struct {
 	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
 	State            string `json:"state"`
 	Model            string `json:"model,omitempty"`
+	AgentTools       string `json:"agent_tools"`
 	Config           string `json:"config"`
 }
 
@@ -259,7 +268,7 @@ func runClientList(x *invocation) error {
 	rows := make([]clientListRow, 0, len(s.Found.Clients))
 	for _, c := range s.Found.Clients {
 		row := clientListRow{ID: c.ID, Name: cmpOr(c.Name, c.ID), Found: c.Installed, Connected: c.State == management.ClientStateConfigured,
-			ConnectedByPluxy: c.ConnectedByPluxy, State: c.State, Config: c.Config}
+			ConnectedByPluxy: c.ConnectedByPluxy, State: c.State, AgentTools: cmpOr(c.AgentTools, management.AgentToolsUnsupported), Config: c.Config}
 		if c.ConnectedByPluxy {
 			var p management.ClientPaste
 			if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup/clients/"+url.PathEscape(c.ID)+"/paste", nil, nil, &p); err != nil {
@@ -277,12 +286,19 @@ func runClientList(x *invocation) error {
 		x.printf("%s\n", b)
 		return nil
 	}
-	table := [][]string{{"TOOL", "NAME", "FOUND", "CONNECTED", "MODEL", "CONFIG"}}
+	table := [][]string{{"TOOL", "NAME", "FOUND", "CONNECTED", "MODEL", "AGENT TOOLS", "CONFIG"}}
 	for _, r := range rows {
-		table = append(table, []string{r.ID, x.cell(r.Name), yesNo(r.Found), connectedWord(r), dash(x.cell(r.Model)), x.cell(r.Config)})
+		table = append(table, []string{r.ID, x.cell(r.Name), yesNo(r.Found), connectedWord(r), dash(x.cell(r.Model)), agentToolsWord(r.AgentTools), x.cell(r.Config)})
 	}
 	x.table(table)
 	return nil
+}
+
+func agentToolsWord(state string) string {
+	if state == management.AgentToolsUnsupported {
+		return "-"
+	}
+	return state
 }
 
 func connectedWord(r clientListRow) string {
@@ -429,13 +445,16 @@ func runClientConnect(x *invocation, verb string) error {
 	}
 	tool := x.args[0]
 	var body any
-	if verb == "connect" && (x.opts.model != "" || x.opts.label != "") {
-		fields := map[string]string{}
+	if verb == "connect" && (x.opts.model != "" || x.opts.label != "" || x.opts.agentTools.set) {
+		fields := map[string]any{}
 		if x.opts.model != "" {
 			fields["model"] = x.opts.model
 		}
 		if x.opts.label != "" {
 			fields["label"] = x.opts.label
+		}
+		if x.opts.agentTools.set {
+			fields["agent_tools"] = x.opts.agentTools.on
 		}
 		body = fields
 	}
@@ -453,6 +472,7 @@ func runClientConnect(x *invocation, verb string) error {
 			if r.Model != "" {
 				x.printf("%s starts with %s.\n", name, x.cell(r.Model))
 			}
+			printAgentTools(x, r)
 			x.printf("pluxy keeps the file as it was: pluxy client disconnect %s puts it back.\n", x.cell(r.Client.ID))
 			if r.Model == "" {
 				x.eprintf("pluxy serves no chat model yet, so %s's model was left as it was. Connect again after adding an account that serves one, or pass --model <name>.\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)))
@@ -463,6 +483,37 @@ func runClientConnect(x *invocation, verb string) error {
 		if r.KeyRemoved {
 			x.printf("The client key pluxy made for it is removed.\n")
 		}
+	})
+}
+
+func printAgentTools(x *invocation, r management.ClientConnection) {
+	name := x.cell(cmpOr(r.Client.Name, r.Client.ID))
+	switch {
+	case r.AgentToolsProblem != "":
+		x.eprintf("%s is connected, but pluxy could not add its agent tools: %s\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)), x.errCell(r.AgentToolsProblem))
+	case r.Client.AgentTools == management.AgentToolsOn:
+		x.printf("%s can use pluxy's agent tools (pluxy mcp), and their read-only tools run without asking.\n", name)
+	}
+}
+
+func runClientAgentTools(x *invocation) error {
+	tool, word := x.args[0], x.args[1]
+	if word != "on" && word != "off" {
+		return usageError{fmt.Sprintf("agent tools are on or off, not %q", word)}
+	}
+	on := word == "on"
+	var r management.ClientConnection
+	return x.call(http.MethodPost, "/setup/clients/"+url.PathEscape(tool)+"/agent-tools", nil, map[string]bool{"on": on}, &r, func() {
+		for _, f := range r.Files {
+			x.printf("%s: %s\n", x.cell(f.Path), x.cell(f.Change))
+		}
+		name := x.cell(cmpOr(r.Client.Name, r.Client.ID))
+		if on {
+			printAgentTools(x, r)
+			x.printf("Start %s again if it is open, so it finds pluxy's tools.\n", name)
+			return
+		}
+		x.printf("pluxy's agent tools are out of %s; the rest of its connection stays.\n", name)
 	})
 }
 

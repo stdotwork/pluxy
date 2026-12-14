@@ -164,6 +164,12 @@ current protocol revision and the earlier ones that start with `initialize`, bec
 move to new revisions at different times. A server for agents on other computers, over HTTP with a
 key of its own, is left for later. See [cli.md](../cli.md#pluxy-mcp).
 
+Connecting Claude Code or Codex adds `pluxy mcp` as its MCP server by default, since a connected
+tool's agent should not need setting up by hand; the person can leave it out or turn it off alone.
+Its read-only tools are allowed in the tool's own permission settings so the agent is not asked for
+each, while `set_client_model` still asks, and the entry is only the command, so no secret is
+written. See [management-api.md](../management-api.md#agent-tools).
+
 ## Installers ask first
 
 An installer turns on nothing that runs on its own or changes the person's environment unless they

@@ -733,16 +733,24 @@ type SetupClient struct {
 	State            string `json:"state"`
 	CanConnect       bool   `json:"can_connect,omitempty"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy,omitempty"`
+	AgentTools       string `json:"agent_tools,omitempty"`
 }
 
+const (
+	AgentToolsOn          = "on"
+	AgentToolsOff         = "off"
+	AgentToolsUnsupported = "unsupported"
+)
+
 type ClientConnection struct {
-	Client     SetupClient            `json:"client"`
-	Files      []ClientConnectionFile `json:"files"`
-	Key        *ClientKey             `json:"key,omitempty"`
-	KeyMade    bool                   `json:"key_made,omitempty"`
-	KeyRemoved bool                   `json:"key_removed,omitempty"`
-	Model      string                 `json:"model,omitempty"`
-	Replaced   []ClientModelChange    `json:"replaced,omitempty"`
+	Client            SetupClient            `json:"client"`
+	Files             []ClientConnectionFile `json:"files"`
+	Key               *ClientKey             `json:"key,omitempty"`
+	KeyMade           bool                   `json:"key_made,omitempty"`
+	KeyRemoved        bool                   `json:"key_removed,omitempty"`
+	Model             string                 `json:"model,omitempty"`
+	Replaced          []ClientModelChange    `json:"replaced,omitempty"`
+	AgentToolsProblem string                 `json:"agent_tools_problem,omitempty"`
 }
 
 type ClientModelChange struct {

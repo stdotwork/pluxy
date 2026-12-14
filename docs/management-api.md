@@ -558,6 +558,7 @@ only on `POST /setup/scan`.
 | `GET /setup/clients/{tool}/paste` | What to paste into a coding tool's config to point it at this core; see [Client paste text](#client-paste-text) |
 | `POST /setup/clients/{tool}/connect` | Points a coding tool on core's machine at core; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
 | `POST /setup/clients/{tool}/disconnect` | Puts back what `connect` changed and removes the key it made; see [Connect and disconnect a coding tool](#connect-and-disconnect-a-coding-tool) |
+| `POST /setup/clients/{tool}/agent-tools` | `{"on": true}` or `{"on": false}`: adds pluxy's agent tools to a tool pluxy connected, or takes them out; see [Agent tools](#agent-tools) |
 | `POST /setup/sign-ins/{from}/use` | Moves a sign-in found on core's machine into pluxy and points its tool at core; see [Use a sign-in found on this computer](#use-a-sign-in-found-on-this-computer) |
 | `POST /setup/clients/{tool}/test` | Sends one small request through core's own client API the way the coding tool would; see [Test a coding tool](#test-a-coding-tool) |
 
@@ -587,7 +588,9 @@ paths of the paste text and of `connect` and `disconnect`, where other systems h
 
 `GET /setup` adds to each client `can_connect` (core can write its settings itself: every one of the
 twelve, unless `refused` or `unchecked`) and `connected_by_pluxy` (core connected it and keeps the file as it
-was); both are left out when false.
+was); both are left out when false. It also adds `agent_tools`: `on` when core added `pluxy mcp` to the
+tool ([Agent tools](#agent-tools)), `off`, or `unsupported` for a tool core cannot add it to (all but
+`claude-code` and `codex`).
 
 `clients` lists twelve coding tools: `claude-code`, `codex`, `opencode`, `pi`, `omp`, `claude-desktop`,
 `grok-build`, `hermes`, `gemini-cli`, `aider`, `crush` and `kilo`. Gemini CLI, Aider, Crush and Kilo CLI count
@@ -859,6 +862,10 @@ back.
   A disconnect before the move puts the old files back the same way. Detection reports such a Pi as
   `needs-update`.
 - A connect again keeps the client key the last connect made, while core still holds it.
+- The body's optional `agent_tools` (`true` or `false`) says whether the connect also adds pluxy's agent
+  tools ([Agent tools](#agent-tools)); without it, a first connect of `claude-code` or `codex` adds
+  them and a connect again keeps them as they are. `true` for another tool is 422 `unsupported`, before
+  anything is written.
 
 `POST /setup/clients/{tool}/disconnect` runs the add-on to put back what `connect` changed: the file as
 it was before the first connect when nobody changed it since (`restored`), else each setting the
@@ -881,10 +888,49 @@ The reply to connect and disconnect has:
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
 | `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with; for Claude Desktop, the first it lists); left out on disconnect |
 | `replaced` | A Claude Code connect's: each model the file kept that core does not serve and what took its place, as `what` (`opus`, `sonnet`, `haiku`, `fable`, `startup` or `subagent`), `from` and `to`; left out when none was |
+| `agent_tools_problem` | A connect's: why pluxy's agent tools could not be added, when the tool was connected without them; left out otherwise |
 
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs
 which files changed, never a key.
+
+### Agent tools
+
+A connect of `claude-code` or `codex` also adds [`pluxy mcp`](cli.md#pluxy-mcp) to the tool as its MCP
+server `pluxy`, so the agent in it can ask pluxy about quota, models, routes and failed requests. The
+entry is a command only, never a secret: the absolute path of the pluxy program core runs as, with
+`mcp --config <the absolute path of core's config file>`, so the server reaches this core with core's
+local key; a config whose port is `0` (core picks one at start) also gets `--url` with the address
+core answers at now, which a restart can change, as it can the address connect wrote. The tools that
+only read are allowed to run without asking; `set_client_model` is not, so the tool asks before it
+changes a tool's settings.
+
+- Claude Code: the server goes in `mcpServers` of Claude Code's user file, `~/.claude.json`
+  (`$CLAUDE_CONFIG_DIR/.claude.json` with that variable set, or `.config.json` in Claude Code's folder
+  where that older file exists, as Claude Code itself reads), as `{"type": "stdio", "command": ...,
+  "args": [...]}`. Claude Code rewrites that file while it runs, so the add-on takes the lock Claude
+  Code takes (`<file>.lock`, a folder; one older than 10 seconds counts as left behind), and waits up to
+  10 seconds for it (503 `unavailable` after that). The tools that only read are added to
+  `permissions.allow` in the settings file as `mcp__pluxy__<tool>`.
+- Codex: the server is the table `[mcp_servers.pluxy]` in `config.toml` (`command`, `args`, and
+  `default_tools_approval_mode = "prompt"`, since Codex would otherwise run a tool that changes
+  something without asking), and each tool that only reads gets `approval_mode = "approve"` in
+  `[mcp_servers.pluxy.tools.<tool>]`.
+
+An entry `pluxy` the person had already is replaced, and comes back when the agent tools are taken
+out. Taking them out removes only what was added and keeps every other change made since; a file
+made for them is removed. `disconnect` takes them out with the rest of the connection.
+
+`POST /setup/clients/{tool}/agent-tools` with `{"on": true}` adds them to a tool pluxy connected, and
+`{"on": false}` takes them out, leaving the connection and every other setting as they are. The reply
+is the same as connect's, with `files` the files it changed (empty when nothing changed) and
+`client.agent_tools` the new state. 400 `invalid_request` without `on`; 404 `not_found` for a tool
+core has no add-on for; 409 `conflict` when core did not connect the tool (connect it first) or its
+add-on is no longer installed; 422 `unsupported` for a tool other than `claude-code` and `codex`, or an
+add-on too old to add them; 422 `refused` for a file the add-on refuses, as for connect. When a connect
+cannot add them (an add-on too old, a file it refuses, a pluxy program run from Go's build cache, which
+Go removes), the tool is still connected, and the reply's `agent_tools_problem` says why. The record in
+`state/tools/<id>.json` notes the entry it added.
 
 ### Quota for outside tools
 

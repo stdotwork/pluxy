@@ -319,6 +319,33 @@ fn base64_round_trips() {
 }
 
 #[test]
+fn merge_lists_takes_out_only_the_entries_applied_added() {
+    let o = json!({"permissions": {"allow": ["Bash(ls)"]}, "theme": "dark"});
+    let a =
+        json!({"permissions": {"allow": ["Bash(ls)", "mcp__p__a", "mcp__p__b"]}, "theme": "dark"});
+    let c = json!({"permissions": {"allow": ["Bash(ls)", "mcp__p__a", "Read", "mcp__p__b"]}, "theme": "light"});
+    assert_eq!(
+        merge_lists(Some(&o), Some(&a), Some(&c)),
+        Some(json!({"permissions": {"allow": ["Bash(ls)", "Read"]}, "theme": "light"}))
+    );
+    let o = json!({"theme": "dark"});
+    let a = json!({"permissions": {"allow": ["mcp__p__a"]}, "mcpServers": {"p": {"command": "x"}}, "theme": "dark"});
+    let c = json!({"permissions": {"allow": ["mcp__p__a"]}, "mcpServers": {"p": {"command": "x"}, "q": {}}, "theme": "light"});
+    assert_eq!(
+        merge_lists(Some(&o), Some(&a), Some(&c)),
+        Some(json!({"mcpServers": {"q": {}}, "theme": "light"}))
+    );
+    let o = json!({"mcpServers": {"p": {"command": "mine"}}});
+    let a = json!({"mcpServers": {"p": {"command": "x"}}});
+    let c = json!({"mcpServers": {"p": {"command": "x"}}, "n": 1});
+    assert_eq!(
+        merge_lists(Some(&o), Some(&a), Some(&c)),
+        Some(json!({"mcpServers": {"p": {"command": "mine"}}, "n": 1}))
+    );
+    assert_eq!(merge_lists(Some(&o), Some(&a), Some(&a)), Some(o.clone()));
+}
+
+#[test]
 fn merge_keeps_the_persons_edits() {
     let o = json!({"theme": "light", "keep": {"a": 1}});
     let a = json!({"theme": "light", "keep": {"a": 1}, "model": "m", "proxy": "p"});

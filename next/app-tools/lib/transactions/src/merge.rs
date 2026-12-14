@@ -48,6 +48,61 @@ pub fn merge_value(
     }
 }
 
+/// Like `merge_value`, but an array the person changed keeps its entries except those `applied`
+/// added to `original`, and an object or array that `applied` added and that is left empty goes.
+pub fn merge_lists(
+    original: Option<&Value>,
+    applied: Option<&Value>,
+    current: Option<&Value>,
+) -> Option<Value> {
+    if current == applied {
+        return original.cloned();
+    }
+    match (applied, current) {
+        (Some(Value::Object(a)), Some(Value::Object(c))) => {
+            let o = original.and_then(Value::as_object);
+            let mut keys: Vec<&String> = Vec::new();
+            for k in c
+                .keys()
+                .chain(o.into_iter().flat_map(Map::keys))
+                .chain(a.keys())
+            {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+            let mut merged = Map::new();
+            for k in keys {
+                let ov = o.and_then(|o| o.get(k));
+                let Some(v) = merge_lists(ov, a.get(k), c.get(k)) else {
+                    continue;
+                };
+                let emptied = match &v {
+                    Value::Object(m) => m.is_empty(),
+                    Value::Array(l) => l.is_empty(),
+                    _ => false,
+                };
+                if emptied && ov.is_none() && a.contains_key(k) {
+                    continue;
+                }
+                merged.insert(k.clone(), v);
+            }
+            Some(Value::Object(merged))
+        }
+        (Some(Value::Array(a)), Some(Value::Array(c))) => {
+            let o = original.and_then(Value::as_array);
+            let added: Vec<&Value> = a
+                .iter()
+                .filter(|x| !o.is_some_and(|o| o.contains(x)))
+                .collect();
+            Some(Value::Array(
+                c.iter().filter(|x| !added.contains(x)).cloned().collect(),
+            ))
+        }
+        _ => current.cloned(),
+    }
+}
+
 pub struct Json;
 
 fn indent_of(bytes: &[u8]) -> Vec<u8> {

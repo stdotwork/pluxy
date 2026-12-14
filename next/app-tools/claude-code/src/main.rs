@@ -1,3 +1,4 @@
+mod agent;
 mod settings;
 
 use pluxy_program::{run, Call, Error, Handler};
@@ -207,6 +208,8 @@ impl Handler for ClaudeCode {
                 &[one_target(input, TARGETS, Pin::from_json)?],
                 &mut |_| {},
             ),
+            "agent-tools-apply" => agent::apply(call, data_dir()?, input, base()),
+            "agent-tools-clear" => agent::clear(call, data_dir()?, base()),
             "adopt" => Transactions::new(call, data_dir()?).adopt(SET, input),
             "status" => Transactions::new(call, data_dir()?).status(),
             "recipe" => Ok(json!({

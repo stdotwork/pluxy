@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
 	mgmt "github.com/stdotwork/pluxy/next/management"
@@ -152,6 +154,52 @@ func TestClientConnect(t *testing.T) {
 	raw, _ := json.Marshal(conn)
 	secretFree("the connect reply", string(raw))
 
+	user := filepath.Join(home, ".claude", ".claude.json")
+	command, args := agentToolsEntry(t, user)
+	if strings.TrimSuffix(command, ".exe") != filepath.Join(binDir, "pluxy") || strings.Join(args, " ") != "mcp --config "+cfgPath+" --url "+base || conn.Client.AgentTools != mgmt.AgentToolsOn {
+		t.Errorf("connect added %s %v as Claude Code's MCP server (agent tools %q), want this pluxy with its config", command, args, conn.Client.AgentTools)
+	}
+	if b, _ := os.ReadFile(settings); !strings.Contains(string(b), `"mcp__pluxy__status"`) || strings.Contains(string(b), "set_client_model") {
+		t.Errorf("settings after connect do not allow exactly pluxy's read-only tools:\n%s", b)
+	}
+	secretFree("Claude Code's user file", readOr(user))
+	if out := callAgentTool(t, env, command, args, "status"); !strings.Contains(out, `"isError":false`) {
+		t.Errorf("the MCP server connect added answered status with %s", out)
+	}
+	r = runCLI(t, cliEnv, "client", "agent-tools", "claude-code", "off")
+	if r.code != 0 || !strings.Contains(r.stdout, "out of Claude Code") {
+		t.Fatalf("pluxy client agent-tools claude-code off: %s", r)
+	}
+	if got := readOr(user); !strings.HasPrefix(got, "<") {
+		t.Errorf("Claude Code's user file after agent tools off = %s, want it gone again", got)
+	}
+	if b, _ := os.ReadFile(settings); strings.Contains(string(b), "mcp__pluxy") || !strings.Contains(string(b), "ANTHROPIC_BASE_URL") {
+		t.Errorf("settings after agent tools off:\n%s", b)
+	}
+	r = runCLI(t, cliEnv, "client", "list", "--json")
+	var listed struct {
+		Clients []struct {
+			ID               string `json:"id"`
+			ConnectedByPluxy bool   `json:"connected_by_pluxy"`
+			AgentTools       string `json:"agent_tools"`
+		} `json:"clients"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil || !slices.ContainsFunc(listed.Clients, func(c struct {
+		ID               string `json:"id"`
+		ConnectedByPluxy bool   `json:"connected_by_pluxy"`
+		AgentTools       string `json:"agent_tools"`
+	}) bool {
+		return c.ID == "claude-code" && c.ConnectedByPluxy && c.AgentTools == mgmt.AgentToolsOff
+	}) {
+		t.Errorf("pluxy client list --json after agent tools off: %s", r)
+	}
+	if r = runCLI(t, cliEnv, "client", "agent-tools", "claude-code", "on"); r.code != 0 {
+		t.Fatalf("pluxy client agent-tools claude-code on: %s", r)
+	}
+	if again, _ := agentToolsEntry(t, user); again != command {
+		t.Errorf("agent tools on added %q", again)
+	}
+
 	s := waitForSetupScan(t, client)
 	i := slices.IndexFunc(s.Found.Clients, func(c mgmt.SetupClient) bool { return c.ID == "claude-code" })
 	if i < 0 || s.Found.Clients[i].State != mgmt.ClientStateConfigured || !s.Found.Clients[i].ConnectedByPluxy || !s.Found.Clients[i].CanConnect {
@@ -165,8 +213,11 @@ func TestClientConnect(t *testing.T) {
 	if b, _ := os.ReadFile(settings); string(b) != original {
 		t.Errorf("settings after disconnect = %q, want them as they were", b)
 	}
-	if !off.KeyRemoved || off.Client.ConnectedByPluxy || off.Client.State != mgmt.ClientStateNotConfigured ||
-		len(off.Files) != 1 || off.Files[0].Change != mgmt.ClientFileRestored {
+	if got := readOr(user); !strings.HasPrefix(got, "<") {
+		t.Errorf("Claude Code's user file after disconnect = %s, want it gone", got)
+	}
+	if !off.KeyRemoved || off.Client.ConnectedByPluxy || off.Client.State != mgmt.ClientStateNotConfigured || len(off.Files) != 2 ||
+		off.Files[0].Change != mgmt.ClientFileRestored || !strings.HasSuffix(filepath.ToSlash(off.Files[1].Path), ".claude/.claude.json") || off.Files[1].Change != mgmt.ClientFileRemoved {
 		t.Errorf("disconnect reply = %+v", off)
 	}
 	for _, k := range made {
@@ -419,4 +470,47 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
 		t.Errorf("pluxy client disconnect codex: %s", r)
 	}
+}
+
+func readOr(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "<" + err.Error() + ">"
+	}
+	return string(b)
+}
+
+func agentToolsEntry(t *testing.T, user string) (string, []string) {
+	t.Helper()
+	var file struct {
+		MCPServers map[string]struct {
+			Type    string   `json:"type"`
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(readOr(user)), &file); err != nil {
+		t.Fatalf("Claude Code's user file: %v\n%s", err, readOr(user))
+	}
+	e := file.MCPServers["pluxy"]
+	if e.Type != "stdio" {
+		t.Errorf("Claude Code's MCP server pluxy = %+v", e)
+	}
+	return e.Command, e.Args
+}
+
+func callAgentTool(t *testing.T, env []string, command string, args []string, tool string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.Env, cmd.Dir = env, t.TempDir()
+	cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}` + "\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"` + tool + `","arguments":{}}}` + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s %v: %v", command, args, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return lines[len(lines)-1]
 }

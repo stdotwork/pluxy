@@ -602,7 +602,9 @@ how a command finds core is in `target.go`; `TestEveryRouteHasACommand` fails wh
 command. `pluxy mcp` (`mcp.go`) serves a few of those commands to coding agents as MCP tools over
 standard input and output: each tool runs its commands in the same process with `--json`, as
 `runCLIWithInput`, and shapes the reply; `mcp_test.go` drives it against a fake core and
-`e2e/mcp_test.go` against a real one. Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
+`e2e/mcp_test.go` against a real one. Its tool names, and which of them only read, are in
+`internal/agenttools`, which core reads too when a connect adds `pluxy mcp` to a coding tool
+(`core/setup_agenttools.go`: the add-on's `agent-tools-apply` and `agent-tools-clear`). Text from a client or an upstream printed to a terminal goes through `writeEscaped` or
 `writeEscapedText` (`TestForeignTextSitesTerminalEscaping`). `pluxy service install` runs core as a systemd
 user service, or on Windows from a sign-in task, through `next/internal/service`; the desktop app's "Keep pluxy running when the app is
 closed" setting runs the same service commands (`background.rs` in `next/app/src-tauri/src`).
