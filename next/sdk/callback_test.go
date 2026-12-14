@@ -27,11 +27,18 @@ type awaited struct {
 
 func await(t *testing.T, ctx context.Context, l *sdk.CallbackListener, s *sdktest.LoginSession) (<-chan awaited, protocol.Prompt) {
 	t.Helper()
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan awaited, 1)
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		res, err := l.Await(ctx, s, "https://login.example.test/authorize", "Open the URL and sign in to Example.")
 		done <- awaited{res, err}
 	}()
+	t.Cleanup(func() {
+		cancel()
+		<-ended
+	})
 	return done, s.NextPrompt(t)
 }
 
