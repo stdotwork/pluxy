@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -247,5 +248,29 @@ func TestAWaitingForHomeAnswerKeepsItsRetryWaitAndIsNotMarkedExhausted(t *testin
 	e := lastError(t, h.run(h.req("m")))
 	if e.Exhausted != nil {
 		t.Fatalf("exhausted = %+v, want none: the home can send a token at any moment, so a client must not stop for good", e.Exhausted)
+	}
+}
+
+func TestOnceGoesOnPastALentAccountWaitingForItsHome(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		creds *homeCredentials
+		want  []string
+	}{
+		{"token refused", &homeCredentials{}, []string{"x", "a", "b"}},
+		{"lease ran out", &homeCredentials{err: WaitingForHomeError("the lease ran out")}, []string{"x", "b"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "x"}, Account{ID: "a", Managed: true, Lent: true}, Account{ID: "b"})
+			h.r.UseCredentials(tc.creds)
+			h.on("x", fail(llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential}))
+			h.on("a", keyRefused())
+			req := h.req("m")
+			req.Once = true
+			if last := lastEvent(h.run(req)); last.Type != llm.EventFinish {
+				t.Errorf("got %+v, want b's reply", last)
+			}
+			h.wantAttempts(tc.want...)
+		})
 	}
 }

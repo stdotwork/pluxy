@@ -1251,7 +1251,7 @@ func (c *call) searchGoesOn(e *llm.Error) bool {
 }
 
 func MayHaveRun(e *llm.Error) bool {
-	if e == nil || e.Status >= 400 && e.Status < 500 {
+	if e == nil || e.ProviderCode == providerWaitingForHome || e.Status >= 400 && e.Status < 500 {
 		return false
 	}
 	switch e.Code {
@@ -1373,7 +1373,7 @@ func heldMessage(held []target, model, pin string) string {
 	}
 	verb := "is turned off or needs a new sign-in"
 	if state == "" && slices.ContainsFunc(held, func(t target) bool { return t.a.Held == HealthWaitingForHome }) {
-		verb = "is waiting for your home to send a new sign-in, turned off or in need of a new sign-in"
+		verb = "is waiting for your home to send a new sign-in, or is turned off or needs a new sign-in"
 	}
 	switch state {
 	case HealthDisabled:
