@@ -47,6 +47,15 @@ func init() {
 	platformFakes["windows-must-not-run"] = windowsMustNotRun
 }
 
+// A bare select {} can end a fake with "all goroutines are asleep - deadlock!" (exit status 2);
+// the runtime's checkdead skips that while a timer is pending:
+// https://github.com/golang/go/blob/go1.26.12/src/runtime/proc.go
+func holdForever() {
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
 func writePIDAtomic(name string, pid int) {
 	tmp := name + ".tmp"
 	_ = os.WriteFile(tmp, []byte(strconv.Itoa(pid)), 0o600)
@@ -55,7 +64,11 @@ func writePIDAtomic(name string, pid int) {
 
 func windowsOrphanParent() {
 	manifest := os.Getenv("PLUXY_TEST_MANIFEST")
-	_, _ = Start(manifest, Options{StartTimeout: 30 * time.Second, Log: io.Discard})
+	var log io.Writer = io.Discard
+	if f, err := os.Create(filepath.Join(filepath.Dir(manifest), "parent.log")); err == nil {
+		log = f
+	}
+	_, _ = Start(manifest, Options{StartTimeout: 30 * time.Second, Log: log})
 }
 
 func windowsHoldStart() {
@@ -71,16 +84,16 @@ func windowsHoldStart() {
 		}
 		_ = cmd.Start()
 	}
-	select {}
+	holdForever()
 }
 
 func windowsHoldStartOnly() {
-	select {}
+	holdForever()
 }
 
 func windowsHoldGrandchild() {
 	writePIDAtomic("grandchild.pid", os.Getpid())
-	select {}
+	holdForever()
 }
 
 func windowsCheckJob() {
@@ -109,7 +122,7 @@ func windowsCheckJob() {
 
 func windowsMustNotRun() {
 	writePIDAtomic("ran.pid", os.Getpid())
-	select {}
+	holdForever()
 }
 
 const processQueryLimitedInformation = 0x1000
@@ -235,6 +248,12 @@ func TestKilledCoreDuringStartLeavesNoExtension(t *testing.T) {
 		})
 
 		childPID := waitForPIDFile(t, childPIDPath, 15*time.Second)
+		t.Cleanup(func() {
+			if t.Failed() {
+				out, _ := os.ReadFile(filepath.Join(dir, "parent.log"))
+				t.Logf("extension output:\n%s", out)
+			}
+		})
 		grandchildPID := waitForPIDFile(t, grandchildPIDPath, 15*time.Second)
 
 		if err := parent.Process.Kill(); err != nil {
