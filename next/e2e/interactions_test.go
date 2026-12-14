@@ -86,6 +86,7 @@ type interactionsAccount struct {
 	id, key string
 	baseURL string
 	enabled bool
+	off     bool
 }
 
 func startInteractionsCore(t *testing.T, accounts ...interactionsAccount) string {
@@ -95,6 +96,9 @@ func startInteractionsCore(t *testing.T, accounts ...interactionsAccount) string
 		settings := map[string]any{"base_url": a.baseURL}
 		if a.enabled {
 			settings["interactions"] = true
+		}
+		if a.off {
+			settings["interactions"] = false
 		}
 		list = append(list, map[string]any{
 			"id":         a.id,
@@ -326,7 +330,7 @@ func TestInteractionsAgent(t *testing.T) {
 	}
 }
 
-func TestInteractionsAccountWithoutTheSettingIsRefused(t *testing.T) {
+func TestInteractionsAccountWithTheSettingOffIsRefused(t *testing.T) {
 	t.Parallel()
 	const reply = `{"id":"v1_ok","status":"completed"}`
 	bodies := []struct{ name, body string }{
@@ -337,7 +341,7 @@ func TestInteractionsAccountWithoutTheSettingIsRefused(t *testing.T) {
 	for _, c := range bodies {
 		t.Run("only a plain account/"+c.name, func(t *testing.T) {
 			up := newFakeGemini(t, jsonReply(reply))
-			base := startInteractionsCore(t, interactionsAccount{id: "plain", key: interactionsKey, baseURL: up.URL})
+			base := startInteractionsCore(t, interactionsAccount{id: "plain", key: interactionsKey, baseURL: up.URL, off: true})
 			resp := postInteractions(t, context.Background(), base, bearer, c.body)
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(resp.Body)
@@ -353,7 +357,7 @@ func TestInteractionsAccountWithoutTheSettingIsRefused(t *testing.T) {
 			plain := newFakeGemini(t, jsonReply(`{"id":"from-plain"}`))
 			native := newFakeGemini(t, jsonReply(reply))
 			base := startInteractionsCore(t,
-				interactionsAccount{id: "plain", key: interactionsKey, baseURL: plain.URL},
+				interactionsAccount{id: "plain", key: interactionsKey, baseURL: plain.URL, off: true},
 				interactionsAccount{id: "native", key: interactionsKeyOther, baseURL: native.URL, enabled: true})
 			resp := postInteractions(t, context.Background(), base, bearer, c.body)
 			defer resp.Body.Close()
@@ -551,5 +555,21 @@ func TestInteractionsUsageRecorded(t *testing.T) {
 	}
 	if !page.Events[1].Stream || !i64Is(streamed.Input, 3) || !i64Is(streamed.Output, 2) {
 		t.Errorf("stream's event %+v, want a stream with 3 in, 2 out", page.Events[1])
+	}
+}
+
+func TestInteractionsServedByAGeminiKeyWithoutTheSetting(t *testing.T) {
+	t.Parallel()
+	const reply = `{"id":"v1_video","status":"completed"}`
+	up := newFakeGemini(t, jsonReply(reply))
+	base := startInteractionsCore(t, interactionsAccount{id: "new", key: interactionsKey, baseURL: up.URL})
+	resp := postInteractions(t, context.Background(), base, bearer, `{"model":"gemini-2.5-flash","input":"a lighthouse at dusk"}`)
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || string(raw) != reply {
+		t.Fatalf("status %d: %s; want 200 with the upstream's reply", resp.StatusCode, raw)
+	}
+	if got := up.interactions(); len(got) != 1 {
+		t.Fatalf("upstream got %d Interactions requests (%s), want 1", len(got), up.all())
 	}
 }

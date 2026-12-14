@@ -55,7 +55,7 @@ func main() {
 type settings struct {
 	BaseURL      string          `json:"base_url"`
 	Vertex       *vertexSettings `json:"vertex"`
-	Interactions bool            `json:"interactions"`
+	Interactions *bool           `json:"interactions"`
 }
 
 func readSettings(raw json.RawMessage) (settings, error) {
@@ -71,6 +71,13 @@ func readSettings(raw json.RawMessage) (settings, error) {
 		s.BaseURL = defaultBaseURL
 	}
 	return s, nil
+}
+
+func (s settings) servesInteractions() bool {
+	if s.Interactions != nil {
+		return *s.Interactions
+	}
+	return s.Vertex == nil
 }
 
 var client = sdk.NewClient()

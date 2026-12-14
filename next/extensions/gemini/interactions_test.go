@@ -324,10 +324,10 @@ func TestEndpointRefusals(t *testing.T) {
 	})))
 	defer ts.Close()
 	const body = `{"model":"gemini-x","input":"hi"}`
-	off := `{"base_url":"` + ts.URL + `"}`
+	off := `{"base_url":"` + ts.URL + `","interactions":false}`
 	on := `{"base_url":"` + ts.URL + `","interactions":true}`
 
-	t.Run("account without interactions", func(t *testing.T) {
+	t.Run("account with interactions off", func(t *testing.T) {
 		e := refusedCall(t, endpointCall(off, llm.FormatGeminiInteractions, body))
 		if e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || !e.Retryable {
 			t.Errorf("error = %+v, want unsupported, scope credential, retryable", e)
@@ -360,5 +360,25 @@ func TestEndpointRefusals(t *testing.T) {
 
 	if n := hits.Load(); n != 0 {
 		t.Errorf("the refused calls reached the upstream %d times", n)
+	}
+}
+
+func TestInteractionsAreOnByDefaultForAGeminiAPIKeyOnly(t *testing.T) {
+	for _, c := range []struct {
+		settings string
+		want     bool
+	}{
+		{`{}`, true},
+		{`{"interactions":false}`, false},
+		{`{"vertex":{"project":"p","location":"global"}}`, false},
+		{`{"vertex":{"project":"p","location":"global"},"interactions":true}`, true},
+	} {
+		s, err := readSettings(json.RawMessage(c.settings))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.servesInteractions(); got != c.want {
+			t.Errorf("%s serves Interactions = %v, want %v", c.settings, got, c.want)
+		}
 	}
 }

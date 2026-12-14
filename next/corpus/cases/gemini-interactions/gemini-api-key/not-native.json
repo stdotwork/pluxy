@@ -1,5 +1,5 @@
 {
-  "description": "Interactions client on a plain Gemini API key (no interactions opt-in): today's core translates the request to generateContent; the new core serves Interactions only on native accounts, so no account serves it.",
+  "description": "Interactions client on a plain Gemini API key with no interactions setting: today's core translates the request to generateContent; the new core serves the Interactions API natively on a Gemini API key unless its interactions setting is false.",
   "source": [
     "core/internal/translator/interactions",
     "core/internal/runtime/executor/gemini_executor.go"
@@ -19,29 +19,50 @@
   ],
   "exceptions": [
     {
-      "path": "client.status",
-      "kind": "intended",
-      "want": 503,
-      "reason": "Interactions clients are served only by native Interactions accounts (a Gemini key or Vertex account with interactions: true). Today's core translates them onto every other account (here a plain Gemini key, through generateContent); the new core does not carry those translators (about 10k lines in today's core), and the Interactions API's server-side state (previous_interaction_id, agents) cannot be carried to other providers. A request no account serves gets today's no-usable-account answer, 503 auth_not_found."
-    },
-    {
       "path": "client.body",
       "kind": "intended",
       "want": {
-        "error": {
-          "code": "auth_not_found",
-          "message": "no auth available",
-          "type": "server_error",
-          "pluxy": "(volatile)"
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Hi"
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "resp-corpus",
+        "usageMetadata": {
+          "candidatesTokenCount": 1,
+          "promptTokenCount": 3,
+          "totalTokenCount": 4
         }
       },
-      "reason": "Interactions clients are served only by native Interactions accounts (a Gemini key or Vertex account with interactions: true). Today's core translates them onto every other account (here a plain Gemini key, through generateContent); the new core does not carry those translators (about 10k lines in today's core), and the Interactions API's server-side state (previous_interaction_id, agents) cannot be carried to other providers. A request no account serves gets today's no-usable-account answer, 503 auth_not_found."
+      "reason": "The new core serves an Interactions client natively on a Gemini API key, whose interactions setting is on unless set to false: it sends the client's request unchanged to Google's /v1beta/interactions and relays Google's reply unchanged. Today's core translates the request to generateContent and the reply back to an interaction. Here the scripted upstream reply is a generateContent body, so that is what the client gets."
     },
     {
-      "path": "upstream[0]",
+      "path": "upstream[0].path",
       "kind": "intended",
-      "absent": true,
-      "reason": "Interactions clients are served only by native Interactions accounts (a Gemini key or Vertex account with interactions: true). Today's core translates them onto every other account (here a plain Gemini key, through generateContent); the new core does not carry those translators (about 10k lines in today's core), and the Interactions API's server-side state (previous_interaction_id, agents) cannot be carried to other providers. A request no account serves gets today's no-usable-account answer, 503 auth_not_found."
+      "want": "/v1beta/interactions",
+      "reason": "The new core serves an Interactions client natively on a Gemini API key, whose interactions setting is on unless set to false: it sends the client's request unchanged to Google's /v1beta/interactions and relays Google's reply unchanged. Today's core translates the request to generateContent and the reply back to an interaction. Here the scripted upstream reply is a generateContent body, so that is what the client gets."
+    },
+    {
+      "path": "upstream[0].body",
+      "kind": "intended",
+      "sent": true,
+      "reason": "The new core serves an Interactions client natively on a Gemini API key, whose interactions setting is on unless set to false: it sends the client's request unchanged to Google's /v1beta/interactions and relays Google's reply unchanged. Today's core translates the request to generateContent and the reply back to an interaction. Here the scripted upstream reply is a generateContent body, so that is what the client gets."
+    },
+    {
+      "path": "upstream[0].headers.Api-Revision",
+      "kind": "intended",
+      "want": "2026-05-20",
+      "reason": "The Interactions API is versioned by the Api-Revision header; the new core sends the client's Api-Revision, or the revision the Gemini extension is built for when the client sends none. Today's core sends generateContent, which takes no revision."
     }
   ],
   "recorded_old_core": {
