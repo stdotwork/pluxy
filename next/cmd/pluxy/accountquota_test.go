@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func TestAccountQuotaWithNothingToReportIsNotAFailure(t *testing.T) {
@@ -42,5 +44,23 @@ func TestAccountQuotaWithNothingToReportIsNotAFailure(t *testing.T) {
 	out, errOut, code = run("account", "quota", "off")
 	if code != 1 || out != "" || !strings.Contains(errOut, "is turned off") || !strings.Contains(errOut, "pluxy account enable off") {
 		t.Errorf("account quota off: %d %q %q, want exit 1 and how to turn it on", code, out, errOut)
+	}
+}
+
+func TestQuotaAmountWordsMoneyAndCreditsLikeThePanel(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	for _, c := range []struct {
+		name string
+		l    protocol.QuotaLimit
+		want string
+	}{
+		{"credits left", protocol.QuotaLimit{Unit: "credits", Remaining: f(12.5)}, "12.5 credits left"},
+		{"dollars left", protocol.QuotaLimit{Unit: "usd", Remaining: f(25)}, "$25.00 left"},
+		{"dollars used of a limit", protocol.QuotaLimit{Unit: "usd", Used: f(5), Limit: f(30), Remaining: f(25)}, "$5.00 / $30.00 · $25.00 left"},
+		{"credits used of a limit", protocol.QuotaLimit{Unit: "credits", Used: f(5), Limit: f(30)}, "5 / 30 credits"},
+	} {
+		if got := quotaAmount(c.l); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
