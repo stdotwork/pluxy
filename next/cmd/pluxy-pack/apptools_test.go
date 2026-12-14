@@ -208,8 +208,8 @@ func TestPackClientsIncludesOnlyClientAddOnsInBundledIndex(t *testing.T) {
 		t.Fatalf("pluxy/codex-setup artifacts = %+v, want only %s", codex.Releases[0].Artifacts, platform)
 	}
 	grok, ok := ix.Packages["pluxy/grok-setup"]
-	if !ok || len(grok.Suggest) != 0 {
-		t.Fatalf("pluxy/grok-setup = %+v, want present with no suggest", grok)
+	if !ok || !slices.Equal(grok.Suggest, []string{packages.SuggestSetup}) {
+		t.Fatalf("pluxy/grok-setup = %+v, want it offered at setup", grok)
 	}
 
 	indexPath := filepath.Join(out, "bundled", "index.json")
