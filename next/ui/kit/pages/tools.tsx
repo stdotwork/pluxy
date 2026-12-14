@@ -697,6 +697,21 @@ export function ConnectButtons(props: {
   );
 }
 
+export const ROW_NOTE_MS = 8_000;
+
+export function useRowNote() {
+  const [shown, setShown] = useState<{ id: string; note: RowNote }>();
+  useEffect(() => {
+    if (shown?.note.tone !== "ok") return;
+    const timer = setTimeout(() => setShown((now) => (now === shown ? undefined : now)), ROW_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [shown]);
+  return {
+    noteOf: (id: string) => (shown?.id === id ? shown.note : undefined),
+    setRowNote: (id: string, note?: RowNote) => setShown(note && { id, note }),
+  };
+}
+
 export function NoteLine(props: { note: RowNote; testHref?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
@@ -781,7 +796,7 @@ export function ToolListView(
   const { host } = useKit();
   const { state } = props;
   const setup = state.setup;
-  const [rowNotes, setRowNotes] = useState<Record<string, RowNote | undefined>>({});
+  const { noteOf, setRowNote } = useRowNote();
   const remote = props.remote ?? !onThisMachine(host.address);
   const rows = {
     toolAction: props.toolAction,
@@ -789,8 +804,8 @@ export function ToolListView(
     extraTools: props.extraTools,
     localPages: props.localPages,
     notes: props.notes,
-    rowNotes,
-    setRowNote: (id: string, note?: RowNote) => setRowNotes((n) => ({ ...n, [id]: note })),
+    noteOf,
+    setRowNote,
     onConnected: () => {
       setup.reload();
       props.onKeysChanged?.();
@@ -895,7 +910,7 @@ function ToolRows(props: {
   extraTools?: SetupClient[];
   localPages?: ToolsOptions["localPages"];
   notes?: ToolNotes;
-  rowNotes: Record<string, RowNote | undefined>;
+  noteOf: (id: string) => RowNote | undefined;
   setRowNote: (id: string, note?: RowNote) => void;
   onConnected: () => void;
   appTools?: boolean;
@@ -914,7 +929,7 @@ function ToolRows(props: {
     const connect =
       !hasCustom &&
       (byPluxy || (client.can_connect === true && client.installed && client.state !== "configured"));
-    const note = props.rowNotes[client.id];
+    const note = props.noteOf(client.id);
     const action = hasCustom ? (
       custom
     ) : connect ? (

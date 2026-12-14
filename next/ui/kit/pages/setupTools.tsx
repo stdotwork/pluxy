@@ -1,11 +1,10 @@
-import { useState } from "preact/hooks";
 import type { SetupClient } from "../api";
 import { strings } from "../strings";
 import { Notice } from "../ui";
 import type { SetupOptions } from "./setup";
 import { canServe } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
-import { ConnectButtons, NoteLine, type RowNote, ToolRowItem, toolHref } from "./tools";
+import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
 import { isUnchecked, toolName } from "./tools.helpers";
 
 const t = strings("setupTools", {
@@ -25,7 +24,7 @@ const t = strings("setupTools", {
 
 export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
-  const [notes, setNotes] = useState<Record<string, RowNote | undefined>>({});
+  const { noteOf, setRowNote } = useRowNote();
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
   );
@@ -49,7 +48,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         <ConnectButtons
           client={client}
           primary={client.state !== "configured"}
-          onDone={(note) => setNotes((n) => ({ ...n, [client.id]: note }))}
+          onDone={(note) => setRowNote(client.id, note)}
           onChanged={() => {
             s.reload();
             void s.tools.scan();
@@ -87,7 +86,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       ) : (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
-            const note = notes[client.id];
+            const note = noteOf(client.id);
             return (
               <ToolRowItem
                 key={client.id}
