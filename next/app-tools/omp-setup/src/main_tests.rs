@@ -179,6 +179,22 @@ fn the_agent_folder_follows_oh_my_pi_s_own_variables() {
             .join("agent")
     );
     assert!(agent(&[("HOME", h), ("OMP_PROFILE", "../x")]).is_err());
+    assert!(agent(&[("HOME", h), ("OMP_PROFILE", "nul")]).is_err());
+    for dir in [
+        "..", ".", "/etc", "C:", "D:foo", "...", ".omp.", "NUL", "con.omp", "a<b",
+    ] {
+        let e = agent(&[("HOME", h), ("PI_CONFIG_DIR", dir)]).unwrap_err();
+        assert!(e.message.contains("PI_CONFIG_DIR"), "{dir:?}: {e}");
+    }
+    assert_eq!(
+        agent(&[
+            ("HOME", h),
+            ("PI_CONFIG_DIR", ".."),
+            ("PI_CODING_AGENT_DIR", m)
+        ])
+        .unwrap(),
+        moved
+    );
     let e = agent(&[("HOME", h), ("PI_CODING_AGENT_DIR", "agent")]).unwrap_err();
     assert!(
         e.message
