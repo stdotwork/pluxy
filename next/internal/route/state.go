@@ -108,6 +108,7 @@ type State struct {
 	observer     atomic.Pointer[func()]
 	wakes        chan struct{}
 	readings     map[string]accountReading
+	noQuota      map[string]noQuotaNote
 	read         map[string]time.Time
 	servedAt     map[string]time.Time
 	wanted       map[string]time.Time

@@ -124,6 +124,7 @@ var (
 	errNoAccount = errors.New("no account")
 	errNoModel   = errors.New("no model to test with")
 	errQuotaOnly = errors.New("only shows its quota and takes no requests")
+	errTurnedOff = errors.New("the account is turned off, so pluxy does not read its model list: turn it on first")
 )
 
 func writeAccountError(w http.ResponseWriter, err error) {
@@ -144,6 +145,8 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		respond.Error(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
 	case errors.Is(err, errQuotaOnly):
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+	case errors.Is(err, errTurnedOff):
+		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 	}
@@ -264,6 +267,9 @@ func (c *Core) listModels(ctx context.Context, s *snapshot, a route.Account) (*p
 			return list, nil
 		}
 	}
+	if rec, ok := c.creds.Record(a.ID); ok && a.Managed && rec.Disabled {
+		return nil, errTurnedOff
+	}
 	cr, _, err := c.credential(ctx, a)
 	if err != nil {
 		return nil, err
@@ -313,7 +319,7 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string, maxAge 
 		asked := time.Now().UTC()
 		q, e := g.Quota(ctx, protocol.Account{ID: a.ID, Settings: a.Settings, Credential: cr, ProxyURL: a.ProxyURL, Headers: a.Headers})
 		if e == nil {
-			c.noQuota.Delete(a.ID)
+			c.state.ForgetNoQuota(a.ID)
 			at := time.Now().UTC()
 			c.state.NoteQuota(a.ID, q, asked, at)
 			r := route.QuotaReading{At: at, Checked: at, Quota: q, Source: route.SourceCheck}

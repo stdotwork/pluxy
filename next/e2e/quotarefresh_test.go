@@ -1,12 +1,14 @@
 package e2e
 
 import (
-	mgmt "github.com/stdotwork/pluxy/next/management"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
 func TestQuotaReadsWithAMaxAgeServeAFreshReadingAndNeverAskTheProviderForNoQuota(t *testing.T) {
@@ -66,6 +68,20 @@ func TestQuotaReadsWithAMaxAgeServeAFreshReadingAndNeverAskTheProviderForNoQuota
 	}
 	if got := reads("none"); got != asked {
 		t.Fatalf("the provider was asked %d times for an account it said has no quota, want it to stay at %d", got, asked)
+	}
+	var listed struct {
+		Accounts []struct {
+			ID      string `json:"id"`
+			NoQuota string `json:"no_quota"`
+		} `json:"accounts"`
+	}
+	if code, body := mcall(t, base, managementKey, http.MethodGet, "/accounts", nil); code != http.StatusOK || json.Unmarshal(body, &listed) != nil {
+		t.Fatalf("GET /accounts: %d %s", code, body)
+	}
+	for _, a := range listed.Accounts {
+		if (a.ID == "none") != (a.NoQuota != "") {
+			t.Errorf("account %s lists no_quota %q: want it only on the account the provider said has none, so the panel does not ask", a.ID, a.NoQuota)
+		}
 	}
 	if code := quota("none", ""); code != http.StatusUnprocessableEntity || reads("none") != asked+1 {
 		t.Fatalf("a plain read of it: %d, %d provider reads, want 422 and %d: only a read that takes an age is spared", code, reads("none"), asked+1)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type AccountModel, type AccountTestResult, problem } from "../api";
+import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -11,6 +12,7 @@ const t = strings("accountTools", {
   models: "Models it serves",
   loading: "Loading models…",
   noModels: "It serves no models. Check its settings.",
+  turnedOff: "It is turned off. Turn it on to see the models it serves.",
   copyHint: "Click a model name to copy it.",
   copy: "Copy {model}",
   copied: "Copied",
@@ -34,14 +36,16 @@ const t = strings("accountTools", {
   renewed: "Signed in again.",
 });
 
+const NO_MODELS: Reply<{ models: AccountModel[] }> = { status: 200, body: { models: [] } };
+
 export function AccountTools(props: { account: Account; onChanged(): void }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const a = props.account;
   const ids = [...accountIdentities(a), a.id];
   const owner = accountIdentities(a);
-  const models = useLoad(() => api.accountModels(a.id));
-  const changed = `${a.version ?? ""}/${a.updated_at ?? ""}`;
+  const models = useLoad(() => (a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id)));
+  const changed = `${a.version ?? ""}/${a.updated_at ?? ""}/${a.disabled ? "off" : "on"}`;
   const seen = useRef(changed);
   useEffect(() => {
     if (seen.current === changed) return;
@@ -98,7 +102,9 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
             {p.text(models.error, ids)} <Button onClick={models.reload}>{t("tryAgain")}</Button>
           </Notice>
         )}
+        {a.disabled && <p class="muted">{t("turnedOff")}</p>}
         {models.data &&
+          !a.disabled &&
           (served.length === 0 ? (
             <p class="muted">{t("noModels")}</p>
           ) : (

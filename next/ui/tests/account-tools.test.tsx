@@ -255,6 +255,13 @@ test("Send a test request sends the model chosen in Test with", async () => {
   expect(page.text()).toContain("420 ms");
 });
 
+test("a turned-off account's page does not ask for its models, and says to turn it on to see them", async () => {
+  const page = await open(account({ disabled: true }));
+  await painted();
+  expect(page.calls.some((c) => c.path === "/accounts/acc-1/models")).toBe(false);
+  expect(page.text()).toContain("It is turned off. Turn it on to see the models it serves.");
+});
+
 const savedInFile =
   "Changes here are saved into pluxy's settings file. Its ID and key can only be changed in that file.";
 

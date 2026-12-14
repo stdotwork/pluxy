@@ -396,6 +396,16 @@ test("limits are read only for accounts that serve or wait", async () => {
   await w.m.unmount();
 });
 
+test("an account core says has no quota is not asked for one", async () => {
+  const w = await mountWindows([
+    account({ id: "key", no_quota: "this service has no balance to read" }),
+    account({ id: "sub" }),
+  ]);
+  expect(w.calls).toEqual(["sub"]);
+  expect(w.seen().get("key")).toMatchObject({ state: "none", unsupported: true });
+  await w.m.unmount();
+});
+
 test("a routing row's plan uses the one plan ladder, core's tier first, and there is no pill without a plan", () => {
   const serving = account();
   const limits: QuotaLimit[] = [{ id: "five", window_seconds: 18000, used_percent: 10 }];

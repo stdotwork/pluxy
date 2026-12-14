@@ -8,25 +8,18 @@ import (
 
 const noQuotaHeld = 15 * time.Minute
 
-type noQuota struct {
-	until time.Time
-	err   llm.Error
-}
-
 func (c *Core) noteNoQuota(id string, e *llm.Error) {
-	c.noQuota.Store(id, noQuota{until: time.Now().Add(noQuotaHeld), err: *e})
+	held := noQuotaHeld
+	if s := c.cur.Load(); s != nil && s.Config != nil {
+		held = max(held, s.Config.Routing.QuotaRefresh()+noQuotaHeld)
+	}
+	c.state.NoteNoQuota(id, *e, time.Now().Add(held))
 }
 
 func (c *Core) noQuotaFor(id string) *llm.Error {
-	v, ok := c.noQuota.Load(id)
+	e, ok := c.state.NoQuota(id, time.Now())
 	if !ok {
 		return nil
 	}
-	n := v.(noQuota)
-	if !time.Now().Before(n.until) {
-		c.noQuota.Delete(id)
-		return nil
-	}
-	e := n.err
 	return &e
 }

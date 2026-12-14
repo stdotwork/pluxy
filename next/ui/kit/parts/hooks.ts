@@ -125,6 +125,12 @@ export function useWindows(
     })
     .slice(0, WINDOWS_PER_VIEW);
   for (const a of wanted) {
+    if (a.no_quota && !asked.has(a.id) && !reading.has(a.id)) {
+      const have = kept.get(a.id);
+      if (!have?.unsupported || !windowsFresh(have, Date.now()))
+        kept.set(a.id, { state: "none", limits: [], at: Date.now(), unsupported: true });
+      continue;
+    }
     if (!a.quota || asked.has(a.id)) continue;
     const at = Date.parse(a.quota.fetched_at);
     const have = kept.get(a.id);
