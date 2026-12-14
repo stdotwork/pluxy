@@ -430,7 +430,7 @@ otherwise.
 | `routing.disable_cooling` | `true`: failures leave no cooldown |
 | `routing.transient_error_cooldown_ms` | Milliseconds a failing upstream cools down: `0` (default) for core's own backoff, `-1` for none, up to 30 days |
 | `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
-| `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open; `0` turns them off, up to 30 days (default `15000`) |
+| `routing.nonstream_keepalive_ms` | Milliseconds between the blank lines that keep a reply that is not streamed open, except while an attempt is in flight that another account could still take over from; `0` turns them off, up to 30 days (default `15000`) |
 | `routing.pause_provider_after` | Failures in a row of one provider's upstream after which pluxy pauses it; `0` never pauses (default `5`) |
 | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream; `0` is no limit (default `3`) |
 | `routing.quota_refresh_ms` | Milliseconds an account's usage reading may age before core reads it again; `0` never reads it, up to 30 days (default `1800000`) |

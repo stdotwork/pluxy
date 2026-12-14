@@ -109,3 +109,39 @@ func TestSilentExtensionMovesOnAfterTheHeaderLimit(t *testing.T) {
 		t.Errorf("served %v after %v; want a then b, each ended within the header limit and a few seconds", got, took)
 	}
 }
+
+func TestSilentExtensionKeepsTheRealStatusWhileAnotherAccountCanBeTried(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		keepalive  int
+		second     string
+		wantStatus int
+		wantText   string
+	}{
+		{"both silent", 8000, "silent", http.StatusGatewayTimeout, `"extension_timeout"`},
+		{"the second answers", 100, "plain", http.StatusOK, `"chat.completion"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			served := filepath.Join(t.TempDir(), "served")
+			base := startTestextCore(t, map[string]any{"strategy": "fill-first", "nonstream_keepalive_ms": tc.keepalive, "timeouts": map[string]any{"header_ms": 300}},
+				map[string]any{"id": "a", "settings": map[string]any{"generate_log": served}, "models": []any{map[string]any{"name": "silent", "alias": "pick"}}},
+				map[string]any{"id": "b", "settings": map[string]any{"generate_log": served}, "models": []any{map[string]any{"name": tc.second, "alias": "pick"}}})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			resp := post(t, ctx, base, clientKey, `{"model":"pick","messages":[{"role":"user","content":"hi"}]}`)
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != tc.wantStatus || !strings.HasPrefix(string(b), "{") || !strings.Contains(string(b), tc.wantText) {
+				t.Errorf("a silent until its first-frame limit (header_ms and 5s), then b (%s): status %d, body %.400q; want %d with nothing sent before it", tc.second, resp.StatusCode, b, tc.wantStatus)
+			}
+			if got := servedBy(t, served); !slices.Equal(got, []string{"a", "b"}) {
+				t.Errorf("served %v, want a then b", got)
+			}
+			if resp.Header.Get("X-Pluxy-Attempts") != "2" || resp.Header.Get("X-Pluxy-Account") == "" {
+				t.Errorf("headers %v, want the routing headers of b, the second attempt", resp.Header)
+			}
+		})
+	}
+}

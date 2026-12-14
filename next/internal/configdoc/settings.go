@@ -102,7 +102,7 @@ var Settings = []*Setting{
 		YAML:  []string{"routing.cooldown.quota-response-mode", "quota-cooldown-response-mode"},
 		About: "When every account is out until a reset: usage-limit tells the tool when it resets, retryable sends a plain 429."},
 	{Name: "routing.nonstream_keepalive_ms", Kind: Integer, Unit: "ms", Default: 15000,
-		About: "How often a reply that is not streamed gets a blank line while the provider works; 0 sends none.", Min: limit(0), Max: limit(monthMS)},
+		About: "How often a reply that is not streamed gets a blank line while pluxy works on it, except while an attempt another account could take over from is in flight; 0 sends none.", Min: limit(0), Max: limit(monthMS)},
 	{Name: "routing.pause_provider_after", Kind: Integer, Default: 5,
 		About: "Failures in a row at one provider after which pluxy pauses sending to it; 0 never pauses.", Min: limit(0)},
 	{Name: "routing.max_provider_attempts", Kind: Integer, Default: 3,

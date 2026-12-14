@@ -98,7 +98,7 @@
       "min": 0,
       "max": 2592000000,
       "default": 15000,
-      "about": "How often a reply that is not streamed gets a blank line while the provider works; 0 sends none."
+      "about": "How often a reply that is not streamed gets a blank line while pluxy works on it, except while an attempt another account could take over from is in flight; 0 sends none."
     },
     {
       "name": "routing.pause_provider_after",

@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 type keepOpenCore struct {
@@ -350,4 +352,309 @@ func TestNonStreamedKeepAliveLateErrorIsTheClientsOwnErrorBody(t *testing.T) {
 			}
 		})
 	}
+}
+
+type timingOut struct {
+	ctx   context.Context
+	after time.Duration
+}
+
+func (s timingOut) Next() llm.Event {
+	select {
+	case <-s.ctx.Done():
+		return llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeCancelled, Message: "the request was cancelled"}}
+	case <-time.After(s.after):
+		return llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Retryable: true, Scope: llm.ScopeEndpoint, Message: "the upstream sent nothing in time"}}
+	}
+}
+
+func (timingOut) Close() {}
+
+func silentFor(d time.Duration) func(context.Context) route.Stream {
+	return func(ctx context.Context) route.Stream { return timingOut{ctx, d} }
+}
+
+func answering(ctx context.Context) route.Stream { return &sliceStream{evs: wholeReply} }
+
+func heldBy(h *hold, pre, post []llm.Event) func(context.Context) route.Stream {
+	return func(ctx context.Context) route.Stream { return &held{ctx: ctx, h: h, pre: pre, post: post} }
+}
+
+func newFailoverCore(t *testing.T, everyMS int64, replies map[string]func(context.Context) route.Stream, ids ...string) *keepOpenCore {
+	t.Helper()
+	return newRoutedKeepOpenCore(t, everyMS, route.Config{}, replies, ids...)
+}
+
+func newRoutedKeepOpenCore(t *testing.T, everyMS int64, cfg route.Config, replies map[string]func(context.Context) route.Stream, ids ...string) *keepOpenCore {
+	t.Helper()
+	c := newKeepOpenCore(t, everyMS)
+	attempt := func(ctx context.Context, _ string, a protocol.Account, _ llm.Request) route.Stream {
+		return replies[a.ID](ctx)
+	}
+	var accounts []route.Account
+	for _, id := range ids {
+		accounts = append(accounts, route.Account{ID: id, Extension: "test-ext"})
+	}
+	cfg.Strategy = route.StrategyFillFirst
+	router, err := route.New(cfg, accounts, attempt, c.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.g.Router, c.g.Attempt = router, attempt
+	return c
+}
+
+func (c *keepOpenCore) whole(t *testing.T) (*http.Response, string, time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sent := time.Now()
+	resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+	headed := time.Since(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.waitEmpty(t)
+	return resp, string(b), headed
+}
+
+func TestNonStreamedKeepAliveWaitsForFailoverBeforeCommittingTheStatus(t *testing.T) {
+	c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(300 * time.Millisecond), "b": answering}, "a", "b")
+	resp, body, _ := c.whole(t)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "{") {
+		t.Fatalf("a timed out, then b answered: status %d, body %q; want b's answer with nothing sent before it", resp.StatusCode, body)
+	}
+	if got := replyJSON(t, body); got["choices"] == nil {
+		t.Errorf("body %s, want b's answer", body)
+	}
+	if resp.Header.Get(PinHeader) != c.state.PublicID("b") || resp.Header.Get(AttemptsHeader) != "2" {
+		t.Errorf("headers %v, want b's routing headers after two attempts", resp.Header)
+	}
+}
+
+func TestNonStreamedKeepAliveWhenEveryAccountTimesOut(t *testing.T) {
+	t.Run("each within the interval", func(t *testing.T) {
+		c := newFailoverCore(t, 800, map[string]func(context.Context) route.Stream{"a": silentFor(500 * time.Millisecond), "b": silentFor(500 * time.Millisecond)}, "a", "b")
+		resp, body, _ := c.whole(t)
+		if resp.StatusCode != http.StatusGatewayTimeout || !strings.HasPrefix(body, "{") {
+			t.Fatalf("a and b each timed out within the interval, together past it: status %d, body %q; want 504 with the error and no blank line before it", resp.StatusCode, body)
+		}
+		if resp.Header.Get(PinHeader) != c.state.PublicID("b") || resp.Header.Get(AttemptsHeader) != "2" {
+			t.Errorf("headers %v, want the routing headers of the last account tried", resp.Header)
+		}
+		if e := c.lastEvent(t); !e.Failed || e.Status != http.StatusGatewayTimeout || e.ErrorCode != llm.CodeExtensionTimeout {
+			t.Errorf("usage event %+v", e)
+		}
+	})
+	t.Run("the last one past the interval", func(t *testing.T) {
+		const first = 300 * time.Millisecond
+		c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(first), "b": silentFor(200 * time.Millisecond)}, "a", "b")
+		resp, body, headed := c.whole(t)
+		if headed < first {
+			t.Errorf("the status came %v after the request, before a timed out", headed)
+		}
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") {
+			t.Fatalf("status %d, body %q; want 200 and blank lines while b, the last account, was silent", resp.StatusCode, body)
+		}
+		e, _ := replyJSON(t, strings.TrimLeft(body, "\n"))["error"].(map[string]any)
+		if p, _ := e["pluxy"].(map[string]any); p == nil || len(p["tried"].([]any)) != 2 {
+			t.Errorf("body %s, want the timeout naming both accounts tried", body)
+		}
+	})
+}
+
+func TestNonStreamedKeepAliveStartsOnlyAfterFailover(t *testing.T) {
+	const first = 300 * time.Millisecond
+	h := newHold()
+	c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(first), "b": heldBy(h, nil, wholeReply)}, "a", "b")
+	resp, body, headed := c.heldOpen(t, h)
+	if headed < first {
+		t.Errorf("the status came %v after the request, before a timed out", headed)
+	}
+	if resp.StatusCode != http.StatusOK || replyJSON(t, body)["choices"] == nil {
+		t.Errorf("status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+func TestNonStreamedKeepAliveHoldsTheLastAttemptOpen(t *testing.T) {
+	t.Run("one account that times out", func(t *testing.T) {
+		c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(200 * time.Millisecond)}, "a")
+		resp, body, _ := c.whole(t)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") {
+			t.Fatalf("status %d, body %q; want 200 and blank lines while the only account was silent", resp.StatusCode, body)
+		}
+		got := replyJSON(t, strings.TrimLeft(body, "\n"))
+		if e, _ := got["error"].(map[string]any); e == nil || e["message"] != "the upstream sent nothing in time" {
+			t.Errorf("body %s, want the timeout as an error body", body)
+		}
+	})
+	t.Run("a slow answer from the last account", func(t *testing.T) {
+		h := newHold()
+		down := func(context.Context) route.Stream {
+			return &sliceStream{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "unreachable"}}}}
+		}
+		c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": down, "b": heldBy(h, nil, wholeReply)}, "a", "b")
+		resp, body, _ := c.heldOpen(t, h)
+		if resp.StatusCode != http.StatusOK || replyJSON(t, body)["choices"] == nil {
+			t.Errorf("status %d, body %q", resp.StatusCode, body)
+		}
+	})
+	t.Run("a reply begun while another account remains", func(t *testing.T) {
+		h := newHold()
+		c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": heldBy(h, replyStart, replyEnd), "b": answering}, "a", "b")
+		resp, body, _ := c.heldOpen(t, h)
+		if resp.StatusCode != http.StatusOK || replyJSON(t, body)["choices"] == nil || resp.Header.Get(PinHeader) != c.state.PublicID("a") {
+			t.Errorf("status %d, headers %v, body %q", resp.StatusCode, resp.Header, body)
+		}
+	})
+}
+
+func (c *keepOpenCore) heldOpen(t *testing.T, h *hold) (*http.Response, string, time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sent := time.Now()
+	resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+	headed := time.Since(sent)
+	if err != nil {
+		t.Fatalf("nothing was sent while the last attempt was silent: %v", err)
+	}
+	defer resp.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	for range 3 {
+		if line, err := r.ReadString('\n'); err != nil || line != "\n" {
+			t.Fatalf("filler line %q, %v", line, err)
+		}
+	}
+	close(h.release)
+	rest, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.waitEmpty(t)
+	return resp, strings.TrimLeft(string(rest), "\n"), headed
+}
+
+func TestNonStreamedKeepAliveSendsNothingWhileAnotherAccountRemains(t *testing.T) {
+	h := newHold()
+	c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": heldBy(h, nil, wholeReply), "b": answering}, "a", "b")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	type result struct {
+		resp *http.Response
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+		done <- result{resp, err}
+	}()
+	waitEntered(t, h, 1)
+	select {
+	case r := <-done:
+		t.Fatalf("a reply began while a was silent and b could still answer: %+v", r)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(h.release)
+	r := <-done
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	defer r.resp.Body.Close()
+	b, err := io.ReadAll(r.resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.resp.StatusCode != http.StatusOK || !strings.HasPrefix(string(b), "{") {
+		t.Errorf("status %d, body %q; want a's answer with nothing before it", r.resp.StatusCode, b)
+	}
+	c.waitEmpty(t)
+}
+
+func TestNonStreamedKeepAliveHoldsAWaitForACoolingAccountOpen(t *testing.T) {
+	var calls atomic.Int64
+	limited := func(ctx context.Context) route.Stream {
+		if calls.Add(1) == 1 {
+			return &sliceStream{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: 3000, Message: "slow down"}}}}
+		}
+		return answering(ctx)
+	}
+	c := newRoutedKeepOpenCore(t, 20, route.Config{MaxWaitMS: 2000}, map[string]func(context.Context) route.Stream{"a": limited}, "a")
+	if resp, body, _ := c.whole(t); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("the first request: status %d, body %q; want the 429 that cools the account for longer than max_wait_ms", resp.StatusCode, body)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	resp, body, headed := c.whole(t)
+	if headed > time.Second || resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") {
+		t.Errorf("the only account cooling for 1.5s more, max_wait_ms 2000: status %d after %v, body %q; want 200 and blank lines while pluxy waits", resp.StatusCode, headed, body)
+	}
+	if replyJSON(t, strings.TrimLeft(body, "\n"))["choices"] == nil {
+		t.Errorf("body %q, want the answer after the wait", body)
+	}
+}
+
+func TestNonStreamedKeepAliveHoldsAWaitAfterFailoverOpen(t *testing.T) {
+	limited := func(ms int64) []llm.Event {
+		return []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: ms, Message: "slow down"}}}
+	}
+	h := newHold()
+	var calls atomic.Int64
+	limitedOnce := func(ctx context.Context) route.Stream {
+		if calls.Add(1) == 1 {
+			return &sliceStream{evs: limited(1500)}
+		}
+		return answering(ctx)
+	}
+	c := newRoutedKeepOpenCore(t, 20, route.Config{MaxWaitMS: 5000}, map[string]func(context.Context) route.Stream{"a": heldBy(h, nil, limited(60_000)), "b": limitedOnce}, "a", "b")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	type result struct {
+		resp *http.Response
+		body []byte
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		resp, err := c.post(ctx, "/v1/chat/completions", heldChatBody)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		done <- result{resp, b, err}
+	}()
+	waitEntered(t, h, 1)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL+"/v1/chat/completions", strings.NewReader(heldChatBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set(PinHeader, "b")
+	go func() {
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	for calls.Load() == 0 {
+		select {
+		case <-ctx.Done():
+			t.Fatal("the request pinned to b never reached it")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	close(h.release)
+	r := <-done
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if body := string(r.body); r.resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") || replyJSON(t, strings.TrimLeft(body, "\n"))["choices"] == nil {
+		t.Errorf("a refused, then pluxy waited about 1.5s for b: status %d, body %q; want 200 and blank lines while it waits, then b's answer", r.resp.StatusCode, body)
+	}
+	c.waitEmpty(t)
 }

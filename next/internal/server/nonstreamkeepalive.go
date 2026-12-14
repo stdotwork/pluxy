@@ -16,16 +16,35 @@ type openReply struct {
 
 	mu        sync.Mutex
 	timer     *time.Timer
+	armed     int
 	committed bool
 	stopped   bool
 }
 
 func keepOpen(w http.ResponseWriter, every time.Duration) *openReply {
 	o := &openReply{w: w, every: every, header: w.Header().Clone()}
+	o.keepAlive(true)
+	return o
+}
+
+func (o *openReply) keepAlive(on bool) {
+	if o == nil {
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.timer = time.AfterFunc(every, o.fill)
-	return o
+	if o.stopped || o.committed || on && o.timer != nil {
+		return
+	}
+	o.armed++
+	if o.timer != nil {
+		o.timer.Stop()
+		o.timer = nil
+	}
+	if on {
+		armed := o.armed
+		o.timer = time.AfterFunc(o.every, func() { o.fill(armed) })
+	}
 }
 
 func (o *openReply) Header() http.Header { return o.header }
@@ -60,7 +79,9 @@ func (o *openReply) shareHeaders(onFiller func(http.ResponseWriter)) {
 
 func (o *openReply) takeOver() {
 	o.stopped = true
-	o.timer.Stop()
+	if o.timer != nil {
+		o.timer.Stop()
+	}
 	if !o.committed {
 		h := o.w.Header()
 		clear(h)
@@ -68,10 +89,10 @@ func (o *openReply) takeOver() {
 	}
 }
 
-func (o *openReply) fill() {
+func (o *openReply) fill(armed int) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.stopped {
+	if o.stopped || armed != o.armed {
 		return
 	}
 	if !o.committed {
@@ -92,7 +113,9 @@ func (o *openReply) stop() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.stopped = true
-	o.timer.Stop()
+	if o.timer != nil {
+		o.timer.Stop()
+	}
 }
 
 func (o *openReply) sentOK() bool {
