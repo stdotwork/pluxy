@@ -1,9 +1,7 @@
 package packages
 
 import (
-	"archive/tar"
 	"cmp"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -23,6 +20,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/internal/untar"
 )
 
 const Platform = runtime.GOOS + "/" + runtime.GOARCH
@@ -416,24 +414,12 @@ func (u *Upload) Discard() {
 	}
 }
 
-func archiveEntryName(raw string) (name, local string) {
-	trimmed := strings.TrimSuffix(strings.TrimPrefix(raw, "./"), "/")
-	if trimmed == "" {
-		trimmed = "."
-	}
-	if strings.Contains(trimmed, `\`) || !filepath.IsLocal(filepath.FromSlash(trimmed)) {
-		return "", ""
-	}
-	name = path.Clean(trimmed)
-	return name, filepath.FromSlash(name)
-}
-
 func unpackPackage(ctx context.Context, archive, pkg string) error {
 	if err := os.Mkdir(pkg, 0o755); err != nil {
 		return err
 	}
 	if err := unpack(ctx, archive, pkg); err != nil {
-		return cmp.Or(ctx.Err(), err)
+		return err
 	}
 	if fi, err := os.Lstat(filepath.Join(pkg, host.ManifestFile)); err != nil || !fi.Mode().IsRegular() {
 		return fmt.Errorf("%w: the package has no %s at its top", ErrRefused, host.ManifestFile)
@@ -441,101 +427,13 @@ func unpackPackage(ctx context.Context, archive, pkg string) error {
 	return nil
 }
 
-type ctxReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (c ctxReader) Read(p []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.r.Read(p)
-}
-
 func unpack(ctx context.Context, path, dir string) error {
-	f, err := private.Open(path)
-	if err != nil {
-		return err
+	err := untar.Unpack(ctx, path, dir, untar.Options{ExactName: host.ManifestFile, MaxBytes: maxUnpacked, MaxEntries: maxEntries})
+	var refusal *untar.Refusal
+	if errors.As(err, &refusal) {
+		return fmt.Errorf("%w: %s", ErrRefused, refusal.Why)
 	}
-	defer f.Close()
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	gz, err := gzip.NewReader(ctxReader{ctx, f})
-	if err != nil {
-		return fmt.Errorf("%w: the archive is not gzip-compressed: %v", ErrRefused, err)
-	}
-	stream := &io.LimitedReader{R: gz, N: maxUnpacked + maxEntries*tarEntryOverhead}
-	tooBig := fmt.Errorf("%w: the archive unpacks to more than %d bytes", ErrRefused, maxUnpacked)
-	tr := tar.NewReader(stream)
-	var total int64
-	for entries := 0; ; entries++ {
-		h, err := tr.Next()
-		if stream.N <= 0 {
-			return tooBig
-		}
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("%w: the archive is not a valid tar file: %v", ErrRefused, err)
-		}
-		if h.Typeflag != tar.TypeReg && h.Size != 0 {
-			return fmt.Errorf("%w: the archive entry %q is not a file but carries %d bytes", ErrRefused, h.Name, h.Size)
-		}
-		if entries >= maxEntries {
-			return fmt.Errorf("%w: the archive has more than %d entries", ErrRefused, maxEntries)
-		}
-		name, local := archiveEntryName(h.Name)
-		if local == "" {
-			return fmt.Errorf("%w: the archive entry %q leaves the package folder", ErrRefused, h.Name)
-		}
-		if name == "." && h.Typeflag == tar.TypeDir {
-			continue
-		}
-		if name != host.ManifestFile && strings.EqualFold(name, host.ManifestFile) {
-			return fmt.Errorf("%w: the archive entry %q differs from %s only in case; name it %s", ErrRefused, h.Name, host.ManifestFile, host.ManifestFile)
-		}
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if err := root.MkdirAll(local, 0o755); err != nil {
-				return fmt.Errorf("%w: the archive entry %q: %v", ErrRefused, h.Name, err)
-			}
-		case tar.TypeReg:
-			total += h.Size
-			if h.Size < 0 || total > maxUnpacked {
-				return tooBig
-			}
-			if err := root.MkdirAll(filepath.Dir(local), 0o755); err != nil {
-				return fmt.Errorf("%w: the archive entry %q: %v", ErrRefused, h.Name, err)
-			}
-			mode := fs.FileMode(0o644)
-			if h.Mode&0o111 != 0 {
-				mode = 0o755
-			}
-			// O_EXCL: an entry never replaces another (a duplicate name, or one that differs only
-			// in case on a case-insensitive file system).
-			out, err := root.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-			if err != nil {
-				return fmt.Errorf("%w: the archive entry %q: %v", ErrRefused, h.Name, err)
-			}
-			n, err := io.Copy(out, io.LimitReader(tr, h.Size))
-			if cerr := out.Close(); err == nil {
-				err = cerr
-			}
-			if stream.N <= 0 {
-				return tooBig
-			}
-			if err != nil || n != h.Size {
-				return fmt.Errorf("%w: the archive entry %q is cut short: %v", ErrRefused, h.Name, err)
-			}
-		default:
-			return fmt.Errorf("%w: the archive entry %q is not a regular file or folder; archives hold only files and folders", ErrRefused, h.Name)
-		}
-	}
+	return err
 }
 
 func (s *Staged) check(dir string, l *listing) error {

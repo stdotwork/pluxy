@@ -573,7 +573,7 @@ func TestUnpackRefusesEntriesOutsideTheReleaseFolder(t *testing.T) {
 			if err := os.WriteFile(archive, tarGz(t, append(releaseEntries("1.1.0"), extra)), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := Unpack(archive, "1.1.0", platform, filepath.Join(dir, "out")); err == nil {
+			if err := Unpack(context.Background(), archive, "1.1.0", platform, filepath.Join(dir, "out")); err == nil {
 				t.Fatal("Unpack took it")
 			}
 			if _, err := os.Lstat(filepath.Join(dir, "escape")); err == nil {
@@ -586,8 +586,55 @@ func TestUnpackRefusesEntriesOutsideTheReleaseFolder(t *testing.T) {
 	if err := os.WriteFile(archive, tarGz(t, releaseEntries("1.1.0")[:2]), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Unpack(archive, "1.1.0", platform, filepath.Join(dir, "out")); err == nil || !strings.Contains(err.Error(), "bundled/index.json") {
+	if err := Unpack(context.Background(), archive, "1.1.0", platform, filepath.Join(dir, "out")); err == nil || !strings.Contains(err.Error(), "bundled/index.json") {
 		t.Errorf("Unpack of an archive without bundled/: %v", err)
+	}
+}
+
+func TestUnpackRefusesAFolderEntryThatCarriesABody(t *testing.T) {
+	top := "pluxy-1.1.0-" + strings.ReplaceAll(platform, "/", "-")
+	header := make([]byte, 512)
+	copy(header[0:100], top+"/huge/")
+	copy(header[100:108], "0000755\x00")
+	copy(header[108:124], "0000000\x000000000\x00")
+	copy(header[124:136], "00000002000\x00")
+	copy(header[136:148], "00000000000\x00")
+	copy(header[148:156], "        ")
+	header[156] = tar.TypeDir
+	copy(header[257:263], "ustar\x00")
+	copy(header[263:265], "00")
+	var sum int64
+	for _, b := range header {
+		sum += int64(b)
+	}
+	copy(header[148:156], fmt.Sprintf("%06o\x00 ", sum))
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	gz.Write(header)
+	gz.Write(make([]byte, 1024))
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "a.tar.gz")
+	if err := os.WriteFile(archive, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Unpack(context.Background(), archive, "1.1.0", platform, filepath.Join(dir, "out")); err == nil || !strings.Contains(err.Error(), "carries 1024 bytes") {
+		t.Errorf("Unpack of a folder entry with a 1024-byte body: %v", err)
+	}
+}
+
+func TestUnpackStopsWhenTheContextEnds(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "a.tar.gz")
+	if err := os.WriteFile(archive, tarGz(t, releaseEntries("1.1.0")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Unpack(ctx, archive, "1.1.0", platform, filepath.Join(dir, "out")); !errors.Is(err, context.Canceled) {
+		t.Errorf("Unpack with an ended context: %v, want context.Canceled", err)
 	}
 }
 

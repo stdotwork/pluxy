@@ -189,7 +189,7 @@ func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
 	newDir := filepath.Join(st, "new")
 	err = c.Download(ctx, r, archive)
 	if err == nil {
-		err = Unpack(archive, r.Version, c.Platform, newDir)
+		err = Unpack(ctx, archive, r.Version, c.Platform, newDir)
 	}
 	if err == nil {
 		err = os.Remove(archive)

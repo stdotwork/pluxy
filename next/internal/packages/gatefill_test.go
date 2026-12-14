@@ -339,20 +339,6 @@ func TestAManifestSpelledInOtherLettersIsRefused(t *testing.T) {
 	}
 }
 
-func TestArchiveEntryNames(t *testing.T) {
-	cases := map[string]string{
-		"pluxy-extension.json": "pluxy-extension.json", "./pluxy-extension.json": "pluxy-extension.json", "././pluxy-extension.json": "pluxy-extension.json",
-		"pluxy-extension.json/": "pluxy-extension.json", "./pluxy-extension.json/": "pluxy-extension.json", "sub/../pluxy-extension.json": "pluxy-extension.json",
-		"bin//ext": "bin/ext", "./": ".", "": ".", ".": ".",
-		"../x": "", "/x": "", "sub/../../x": "", `a\\b`: "",
-	}
-	for raw, want := range cases {
-		if got, _ := archiveEntryName(raw); got != want {
-			t.Errorf("archiveEntryName(%q) = %q, want %q", raw, got, want)
-		}
-	}
-}
-
 func TestGateScanStopsWhenTheRequestEnds(t *testing.T) {
 	arc := archive(t, []entry{{name: "bin/ext", body: strings.Repeat("x", 1<<20)}, {name: "pluxy-extension.json", body: askingManifest()}})
 	in, root := installer(t, "")
@@ -372,19 +358,6 @@ func TestGateScanStopsWhenTheRequestEnds(t *testing.T) {
 	}
 	nothingInstalled(t, root)
 	stagingIsEmpty(t, root)
-}
-
-func TestContextReaderStopsReadingOnceTheContextEnds(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	r := ctxReader{ctx, bytes.NewReader(make([]byte, 100))}
-	buf := make([]byte, 10)
-	if n, err := r.Read(buf); n != 10 || err != nil {
-		t.Fatalf("first read: %d, %v", n, err)
-	}
-	cancel()
-	if n, err := r.Read(buf); n != 0 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("read after cancel: %d, %v, want context.Canceled", n, err)
-	}
 }
 
 func TestUploadGateStaysBareWhenTheManifestCannotBeRead(t *testing.T) {
