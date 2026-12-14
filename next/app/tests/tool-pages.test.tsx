@@ -122,10 +122,10 @@ const hermes = (state: string, applied = false) => ({
 });
 const pluginPin = (agent = "/home/me/.pi/agent") => ({
   selected: agent,
-  path: "pluxy-cliproxyapi-provider/.pluxy-adapter.json",
+  path: "pluxy-provider/.pluxy-adapter.json",
   root: agent,
   link: null,
-  target: `${agent}/pluxy-cliproxyapi-provider/.pluxy-adapter.json`,
+  target: `${agent}/pluxy-provider/.pluxy-adapter.json`,
   identity: { link: null, root: "2049:11", parent: "2049:12", file: "2049:13" },
   sha256: "5".repeat(64),
 });
@@ -138,9 +138,7 @@ const plugin = (installed = true) => ({
   pin: installed ? pluginPin() : null,
 });
 const pi = (state: string, applied = false, adapter = plugin(), agent = "/home/me/.pi/agent") => ({
-  targets: ["cliproxyapi.json", "settings.json", "cliproxyapi-models.json"].flatMap((f) =>
-    pin(`${agent}/${f}`),
-  ),
+  targets: ["pluxy.json", "settings.json", "pluxy-models.json"].flatMap((f) => pin(`${agent}/${f}`)),
   applied,
   pi: { state, key_set: state === "configured", model: "gpt-6.1-sol", adapter },
 });
@@ -472,7 +470,7 @@ describe("the head, by state", () => {
       "Pi",
       {
         ...pi("not-configured", false, plugin(false)),
-        targets: ["cliproxyapi.json", "settings.json", "cliproxyapi-models.json"].map((f) =>
+        targets: ["pluxy.json", "settings.json", "pluxy-models.json"].map((f) =>
           unmade(`/home/me/.pi/agent/${f}`),
         ),
         create_folder: "/home/me/.pi/agent",
@@ -1869,7 +1867,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     const page = await mount(() => <PiPage />, ch.invoke);
     ch.reads[0]?.answer(pi("not-configured", false, { ...plugin(false), foreign: true }));
     await settle();
-    expect(page.text()).toContain("a folder named pluxy-cliproxyapi-provider that pluxy did not put there");
+    expect(page.text()).toContain("a folder named pluxy-provider that pluxy did not put there");
     expect(page.text()).toContain("Install plugin waits until that folder is moved.");
     expect(page.canPress("Install plugin")).toBe(false);
   });
@@ -1914,7 +1912,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
 
   test("Pi: Update plugin and Uninstall plugin refused as changed since the reading say so, and nothing is done", async () => {
     const changed =
-      "the Pi plugin's folder changed since the preview (the target changed since the preview (the link, or what it resolves to): /home/me/.pi/agent/pluxy-cliproxyapi-provider/.pluxy-adapter.json; preview it again)";
+      "the Pi plugin's folder changed since the preview (the target changed since the preview (the link, or what it resolves to): /home/me/.pi/agent/pluxy-provider/.pluxy-adapter.json; preview it again)";
     const refuse = () => new Error(changed);
     const ch = channel({ ops: { update: refuse, uninstall: refuse } });
     const page = await mount(() => <PiPage />, ch.invoke);

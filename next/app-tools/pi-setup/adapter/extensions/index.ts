@@ -1,23 +1,3 @@
-/**
- * CLIProxyAPI dynamic model provider for pi.
- *
- * Supports login-style setup via `/login`:
- * 1. Provider is registered as OAuth-only so `/login CLIProxyAPI` / `/login cliproxyapi`
- *    skip the API-key vs account selector and go straight to multi-field prompts
- *    (pi only supports multi-field prompts on the account/OAuth path).
- * 2. Preferred shortcuts: `/login CLIProxyAPI` or `/login cliproxyapi`.
- * 3. Setup prompts for baseUrl + apiKey.
- * 4. Final login step validates credentials via /v1/models?client_version=pi
- *    (HTTP 200 = success even if the catalog is empty; otherwise re-prompt).
- * 5. On success, models/credentials are saved and registered immediately.
- * 6. `/fast` globally controls catalog-driven priority service tier injection.
- *
- * Uses a patched openai-codex-responses implementation that does not require
- * extracting chatgpt_account_id from the API key (plain CPA keys work).
- *
- * Non-interactive setup still works via env vars or ~/.pi/agent/cliproxyapi.json.
- */
-
 import type {
 	Api,
 	Model,
@@ -30,9 +10,9 @@ import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil
 import { ProactiveCompactionController } from "./auto-compact.ts";
 import {
 	applyFastPayloadHook,
-	CLIPROXYAPI_CODEX_API,
-	type CliproxyCodexStreamSimple,
-	loadCliproxyCodexStreams,
+	PLUXY_CODEX_API,
+	type PluxyCodexStreamSimple,
+	loadPluxyCodexStreams,
 } from "./codex-stream.ts";
 import { FastModeController } from "./fast.ts";
 import { FastFooterController } from "./fast-footer.ts";
@@ -183,22 +163,26 @@ class ModelRefreshCoordinator {
 	}
 }
 
+function loginCommands(name: string, id: string): string {
+	return name === id ? `/login ${id}` : `/login ${name} or /login ${id}`;
+}
+
 function logWarn(message: string): void {
-	console.warn(`[pi-cliproxyapi-provider] ${message}`);
+	console.warn(`[pluxy-pi-provider] ${message}`);
 }
 
 function logInfo(message: string): void {
-	console.info(`[pi-cliproxyapi-provider] ${message}`);
+	console.info(`[pluxy-pi-provider] ${message}`);
 }
 
-const COMPAT_COORDINATOR_KEY = Symbol.for("pi-cliproxyapi-provider.compat-coordinator");
-export const COMPAT_SOURCE_ID = "pi-cliproxyapi-provider-global";
+const COMPAT_COORDINATOR_KEY = Symbol.for("pluxy-pi-provider.compat-coordinator");
+export const COMPAT_SOURCE_ID = "pluxy-pi-provider-global";
 
 interface CompatRegistrationEntry {
 	instanceId: string;
 	providerId: string;
-	rawStream: CliproxyCodexStreamSimple;
-	rawStreamSimple: CliproxyCodexStreamSimple;
+	rawStream: PluxyCodexStreamSimple;
+	rawStreamSimple: PluxyCodexStreamSimple;
 }
 
 interface CompatCoordinator {
@@ -265,17 +249,17 @@ function resolveDefaultBaseUrl(agentDir: string, providerId: string): string {
 		logWarn(`failed to read auth.json: ${err.message}`);
 	}
 
-	return firstNonEmpty(process.env.CLIPROXYAPI_BASE_URL, fileBaseUrl, authBaseUrl, DEFAULT_BASE_URL)!;
+	return firstNonEmpty(process.env.PLUXY_PI_BASE_URL, fileBaseUrl, authBaseUrl, DEFAULT_BASE_URL)!;
 }
 
 async function promptConnection(
 	callbacks: OAuthLoginCallbacks,
 	defaults: { baseUrl: string },
 ): Promise<{ baseUrlInput: string; apiKey: string }> {
-	callbacks.onProgress?.("Configure CLIProxyAPI. Preferred baseUrl form: host:port (e.g. http://127.0.0.1:8317).");
+	callbacks.onProgress?.("Configure pluxy. Preferred baseUrl form: host:port (e.g. http://127.0.0.1:8317).");
 
 	const baseUrlRaw = await callbacks.onPrompt({
-		message: `CLIProxyAPI base URL [${defaults.baseUrl}]:`,
+		message: `pluxy base URL [${defaults.baseUrl}]:`,
 		placeholder: defaults.baseUrl,
 		allowEmpty: true,
 	});
@@ -286,7 +270,7 @@ async function promptConnection(
 
 	const apiKey = (
 		await callbacks.onPrompt({
-			message: "CLIProxyAPI API key:",
+			message: "pluxy API key:",
 			placeholder: "sk-...",
 			allowEmpty: false,
 		})
@@ -307,7 +291,7 @@ async function configureAndRegister(options: {
 	baseUrlInput: string;
 	apiKey: string;
 	defaultBaseUrl: string;
-	streamSimple: CliproxyCodexStreamSimple;
+	streamSimple: PluxyCodexStreamSimple;
 	fastMode: FastModeController;
 	refreshCoordinator: ModelRefreshCoordinator;
 	onFastModeChange?: (enabled: boolean, ctx: ExtensionContext) => Promise<void>;
@@ -383,7 +367,7 @@ function createOAuthHandlers(options: {
 	providerId: string;
 	providerName: string;
 	defaultBaseUrl: string;
-	streamSimple: CliproxyCodexStreamSimple;
+	streamSimple: PluxyCodexStreamSimple;
 	fastMode: FastModeController;
 	refreshCoordinator: ModelRefreshCoordinator;
 	onFastModeChange?: (enabled: boolean, ctx: ExtensionContext) => Promise<void>;
@@ -491,7 +475,7 @@ function registerProvider(
 		models?: PiProviderModel[];
 		defaultBaseUrl: string;
 		agentDir: string;
-		streamSimple: CliproxyCodexStreamSimple;
+		streamSimple: PluxyCodexStreamSimple;
 		fastMode: FastModeController;
 		refreshCoordinator?: ModelRefreshCoordinator;
 		onFastModeChange?: (enabled: boolean, ctx: ExtensionContext) => Promise<void>;
@@ -534,7 +518,7 @@ function registerProvider(
 	pi.registerProvider(providerId, {
 		name: providerName,
 		baseUrl: endpoints.inferenceBaseUrl,
-		api: CLIPROXYAPI_CODEX_API,
+		api: PLUXY_CODEX_API,
 		streamSimple,
 		// OAuth-only keeps `/login <provider>` on the multi-field account path.
 		// Pass apiKey only for ambient request auth when no /login credential exists
@@ -605,7 +589,7 @@ export function registerFastCommand(options: {
 	let modeChangeInProgress = false;
 
 	pi.registerCommand("fast", {
-		description: "Toggle CLIProxyAPI Fast mode globally.",
+		description: "Toggle pluxy Fast mode globally.",
 		handler: async (args, ctx) => {
 			if (args.trim()) {
 				ctx.ui.notify("Usage: /fast", "error");
@@ -678,7 +662,7 @@ export function registerRefreshCommand(options: {
 	providerId: string;
 	providerName: string;
 	defaultBaseUrl: string;
-	streamSimple: CliproxyCodexStreamSimple;
+	streamSimple: PluxyCodexStreamSimple;
 	fastMode: FastModeController;
 	refreshCoordinator?: ModelRefreshCoordinator;
 	onRefresh?: (connection: NonNullable<ReturnType<typeof resolveConnection>>) => Promise<RefreshResult | undefined>;
@@ -695,18 +679,18 @@ export function registerRefreshCommand(options: {
 		onRefresh,
 	} = options;
 
-	pi.registerCommand("cliproxyapi-refresh", {
-		description: "Force refresh CLIProxyAPI models from the remote catalog.",
+	pi.registerCommand("pluxy-refresh", {
+		description: "Force refresh pluxy models from the remote catalog.",
 		handler: async (args, ctx) => {
 			if (args.trim()) {
-				ctx.ui.notify("Usage: /cliproxyapi-refresh", "error");
+				ctx.ui.notify("Usage: /pluxy-refresh", "error");
 				return;
 			}
 
 			const connection = resolveConnection(agentDir, providerId);
 			if (!connection) {
 				ctx.ui.notify(
-					`CLIProxyAPI is not configured. Use /login ${providerName} or /login ${providerId}.`,
+					`pluxy is not configured. Use ${loginCommands(providerName, providerId)}.`,
 					"error",
 				);
 				return;
@@ -753,18 +737,18 @@ export function registerRefreshCommand(options: {
 				const staleSuffix =
 					result.staleCount && result.staleCount > 0 ? ` (${result.staleCount} retained from cache)` : "";
 				ctx.ui.notify(
-					`Refreshed ${result.modelCount} CLIProxyAPI models${staleSuffix} from ${result.modelsUrl}.`,
+					`Refreshed ${result.modelCount} pluxy models${staleSuffix} from ${result.modelsUrl}.`,
 					"info",
 				);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
-				ctx.ui.notify(`Failed to refresh CLIProxyAPI models: ${message}`, "error");
+				ctx.ui.notify(`Failed to refresh pluxy models: ${message}`, "error");
 			}
 		},
 	});
 }
 
-export { CLIPROXYAPI_CODEX_API } from "./codex-stream.ts";
+export { PLUXY_CODEX_API } from "./codex-stream.ts";
 export { resolveEndpoints, toPiModel } from "./lib.ts";
 
 export default async function (pi: ExtensionAPI): Promise<void> {
@@ -797,14 +781,14 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	const modelRefreshCoordinator = new ModelRefreshCoordinator();
 
 	let streamLoadError: string | undefined;
-	let streamSimple: CliproxyCodexStreamSimple = () => {
+	let streamSimple: PluxyCodexStreamSimple = () => {
 		const suffix = streamLoadError ? `: ${streamLoadError}` : "";
 		throw new Error(
-			`Codex protocol stream is unavailable for provider: ${identity.providerId} (api: ${CLIPROXYAPI_CODEX_API})${suffix}`,
+			`Codex protocol stream is unavailable for provider: ${identity.providerId} (api: ${PLUXY_CODEX_API})${suffix}`,
 		);
 	};
 	try {
-		const streams = await loadCliproxyCodexStreams([identity.providerId, "cliproxyapi"], {
+		const streams = await loadPluxyCodexStreams([identity.providerId, "pluxy"], {
 			shouldUseFast: (model) => model.provider === identity.providerId && fastMode.isEffectiveFor(model.id),
 		});
 		proactiveCompaction.setCloseWebSocketSessions(streams.closeOpenAICodexWebSocketSessions);
@@ -834,11 +818,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
 			coordinator.stack.push(entry);
 
-			const dispatchStream: CliproxyCodexStreamSimple = (model, context, options) => {
+			const dispatchStream: PluxyCodexStreamSimple = (model, context, options) => {
 				const active = findActiveCompatEntry(coordinator.stack, model.provider);
 				if (!active) {
 					throw new Error(
-						`No active provider stream handler registered for provider: ${model.provider} (api: ${CLIPROXYAPI_CODEX_API})`,
+						`No active provider stream handler registered for provider: ${model.provider} (api: ${PLUXY_CODEX_API})`,
 					);
 				}
 				const shouldFast = (options as any)?.serviceTier === "priority" || (options as any)?.fast === true;
@@ -851,11 +835,11 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 				return active.rawStream(model, context, options);
 			};
 
-			const dispatchStreamSimple: CliproxyCodexStreamSimple = (model, context, options) => {
+			const dispatchStreamSimple: PluxyCodexStreamSimple = (model, context, options) => {
 				const active = findActiveCompatEntry(coordinator.stack, model.provider);
 				if (!active) {
 					throw new Error(
-						`No active provider streamSimple handler registered for provider: ${model.provider} (api: ${CLIPROXYAPI_CODEX_API})`,
+						`No active provider streamSimple handler registered for provider: ${model.provider} (api: ${PLUXY_CODEX_API})`,
 					);
 				}
 				const shouldFast = (options as any)?.serviceTier === "priority" || (options as any)?.fast === true;
@@ -871,9 +855,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 			unregisterApiProviders(COMPAT_SOURCE_ID);
 			registerApiProvider(
 				{
-					api: CLIPROXYAPI_CODEX_API,
-					stream: dispatchStream as StreamFunction<typeof CLIPROXYAPI_CODEX_API>,
-					streamSimple: dispatchStreamSimple as StreamFunction<typeof CLIPROXYAPI_CODEX_API, SimpleStreamOptions>,
+					api: PLUXY_CODEX_API,
+					stream: dispatchStream as StreamFunction<typeof PLUXY_CODEX_API>,
+					streamSimple: dispatchStreamSimple as StreamFunction<typeof PLUXY_CODEX_API, SimpleStreamOptions>,
 				},
 				COMPAT_SOURCE_ID,
 			);
@@ -1112,9 +1096,9 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
 	if (!connection) {
 		logInfo(
-			`not configured yet. Use /login ${identity.providerName} or /login ${identity.providerId}. ` +
+			`not configured yet. Use ${loginCommands(identity.providerName, identity.providerId)}. ` +
 				`Menu path: /login → Sign in with an account → ${identity.providerName}. ` +
-				`Or set ${CONFIG_FILE_NAME} / CLIPROXYAPI_API_KEY.`,
+				`Or set ${CONFIG_FILE_NAME} / PLUXY_PI_API_KEY.`,
 		);
 		return;
 	}
@@ -1127,7 +1111,7 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 			logWarn(`models request unauthorized (${message}). Use /login ${identity.providerName} to reconfigure.`);
 		} else {
 			logWarn(
-				`failed to load models (${message}). Use /login ${identity.providerName} or check ${CONFIG_FILE_NAME} / CLIPROXYAPI_* env vars.`,
+				`failed to load models (${message}). Use /login ${identity.providerName} or check ${CONFIG_FILE_NAME} / PLUXY_PI_* env vars.`,
 			);
 		}
 	}
