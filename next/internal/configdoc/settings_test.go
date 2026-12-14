@@ -151,6 +151,7 @@ func TestUnknownSettingsNameCloseMatches(t *testing.T) {
 		`{"logs": {"tofile": true}}`:                             `did you mean logs.to_file`,
 		`{"routing": {"session_affinity": {"ttl": 5}}}`:          `did you mean routing.session_affinity.ttl_ms`,
 		`{"wibble": 1}`:                                          `there is no setting "wibble" (pluxy settings list shows every setting)`,
+		`{"logs.request_log": true}`:                             `"logs.request_log" is a setting's name, but a body nests its settings: send {"logs": {"request_log": <value>}}`,
 	} {
 		_, err := ParseSettings([]byte(body))
 		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
