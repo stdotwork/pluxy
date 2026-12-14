@@ -72,14 +72,17 @@ func Check(name, value string) error {
 	if v == "" {
 		return fmt.Errorf("%s is empty: remove it to use core's own environment", name)
 	}
+	if strings.ContainsRune(v, 0) {
+		return fmt.Errorf("%s holds a NUL byte, which no environment variable can hold", name)
+	}
 	switch name {
 	case PiConfigDir:
-		if filepath.IsAbs(v) || strings.ContainsAny(v, `/\`) || v == "." || v == ".." {
-			return fmt.Errorf("%s is a folder name inside the home folder, such as .omp, not a path", name)
+		if !configDirName(v) {
+			return fmt.Errorf("%s %s, not %q", name, configDirWhy, value)
 		}
 	case OMPProfile, PiProfile:
 		if v != "default" && !profileName(v) {
-			return fmt.Errorf("%s is a profile name: lowercase letters, digits, dots, underscores and dashes", name)
+			return fmt.Errorf("%s is a profile name of lowercase letters, digits, dots, underscores and dashes that is not a name Windows keeps for a device (such as nul), not %q", name, value)
 		}
 	case PiCodingAgentDir, HermesHome, T3CodeHome:
 		if !filepath.IsAbs(v) && v != "~" && !strings.HasPrefix(v, "~/") {
@@ -198,32 +201,77 @@ func HermesRoot(e Env, home, goos string) string {
 }
 
 func OMPAgent(e Env, home string) (string, error) {
-	root := filepath.Join(home, cmpOr(e.Get(PiConfigDir), ".omp"))
 	name, profile := OMPProfile, e.Get(OMPProfile)
 	if _, defined := e.lookup(OMPProfile); !defined {
 		name, profile = PiProfile, e.Get(PiProfile)
 	}
 	if profile != "" && profile != "default" {
 		if !profileName(profile) {
-			return "", &Moved{Var: name, Value: profile, Why: "a profile name starts with a lowercase letter or digit and has lowercase letters, digits, dots, underscores and dashes, at most 64 characters, and does not end with a dot"}
+			return "", &Moved{Var: name, Value: profile, Why: "a profile name starts with a lowercase letter or digit and has lowercase letters, digits, dots, underscores and dashes, at most 64 characters, does not end with a dot, and is not a name Windows keeps for a device"}
+		}
+		root, err := ompRoot(e, home)
+		if err != nil {
+			return "", err
 		}
 		return filepath.Join(root, "profiles", profile, "agent"), nil
 	}
 	if dir, err := agentDir(e, PiCodingAgentDir, home); err != nil || dir != "" {
 		return dir, err
 	}
+	root, err := ompRoot(e, home)
+	if err != nil {
+		return "", err
+	}
 	return filepath.Join(root, "agent"), nil
 }
 
-func cmpOr(v, def string) string {
-	if v != "" {
-		return v
+func ompRoot(e Env, home string) (string, error) {
+	dir := e.Get(PiConfigDir)
+	if dir == "" {
+		return filepath.Join(home, ".omp"), nil
 	}
-	return def
+	if !configDirName(dir) {
+		return "", &Moved{Var: PiConfigDir, Value: dir, Why: "it " + configDirWhy}
+	}
+	return filepath.Join(home, dir), nil
+}
+
+const configDirWhy = "is a folder name inside the home folder, such as .omp: no path, drive, character Windows refuses in a name, trailing dot or name Windows keeps for a device"
+
+func configDirName(s string) bool {
+	if s == "" || strings.HasSuffix(s, ".") || strings.ContainsAny(s, `/\:<>"|?*`) || windowsDevice(s) {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func windowsDevice(s string) bool {
+	base, _, _ := strings.Cut(s, ".")
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if rest, ok := strings.CutPrefix(base, "COM"); ok {
+		return isDeviceNumber(rest)
+	}
+	if rest, ok := strings.CutPrefix(base, "LPT"); ok {
+		return isDeviceNumber(rest)
+	}
+	return false
+}
+
+func isDeviceNumber(s string) bool {
+	return len(s) == 1 && s[0] >= '0' && s[0] <= '9' || s == "¹" || s == "²" || s == "³"
 }
 
 func profileName(s string) bool {
-	if s == "" || len(s) > 64 || strings.HasSuffix(s, ".") {
+	if s == "" || len(s) > 64 || strings.HasSuffix(s, ".") || windowsDevice(s) {
 		return false
 	}
 	for i, r := range s {

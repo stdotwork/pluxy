@@ -94,6 +94,17 @@ func TestFolderRefusesAValueNoToolWouldTakeAsItIs(t *testing.T) {
 	if _, err := Folder("omp", With(nil, lookup(map[string]string{OMPProfile: "../x"})), home, "linux"); err == nil {
 		t.Error("a profile name that is a path was taken")
 	}
+	for _, dir := range []string{"..", "/etc", "C:", "...", "NUL"} {
+		_, err := Folder("omp", With(nil, lookup(map[string]string{PiConfigDir: dir})), home, "linux")
+		var moved *Moved
+		if !errors.As(err, &moved) || moved.Var != PiConfigDir {
+			t.Errorf("omp with PI_CONFIG_DIR=%q: %v", dir, err)
+		}
+	}
+	agent := filepath.Join(home, "agent-moved")
+	if got, err := Folder("omp", With(nil, lookup(map[string]string{PiConfigDir: "..", PiCodingAgentDir: agent})), home, "linux"); err != nil || got != agent {
+		t.Errorf("omp with PI_CODING_AGENT_DIR set = %q, %v; want %q, as PI_CONFIG_DIR then decides nothing", got, err, agent)
+	}
 	if _, err := Folder("nothing", New(nil), home, "linux"); err == nil {
 		t.Error("an unknown tool has a folder")
 	}
@@ -116,8 +127,28 @@ func TestCheckSaysWhyAValueIsRefused(t *testing.T) {
 		{PiCodingAgentDir, "x", "absolute"},
 		{PiConfigDir, ".omp-work", ""},
 		{PiConfigDir, "/abs", "folder name"},
-		{PiConfigDir, "..", "folder name"},
+		{PiConfigDir, "..", `not ".."`},
 		{PiConfigDir, ".", "folder name"},
+		{PiConfigDir, "C:", "folder name"},
+		{PiConfigDir, "D:foo", "folder name"},
+		{PiConfigDir, "C:..", "folder name"},
+		{PiConfigDir, "...", "folder name"},
+		{PiConfigDir, ".. .", "folder name"},
+		{PiConfigDir, ".omp.", "folder name"},
+		{PiConfigDir, ".omp .", "folder name"},
+		{PiConfigDir, "NUL", "folder name"},
+		{PiConfigDir, "con.omp", "folder name"},
+		{PiConfigDir, "Com1", "folder name"},
+		{PiConfigDir, "lpt9 .x", "folder name"},
+		{PiConfigDir, "a<b", "folder name"},
+		{PiConfigDir, "a\tb", "folder name"},
+		{PiConfigDir, ".console", ""},
+		{PiConfigDir, "nul2", ""},
+		{PiConfigDir, ".omp\x00", "NUL"},
+		{CodexHome, "/tmp/x\x00y", "NUL"},
+		{OMPProfile, "nul", "profile name"},
+		{OMPProfile, "lpt1.work", "profile name"},
+		{OMPProfile, "com10", ""},
 		{OMPProfile, "work", ""},
 		{OMPProfile, "a/b", "profile name"},
 		{HermesHome, "~/my-hermes", ""},
