@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -185,11 +186,20 @@ func TestReconnectWithNoServedModelKeepsTheToolsModel(t *testing.T) {
 	for _, tc := range connectCases {
 		t.Run(tc.tool, func(t *testing.T) {
 			connectHome(t)
-			h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+			h, _ := startManagementCore(t, strings.Replace(servingCore, `"fake-gpt-1",`, `"`+model+`",`, 1))
 			installClientTools(t, h, tc.crate)
 			rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", `{"model":"`+model+`"}`)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("connect with a model = %d %s", rec.Code, rec.Body)
+			}
+			if !slices.ContainsFunc(servedModelsOf(t, h), func(m route.ServedModel) bool { return m.ID == model }) {
+				t.Fatalf("core does not serve %s before the account is turned off", model)
+			}
+			if rec := manageCall(t, h, http.MethodPatch, "/accounts/acc-1", `{"disabled":true}`); rec.Code != http.StatusOK {
+				t.Fatalf("turning the account off = %d %s", rec.Code, rec.Body)
+			}
+			if served := chatModels(servedModelsOf(t, h)); len(served) != 0 {
+				t.Fatalf("core still serves %+v", served)
 			}
 			code, again, body := connectCall(t, h, "connect", tc.tool)
 			if code != http.StatusOK || again.Model != model || again.KeyMade {
@@ -197,6 +207,18 @@ func TestReconnectWithNoServedModelKeepsTheToolsModel(t *testing.T) {
 			}
 		})
 	}
+}
+
+func servedModelsOf(t *testing.T, h http.Handler) []route.ServedModel {
+	t.Helper()
+	rec := manageCall(t, h, http.MethodGet, "/models", "")
+	var reply struct {
+		Models []route.ServedModel `json:"models"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &reply) != nil {
+		t.Fatalf("GET /models = %d %s", rec.Code, rec.Body)
+	}
+	return reply.Models
 }
 
 func TestConnectOpenCodeKeepsItsModelsAndTakesTheOneAsked(t *testing.T) {
@@ -605,4 +627,104 @@ func TestPasteAndSetupRefreshFollowMovedToolFolders(t *testing.T) {
 		t.Errorf("pi paste = %+v, want files and adapter note in %s", pp, piDir)
 	}
 	_ = home
+}
+
+func TestConnectRefusesAModelPluxyDoesNotServe(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("these are the files of the tools on Linux")
+	}
+	cases := append([]connectCase{{tool: "claude-code", files: []string{".claude/settings.json"}}, {tool: "codex", files: []string{".codex/config.toml"}}}, connectCases...)
+	for _, tc := range cases {
+		t.Run(tc.tool, func(t *testing.T) {
+			home := connectHome(t)
+			h, _ := startManagementCore(t, servingCore)
+			if tc.crate != "" {
+				installClientTools(t, h, tc.crate)
+			}
+			for _, model := range []string{"nosuch-model", "nosuch-model[1m]"} {
+				rec := manageCall(t, h, http.MethodPost, "/setup/clients/"+tc.tool+"/connect", `{"model":"`+model+`"}`)
+				if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "pluxy does not serve "+model+": pluxy model list shows the models it serves") {
+					t.Errorf("connect with %s = %d %s, want 422 naming pluxy model list", model, rec.Code, rec.Body)
+				}
+				rec = manageCall(t, h, http.MethodGet, "/setup/clients/"+tc.tool+"/paste?model="+model, "")
+				if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "pluxy model list") {
+					t.Errorf("paste text for %s = %d %s, want 422 naming pluxy model list", model, rec.Code, rec.Body)
+				}
+			}
+			if got := readAll(t, home, tc.files); got != "" {
+				t.Errorf("a refused connect wrote files:\n%s", got)
+			}
+			if keys := clientKeys(t, h); len(keys) != 1 {
+				t.Errorf("client keys after a refused connect = %+v, want the one there was", keys)
+			}
+		})
+	}
+}
+
+func TestConnectClaudeCodeTakesTheAliasesItResolves(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	for _, model := range []string{"opus", "Sonnet[1m]", "haiku", "opusplan", "claude-sonnet-5-5[1m]"} {
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", `{"model":"`+model+`"}`)
+		if rec.Code != http.StatusOK {
+			t.Errorf("connect Claude Code with %s = %d %s", model, rec.Code, rec.Body)
+			continue
+		}
+		if b := readAll(t, home, []string{".claude/settings.json"}); !strings.Contains(b, `"model": "`+model+`"`) {
+			t.Errorf("settings.json after connect with %s:\n%s", model, b)
+		}
+		if rec := manageCall(t, h, http.MethodGet, "/setup/clients/claude-code/paste?model="+url.QueryEscape(model), ""); rec.Code != http.StatusOK {
+			t.Errorf("paste text for %s = %d %s", model, rec.Code, rec.Body)
+		}
+	}
+	for _, tool := range []string{"codex", "opencode"} {
+		if rec := manageCall(t, h, http.MethodGet, "/setup/clients/"+tool+"/paste?model=opus", ""); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("paste text for %s with Claude Code's alias opus = %d %s, want 422", tool, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestConnectClaudeDesktopSaysHowToNameAnotherProvidersModel(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h, "claude-desktop")
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-desktop/connect", `{"model":"gpt-6.1-sol"}`)
+	for _, want := range []string{"gpt-6.1-sol is not one", "Accounts, acc-1, More options, Edit settings, Account model aliases, Add alias",
+		`pluxy account set acc-1 'model_alias=[{\"name\":\"gpt-6.1-sol\",\"alias\":\"claude-sonnet-5-mine\",\"fork\":true}]'`,
+		"pluxy client connect claude-desktop --model claude-sonnet-5-mine"} {
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("connect Claude Desktop with gpt-6.1-sol = %d %s, want 422 with %q", rec.Code, rec.Body, want)
+		}
+	}
+	if got := readAll(t, home, []string{".config/Claude-3p/claude_desktop_config.json"}); got != "" {
+		t.Errorf("a refused connect wrote files:\n%s", got)
+	}
+	rec = manageCall(t, h, http.MethodPatch, "/accounts/acc-1", `{"model_alias":[{"name":"gpt-6.1-sol","alias":"claude-sonnet-5-mine","fork":true}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("renaming gpt-6.1-sol = %d %s", rec.Code, rec.Body)
+	}
+	var reply management.ClientConnection
+	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-desktop/connect", `{"model":"claude-sonnet-5-mine"}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); rec.Code != http.StatusOK || err != nil || reply.Model != "claude-sonnet-5-mine" {
+		t.Errorf("connect Claude Desktop with the new name = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestClaudeDesktopTakesTheNamesItsAddOnTakes(t *testing.T) {
+	for id, want := range map[string]bool{
+		"claude-sonnet-5-5":         true,
+		"anthropic/claude-opus-5-5": true,
+		"antigravity-demo-claude":   true,
+		"sonnet-5":                  true,
+		"my-opus":                   true,
+		"gpt-6.1-sol":               false,
+		"gemini-3-pro":              false,
+		"claude sonnet":             false,
+		"grok-code-fast-2":          false,
+	} {
+		if got := usableModel("claude-desktop", id); got != want {
+			t.Errorf("usableModel(claude-desktop, %q) = %v, want %v", id, got, want)
+		}
+	}
 }
