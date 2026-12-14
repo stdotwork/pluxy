@@ -385,14 +385,10 @@ func LoadConfig(path string) (*Config, error) {
 	return ParseConfig(b, path)
 }
 
-func IsConfigFile(path string) bool {
-	b, err := private.ReadFile(path)
-	if err != nil {
-		return true
-	}
+func HasConfigKey(b []byte) bool {
 	var doc map[string]json.RawMessage
 	if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &doc) != nil {
-		return true
+		return false
 	}
 	fields := jsonFields(reflect.TypeFor[Config]())
 	for k := range doc {

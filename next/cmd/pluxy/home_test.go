@@ -88,7 +88,7 @@ func TestFindCoreOrder(t *testing.T) {
 		if err == nil {
 			t.Fatal("found a core with no config anywhere")
 		}
-		mustContain(t, "no config", err.Error(), "no config.json in this folder", h.homeCfg, "pluxy serve", "pluxy init", "--config <file>", "--url and --key")
+		mustContain(t, "no config", err.Error(), "there is no config in pluxy's home, "+h.homeCfg, "pluxy serve", "pluxy init", "--config <file>", "--url and --key")
 		if strings.Contains(err.Error(), "desktop app") {
 			t.Errorf("no config: %v names the desktop app, which has no core here", err)
 		}
@@ -133,22 +133,24 @@ func TestFindCoreOrder(t *testing.T) {
 		emptyFolder(t)
 		writeConfig(t, h.homeCfg, 18404, "fake-home-key")
 		got, err := findCore(where{getenv: h.getenv})
-		if err != nil || got.url != "http://127.0.0.1:18404" || got.key != "fake-home-key" || got.config != h.homeCfg || got.configFrom != fromHome || got.shadowed != "" {
+		if err != nil || got.url != "http://127.0.0.1:18404" || got.key != "fake-home-key" || got.config != h.homeCfg || got.configFrom != fromHome {
 			t.Fatalf("home: %+v %v", got, err)
 		}
 		mustContain(t, "describe", got.describe(), "core at http://127.0.0.1:18404", "its address and management key from "+h.homeCfg+" (pluxy's home)")
 	})
-	t.Run("this folder's config.json comes before pluxy's home", func(t *testing.T) {
+	t.Run("--config, the environment and the flags come before pluxy's home", func(t *testing.T) {
 		h := newTestHome(t)
 		writeConfig(t, h.homeCfg, 18405, "fake-home-key")
 		dir := emptyFolder(t)
 		writeConfig(t, filepath.Join(dir, "config.json"), 18406, "fake-folder-key")
 		got, err := findCore(where{getenv: h.getenv})
-		if err != nil || got.url != "http://127.0.0.1:18406" || got.key != "fake-folder-key" || got.configFrom != fromFolder || got.shadowed != h.homeCfg {
+		if err != nil || got.url != "http://127.0.0.1:18405" || got.key != "fake-home-key" || got.configFrom != fromHome {
 			t.Fatalf("folder and home: %+v %v", got, err)
 		}
-		mustContain(t, "describe", got.describe(), filepath.Join(dir, "config.json")+" (config.json in this folder)", "pluxy's home has a config too, "+h.homeCfg)
-		if path, src, err := defaultConfig(h.getenv); err != nil || path != "config.json" || src != fromFolder {
+		if got := ignoredFolderConfig(h.homeCfg); got != filepath.Join(dir, "config.json") {
+			t.Errorf("ignoredFolderConfig = %q", got)
+		}
+		if path, src, err := defaultConfig(h.getenv); err != nil || path != h.homeCfg || src != fromHome {
 			t.Errorf("defaultConfig with config.json here: %q %v %v", path, src, err)
 		}
 		named := filepath.Join(t.TempDir(), "named.json")
@@ -235,15 +237,17 @@ func TestInitWritesPluxysHome(t *testing.T) {
 
 	h2 := newTestHome(t)
 	dir2 := emptyFolder(t)
-	writeConfig(t, filepath.Join(dir2, "config.json"), 18412, "fake-folder-key")
+	folderCfg := filepath.Join(dir2, "config.json")
+	writeConfig(t, folderCfg, 18412, "fake-folder-key")
+	before, _ := os.ReadFile(folderCfg)
 	out.Reset()
 	errOut.Reset()
-	if code := initConfig([]string{"-port", "0"}, &out, &errOut, h2.getenv); code != exitChange {
-		t.Errorf("init beside config.json: %d", code)
+	if code := initConfig([]string{"-port", "0"}, &out, &errOut, h2.getenv); code != exitOK {
+		t.Fatalf("init beside config.json: %d %q", code, errOut.String())
 	}
-	mustContain(t, "init beside config.json", errOut.String(), "already exists. Start core with: pluxy serve -config "+filepath.Join(dir2, "config.json"))
-	if _, err := os.Stat(filepath.Dir(h2.homeCfg)); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("init beside config.json made pluxy's home: %v", err)
+	mustContain(t, "init beside config.json", out.String(), "wrote "+h2.homeCfg)
+	if after, _ := os.ReadFile(folderCfg); !bytes.Equal(before, after) {
+		t.Error("init changed the config.json in the current folder")
 	}
 }
 
@@ -670,7 +674,7 @@ func TestKeyManagementSaysWhyThereIsNoKey(t *testing.T) {
 		if code != exitNotFound || out != "" {
 			t.Errorf("%d %q %q", code, out, errOut)
 		}
-		mustContain(t, "nothing anywhere", errOut, "no config.json in this folder", h.homeCfg, "pluxy init")
+		mustContain(t, "nothing anywhere", errOut, "there is no config in pluxy's home, "+h.homeCfg, "pluxy init")
 	})
 	t.Run("a config that does not parse", func(t *testing.T) {
 		h := newTestHome(t)
@@ -750,7 +754,7 @@ func TestKeyManagementPathEscaped(t *testing.T) {
 	}
 }
 
-func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
+func TestAFolderConfigIsNotRead(t *testing.T) {
 	serve := func(t *testing.T) (*httptest.Server, *atomic.Int32, *[]string) {
 		t.Helper()
 		var n atomic.Int32
@@ -771,53 +775,65 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		return code, errOut.String()
 	}
 
-	refused := func(t *testing.T, folderKey, from string, env map[string]string, args ...string) {
-		t.Helper()
+	t.Run("with no config in pluxy's home nothing is called, and the error names the file", func(t *testing.T) {
 		srv, n, _ := serve(t)
 		h := newTestHome(t)
 		dir := emptyFolder(t)
-		writeConfig(t, filepath.Join(dir, "config.json"), port(srv), folderKey)
-		for k, v := range env {
-			h.env[k] = v
+		writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-folder-key")
+		code, stderr := run(h, "status")
+		if code != exitNotFound || n.Load() != 0 {
+			t.Errorf("exit %d, %d requests, want exit %d and none", code, n.Load(), exitNotFound)
 		}
-		code, stderr := run(h, args...)
-		want := fmt.Sprintf("pluxy: not sending the management key from %s to %s, the address in this folder's config.json, which is set up with a different key. "+
-			"To use that pluxy, leave out %s so pluxy uses that core's own key. To use another, add --url <its address>.\n", from, srv.URL, from)
-		if code != exitUsage || stderr != want {
-			t.Errorf("exit %d, want %d; stderr\n%q, want\n%q", code, exitUsage, stderr, want)
-		}
-		if n.Load() != 0 {
-			t.Errorf("%d requests reached the address in the folder's file, want 0", n.Load())
-		}
-	}
+		mustContain(t, "status", stderr, "there is no config in pluxy's home, "+h.homeCfg, filepath.Join(dir, "config.json")+", in this folder, is not used unless you pass --config config.json")
+	})
 
-	t.Run("a different key in the folder's file is refused before any request", func(t *testing.T) {
+	t.Run("a key given is not sent to the address the folder's file names", func(t *testing.T) {
 		for _, c := range []struct {
-			name, from string
-			env        map[string]string
-			args       []string
+			name string
+			env  map[string]string
+			args []string
 		}{
-			{"environment", "PLUXY_MANAGEMENT_KEY", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, []string{"status"}},
-			{"--key", "--key", nil, []string{"status", "--key", "fake-flag-key"}},
-			{"--key before the environment", "--key", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, []string{"status", "--key", "fake-flag-key"}},
+			{"environment", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, []string{"status"}},
+			{"--key", nil, []string{"status", "--key", "fake-flag-key"}},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				refused(t, "fake-folder-key", c.from, c.env, c.args...)
+				srv, n, _ := serve(t)
+				h := newTestHome(t)
+				dir := emptyFolder(t)
+				writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-folder-key")
+				for k, v := range c.env {
+					h.env[k] = v
+				}
+				if code, _ := run(h, c.args...); code == exitOK || n.Load() != 0 {
+					t.Errorf("exit %d, %d requests, want a failure and none", code, n.Load())
+				}
 			})
 		}
 	})
 
-	t.Run("leaving out the key, as the refusal says, reaches the folder's pluxy with the file's key", func(t *testing.T) {
+	t.Run("pluxy's home is the target, and the folder's file is named as not read", func(t *testing.T) {
+		folder, folderN, _ := serve(t)
+		homeSrv, homeN, auths := serve(t)
+		h := newTestHome(t)
+		dir := emptyFolder(t)
+		writeConfig(t, filepath.Join(dir, "config.json"), port(folder), "fake-folder-key")
+		writeConfig(t, h.homeCfg, port(homeSrv), "fake-home-key")
+		var out, errOut bytes.Buffer
+		if code := runCLIWithInput([]string{"status", "--verbose"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK {
+			t.Fatalf("status --verbose: %d %q", code, errOut.String())
+		}
+		if folderN.Load() != 0 || homeN.Load() != 1 || (*auths)[0] != "Bearer fake-home-key" {
+			t.Errorf("folder got %d requests, home got %d with %q", folderN.Load(), homeN.Load(), *auths)
+		}
+		mustContain(t, "status --verbose", errOut.String(), "from "+h.homeCfg+" (pluxy's home)", filepath.Join(dir, "config.json")+", in this folder, was not read: pass --config config.json to use it")
+	})
+
+	t.Run("--config names the folder's file", func(t *testing.T) {
 		srv, n, auths := serve(t)
 		h := newTestHome(t)
 		dir := emptyFolder(t)
 		writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-folder-key")
-		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
-		if code, _ := run(h, "status"); code != exitUsage || n.Load() != 0 {
-			t.Fatalf("exit %d, %d requests, want the refusal and none", code, n.Load())
-		}
-		delete(h.env, "PLUXY_MANAGEMENT_KEY")
-		if code, stderr := run(h, "status"); code != exitOK || stderr != "" {
+		if code, stderr := run(h, "status", "--config", "config.json"); code != exitOK || stderr != "" {
 			t.Errorf("exit %d, stderr %q", code, stderr)
 		}
 		if n.Load() != 1 || (*auths)[0] != "Bearer fake-folder-key" {
@@ -825,187 +841,33 @@ func TestKeyIsNotSentToTheFoldersAddress(t *testing.T) {
 		}
 	})
 
-	t.Run("only the exact key is the same", func(t *testing.T) {
-		for _, c := range []struct{ name, given string }{
-			{"the start of the file's key", "fake-folder"},
-			{"the end of the file's key", "folder-key"},
-			{"the file's key and more at the start", "more-fake-folder-key"},
-			{"the file's key and more at the end", "fake-folder-key-more"},
-			{"a space before", " fake-folder-key"},
-			{"a space after", "fake-folder-key "},
-			{"a newline after", "fake-folder-key\n"},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				refused(t, "fake-folder-key", "PLUXY_MANAGEMENT_KEY", map[string]string{"PLUXY_MANAGEMENT_KEY": c.given}, "status")
-			})
-		}
-	})
-
-	t.Run("an empty PLUXY_URL is no address: the folder's file is still checked", func(t *testing.T) {
-		refused(t, "fake-folder-key", "PLUXY_MANAGEMENT_KEY", map[string]string{"PLUXY_URL": "", "PLUXY_MANAGEMENT_KEY": "fake-env-key"}, "status")
-	})
-
-	t.Run("pluxy's home is checked when it is the current folder", func(t *testing.T) {
+	t.Run("pluxy's home as the current folder is not an ignored file", func(t *testing.T) {
 		srv, n, _ := serve(t)
 		h := newTestHome(t)
 		writeConfig(t, h.homeCfg, port(srv), "fake-home-key")
 		t.Chdir(filepath.Dir(h.homeCfg))
-		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
-		code, stderr := run(h, "status")
-		want := fmt.Sprintf("pluxy: not sending the management key from PLUXY_MANAGEMENT_KEY to %s, the address in this folder's config.json, which is set up with a different key. "+
-			"To use that pluxy, leave out PLUXY_MANAGEMENT_KEY so pluxy uses that core's own key. To use another, add --url <its address>.\n", srv.URL)
-		if code != exitUsage || stderr != want || n.Load() != 0 {
-			t.Errorf("exit %d, %d requests, stderr %q, want exit %d, none, %q", code, n.Load(), stderr, exitUsage, want)
+		var out, errOut bytes.Buffer
+		if code := runCLIWithInput([]string{"status", "--verbose"}, strings.NewReader(""), &out, &errOut, h.getenv, false); code != exitOK {
+			t.Fatalf("status --verbose: %d %q", code, errOut.String())
+		}
+		if n.Load() != 1 || strings.Contains(errOut.String(), "not read") {
+			t.Errorf("%d requests, stderr %q", n.Load(), errOut.String())
 		}
 	})
 
-	t.Run("a folder's file with no management key or listening on port 0 sends nothing, exit 1", func(t *testing.T) {
-		for _, c := range []struct {
-			name    string
-			cfg     func(port int) string
-			wantErr string
-		}{
-			{"no management key", func(port int) string {
-				return fmt.Sprintf(`{"listen": "127.0.0.1:%d", "client_keys": ["fake-client-key-1"]}`, port)
-			}, "management"},
-			{"listen on port 0", func(int) string {
-				return `{"listen": "127.0.0.1:0", "client_keys": ["fake-client-key-1"], "management_key": "fake-folder-key"}`
-			}, "listens on port 0"},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				srv, n, _ := serve(t)
-				h := newTestHome(t)
-				dir := emptyFolder(t)
-				if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(c.cfg(port(srv))), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
-				code, stderr := run(h, "status")
-				if code != exitFailed || !strings.Contains(stderr, c.wantErr) || strings.Contains(stderr, "not sending the management key") || n.Load() != 0 {
-					t.Errorf("exit %d, %d requests, stderr %q, want exit %d, none, and %q", code, n.Load(), stderr, exitFailed, c.wantErr)
-				}
-			})
-		}
-	})
-
-	t.Run("--json says it as an invalid request", func(t *testing.T) {
-		srv, n, _ := serve(t)
+	t.Run("a file that is not a pluxy config is not mentioned", func(t *testing.T) {
 		h := newTestHome(t)
 		dir := emptyFolder(t)
-		writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-folder-key")
-		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
-		code, stderr := run(h, "status", "--json")
-		if code != exitUsage || !strings.Contains(stderr, `"code":"invalid_request"`) || !strings.Contains(stderr, "not sending the management key") || n.Load() != 0 {
-			t.Errorf("exit %d, %d requests, stderr %q", code, n.Load(), stderr)
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"name":"my-web-app"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, stderr := run(h, "status")
+		if strings.Contains(stderr, "in this folder") {
+			t.Errorf("status mentions the other program's config.json: %q", stderr)
 		}
 	})
 
-	t.Run("a command that changes something is refused too", func(t *testing.T) {
-		srv, n, _ := serve(t)
-		h := newTestHome(t)
-		dir := emptyFolder(t)
-		writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-folder-key")
-		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
-		code, stderr := run(h, "key", "rotate-management", "--yes", "--show-key")
-		if code != exitUsage || !strings.Contains(stderr, "not sending the management key from PLUXY_MANAGEMENT_KEY") || n.Load() != 0 {
-			t.Errorf("exit %d, %d requests, stderr %q", code, n.Load(), stderr)
-		}
-	})
-
-	t.Run("the same key in the folder's file goes ahead", func(t *testing.T) {
-		for _, c := range []struct {
-			name string
-			env  map[string]string
-			args []string
-		}{
-			{"environment", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-same-key"}, []string{"status"}},
-			{"--key", nil, []string{"status", "--key", "fake-same-key"}},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				srv, n, auths := serve(t)
-				h := newTestHome(t)
-				dir := emptyFolder(t)
-				writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-same-key")
-				for k, v := range c.env {
-					h.env[k] = v
-				}
-				if code, stderr := run(h, c.args...); code != exitOK || stderr != "" {
-					t.Errorf("exit %d, stderr %q", code, stderr)
-				}
-				if n.Load() != 1 || (*auths)[0] != "Bearer fake-same-key" {
-					t.Errorf("%d requests, headers %q, want one with the key", n.Load(), *auths)
-				}
-			})
-		}
-	})
-
-	t.Run("an address given on purpose goes ahead", func(t *testing.T) {
-		for _, c := range []struct {
-			name string
-			env  map[string]string
-			args func(srv *httptest.Server, cfg string) []string
-		}{
-			{"--config", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, func(_ *httptest.Server, cfg string) []string { return []string{"status", "--config", cfg} }},
-			{"--url", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, func(srv *httptest.Server, _ string) []string { return []string{"status", "--url", srv.URL} }},
-			{"PLUXY_URL", map[string]string{"PLUXY_MANAGEMENT_KEY": "fake-env-key"}, func(srv *httptest.Server, _ string) []string { return []string{"status"} }},
-			{"--url and --key", nil, func(srv *httptest.Server, _ string) []string {
-				return []string{"status", "--url", srv.URL, "--key", "fake-env-key"}
-			}},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				srv, n, auths := serve(t)
-				h := newTestHome(t)
-				dir := emptyFolder(t)
-				folderKey := "fake-folder-key"
-				if c.name == "--config" {
-					writeConfig(t, filepath.Join(dir, "config.json"), port(srv), folderKey)
-				} else if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte("not a config"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				for k, v := range c.env {
-					h.env[k] = v
-				}
-				if c.name == "PLUXY_URL" {
-					h.env["PLUXY_URL"] = srv.URL
-				}
-				if code, stderr := run(h, c.args(srv, "./config.json")...); code != exitOK || stderr != "" {
-					t.Errorf("exit %d, stderr %q", code, stderr)
-				}
-				if n.Load() != 1 || (*auths)[0] != "Bearer fake-env-key" {
-					t.Errorf("%d requests, headers %q, want one with the key given", n.Load(), *auths)
-				}
-			})
-		}
-	})
-
-	t.Run("no key given: the folder's file is the whole target", func(t *testing.T) {
-		srv, n, auths := serve(t)
-		h := newTestHome(t)
-		dir := emptyFolder(t)
-		writeConfig(t, filepath.Join(dir, "config.json"), port(srv), "fake-folder-key")
-		if code, stderr := run(h, "status"); code != exitOK || stderr != "" {
-			t.Errorf("exit %d, stderr %q", code, stderr)
-		}
-		if n.Load() != 1 || (*auths)[0] != "Bearer fake-folder-key" {
-			t.Errorf("%d requests, headers %q", n.Load(), *auths)
-		}
-	})
-
-	t.Run("a key given and the address from pluxy's home is not refused", func(t *testing.T) {
-		srv, n, auths := serve(t)
-		h := newTestHome(t)
-		emptyFolder(t)
-		writeConfig(t, h.homeCfg, port(srv), "fake-home-key")
-		h.env["PLUXY_MANAGEMENT_KEY"] = "fake-env-key"
-		if code, stderr := run(h, "status"); code != exitOK || stderr != "" {
-			t.Errorf("exit %d, stderr %q", code, stderr)
-		}
-		if n.Load() != 1 || (*auths)[0] != "Bearer fake-env-key" {
-			t.Errorf("%d requests, headers %q", n.Load(), *auths)
-		}
-	})
-
-	t.Run("pluxy key management sends nothing and is not refused", func(t *testing.T) {
+	t.Run("pluxy key management sends nothing", func(t *testing.T) {
 		srv, n, _ := serve(t)
 		h := newTestHome(t)
 		dir := emptyFolder(t)

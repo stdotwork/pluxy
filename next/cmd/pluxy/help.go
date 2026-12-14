@@ -98,9 +98,9 @@ func help(w io.Writer, prefix string) {
 		fmt.Fprintln(w, "  pluxy help --json                   every command and flag as JSON, for agents")
 		fmt.Fprintln(w)
 		if dir, err := home.Dir(os.Getenv); err == nil {
-			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, %s (%s names another).\n", dir, home.Env)
+			fmt.Fprintf(w, "With no config file named, pluxy reads the config in pluxy's home, %s (%s names another).\nA config.json in this folder is read only when --config names it.\n", dir, home.Env)
 		} else {
-			fmt.Fprintf(w, "With no config file named, pluxy reads config.json in this folder when there is one, else in\npluxy's home, which cannot be found: %v.\n", err)
+			fmt.Fprintf(w, "With no config file named, pluxy reads the config in pluxy's home, which cannot be found: %v.\nA config.json in this folder is read only when --config names it.\n", err)
 		}
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "examples:")

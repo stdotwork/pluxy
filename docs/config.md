@@ -25,16 +25,17 @@ error. `pluxy help` prints the folder. Code: `next/internal/home`.
 
 ### Which `config.json` is used
 
-Without `-config` (or `--config`), every `pluxy` command uses the first of these:
+Without `-config` (or `--config`), every `pluxy` command uses `config.json` in pluxy's home. A
+`config.json` in the current folder is read only when `-config config.json` names it: a file that
+merely sits in the folder you work in, such as a repository someone else controls, is never taken
+in place of your own config. When that file is a regular file (not a link) of at most 1 MiB, a JSON
+object holding a key of a pluxy config, `pluxy serve` logs
+`config: <path>, in this folder, was not used: pluxy serve -config config.json serves it`, and
+`pluxy status --verbose` says it was not read.
 
-1. `config.json` in the current folder.
-2. `config.json` in pluxy's home.
-
-- `pluxy serve` serves it and logs `config: <path> (pluxy's home)` or
-  `config: <path> (config.json in the current folder)`. When the file does not exist, it writes a
-  first config (see [A first config](#a-first-config)).
-- `pluxy init` writes a first config at the same path and never replaces a file. When the current
-  folder has a `config.json`, that file is the path, so `pluxy init` reports that it exists.
+- `pluxy serve` serves it and logs `config: <path> (pluxy's home)`. When the file does not exist, it
+  writes a first config (see [A first config](#a-first-config)).
+- `pluxy init` writes a first config at the same path and never replaces a file.
 - The client commands (every other command; see [cli.md](cli.md)) take core's address and
   management key, each, from the first of: `--url` and `--key`; `PLUXY_URL` and
   `PLUXY_MANAGEMENT_KEY`; the config file. From the config file, the key is the config's own while it
@@ -44,9 +45,6 @@ Without `-config` (or `--config`), every `pluxy` command uses the first of these
   loopback address, `localhost` or an IP address of this computer, from `--url`, `PLUXY_URL` or the
   config's `listen`, and the local key is read only from a private regular file ([cli.md](cli.md)). `--verbose`
   prints where each came from.
-- A key from `--key` or `PLUXY_MANAGEMENT_KEY` is not sent to an address that only the current
-  folder's `config.json` names, unless that file is set up with the same key (its clear key, or a hash
-  of that key). The command exits 2 and calls nothing.
 - Nothing is moved or copied into pluxy's home. A core started with `-config` keeps its files
   beside that config.
 - The desktop app runs a core of its own, with its config at `core/config.json` in the app's data
@@ -665,7 +663,7 @@ Core's settings are in the config file, not the environment. `pluxy` reads these
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file and the current folder has none. Absolute path. |
+| `PLUXY_HOME` | the folder in [pluxy's home](#pluxys-home) | Folder of the `config.json` that `pluxy serve`, `pluxy init` and the client commands use when given no config file. Absolute path. |
 | `PLUXY_URL` | read from the config file | Core's base URL for the client commands; `--url` overrides it. |
 | `PLUXY_MANAGEMENT_KEY` | for a core on this computer, the config's key while it is in clear, else core's local key | Management key for the client commands; `--key` overrides it. |
 | `PLUXY_INIT_PORT` | unset: 7589, or the next free port when taken | Port of the first config `pluxy serve`, `pluxy setup` and `pluxy service install` write; `0` is a free port. A value that is not a port stops core. For tests. |

@@ -31,8 +31,6 @@ type target struct {
 	urlFrom, keyFrom string
 	config           string
 	configFrom       configSource
-	shadowed         string
-	strayFolder      string
 	noKey            string
 	notStarted       bool
 }
@@ -48,7 +46,6 @@ type configSource int
 
 const (
 	fromFlag configSource = iota + 1
-	fromFolder
 	fromHome
 )
 
@@ -70,15 +67,31 @@ func exists(path string) bool {
 }
 
 func defaultConfig(getenv func(string) string) (path string, src configSource, err error) {
-	if exists(home.ConfigName) && server.IsConfigFile(home.ConfigName) {
-		return home.ConfigName, fromFolder, nil
-	}
 	p, err := home.Config(getenv)
 	return p, fromHome, err
 }
 
-func strayFolderFile() string {
-	if !exists(home.ConfigName) || server.IsConfigFile(home.ConfigName) {
+const maxFolderConfig = 1 << 20
+
+func ignoredFolderConfig(used string) string {
+	link, err := os.Lstat(home.ConfigName)
+	if err != nil || !link.Mode().IsRegular() || link.Size() > maxFolderConfig {
+		return ""
+	}
+	if u, err := os.Stat(used); err == nil && os.SameFile(link, u) {
+		return ""
+	}
+	f, err := openNoFollow(home.ConfigName)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || !os.SameFile(link, fi) {
+		return ""
+	}
+	b, err := bounded.ReadAll(f, maxFolderConfig)
+	if err != nil || !server.HasConfigKey(b) {
 		return ""
 	}
 	return absPath(home.ConfigName)
@@ -101,7 +114,6 @@ func findCore(w where) (target, error) {
 		}
 	}
 	needURL := t.url == "" && !w.local
-	keyGiven := t.key != ""
 	if !needURL && t.key != "" {
 		return t, nil
 	}
@@ -113,14 +125,6 @@ func findCore(w where) (target, error) {
 		return t, nil
 	}
 	t.config, t.configFrom = path, src
-	if src == fromHome {
-		t.strayFolder = strayFolderFile()
-	}
-	if src == fromFolder {
-		if hp, err := home.Config(w.getenv); err == nil && exists(hp) {
-			t.shadowed = hp
-		}
-	}
 	cfg, err := server.LoadConfig(path)
 	if err != nil {
 		switch {
@@ -155,10 +159,6 @@ func findCore(w where) (target, error) {
 	}
 	if !needURL {
 		return t, nil
-	}
-	if keyGiven && src == fromFolder && !server.KeyMatches(cfg.ManagementKey, t.key) {
-		return target{}, usageError{fmt.Sprintf("not sending the management key from %s to %s, the address in this folder's config.json, which is set up with a different key. "+
-			"To use that pluxy, leave out %s so pluxy uses that core's own key. To use another, add --url <its address>.", t.keyFrom, t.url, t.keyFrom)}
 	}
 	if cfg.TLS.Enable {
 		if pool, err := x509.SystemCertPool(); err == nil {
@@ -377,26 +377,25 @@ func pickConfig(w where) (string, configSource, error) {
 		return w.configFlag, fromFlag, nil
 	}
 	path, src, err := defaultConfig(w.getenv)
-	if err == nil && (src == fromFolder || exists(path)) {
+	if err == nil && exists(path) {
 		return path, src, nil
 	}
 	var b strings.Builder
-	folder := "there is no config.json in this folder"
-	if stray := strayFolderFile(); stray != "" {
-		folder = fmt.Sprintf("%s is not a pluxy config (it has none of pluxy's keys), so pluxy skipped it", stray)
-	}
 	if w.local {
-		b.WriteString("no management key: none was given with --key or PLUXY_MANAGEMENT_KEY, and " + folder)
+		b.WriteString("no management key: none was given with --key or PLUXY_MANAGEMENT_KEY, and ")
 	} else {
-		b.WriteString("no core to call: " + folder)
+		b.WriteString("no core to call: ")
 	}
 	if err != nil {
-		fmt.Fprintf(&b, ", and pluxy's home cannot be found (%v)", err)
+		fmt.Fprintf(&b, "pluxy's home cannot be found (%v)", err)
 	} else {
-		fmt.Fprintf(&b, ", and none in pluxy's home, %s", path)
+		fmt.Fprintf(&b, "there is no config in pluxy's home, %s", path)
 		if w.getenv(home.Env) != "" {
 			fmt.Fprintf(&b, " (from %s)", home.Env)
 		}
+	}
+	if ignored := ignoredFolderConfig(path); ignored != "" {
+		fmt.Fprintf(&b, "; %s, in this folder, is not used unless you pass --config config.json", ignored)
 	}
 	other := "--url and --key"
 	if w.local {
@@ -429,12 +428,6 @@ func quoteArg(s string) string {
 
 func (t target) configName() string {
 	switch t.configFrom {
-	case fromFolder:
-		abs, err := filepath.Abs(t.config)
-		if err != nil {
-			abs = t.config
-		}
-		return abs + " (config.json in this folder)"
 	case fromHome:
 		return t.config + " (pluxy's home)"
 	}
@@ -486,11 +479,10 @@ func (t target) describe() string {
 			b.WriteString(", with no management key")
 		}
 	}
-	if t.shadowed != "" && (t.urlFrom == fromConfig || t.keyFrom == fromConfig) {
-		fmt.Fprintf(&b, "; pluxy's home has a config too, %s, which was not read: config.json in the current folder comes first", t.shadowed)
-	}
-	if t.strayFolder != "" && (t.urlFrom == fromConfig || t.keyFrom == fromConfig) {
-		fmt.Fprintf(&b, "; %s is not a pluxy config (it has none of pluxy's keys), so it was skipped", t.strayFolder)
+	if t.configFrom == fromHome && (t.urlFrom == fromConfig || t.keyFrom == fromConfig || t.keyFrom == fromLocal) {
+		if ignored := ignoredFolderConfig(t.config); ignored != "" {
+			fmt.Fprintf(&b, "; %s, in this folder, was not read: pass --config config.json to use it", ignored)
+		}
 	}
 	return b.String()
 }
