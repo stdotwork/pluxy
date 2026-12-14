@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
-import { PageHead, Switch } from "../../ui/kit/ui";
+import { Notice, PageHead, Switch } from "../../ui/kit/ui";
 import type { AgentPage } from "./addonItems";
 import { Backups } from "./backups";
 import {
@@ -12,6 +12,7 @@ import {
   fromFile,
   PACKAGE,
   type ReadBack,
+  type Replaced,
   ROLES,
   type Role,
   ready,
@@ -21,6 +22,7 @@ import {
   withRoleModel,
   withRoleOneM,
   withServedModels,
+  withUnservedReplaced,
 } from "./claudeCodeForm";
 import {
   chatGroups,
@@ -57,6 +59,9 @@ const t = strings("claudeCode", {
   modelMappings: "Model mappings",
   preselected:
     "Claude Code's own model names that your accounts do not serve start as the nearest model they do serve.",
+  replaced: "{what} was {from}, which pluxy does not serve, so it now shows {to}.",
+  replacedSave: "Save puts these in Claude Code's settings.",
+  replacedConnect: "Connect again puts these in Claude Code's settings.",
   roleNote: "The model Claude Code uses for {role}.",
   fableNote: "Empty: the same as Sonnet.",
   fableOneM: "Follows Sonnet's 1M context switch.",
@@ -131,16 +136,28 @@ export function ClaudeCodePage() {
   const served = servedNames(s);
   const own = ownModelNames(s, "pluxy/claude");
   const [preselected, setPreselected] = useState<string>();
+  const [replaced, setReplaced] = useState<Replaced[]>([]);
   const servedKey = served ? `${[...served].join("\n")}\0${own.join("\n")}` : "";
   useEffect(() => {
     const state = s.settings?.state;
-    if (!served || (state !== "not-configured" && state !== "needs-update")) return;
-    const next = withServedModels(form, [...served], own);
-    if (next === form || JSON.stringify(form) !== JSON.stringify(read)) return;
-    setForm(next);
-    setRead(next);
-    setPreselected(next.models.opus);
+    if (!served || !state || state === "refused" || JSON.stringify(form) !== JSON.stringify(read)) return;
+    const first = state === "configured" ? form : withServedModels(form, [...served], own);
+    const swap =
+      state === "not-configured"
+        ? { form: first, replaced: [] }
+        : withUnservedReplaced(first, [...served], own);
+    if (swap.form === form) return;
+    setForm(swap.form);
+    setReplaced(swap.replaced);
+    if (state === "configured") return;
+    setRead(swap.form);
+    if (first !== form) setPreselected(first.models.opus);
   }, [servedKey, s.settings?.state, read]);
+  const shownAs = (r: Replaced) =>
+    r.what === "startup" ? form.startup : r.what === "subagent" ? form.subagent : form.models[r.what];
+  const stillReplaced = replaced.filter((r) => shownAs(r) === r.to);
+  const whatLabel = (r: Replaced) =>
+    r.what === "startup" ? t("startup") : r.what === "subagent" ? t("subagent") : LABELS[r.what];
   const edit = (patch: Partial<Form>) => {
     s.setDone(false);
     setForm((f) => ({ ...f, ...patch }));
@@ -193,6 +210,14 @@ export function ClaudeCodePage() {
           subtitle={t("modelsNote")}
           aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}
         >
+          {stillReplaced.length > 0 && (
+            <Notice tone="warn">
+              {[
+                ...stillReplaced.map((r) => t("replaced", { what: whatLabel(r), from: r.from, to: r.to })),
+                t(s.settings.state === "configured" ? "replacedSave" : "replacedConnect"),
+              ].join(" ")}
+            </Notice>
+          )}
           <SettingRow name={t("startup")} description={t("startupNote")}>
             <ModelInput
               label={t("startup")}

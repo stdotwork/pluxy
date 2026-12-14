@@ -447,6 +447,9 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if verb == "connect" {
 			x.printf("Connected %s. Start it again if it is open, so it reads the new settings.\n", name)
+			for _, c := range r.Replaced {
+				x.printf("%s's %s model was %s, which pluxy does not serve, so it is now %s.\n", name, x.cell(c.What), x.cell(c.From), x.cell(c.To))
+			}
 			if r.Model != "" {
 				x.printf("%s starts with %s.\n", name, x.cell(r.Model))
 			}

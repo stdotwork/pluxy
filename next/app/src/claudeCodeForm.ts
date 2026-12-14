@@ -199,7 +199,12 @@ function bestTierModel(role: Role, pool: readonly string[]): string | undefined 
   return best;
 }
 
-export function withServedModels(f: Form, served: readonly string[], own: readonly string[] = []): Form {
+function fillTiers(
+  f: Form,
+  served: readonly string[],
+  own: readonly string[],
+  open: (role: Role) => boolean,
+): Form {
   const best = bestServed(served, own);
   if (!best) return f;
   const ownChat = own.filter((m) => !NOT_CHAT.test(m));
@@ -209,7 +214,7 @@ export function withServedModels(f: Form, served: readonly string[], own: readon
   const live: Role[] = [];
   let changed = false;
   for (const role of named) {
-    if (f.models[role].trim() !== DEFAULT_MODELS[role]) {
+    if (!open(role)) {
       if (served.includes(bare(f.models[role]))) live.push(role);
       continue;
     }
@@ -224,7 +229,7 @@ export function withServedModels(f: Form, served: readonly string[], own: readon
   }
   const gap = (a: Role, b: Role) => Math.abs(TIERS.indexOf(a) - TIERS.indexOf(b));
   for (const role of named) {
-    if (live.includes(role) || f.models[role].trim() !== DEFAULT_MODELS[role]) continue;
+    if (live.includes(role) || !open(role)) continue;
     const near = live.reduce<Role | undefined>(
       (n, r) => (!n || gap(r, role) < gap(n, role) ? r : n),
       undefined,
@@ -233,6 +238,57 @@ export function withServedModels(f: Form, served: readonly string[], own: readon
     changed = true;
   }
   return changed ? { ...f, models } : f;
+}
+
+export function withServedModels(f: Form, served: readonly string[], own: readonly string[] = []): Form {
+  return fillTiers(f, served, own, (role) => f.models[role].trim() === DEFAULT_MODELS[role]);
+}
+
+export const ALIASES = ["best", "opus", "sonnet", "haiku", "fable", "opusplan"];
+
+export interface Replaced {
+  what: Role | "startup" | "subagent";
+  from: string;
+  to: string;
+}
+
+const serves = (served: readonly string[], model: string) => {
+  const b = bare(model);
+  return b === "" || served.includes(b) || ALIASES.includes(b.toLowerCase());
+};
+
+const suffix = (model: string) => model.trim().slice(bare(model).length);
+
+export function withUnservedReplaced(
+  f: Form,
+  served: readonly string[],
+  own: readonly string[] = [],
+): { form: Form; replaced: Replaced[] } {
+  if (!served.some((m) => !NOT_CHAT.test(m))) return { form: f, replaced: [] };
+  const filled = fillTiers(f, served, own, (role) => !serves(served, f.models[role]));
+  const models = { ...filled.models };
+  const replaced: Replaced[] = [];
+  for (const role of ROLES) {
+    if (models[role] !== f.models[role]) {
+      models[role] += suffix(f.models[role]);
+      replaced.push({ what: role, from: f.models[role], to: models[role] });
+    }
+  }
+  const instead = (model: string) => {
+    const lower = bare(model).toLowerCase();
+    const tier = TIERS.find((r) => hasAlphaWord(lower, r));
+    return (tier ?? bestServed(served, own) ?? "") + suffix(model);
+  };
+  const keep = (what: "startup" | "subagent", model: string) => {
+    if (serves(served, model)) return model;
+    const to = instead(model);
+    replaced.push({ what, from: model, to });
+    return to;
+  };
+  const startup = keep("startup", f.startup);
+  const subagent = keep("subagent", f.subagent);
+  if (replaced.length === 0) return { form: f, replaced };
+  return { form: { ...f, models, startup, subagent }, replaced };
 }
 
 export const connectInput = (f: Form, createFolder?: unknown) => ({
