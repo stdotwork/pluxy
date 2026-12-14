@@ -27,6 +27,13 @@ type restartPlan struct {
 
 func (p *restartPlan) Error() string { return "core restarts into " + p.program }
 
+func waitIdle(c *core.Core, wait time.Duration) {
+	deadline := time.Now().Add(wait)
+	for c.InFlight() > 0 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func waitQuiet(ctx context.Context, c *core.Core, wait time.Duration) bool {
 	deadline := time.Now().Add(wait)
 	tick := time.NewTicker(100 * time.Millisecond)

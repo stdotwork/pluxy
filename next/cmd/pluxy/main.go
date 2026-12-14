@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -669,7 +670,8 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		}
 		return false, err
 	}
-	defer c.Stop()
+	stopCore := sync.OnceFunc(c.Stop)
+	defer stopCore()
 	c.SetInheritedListen(listenFD >= 0 && !o.ownsListenFD)
 	cfg := c.Config()
 	if safeMode {
@@ -785,11 +787,13 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	}
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
 	var update *restartPlan
+	stopAsked := false
 	select {
 	case err := <-errc:
 		return false, err
 	case <-c.StopAsked():
 		log.Print("stop asked for through the management API")
+		stopAsked = true
 	case <-c.RestartAsked():
 		log.Print("restart asked for through the management API")
 		restart = true
@@ -806,6 +810,10 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	drain := 10 * time.Second
 	if update != nil {
 		drain = restartDrain
+	}
+	if stopAsked {
+		waitIdle(c, drain)
+		stopCore()
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), drain)
 	defer cancel()
