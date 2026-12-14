@@ -671,6 +671,10 @@ func (c *Core) handleSetup(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
+		if err := c.checkAskedModel(r.Context(), id, model); err != nil {
+			c.writeChangeError(w, err)
+			return
+		}
 		key := "<client-key>"
 		if keyID := r.URL.Query().Get("key_id"); keyID != "" {
 			keys := c.Config().ClientKeys
