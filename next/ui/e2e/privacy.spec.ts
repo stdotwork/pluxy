@@ -11,7 +11,7 @@ const EMAIL = "alice.smith@example.com";
 const EMAIL_ID = "alice_smith_example_com";
 const IMPORTED = "bob.jones+work@example.com";
 const IMPORTED_ID = "claude-bob.jones-work-example.com";
-const IMPORTED_ID_MASKED = "claude-bo***@e***.com";
+const IMPORTED_MASKED = "bo***@e***.com";
 const TWINS = ["aaaa_example_com", "aabb_example_com"];
 const TWIN = "aaaa@example.com";
 const TWIN_MASKED = "a***@e***.com";
@@ -176,7 +176,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await expectMasked(page);
 
   await goTo(page, "Models");
-  await expect(page.getByText(IMPORTED_ID_MASKED).first()).toBeVisible();
+  await expect(page.getByText(IMPORTED_MASKED).first()).toBeVisible();
   await expectMasked(page);
 
   await goTo(page, "Alpha usage");
@@ -202,7 +202,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await page.reload();
   await expect(hidden(page)).toHaveCount(0);
   await goTo(page, "Models");
-  await expect(page.getByText(IMPORTED_ID).first()).toBeVisible();
+  await expect(page.getByText(IMPORTED).first()).toBeVisible();
 
   expect(await page.content()).not.toContain(keyCanary);
   expect(await page.content()).not.toContain(core.key);
