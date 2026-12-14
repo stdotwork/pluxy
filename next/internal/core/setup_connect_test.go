@@ -456,7 +456,7 @@ func TestConnectCodexKeepsTheModelsAskedAndRefusesOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"model":"not-served"}`)
-	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "does not serve not-served") {
+	if rec.Code != http.StatusUnprocessableEntity && rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "does not serve not-served: pluxy model list shows the models it serves") {
 		t.Errorf("connect with a model not served = %d %s", rec.Code, rec.Body)
 	}
 	if keys := clientKeys(t, h); len(keys) != 1 {
