@@ -651,14 +651,36 @@ describe("models", () => {
     ]);
   });
 
-  test("a file pluxy already set up keeps its models, served or not", async () => {
+  test("a file pluxy already set up keeps the models pluxy serves, and Save puts served ones in place of the rest", async () => {
     const ch = channel();
-    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1"]);
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["fake-gpt-1", "my-sonnet"]);
     ch.reads[0]?.answer(
       claudeCode("configured", { opus: "my-opus", sonnet: "my-sonnet", haiku: "my-haiku" }),
     );
     await settle();
     expect(page.text()).not.toContain("start as the nearest model they do serve.");
+    expect(page.text()).toContain(
+      "Opus was my-opus, which pluxy does not serve, so it now shows my-sonnet. Haiku was my-haiku, which pluxy does not serve, so it now shows my-sonnet. Save puts these in Claude Code's settings.",
+    );
+    expect(page.text()).not.toContain("Sonnet was");
+    expect([page.shown("Opus"), page.shown("Sonnet"), page.shown("Haiku")]).toEqual([
+      "my-sonnet",
+      "my-sonnet",
+      "my-sonnet",
+    ]);
+    await page.click("Save");
+    const input = applies(ch)[0]?.input;
+    expect([input?.opus, input?.sonnet, input?.haiku]).toEqual(["my-sonnet", "my-sonnet", "my-sonnet"]);
+  });
+
+  test("a file pluxy already set up keeps its models when pluxy serves none", async () => {
+    const ch = channel();
+    const page = await mount(() => <ClaudeCodePage />, ch.invoke, []);
+    ch.reads[0]?.answer(
+      claudeCode("configured", { opus: "my-opus", sonnet: "my-sonnet", haiku: "my-haiku" }),
+    );
+    await settle();
+    expect(page.text()).not.toContain("which pluxy does not serve");
     expect(page.shown("Opus")).toBe("my-opus");
     expect(page.shown("Haiku")).toBe("my-haiku");
   });
@@ -919,7 +941,7 @@ describe("models", () => {
   test("an unserved model warning says what to do, with or without served models", async () => {
     const ch = channel();
     const page = await mount(() => <ClaudeCodePage />, ch.invoke, ["walk-model-1"]);
-    ch.reads[0]?.answer(claudeCode("configured", { opus: "claude-opus-9" }));
+    ch.reads[0]?.answer(claudeCode("not-configured", { opus: "claude-opus-9" }));
     await settle();
     expect(page.text()).toContain(
       "Your accounts do not offer claude-opus-9. Choose a served model, or add an account that offers it; Connect still saves this name.",

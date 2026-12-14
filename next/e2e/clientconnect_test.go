@@ -70,6 +70,55 @@ func TestClientConnect(t *testing.T) {
 		}
 	}
 
+	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+	r := runCLI(t, cliEnv, "client", "connect", "claude-code")
+	if r.code != 6 || !strings.Contains(r.stderr, "pluxy serves no model yet, and Claude Code needs one to start with: add an account first") {
+		t.Fatalf("pluxy client connect claude-code with no served model: %s", r)
+	}
+	if b, _ := os.ReadFile(settings); string(b) != original {
+		t.Errorf("a refused connect changed Claude Code's settings:\n%s", b)
+	}
+	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r = runCLI(t, cliEnv, "client", "connect", "codex")
+	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "add an account first") {
+		t.Fatalf("pluxy client connect codex with no served model: %s", r)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
+		t.Errorf("a refused connect wrote config.toml: %v", err)
+	}
+	var apiErr *mgmt.APIError
+	if _, err := client.ConnectClient(ctx, "opencode", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity {
+		t.Errorf("connect opencode with no served model: %v", err)
+	}
+	if _, err := client.ConnectClient(ctx, "vim", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
+		t.Errorf("connect vim: %v", err)
+	}
+	if keys, err := client.ClientKeys(ctx); err != nil || len(keys) != 1 {
+		t.Errorf("client keys after refused connects: %+v %v", keys, err)
+	}
+	srv := oauthtest.New(t)
+	var withAccount map[string]any
+	if raw, err := os.ReadFile(cfgPath); err != nil || json.Unmarshal(raw, &withAccount) != nil {
+		t.Fatalf("reading %s: %v", cfgPath, err)
+	}
+	withAccount["extension"] = map[string]any{
+		"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+		"accounts": []any{map[string]any{
+			"id": "walk", "models": []string{"claude-opus-5-5"},
+			"settings":   map[string]string{"base_url": srv.URL},
+			"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
+		}},
+	}
+	cfg, _ = json.Marshal(withAccount)
+	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Call(ctx, http.MethodPost, "/reload", nil, nil, nil); err != nil {
+		t.Fatalf("reload with an account: %v", err)
+	}
+
 	conn, err := client.ConnectClient(ctx, "claude-code", "", "")
 	if err != nil {
 		t.Fatalf("connect claude-code: %v", err)
@@ -77,9 +126,6 @@ func TestClientConnect(t *testing.T) {
 	b, err := os.ReadFile(settings)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if strings.Contains(string(b), "<model-id>") {
-		t.Errorf("settings with no served models contain placeholder:\n%s", b)
 	}
 	var file struct {
 		Model string            `json:"model"`
@@ -110,30 +156,6 @@ func TestClientConnect(t *testing.T) {
 	i := slices.IndexFunc(s.Found.Clients, func(c mgmt.SetupClient) bool { return c.ID == "claude-code" })
 	if i < 0 || s.Found.Clients[i].State != mgmt.ClientStateConfigured || !s.Found.Clients[i].ConnectedByPluxy || !s.Found.Clients[i].CanConnect {
 		t.Errorf("GET /setup's claude-code after connect: %+v", s.Found.Clients)
-	}
-
-	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
-	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	r := runCLI(t, cliEnv, "client", "connect", "codex")
-	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "add an account first") {
-		t.Fatalf("pluxy client connect codex with no served model: %s", r)
-	}
-	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
-		t.Errorf("a refused connect wrote config.toml: %v", err)
-	}
-	keys, err := client.ClientKeys(ctx)
-	if err != nil || len(keys) != 2 {
-		t.Errorf("client keys after a connect and a refused one: %+v %v", keys, err)
-	}
-
-	var apiErr *mgmt.APIError
-	if _, err := client.ConnectClient(ctx, "opencode", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnprocessableEntity {
-		t.Errorf("connect opencode with no served model: %v", err)
-	}
-	if _, err := client.ConnectClient(ctx, "vim", "", ""); !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
-		t.Errorf("connect vim: %v", err)
 	}
 
 	off, err := client.DisconnectClient(ctx, "claude-code")
@@ -171,10 +193,19 @@ func TestClientConnectKeepsLineEndings(t *testing.T) {
 	home := t.TempDir()
 	env := isolatedSetupEnv(home, t.TempDir())
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	srv := oauthtest.New(t)
 	cfg, _ := json.Marshal(map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
 		"management_key": managementKeyHash,
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{map[string]any{
+				"id": "walk", "models": []string{"claude-opus-5-5"},
+				"settings":   map[string]string{"base_url": srv.URL},
+				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
+			}},
+		},
 	})
 	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
 		t.Fatal(err)

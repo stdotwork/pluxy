@@ -751,7 +751,12 @@ back.
   pluxy (its file names no address, or another one, such as another proxy's) gets Claude Code's own models; for each role whose model core does not serve, it takes the
   nearest tier core does serve (Fable, Opus, Sonnet, Haiku in that order, the more capable tier on a
   tie), or, when it serves none of Claude Code's, the best match (see `model` of the paste call above). A model
-  the settings file already names is kept unless `model` asks for another. For Codex, `model` is any
+  the settings file already names is kept unless `model` asks for another. Connecting Claude Code again (its
+  file already points at pluxy, or at another address pluxy pointed it at) keeps each model core serves; a
+  role's model core does not serve takes a served one by the same tier rule, and a start or subagent model
+  core does not serve becomes the alias of its tier (`opus` for a name with `opus` in it) or the best
+  match, each listed in the reply's `replaced`. When core serves no chat model, the models stay as they
+  are. For Codex, `model` is any
   model core serves (422 `refused` when it serves none: "add an account first", or when it does not serve
   the one asked); without it, the tool keeps its model when core serves it or the file's own model catalog
   lists it, else core picks the best match, a model that `pluxy/codex` serves first.
@@ -771,7 +776,7 @@ back.
   other models itself, from core's model list, and `gemini-cli` and `aider` take another one with their `-m` or
   `--model` flag; `gemini-cli` is given a Gemini model first when core serves one, and takes only names its
   `.env` file can hold: no spaces, quotes, `#`, `$` or `\`). For
-  all but `claude-code` and `codex`, a connect when core serves no model and `model` names none is
+  all but `codex`, a first connect when core serves no model and `model` names none is
   422 `refused` ("add an account first"), before anything is written.
 - The files, in the home folder of the user core runs as: `claude-code` `~/.claude/settings.json`,
   `codex` `~/.codex/config.toml` and `~/.codex/auth.json`, `opencode` `~/.config/opencode/opencode.jsonc` (or
@@ -875,6 +880,7 @@ The reply to connect and disconnect has:
 | `key` | A connect's: the client key the tool sends, with `id`, `masked` and `label`, never its value |
 | `key_made`, `key_removed` | Whether the call made or removed a client key |
 | `model` | A connect's: the model the tool starts with (for Claude Code, the model of the role it starts with; for Claude Desktop, the first it lists); left out on disconnect |
+| `replaced` | A Claude Code connect's: each model the file kept that core does not serve and what took its place, as `what` (`opus`, `sonnet`, `haiku`, `fable`, `startup` or `subagent`), `from` and `to`; left out when none was |
 
 Core keeps a record of each connect, with the key it made, in `state/tools/<id>.json`, readable by
 core's user alone; the add-on keeps the files as they were in `state/tool-data/<add-on ID>/`. Core logs

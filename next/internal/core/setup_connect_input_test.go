@@ -72,7 +72,7 @@ func TestConnectInputMatchesTheApp(t *testing.T) {
 					ids[i] = m.ID
 					served = append(served, route.ServedModel{Model: protocol.Model{ID: m.ID}, Extension: m.Extension})
 				}
-				got, err := claudeCodeConnectInput(c.Settings, c.CreateFolder, ids, ownModels("claude-code", served), c.Model)
+				got, _, err := claudeCodeConnectInput(c.Settings, c.CreateFolder, ids, ownModels("claude-code", served), c.Model)
 				if err != nil {
 					t.Fatal(err)
 				}
