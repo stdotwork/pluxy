@@ -300,31 +300,6 @@ func streamFailure(data []byte) (status int, body []byte) {
 	return failureStatus(body), body
 }
 
-var namedFailureStatus = map[string]int{
-	"invalid_api_key":         http.StatusUnauthorized,
-	"invalid_token":           http.StatusUnauthorized,
-	"invalid_authentication":  http.StatusUnauthorized,
-	"authentication_error":    http.StatusUnauthorized,
-	"account_deactivated":     http.StatusUnauthorized,
-	"billing_error":           http.StatusPaymentRequired,
-	"permission_error":        http.StatusForbidden,
-	"not_found_error":         http.StatusNotFound,
-	"conflict_error":          http.StatusConflict,
-	"request_too_large":       http.StatusRequestEntityTooLarge,
-	"invalid_request_error":   http.StatusBadRequest,
-	"context_length_exceeded": http.StatusBadRequest,
-	"rate_limit_error":        http.StatusTooManyRequests,
-	"rate_limit_exceeded":     http.StatusTooManyRequests,
-	"insufficient_quota":      http.StatusTooManyRequests,
-	"usage_limit_reached":     http.StatusTooManyRequests,
-	"api_error":               http.StatusInternalServerError,
-	"server_error":            http.StatusInternalServerError,
-	"timeout_error":           http.StatusGatewayTimeout,
-	"overloaded_error":        529,
-	"server_is_overloaded":    http.StatusServiceUnavailable,
-	"slow_down":               http.StatusServiceUnavailable,
-}
-
 func failureStatus(body []byte) int {
 	b := ReadStatusBody(body)
 	if n := numericStatus(b.Code); n != 0 {
@@ -334,14 +309,13 @@ func failureStatus(body []byte) int {
 		return n
 	}
 	names := []string{b.Code, b.Type, b.Status}
-	for i, name := range names {
-		names[i] = strings.ToLower(strings.TrimSpace(name))
-		if status, ok := namedFailureStatus[names[i]]; ok {
-			return status
+	for _, name := range names {
+		if n, ok := llm.ErrorNamed(name); ok {
+			return n.Status
 		}
 	}
 	for _, name := range names {
-		if strings.HasPrefix(name, "invalid_") {
+		if llm.ErrorNamedInvalid(name) {
 			return http.StatusBadRequest
 		}
 	}
