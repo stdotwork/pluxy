@@ -35,7 +35,40 @@ func groupPrefix(word string) string {
 	if slices.ContainsFunc(commands, func(c command) bool { return strings.HasPrefix(c.words, prefix) }) {
 		return prefix
 	}
+	for i := range commands {
+		c := &commands[i]
+		for _, alias := range c.aliases {
+			rest, ok := strings.CutPrefix(alias, prefix)
+			if !ok {
+				continue
+			}
+			if head, ok := strings.CutSuffix(c.words, rest); ok && head != "" {
+				return head
+			}
+		}
+	}
 	return ""
+}
+
+var renamedGroups = []struct{ old, current string }{
+	{"client", "tool"},
+	{"quota-source", "outside-tool"},
+}
+
+func renamedNotes(prefix string) []string {
+	var out []string
+	for _, g := range renamedGroups {
+		if prefix == "" || strings.HasPrefix(prefix, g.current+" ") || prefix == g.current {
+			out = append(out, fmt.Sprintf("also: pluxy %s ... works as pluxy %s ...", g.old, g.current))
+		}
+	}
+	return out
+}
+
+func printRenamedNotes(w io.Writer, prefix string) {
+	for _, n := range renamedNotes(prefix) {
+		fmt.Fprintf(w, "  %s\n", n)
+	}
 }
 
 func groupHelp(w io.Writer, prefix string) {
@@ -49,6 +82,7 @@ func groupHelp(w io.Writer, prefix string) {
 		fmt.Fprintf(tw, "  %s\t%s\n", c.words+argsUsage(c), c.summary)
 	}
 	tw.Flush()
+	printRenamedNotes(w, prefix)
 }
 
 func groupExample(prefix string) string {
@@ -119,6 +153,7 @@ func help(w io.Writer, prefix string) {
 		fmt.Fprintf(tw, "  %s\t%s\n", line, c.summary)
 	}
 	tw.Flush()
+	printRenamedNotes(w, prefix)
 }
 
 func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
@@ -127,6 +162,11 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 	args, asJSON := takeJSONFlag(args)
 	if cmd, rest := find(args); cmd != nil && len(rest) == 0 {
 		args = strings.Fields(cmd.words)
+	}
+	if len(args) > 0 {
+		if p := groupPrefix(strings.Join(args, " ")); p != "" {
+			args = strings.Fields(p)
+		}
 	}
 	if asJSON {
 		prefix := strings.Join(args, " ")

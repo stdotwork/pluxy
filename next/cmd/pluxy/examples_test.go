@@ -169,15 +169,15 @@ func TestHelpJSONListsEachCommandWithItsFlagsAndExamples(t *testing.T) {
 	}
 
 	out.Reset()
-	if code := runHelp([]string{"client", "--json"}, &out, &errOut, func(string) string { return "" }); code != exitOK {
+	if code := runHelp([]string{"tool", "--json"}, &out, &errOut, func(string) string { return "" }); code != exitOK {
 		t.Fatalf("exit %d", code)
 	}
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got.Commands) == 0 {
 		t.Fatalf("%v %s", err, out.String())
 	}
 	for _, c := range got.Commands {
-		if !strings.HasPrefix(c.Command, "client ") {
-			t.Errorf("help client --json listed %q", c.Command)
+		if !strings.HasPrefix(c.Command, "tool ") {
+			t.Errorf("help tool --json listed %q", c.Command)
 		}
 	}
 

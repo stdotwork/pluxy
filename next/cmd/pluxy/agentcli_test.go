@@ -233,13 +233,13 @@ func TestAccountShowAndGlance(t *testing.T) {
 }
 
 func TestLabelsReachCoreFromAddAndConnect(t *testing.T) {
-	_, _, _, got := runRecording(t, `{}`, "client", "connect", "claude-code", "--label", "laptop", "--model", "m")
+	_, _, _, got := runRecording(t, `{}`, "tool", "connect", "claude-code", "--label", "laptop", "--model", "m")
 	if len(got) != 1 || got[0].path != "/setup/clients/claude-code/connect" {
-		t.Fatalf("client connect sent %+v", got)
+		t.Fatalf("tool connect sent %+v", got)
 	}
 	var body map[string]string
 	if err := json.Unmarshal([]byte(got[0].body), &body); err != nil || body["label"] != "laptop" || body["model"] != "m" {
-		t.Errorf("client connect body = %q", got[0].body)
+		t.Errorf("tool connect body = %q", got[0].body)
 	}
 }
 
@@ -366,15 +366,15 @@ func TestAStaleIfMatchExitsAsARefusedChange(t *testing.T) {
 }
 
 func TestQuotaSourceDisconnectSaysTheSettingsFileChangedNotRemoved(t *testing.T) {
-	out, errOut, code, got := runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json"},"change":"removed","key_removed":true}`, "quota-source", "disconnect", "t3code")
+	out, errOut, code, got := runRecording(t, `{"tool":{"id":"t3code","name":"T3 Code","settings":"~/.t3/userdata/settings.json"},"change":"removed","key_removed":true}`, "outside-tool", "disconnect", "t3code")
 	if code != exitOK || errOut != "" || len(got) != 1 || got[0].path != "/setup/quota-source/t3code/disconnect" {
-		t.Fatalf("quota-source disconnect: exit %d, stderr %q, calls %+v", code, errOut, got)
+		t.Fatalf("outside-tool disconnect: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
 	if !strings.Contains(out, "~/.t3/userdata/settings.json: changed\n") || strings.Contains(out, "settings.json: removed") {
-		t.Errorf("quota-source disconnect said %q, want the settings file named as changed, not removed", out)
+		t.Errorf("outside-tool disconnect said %q, want the settings file named as changed, not removed", out)
 	}
 	if !strings.Contains(out, "T3 Code no longer reads pluxy's quota.") || !strings.Contains(out, "The quota key pluxy made for it is removed.") {
-		t.Errorf("quota-source disconnect said %q", out)
+		t.Errorf("outside-tool disconnect said %q", out)
 	}
 }
 

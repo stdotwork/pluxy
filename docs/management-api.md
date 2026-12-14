@@ -732,7 +732,7 @@ Errors: 400 `invalid_request` for a caller on another machine whose `Host` heade
 
 `POST /setup/clients/{tool}/connect` points the tool, on core's machine, at core, with core's own
 address, a client key made for the tool and the models the tool starts with, in one call: the panel's
-and the desktop app's Connect buttons and `pluxy client connect` all make it. `{tool}` is one of the
+and the desktop app's Connect buttons and `pluxy tool connect` all make it. `{tool}` is one of the
 twelve `found.clients` lists. Core does not write the tool's files itself: it runs the tool's add-on,
 the same program the desktop app runs to connect it (`pluxy/claude-code` for `claude-code`,
 `pluxy/codex-setup` for `codex`, `pluxy/opencode`, `pluxy/pi-setup`, `pluxy/omp-setup`,

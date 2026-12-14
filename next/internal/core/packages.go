@@ -469,7 +469,7 @@ func (c *Core) removeToolData(id string) (bool, error) {
 	}
 	for tool, pkg := range clientPackages {
 		if pkg == id && c.setup.hasRecord(tool) {
-			return false, fmt.Errorf("%s is still connected, and this folder holds the settings pluxy puts back when it is disconnected (pluxy client disconnect %s)", tool, tool)
+			return false, fmt.Errorf("%s is still connected, and this folder holds the settings pluxy puts back when it is disconnected (pluxy tool disconnect %s)", tool, tool)
 		}
 	}
 	publisher, name, _ := strings.Cut(id, "/")

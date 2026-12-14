@@ -92,29 +92,29 @@ func TestClientPaste(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := runCLI(t, cliEnv, "client", "show", "pi")
+	r := runCLI(t, cliEnv, "tool", "show", "pi")
 	if r.code != 0 || r.stderr != "Replace <client-key> with a client key: core's config file holds them, and \"pluxy key add\" makes another.\nReplace <model-id> with the name of a model your accounts serve: \"pluxy model list\" lists them.\n" || !strings.HasPrefix(r.stdout, "Client: "+reply.Name+"\nAddress: "+reply.BaseURL+"\n") || !strings.HasSuffix(r.stdout, "\n\n"+reply.Note+"\n") {
-		t.Fatalf("pluxy client show pi: %s", r)
+		t.Fatalf("pluxy tool show pi: %s", r)
 	}
 	for _, f := range reply.Files {
 		if !strings.Contains(r.stdout, "\n"+f.Path+":\n"+f.Content+"\n") {
-			t.Errorf("pluxy client show pi does not print %s as the call returns it:\n%s", f.Path, r.stdout)
+			t.Errorf("pluxy tool show pi does not print %s as the call returns it:\n%s", f.Path, r.stdout)
 		}
 	}
 	for _, tool := range []string{"gemini-cli", "aider", "crush", "kilo"} {
-		r = runCLI(t, cliEnv, "client", "show", tool)
+		r = runCLI(t, cliEnv, "tool", "show", tool)
 		if r.code != 0 || !strings.Contains(r.stdout, "Address: "+base+"\n") || !strings.Contains(r.stdout, "<client-key>") {
-			t.Errorf("pluxy client show %s: %s", tool, r)
+			t.Errorf("pluxy tool show %s: %s", tool, r)
 		}
 	}
 	status, raw := managedJSON(t, base, managementKey, http.MethodGet, fmt.Sprintf(paste, "pi"), nil)
-	r = runCLI(t, cliEnv, "client", "show", "pi", "--json")
+	r = runCLI(t, cliEnv, "tool", "show", "pi", "--json")
 	if status != http.StatusOK || r.code != 0 || r.stderr != "" || r.stdout != string(raw) {
-		t.Errorf("pluxy client show pi --json is not the call's body:\n%s\nbody: %s", r, raw)
+		t.Errorf("pluxy tool show pi --json is not the call's body:\n%s\nbody: %s", r, raw)
 	}
-	r = runCLI(t, cliEnv, "client", "show", "pi", "--key-id", "no-such-key")
+	r = runCLI(t, cliEnv, "tool", "show", "pi", "--key-id", "no-such-key")
 	if r.code != 5 {
-		t.Errorf("pluxy client show pi --key-id no-such-key: %s", r)
+		t.Errorf("pluxy tool show pi --key-id no-such-key: %s", r)
 	}
 }
 
@@ -194,13 +194,13 @@ func TestClientPasteNamesAServedModel(t *testing.T) {
 	}
 
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
-	r := runCLI(t, env, "client", "show", "codex", "--model", "fake-gpt-mini")
+	r := runCLI(t, env, "tool", "show", "codex", "--model", "fake-gpt-mini")
 	if r.code != 0 || !strings.Contains(r.stdout, `model = "fake-gpt-mini"`) || strings.Contains(r.stderr, "<model-id>") {
-		t.Errorf("pluxy client show codex --model: %s", r)
+		t.Errorf("pluxy tool show codex --model: %s", r)
 	}
-	r = runCLI(t, env, "client", "show", "codex")
+	r = runCLI(t, env, "tool", "show", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, `model = "fake-gpt-1"`) {
-		t.Errorf("pluxy client show codex names the best match: %s", r)
+		t.Errorf("pluxy tool show codex names the best match: %s", r)
 	}
 }
 
@@ -280,9 +280,9 @@ func TestClientPasteAliasesPickToolModel(t *testing.T) {
 		{"codex-cli", `model = "gpt-6.1-codex"`},
 		{"pluxy/codex-setup", `model = "gpt-6.1-codex"`},
 	} {
-		r := runCLI(t, env, "client", "show", tc.arg)
+		r := runCLI(t, env, "tool", "show", tc.arg)
 		if r.code != 0 || !strings.Contains(r.stdout, tc.want) {
-			t.Errorf("pluxy client show %q: want %s in stdout, got %s", tc.arg, tc.want, r)
+			t.Errorf("pluxy tool show %q: want %s in stdout, got %s", tc.arg, tc.want, r)
 		}
 	}
 }

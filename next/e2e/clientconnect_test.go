@@ -71,9 +71,9 @@ func TestClientConnect(t *testing.T) {
 	}
 
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
-	r := runCLI(t, cliEnv, "client", "connect", "claude-code")
+	r := runCLI(t, cliEnv, "tool", "connect", "claude-code")
 	if r.code != 6 || !strings.Contains(r.stderr, "pluxy serves no model yet, and Claude Code needs one to start with: add an account first") {
-		t.Fatalf("pluxy client connect claude-code with no served model: %s", r)
+		t.Fatalf("pluxy tool connect claude-code with no served model: %s", r)
 	}
 	if b, _ := os.ReadFile(settings); string(b) != original {
 		t.Errorf("a refused connect changed Claude Code's settings:\n%s", b)
@@ -81,9 +81,9 @@ func TestClientConnect(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(home, ".codex"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r = runCLI(t, cliEnv, "client", "connect", "codex")
+	r = runCLI(t, cliEnv, "tool", "connect", "codex")
 	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "add an account first") {
-		t.Fatalf("pluxy client connect codex with no served model: %s", r)
+		t.Fatalf("pluxy tool connect codex with no served model: %s", r)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
 		t.Errorf("a refused connect wrote config.toml: %v", err)
@@ -364,13 +364,13 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	}
 
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
-	r := runCLI(t, cliEnv, "client", "connect", "codex", "--model", "gpt-6.1-sol")
+	r := runCLI(t, cliEnv, "tool", "connect", "codex", "--model", "gpt-6.1-sol")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/config.toml")+": changed\n") || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": created\n") ||
 		!strings.Contains(r.stdout, homeShown("~/.codex/auth.json")+": created\n") ||
-		!strings.Contains(r.stdout, "pluxy client disconnect codex puts it back.") || !strings.Contains(r.stdout, "\nCodex starts with gpt-6.1-sol.\n") {
-		t.Fatalf("pluxy client connect codex --model gpt-6.1-sol: %s", r)
+		!strings.Contains(r.stdout, "pluxy tool disconnect codex puts it back.") || !strings.Contains(r.stdout, "\nCodex starts with gpt-6.1-sol.\n") {
+		t.Fatalf("pluxy tool connect codex --model gpt-6.1-sol: %s", r)
 	}
-	for _, args := range [][]string{{"client", "connect", "gemini-cli", "--model", "nosuch"}, {"client", "show", "gemini-cli", "--model", "nosuch"}} {
+	for _, args := range [][]string{{"tool", "connect", "gemini-cli", "--model", "nosuch"}, {"tool", "show", "gemini-cli", "--model", "nosuch"}} {
 		if r := runCLI(t, cliEnv, args...); r.code == 0 || r.stdout != "" || !strings.Contains(r.stderr, "pluxy does not serve nosuch: pluxy model list shows the models it serves") {
 			t.Errorf("pluxy %s: %s", strings.Join(args, " "), r)
 		}
@@ -397,7 +397,7 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 	} else {
 		resp.Body.Close()
 	}
-	r = runCLI(t, cliEnv, "client", "list", "--json")
+	r = runCLI(t, cliEnv, "tool", "list", "--json")
 	type listedTool struct {
 		ID               string `json:"id"`
 		Connected        bool   `json:"connected"`
@@ -409,14 +409,14 @@ func TestClientConnectWritesServedModel(t *testing.T) {
 		Clients []listedTool `json:"clients"`
 	}
 	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &listed) != nil {
-		t.Fatalf("pluxy client list --json: %s", r)
+		t.Fatalf("pluxy tool list --json: %s", r)
 	}
 	i := slices.IndexFunc(listed.Clients, func(c listedTool) bool { return c.ID == "codex" })
 	if i < 0 || listed.Clients[i] != (listedTool{"codex", true, true, "gpt-6.1-sol", homeShown("~/.codex/config.toml")}) {
-		t.Errorf("pluxy client list --json after connecting Codex: %s", r.stdout)
+		t.Errorf("pluxy tool list --json after connecting Codex: %s", r.stdout)
 	}
-	r = runCLI(t, cliEnv, "client", "disconnect", "codex")
+	r = runCLI(t, cliEnv, "tool", "disconnect", "codex")
 	if r.code != 0 || !strings.Contains(r.stdout, homeShown("~/.codex/pluxy-model-catalog.json")+": removed\n") || !strings.Contains(r.stdout, "The client key pluxy made for it is removed.") {
-		t.Errorf("pluxy client disconnect codex: %s", r)
+		t.Errorf("pluxy tool disconnect codex: %s", r)
 	}
 }

@@ -69,8 +69,8 @@ func TestForeignTextSitesTerminalEscaping(t *testing.T) {
 			},
 		},
 		{
-			name:   "client show: name, address, path, file content, note and stored key hint",
-			args:   []string{"client", "show", "pi", "--key-id", "1d2e"},
+			name:   "tool show: name, address, path, file content, note and stored key hint",
+			args:   []string{"tool", "show", "pi", "--key-id", "1d2e"},
 			routes: map[string]string{"GET /setup/clients/pi/paste": paste},
 			wantOut: []string{
 				"Client: {cell}\nAddress: {cell}\n",

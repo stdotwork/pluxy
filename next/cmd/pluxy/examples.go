@@ -126,14 +126,14 @@ var commandExamples = map[string][]example{
 	"key quota remove": {
 		{"pluxy key quota remove <id>", "delete a quota key so the tool that reads with it stops; <id> is from pluxy key quota list"},
 	},
-	"quota-source": {
-		{"pluxy quota-source", "the address outside tools read pluxy's quota from, and whether T3 Code on this computer reads it"},
+	"outside-tool": {
+		{"pluxy outside-tool", "the address outside tools read pluxy's quota from, and whether T3 Code on this computer reads it"},
 	},
-	"quota-source connect": {
-		{"pluxy quota-source connect t3code", "have T3 Code on core's computer show pluxy's quota, with a key made for it"},
+	"outside-tool connect": {
+		{"pluxy outside-tool connect t3code", "have T3 Code on core's computer show pluxy's quota, with a key made for it"},
 	},
-	"quota-source disconnect": {
-		{"pluxy quota-source disconnect t3code", "take pluxy out of T3 Code's quota sources and remove its key"},
+	"outside-tool disconnect": {
+		{"pluxy outside-tool disconnect t3code", "take pluxy out of T3 Code's quota sources and remove its key"},
 	},
 	"key management": {
 		{"pluxy key management", "say where the management key these commands use comes from"},
@@ -376,24 +376,24 @@ var commandExamples = map[string][]example{
 		{"pluxy import cpa ~/cliproxyapi/config.yaml --dry-run", "see what bringing a CLIProxyAPI setup across would do, and change nothing"},
 		{"pluxy import cpa ~/cliproxyapi/config.yaml", "bring its accounts and settings across"},
 	},
-	"client list": {
-		{"pluxy client list", "list the coding tools pluxy knows, whether each is on this computer and connected, and the model it starts with"},
-		{"pluxy client list --json", "the same as JSON, for a script"},
+	"tool list": {
+		{"pluxy tool list", "list the coding tools pluxy knows, whether each is on this computer and connected, and the model it starts with"},
+		{"pluxy tool list --json", "the same as JSON, for a script"},
 	},
-	"client show": {
-		{"pluxy client show claude-code", "print what to paste into Claude Code's config to point it at pluxy"},
-		{"pluxy client show codex --model gpt-6.1", "the same for Codex, starting with this model"},
+	"tool show": {
+		{"pluxy tool show claude-code", "print what to paste into Claude Code's config to point it at pluxy"},
+		{"pluxy tool show codex --model gpt-6.1", "the same for Codex, starting with this model"},
 	},
-	"client connect": {
-		{"pluxy client connect claude-code", "point Claude Code on this computer at pluxy; the old settings are kept"},
-		{"pluxy client connect codex --model gpt-6.1", "connect Codex, starting with this model"},
-		{"pluxy client connect --all", "point every connected tool that still has pluxy's old address at the current one"},
+	"tool connect": {
+		{"pluxy tool connect claude-code", "point Claude Code on this computer at pluxy; the old settings are kept"},
+		{"pluxy tool connect codex --model gpt-6.1", "connect Codex, starting with this model"},
+		{"pluxy tool connect --all", "point every connected tool that still has pluxy's old address at the current one"},
 	},
-	"client disconnect": {
-		{"pluxy client disconnect claude-code", "put Claude Code's settings back as they were"},
+	"tool disconnect": {
+		{"pluxy tool disconnect claude-code", "put Claude Code's settings back as they were"},
 	},
-	"client test": {
-		{"pluxy client test claude-code", "send one small request the way Claude Code would, to see the setup works"},
+	"tool test": {
+		{"pluxy tool test claude-code", "send one small request the way Claude Code would, to see the setup works"},
 	},
 	"switch cpa": {
 		{"pluxy switch cpa --dry-run", "say what moving from CLIProxyAPI to pluxy would do, and change nothing"},

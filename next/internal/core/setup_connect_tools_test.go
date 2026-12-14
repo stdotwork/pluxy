@@ -762,7 +762,7 @@ func TestConnectClaudeDesktopSaysHowToNameAnotherProvidersModel(t *testing.T) {
 	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-desktop/connect", `{"model":"gpt-6.1-sol"}`)
 	for _, want := range []string{"gpt-6.1-sol is not one", "Accounts, acc-1, More options, Edit settings, Account model aliases, Add alias",
 		`pluxy account set acc-1 'model_alias=[{\"name\":\"gpt-6.1-sol\",\"alias\":\"claude-sonnet-5-mine\",\"fork\":true}]'`,
-		"pluxy client connect claude-desktop --model claude-sonnet-5-mine"} {
+		"pluxy tool connect claude-desktop --model claude-sonnet-5-mine"} {
 		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("connect Claude Desktop with gpt-6.1-sol = %d %s, want 422 with %q", rec.Code, rec.Body, want)
 		}

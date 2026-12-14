@@ -428,16 +428,16 @@ func (r *setupRun) toolsStep(f walkFacts) setupStep {
 	}
 	var hand []string
 	for _, c := range byHand {
-		hand = append(hand, "pluxy client show "+c.ID)
+		hand = append(hand, "pluxy tool show "+c.ID)
 	}
 	if len(connect) == 0 {
 		if used := connectedTools(f.setup); len(used) > 0 {
 			return setupStep{Step: "tools", State: stepDone, Text: "using pluxy already: " + joinNames(clientNames(used)), Next: hand}
 		}
 		if len(byHand) > 0 {
-			return setupStep{Step: "tools", State: stepOpen, Text: "pluxy cannot connect " + joinNames(clientNames(byHand)) + " itself: pluxy client show prints what to paste into its settings", Next: hand}
+			return setupStep{Step: "tools", State: stepOpen, Text: "pluxy cannot connect " + joinNames(clientNames(byHand)) + " itself: pluxy tool show prints what to paste into its settings", Next: hand}
 		}
-		return setupStep{Step: "tools", State: stepOpen, Text: "no coding tool pluxy can connect is installed here; pluxy client show <tool> prints what to paste into one"}
+		return setupStep{Step: "tools", State: stepOpen, Text: "no coding tool pluxy can connect is installed here; pluxy tool show <tool> prints what to paste into one"}
 	}
 	if !f.done("accounts") {
 		return setupStep{Step: "tools", State: stepWaiting, Text: "waiting for a working account before connecting " + joinNames(clientNames(connect)) + ", so no tool is pointed at a pluxy that cannot answer yet"}
@@ -519,7 +519,7 @@ func (r *setupRun) end() error {
 		rep.Next = append(rep.Next, "pluxy setup --yes")
 	} else if f, err := r.load(); err == nil {
 		for _, c := range connectedTools(f.setup) {
-			rep.Next = append(rep.Next, "pluxy client test "+c.ID)
+			rep.Next = append(rep.Next, "pluxy tool test "+c.ID)
 			break
 		}
 	}

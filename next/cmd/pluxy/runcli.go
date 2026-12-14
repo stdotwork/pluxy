@@ -89,6 +89,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			group, tail = group+" "+tail[0], tail[1:]
 		}
 		if prefix := groupPrefix(group); prefix != "" {
+			group = strings.TrimSuffix(prefix, " ")
 			switch {
 			case len(tail) == 0 || isHelpFlag(tail[0]):
 				groupHelp(stdout, prefix)
@@ -171,7 +172,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			usage = fmt.Sprintf("unexpected argument %q; %s", pos[len(cmd.args)], usage)
 		}
 		printError(stderr, *jsonOut, usageError{usage})
-		if !*jsonOut && cmd.words == "client show" && len(pos) == 0 {
+		if !*jsonOut && cmd.words == "tool show" && len(pos) == 0 {
 			fmt.Fprintln(stderr, "tools:")
 			for _, id := range core.ClientSnippetTools {
 				snip, _ := core.ClientSnippetFor(id, "", "", "")

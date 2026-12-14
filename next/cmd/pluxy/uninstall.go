@@ -369,7 +369,7 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 		u.did("Put back the settings of %s: %s", name, strings.Join(files, ", "))
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("pluxy could not put back the settings of %s, so it removed nothing more. Fix what is named above (pluxy client disconnect <tool> says more), then run pluxy uninstall again", strings.Join(failed, " and "))
+		return fmt.Errorf("pluxy could not put back the settings of %s, so it removed nothing more. Fix what is named above (pluxy tool disconnect <tool> says more), then run pluxy uninstall again", strings.Join(failed, " and "))
 	}
 	return nil
 }

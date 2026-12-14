@@ -108,7 +108,7 @@ func claudeDesktopRename(m route.ServedModel) error {
 		"Claude Desktop takes only Claude model names, and %[1]s is not one. Give it a Claude name first, such as %[4]s, on the account that serves it: "+
 			"in the panel, Accounts, %[3]s, More options, Edit settings, Account model aliases, Add alias, with Keep the original model in listings on; "+
 			"or pluxy account set %[3]s 'model_alias=[{\"name\":\"%[2]s\",\"alias\":\"%[4]s\",\"fork\":true}]', which replaces that account's other aliases. "+
-			"Then connect Claude Desktop with that name: pluxy client connect claude-desktop --model %[4]s",
+			"Then connect Claude Desktop with that name: pluxy tool connect claude-desktop --model %[4]s",
 		m.ID, upstream, account, claudeDesktopExampleName)}
 }
 

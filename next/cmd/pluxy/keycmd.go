@@ -280,7 +280,7 @@ func runQuotaKeyAdd(x *invocation) error {
 	var r management.NewClientKeyReply
 	return x.call(http.MethodPost, "/quota-keys", nil, body, &r, func() {
 		x.printf("%s\n", r.Value)
-		x.eprintf("It reads pluxy's quota and nothing else. pluxy key quota show %s prints it again; pluxy quota-source shows the address to give with it.\n", r.Key.ID)
+		x.eprintf("It reads pluxy's quota and nothing else. pluxy key quota show %s prints it again; pluxy outside-tool shows the address to give with it.\n", r.Key.ID)
 	})
 }
 
@@ -308,9 +308,9 @@ func runQuotaSource(x *invocation) error {
 			}
 			switch {
 			case t.Connected:
-				x.printf("%s reads pluxy's quota (%s): pluxy quota-source disconnect %s stops it.\n", x.cell(t.Name), x.cell(t.Settings), x.cell(t.ID))
+				x.printf("%s reads pluxy's quota (%s): pluxy outside-tool disconnect %s stops it.\n", x.cell(t.Name), x.cell(t.Settings), x.cell(t.ID))
 			case t.Installed:
-				x.printf("%s is installed here: pluxy quota-source connect %s sets it up.\n", x.cell(t.Name), x.cell(t.ID))
+				x.printf("%s is installed here: pluxy outside-tool connect %s sets it up.\n", x.cell(t.Name), x.cell(t.ID))
 			default:
 				x.printf("%s is not installed on core's computer: add the address and a quota key in its settings, under Usage providers.\n", x.cell(t.Name))
 			}

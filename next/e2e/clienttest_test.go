@@ -44,9 +44,9 @@ func TestClientTestCLI(t *testing.T) {
 	installClientAddOns(t, base)
 	cliEnv := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
-	r := runCLI(t, cliEnv, "client", "connect", "claude-code", "--model", "claude-sonnet-5-5")
+	r := runCLI(t, cliEnv, "tool", "connect", "claude-code", "--model", "claude-sonnet-5-5")
 	if r.code != 0 {
-		t.Fatalf("pluxy client connect claude-code --model claude-sonnet-5-5: %s", r)
+		t.Fatalf("pluxy tool connect claude-code --model claude-sonnet-5-5: %s", r)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
 	if err != nil {
@@ -63,9 +63,9 @@ func TestClientTestCLI(t *testing.T) {
 		t.Fatalf("no key in settings.json:\n%s", b)
 	}
 
-	r = runCLI(t, cliEnv, "client", "test", "claude-code")
+	r = runCLI(t, cliEnv, "tool", "test", "claude-code")
 	if r.code != 0 {
-		t.Fatalf("pluxy client test claude-code: %s", r)
+		t.Fatalf("pluxy tool test claude-code: %s", r)
 	}
 	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
 	if len(lines) < 2 || !strings.HasPrefix(lines[0], "Claude Code: claude-sonnet-5-5 answered in ") || !strings.Contains(lines[0], " s through ") || !strings.HasSuffix(lines[0], ".") || strings.TrimSpace(lines[1]) == "" {
@@ -75,9 +75,9 @@ func TestClientTestCLI(t *testing.T) {
 		t.Errorf("CLI output contains raw client key:\n%s\n%s", r.stdout, r.stderr)
 	}
 
-	r = runCLI(t, cliEnv, "client", "test", "claude-code", "--json")
+	r = runCLI(t, cliEnv, "tool", "test", "claude-code", "--json")
 	if r.code != 0 {
-		t.Fatalf("pluxy client test claude-code --json: %s", r)
+		t.Fatalf("pluxy tool test claude-code --json: %s", r)
 	}
 	if strings.Contains(r.stdout, toolKey) {
 		t.Errorf("--json output contains raw client key:\n%s", r.stdout)
@@ -91,7 +91,7 @@ func TestClientTestCLI(t *testing.T) {
 		t.Errorf("unexpected json result: %+v", reply.Result)
 	}
 
-	r = runCLI(t, cliEnv, "client", "test", "claude-code", "--model", "no-such-model")
+	r = runCLI(t, cliEnv, "tool", "test", "claude-code", "--model", "no-such-model")
 	if r.code != 1 {
 		t.Errorf("failed test exit code = %d, want 1 (%s)", r.code, r)
 	}

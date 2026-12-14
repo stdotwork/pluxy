@@ -663,7 +663,7 @@ func (c *Core) handleSetup(m *server.Management) {
 		id, ok := clientSnippetID(rawID)
 		if !ok {
 			respond.Error(w, http.StatusNotFound, "not_found",
-				fmt.Sprintf("no settings to paste for client tool %q (supported: %s)", rawID, strings.Join(ClientSnippetTools, ", ")))
+				fmt.Sprintf("no settings to paste for coding tool %q (supported: %s)", rawID, strings.Join(ClientSnippetTools, ", ")))
 			return
 		}
 		model, err := checkClientModel(r.URL.Query().Get("model"))

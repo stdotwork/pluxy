@@ -466,67 +466,67 @@ func TestCLISetupAndClientShow(t *testing.T) {
 	const modelHint = "Replace <model-id> with the name of a model your accounts serve: \"pluxy model list\" lists them.\n"
 	for _, tool := range []string{"claude-code", "codex", "opencode", "pi", "omp", "claude-desktop", "grok-build", "hermes", "gemini-cli", "aider", "crush", "kilo"} {
 		want := placeholderHint + modelHint
-		out, errOut, code := runWith("", false, "client", "show", tool)
+		out, errOut, code := runWith("", false, "tool", "show", tool)
 		if code != 0 || errOut != want || !strings.Contains(out, srv.URL) || strings.Contains(out, "mgmt-secret") || strings.Contains(out, "Replace") {
-			t.Errorf("client show %s: code=%d err=%q out=%q", tool, code, errOut, out)
+			t.Errorf("tool show %s: code=%d err=%q out=%q", tool, code, errOut, out)
 		}
 		if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/" + tool + "/paste"}; !slices.Equal(got, want) {
-			t.Errorf("client show %s called the paste route as %q, want %q", tool, got, want)
+			t.Errorf("tool show %s called the paste route as %q, want %q", tool, got, want)
 		}
 	}
 	for _, alias := range []string{"claude", "gemini"} {
-		if out, errOut, code := runWith("", false, "client", "show", alias); code != 0 || !strings.Contains(out, srv.URL) {
-			t.Errorf("client show %s: code=%d err=%q out=%q", alias, code, errOut, out)
+		if out, errOut, code := runWith("", false, "tool", "show", alias); code != 0 || !strings.Contains(out, srv.URL) {
+			t.Errorf("tool show %s: code=%d err=%q out=%q", alias, code, errOut, out)
 		}
 	}
 	takePasteCalls()
-	if out, errOut, code := runWith("", false, "client", "show"); code != 2 || out != "" ||
-		!strings.Contains(errOut, "usage: pluxy client show <tool>") || !strings.Contains(errOut, "claude-code") || !strings.Contains(errOut, "Claude Code") || !strings.Contains(errOut, "omp") {
-		t.Errorf("client show with no tool: code=%d err=%q out=%q", code, errOut, out)
+	if out, errOut, code := runWith("", false, "tool", "show"); code != 2 || out != "" ||
+		!strings.Contains(errOut, "usage: pluxy tool show <tool>") || !strings.Contains(errOut, "claude-code") || !strings.Contains(errOut, "Claude Code") || !strings.Contains(errOut, "omp") {
+		t.Errorf("tool show with no tool: code=%d err=%q out=%q", code, errOut, out)
 	}
-	out, errOut, _ := runWith("", false, "client", "show", "pi", "--json")
+	out, errOut, _ := runWith("", false, "tool", "show", "pi", "--json")
 	if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/pi/paste"}; !slices.Equal(got, want) {
-		t.Errorf("client show pi --json called the paste route as %q, want %q", got, want)
+		t.Errorf("tool show pi --json called the paste route as %q, want %q", got, want)
 	}
 	if errOut != "" {
-		t.Errorf("client show pi --json: stderr=%q, want none", errOut)
+		t.Errorf("tool show pi --json: stderr=%q, want none", errOut)
 	}
 	var pi struct {
 		Files []struct{ Path, Content string }
 	}
 	if err := json.Unmarshal([]byte(out), &pi); err != nil || len(pi.Files) != 2 {
-		t.Fatalf("client show pi --json: %v: %s", err, out)
+		t.Fatalf("tool show pi --json: %v: %s", err, out)
 	}
 	for _, f := range pi.Files {
 		if !json.Valid([]byte(f.Content)) || strings.Contains(f.Content, "#") {
-			t.Errorf("client show pi: %s is not plain JSON: %q", f.Path, f.Content)
+			t.Errorf("tool show pi: %s is not plain JSON: %q", f.Path, f.Content)
 		}
 	}
-	if out, errOut, code := runWith("", false, "client", "show", "claude-code", "--model", "gpt-demo"); code != 0 ||
+	if out, errOut, code := runWith("", false, "tool", "show", "claude-code", "--model", "gpt-demo"); code != 0 ||
 		errOut != placeholderHint || !strings.Contains(out, `"model": "gpt-demo"`) || strings.Contains(out, "<model-id>") {
-		t.Errorf("client show --model: code=%d err=%q out=%q", code, errOut, out)
+		t.Errorf("tool show --model: code=%d err=%q out=%q", code, errOut, out)
 	}
 	if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/claude-code/paste?model=gpt-demo"}; !slices.Equal(got, want) {
-		t.Errorf("client show --model called the paste route as %q, want %q", got, want)
+		t.Errorf("tool show --model called the paste route as %q, want %q", got, want)
 	}
 	const storedHint = "Replace <client-key:k1 (sk******ab)> with that key's full value from core's config file: pluxy never prints a stored key.\n"
-	if out, errOut, code := runWith("", false, "client", "show", "claude-code", "--key-id", "k1"); code != 0 || errOut != storedHint+modelHint || !strings.Contains(out, "k1") || !strings.Contains(out, "sk******ab") || strings.Contains(out, "mgmt-secret") {
-		t.Errorf("client show --key-id k1: code=%d err=%q out=%q", code, errOut, out)
+	if out, errOut, code := runWith("", false, "tool", "show", "claude-code", "--key-id", "k1"); code != 0 || errOut != storedHint+modelHint || !strings.Contains(out, "k1") || !strings.Contains(out, "sk******ab") || strings.Contains(out, "mgmt-secret") {
+		t.Errorf("tool show --key-id k1: code=%d err=%q out=%q", code, errOut, out)
 	}
 	if got, want := takePasteCalls(), []string{"GET /v0/management/setup/clients/claude-code/paste?key_id=k1"}; !slices.Equal(got, want) {
-		t.Errorf("client show --key-id k1 called the paste route as %q, want %q", got, want)
+		t.Errorf("tool show --key-id k1 called the paste route as %q, want %q", got, want)
 	}
-	if out, errOut, code := runWith("", false, "client", "show", "claude-code", "--key-id", "k1", "--json"); code != 0 || errOut != "" || !json.Valid([]byte(out)) {
-		t.Errorf("client show --key-id k1 --json: code=%d err=%q out=%q", code, errOut, out)
+	if out, errOut, code := runWith("", false, "tool", "show", "claude-code", "--key-id", "k1", "--json"); code != 0 || errOut != "" || !json.Valid([]byte(out)) {
+		t.Errorf("tool show --key-id k1 --json: code=%d err=%q out=%q", code, errOut, out)
 	}
-	if _, _, code := runWith("", false, "client", "show", "claude-code", "--key-id", "missing"); code != 5 {
-		t.Errorf("client show --key-id missing: code=%d, want 5", code)
+	if _, _, code := runWith("", false, "tool", "show", "claude-code", "--key-id", "missing"); code != 5 {
+		t.Errorf("tool show --key-id missing: code=%d, want 5", code)
 	}
-	if _, errOut, code := runWith("", false, "client", "show", "unknown-tool"); code != exitNotFound || !strings.Contains(errOut, `unknown client tool "unknown-tool" (supported: `) {
-		t.Errorf("client show unknown: code=%d err=%q, want %d naming the supported tools", code, errOut, exitNotFound)
+	if _, errOut, code := runWith("", false, "tool", "show", "unknown-tool"); code != exitNotFound || !strings.Contains(errOut, `unknown coding tool "unknown-tool" (supported: `) {
+		t.Errorf("tool show unknown: code=%d err=%q, want %d naming the supported tools", code, errOut, exitNotFound)
 	}
-	if _, errOut, code := runWith("", false, "client", "show", "unknown-tool", "--json"); code != exitNotFound || !strings.Contains(errOut, `"code":"not_found"`) {
-		t.Errorf("client show unknown --json: code=%d err=%q, want %d with code not_found", code, errOut, exitNotFound)
+	if _, errOut, code := runWith("", false, "tool", "show", "unknown-tool", "--json"); code != exitNotFound || !strings.Contains(errOut, `"code":"not_found"`) {
+		t.Errorf("tool show unknown --json: code=%d err=%q, want %d with code not_found", code, errOut, exitNotFound)
 	}
 }
 
@@ -592,7 +592,7 @@ func TestCLISetupNextStep(t *testing.T) {
 		secondKey   = "Also: pluxy account add pluxy/codex adds a second codex API key: pluxy then shares the work between them and moves on when one runs out.\n"
 		applyLine   = "Next: pluxy setup apply --yes installs what core suggests (pluxy/claude).\n"
 		accountLine = "Next: add an account with pluxy account add pluxy/claude (pluxy account methods lists the ways to sign in).\n"
-		clientLine  = "Next: pluxy client show claude-code prints what to paste into Claude Code's config; then pluxy setup done ends first-run setup.\n"
+		clientLine  = "Next: pluxy tool show claude-code prints what to paste into Claude Code's config; then pluxy setup done ends first-run setup.\n"
 	)
 	for _, c := range []struct {
 		name string
@@ -1680,8 +1680,8 @@ func TestCLIClientList(t *testing.T) {
 		return map[string]string{"PLUXY_URL": srv.URL, "PLUXY_MANAGEMENT_KEY": "mgmt-secret"}[k]
 	}
 	var out, errOut bytes.Buffer
-	if code := runCLIWithInput([]string{"client", "list"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 || errOut.Len() != 0 {
-		t.Fatalf("client list: code=%d err=%q", code, errOut.String())
+	if code := runCLIWithInput([]string{"tool", "list"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("tool list: code=%d err=%q", code, errOut.String())
 	}
 	for _, want := range []string{
 		"TOOL         NAME         FOUND  CONNECTED            MODEL              CONFIG\n",
@@ -1691,31 +1691,31 @@ func TestCLIClientList(t *testing.T) {
 		"aider        Aider        no     no                   -                  ~/.aider.conf.yml\n",
 	} {
 		if !strings.Contains(out.String(), want) {
-			t.Errorf("client list printed:\n%s\nwant a line %q", out.String(), want)
+			t.Errorf("tool list printed:\n%s\nwant a line %q", out.String(), want)
 		}
 	}
 	if scans != 1 {
-		t.Errorf("client list started %d scans, want one", scans)
+		t.Errorf("tool list started %d scans, want one", scans)
 	}
 	if !slices.Equal(pastes, []string{"/v0/management/setup/clients/claude-code/paste"}) {
-		t.Errorf("client list read the models of %v, want only the tool pluxy connected", pastes)
+		t.Errorf("tool list read the models of %v, want only the tool pluxy connected", pastes)
 	}
 	out.Reset()
-	if code := runCLIWithInput([]string{"client", "list", "--json"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 {
-		t.Fatalf("client list --json: code=%d err=%q", code, errOut.String())
+	if code := runCLIWithInput([]string{"tool", "list", "--json"}, strings.NewReader(""), &out, &errOut, env, false); code != 0 {
+		t.Fatalf("tool list --json: code=%d err=%q", code, errOut.String())
 	}
 	var reply struct {
 		Clients []map[string]any `json:"clients"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &reply); err != nil || len(reply.Clients) != 4 {
-		t.Fatalf("client list --json = %s (%v)", out.String(), err)
+		t.Fatalf("tool list --json = %s (%v)", out.String(), err)
 	}
 	if c := reply.Clients[0]; c["id"] != "claude-code" || c["found"] != true || c["connected"] != true || c["connected_by_pluxy"] != true ||
 		c["model"] != "claude-sonnet-5-5" || c["config"] != "~/.claude/settings.json" || c["state"] != "configured" {
-		t.Errorf("client list --json's first tool = %v", c)
+		t.Errorf("tool list --json's first tool = %v", c)
 	}
 	if c := reply.Clients[3]; c["found"] != false || c["connected"] != false || c["model"] != nil {
-		t.Errorf("client list --json's tool that is not found = %v", c)
+		t.Errorf("tool list --json's tool that is not found = %v", c)
 	}
 }
 
