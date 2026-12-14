@@ -3,9 +3,18 @@ package toolenv
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func abs(parts ...string) string {
+	root := "/"
+	if runtime.GOOS == "windows" {
+		root = `C:\`
+	}
+	return filepath.Join(append([]string{root}, parts...)...)
+}
 
 func lookup(vars map[string]string) func(string) (string, bool) {
 	return func(n string) (string, bool) {
@@ -15,8 +24,8 @@ func lookup(vars map[string]string) func(string) (string, bool) {
 }
 
 func TestFolderIsWhereEachToolReadsItsSettings(t *testing.T) {
-	home := filepath.Join(string(filepath.Separator), "home", "me")
-	moved := filepath.Join(string(filepath.Separator), "srv", "moved")
+	home := abs("home", "me")
+	moved := abs("srv", "moved")
 	in := func(parts ...string) string { return filepath.Join(append([]string{home}, parts...)...) }
 	tests := []struct {
 		name string
@@ -72,7 +81,7 @@ func TestFolderIsWhereEachToolReadsItsSettings(t *testing.T) {
 }
 
 func TestFolderRefusesAValueNoToolWouldTakeAsItIs(t *testing.T) {
-	home := filepath.Join(string(filepath.Separator), "home", "me")
+	home := abs("home", "me")
 	for tool, env := range map[string]map[string]string{
 		"claude-code": {ClaudeConfigDir: "rel"},
 		"codex":       {CodexHome: "rel"},

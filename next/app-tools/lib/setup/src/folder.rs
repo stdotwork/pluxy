@@ -6,8 +6,13 @@ pub fn make_folder(folder: &Path) -> io::Result<bool> {
     if folder.is_dir() {
         return Ok(false);
     }
-    pluxy_files::create_dir_all_private_on_unix(folder)?;
-    Ok(true)
+    if let Some(parent) = folder.parent() {
+        pluxy_files::create_dir_all_private_on_unix(parent)?;
+    }
+    match pluxy_files::create_private_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && folder.is_dir() => Ok(false),
+        made => made.map(|()| true),
+    }
 }
 
 pub fn require_folder(folder: &Path, what: &str) -> Result<(), Error> {
