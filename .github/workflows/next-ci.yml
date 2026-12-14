@@ -281,6 +281,37 @@ jobs:
           PLUXY_REQUIRE_PANEL: '1'
         run: go test -race -count=1 -timeout 40m ./...
 
+  macos-journey:
+    name: macOS install, service and uninstall
+    if: inputs.skip-heavy != true && vars.PLUXY_MACOS_CI == 'on'
+    runs-on: ${{ github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || 'macos-latest' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: next/go.mod
+          cache: true
+          cache-dependency-path: next/go.mod
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.3'
+      - name: Set up Rust
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --no-self-update
+          rustup default 1.97.0
+      - name: Install minisign and jq
+        run: brew install minisign jq
+      - name: Build a darwin release, install, update and uninstall it, and run pluxy as a launch agent with coding tools connected
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/macos-journey.sh"
+
   bench:
     name: Benchmark check
     if: inputs.skip-heavy != true
