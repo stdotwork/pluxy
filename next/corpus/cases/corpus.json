@@ -156,5 +156,137 @@
       "want": null,
       "reason": "Anthropic's Models API gives each model its lifecycle stage (active, deprecated or retired), when it was deprecated and is due to retire, and its model line; today's core leaves them out. The new core lists them, from Anthropic's own entry when the model's list came from Anthropic, otherwise active with no dates and no line (null, as the API allows)."
     }
-  ]
+  ],
+  "providers": {
+    "codex": {
+      "description": "Codex API-key accounts over HTTP: the fields #1525 stopped shaping.",
+      "exceptions": [
+        {
+          "path": "upstream[*].body.tools[*]",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.tools",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.include",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.input",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.instructions",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.parallel_tool_calls",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.store",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.stream_options",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.previous_response_id",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.prompt_cache_retention",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.safety_identifier",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.temperature",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.top_p",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.truncation",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].body.user",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        }
+      ]
+    },
+    "codex-ws": {
+      "description": "Codex API-key accounts over WebSocket: the fields #1525 stopped shaping.",
+      "exceptions": [
+        {
+          "path": "upstream[*].websocket.messages[*].tools",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].websocket.messages[*].include",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].websocket.messages[*].instructions",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].websocket.messages[*].parallel_tool_calls",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        },
+        {
+          "path": "upstream[*].websocket.messages[*].store",
+          "kind": "intended",
+          "sent": true,
+          "reason": "An API-key account under Codex gets the client's request as the client wrote it (#1525), where today's core gave it the ChatGPT subscription's shaping: it removed sampling and state fields, forced store off, added the hosted image tool and parallel_tool_calls, replaced include, filled instructions, wrapped a string input in a user message and turned the system role into developer. The new core keeps what the client sent, so at this field its value is the client's own, or absent when the client sent none."
+        }
+      ]
+    }
+  }
 }

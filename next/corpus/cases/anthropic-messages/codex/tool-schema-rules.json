@@ -123,6 +123,12 @@
   ],
   "exceptions": [
     {
+      "path": "upstream[0].body.input[0].role",
+      "kind": "intended",
+      "want": "system",
+      "reason": "A request translated to Responses for an API-key account under Codex keeps the system message's role (#1525); today's core sent it as developer, the way a ChatGPT subscription takes it."
+    },
+    {
       "path": "client.events[0].data.message.usage.input_tokens",
       "kind": "gap",
       "reason": "Today's core puts its own local estimate of the input tokens in message_start; the new core has no tokenizer and sends 0 there, as Anthropic's message_start allows, until message_delta carries the upstream's count.",

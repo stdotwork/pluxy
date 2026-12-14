@@ -460,8 +460,8 @@ func TestPackToolPacksAppTools(t *testing.T) {
 	}
 	clients := 0
 	defer func() {
-		if clients != 8 {
-			t.Errorf("%d app tools are described as clients, want the 8 client writers", clients)
+		if clients != 12 {
+			t.Errorf("%d app tools are described as clients, want the 12 client writers", clients)
 		}
 	}()
 	for id, m := range manifests {

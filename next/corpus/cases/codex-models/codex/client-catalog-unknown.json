@@ -1,5 +1,5 @@
 {
-  "description": "An unknown routing model is omitted from the Codex catalog instead of receiving invented capabilities.",
+  "description": "An unknown routing model is listed in the Codex catalog with a generic entry instead of receiving invented capabilities.",
   "source": ["core/internal/client/codex/models/models.go"],
   "client": {"method":"GET","path":"/v1/models?client_version=0.153.0"},
   "account_models": ["unknown-model"],
@@ -8,8 +8,40 @@
     {
       "path": "client.body.models",
       "kind": "intended",
-      "reason": "Only models with a Codex client catalog template are advertised; synthesizing unknown capabilities from a default model would mislead the client.",
-      "want": []
+      "reason": "The catalog lists every chat model core serves, one that has no Codex template too (since the pool's models went to every tool), with a generic entry built from what core knows of it; today's core fills the entry from a default model's template, with capabilities it invents.",
+      "want": [
+        {
+          "apply_patch_tool_type": "freeform",
+          "availability_nux": null,
+          "base_instructions": "You are Codex, a coding agent running in the Codex CLI on the user's computer. You work in the user's workspace: read files, run commands and edit code with the tools you are given, prefer apply_patch for edits, and say plainly what you did and what you found.",
+          "context_window": 200000,
+          "description": "Served by pluxy from codex",
+          "display_name": "unknown-model",
+          "experimental_supported_tools": [],
+          "input_modalities": [
+            "text"
+          ],
+          "prefer_websockets": false,
+          "priority": 1000,
+          "service_tiers": [],
+          "shell_type": "shell_command",
+          "slug": "unknown-model",
+          "support_verbosity": false,
+          "supported_in_api": true,
+          "supported_reasoning_levels": [],
+          "supports_parallel_tool_calls": true,
+          "supports_reasoning_summaries": false,
+          "supports_search_tool": false,
+          "tool_mode": "direct",
+          "truncation_policy": {
+            "limit": 10000,
+            "mode": "tokens"
+          },
+          "upgrade": null,
+          "use_responses_lite": false,
+          "visibility": "list"
+        }
+      ]
     }
   ],
   "recorded_old_core": {

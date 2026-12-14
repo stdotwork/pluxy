@@ -38,6 +38,28 @@ the difference. The runner keeps the list honest in two ways: an exception that 
 difference fails its case, and the test changes each value of pluxy's reply in turn and fails if
 the case still passes, so an exception cannot hide a difference it was not written for.
 
+An exception can be scoped three ways. It can sit in one case file. It can sit in `cases/corpus.json`
+and apply to every case. Or it can sit under that file's `providers` and apply to the cases of one
+provider (one folder under `cases/<client format>/`), which is where a difference that comes from one
+provider's accounts belongs.
+
+An exception can pin pluxy's value in a third way, `sent`: pluxy's value at that field must be the
+one the client sent in that case, or absent when the client sent none. It states a difference whose
+value changes from case to case, and whose reason is that pluxy leaves the client's field alone. For a
+request over HTTP the client's value is read from the case's own client request, the one at the same
+position as the upstream request when the case sent as many requests as the upstream received, else
+any of them; over WebSocket, from the frames the client sent. The pin is as strict as `want`: a value
+that is not the client's, a field the exception does not list, and any other difference in the case
+fail it, and the run's corruption of each value of pluxy's reply fails it too.
+
+The Codex API-key cases use both. Since #1525 an OpenAI API key under Codex gets the request as the
+client wrote it, where today's core gave it the ChatGPT subscription's shaping (the hosted image tool,
+`store` off, `include`, `instructions` and `parallel_tool_calls` filled in, a string `input` wrapped in
+a message, the system role turned into developer, sampling and state fields removed). Their recordings
+were made with an API key, so they still show that shaping, and the ChatGPT sign-in cases (`codex-oauth`
+and `codex-siwc`) still match it. The `codex` and `codex-ws` entries under `providers` list the fields
+#1525 stopped shaping, each as `sent`, with one reason.
+
 The bar covers what pluxy keeps. The CLIProxyAPI `config.yaml` settings pluxy leaves out are
 named in the log when a `config.yaml` sets them ([config.md](../config.md)).
 
