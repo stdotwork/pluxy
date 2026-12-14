@@ -50,7 +50,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 		return nil, err
 	}
 	if !tg.login {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an xAI API key has no plan to report; only a Grok login has", Scope: llm.ScopeCredential}
+		return nil, sdk.NoPlanQuota()
 	}
 	proxy := tg
 	proxy.base, proxy.cli = proxyBase(s), true
@@ -492,7 +492,7 @@ func buildQuota(primary, fallback *billing) *protocol.Quota {
 	billingStart := pickInstant(primary, fallback, func(b *billing) int64 { return b.billingStart })
 	billingEnd := pickInstant(primary, fallback, func(b *billing) int64 { return b.billingEnd })
 	emptyMonth := monthlyLimit != nil && *monthlyLimit == 0 && used != nil && *used == 0
-	if (monthlyLimit != nil || used != nil || billingEnd != 0) && !(weekly && emptyMonth) {
+	if (monthlyLimit != nil || used != nil) && !(weekly && emptyMonth) {
 		l := protocol.QuotaLimit{ID: limitMonthly, Label: "Monthly credits", Unit: "usd", ResetsAt: billingEnd}
 		if billingStart > 0 && billingEnd > billingStart {
 			l.WindowSeconds = billingEnd - billingStart

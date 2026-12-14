@@ -32,7 +32,7 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	c := call.Account.Credential
 	setupToken := isSetupToken(c)
 	if !hasPlan(c) {
-		return nil, &llm.Error{Code: llm.CodeUnsupported, Message: "an API key has no subscription plan to report", Scope: llm.ScopeCredential}
+		return nil, sdk.NoPlanQuota()
 	}
 	usage, err := getJSON(ctx, call.Account.Credential, s.BaseURL+usagePath+"?"+resetProgram+"=1")
 	if err != nil {

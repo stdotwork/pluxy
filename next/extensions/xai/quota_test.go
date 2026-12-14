@@ -95,8 +95,8 @@ func TestQuotaAPIKeyUnsupported(t *testing.T) {
 	srv := xaitest.New(t)
 	_, err := quotaOf(t, srv, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: srv.Key()})
 	var e *llm.Error
-	if !asLLM(err, &e) || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential {
-		t.Errorf("error %v, want unsupported with scope credential", err)
+	if !asLLM(err, &e) || e.Code != llm.CodeUnsupported || e.Scope != llm.ScopeCredential || e.Message != sdk.NoPlanQuotaMessage {
+		t.Errorf("error %v, want unsupported with scope credential and the shared no-plan wording", err)
 	}
 	if n := len(srv.Requests()); n != 0 {
 		t.Errorf("%d requests reached the fake for an API key", n)
@@ -369,6 +369,33 @@ func TestQuotaPayAsYouGoWithNothingSpentHasRoom(t *testing.T) {
 	o := limitByID(t, q, "pay_as_you_go")
 	if !o.Paid || !same(o.Limit, f(50)) || !same(o.Used, f(0)) || !same(o.Remaining, f(50)) || !same(o.UsedPercent, f(0)) {
 		t.Errorf("pay as you go %+v, want $50 left of $50: a field left out is zero", o)
+	}
+}
+
+func TestQuotaHasNoMonthlyCreditsRowWithoutAmounts(t *testing.T) {
+	srv := xaitest.New(t)
+	srv.Billing = func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/billing" && r.URL.Query().Get("format") == "credits":
+			w.Write([]byte(`{"config":{"currentPeriod":{"type":"BILLING_PERIOD_TYPE_WEEKLY","start":"2026-11-02T00:00:00Z","end":"2026-11-09T00:00:00Z"},"creditUsagePercent":40}}`))
+		case r.URL.Path == "/v1/billing":
+			w.Write([]byte(`{"config":{"billingPeriodEnd":"2026-12-01T00:00:00Z"}}`))
+		default:
+			http.Error(w, "no", http.StatusNotFound)
+		}
+	}
+	a, _ := srv.Grant()
+	q, err := quotaOf(t, srv, &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range q.Limits {
+		if l.ID == "monthly_credits" {
+			t.Errorf("monthly credits row %+v, want none when the billing reply has no amounts", l)
+		}
+	}
+	if len(q.Limits) == 0 || q.Limits[0].ID != "weekly" {
+		t.Errorf("limits %+v, want the weekly limit kept", q.Limits)
 	}
 }
 
