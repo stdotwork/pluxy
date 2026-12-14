@@ -3101,6 +3101,51 @@ fn page_scheme(
     responder.respond(resp);
 }
 
+type SetupResult = Result<(), Box<dyn std::error::Error>>;
+
+fn clear_setup_errors(
+    setup: impl FnOnce(&mut tauri::App) -> SetupResult + Send + 'static,
+) -> impl FnOnce(&mut tauri::App) -> SetupResult + Send + 'static {
+    move |app| {
+        if let Err(e) = setup(app) {
+            cannot_start(&startup_failure(&e.to_string()));
+        }
+        Ok(())
+    }
+}
+
+fn startup_failure(error: &str) -> String {
+    if error != "unknown path" {
+        return format!("pluxy could not start: {error}");
+    }
+    #[cfg(windows)]
+    let folders = "USERPROFILE, APPDATA and LOCALAPPDATA";
+    #[cfg(not(windows))]
+    let folders = "HOME and the XDG_ folders";
+    format!(
+        "pluxy could not start: the system did not give it one of your user folders (home, app data or config). If {folders} were changed for this program, set them back or point them at folders that exist."
+    )
+}
+
+fn cannot_start(text: &str) -> ! {
+    eprintln!("pluxy-app: {text}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (body, title) = (wide(text), wide("pluxy"));
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                body.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            )
+        };
+    }
+    std::process::exit(1)
+}
+
 pub fn run() {
     #[cfg(native_stack)]
     spawn::capture();
@@ -3218,7 +3263,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(pages::SCHEME, page_scheme)
         .register_uri_scheme_protocol(notes::SCHEME, updates::notes_scheme)
         .register_asynchronous_uri_scheme_protocol(device::ASSET_SCHEME, asset_scheme)
-        .setup(move |app| {
+        .setup(clear_setup_errors(move |app| {
             let removal_request = removal::request(std::env::args_os());
             let instance_dir = app.path().app_data_dir()?.join("instance");
             let instance = match removal::start_instance(removal_request, &instance_dir) {
@@ -3548,7 +3593,7 @@ pub fn run() {
             #[cfg(feature = "native-test")]
             native_test::start(handle);
             Ok(())
-        })
+        }))
         .on_window_event(|window, event| {
             if window.label() != WINDOW {
                 return;
@@ -3620,6 +3665,23 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_without_a_user_folder_names_the_variables_to_set_back() {
+        let said = startup_failure("unknown path");
+        #[cfg(windows)]
+        assert!(
+            said.contains("USERPROFILE, APPDATA and LOCALAPPDATA"),
+            "{said}"
+        );
+        #[cfg(not(windows))]
+        assert!(said.contains("HOME and the XDG_ folders"), "{said}");
+        assert!(said.starts_with("pluxy could not start: "), "{said}");
+        assert_eq!(
+            startup_failure("the tray could not be made"),
+            "pluxy could not start: the tray could not be made"
+        );
+    }
 
     #[test]
     fn a_closed_window_keeps_a_chosen_appearance_and_drops_one_that_followed_the_system() {
