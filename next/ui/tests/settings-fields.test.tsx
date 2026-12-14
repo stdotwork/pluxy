@@ -552,6 +552,18 @@ test("Restart button also appears when core advertises can_restart and calls POS
   expect(apiRestart.calls.some((c) => c.method === "POST" && c.path === "/restart")).toBe(true);
 });
 
+test("once pluxy has moved, Addresses for other programs lists where it answers now, not the page's old address", async () => {
+  const w = world({ address: "http://127.0.0.1:22275", settings: { listen: "127.0.0.1:39139" } });
+  const { root } = await w.network();
+  expect(root.textContent).toContain("pluxy now answers at http://127.0.0.1:39139.");
+  const addresses = all(root, "section").find((n) =>
+    n.attributes.some((a) => a.name === "aria-label" && a.value === "Addresses for other programs"),
+  );
+  expect(addresses?.textContent).toContain("http://127.0.0.1:39139/v1");
+  expect(addresses?.textContent).toContain("http://127.0.0.1:39139/backend-api/codex");
+  expect(addresses?.textContent).not.toContain("22275");
+});
+
 test("Network page warns about stale coding tools and updates connectable ones on click", async () => {
   let stale = [
     { id: "claude-code", name: "Claude Code", can_connect: true, connected_by_pluxy: true },
