@@ -183,7 +183,7 @@ export async function checkRecovery(
   }
 
   const initial = first.view.core?.pid;
-  await words("running", (l) => l === "pluxy: Running", "Quit (stops pluxy)");
+  await words("running", (l) => /^pluxy: Running \(127\.0\.0\.1:\d+\)$/.test(l), "Quit (stops pluxy)");
   await flags("running", RUNNING);
   await refused("Start pluxy", "managed", "disabled");
   soft(read().view.core?.pid === initial, "a click on the disabled Start pluxy changed the core");
