@@ -139,7 +139,7 @@ func chosenModel(tool, asked string, current *string, ids, own []string) string 
 }
 
 func (c *Core) requireModel(ctx context.Context, id, name, asked string, connected bool) error {
-	if asked != "" || connected || id == "claude-code" || id == "codex" {
+	if asked != "" || connected || id == "codex" {
 		return nil
 	}
 	if len(usableModels(id, c.ServedModels(ctx))) > 0 {

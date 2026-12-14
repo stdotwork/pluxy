@@ -76,6 +76,7 @@ const t = strings("tools", {
   connectAgain: "Connect again",
   disconnect: "Disconnect",
   connected: "Connected. Start {tool} again so it reads the new settings.",
+  replaced: "Its {what} model was {from}, which pluxy does not serve, so it is now {to}.",
   testIt: "Test it",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
@@ -604,6 +605,13 @@ export interface RowNote {
   verb?: "connect" | "disconnect";
 }
 
+function connectedText(tool: string, reply?: ClientConnection): string {
+  const replaced = (reply?.replaced ?? []).map((c) =>
+    t("replaced", { what: c.what, from: c.from, to: c.to }),
+  );
+  return [t("connected", { tool }), ...replaced].join(" ");
+}
+
 function disconnectedText(reply: ClientConnection): string {
   const file = reply.files[0];
   const path = file?.path ?? reply.client.config;
@@ -638,7 +646,7 @@ export function ConnectButtons(props: {
     const r = reply.current;
     props.onDone({
       tone: "ok",
-      text: verb.current === "connect" || !r ? t("connected", { tool }) : disconnectedText(r),
+      text: verb.current === "connect" || !r ? connectedText(tool, r) : disconnectedText(r),
       verb: verb.current,
     });
     props.onChanged();

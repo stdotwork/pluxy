@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -723,7 +724,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 	}
 
 	home := connectHome(t)
-	h, _ := startManagementCore(t, `{"listen":"0.0.0.0:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	h, _ := startManagementCore(t, strings.Replace(servingCore, `"listen":"127.0.0.1:8317"`, `"listen":"0.0.0.0:8317"`, 1))
 	installClientTools(t, h)
 	code, reply, body := connectCall(t, h, "connect", "claude-code")
 	if code != http.StatusOK || reply.Client.State != stateConfigured {
@@ -1072,5 +1073,61 @@ func TestConnectNamesCodexByItsProductName(t *testing.T) {
 	}
 	if name := ClientToolName("codex-cli"); name != "Codex" {
 		t.Errorf("ClientToolName(codex-cli) = %q, want Codex", name)
+	}
+}
+
+func TestConnectClaudeCodeWithNoModelServedRefusesAndWritesNothing(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key"}`)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	code, _, body := connectCall(t, h, "connect", "claude-code")
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "pluxy serves no model yet, and Claude Code needs one to start with: add an account first") {
+		t.Errorf("connect with no model served = %d %s, want 422 saying to add an account", code, body)
+	}
+	if _, err := os.Stat(settings); !os.IsNotExist(err) {
+		t.Errorf("connect with no model served wrote %s (%v)", settings, err)
+	}
+	if keys := clientKeys(t, h); len(keys) != 1 {
+		t.Errorf("client keys after a refused connect = %+v, want the old one alone", keys)
+	}
+}
+
+func TestReconnectClaudeCodeReplacesOnlyTheModelsPluxyDoesNotServe(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startManagementCore(t, servingCore)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	b, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := `"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-sonnet-5-5"`
+	if !strings.Contains(string(b), served) {
+		t.Fatalf("settings after connect lack %s:\n%s", served, b)
+	}
+	writeTestFile(t, settings, strings.Replace(string(b), served, `"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5"`, 1))
+
+	code, again, body := connectCall(t, h, "connect", "claude-code")
+	if code != http.StatusOK {
+		t.Fatalf("connect again = %d %s", code, body)
+	}
+	want := []management.ClientModelChange{{What: "opus", From: "claude-opus-5-5", To: "claude-sonnet-5-5"}}
+	if !reflect.DeepEqual(again.Replaced, want) {
+		t.Errorf("connect again replaced %+v, want %+v", again.Replaced, want)
+	}
+	after, _ := os.ReadFile(settings)
+	for _, role := range []string{"OPUS", "SONNET", "HAIKU"} {
+		if want := `"ANTHROPIC_DEFAULT_` + role + `_MODEL": "claude-sonnet-5-5"`; !strings.Contains(string(after), want) {
+			t.Errorf("settings after connect again lack %s:\n%s", want, after)
+		}
+	}
+
+	code, third, body := connectCall(t, h, "connect", "claude-code")
+	if code != http.StatusOK || len(third.Replaced) != 0 || third.Files[0].Change != management.ClientFileUnchanged {
+		t.Errorf("a connect with every model served = %d %+v %s, want nothing replaced and the file unchanged", code, third, body)
 	}
 }

@@ -742,6 +742,13 @@ type ClientConnection struct {
 	KeyMade    bool                   `json:"key_made,omitempty"`
 	KeyRemoved bool                   `json:"key_removed,omitempty"`
 	Model      string                 `json:"model,omitempty"`
+	Replaced   []ClientModelChange    `json:"replaced,omitempty"`
+}
+
+type ClientModelChange struct {
+	What string `json:"what"`
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type QuotaSource struct {

@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/management"
 )
 
 const codexExtension = "pluxy/codex"
@@ -293,7 +295,7 @@ func chatNames(names []string) []string {
 	return out
 }
 
-func nearestServed(models map[string]string, served, own []string) {
+func nearestServed(models map[string]string, served, own []string, open func(role string) bool) {
 	best := SuggestClientModel("claude-code", served, own)
 	if best == "" {
 		return
@@ -308,7 +310,7 @@ func nearestServed(models map[string]string, served, own []string) {
 		if m == "" {
 			continue
 		}
-		if models[r] != claudeDefaultModels[r] {
+		if !open(r) {
 			if slices.Contains(served, m) {
 				live = append(live, i)
 			}
@@ -320,7 +322,7 @@ func nearestServed(models map[string]string, served, own []string) {
 		}
 	}
 	for i, r := range claudeTiers {
-		if slices.Contains(live, i) || models[r] != claudeDefaultModels[r] || models[r] == "" {
+		if slices.Contains(live, i) || !open(r) || models[r] == "" {
 			continue
 		}
 		near := -1
@@ -337,6 +339,22 @@ func nearestServed(models map[string]string, served, own []string) {
 	}
 }
 
+func claudeServes(served []string, m string) bool {
+	b := bareModel(m)
+	return b == "" || slices.Contains(served, b) || slices.Contains(claudeCodeAliases, strings.ToLower(b))
+}
+
+func keptInPlaceOf(m string, served, own []string) string {
+	suffix := strings.TrimPrefix(strings.TrimSpace(m), bareModel(m))
+	lower := strings.ToLower(bareModel(m))
+	for _, tier := range claudeTiers {
+		if hasAlphaWord(lower, tier) {
+			return tier + suffix
+		}
+	}
+	return SuggestClientModel("claude-code", served, own) + suffix
+}
+
 func abs(n int) int {
 	if n < 0 {
 		return -n
@@ -344,13 +362,13 @@ func abs(n int) int {
 	return n
 }
 
-func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, own []string, model string) (map[string]any, error) {
+func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, own []string, model string) (map[string]any, []management.ClientModelChange, error) {
 	var rb claudeReadBack
 	if err := json.Unmarshal(settings, &rb); err != nil {
-		return nil, fmt.Errorf("reading what Claude Code's add-on read back: %w", err)
+		return nil, nil, fmt.Errorf("reading what Claude Code's add-on read back: %w", err)
 	}
 	if rb.State == "refused" {
-		return nil, &errNotOurs{why: rb.Reason}
+		return nil, nil, &errNotOurs{why: rb.Reason}
 	}
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(settings, &fields)
@@ -385,7 +403,29 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 		pct = *rb.AutoCompactPct
 	}
 	if rb.State != "configured" {
-		nearestServed(models, served, own)
+		nearestServed(models, served, own, func(r string) bool { return models[r] == claudeDefaultModels[r] })
+	}
+	var changes []management.ClientModelChange
+	if rb.State != "not-configured" && len(chatNames(served)) > 0 {
+		kept := maps.Clone(models)
+		nearestServed(models, served, own, func(r string) bool { return !claudeServes(served, kept[r]) })
+		for _, r := range claudeRoles {
+			if models[r] != kept[r] {
+				models[r] += strings.TrimPrefix(strings.TrimSpace(kept[r]), bareModel(kept[r]))
+				changes = append(changes, management.ClientModelChange{What: r, From: kept[r], To: models[r]})
+			}
+		}
+		replace := func(what string, m *string) {
+			if !claudeServes(served, *m) {
+				to := keptInPlaceOf(*m, served, own)
+				changes = append(changes, management.ClientModelChange{What: what, From: *m, To: to})
+				*m = to
+			}
+		}
+		if model == "" {
+			replace("startup", &startup)
+		}
+		replace("subagent", &subagent)
 	}
 	if model != "" {
 		startup = model
@@ -403,7 +443,7 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 	input["max_context_tokens"] = window
 	input["auto_compact_pct"] = pct
 	input["disable_auto_compact"] = rb.DisableAutoCompact
-	return input, nil
+	return input, changes, nil
 }
 
 func codexConnectModel(m route.ServedModel) connectModel {

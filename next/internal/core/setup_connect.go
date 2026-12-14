@@ -388,7 +388,7 @@ func evalOr(p string) string {
 	return p
 }
 
-func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview) (map[string]any, string, error) {
+func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview) (map[string]any, string, []management.ClientModelChange, error) {
 	served := c.ServedModels(ctx)
 	switch id {
 	case "codex":
@@ -402,36 +402,37 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		}
 		raw, err := tool.Call(ctx, "import", codexImportInput(models), nil)
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
 		var found struct {
 			Models []json.RawMessage `json:"models"`
 		}
 		if err := json.Unmarshal(raw, &found); err != nil {
-			return nil, "", fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
+			return nil, "", nil, fmt.Errorf("%s gave models pluxy cannot read: %v", tool.ID, err)
 		}
 		input, err := codexConnectInput(p.Settings, p.CreateFolder, models, found.Models, model, suggest)
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
 		chosen, _ := input["model"].(string)
-		return input, chosen, nil
+		return input, chosen, nil, nil
 	case "claude-code":
 		ids := make([]string, len(served))
 		for i, m := range served {
 			ids[i] = m.ID
 		}
-		input, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, ownModels("claude-code", served), model)
+		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, ownModels("claude-code", served), model)
 		if err != nil {
-			return nil, "", err
+			return nil, "", nil, err
 		}
 		startup, _ := input["startup_model"].(string)
 		if m, ok := input[startup].(string); ok && slices.Contains(claudeRoles, startup) {
 			startup = m
 		}
-		return input, startup, nil
+		return input, startup, changes, nil
 	}
-	return c.toolConnectInput(id, model, p, served)
+	input, chosen, err := c.toolConnectInput(id, model, p, served)
+	return input, chosen, nil, err
 }
 
 func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (management.ClientConnection, error) {
@@ -482,7 +483,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
-	input, model, err := c.connectInput(ctx, prog, id, model, p)
+	input, model, replaced, err := c.connectInput(ctx, prog, id, model, p)
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
@@ -537,7 +538,7 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string) (ma
 		return management.ClientConnection{}, &editError{http.StatusServiceUnavailable, "unavailable",
 			err.Error() + "; whether it wrote the files is unknown, so the client key it was given stays"}
 	}
-	reply := management.ClientConnection{KeyMade: made, Model: model, Files: connectedFiles(home, p.Targets, out)}
+	reply := management.ClientConnection{KeyMade: made, Model: model, Files: connectedFiles(home, p.Targets, out), Replaced: replaced}
 	if rec != nil && rec.KeyID != "" && rec.KeyID != keyID && !c.keyInRecords(rec.KeyID) {
 		c.removeClientKey(rec.KeyID, false)
 	}
