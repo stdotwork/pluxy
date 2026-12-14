@@ -71,10 +71,11 @@ command exits 5 and says to start core or to give a key with `--key` or `PLUXY_M
   `pluxy` speaks, it prints one line on standard error before going on, naming both versions and
   which to update: `pluxy: warning: the core at <address> (pluxy <version>, management API <n>) is
   newer than this pluxy (pluxy <version>, management API <n>), so some commands may not work. Update
-  this pluxy.`, or, when core is the older one, `... Update the core with pluxy update.` The command
-  then runs as usual and its exit code is unchanged. With `--json` the warning is one JSON object on
-  standard error, `{"warning":{"code":"management_api_mismatch","message":"..."}}`, and standard
-  output stays the command's JSON. A core that sends no header (one older than this check) gets no
+  this pluxy.`, or, when core is the older one, `... Update the core: pluxy update, or the desktop app
+  for the core it runs.` The command then runs as usual and its exit code is unchanged. With `--json`
+  the warning is one JSON object on a line of its own on standard error,
+  `{"warning":{"code":"management_api_mismatch","message":"..."}}`, before the error object when the
+  command fails, and standard output stays the command's JSON. A core that sends no header (one older than this check) gets no
   warning.
 - On a terminal, control characters in text that came from a client or an upstream are shown
   escaped (such as `\x1b`).

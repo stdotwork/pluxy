@@ -20,7 +20,7 @@ func apiMismatch(coreAPI int, coreVersion, url string) (string, bool) {
 	}
 	this := fmt.Sprintf("pluxy %s, management API %d", mine, management.APIVersion)
 	if coreAPI < management.OldestAPIVersion {
-		return fmt.Sprintf("the core at %s (%s) is older than this pluxy (%s), so some commands may not work. Update the core with pluxy update.", url, core, this), true
+		return fmt.Sprintf("the core at %s (%s) is older than this pluxy (%s), so some commands may not work. Update the core: pluxy update, or the desktop app for the core it runs.", url, core, this), true
 	}
 	return fmt.Sprintf("the core at %s (%s) is newer than this pluxy (%s), so some commands may not work. Update this pluxy.", url, core, this), true
 }

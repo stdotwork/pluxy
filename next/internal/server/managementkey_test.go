@@ -137,3 +137,19 @@ func TestManagementRepliesNameTheirAPIAndVersion(t *testing.T) {
 		t.Errorf("%s is empty", management.VersionHeader)
 	}
 }
+
+func TestManagementRepliesWithoutTheKeyNameNoAPIOrVersion(t *testing.T) {
+	m := pingManagement(&Config{ManagementKey: "right-key"})
+	for _, token := range []string{"", "wrong-key"} {
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, managementRequest("127.0.0.1", token))
+		if w.Code == http.StatusOK {
+			t.Fatalf("token %q: status 200, want a refusal", token)
+		}
+		for _, h := range []string{management.APIHeader, management.VersionHeader} {
+			if got := w.Header().Get(h); got != "" {
+				t.Errorf("token %q: %s = %q, want none", token, h, got)
+			}
+		}
+	}
+}

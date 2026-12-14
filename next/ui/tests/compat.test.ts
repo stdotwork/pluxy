@@ -8,6 +8,8 @@ test("the kit's newest management API is the one core reports", () => {
   const reported = Number(/^const APIVersion = (\d+)$/m.exec(types)?.[1]);
   expect(MANAGEMENT_API.newest).toBe(reported);
   expect(MANAGEMENT_API.oldest).toBeLessThanOrEqual(MANAGEMENT_API.newest);
+  const oldest = Number(/^const OldestAPIVersion = (\d+)$/m.exec(types)?.[1]);
+  expect(MANAGEMENT_API.oldest).toBe(oldest);
 });
 
 test("a core inside the kit's range is no mismatch", () => {
