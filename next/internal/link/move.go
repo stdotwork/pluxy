@@ -145,6 +145,14 @@ func MoveRefused(err error) bool {
 	return he.Shaped && he.Status >= 400 && he.Status < 500
 }
 
+func HomeDeclinedMove(err error) bool {
+	var he *HomeError
+	if !errors.As(err, &he) || !he.Shaped {
+		return false
+	}
+	return he.Status == http.StatusConflict && he.Code == "conflict" || he.Status == http.StatusBadRequest && he.Code == "invalid_request"
+}
+
 func (n *Node) LeasesAgain() {
 	n.mu.Lock()
 	p := n.online

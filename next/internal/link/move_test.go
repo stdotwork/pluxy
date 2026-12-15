@@ -51,3 +51,30 @@ func TestOnlyAnAnswerFromTheHomesPluxyThatKeptNothingEndsAMove(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheHomesOwnRefusalEndsAMoveSentAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"conflict":                {&HomeError{Code: "conflict", Status: 409, Shaped: true}, true},
+		"invalid request":         {&HomeError{Code: "invalid_request", Status: 400, Shaped: true}, true},
+		"not linked":              {ErrNotLinked, false},
+		"unsafe address":          {ErrMoveUnsafe, false},
+		"unknown device":          {&HomeError{Code: "unauthorized", Status: 401, Shaped: true}, false},
+		"blocked":                 {&HomeError{Code: "blocked", Status: 403, Shaped: true}, false},
+		"no such route, plain":    {&HomeError{Code: "unexpected", Status: 404}, false},
+		"too large":               {&HomeError{Code: "too_large", Status: 413, Shaped: true}, false},
+		"rate limited":            {&HomeError{Code: "rate_limited", Status: 429, Shaped: true}, false},
+		"conflict, plain":         {&HomeError{Code: "unexpected", Status: 409}, false},
+		"bad request, plain":      {&HomeError{Code: "unexpected", Status: 400}, false},
+		"409 with another code":   {&HomeError{Code: "busy", Status: 409, Shaped: true}, false},
+		"internal":                {&HomeError{Code: "internal", Status: 500, Shaped: true}, false},
+		"no answer":               {homeUnreachable(errors.New("connection reset by peer")), false},
+		"an answer naming no one": {&HomeError{Code: "unexpected", Status: 200}, false},
+	} {
+		if got := HomeDeclinedMove(c.err); got != c.want {
+			t.Errorf("%s: HomeDeclinedMove = %v, want %v", name, got, c.want)
+		}
+	}
+}

@@ -2,8 +2,13 @@ package cred
 
 import (
 	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -100,11 +105,14 @@ func TestFinishMoveNeedsTheMoveInProgress(t *testing.T) {
 	if _, err := m.Create(ownSignIn("mine", "refresh-1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.FinishMove("mine", "move-a"); err != nil {
-		t.Fatal(err)
+	if err := m.FinishMove("mine", "move-a"); !errors.Is(err, ErrMoveEnded) || !errors.Is(err, ErrConflict) {
+		t.Fatalf("FinishMove on an account that is not moving = %v, want that its move ended", err)
 	}
 	if _, ok := m.Record("mine"); !ok {
 		t.Fatal("FinishMove removed an account that was not moving")
+	}
+	if err := m.FinishMove("gone", "move-a"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("FinishMove on no account = %v, want not found", err)
 	}
 }
 
@@ -356,10 +364,95 @@ func TestACredentialPutOnAMovingSignInCancelsTheMove(t *testing.T) {
 	if rec.Moving != nil || rec.Credential.RefreshToken != "refresh-new" {
 		t.Fatalf("after Adopt: moving %+v, refresh %q; want the new credential and no move", rec.Moving, rec.Credential.RefreshToken)
 	}
-	if err := m.FinishMove("mine", "move-a"); err != nil {
-		t.Fatal(err)
+	if err := m.FinishMove("mine", "move-a"); !errors.Is(err, ErrMoveEnded) {
+		t.Fatalf("the home's confirmation of the cancelled move: %v, want that the move ended here", err)
 	}
 	if _, ok := m.Record("mine"); !ok {
 		t.Fatal("the home's confirmation of the cancelled move deleted the new credential")
+	}
+}
+
+func TestATakeOverSkipsTheSameUserOnlyWhileThisPluxysCopyIsUsable(t *testing.T) {
+	sameUser := func(r Record, email string) Record {
+		r.Identity = map[string]string{"email": email}
+		return r
+	}
+	backup := sameUser(ownSignIn("mine", "refresh-backup"), "ME@example.test")
+	for name, c := range map[string]struct {
+		change func(*Record)
+		taken  bool
+	}{
+		"usable":        {func(*Record) {}, true},
+		"turned off":    {func(r *Record) { r.Disabled = true }, false},
+		"needs sign-in": {func(r *Record) { r.State, r.Reason = StateReauth, "invalid_grant" }, false},
+		"on hold":       {func(r *Record) { r.State = StateHeld }, false},
+	} {
+		m, _ := emptyManager(t, &fakeProvider{}, Options{})
+		own := sameUser(ownSignIn("mine", "refresh-here"), "me@example.test")
+		c.change(&own)
+		if _, err := m.Create(own); err != nil {
+			t.Fatal(err)
+		}
+		p, err := m.PlanTakeOver([]Record{backup}, false)
+		if !c.taken {
+			if !errors.Is(err, ErrConflict) || !strings.Contains(fmt.Sprint(err), "same user") {
+				t.Errorf("%s: PlanTakeOver = %v, want a conflict saying this pluxy has the same user", name, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: PlanTakeOver: %v", name, err)
+		}
+		ids, err := m.TakeOver(p)
+		if err != nil || strings.Join(ids, ",") != "mine" {
+			t.Fatalf("%s: TakeOver = %v, %v", name, ids, err)
+		}
+		if rec, _ := m.Record("mine"); rec.Credential.RefreshToken != "refresh-here" {
+			t.Errorf("%s: refresh token %q, want this pluxy's own kept", name, rec.Credential.RefreshToken)
+		}
+	}
+}
+
+func TestASignInLandingWhileTheMoveFinishesIsNeverDeleted(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	for i := range 5000 {
+		store, err := Open(&memoryBackend{files: map[string][]byte{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := NewManager(store, single{&fakeProvider{}}, Options{})
+		if _, err := m.Create(ownSignIn("mine", "refresh-1")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.StartMove("mine", "home-1", "move-a"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.SetDisabled("mine", true); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		var finished, adopted error
+		wg.Go(func() {
+			<-start
+			finished = m.FinishMove("mine", "move-a")
+		})
+		wg.Go(func() {
+			<-start
+			_, adopted = m.Adopt("mine", ownSignIn("mine", "refresh-new").Credential)
+		})
+		close(start)
+		wg.Wait()
+		rec, kept := m.Record("mine")
+		m.Close()
+		switch {
+		case adopted == nil && (!kept || rec.Credential.RefreshToken != "refresh-new"):
+			t.Fatalf("run %d: the new credential was put on the account (FinishMove: %v), but the account is gone", i, finished)
+		case adopted == nil && !errors.Is(finished, ErrMoveEnded):
+			t.Fatalf("run %d: FinishMove = %v after the new credential cancelled the move, want that the move ended", i, finished)
+		case adopted != nil && (finished != nil || kept):
+			t.Fatalf("run %d: Adopt = %v, FinishMove = %v, kept %v; want the move finished and the account gone", i, adopted, finished, kept)
+		}
 	}
 }

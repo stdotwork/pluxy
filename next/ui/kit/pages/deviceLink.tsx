@@ -26,6 +26,8 @@ const t = strings("deviceLink", {
     "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of the old home's account files.",
   makeHomeNow: "Take these sign-ins",
   madeHome: "This pluxy is the home now, with {count} sign-ins.",
+  madeHomeMovesCancelled:
+    "Moves to the old home cancelled, as the backup does not hold them: {accounts}. This pluxy keeps and refreshes them.",
   address: "Your home's address",
   addressAbout:
     "As pluxy link takes it: http://host:port, https://host, or host:port, where http and port 7589 are the default.",
@@ -352,7 +354,16 @@ function MakeHome(props: { home?: string; reload: () => void; notTold: (home: st
     setAsking(false);
     const body = isTakeOverReply(r.body) ? r.body : undefined;
     if (body?.unlinked && !body.home_told && props.home) props.notTold(props.home);
-    toasts?.show({ kind: "note", tone: "good", title: t("madeHome", { count: body?.accounts.length ?? 0 }) });
+    const moved: unknown = body?.moves_cancelled;
+    const cancelled = Array.isArray(moved) ? moved.filter((id) => typeof id === "string") : [];
+    toasts?.show({
+      kind: "note",
+      tone: "good",
+      title: t("madeHome", { count: body?.accounts.length ?? 0 }),
+      ...(cancelled.length > 0
+        ? { body: t("madeHomeMovesCancelled", { accounts: cancelled.join(", ") }) }
+        : {}),
+    });
   };
   return (
     <>

@@ -269,7 +269,11 @@ that cannot be read, or a reply that names no account or another one) means the 
 the account, refresh token included, so the move is pending: `move-to-home` fails with 502
 `move_pending`, the account stays moving (no refresh, as two holders refreshing one single-use token
 would break it) and the device finishes the move the next time it connects to that home, with the
-same `move` ID, so the home takes nothing twice. When the home took the account but the device could
+same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
+itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
+for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
+has ended, or when the home's address is no longer one a refresh token may go to, the move stays
+pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
 not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
 account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
 paused until the home confirms).
@@ -286,14 +290,22 @@ account is this pluxy's own again, refreshed here:
 - a new sign-in to the account (`pluxy account login`, or putting a sign-in on it when a new one turns
   out to be for it): the move is cancelled, and the sign-in's reply says so (`move_cancelled`).
 
-A cancelled move does not reach the old home: if that home is still running and took the account
-before the reply was lost, it keeps its copy too; remove the account there.
+The device sends a move only while the account is still in it, so a move cancelled before it is
+sent sends nothing. One cancelled while it is on its way does not count as done: when the home took
+it, `move-to-home` fails with 409 `conflict` and says so, this pluxy keeps its own copy (the new
+sign-in) and refreshes it, and the home keeps the copy it was sent.
+
+Cancelling a move does not tell the home it was sent to (the old home, or for a new sign-in the
+current one): if that home took the account before its reply was lost, it keeps its copy too; remove
+the account there, or remove this pluxy's copy and use the home's.
 
 The device checks the account's settings before a move to a home on another computer: a `proxy_url`,
-or any setting holding an address (such as `base_url`), that names this computer (a loopback address,
-`localhost` or one of its own IP addresses) is refused with 409 `conflict` naming the setting, since
-the home and its other devices would reach their own computer instead. Change the setting to an
-address they can reach, or clear it, then move again. Every other setting moves as it is, headers,
+or any setting holding an address (such as `base_url`, with a scheme or without one, as in
+`localhost:11434`), that names this computer is refused with 409 `conflict` naming the setting. A
+loopback address, `localhost`, `0.0.0.0` or `[::]` means their own computer to the home and its other
+devices; one of this computer's own IP addresses, its host name or `<host name>.local` reaches this
+computer, so they could use the account only while it is on. Change the setting to an address of a
+computer that stays reachable, or clear it, then move again. Every other setting moves as it is, headers,
 timeouts and model lists included: they mean the same on any computer. An address of another computer
 on the home network moves too; the home must be able to reach it.
 
@@ -323,9 +335,12 @@ a person makes one device the new home from a backup, with one explicit action:
    is an account this pluxy is still moving to that home, under the same move, takes that paused
    account's place, since the home may have refreshed it since; every other pending move is cancelled,
    as the backup does not hold it, and the command lists them. A record this pluxy already holds as
-   its own, with the same extension and the same upstream account (the identity the provider gave,
-   or the same credential when it gave none), counts as taken, so running the same take-over again
-   after it stopped partway goes on where it stopped, even when it refreshed those accounts since. If taking the records fails after the
+   its own, with the same extension and the same credential, or the same upstream account (the
+   identity the provider gave) while this pluxy's copy is usable, counts as taken, so running the
+   same take-over again after it stopped partway goes on where it stopped, even when it refreshed
+   those accounts since. When this pluxy's copy of that upstream account is turned off, waiting for a
+   new sign-in or on hold, the take-over is refused (409 `conflict`), as skipping the record would
+   drop the backup's sign-in: remove that copy or sign it in again, then take over again. If taking the records fails after the
    unlink, those added are removed again and the error says the link has already ended. Settings,
    client keys and usage are not in the copy: the new home keeps its own.
 3. On each other device, run `pluxy unlink`, then `pluxy link <new home>`, and approve it on the new

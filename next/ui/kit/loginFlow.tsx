@@ -196,7 +196,7 @@ export interface LoginFlowProps {
   replacing?: boolean;
   leave?: "cancel" | "back" | "none";
   beforeStart?(): boolean;
-  onSuccess(accountId: string, updated?: boolean): void;
+  onSuccess(accountId: string, updated?: boolean, login?: Login): void;
   onReset(): void;
 }
 
@@ -322,7 +322,7 @@ export function LoginFlow(props: LoginFlowProps) {
     }
     if (next.state === "done" && succeeded.current !== next.id) {
       succeeded.current = next.id;
-      success.current(next.account, updated.current);
+      success.current(next.account, updated.current, next);
     }
   };
   const replyError = (reply: Reply<unknown>) => {

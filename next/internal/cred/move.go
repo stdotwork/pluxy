@@ -63,12 +63,42 @@ func (m *Manager) Moving() []Record {
 	return out
 }
 
-func (m *Manager) FinishMove(id, move string) error {
+var ErrMoveEnded = errors.New("its move was cancelled here")
+
+func moveEnded(id string) error {
+	return fmt.Errorf("%w: account %q is no longer moving to the home: %w, by a new sign-in or credential, or this pluxy linking to another home or becoming one", ErrConflict, id, ErrMoveEnded)
+}
+
+func (m *Manager) InMove(id, home, move string) (Record, error) {
 	cur, ok := m.store.Get(id)
-	if !ok || cur.Moving == nil || cur.Moving.Move != move {
+	if !ok {
+		return Record{}, noAccount(id)
+	}
+	if cur.Home != "" || cur.Moving == nil || cur.Moving.Home != home || cur.Moving.Move != move {
+		return cur, moveEnded(id)
+	}
+	return cur, nil
+}
+
+func (m *Manager) FinishMove(id, move string) error {
+	for {
+		cur, ok := m.store.Get(id)
+		if !ok {
+			return noAccount(id)
+		}
+		if cur.Home != "" || cur.Moving == nil || cur.Moving.Move != move {
+			return moveEnded(id)
+		}
+		err := m.store.DeleteAt(id, cur.Registration, cur.Version)
+		if errors.Is(err, ErrStale) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.forget(id)
 		return nil
 	}
-	return m.remove(id)
 }
 
 func (m *Manager) AbortMove(id, move string) error {
@@ -100,13 +130,20 @@ func (m *Manager) AcceptMove(device, move string, r Record) (string, error) {
 	return id, nil
 }
 
+func (m *Manager) MovedHere(device, move string) (string, bool) {
+	for _, s := range m.store.List() {
+		if s.MovedFrom != nil && s.MovedFrom.Device == device && s.MovedFrom.Move == move {
+			return s.ID, true
+		}
+	}
+	return "", false
+}
+
 func (m *Manager) acceptMove(device, move string, r Record) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, s := range m.store.List() {
-		if s.MovedFrom != nil && s.MovedFrom.Device == device && s.MovedFrom.Move == move {
-			return s.ID, nil
-		}
+	if id, ok := m.MovedHere(device, move); ok {
+		return id, nil
 	}
 	if m.reserved(r.ID) {
 		return "", fmt.Errorf("%w: account %q is set in core's config", ErrConflict, r.ID)
@@ -180,11 +217,17 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 		step := takeStep{kind: takeNew, id: r.ID, rec: r}
 		if i := slices.IndexFunc(own, func(s Record) bool { return same(s.ID) && !gone(s) }); i >= 0 {
 			s := own[i]
+			ownSignIn := s.Home == "" && s.Moving == nil && s.Extension == r.Extension
+			backup := m.store.Viewed(r)
 			switch {
 			case s.Home == "" && s.Moving != nil && r.MovedFrom != nil && r.MovedFrom.Move == s.Moving.Move && s.Extension == r.Extension:
 				step.kind, step.id, step.move = takePaused, s.ID, s.Moving.Move
-			case s.Home == "" && s.Moving == nil && s.Extension == r.Extension && sameSignIn(s, m.store.Viewed(r)):
+			case ownSignIn && sameCredential(s.Credential, backup.Credential):
 				step.kind, step.id = takeHeld, s.ID
+			case ownSignIn && sameUser(s, backup) && s.Usable():
+				step.kind, step.id = takeHeld, s.ID
+			case ownSignIn && sameUser(s, backup):
+				return nil, fmt.Errorf("%w: this pluxy already has an account %q for the same user, but it is %s, so taking over would drop the backup's sign-in for it: remove it here (pluxy account remove %s) or sign it in again, then take over again", ErrConflict, s.ID, describeState(s), s.ID)
 			default:
 				return nil, fmt.Errorf("%w: this pluxy already has an account %q", ErrConflict, s.ID)
 			}
@@ -257,11 +300,8 @@ func (m *Manager) AbortMoves(keep, why string) ([]string, error) {
 	return ids, errors.Join(errs...)
 }
 
-func sameSignIn(own, backup Record) bool {
-	if len(own.Identity) > 0 && len(backup.Identity) > 0 {
-		return maps.EqualFunc(own.Identity, backup.Identity, strings.EqualFold)
-	}
-	return sameCredential(own.Credential, backup.Credential)
+func sameUser(own, backup Record) bool {
+	return len(own.Identity) > 0 && len(backup.Identity) > 0 && maps.EqualFunc(own.Identity, backup.Identity, strings.EqualFold)
 }
 
 func (m *Manager) replacePaused(id, move string, r Record) error {

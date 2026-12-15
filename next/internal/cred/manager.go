@@ -1323,6 +1323,11 @@ func (m *Manager) remove(id string) error {
 	if err := m.store.Delete(id); err != nil {
 		return err
 	}
+	m.forget(id)
+	return nil
+}
+
+func (m *Manager) forget(id string) {
 	m.mu.Lock()
 	delete(m.renewals, id)
 	delete(m.refused, id)
@@ -1338,5 +1343,4 @@ func (m *Manager) remove(id string) error {
 		m.onRemove(id)
 	}
 	m.changed()
-	return nil
 }

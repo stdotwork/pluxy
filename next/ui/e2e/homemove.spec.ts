@@ -45,10 +45,61 @@ test("Devices makes this pluxy the home from a backup folder, after a confirmati
     await page.screenshot({ path: join(shots, "devices-make-home-dark.png") });
   }
 
+  await page.route("**/v0/management/home/take-over", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    if (response.status() === 200) body.moves_cancelled = ["laptop"];
+    await route.fulfill({ response, json: body });
+  });
   await page.getByRole("button", { name: "Take these sign-ins" }).click();
   await expect(page.getByText("This pluxy is the home now, with 1 sign-ins.")).toBeVisible();
+  await expect(
+    page.getByText("Moves to the old home cancelled, as the backup does not hold them: laptop."),
+  ).toBeVisible();
   const accounts = await core.mgmt<{ accounts: { id: string; source: string }[] }>("GET", "/accounts");
   expect(accounts.body.accounts.find((a) => a.id === "work")?.source).toBe("login");
+});
+
+test("signing in again says when it cancelled the account's move to the home", async ({ page }) => {
+  const started = await core.mgmt<{ login: { id: string } }>("POST", "/accounts", {
+    id: "moving",
+    extension: "test/alpha",
+    method: "browser",
+    input: {},
+  });
+  expect(started.status).toBe(202);
+  const sent = await core.mgmt("POST", `/logins/${started.body.login.id}/input`, {
+    input: { redirect_url: "http://localhost/callback?code=ok" },
+  });
+  expect(sent.status).toBe(204);
+  await expect
+    .poll(
+      async () =>
+        (await core.mgmt<{ login: { state: string } }>("GET", `/logins/${started.body.login.id}`)).body.login
+          .state,
+    )
+    .toBe("done");
+
+  await page.route("**/v0/management/logins/*", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.json()) as { login?: Record<string, unknown> };
+    if (body.login && body.login.id !== started.body.login.id && body.login.state === "done")
+      body.login.move_cancelled = true;
+    await route.fulfill({ response, json: body });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/accounts/moving/sign-in`);
+  const signInPart = page.locator('[data-part="account-sign-in"]');
+  await signInPart.getByRole("button", { name: "Start: Test browser", exact: true }).click();
+  await signInPart.getByLabel("Address the browser ended on").fill("http://localhost/callback?code=ok");
+  await signInPart.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    page
+      .getByRole("main")
+      .getByText("Signed in again. This cancelled its move to your home", { exact: false }),
+  ).toBeVisible();
 });
 
 test("an account this pluxy signed in to itself can be moved to its home from its page", async ({ page }) => {

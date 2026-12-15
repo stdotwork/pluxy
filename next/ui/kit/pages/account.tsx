@@ -166,6 +166,8 @@ const t = strings("account", {
   signInAgain: "Sign in again",
   restartThroughProxy: "Start the sign-in again with this proxy",
   signedIn: "Signed in again.",
+  signedInMoveCancelled:
+    "Signed in again. This cancelled its move to your home: this pluxy keeps the new sign-in and refreshes it.",
   methods: "How to sign in",
   chooseWay: "Choose how to sign in to {provider} again.",
   start: "Start",
@@ -473,8 +475,8 @@ function Loaded(props: {
         {signingIn && (
           <SignInAgain
             account={a}
-            onDone={() => {
-              setNotice(t("signedIn"));
+            onDone={(moveCancelled) => {
+              setNotice(t(moveCancelled ? "signedInMoveCancelled" : "signedIn"));
               reload();
               location.hash = accountHref(a.id);
             }}
@@ -1101,7 +1103,7 @@ function Week(props: { total: number; succeeded: number; models: UsageGroup[]; i
   );
 }
 
-function SignInAgain(props: { account: Account; onDone: () => void }) {
+function SignInAgain(props: { account: Account; onDone: (moveCancelled: boolean) => void }) {
   const { api } = useKit();
   const p = usePrivacy();
   const a = props.account;
@@ -1180,7 +1182,7 @@ function SignInAgain(props: { account: Account; onDone: () => void }) {
           loginProxy={proxy.url}
           beforeStart={proxy.ready}
           replacing={replacing}
-          onSuccess={props.onDone}
+          onSuccess={(_id, _updated, login) => props.onDone(login?.move_cancelled === true)}
           onReset={() => {
             setReplacing(false);
             if (available.length > 1) {

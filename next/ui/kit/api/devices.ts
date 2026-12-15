@@ -114,6 +114,7 @@ export interface UnlinkReply extends LinkStatus {
 
 export interface TakeOverReply {
   accounts: string[];
+  moves_cancelled?: string[];
   unlinked: boolean;
   home_told: boolean;
 }

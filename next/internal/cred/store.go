@@ -395,6 +395,24 @@ func (s *Store) Delete(id string) error {
 	return nil
 }
 
+func (s *Store) DeleteAt(id, registration string, version uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ok := s.recs[id]
+	if !ok {
+		return noAccount(id)
+	}
+	if cur.Registration != registration || cur.Version != version {
+		return ErrStale
+	}
+	if err := s.b.Delete(id); err != nil {
+		return err
+	}
+	delete(s.recs, id)
+	delete(s.unsaved, id)
+	return nil
+}
+
 func newRegistration() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)

@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
+	"os"
 	"strings"
 	"testing"
 
@@ -86,31 +89,68 @@ func bigIdentity() map[string]string {
 	return id
 }
 
+func lanAddress(t *testing.T) string {
+	t.Helper()
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range addrs {
+		n, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip, ok := netip.AddrFromSlice(n.IP)
+		if ok && ip.Unmap().Is4() && !ip.Unmap().IsLoopback() && !ip.IsLinkLocalUnicast() {
+			return ip.Unmap().String()
+		}
+	}
+	t.Skip("this computer has no IPv4 address besides loopback and link-local ones")
+	return ""
+}
+
 func TestAMoveRefusesAnAddressOnTheDeviceWhenTheHomeIsElsewhere(t *testing.T) {
 	signIn := func(proxy, settings string) cred.Record {
 		return cred.Record{ID: "mine", Extension: "example/oauth", Account: route.Account{ProxyURL: proxy, Settings: json.RawMessage(settings)}}
 	}
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lan := lanAddress(t)
+	const own, local = "their own computer", "only while this computer is on"
 	for name, c := range map[string]struct {
 		rec  cred.Record
 		home string
 		bad  string
+		why  string
 	}{
-		"loopback proxy":            {signIn("http://127.0.0.1:3128", ""), "https://home.example.net", "proxy_url"},
-		"localhost socks proxy":     {signIn("socks5://user:pw@localhost:1080", ""), "https://home.example.net", "proxy_url"},
-		"loopback base_url":         {signIn("", `{"base_url":"http://localhost:11434/v1"}`), "https://home.example.net", "base_url"},
-		"loopback in a nested list": {signIn("", `{"hosts":{"token":["https://[::1]:9/t"]}}`), "http://100.64.1.2:7589", "hosts"},
-		"a proxy on another host":   {signIn("http://proxy.lan:3128", `{"base_url":"https://api.example.com"}`), "https://home.example.net", ""},
-		"a home on this computer":   {signIn("http://127.0.0.1:3128", `{"base_url":"http://localhost:1"}`), "http://127.0.0.1:7589", ""},
-		"no proxy":                  {signIn("direct", ""), "https://home.example.net", ""},
+		"loopback proxy":            {signIn("http://127.0.0.1:3128", ""), "https://home.example.net", "proxy_url", own},
+		"localhost socks proxy":     {signIn("socks5://user:pw@localhost:1080", ""), "https://home.example.net", "proxy_url", own},
+		"loopback base_url":         {signIn("", `{"base_url":"http://localhost:11434/v1"}`), "https://home.example.net", "base_url", own},
+		"loopback in a nested list": {signIn("", `{"hosts":{"token":["https://[::1]:9/t"]}}`), "http://100.64.1.2:7589", "hosts", own},
+		"unspecified IPv4":          {signIn("", `{"base_url":"http://0.0.0.0:8080"}`), "https://home.example.net", "base_url", own},
+		"unspecified IPv6":          {signIn("http://[::]:3128", ""), "https://home.example.net", "proxy_url", own},
+		"no scheme":                 {signIn("", `{"host":"localhost:11434"}`), "https://home.example.net", "host", own},
+		"a LAN IP of this computer": {signIn("", `{"base_url":"http://`+lan+`:11434/v1"}`), "https://home.example.net", "base_url", local},
+		"a LAN IP with no scheme":   {signIn("", `{"endpoint":"`+lan+`:11434"}`), "https://home.example.net", "endpoint", local},
+		"this computer's name":      {signIn("http://"+host+":3128", ""), "https://home.example.net", "proxy_url", local},
+		"its .local name":           {signIn("", `{"base_url":"http://`+host+`.local:11434"}`), "https://home.example.net", "base_url", local},
+		"a proxy on another host":   {signIn("http://proxy.lan:3128", `{"base_url":"https://api.example.com","model":"gpt-x","note":"local only"}`), "https://home.example.net", "", ""},
+		"a home on this computer":   {signIn("http://127.0.0.1:3128", `{"base_url":"http://localhost:1"}`), "http://127.0.0.1:7589", "", ""},
+		"a home at this LAN IP":     {signIn("", `{"base_url":"http://`+lan+`:1"}`), "http://" + lan + ":7589", "", ""},
+		"no proxy":                  {signIn("direct", ""), "https://home.example.net", "", ""},
 	} {
 		err := deviceLocal(c.rec, c.home)
 		switch {
 		case c.bad == "" && err != nil:
 			t.Errorf("%s: refused: %v", name, err)
-		case c.bad != "" && (!errors.Is(err, cred.ErrConflict) || !strings.Contains(err.Error(), c.bad)):
-			t.Errorf("%s: %v, want a conflict naming %s", name, err, c.bad)
+		case c.bad != "" && (!errors.Is(err, cred.ErrConflict) || !strings.Contains(err.Error(), c.bad) || !strings.Contains(err.Error(), c.why)):
+			t.Errorf("%s: %v, want a conflict naming %s that says %q", name, err, c.bad, c.why)
 		case strings.Contains(fmt.Sprint(err), "pw@"):
 			t.Errorf("%s: the refusal shows the proxy's password: %v", name, err)
+		case strings.Contains(fmt.Sprint(err), "cannot reach"):
+			t.Errorf("%s: the refusal says the home cannot reach it: %v", name, err)
 		}
 	}
 }
