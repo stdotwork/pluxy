@@ -11,12 +11,6 @@ function isAssistantMessage(message: unknown): message is AssistantMessage {
 	return role === "assistant";
 }
 
-/**
- * Only the interactive parent TUI session owns the footer timer / TPS summary.
- * Subagent sessions load global extensions too, but run in print mode with a
- * no-op UI. Guard on both hasUI and mode so a shared UI binding can never let
- * a child clear the parent footer or emit a TPS toast.
- */
 function isPrimaryUiSession(ctx: ExtensionContext): boolean {
 	return ctx.hasUI && ctx.mode === "tui";
 }
@@ -42,9 +36,6 @@ export default function (pi: ExtensionAPI) {
 	function getElapsedMs(now = Date.now()): number {
 		if (requestStartMs === null) return 0;
 
-		// A pause issued during an active run only gates the next provider request.
-		// Keep the current run's elapsed time moving until it settles; a pause that
-		// was already active when the run started still excludes its waiting time.
 		if (!pauseWasEnabledAtStart) {
 			return Math.max(0, now - requestStartMs);
 		}
@@ -69,7 +60,6 @@ export default function (pi: ExtensionAPI) {
 			{ value: seconds, suffix: "s" },
 		];
 
-		// Skip leading zero units; always keep at least seconds.
 		const parts: string[] = [];
 		let started = false;
 		for (let i = 0; i < units.length; i++) {
@@ -100,10 +90,8 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.on("before_agent_start", (_event, ctx) => {
-		// Subagents / print sessions must not own the footer timer.
 		if (!isPrimaryUiSession(ctx)) return;
 
-		// Keep the same timer across retries / tool continuations within one run.
 		if (requestStartMs !== null) {
 			statusCtx = ctx;
 			return;
@@ -127,7 +115,6 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_end", (event, ctx) => {
 		if (requestStartMs === null) return;
-		// Ignore usage from subagent / non-TUI sessions.
 		if (!isPrimaryUiSession(ctx)) return;
 
 		for (const message of event.messages) {
@@ -142,7 +129,6 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_settled", (_event, ctx) => {
 		if (requestStartMs === null) return;
-		// Subagents must never clear the parent elapsed status or notify TPS.
 		if (!isPrimaryUiSession(ctx)) return;
 
 		const elapsedMs = getElapsedMs();
@@ -152,7 +138,6 @@ export default function (pi: ExtensionAPI) {
 		requestStartMs = null;
 		clearRefreshTimer();
 
-		// Keep the final total time in the footer after the run settles.
 		setElapsedStatus(ctx, elapsedSecondsFloor);
 		statusCtx = ctx;
 

@@ -106,8 +106,6 @@ class ModelRefreshCoordinator {
 					this.clearRecovery();
 					return;
 				}
-				// Suppressed: logging this into the TUI corrupts the display.
-				// The refresh path already reschedules the next attempt.
 			});
 		}, delay);
 		this.recoveryTimer.unref?.();
@@ -134,8 +132,6 @@ class ModelRefreshCoordinator {
 					this.clearRecovery();
 					return;
 				}
-				// Suppressed: logging this into the TUI corrupts the display.
-				// The refresh path already reschedules the next attempt.
 			});
 		}, snapshot.delayMs);
 		this.recoveryTimer.unref?.();
@@ -265,7 +261,6 @@ async function promptConnection(
 	});
 	const baseUrlInput = firstNonEmpty(baseUrlRaw, defaults.baseUrl)!;
 
-	// Validate early so users get a clear error before typing the API key.
 	resolveEndpoints(baseUrlInput);
 
 	const apiKey = (
@@ -334,8 +329,6 @@ async function configureAndRegister(options: {
 		throw new ConfigPersistenceError(error);
 	}
 
-	// /login stores oauth credentials itself; keep the provider OAuth-only so
-	// `/login <provider>` skips the API-key vs account selector.
 	registerProvider(pi, {
 		providerId,
 		providerName,
@@ -392,8 +385,6 @@ function createOAuthHandlers(options: {
 		async login(callbacks: OAuthLoginCallbacks): Promise<OAuthCredentials> {
 			let promptDefaultBaseUrl = resolveDefaultBaseUrl(agentDir, providerId) || defaultBaseUrl;
 
-			// Final login step: validate by calling /v1/models.
-			// HTTP 200 (even with an empty catalog) means success; otherwise re-prompt.
 			while (true) {
 				const { baseUrlInput, apiKey } = await promptConnection(callbacks, {
 					baseUrl: promptDefaultBaseUrl,
@@ -430,14 +421,12 @@ function createOAuthHandlers(options: {
 						throw error;
 					}
 					callbacks.onProgress?.(`Login validation failed: ${message}\nPlease re-enter base URL and API key.`);
-					// Keep last baseUrl as the next default so retyping is easier.
 					promptDefaultBaseUrl = baseUrlInput || promptDefaultBaseUrl;
 				}
 			}
 		},
 
 		async refreshToken(credentials: OAuthCredentials): Promise<OAuthCredentials> {
-			// API keys do not expire; keep the stored payload as-is.
 			return {
 				...credentials,
 				expires: Date.now() + CREDENTIAL_TTL_MS,
@@ -511,8 +500,6 @@ function registerProvider(
 		onRefreshOutcome,
 	});
 
-	// Replace any previous registration so an earlier ambient apiKey does not linger
-	// via registerProvider merge semantics and reintroduce the auth-type selector.
 	pi.unregisterProvider(providerId);
 
 	pi.registerProvider(providerId, {
@@ -520,9 +507,6 @@ function registerProvider(
 		baseUrl: endpoints.inferenceBaseUrl,
 		api: PLUXY_CODEX_API,
 		streamSimple,
-		// OAuth-only keeps `/login <provider>` on the multi-field account path.
-		// Pass apiKey only for ambient request auth when no /login credential exists
-		// (config file / env). Never pass both for /login flows.
 		oauth,
 		...(apiKey ? { apiKey } : {}),
 		...(models && models.length > 0 ? { models } : {}),
@@ -615,8 +599,6 @@ export function registerFastCommand(options: {
 				try {
 					await onModeChange?.(enabled, ctx);
 				} catch (error) {
-					// Restore all three views of the mode after a partial refresh:
-					// in-memory request behavior, persisted preference, and model metadata.
 					fastMode.setEnabled(previousEnabled);
 					const rollbackErrors: string[] = [];
 					try {
@@ -924,7 +906,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 		}
 	};
 
-	// Always register oauth so the provider is visible in /login immediately after install.
 	registerProvider(pi, {
 		providerId: identity.providerId,
 		providerName: identity.providerName,
@@ -1008,9 +989,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 
 			fastMode.setSupportedModelIds(loaded.fastModelIds);
 
-			// Prefer OAuth-only registration when /login already stored credentials so
-			// `/login <provider>` jumps straight into the multi-field flow. Fall back to
-			// ambient apiKey only for config-file / env setups without auth.json.
 			const hasStoredLogin = hasLoginCredential(agentDir, identity.providerId);
 			registerProvider(pi, {
 				providerId: identity.providerId,
@@ -1037,8 +1015,6 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 				}
 				if (!options.forceRefresh) {
 					void registerConfiguredProvider(currentConnection, { forceRefresh: true }).catch(() => {
-						// Suppressed: logging this into the TUI corrupts the display.
-						// The refresh path already reschedules the next attempt.
 					});
 				}
 			} else {

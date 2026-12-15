@@ -3,12 +3,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
 
-// Local shape matching pi ThinkingLevelMap; avoid hard runtime peer imports here.
 export type ThinkingLevelMap = Partial<
 	Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra", string | null>
 >;
 
-// Local subset of pi OpenAIResponsesCompat; only the flags this plugin emits.
 export interface PiProviderModelCompat {
 	supportsMidConvoEffort?: boolean;
 }
@@ -22,9 +20,8 @@ export const AUTH_FILE_NAME = "auth.json";
 export const CLIENT_VERSION = "pi";
 export const MODELS_REQUEST_TIMEOUT_MS = 60_000;
 
-/** Keep login credentials effectively permanent; reconfigure via /login. */
 export const CREDENTIAL_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
-export const MODELS_DEV_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const MODELS_DEV_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
 export const DEFAULT_MAX_TOKENS = 16384;
@@ -94,7 +91,6 @@ export interface PiProviderCostTier {
 	output: number;
 	cacheRead: number;
 	cacheWrite: number;
-	/** Apply this rate when total input-side usage is above this threshold. */
 	inputTokensAbove: number;
 }
 
@@ -178,14 +174,6 @@ export function firstNonEmpty(...values: Array<string | undefined | null>): stri
 	return undefined;
 }
 
-/**
- * Normalize user-provided base URL into inference + models endpoints.
- *
- * Preferred input: host:port (e.g. http://127.0.0.1:8317)
- * - /backend-api kept as-is for inference
- * - /v1 rewritten to /backend-api for inference
- * - models always at {root}/v1/models?client_version=pi
- */
 export function resolveEndpoints(baseUrlInput: string): {
 	inferenceBaseUrl: string;
 	modelsUrl: string;
@@ -239,7 +227,6 @@ export function decodeRefreshMeta(refresh: string | undefined): OAuthRefreshMeta
 			return { baseUrl: parsed.baseUrl.trim() };
 		}
 	} catch {
-		// Older / non-JSON refresh tokens are ignored.
 	}
 	return null;
 }
@@ -393,7 +380,6 @@ export function parseBooleanSetting(value: string): boolean | undefined {
 	}
 }
 
-/** Resolve the Fast preference from env, then pluxy.json, then false. */
 export function resolveFastDefault(agentDir: string): boolean {
 	const envValue = firstNonEmpty(process.env.PLUXY_PI_FAST);
 	if (envValue !== undefined) {
@@ -414,7 +400,6 @@ export function resolveFastDefault(agentDir: string): boolean {
 	return file.fast;
 }
 
-/** Resolve the request pause preference from pluxy.json, defaulting to false. */
 export function resolvePauseDefault(agentDir: string): boolean {
 	const file = loadConfigFile(agentDir);
 	if (file.pause === undefined) {
@@ -426,10 +411,6 @@ export function resolvePauseDefault(agentDir: string): boolean {
 	return file.pause;
 }
 
-/**
- * Resolve connection settings.
- * Priority: env > pluxy.json > auth.json (/login) > default baseUrl
- */
 export function resolveConnection(agentDir: string, providerId: string): ResolvedConnection | null {
 	let file: PluxyConfigFile = {};
 	try {
@@ -575,7 +556,6 @@ export function toPiModel(
 	};
 }
 
-/** HTTP error from /v1/models (used to detect 401). */
 export class ModelsHttpError extends Error {
 	readonly status: number;
 	readonly statusText: string;
@@ -608,13 +588,11 @@ export async function fetchCodexModels(
 		signal: requestSignal,
 	});
 
-	// Login validation only requires HTTP 200; non-2xx means credentials/baseUrl failed.
 	if (!response.ok) {
 		const body = await response.text().catch(() => "");
 		throw new ModelsHttpError(response.status, response.statusText, body);
 	}
 
-	// Status 200 is enough for success, even when the catalog is empty or non-JSON.
 	let payload: unknown;
 	try {
 		payload = await response.json();
@@ -659,7 +637,6 @@ const MODEL_PROVIDER_PREFERENCES: Array<{ pattern: RegExp; providers: string[] }
 	{ pattern: /^llama-/, providers: ["meta"] },
 ];
 
-/** Explicit aliases for proxy-specific model ids whose billable base model is known. */
 const MODEL_PRICE_ALIASES: Record<string, string[]> = {
 	"gemini-pro-agent": ["gemini-3.1-pro-preview"],
 	"gemini-3.1-pro-low": ["gemini-3.1-pro-preview"],
@@ -722,7 +699,6 @@ function parseModelsDevCost(raw: ModelsDevCostPayload | undefined): PiProviderCo
 		for (const tier of source.tiers) addTier(tier);
 	}
 	if (tiers.size === 0) {
-		// Older models.dev records may expose only this compatibility shortcut.
 		addTier(source.context_over_200k, 200000);
 	}
 	if (tiers.size > 0) {
@@ -794,7 +770,6 @@ function selectModelsDevEntry(entries: ModelsDevCostEntry[], modelId: string): M
 	if (entries.length === 1 || sameCostVariants(entries)) {
 		return [...entries].sort((a, b) => a.providerId.localeCompare(b.providerId))[0];
 	}
-	// Do not silently pick an arbitrary reseller price when the source is ambiguous.
 	return undefined;
 }
 
@@ -852,7 +827,6 @@ function writeModelsDevCacheFile(cachePath: string, providers: Record<string, un
 		};
 		writeFileSync(cachePath, JSON.stringify(payload), "utf8");
 	} catch {
-		// Ignore write failure (e.g. read-only filesystem)
 	}
 }
 
@@ -905,7 +879,6 @@ export async function fetchModelsDevCostMap(
 			}
 		}
 	} catch {
-		// Retain stale cache if network/JSON fails
 	} finally {
 		clearTimeout(timeoutId);
 	}
@@ -950,7 +923,6 @@ export async function loadMappedModels(
 		),
 	);
 
-	// Empty catalog is valid: credentials passed (HTTP 200), just no usable models yet.
 	return {
 		models,
 		fastModelIds,
@@ -968,10 +940,6 @@ export interface MergeModelsResult {
 	droppedModelIds: string[];
 }
 
-/**
- * Merge newly fetched models with the existing disk cache to prevent transient
- * upstream pruning (such as HTTP 503 / 429 capacity blips) from wiping out valid models.
- */
 export function mergeModelsWithExistingCache(
 	existingCache: ModelsCacheFile | null,
 	fresh: MappedModels,
@@ -1018,8 +986,6 @@ export function mergeModelsWithExistingCache(
 		const isFirstMissing = prevModel.stale !== true;
 		const staleSince = isFirstMissing ? now : (prevModel.staleSince ?? lastSeen);
 
-		// Retain models from the moment they first go missing until they have been
-		// missing across the full stale retention window.
 		if (now - staleSince < staleTtlMs) {
 			const retained: PiProviderModel = {
 				...prevModel,
@@ -1049,11 +1015,6 @@ export function mergeModelsWithExistingCache(
 	};
 }
 
-/**
- * Load mapped models from the matching cache, or fetch remotely and update the cache.
- * A forced refresh bypasses the cache read but still retains models missing from the
- * fresh catalog. replaceCache writes that catalog as-is after a successful fetch.
- */
 export async function resolveMappedModels(
 	agentDir: string,
 	baseUrlInput: string,

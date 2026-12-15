@@ -1,4 +1,3 @@
-/** Shared pause state for request gating and elapsed-time accounting. */
 
 import { resolvePauseDefault } from "./lib.ts";
 
@@ -47,7 +46,6 @@ export function readPauseSetting(agentDir: string, fallback = false): boolean {
 	try {
 		return resolvePauseDefault(agentDir);
 	} catch {
-		// Keep the current in-memory state when the setting cannot be read.
 		return fallback;
 	}
 }

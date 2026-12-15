@@ -190,7 +190,6 @@ fn remove_named(tx: &Transactions, root: &Path, id: Id, name: &str) -> Result<bo
     {
         return Ok(false);
     }
-    // Windows does not rename a folder held open.
     let pin = t.pin.clone();
     drop(t);
     tx.remove_folder(crate::SET, &Folder::pinned(&pin)?)?;

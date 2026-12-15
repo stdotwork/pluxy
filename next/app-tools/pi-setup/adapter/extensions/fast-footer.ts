@@ -5,7 +5,6 @@ import { type PauseController, pauseController } from "./pause.ts";
 
 const FAST_FOOTER_PATCH = Symbol.for("pluxy-pi-provider/fast-footer-patch");
 const FAST_REFRESH_STATUS_KEY = "pluxy-fast-refresh";
-// Orange labels: truecolor #ffa500, xterm 214
 const ORANGE_TRUECOLOR = "\x1b[38;2;255;165;0m";
 const ORANGE_256 = "\x1b[38;5;214m";
 const FG_RESET = "\x1b[39m";
@@ -61,7 +60,6 @@ export function formatFastModelStatus(
 	return status;
 }
 
-/** Colorize status labels in orange (distinct from yellow warning/fast). */
 export function formatOrangeLabel(theme: { getColorMode?: () => string } | undefined, text: string): string {
 	if (!theme) return text;
 	const ansi = theme.getColorMode?.() === "truecolor" ? ORANGE_TRUECOLOR : ORANGE_256;
@@ -138,7 +136,6 @@ function removeFooterPatch(controller: FastFooterController): void {
 	delete prototype[FAST_FOOTER_PATCH];
 }
 
-/** Adds Fast to pi's built-in model status without replacing the footer. */
 export class FastFooterController {
 	private activeContext: ExtensionContext | undefined;
 	private patchInstalled = false;
