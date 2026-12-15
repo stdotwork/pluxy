@@ -1,13 +1,6 @@
 name: Next app tools platforms
 
-# Builds, lints and unit-tests the app tools (next/app-tools, the native programs the desktop app
-# runs on demand) on Windows and macOS: the whole workspace. Linux runs them in next-app.yml. The
-# wsl job runs pluxy/wsl, the Linux side of a WSL instance and the desktop app's program host and
-# spawn service against real WSL distributions.
-
 on:
-  # Pull requests and merge-queue groups run this through ci.yml, which runs it only when
-  # its paths below are touched.
   workflow_call:
     inputs:
       wsl:
@@ -15,10 +8,6 @@ on:
         type: boolean
         default: true
   workflow_dispatch:
-  # Not on every push to main: the merge queue already ran this for the last change it merges that
-  # touched what this builds, and the hosted macOS pool is short enough that re-runs on main starved
-  # the queue's own jobs. One run a day on main keeps main's caches fresh for the PR and
-  # merge-queue runs that restore them.
   schedule:
     - cron: '47 3 * * *'
 
@@ -39,12 +28,6 @@ defaults:
 jobs:
   tools:
     name: app tools (${{ matrix.os }})
-    # On macOS, the repository variable PLUXY_MACOS_CLOUD_RUNNER, when set, gives the runner label
-    # to use instead of GitHub's for pushes, the daily run and manual runs; pull requests and merge
-    # groups use GitHub's, as the Terminal window tests run one at a time (docs/ci.md, "Where jobs
-    # run"). On Windows the transaction and
-    # recipe tests fail on Blacksmith's runner, so the Windows leg stays on GitHub's (or the
-    # maintainers' PLUXY_WINDOWS_RUNNER).
     runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) && vars.PLUXY_WINDOWS_RUNNER && fromJSON(vars.PLUXY_WINDOWS_RUNNER) || matrix.os == 'macos-latest' && github.event_name != 'pull_request' && github.event_name != 'merge_group' && vars.PLUXY_MACOS_CLOUD_RUNNER || matrix.os }}
     strategy:
       fail-fast: false
@@ -70,12 +53,9 @@ jobs:
         with:
           workspaces: next/app-tools -> target
           key: ${{ matrix.os }}
-          # Saved from main only: a cache saved on a PR or merge-group ref is usable only there, and
-          # those filled the repo's 10 GB and evicted main's, which every run restores.
           save-if: ${{ runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      # Unit tests with an empty temporary home, so no test can reach the runner's own.
       - name: Tests
         run: |
           export RUSTUP_HOME="${RUSTUP_HOME:-$(cygpath -u "${USERPROFILE:-$HOME}" 2>/dev/null || echo "$HOME")/.rustup}"
@@ -92,27 +72,15 @@ jobs:
             mkdir -p "$test_env/appdata" "$test_env/localappdata"
           fi
           status=0
-          # --show-output prints what passing tests said, so a test's own skip line is seen.
           cargo test --locked --no-fail-fast --workspace -- --show-output 2>&1 | tee "$RUNNER_TEMP/cargo-test.log" || status=$?
-          # Record the counts, with the tests that skipped a part this account may not do (such as
-          # making a symbolic link), and refuse a run that ran nothing.
           awk '/^test result:/ { p += $4; f += $6; i += $8 } /^skipped: / { s++ } END {
             printf "passed %d, failed %d, ignored %d, skipped parts %d\n", p, f, i, s
             if (p == 0) exit 1
           }' "$RUNNER_TEMP/cargo-test.log" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
-  # pluxy/wsl (next/app-tools/wsl) and the Linux side of a WSL instance (pluxy-program's
-  # environment check, pluxy-transactions in a distribution) against Windows' own wsl.exe and real
-  # distributions, under WSL 2 and WSL 1. Always a GitHub-hosted runner, discarded after the job: it
-  # installs distributions and users. Nothing stands in for WSL. Every test the job names must
-  # run and pass; a skipped or missing one fails it.
   wsl:
     name: WSL ${{ matrix.wsl }}
-    # The daily run and manual runs always run it; ci.yml decides for pull requests and merge
-    # groups. (On the daily and manual runs there is no wsl input, and an expression's null equals
-    # false, so the event is checked, not inputs.wsl != false. Called from ci.yml, the event is
-    # ci.yml's: pull_request or merge_group.)
     if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || inputs.wsl
     runs-on: windows-latest
     timeout-minutes: 90
@@ -122,7 +90,6 @@ jobs:
         wsl: ['2', '1']
     env:
       WSL_UTF8: '1'
-      # The Linux programs are built here for Linux (static, musl), linked by Rust's own lld.
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
       PLUXY_WSL_TEST_DISTRO: Ubuntu
       PLUXY_WSL_TEST_OTHER: Other
@@ -153,26 +120,21 @@ jobs:
         with:
           workspaces: next/app-tools -> target
           key: wsl
-          # Saved from main only: a cache saved on a PR or merge-group ref is usable only there, and
-          # those filled the repo's 10 GB and evicted main's, which every run restores.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the Windows tests and the Linux programs
         run: |
           cargo test --locked -p wsl --test real_wsl --no-run
           mkdir -p /c/pluxy-wsl/linux /c/pluxy-wsl/writer /c/pluxy-wsl/drive
-          # The unit tests of pluxy-program and pluxy-transactions, built for Linux.
           cargo test --locked --no-run --target x86_64-unknown-linux-musl -p pluxy-program -p pluxy-transactions --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | "\(.target.name) \(.executable)"' \
             | while read -r name exe; do cp "$(cygpath -u "$exe")" "/c/pluxy-wsl/linux/$name"; done
           ls -l /c/pluxy-wsl/linux
           test -f /c/pluxy-wsl/linux/pluxy_program && test -f /c/pluxy-wsl/linux/pluxy_transactions
-          # The fixture writer's Linux program, in a package folder of its own.
           cargo build --locked --target x86_64-unknown-linux-musl -p pluxy-transactions --example fixture-writer
           cp target/x86_64-unknown-linux-musl/debug/examples/fixture-writer lib/transactions/examples/fixture-writer/pluxy-extension.json /c/pluxy-wsl/writer/
           printf '{"theme": "light"}\n' > /c/pluxy-wsl/drive/settings.json
       - name: Windows test before any distribution is installed
         run: |
-          # What wsl.exe itself answers, for the record: exit code, then the bytes.
           code=0; /c/Windows/System32/wsl.exe --list --quiet > "$RUNNER_TEMP/list.out" 2> "$RUNNER_TEMP/list.err" || code=$?
           echo "wsl.exe --list --quiet: exit $code"; od -c "$RUNNER_TEMP/list.out" | head -20; od -c "$RUNNER_TEMP/list.err" | head -20
           cargo test --locked -p wsl --test real_wsl -- --ignored --exact distros_before_any_distribution_is_installed_says_not_installed 2>&1 | tee "$RUNNER_TEMP/no-distro.log"
@@ -183,24 +145,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
-          # Runs wsl.exe with a time limit; a launch WSL 1 refuses with 0xd0000225 (nothing ran) is
-          # tried again within it. The later steps use these helpers too.
           $helper = @'
           $WSL = "$env:SystemRoot\System32\wsl.exe"
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
-          # When set, no wsl.exe call waits past it (the setup's own budget).
           $script:Deadline = $null
           $script:Calls = 0
 
-          # Reads a file another stream may still be writing.
           function Read-Shared([string]$path) {
             if (-not (Test-Path $path)) { return '' }
             $s = [IO.FileStream]::new($path, 'Open', 'Read', 'ReadWrite')
             try { [IO.StreamReader]::new($s).ReadToEnd() } finally { $s.Dispose() }
           }
 
-          # What a stalled call was waiting on: its output so far, the WSL and installer processes
-          # still running, and what WSL says of itself, each with a short limit of its own.
           function Show-Stall([string[]]$a, [int]$seconds, [string]$out, [string]$err) {
             Write-Host "::error::wsl.exe $a did not finish in $seconds s"
             Write-Host "--- what it wrote so far:"
@@ -221,10 +177,6 @@ jobs:
             }
           }
 
-          # Runs wsl.exe with args a for at most seconds s, and never past the deadline unless
-          # Unbounded: its exit code, or $null when it did not finish (then it was reported unless
-          # Report is false, and stopped). Both streams go to files as they come, so a stalled call
-          # still shows what it wrote; the text ends up in $script:WOut.
           function Invoke-Wsl([string[]]$a, [int]$s, [bool]$Report = $true, [switch]$Unbounded) {
             if ($script:Deadline -and -not $Unbounded) {
               $left = [int][Math]::Floor(($script:Deadline - [DateTime]::UtcNow).TotalSeconds)
@@ -257,8 +209,6 @@ jobs:
             return $null
           }
 
-          # wsl.exe with args a, for at most seconds s in all, its output shown: its exit code, or
-          # $null when it did not finish (reported and stopped).
           function W([string[]]$a, [int]$s = 600) {
             $until = [DateTime]::UtcNow.AddSeconds($s)
             for ($k = 1; ; $k++) {
@@ -282,16 +232,6 @@ jobs:
           '@
           Set-Content -Path "$env:RUNNER_TEMP\wsl.ps1" -Value $helper
           . "$env:RUNNER_TEMP\wsl.ps1"
-          # The time this step may take: each call below has a limit of its own (seconds), and none
-          # waits past a deadline 33 minutes from now. Calls in order, at most: version 60, two
-          # installs of 600 each (the install has been seen to stall), each failed one followed by an
-          # unregister of 60, set-version 300 (WSL 1 only), setup.sh 180, terminate 60, export 300,
-          # import 300, the user check 120, list 60, version 60: 2760 s in all, so the deadline is what
-          # holds. A call that reaches its limit or the deadline is reported once and the step fails:
-          # its output so far, the process query (20 s at most), wsl --status and wsl --list --verbose
-          # (30 s each, plus up to 20 s each to stop them if they hang too), and up to 20 s to stop
-          # the call itself: 140 s at most. So the step ends by 35 min 20 s, more than 4.5 minutes
-          # under its 40-minute limit. A setup that does not stall takes about 3 minutes.
           $script:Deadline = [DateTime]::UtcNow.AddMinutes(33)
           Must @('--version') 60
           $installed = $false
@@ -326,7 +266,6 @@ jobs:
           [IO.File]::WriteAllText('C:\pluxy-wsl\setup.sh', $setup.Replace("`r`n", "`n"))
           Must @('-d', 'Ubuntu', '-u', 'root', '--exec', '/bin/sh', '/mnt/c/pluxy-wsl/setup.sh') 180
           Must @('--terminate', 'Ubuntu') 60
-          # A second distribution, a copy of the first, for the wrong-distribution cases.
           Must @('--export', 'Ubuntu', 'C:\pluxy-wsl\ubuntu.tar') 300
           Must @('--import', 'Other', 'C:\pluxy-wsl\other', 'C:\pluxy-wsl\ubuntu.tar', '--version', $env:PLUXY_WSL_TEST_VERSION) 300
           Remove-Item 'C:\pluxy-wsl\ubuntu.tar'
@@ -344,7 +283,6 @@ jobs:
           $env:PLUXY_ENVIRONMENT = 'wsl:Ubuntu:bob'
           $env:WSLENV = 'PLUXY_WSL_TEST_EXPECT/u:PLUXY_WSL_TEST_OTHER/u:PLUXY_ENVIRONMENT/u:PLUXY_WSL_TEST_DRIVE_DIR/u'
           $failed = $false
-          # Each suite whole, then its real-WSL tests by name: the counts must be the expected ones.
           foreach ($run in @(
               @{ bin = 'pluxy_program'; filter = 'wsl_real'; real = 1 },
               @{ bin = 'pluxy_transactions'; filter = 'wsl_real'; real = 2 })) {
@@ -362,21 +300,15 @@ jobs:
           if ($failed) { exit 1 }
       - name: Windows tests against the distributions
         run: |
-          # What a Windows program sees of a Linux path variable, as set and without the exclusion.
           cmd //c "echo PLUXY_WSL_TEST_WRITER_DIR=%PLUXY_WSL_TEST_WRITER_DIR%"
           env -u MSYS2_ENV_CONV_EXCL cmd //c "echo without MSYS2_ENV_CONV_EXCL: PLUXY_WSL_TEST_WRITER_DIR=%PLUXY_WSL_TEST_WRITER_DIR%"
           status=0
           cargo test --locked -p wsl --test real_wsl -- --ignored --skip distros_before_any_distribution_is_installed --test-threads=1 2>&1 | tee "$RUNNER_TEMP/real-wsl.log" || status=$?
-          # Five tests, each run and passed: none may be skipped or missing.
           awk '/^test result:/ { p += $4; f += $6; i += $8 } END {
             printf "pluxy/wsl real-WSL tests: passed %d, failed %d, ignored %d\n", p, f, i
             if (p != 5 || f != 0 || i != 0) exit 1
           }' "$RUNNER_TEMP/real-wsl.log" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           exit "$status"
-      # The desktop app's program host and spawn service against the distribution
-      # (next/app/src-tauri/src/wsl_real_tests.rs): pluxy/claude-code's Linux build as a WSL
-      # instance for bob, its Windows build as the local instance, and a managed launch through
-      # wsl.exe. The app crate embeds its built window, as in next-app-platforms.yml.
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -403,7 +335,6 @@ jobs:
         run: |
           status=0
           cargo test --locked --lib -- --ignored wsl_real_ --test-threads=1 2>&1 | tee "$RUNNER_TEMP/host-wsl.log" || status=$?
-          # Five tests, each run and passed: none may be skipped or missing.
           awk '/^test result:/ { p += $4; f += $6; i += $8 } END {
             printf "host real-WSL tests: passed %d, failed %d, ignored %d\n", p, f, i
             if (p != 5 || f != 0 || i != 0) exit 1
