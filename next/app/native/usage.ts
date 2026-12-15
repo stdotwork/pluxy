@@ -775,7 +775,6 @@ const OA1 = "msg_7c1e0a2b5e11AssistantA1";
 const OC1 = "msg_7c1e0a2b5e12CompactionC1";
 const OF1 = "msg_7c1e0a2b5e20ForkOwnF1";
 const OA2 = "msg_7c1e0a2b5e13AppendedA2";
-/** The fork's copies: OpenCode names them after the fork event and the copied row's seq. */
 const fork = (seq: number) => `msg_7c1e0a2b5e1fForkEvent_${seq}`;
 const O_P1 = "opencode-canary-prompt-one-2b81";
 const O_P2 = "opencode-canary-prompt-two-91c4";
@@ -800,7 +799,6 @@ const OPENCODE_CANARIES = [
   OA2,
 ];
 const ms = (iso: string) => Date.parse(iso);
-/** OpenCode's token counts: output is the visible output, reasoning apart (as OpenCode stores them). */
 const otokens = (input: number, output: number, reasoning: number, read: number, write: number) => ({
   input,
   output,
@@ -888,7 +886,6 @@ const A2_ROW: Row = [
   v2assistant("gpt-5.5", "openai", A2_AT, otokens(7, 3, 0, 0, 0)),
 ];
 
-/** In WAL mode, as OpenCode does, closed (so SQLite removed its -wal and -shm). */
 function opencodeDb(path: string, rows: Row[]) {
   const db = new Database(path, { create: true });
   db.run("PRAGMA journal_mode = WAL");

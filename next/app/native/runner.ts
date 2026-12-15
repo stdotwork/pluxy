@@ -1,6 +1,3 @@
-// Namespace's runners report themselves self-hosted. Namespace's docs give the runner name and call profile
-// runners ephemeral; the docs don't promise one job per VM.
-
 export type RunnerEnv = Readonly<Record<string, string | undefined>>;
 
 export const DISPOSABLE_RUNNER =

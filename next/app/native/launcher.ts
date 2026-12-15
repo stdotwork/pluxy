@@ -17,7 +17,6 @@ const relay = {
 const EXECUTION = "pluxy/execution";
 const launchImport = { package: EXECUTION, contract: [1], operations: ["launch"], required: true };
 
-/** npm 9's command shim of a Node script at rel in the shim's folder, as cmd-shim 9.0.2 writes it. */
 function npmShim(rel: string): string {
   return [
     "@ECHO off",

@@ -176,8 +176,6 @@
     }
   }
 
-  /* ---- the address form ------------------------------------------------------------------- */
-
   .connect-form {
     display: flex;
     flex-direction: column;
@@ -207,8 +205,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  /* ---- the not-running pane --------------------------------------------------------------- */
-
   .not-running[data-tone="warn"] .state-pane-mark {
     color: var(--px-color-warn);
   }
@@ -226,8 +222,6 @@
     padding: 0 calc(var(--s) * 2);
     color: var(--px-color-text-muted);
   }
-
-  /* ---- Where pluxy runs ------------------------------------------------------------------------ */
 
   .where {
     display: flex;
@@ -370,8 +364,6 @@
     cursor: pointer;
   }
 
-  /* A round mark of the theme's own colours: the browser's radio in the dark scheme is a grey dot
-     whether it is chosen or not. */
   .where-choice-head input[type="radio"] {
     appearance: none;
     flex: none;
@@ -504,9 +496,6 @@
     align-self: stretch;
   }
 
-  /* ---- Updates, Add-ons and Launcher ------------------------------------------------------------ */
-
-  /* The pages are sections on hairlines, a section apart (24 pixels, as the kit's own pages). */
   .update-page,
   .addons,
   .launcher {
@@ -516,7 +505,6 @@
     min-width: 0;
   }
 
-  /* The updater's carrier holds data for what reads the page and draws nothing itself. */
   .update-page > [data-part="app-update"] {
     display: contents;
   }
@@ -610,7 +598,6 @@
     width: 100%;
   }
 
-  /* A row's buttons, commands and names stay on one line; a narrow list scrolls in its own box instead. */
   .table td .actions {
     flex-wrap: nowrap;
     white-space: nowrap;
@@ -714,8 +701,6 @@
     gap: var(--s);
   }
 
-  /* ---- the close prompts ----------------------------------------------------------------------- */
-
   dialog[data-part="close-prompt"] {
     box-sizing: border-box;
     width: min(30rem, calc(100% - var(--s) * 8));
@@ -746,10 +731,6 @@
     }
   }
 
-  /* ---- a tool's row: the add-on step -------------------------------------------------------- */
-
-  /* A row with a line to say (waiting for the confirmation window, or why a step failed) lets its
-     button and that line join the row's grid, so the line runs under the whole row. */
   .tool-action:has(.addon-note) {
     display: contents;
   }
@@ -781,7 +762,6 @@
       grid-column: 2;
     }
 
-    /* After the path, which the narrow row puts under the state. */
     .addon-note {
       order: 1;
     }

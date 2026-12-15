@@ -24,7 +24,6 @@ const next = resolvePath(app, "..");
 const tauri = join(app, "src-tauri");
 const identifier = "dev.pluxy.desktop";
 const PAGE = "ext/test/probe/probe";
-/** Debug builds say where; release builds "by ACL". */
 const REFUSED = /not allowed( on window|\. Permissions associated| by ACL)/;
 const TIMEOUT = 900_000;
 const platform =
@@ -32,14 +31,9 @@ const platform =
 
 const EXPECTED: Record<string, { platforms: string[]; owner: string; why: string }> = {};
 
-/** wry adds every Tauri initialization script to all frames on WebView2, main-frame-only ones too, so the
- * page's frame has a Tauri bridge of its own there. Drop this once wry keeps main-frame-only scripts out of
- * frames on WebView2: https://github.com/tauri-apps/wry/pull/1874 */
+// https://github.com/tauri-apps/wry/pull/1874
 const FRAME_BRIDGE_ON_WINDOWS = { platform: "windows", check: "own tauri internals", status: "succeeded" };
 
-/** Windows only: when the page document's frame-src blocks a frame's off-site address, WebView2 shows its own
- * error page in the frame even though the app's navigation hook cancelled the navigation (it ends
- * unsuccessfully, not cancelled). */
 const ERROR_PAGE_ON_WINDOWS = { platform: "windows" };
 
 function pluginCommands(): string[] {
@@ -98,7 +92,6 @@ async function startCore(): Promise<{ proc: ChildProcess; base: string; key: str
   return { proc, ...JSON.parse(line) };
 }
 
-/** WebView2's helper processes can outlive the app for a moment. */
 async function removeMade(d: string) {
   for (let i = 0; ; i++) {
     try {
@@ -225,8 +218,6 @@ async function coreRun(
   return { problems, steps: steps.size };
 }
 
-/** Attached without stopping the process for good (`-pv`, noninvasive); symbols from the app's folder, where
- * the debug build leaves its PDB. */
 function stacks(pid: number, symbols: string) {
   if (platform !== "windows") return;
   const cdb = [

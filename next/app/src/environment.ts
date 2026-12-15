@@ -63,8 +63,6 @@ export function linuxPath(value: string, distro: string): Checked {
   const v = value.trim();
   if (!/^[\\/]{2}/.test(v)) return { path: value, converted: false };
   const [host, share, ...rest] = v.slice(2).split(/[\\/]+/);
-  // Windows matches UNC host and share names regardless of case, and wsl.exe takes a distribution's name in
-  // any case (its usage text: "not case sensitive").
   const ours =
     (host?.toLowerCase() === "wsl.localhost" || host?.toLowerCase() === "wsl$") &&
     share?.toLowerCase() === distro.toLowerCase();

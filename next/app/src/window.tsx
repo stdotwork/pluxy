@@ -131,7 +131,6 @@ export function ClosePrompt() {
   useEffect(() => {
     void readMode();
   }, []);
-  // Preact runs a plain effect later, after the next frame or a 35 ms timer.
   useLayoutEffect(() => {
     window.__pluxyClosePrompt = (asked) => {
       setKind(asked === "no-tray" ? "no-tray" : "ask");

@@ -14,8 +14,6 @@ export class Launch {
   lines = 0;
   bytes = 0;
   readonly cutOff: string[] = [];
-  /** Linux: what its stdout and stderr are (`pipe:[inode]`): its `close` waits for every process
-   * holding them, not only for the app. */
   private pipes: string[] = [];
 
   constructor(
@@ -38,7 +36,6 @@ export class Launch {
       stream.on("data", (chunk: Buffer | string) => {
         this.bytes += Buffer.byteLength(chunk);
       });
-      // Set before readline's own end handler runs, which emits a last line that has no newline.
       let ended = false;
       stream.once("end", () => {
         ended = true;

@@ -40,8 +40,6 @@ export const RUNTIME_AARCH64: Pin = {
 
 const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
-/** GitHub's release downloads now and then refuse a request that a second try passes (403 and 429 from rate
- * limiting, 5xx from the CDN). */
 export interface Retry {
   backoffMs: readonly number[];
   budgetMs: number;
@@ -140,8 +138,6 @@ export async function packAppImage(
   return appImage;
 }
 
-/** An ELF file is an AppImage of type 2 when `AI\x02` follows at offset 8 (the AppImage specification's
- * magic; type 1 has `AI\x01`). */
 export function appImageHeader(path: string): { hex: string; elf: boolean; type?: number } {
   const bytes = Buffer.alloc(16);
   const fd = openSync(path, "r");
@@ -155,7 +151,6 @@ export function appImageHeader(path: string): { hex: string; elf: boolean; type?
   return { hex: bytes.toString("hex"), elf, ...(elf && ai ? { type: bytes[10] } : {}) };
 }
 
-/** A FUSE mount is `.mount_…`. */
 export function smokeProblem(output: string, nonce: string): string | undefined {
   const m = /^pluxy-appimage-smoke arg=(\S*) appimage=(\S*) appdir=(\S*)$/m.exec(output);
   if (!m) return `its output has no marker line: ${JSON.stringify(output)}`;

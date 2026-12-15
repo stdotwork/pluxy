@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-// @ts-expect-error: a plain ES module of the page, without types.
+// @ts-expect-error
 import * as v from "../../app-tools/agent-usage/pages/view.js";
 
 const T = (

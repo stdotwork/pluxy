@@ -1,5 +1,3 @@
-// The kit and the app must run one copy of preact (two copies break hooks).
-
 import { join } from "node:path";
 import type { BunPlugin } from "bun";
 

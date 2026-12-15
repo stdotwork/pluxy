@@ -22,7 +22,6 @@ addEventListener("message", (e) => {
     };
     port.postMessage({ v: 0, id: marker, method: "theme.get", params: null });
   } else if (d && typeof d.deviceLoad === "string") {
-    // Asks the asset scheme for another file, as an image: no navigation, a plain request.
     const img = new Image();
     img.src = d.deviceLoad;
   } else if (d && typeof d.deviceProbe === "string" && port) {

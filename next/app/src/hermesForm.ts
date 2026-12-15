@@ -153,9 +153,6 @@ function timestamp11(s: string): boolean {
   return false;
 }
 
-/** Whether a YAML 1.1 reader (Hermes reads config.yaml with ruamel's YAML 1.1 rules) takes the plain text s
- * for something other than text: a boolean, a null, the value key `=`, an integer (decimal, `0b`, `0x`,
- * octal, sexagesimal), a float (also `.inf` and `.nan`) or a timestamp. */
 export function yaml11NotText(s: string): boolean {
   if (s === "" || WORDS.has(s)) return true;
   const unsigned = s.startsWith("-") || s.startsWith("+") ? s.slice(1) : s;

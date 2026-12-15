@@ -1,6 +1,3 @@
-// The format Oh My Pi itself writes (docs/session.md of can1357/oh-my-pi): session files each beginning with
-// the 256-byte `title` line, then the header and the entries.
-
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
