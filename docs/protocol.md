@@ -1485,9 +1485,10 @@ the whole upstream request from start to finish, and `header_ms` bounds the wait
 Core resolves each limit from the account's override and `routing.timeouts`, and sends `timeouts`
 only to extensions whose `protocol_minor` is 22 or more. For a request that is not streamed whose
 `header_ms` neither the account nor `routing.timeouts` sets, core leaves `header_ms` out (since
-0.70; to an extension below 0.70 it sends the resolved `total_ms` as `header_ms`): an upstream
-request that is not streamed sends its headers only after the whole answer, so the default 60
-seconds would end a slow but healthy request, while an upstream request the extension streams
+0.70; to an extension below 0.70 it sends the resolved `total_ms` as `header_ms`) on the last
+attempt routing has, and sends the default on an attempt it could still move to another account:
+an upstream request that is not streamed sends its headers only after the whole answer, so the
+default 60 seconds would end a slow but healthy request with nowhere left to go, while an upstream request the extension streams
 anyway (as Codex's always is) keeps the default. The Go SDK tells the two apart by the upstream
 request itself (`Accept: text/event-stream`, a `streamGenerateContent` path, or a Connect stream).
 

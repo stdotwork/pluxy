@@ -2,12 +2,14 @@ package route
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/protocol"
 )
 
 func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
@@ -80,8 +82,12 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 				h.on(a.ID, timedOut())
 			}
 			r := h.req(cmp.Or(tc.model, "m"))
-			var last []bool
+			var last, movable []bool
 			r.Attempting = func(a Attempt) { last = append(last, a.LastChance) }
+			r.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) Stream {
+				movable = append(movable, req.MayMoveOn)
+				return h.attempt(ctx, ext, a, req)
+			}
 			if tc.request != nil {
 				tc.request(&r)
 			}
@@ -93,6 +99,12 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 			want[len(want)-1] = true
 			if !slices.Equal(last, want) {
 				t.Errorf("LastChance per attempt %v, want %v: only the attempt routing could not move on from is the last chance", last, want)
+			}
+			for i := range want {
+				want[i] = !want[i]
+			}
+			if !slices.Equal(movable, want) {
+				t.Errorf("MayMoveOn in the request per attempt %v, want %v: the extension's request says when routing could move on", movable, want)
 			}
 		})
 	}
@@ -142,5 +154,22 @@ func TestRoutingSaysWhenItWaits(t *testing.T) {
 				t.Errorf("slept %v, Waiting called before sleeps %v; want one call before the one wait", h.slept, sleptBefore)
 			}
 		})
+	}
+}
+
+func TestARenewedOnlyAccountIsTriedAgainWithoutAHeaderLimit(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true})
+	h.r.UseCredentials(&fakeCredentials{})
+	h.on("a", fail(llm.Error{Code: llm.CodeAuth, Status: 401, Retryable: true, Scope: llm.ScopeCredential}), ok())
+	r := h.req("m")
+	var movable []bool
+	r.Attempt = func(ctx context.Context, ext string, a protocol.Account, req llm.Request) Stream {
+		movable = append(movable, req.MayMoveOn)
+		return h.attempt(ctx, ext, a, req)
+	}
+	h.run(r)
+	h.wantAttempts("a", "a")
+	if !slices.Equal(movable, []bool{false, false}) {
+		t.Errorf("MayMoveOn per attempt %v, want [false false]: the account is the only one, before and after its credential is renewed", movable)
 	}
 }

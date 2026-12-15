@@ -29,6 +29,7 @@ type settings struct {
 	ExhaustedUntil   int64    `json:"exhausted_until"`
 	ExhaustedFile    string   `json:"exhausted_file"`
 	GenerateLog      string   `json:"generate_log"`
+	TimeoutsLog      string   `json:"timeouts_log"`
 	ReportUsage      bool     `json:"report_usage"`
 	FiveHourPercent  *float64 `json:"five_hour_percent"`
 	WeeklyPercent    *float64 `json:"weekly_percent"`
@@ -308,6 +309,18 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 			return err
 		}
 		fmt.Fprintln(f, call.Account.ID)
+		f.Close()
+	}
+	if s.TimeoutsLog != "" {
+		f, err := os.OpenFile(s.TimeoutsLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		header := "none"
+		if t := call.Account.Timeouts; t != nil && t.HeaderMS != nil {
+			header = strconv.FormatInt(*t.HeaderMS, 10)
+		}
+		fmt.Fprintf(f, "%s:%s\n", call.Account.ID, header)
 		f.Close()
 	}
 	if s.ReplyQuota {

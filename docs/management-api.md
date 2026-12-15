@@ -462,7 +462,7 @@ otherwise.
 | `routing.max_provider_attempts` | Attempts one request makes in a round that fail at one provider's upstream; `0` is no limit (default `3`) |
 | `routing.quota_refresh_ms` | Milliseconds an account's usage reading may age before core reads it again; `0` never reads it, up to 30 days (default `1800000`) |
 | `routing.explain` | `true` (default): replies carry the `X-Pluxy-*` headers and the `pluxy` member of errors |
-| `routing.timeouts.header_ms`, `routing.timeouts.idle_ms`, `routing.timeouts.total_ms` | Default upstream timeouts of every account in milliseconds, up to 30 days; `0` turns a limit off. `GET` shows only those the config sets (core's own are `60000`, `300000` and `600000`, and a request that is not streamed has no `header_ms` limit unless one is set) |
+| `routing.timeouts.header_ms`, `routing.timeouts.idle_ms`, `routing.timeouts.total_ms` | Default upstream timeouts of every account in milliseconds, up to 30 days; `0` turns a limit off. `GET` shows only those the config sets (core's own are `60000`, `300000` and `600000`, and a request that is not streamed has no `header_ms` limit on its last attempt unless one is set) |
 | `logs.to_file` | `true` or `false` (default) |
 | `logs.max_total_size_mb` | Megabytes the log files may take; `0` (default) is no cap, up to `1048576` |
 | `logs.request_log` | `true` or `false` (default) |

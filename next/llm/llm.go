@@ -38,6 +38,9 @@ type Request struct {
 	// StreamUsage is core's own record, never sent: a Chat client asked for a usage chunk at the
 	// end of its stream (stream_options.include_usage), as its parser read from the body.
 	StreamUsage bool `json:"-"`
+	// MayMoveOn is core's own record, never sent: should this attempt time out before its reply
+	// starts, routing has another account, pool member or fallback-chain step to move it to.
+	MayMoveOn bool `json:"-"`
 }
 
 const (
