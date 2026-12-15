@@ -344,8 +344,8 @@ func Start(opts Options) (*Core, error) {
 	c.startRouting()
 	c.startMigrations()
 	c.startMovedSettings()
-	c.startLink()
 	c.startNetwork()
+	c.startLink()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }

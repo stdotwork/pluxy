@@ -48,6 +48,7 @@ func (c *Core) openLink() {
 func (c *Core) startLink() {
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
+	c.node.SetEncrypts(c.network.Encrypts)
 	c.home.OnLinkedChange(func(linked bool) {
 		c.creds.SetSharing(linked)
 		c.lender.poke()

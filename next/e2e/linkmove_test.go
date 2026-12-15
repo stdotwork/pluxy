@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/next/examples/oauth/oauthtest"
+	"github.com/stdotwork/pluxy/next/internal/tailscale/tailscaletest"
+	"github.com/stdotwork/pluxy/next/internal/testenv"
 	mgmt "github.com/stdotwork/pluxy/next/management"
 )
 
@@ -884,4 +887,94 @@ func TestAMoveToAHomeWithoutTheProviderIsRefusedAndKept(t *testing.T) {
 		t.Fatalf("the home holds %d accounts, want none", n)
 	}
 	refreshesItsOwn(t, dev, srv, "mine")
+}
+
+func oauthCoreConfig(t *testing.T, listen string) map[string]any {
+	return map[string]any{
+		"listen":          listen,
+		"client_keys":     []string{clientKey},
+		"management_key":  managementKeyHash,
+		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
+			"accounts": []any{},
+		},
+	}
+}
+
+func oauthDeviceWithTailscale(t *testing.T, st tailscaletest.State) (linkCore, *tailscaletest.Fake) {
+	t.Helper()
+	fake := tailscaletest.NewAt(t, filepath.Join(binDir, testenv.Exe("testtailscale")), st)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	b, _ := json.Marshal(oauthCoreConfig(t, "127.0.0.1:0"))
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), testHomeEnv(t.TempDir())...)
+	env = append(env, "PLUXY_TAILSCALE="+fake.Program, tailscaletest.StateEnv+"="+fake.State)
+	base, _, _, err := startCoreEnv(t, env, filepath.Join(binDir, "pluxy"), "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return linkCore{base: base, state: filepath.Join(dir, "state"), env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}, fake
+}
+
+func TestAMoveOverPlainHTTPGoesOnlyToAnAddressTailscaleEncrypts(t *testing.T) {
+	skipListenBeyondLoopbackOnADesktop(t)
+	ip := networkAddress(t)
+	if ip == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("no IPv4 address on this machine that is not loopback")
+		}
+		t.Skip("no IPv4 address on this machine that is not loopback")
+	}
+	srv := oauthtest.New(t)
+	base, _, _ := runCoreArgs(t, oauthCoreConfig(t, net.JoinHostPort(ip, "0")))
+	home := linkCore{base: base, env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
+	if r := home.cli(t, "devices", "add"); r.code != 0 {
+		t.Fatalf("pluxy devices add: %+v", r)
+	}
+	notAPeer := tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, "100.64.0.9")
+	dev, fake := oauthDeviceWithTailscale(t, tailscaletest.State{Status: notAPeer})
+	deviceLogin(t, dev.base, srv, "mine")
+	linkDeviceAt(t, home, dev, base)
+	within(t, 10*time.Second, "the device is online with its home", func() bool {
+		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
+	})
+
+	r := dev.cli(t, "account", "move-to-home", "mine")
+	if r.code != 2 || !strings.Contains(r.stderr, "refresh token or API key") || !strings.Contains(r.stderr, "Tailscale share or tailnet address") {
+		t.Fatalf("pluxy account move-to-home to %s, which Tailscale does not encrypt: %+v; want exit 2 and why", base, r)
+	}
+	if moving, refreshable := dev.moving(t, "mine"); moving != nil || !refreshable || dev.sources(t)["mine"] != "login" {
+		t.Fatalf("after the refused move the account is moving %+v, refreshable %v, source %q; want it untouched", moving, refreshable, dev.sources(t)["mine"])
+	}
+	if _, held := home.sources(t)["mine"]; held {
+		t.Fatal("the home holds the account after a refused move")
+	}
+
+	fake.Set(tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, ip)})
+	var reads int
+	within(t, 15*time.Second, "the move goes once Tailscale encrypts the home's address", func() bool {
+		before := statusReads(fake)
+		code, reply, errCode := moveToHome(t, dev, "mine")
+		reads = statusReads(fake) - before
+		if code != http.StatusOK && errCode != "invalid_request" {
+			t.Fatalf("move to home: status %d, code %q", code, errCode)
+		}
+		return code == http.StatusOK && reply.Account == "mine"
+	})
+	if reads > 1 {
+		t.Errorf("one move ran tailscale status %d times; want at most once", reads)
+	}
+	within(t, 10*time.Second, "the device lists the account as lent by its home", func() bool {
+		return dev.sources(t)["mine"] == "home"
+	})
+	if got := home.sources(t)["mine"]; got != "login" {
+		t.Fatalf("the home holds the account as %q, want its own login", got)
+	}
+	if status := plainChat(t, dev); status != http.StatusOK {
+		t.Fatalf("a chat through the device after the move: status %d", status)
+	}
 }

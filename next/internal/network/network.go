@@ -56,6 +56,10 @@ func (ms Methods) Find(id string) (Method, bool) {
 	return nil, false
 }
 
+func (ms Methods) Encrypts(ctx context.Context, addr netip.Addr) bool {
+	return slices.ContainsFunc(ms, func(m Method) bool { return m.Encrypts(ctx, addr) })
+}
+
 func (ms Methods) Status(ctx context.Context) management.NetworkStatus {
 	out := make([]management.NetworkMethod, len(ms))
 	var wg sync.WaitGroup

@@ -1,27 +1,160 @@
 package link
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net"
+	"net/netip"
+	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
-func TestMoveSafeAllowsOnlyEncryptedOrThisComputerOrATailnet(t *testing.T) {
-	for address, want := range map[string]bool{
-		"https://home.example.net:7589":   true,
-		"https://192.168.1.20:7589":       true,
-		"http://127.0.0.1:7589":           true,
-		"http://[::1]:7589":               true,
-		"http://100.101.102.103:7589":     true,
-		"http://[fd7a:115c:a1e0::1]:7589": true,
-		"http://192.168.1.20:7589":        false,
-		"http://10.0.0.5:7589":            false,
-		"http://home.example.net:7589":    false,
-		"http://8.8.8.8:7589":             false,
-		"not a url":                       false,
+type fakeNetwork struct {
+	home    string
+	peers   []string
+	answers map[string][][]string
+
+	mu       sync.Mutex
+	resolved map[string]int
+	dialed   []string
+}
+
+func (f *fakeNetwork) resolve(_ context.Context, host string) ([]netip.Addr, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	answers := f.answers[host]
+	if len(answers) == 0 {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	if f.resolved == nil {
+		f.resolved = map[string]int{}
+	}
+	answer := answers[min(f.resolved[host], len(answers)-1)]
+	f.resolved[host]++
+	var out []netip.Addr
+	for _, a := range answer {
+		out = append(out, netip.MustParseAddr(a))
+	}
+	return out, nil
+}
+
+func (f *fakeNetwork) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	f.mu.Lock()
+	f.dialed = append(f.dialed, address)
+	f.mu.Unlock()
+	var d net.Dialer
+	return d.DialContext(ctx, network, f.home)
+}
+
+func (f *fakeNetwork) encrypts(_ context.Context, a netip.Addr) bool {
+	return slices.Contains(f.peers, a.String())
+}
+
+func (f *fakeNetwork) dials() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.dialed)
+}
+
+func linkedAt(t *testing.T, host string, f *fakeNetwork, encrypts bool) (*Node, *atomic.Int32) {
+	t.Helper()
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	var moves atomic.Int32
+	p.home.OnMove(func(_, _ string, _ json.RawMessage) (string, error) {
+		moves.Add(1)
+		return "acct", nil
+	})
+	f.home = p.srv.Listener.Addr().String()
+	_, port, _ := net.SplitHostPort(f.home)
+	n := p.node
+	n.resolve, n.dialIP = f.resolve, f.dial
+	if encrypts {
+		n.SetEncrypts(f.encrypts)
+	}
+	n.mu.Lock()
+	moved := *n.link
+	moved.Address = "http://" + net.JoinHostPort(host, port)
+	n.link = &moved
+	n.mu.Unlock()
+	return n, &moves
+}
+
+func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *testing.T) {
+	for name, c := range map[string]struct {
+		host     string
+		peers    []string
+		answers  [][]string
+		noMethod bool
+		dialed   string
+	}{
+		"a name that resolves to a tailnet peer":                          {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"100.100.5.5"}}, dialed: "100.100.5.5"},
+		"a name that resolves to a tailnet peer's IPv6 address":           {host: "home.tail.test", peers: []string{"fd7a:115c:a1e0::5"}, answers: [][]string{{"fd7a:115c:a1e0::5"}}, dialed: "fd7a:115c:a1e0::5"},
+		"a name that resolves to this computer":                           {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dialed: "127.0.0.1"},
+		"a tailnet peer's address":                                        {host: "100.100.5.5", peers: []string{"100.100.5.5"}, dialed: "100.100.5.5"},
+		"a name with a home network address and a tailnet peer's":         {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"192.168.1.20", "100.100.5.5"}}, dialed: "100.100.5.5"},
+		"a name that resolves to the home network":                        {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"192.168.1.20"}}},
+		"a home network address":                                          {host: "192.168.1.20", peers: []string{"100.100.5.5"}},
+		"a carrier-grade NAT address that is no tailnet peer":             {host: "100.64.9.9", peers: []string{"100.100.5.5"}},
+		"a tailnet peer's address with no network method":                 {host: "100.100.5.5", peers: []string{"100.100.5.5"}, noMethod: true},
+		"a name whose answer turns to the home network before it is sent": {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: [][]string{{"100.100.5.5"}, {"192.168.1.20"}}},
 	} {
-		if got := MoveSafe(address); got != want {
-			t.Errorf("MoveSafe(%q) = %v, want %v", address, got, want)
+		t.Run(name, func(t *testing.T) {
+			f := &fakeNetwork{peers: c.peers, answers: map[string][][]string{"home.tail.test": c.answers}}
+			n, moves := linkedAt(t, c.host, f, !c.noMethod)
+			id, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+			dialed := f.dials()
+			if c.dialed == "" {
+				if !errors.Is(err, ErrMoveUnsafe) || len(dialed) != 0 || moves.Load() != 0 {
+					t.Fatalf("move: %q, %v; dialed %v, the home took %d; want it refused before any connection", id, err, dialed, moves.Load())
+				}
+				return
+			}
+			_, port, _ := net.SplitHostPort(f.home)
+			if err != nil || id != "acct" || moves.Load() != 1 || !slices.Equal(dialed, []string{net.JoinHostPort(c.dialed, port)}) {
+				t.Fatalf("move: %q, %v; dialed %v, the home took %d; want it sent to %s only", id, err, dialed, moves.Load(), c.dialed)
+			}
+		})
+	}
+}
+
+func TestAMoveIsRefusedBeforeItStartsWhereItWouldBeRefusedAtTheDial(t *testing.T) {
+	f := &fakeNetwork{peers: []string{"100.100.5.5"}, answers: map[string][][]string{
+		"home.tail.test": {{"100.100.5.5"}},
+		"localhost":      {{"127.0.0.1", "::1"}},
+		"lan.test":       {{"192.168.1.20"}},
+	}}
+	n, _ := linkedAt(t, "home.tail.test", f, true)
+	ctx := context.Background()
+	for address, want := range map[string]error{
+		"http://home.tail.test:7589":    nil,
+		"http://100.100.5.5:7589":       nil,
+		"http://127.0.0.1:7589":         nil,
+		"http://[::1]:7589":             nil,
+		"http://localhost:7589":         nil,
+		"https://192.168.1.20:7589":     nil,
+		"https://home.example.net":      nil,
+		"http://192.168.1.20:7589":      ErrMoveUnsafe,
+		"http://lan.test:7589":          ErrMoveUnsafe,
+		"http://10.0.0.5:7589":          ErrMoveUnsafe,
+		"http://100.64.9.9:7589":        ErrMoveUnsafe,
+		"http://[fd7a:115c:a1e0::9]:80": ErrMoveUnsafe,
+		"http://8.8.8.8:7589":           ErrMoveUnsafe,
+		"ftp://100.100.5.5":             ErrMoveUnsafe,
+		"not a url":                     ErrMoveUnsafe,
+	} {
+		if err := n.MoveSafe(ctx, address); !errors.Is(err, want) || (want == nil) != (err == nil) {
+			t.Errorf("MoveSafe(%q) = %v, want %v", address, err, want)
 		}
+	}
+	if err := n.MoveSafe(ctx, "http://nowhere.test:7589"); err == nil || errors.Is(err, ErrMoveUnsafe) || !errors.Is(err, ErrUnreachable) {
+		t.Errorf("MoveSafe for a name that does not resolve = %v, want the home unreachable", err)
+	}
+	if d := f.dials(); len(d) != 0 {
+		t.Errorf("checking a move dialed %v", d)
 	}
 }
 
