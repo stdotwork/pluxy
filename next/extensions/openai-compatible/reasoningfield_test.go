@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/llm"
+)
 
 func replayedReasoning(field string) string {
 	return `{"model":"m","messages":[
@@ -57,9 +62,48 @@ func TestReasoningFieldOnOpenRouter(t *testing.T) {
 	if msgs[1]["reasoning_content"] != "think" || msgs[1]["reasoning"] != nil {
 		t.Errorf("DeepSeek model: assistant message = %v, want reasoning_content: think", msgs[1])
 	}
-	msgs, _, _ = shaped(t, settings, replayedReasoning("reasoning"))
+	withDetails := strings.Replace(replayedReasoning("reasoning"), `"reasoning":"think"`, `"reasoning":"think","reasoning_details":[{"type":"reasoning.text","text":"think","signature":"sig"}]`, 1)
+	msgs, _, _ = shaped(t, settings, withDetails)
 	if msgs[1]["reasoning"] != "think" || msgs[1]["reasoning_content"] != nil {
 		t.Errorf("another model: assistant message = %v, want reasoning: think as sent", msgs[1])
+	}
+}
+
+func TestOpenRouterReplaysReasoningOnlyWithItsDetails(t *testing.T) {
+	openRouter := `{"base_url":"https://openrouter.ai/api/v1"}`
+	details := `[{"type":"reasoning.text","text":"think","signature":"sig","format":"anthropic-claude-v1","index":0}]`
+	for _, c := range []struct {
+		name, settings, model, sent string
+		kept                        bool
+	}{
+		{"no details", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning_content":"think"`, false},
+		{"no details, reasoning field", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning":"think"`, false},
+		{"empty details", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning":"think","reasoning_details":[]`, false},
+		{"with details", openRouter, "anthropic/claude-sonnet-4.5", `"reasoning":"think","reasoning_details":` + details, true},
+		{"deepseek model", openRouter, "deepseek/deepseek-v3.2", `"reasoning_content":"think"`, true},
+		{"passback setting on", `{"base_url":"https://openrouter.ai/api/v1","reasoning_passback":true}`, "anthropic/claude-sonnet-4.5", `"reasoning_content":"think"`, true},
+		{"another host", `{"base_url":"https://api.together.xyz/v1"}`, "anthropic/claude-sonnet-4.5", `"reasoning_content":"think"`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := `{"model":"` + c.model + `","messages":[{"role":"user","content":"q1"},{"role":"assistant","content":"a1",` + c.sent + `},{"role":"user","content":"q2"}]}`
+			msgs, _, tr := shaped(t, c.settings, body)
+			kept := msgs[1]["reasoning"] == "think" || msgs[1]["reasoning_content"] == "think"
+			if kept != c.kept {
+				t.Errorf("assistant message = %v, reasoning kept %v, want %v", msgs[1], kept, c.kept)
+			}
+			dropped := false
+			for _, l := range tr.Losses {
+				if l.Kind == llm.LossDropped && strings.HasPrefix(l.Path, "messages[1].reasoning") {
+					dropped = true
+				}
+			}
+			if dropped == c.kept {
+				t.Errorf("losses = %+v, want a dropped loss only when the reasoning is left out", tr.Losses)
+			}
+			if c.kept && strings.Contains(c.sent, "reasoning_details") && msgs[1]["reasoning_details"] == nil {
+				t.Errorf("assistant message = %v, want its reasoning_details kept", msgs[1])
+			}
+		})
 	}
 }
 
