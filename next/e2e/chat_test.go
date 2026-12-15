@@ -104,6 +104,7 @@ func build(dir string) error {
 		{filepath.Join("meta", "meta"), "../extensions/meta"},
 		{filepath.Join("antigravity", "antigravity"), "../extensions/antigravity"},
 		{"testext", "./testext"},
+		{"testtailscale", "./testtailscale"},
 		{filepath.Join("testhook", "testhook"), "./testhook"},
 		{filepath.Join("testlistener", "testlistener"), "./testlistener"},
 		{"frametap", "./frametap"},

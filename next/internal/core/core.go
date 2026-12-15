@@ -35,6 +35,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/internal/logfile"
+	"github.com/stdotwork/pluxy/next/internal/network"
 	"github.com/stdotwork/pluxy/next/internal/packages"
 	"github.com/stdotwork/pluxy/next/internal/private"
 	"github.com/stdotwork/pluxy/next/internal/proxyurl"
@@ -113,6 +114,7 @@ type Core struct {
 	usageNotice    *time.Timer
 	usageNoticed   time.Time
 	node           *link.Node
+	network        network.Methods
 	state          *route.State
 	creds          *cred.Manager
 	resetting      sync.Map
@@ -343,6 +345,7 @@ func Start(opts Options) (*Core, error) {
 	c.startMigrations()
 	c.startMovedSettings()
 	c.startLink()
+	c.startNetwork()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }

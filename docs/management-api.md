@@ -1872,6 +1872,51 @@ On a device:
 | `POST /home/take-over` | `{"accounts": [...]}`: each one a record of the old home's credentials folder, as its `.json` file holds it ([link.md](link.md#when-the-home-is-gone-for-good)). Checks every record first; only when all pass does it unlink from the old home if linked, then make this pluxy a home with those sign-ins as its own. A record for an account this pluxy is still moving to that home under the same move replaces the paused copy, and every other pending move is cancelled; a record this pluxy already holds as its own with the same extension and the same credential, or the same upstream account (the provider's identity) while this pluxy's copy is usable, is skipped as already taken. `{"accounts": ["<id>", ...], "moves_cancelled": ["<id>", ...], "unlinked", "home_told"}`: `accounts` lists every record's account, those skipped included; `moves_cancelled`, absent when empty, the accounts whose pending move was cancelled, now this pluxy's own again. 409 `conflict` when this pluxy is a home already (devices linked, requests waiting or linking open), an account ID is used here by another account (the accounts the old home lends do not count), or this pluxy's own copy of a record's upstream account is turned off, waiting for a new sign-in or on hold (skipping the record would drop the backup's sign-in); 400 `invalid_request` for a record that is not one of a home's own sign-ins or is not valid (its ID, extension, labels, identity, routing fields, or a credential with no secret), an ID that appears twice, or an empty list. A refused take-over changes nothing, the link included. When adding the sign-ins fails after the unlink, those added are removed again and the error says this pluxy has already unlinked |
 | `DELETE /link` | Unlinks: tells the home to forget this device, and deletes `state/home-link.json`; or withdraws a request still waiting. Replies the status with `home_told`, false when the home could not be reached (it then lists the device until it is removed there) |
 
+## Network
+
+How other computers reach core. Each network method is one way: `local`, the network this
+computer is on, and `tailscale`, a tailnet through the Tailscale installed on this computer. Core
+reads Tailscale through Tailscale's own `tailscale` program ([config.md](config.md#environment-variables)
+says which), with `tailscale status --json` and `tailscale serve status --json` only, never Funnel.
+It reads Tailscale once at a time: a call that comes while a read runs gets that read's answer. It
+waits at most 10 seconds for a read, both commands together, and then reports `no_answer`.
+
+| Call | What it does |
+| --- | --- |
+| `GET /network` | Always 200: `{"methods"}`, one entry per method, `local` first, then `tailscale`. Each is `{"id", "label", "state", "problem", "notes", "addresses", "peers", "detail"}`. `problem`, left out when there is none, is what must change before other computers reach core that way, `{"code", "message", "fix"}`, with `fix` the command or setting that fixes it; `notes` are problems of the same shape that do not stop it. `message` never holds Tailscale's own output beyond one cleaned line. `addresses` are core's addresses through the method, best first, each `{"url", "kind"}` with `kind` `tailnet`, `home` or `other` as in [`GET /devices`](#devices-and-home-link). `peers` are the other machines the method sees, each `{"name", "addresses", "online", "os"}` (`os` left out when not known), with names and IP addresses in `addresses`. `detail` is what only that method has, below |
+
+`local`: `state` is `reachable`, or why no other computer reaches core: `loopback` (core listens
+only on this computer), `needs_https` (every address of this computer is outside a home network
+and a tailnet, and a device reaches those only over `https`) or `no_address` (this computer has no
+network address, or the listen port is not known yet); `problem` then has that code, and for
+`loopback` the fix opens core to other computers (Settings, Network, or `pluxy settings set
+listen=0.0.0.0:<port>`). `addresses` are those [link.md](link.md#addresses-the-home-gives)
+describes. `peers` is empty. `detail` is `{"listen", "scheme"}`: the address core listens on, and
+`http` or `https`.
+
+`tailscale`: `state` is `running`, `not_installed`, `not_running` (Tailscale's service is not
+running), `no_access` (core's user may not read Tailscale: its socket is closed to that user, or
+Tailscale denied the read), `logged_out`, `needs_approval` (the tailnet's admin has not approved
+this computer yet), `stopped`, `starting`, `other_user` (on Windows, Tailscale is in use by another
+user of this computer) or `unknown`. `problem`'s `code` is the state's name (each but `running`
+and `unknown`), `magic_dns_off` while Tailscale runs with MagicDNS off, `no_answer` when Tailscale
+did not answer in time, or `tailscale_failed`, with `fix` such as `sudo systemctl enable --now
+tailscaled` or Tailscale's sign-in page. `notes` hold `https_off` while the tailnet gives no HTTPS
+certificates, and the `code` of a failed `tailscale serve status`. While Tailscale runs and core
+listens on an address the tailnet reaches (every address, or this computer's tailnet address),
+`addresses` are this computer's MagicDNS name (while MagicDNS is on) and its tailnet addresses,
+with core's port and scheme. `peers` are the other machines on the tailnet, online first, without
+Mullvad exit nodes, each with its MagicDNS name and tailnet addresses. `detail` is `{"program",
+"version", "tailnet", "magic_dns", "https", "login_url", "self", "serve"}`: the `tailscale` program
+core ran, Tailscale's version, the tailnet's name, whether MagicDNS and HTTPS certificates are on,
+the sign-in page while `logged_out` when Tailscale has one, this computer (`name`, `dns_name`,
+`ips`, `os`, `online`), and what Tailscale serves on this computer, one entry per port and path:
+`port`, `scheme` (`http`, `https`, `tcp` or `tls-terminated-tcp`), `path`, `target` (the address
+it forwards to, the file or folder it serves, or `text` when it answers with a fixed text),
+`funnel` (Funnel is on for the port; a port with Funnel on and nothing served on it is listed with
+`scheme` `https` and no `path` or `target`) and `foreground` (it lasts only while the `tailscale
+serve` command that set it up runs).
+
 ## Events
 
 `GET /events` follows what core does as it happens, so a client need not poll. The reply is a

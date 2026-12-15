@@ -1080,6 +1080,26 @@ can be reached.
 
 Make this pluxy the home after its old home is gone for good. `<backup>` is a folder holding copies of the old home's credential files (its `credentials` folder, one `.json` file per account): it reads only the folder's regular `.json` files (not symlinks or subfolders), opens each once, and refuses before sending when the request they make would be larger than 1 MiB, the most a management request carries. Core checks every record first, and a refused take-over changes nothing, the link included: it refuses when this pluxy is a home already, a record is not a valid sign-in, an ID appears twice, an account ID is used here, or this pluxy's own copy of a record's upstream account is turned off, waiting for a new sign-in or on hold. Once all pass, it unlinks from the old home if it is linked, then takes each account in the folder as this pluxy's own, under the same ID. An account this pluxy is still moving to its old home that the backup does not hold gets its move cancelled and stays this pluxy's own; the command lists them. Run again after it stopped partway, it skips the accounts it already took, even when they were refreshed since. Other devices run `pluxy unlink`, then `pluxy link <address>` of this pluxy ([link.md](link.md#when-the-home-is-gone-for-good)).
 
+## Network
+
+### `pluxy network`
+
+How other computers reach core, one network method at a time: `local`, the network this computer
+is on, and `tailscale`, a tailnet through the Tailscale installed on this computer
+([`PLUXY_TAILSCALE`](config.md#environment-variables) names its `tailscale` program when it is not
+on `PATH` or where Tailscale installs it). `pluxy network status` does the same. For each method it
+prints its state, core's addresses through it, each with its kind, and for the local network the
+address core listens on; for Tailscale, its version and program, the tailnet with MagicDNS and HTTPS
+certificates on or off, and this computer's name and addresses on it. Then what Tailscale serves on
+this computer (each port, path and target, whether Funnel is on for the port, and whether it stays
+or lasts only while the command that set it up runs), and the other machines each method sees,
+online first. When something must change before other computers reach core through a method, such
+as core listening only on this computer, or Tailscale not installed, not running, not signed in or
+with MagicDNS off, it prints `warning:` with the method and `to fix:` with the command or setting
+on standard error, and still exits 0. HTTPS certificates being off on the tailnet is a `note:`.
+Reading Tailscale changes nothing in it. `--json` prints the reply of
+[`GET /network`](management-api.md#network).
+
 ## Routing and models
 
 ### `pluxy route <model>`

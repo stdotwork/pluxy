@@ -533,6 +533,10 @@ would refuse is left out, not listed: only loopback, home network and tailnet ad
 and when that leaves none, `why` is `needs_https`. Names such as a tailnet's MagicDNS name are not
 given yet.
 
+These are also the `local` network method's addresses in `pluxy network` and [`GET
+/network`](management-api.md#network), which lists beside them core's addresses through Tailscale,
+with this computer's MagicDNS name.
+
 ## Link routes
 
 The home serves these on its main listener, beside the client and management APIs. They answer
