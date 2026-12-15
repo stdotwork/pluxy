@@ -333,7 +333,7 @@
 
   .al-window {
     display: grid;
-    grid-template-columns: 4.4em minmax(2.5rem, 1fr) 2.8em 10em;
+    grid-template-columns: 4.4em minmax(2.5rem, 1fr) 2.8em 11.5em;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     min-width: 0;
@@ -417,7 +417,7 @@
 
   .al-head-window {
     display: grid;
-    grid-template-columns: minmax(2.5rem, 1fr) 2.8em 10em;
+    grid-template-columns: minmax(2.5rem, 1fr) 2.8em 11.5em;
     gap: calc(var(--b-s) * 2);
   }
 
@@ -433,7 +433,7 @@
 
   @container (min-width: 901px) {
     .al-rows[data-headed] .al-windows .al-window {
-      grid-template-columns: minmax(2.5rem, 1fr) 2.8em 10em;
+      grid-template-columns: minmax(2.5rem, 1fr) 2.8em 11.5em;
     }
 
     .al-rows[data-headed] .al-windows .al-window-reset {

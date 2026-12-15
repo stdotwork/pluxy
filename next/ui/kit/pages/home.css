@@ -366,7 +366,7 @@
 
   .hq-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr));
     gap: calc(var(--b-s) * 2);
     margin: 0;
     padding: 0;
@@ -424,7 +424,7 @@
 
   .hq-mini {
     display: grid;
-    grid-template-columns: 3.6em minmax(0, 1fr) 4.8em 10em;
+    grid-template-columns: 3.6em minmax(0, 1fr) 4.8em 11.5em;
     align-items: center;
     gap: calc(var(--b-s) * 2);
     font-size: var(--px-font-size-small);
