@@ -121,7 +121,6 @@ pub fn drive(m: &Mount) -> Option<char> {
 }
 
 pub fn drives(mountinfo: &str) -> (Value, Value) {
-    // Of mounts stacked on one folder, the last is the one seen there.
     let all = mounts(mountinfo);
     let mut list = Vec::new();
     let mut root = Value::Null;
@@ -171,7 +170,6 @@ pub fn failure(code: i32, text: &str, distro: &str, user: Option<&str>) -> Error
     }
     if code == -1 {
         if let Some(u) = user {
-            // WSL 2 says "User not found."; WSL 1 gives a connection error instead.
             let missing = if text.contains("User not found") {
                 ""
             } else {

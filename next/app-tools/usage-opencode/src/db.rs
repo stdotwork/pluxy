@@ -1,9 +1,3 @@
-//! OpenCode keeps messages in `session_message` and, in a database made before that table, in
-//! `message`, which its migration copies into `session_message` under the same IDs and leaves in
-//! place. A fork (`session_v2.fork_session_id`) copies its parent's settled rows under new IDs,
-//! `<fork event>_<seq>`, with the same `seq` (OpenCode's `session/projector.ts`). OpenCode updates
-//! a row's `time_updated` with every write.
-
 use crate::hash;
 use crate::message::{self, Out};
 use pluxy_program::Error;

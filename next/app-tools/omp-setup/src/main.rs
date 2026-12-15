@@ -144,8 +144,6 @@ fn selected(s: &Selection) -> PathBuf {
     }
 }
 
-/// with neither YAML name in the folder, Oh My Pi moves a legacy `models.json` (or
-/// `settings.json`) into a new YAML file when it next starts, which a file made here would stop.
 fn unmigrated(sels: &[Selection; 2]) -> Result<(), Error> {
     for (s, names, legacy) in [
         (&sels[0], MODELS, "models.json"),
@@ -178,9 +176,7 @@ fn config_of(
 fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
     let base = input["base_url"].as_str().unwrap_or_default();
     check_base_url(base)?;
-    // Oh My Pi runs a key starting with `!` as a command.
     check_key_with(key, |k| !k.starts_with('!'))?;
-    // A role's value is a selector: `,` separates fallbacks, `@` names a role, `*` the default.
     let model = input["model"].as_str().unwrap_or_default();
     if model.is_empty()
         || model.chars().count() > 240

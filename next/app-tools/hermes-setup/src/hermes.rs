@@ -8,7 +8,6 @@ pub const SELECTOR: &str = "custom:pluxy";
 pub const LEGACY_PROVIDER: &str = "cpa-gui";
 pub const TRANSPORT: &str = "chat_completions";
 
-/// Keys of `providers.pluxy` that Hermes reads before pluxy's own, or in their place.
 const OVERRIDES: [&str; 13] = [
     "api_mode",
     "key_env",
@@ -41,7 +40,6 @@ pub fn base_url_of(core: &str) -> String {
     }
 }
 
-/// Hermes reads config.yaml with ruamel's YAML 1.1 rules.
 pub fn yaml11_not_text(s: &str) -> bool {
     const WORDS: [&str; 33] = [
         "y", "Y", "yes", "Yes", "YES", "n", "N", "no", "No", "NO", "true", "True", "TRUE", "false",
@@ -270,7 +268,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     if p.get("enabled").is_some_and(|e| e != &json!(true)) {
         p.shift_remove("enabled");
     }
-    // A plain-text model is the default model: as Hermes itself does.
     if root.get("model").is_some_and(Value::is_string) {
         root.insert("model".into(), json!({}));
     }
@@ -284,7 +281,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
     YAML.edit(before, &cur, &want)
 }
 
-/// Hermes matches the key, its name and `custom:<key>`, case-insensitively.
 fn selects_pluxy(p: &str) -> bool {
     let p = p.trim().to_ascii_lowercase();
     p == PROVIDER || p == SELECTOR

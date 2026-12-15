@@ -1,5 +1,3 @@
-// The Codex sessions page. Everything a session holds is shown as text: this file sets
-// textContent and attributes only, never HTML.
 import { connect } from "./pluxy-page.js";
 
 const PAGE_SIZE = 50;
@@ -73,7 +71,6 @@ const t = {
 
 const fill = (s, vars) => s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
 
-/** An element with attributes (strings) and children (nodes or text). */
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -96,10 +93,8 @@ const size = (n) =>
 
 let pluxy;
 let offset = 0;
-/** The offsets of the pages before this one, for Previous page. */
 const earlier = [];
 
-/** Shows the list from offset n. */
 function go(n) {
   offset = n;
   return showList();
@@ -181,7 +176,6 @@ async function showList() {
       el(
         "button",
         { type: "button", disabled: !page.has_more, onclick: () => {
-            // A page holds fewer sessions when theirs are long: the next starts after them.
             earlier.push(offset);
             go(page.offset + page.sessions.length);
           },
@@ -206,7 +200,6 @@ function header() {
   );
 }
 
-/** The Codex home in use, and the form that sets it (each change asks you natively). */
 function home(current) {
   const input = el("input", { type: "text", size: 40, "aria-label": t.codexHome });
   input.value = current;
@@ -309,8 +302,6 @@ async function showDetail(id, title) {
           ),
     );
   };
-  // The rollout's bytes go from the reader to the host's save dialog, never to this page: the
-  // call answers only whether the person saved the file.
   const status = el("p", { class: "muted", role: "status" });
   const exportButton = el(
     "button",
@@ -334,9 +325,6 @@ async function showDetail(id, title) {
     },
     t.exportJsonl,
   );
-  // The rollout is opened by the desktop's own opener, after you confirm the launch in a native
-  // dialog that names the file, its type, the folder and the opener: this page learns only whether
-  // it was started. A refusal or a declined confirmation is shown as text.
   const openButton = el(
     "button",
     {

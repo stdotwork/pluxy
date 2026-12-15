@@ -1,12 +1,9 @@
-/// Docker Desktop's own distributions: no user homes, nothing to set up in them.
 pub const HIDDEN: [&str; 2] = ["docker-desktop", "docker-desktop-data"];
 
 pub const MAX_DISTRO: usize = 64;
 
 pub const MAX_USER: usize = 32;
 
-/// UTF-16LE when it starts with `FF FE` or holds a NUL (what `wsl.exe` writes to a pipe unless
-/// `WSL_UTF8` is honoured), else UTF-8.
 pub fn decode(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.contains(&0) {
         let body = bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes);
@@ -60,16 +57,11 @@ pub fn names(output: &[u8]) -> Vec<String> {
     out
 }
 
-/// The error codes `wsl.exe --list` gives when nothing is installed: no distribution, or WSL
-/// itself not enabled (System32's `wsl.exe` is then a stub). Never translated, unlike the sentence
-/// before them.
 const NOT_INSTALLED: [&str; 2] = [
     "WSL_E_DEFAULT_DISTRO_NOT_FOUND",
     "WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED",
 ];
 
-/// the `wsl.exe` on GitHub's windows-latest exits 0 with no name when there is no distribution.
-/// its text may be a translated sentence.
 pub fn listing(
     code: i32,
     stdout: &[u8],
@@ -93,11 +85,8 @@ pub fn listing(
     )))
 }
 
-/// `LXSS_DISTRO_FLAGS_VM_MODE`.
 const VM_MODE: u32 = 0x8;
 
-/// It is the `Flags` value's WSL 2 bit, as `wsl.exe --list --verbose` reports it; `Version` is the
-/// registration's format (2 for every new one), not this.
 pub fn wsl_version(value: impl Fn(&str) -> Option<u32>) -> Option<u32> {
     value("Flags").map(|f| if f & VM_MODE != 0 { 2 } else { 1 })
 }

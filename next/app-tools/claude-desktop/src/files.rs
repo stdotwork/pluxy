@@ -9,12 +9,8 @@ const PROFILE_NAME: &str = "pluxy";
 pub const MODELS_MAX: usize = 16;
 const MODEL_MAX: usize = 240;
 
-/// The key slot Claude Desktop seals in place (with the device's keystore) at its next launch.
 const KEY: &str = "inferenceGatewayApiKey";
 
-/// Model families Claude Desktop takes for an Anthropic model, and the other families whose
-/// names it refuses, as Claude Desktop 5.11492.5 (Linux) checks a gateway model's name: it drops
-/// an `inferenceModels` entry that fails, saying it "is not an Anthropic model".
 const FAMILIES: [&str; 5] = ["sonnet", "opus", "haiku", "fable", "mythos"];
 const OTHER_FAMILIES: &[&str] = &[
     "ark-code",
@@ -310,12 +306,9 @@ pub fn apply(file: File, before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>,
             ] {
                 root.insert(k.into(), v);
             }
-            // A session host would take inference away from the gateway.
             root.shift_remove("selfHostedUrl");
         }
         File::Meta => {
-            // The hybrid pointer wins over appliedId; Claude Desktop's own "apply locally" drops it
-            // too.
             root.shift_remove("hybridPointer");
             root.insert("appliedId".into(), json!(PROFILE_ID));
             let entries = root

@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// The error WSL 1 sometimes gives a launch right after it starts; nothing ran.
 const LAUNCH_ERROR: &str = "0xd0000225";
 
 const TRIES: u32 = 3;
@@ -106,7 +105,6 @@ fn once(
         .ok_or_else(|| Error::unavailable("Windows' folder is unknown"))?;
     let mut child = Command::new(exe)
         .args(args)
-        // System32: `--exec` without `--cd` starts the Linux side there.
         .current_dir(exe.parent().unwrap_or(windows))
         .env_clear()
         .env("SystemRoot", windows)
@@ -149,7 +147,6 @@ fn once(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    // The pipes close when wsl.exe and whatever it handed them to have ended
     let until = Instant::now() + Duration::from_secs(2);
     while !(out_h.is_finished() && err_h.is_finished()) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));

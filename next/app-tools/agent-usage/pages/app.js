@@ -1,5 +1,3 @@
-// The Agent usage page: draws what view.js works out from the hub's report, and drives syncs.
-// It sets textContent and attributes only, never HTML.
 import { connect } from "./pluxy-page.js";
 import * as v from "./view.js";
 
@@ -68,8 +66,6 @@ async function refresh() {
   render();
 }
 
-/** One sync call; while a sync runs, another a second later, with the report refreshed now and
- * then and once it ends. */
 async function sync(now = false) {
   clearTimeout(syncTimer);
   const was = state.sync?.running;
@@ -495,7 +491,6 @@ async function main() {
   }
   offsets = v.utcOffsets(Date.UTC(2000, 0, 1), Date.now() + 2 * 86400000);
   await refresh();
-  // A sync when one is due (never synced, or the interval passed), and again each minute.
   await sync();
   setInterval(() => {
     if (!state.sync?.running) sync();

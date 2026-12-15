@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use store::{Events, Rows};
 use sync::Host;
 
-/// Windows does not remove a file that is still open.
 struct Dir(PathBuf);
 
 impl Dir {
