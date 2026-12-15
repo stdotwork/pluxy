@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   connectInput,
   fresh,
@@ -168,5 +170,15 @@ describe("the /model picker", () => {
   test("goes into the add-on's input only when the pool was read", () => {
     expect(connectInput(fresh(), undefined, pickerRows(pool)).picker).toHaveLength(2);
     expect("picker" in connectInput(fresh())).toBe(false);
+  });
+  test("sends only fields the add-on's apply operation declares", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dir, "../../app-tools/claude-code/pluxy-extension.json"), "utf8"),
+    );
+    const schema = manifest.app.operations.find((o: { id: string }) => o.id === "apply").input_schema;
+    const input = connectInput(fresh(), "/home/me/.claude", pickerRows(pool));
+    expect(Object.keys(input).filter((k) => !(k in schema.properties))).toEqual([]);
+    const row = schema.properties.picker.items.properties;
+    expect(input.picker?.flatMap((r) => Object.keys(r)).filter((k) => !(k in row))).toEqual([]);
   });
 });
