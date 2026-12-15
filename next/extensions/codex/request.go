@@ -59,8 +59,6 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 			Verbosity:     host,
 			WebSearch:     host,
 			WebSearchBare: isChatGPTHost(s, a),
-			// No page documents code_interpreter on the ChatGPT backend, and a tool it refuses
-			// would fail a request that works without it.
 			CodeExecution: host && !isChatGPTHost(s, a),
 		})
 		if err != nil {
@@ -108,17 +106,11 @@ func onOpenAIHost(s settings, a account) bool {
 	return h == "api.openai.com" || h == "chatgpt.com"
 }
 
-// isChatGPTHost reports whether the account's upstream is the ChatGPT backend (chatgpt.com), where
-// translated web search tools are sent bare ({"type":"web_search"}) because filters, user_location
-// and search_context_size are not documented there.
 func isChatGPTHost(s settings, a account) bool {
 	u, err := url.Parse(baseURL(s, a))
 	return err == nil && strings.EqualFold(u.Hostname(), "chatgpt.com")
 }
 
-// Fields the Codex endpoint does not take, removed from every request to a ChatGPT account; an
-// OpenAI API key takes them. Codex's own request has no metadata field. prompt_cache_retention
-// stays when the account passes it on (see shape).
 var removedFields = []string{
 	"temperature", "top_p", "max_tokens", "max_completion_tokens", "truncation", "user", "metadata",
 	"prompt_cache_retention", "prompt_cache_options", "previous_response_id", "safety_identifier",
@@ -143,8 +135,6 @@ type shaper struct {
 	encryptedReasoning []string
 }
 
-// wsFields are fields the Responses WebSocket takes that HTTP does not: a turn continues the
-// socket's previous response, and generate: false only warms the socket up.
 var wsFields = []string{"previous_response_id", "generate"}
 
 func raw(v any) json.RawMessage {
@@ -219,8 +209,6 @@ func (h *shaper) shape() error {
 	return nil
 }
 
-// codexMinOutputTokens is the smallest integer max_output_tokens the Codex endpoint takes; it
-// answers a smaller one with invalid_request_error (Claude Code's model switch asks for 1).
 const codexMinOutputTokens = 16
 
 func (h *shaper) minOutputTokens() {
@@ -321,11 +309,6 @@ func liteRequest(headers map[string]string, m map[string]json.RawMessage) bool {
 
 var webSearchTools = []string{"web_search", "web_search_preview", "web_search_preview_2025_03_11"}
 
-// webSearchForHistory makes a request that replays web searches acceptable to the Codex endpoint,
-// which refuses ("response protection is unavailable") a web_search_call in input when the
-// request declares no web search tool. A request with such an item and no web search tool in
-// tools gets {"type":"web_search"} added to tools; a Responses-lite request, which does not
-// declare hosted tools, has the items removed instead. m holds the request's top-level fields.
 func webSearchForHistory(m map[string]json.RawMessage, lite bool) {
 	itemType := func(raw json.RawMessage) string {
 		var o struct {
@@ -421,9 +404,6 @@ func (h *shaper) store() {
 	}
 }
 
-// include asks for the reasoning's encrypted content, which the Codex endpoint needs to carry
-// reasoning between turns without storing responses. A request to an API key keeps what the
-// client asked for, and a translated one gains the encrypted content.
 func (h *shaper) include() {
 	if h.a.byKey() {
 		if h.passthrough() {

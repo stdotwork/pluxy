@@ -250,7 +250,6 @@ func officialQuota(ctx context.Context, tg target) (*protocol.Quota, error) {
 	return q, nil
 }
 
-// number is a JSON number that xAI may send as a string, or inside {"val": ...} (an amount in cents).
 type number struct{ v *float64 }
 
 func (n *number) UnmarshalJSON(b []byte) error {
@@ -284,7 +283,6 @@ func parseNumber(b []byte) *float64 {
 	return &f
 }
 
-// instant is a time xAI sends as an RFC 3339 string or as Unix seconds or milliseconds; 0 if neither.
 type instant int64
 
 func (t *instant) UnmarshalJSON(b []byte) error {

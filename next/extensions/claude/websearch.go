@@ -15,9 +15,7 @@ import (
 )
 
 // Anthropic refuses a web_search_result's encrypted_content or a citation's encrypted_index that
-// another credential's search made (a 400 naming the search_result or text block), while routing
-// can send a client's history to any of the extension's accounts:
-// https://code.claude.com/docs/en/errors#invalid-encrypted-content-in-search-result-block
+// another credential's search made: https://code.claude.com/docs/en/errors#invalid-encrypted-content-in-search-result-block
 
 const searchOwnerMax = 16384
 

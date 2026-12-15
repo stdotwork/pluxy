@@ -98,8 +98,6 @@ func kimiGet(ctx context.Context, url, token, deviceID string) ([]byte, error) {
 	return bytes.TrimSpace(body), nil
 }
 
-// flexNum is a number Kimi sends as a JSON number or as a string (int64 values are strings in
-// protobuf JSON). Anything else, or a missing value, is not set.
 type flexNum struct {
 	v  float64
 	ok bool

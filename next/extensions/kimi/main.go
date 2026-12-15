@@ -105,8 +105,7 @@ type upstream struct {
 var (
 	upChat      = upstream{llm.FormatOpenAIChat, "/v1/chat/completions"}
 	upResponses = upstream{llm.FormatOpenAIResponses, "/v1/responses"}
-	// ?beta=true is how Anthropic's SDKs call Messages with betas; Kimi takes it the same way.
-	upMessages = upstream{llm.FormatAnthropicMessages, "/v1/messages?beta=true"}
+	upMessages  = upstream{llm.FormatAnthropicMessages, "/v1/messages?beta=true"}
 )
 
 func bearer(c *protocol.Credential) (string, credentialData, error) {

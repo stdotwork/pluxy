@@ -31,9 +31,6 @@ func quota(ctx context.Context, call sdk.QuotaCall) (*protocol.Quota, error) {
 	if c == nil || c.Kind != protocol.CredentialOAuth || !strings.HasPrefix(c.RefreshToken, "dca:") {
 		return nil, &llm.Error{Code: llm.CodeAuth, Message: "the account has no Muse Code device token; log in again", Scope: llm.ScopeCredential}
 	}
-	// The device token renews the account, so it goes only to Meta's own key endpoint, never to
-	// base_url, which an account may point at a relay. Meta has no other usage endpoint. The call
-	// makes a new API key; the reply's key is dropped, never returned and never kept.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.MintURL, bytes.NewReader([]byte("{}")))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad key endpoint: " + err.Error(), Scope: llm.ScopeCredential}
@@ -115,8 +112,6 @@ var planTiers = map[string]string{
 	"everyday usage": "5",
 }
 
-// quotaFrom reads the key endpoint's reply. It keeps the plan and the windows and drops the rest,
-// the minted key above all: the raw reply is rebuilt from the fields it keeps.
 func quotaFrom(body []byte, status int) (*protocol.Quota, error) {
 	var doc struct {
 		Tier   string          `json:"subs_tier_name"`

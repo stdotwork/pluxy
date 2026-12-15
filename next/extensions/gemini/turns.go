@@ -7,7 +7,6 @@ import (
 	"github.com/stdotwork/pluxy/next/format/geminigenerate"
 )
 
-// emptyUserTurn is the turn Google needs where a request has no user turn to start or end with.
 const emptyUserTurn = `{"role":"user","parts":[{"text":""}]}`
 
 func fixTurns(body []byte, vertex, translated bool) []byte {
@@ -19,8 +18,6 @@ func fixTurns(body []byte, vertex, translated bool) []byte {
 	if json.Unmarshal(m["contents"], &contents) != nil || len(contents) == 0 {
 		return body
 	}
-	// Function responses go in the order of the calls they answer, and one with no name takes its
-	// call's name (geminigenerate.OrderFunctionResponses): Gemini matches them by position.
 	contents, changed := geminigenerate.OrderFunctionResponses(contents)
 	if vertex {
 		keep := len(contents)
@@ -128,9 +125,6 @@ func thoughtOnlyModelTurn(raw json.RawMessage, signatureOnly bool) bool {
 	return true
 }
 
-// A request whose last turn is the model's gets an empty user turn after it, except a last
-// turn made of function responses, which Google answers; a function response that carries an
-// image or file is not answered, so it gets the user turn too.
 func endsWithUnansweredModelTurn(raw json.RawMessage) bool {
 	if !isModel(turnRole(raw)) {
 		return false

@@ -140,8 +140,6 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	body = fixTurns(body, s.Vertex != nil, !tr.Passthrough)
 	send := &reporting{out: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
 	if !tr.Passthrough {
-		// Gemini's function arguments are a protobuf Struct, so an integer parameter comes
-		// back as a double; the request's schemas say which ones are integers.
 		send.schemas = toolSchemas(call.Request)
 		send.callNames = map[callKey]string{}
 	}
@@ -221,9 +219,6 @@ func postBody(ctx context.Context, t target, body []byte, stream bool, model str
 	return resp, nil
 }
 
-// takesServiceTier reports whether the account's upstream is known to take a service tier in its
-// GenerateContent request: the Gemini API at its own host does (the GenerateContentRequest
-// reference), Vertex AI's request has none, and any other host may refuse a field it does not list.
 func takesServiceTier(s settings) bool {
 	if s.Vertex != nil {
 		return false
@@ -251,11 +246,6 @@ func takesToolCombination(s settings) bool {
 	return s.Vertex == nil && takesWebSearch(s)
 }
 
-// takesCandidateCount reports whether the account's upstream is documented to take
-// generationConfig.candidateCount > 1 for this request: the Gemini API at
-// generativelanguage.googleapis.com takes it for both streaming and non-streaming; Vertex AI
-// documents multiple candidates only for non-streaming generateContent (streamGenerateContent is
-// not supported). Any other host returns false.
 func takesCandidateCount(s settings, stream bool) bool {
 	if s.Vertex != nil {
 		return !stream && takesWebSearch(s)

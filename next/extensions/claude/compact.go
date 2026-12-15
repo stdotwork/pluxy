@@ -15,8 +15,6 @@ import (
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-// compactBeta is the beta Anthropic's on-demand compaction needs: a request with the compaction
-// parameter is refused without it.
 const compactBeta = "compact-2026-09-04"
 
 const codexSummaryPrefix = "Another language model started to solve this problem and produced a summary of its thinking process. You also have access to the state of the tools that were used by that language model. Use this to build on the work that has already been done and avoid duplicating work. Here is the summary produced by the other language model, use the information in this summary to assist with your own analysis:"
@@ -49,9 +47,6 @@ func compact(ctx context.Context, call sdk.Call, out compactionOut) error {
 	if err != nil {
 		return err
 	}
-	// A conversation that ends on the model's turn is summarized with that turn: Anthropic takes
-	// one on a compaction request (its docs' compaction loop sends one to Claude Opus 5.5), though
-	// the Messages encoder drops it as a prefill on a generation for the models that refuse one.
 	body, _, err := buildBodyFor(req, settings{CacheTTL: s.CacheTTL}, serviceOptions(anthropicmessages.EncodeOptions{KeepModelTurn: true}, req, s.BaseURL))
 	if err != nil {
 		return err
@@ -103,10 +98,6 @@ func compactionRequest(call llm.Request) (llm.Request, error) {
 	return req, nil
 }
 
-// compactionBody makes a Messages body a compaction request: it adds the compaction parameter
-// and its beta (to the body's betas list, which post sends as anthropic-beta), and takes out what
-// Anthropic refuses with it: stream, stop_sequences, a tool_choice of type any or tool,
-// output_config.format and context_management.
 func compactionBody(body []byte) ([]byte, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(body, &m); err != nil || m == nil {
@@ -218,10 +209,6 @@ func compactionReply(raw []byte, model string, created int64) ([]byte, *llm.Usag
 	return body, u, nil
 }
 
-// compactionUsage reads a compaction reply's usage: the input (cache reads and writes included),
-// the cache reads, the cache writes and the output of its iterations, where Anthropic reports the
-// summarization call (the top-level counts are zero), or of the top level when it lists no
-// iterations. Unreported counts stay nil; a missing or null usage returns nil.
 func compactionUsage(raw json.RawMessage) *llm.Usage {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {

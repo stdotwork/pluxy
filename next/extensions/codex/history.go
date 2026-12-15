@@ -9,20 +9,6 @@ import (
 	"github.com/stdotwork/pluxy/next/llm"
 )
 
-// The Codex endpoint refuses some conversations that other clients, other accounts or the Codex
-// client's own features produce. history repairs them before the request is sent to a ChatGPT
-// account, and reports each change as a loss at the item's path in the request's input. A request
-// to an OpenAI API key keeps its conversation as sent:
-//   - a tool call with no output anywhere in the conversation (a session that stopped while the
-//     tool ran) gets an interrupted output right after it, as the Codex client's own history
-//     repair places one ("No tool output found for function call" otherwise);
-//   - an item_reference names a stored item, and Codex never stores a response (store is always
-//     false), so over HTTP it is dropped; over the WebSocket, where a turn continues the socket's
-//     previous response, it is left for the upstream;
-//   - an agent_message, which the Codex client sends for its subagents, goes to a subscription as
-//     it came; a SIWC account refuses it (subscription_sharing_unsupported_capability), and every
-//     Codex upstream refuses one without its author or recipient, so those go as user messages.
-
 const interruptedOutput = "Tool call was interrupted before any output was recorded."
 
 var outputTypes = map[string]string{

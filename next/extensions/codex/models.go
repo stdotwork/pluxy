@@ -23,8 +23,7 @@ import (
 var modelLog = sdk.NewModelListLog("codex", os.Stderr)
 
 const (
-	modelsOwner = "openai"
-	// The ChatGPT backend's model list leaves newer models out for an older or missing client_version.
+	modelsOwner        = "openai"
 	codexClientVersion = "0.177.4"
 	modelsTimeout      = 10 * time.Second
 	modelsMaxBody      = 8 << 20
