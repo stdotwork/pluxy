@@ -70,7 +70,7 @@ type answer struct {
 	d management.Descriptor
 }
 
-func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(method string, a netip.Addr) bool, self string, p Probing) management.HomesNearby {
+func FindHomes(ctx context.Context, st management.NetworkStatus, self string, p Probing) management.HomesNearby {
 	out := management.HomesNearby{Homes: []management.HomeNearby{}, Complete: true}
 	peers := onlinePeers(st, p.PeersAtMost)
 	out.Online = countOnline(st)
@@ -80,29 +80,36 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(m
 	}
 	var list []candidate
 	for i, pa := range peers {
-		list = append(list, candidates(i, pa, p, func(a netip.Addr) bool { return encrypts(pa.method.ID, a) })...)
+		list = append(list, candidates(i, pa, p)...)
 	}
 	answers, skipped := probeAll(ctx, list, p)
 	checked := map[int]bool{}
 	for i := range peers {
 		checked[i] = !skipped[i]
 	}
-	best := map[string]answer{}
-	var order []string
+	type found struct {
+		coreID string
+		peer   int
+	}
+	best := map[found]answer{}
+	var order []found
+	machines := map[string]int{}
 	for _, a := range answers {
 		if a.d.CoreID == self {
 			continue
 		}
-		kept, ok := best[a.d.CoreID]
+		key := found{a.d.CoreID, a.peer}
+		kept, ok := best[key]
 		if !ok {
-			order = append(order, a.d.CoreID)
+			order = append(order, key)
+			machines[a.d.CoreID]++
 		}
 		if !ok || a.reach < kept.reach {
-			best[a.d.CoreID] = a
+			best[key] = a
 		}
 	}
-	for _, id := range order {
-		a := best[id]
+	for _, key := range order {
+		a := best[key]
 		pa := peers[a.peer]
 		out.Homes = append(out.Homes, management.HomeNearby{
 			CoreID:      a.d.CoreID,
@@ -113,12 +120,14 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, encrypts func(m
 			Link:        a.d.Link,
 			Method:      pa.method.ID,
 			MethodLabel: pa.method.Label,
+			DuplicateID: machines[a.d.CoreID] > 1,
 		})
 	}
 	slices.SortStableFunc(out.Homes, func(a, b management.HomeNearby) int {
 		return cmp.Or(
 			boolRank(a.Link != management.LinkOpen)-boolRank(b.Link != management.LinkOpen),
 			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			strings.Compare(a.CoreID, b.CoreID),
 			strings.Compare(a.Machine, b.Machine))
 	})
 	for _, c := range checked {
@@ -242,24 +251,24 @@ func validHostName(s string) bool {
 	return true
 }
 
-func hostURL(scheme, host string, port, usual int) string {
-	if port == usual {
+func hostURL(scheme, host string, port int) string {
+	if scheme == "https" && port == 443 {
 		return scheme + "://" + host
 	}
 	return scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-func candidates(i int, pa peerAt, p Probing, encrypts func(netip.Addr) bool) []candidate {
+func candidates(i int, pa peerAt, p Probing) []candidate {
 	ip := peerIPs(pa.peer)[0]
-	plain := link.PlainAllowed(ip) || encrypts(ip)
+	plain := link.PlainAllowed(ip)
 	var out []candidate
 	if name := peerName(pa.peer); name != "" {
 		for _, port := range p.HTTPSPorts {
-			out = append(out, candidate{peer: i, url: hostURL("https", name, port, 443), pin: netip.AddrPortFrom(ip, uint16(port)), reach: reachHTTPSName})
+			out = append(out, candidate{peer: i, url: hostURL("https", name, port), pin: netip.AddrPortFrom(ip, uint16(port)), reach: reachHTTPSName})
 		}
 		if plain {
 			for _, port := range p.HTTPPorts {
-				out = append(out, candidate{peer: i, url: hostURL("http", name, port, 80), pin: netip.AddrPortFrom(ip, uint16(port)), reach: reachHTTPName})
+				out = append(out, candidate{peer: i, url: hostURL("http", name, port), pin: netip.AddrPortFrom(ip, uint16(port)), reach: reachHTTPName})
 			}
 		}
 	}

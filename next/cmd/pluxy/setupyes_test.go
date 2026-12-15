@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -326,8 +327,8 @@ func TestSetupWalkOffersToStartPluxy(t *testing.T) {
 					t.Errorf("exit %d", code)
 				}
 				wantAll(t, "stdout", out.String(), "pluxy setup --url http://<address>:7589 --key <management key>", "PLUXY_URL and PLUXY_MANAGEMENT_KEY", "Nothing was set up on this computer.")
-				if strings.Contains(out.String(), "1/5 Found") {
-					t.Errorf("the walk went on after another computer was picked:\n%s", out.String())
+				if step := regexp.MustCompile(`(?m)^\d+/\d+ `).FindString(out.String()); step != "" {
+					t.Errorf("the walk went on to step %q after another computer was picked:\n%s", step, out.String())
 				}
 				return
 			}

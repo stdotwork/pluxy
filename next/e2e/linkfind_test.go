@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -47,6 +48,15 @@ func startLinkCoreAt(t *testing.T, listen string) linkCore {
 	base, path, _ := runCoreArgs(t, map[string]any{"listen": listen, "client_keys": []string{clientKey}, "management_key": managementKeyHash})
 	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"),
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
+}
+
+func openHomeAt(t *testing.T, ip string) linkCore {
+	t.Helper()
+	h := startLinkCoreAt(t, net.JoinHostPort(ip, strconv.Itoa(homePort)))
+	if r := h.cli(t, "device", "add"); r.code != 0 {
+		t.Fatalf("pluxy device add: %+v", r)
+	}
+	return h
 }
 
 func serveAt(t *testing.T, addr string, h http.Handler) {
@@ -132,23 +142,29 @@ func TestFindHomesOnTheMachinesTailscaleSees(t *testing.T) {
 		WithPeer("printer", "linux", true, otherIP).
 		WithPeer("bouncer", "linux", true, redirectIP).
 		WithPeer("sleepy", "linux", true, slowIP).
+		WithPeer("public", "linux", true, "203.0.113.9").
 		WithPeer("asleep", "linux", false, hiddenIP)
 	dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
 
+	before := statusReads(dev.fake)
 	h, took := homesOf(t, dev.linkCore)
 	t.Logf("GET /link/homes took %s: %+v", took, h)
-	if h.Online != 7 || h.Checked != 7 || !h.Complete || h.Note != nil {
-		t.Fatalf("online %d, checked %d, complete %v, note %+v; want the 7 machines online all looked at", h.Online, h.Checked, h.Complete, h.Note)
+	if reads := statusReads(dev.fake) - before; reads != 1 {
+		t.Errorf("finding homes ran tailscale status %d times; want once, for the machines, under its time limit", reads)
+	}
+	if h.Online != 8 || h.Checked != 8 || !h.Complete || h.Note != nil {
+		t.Fatalf("online %d, checked %d, complete %v, note %+v; want the 8 machines online all looked at", h.Online, h.Checked, h.Complete, h.Note)
 	}
 	if took > 5*time.Second {
 		t.Errorf("finding homes took %s although the slow machine gets 2 seconds", took)
 	}
 	want := []mgmt.HomeNearby{
-		{CoreID: coreIDOf(t, open.base), Machine: "server", OS: "linux", Address: "http://" + net.JoinHostPort(openIP, strconv.Itoa(homePort)), Link: mgmt.LinkOpen, Method: mgmt.NetworkTailscale, MethodLabel: "Tailscale"},
+		{CoreID: coreIDOf(t, open.base), Machine: "server", OS: "linux", Address: "http://" + net.JoinHostPort(openIP, strconv.Itoa(homePort)), Link: mgmt.LinkOpen, Method: mgmt.NetworkTailscale, MethodLabel: "Tailscale", DuplicateID: true},
+		{CoreID: coreIDOf(t, open.base), Machine: "server-alias", OS: "linux", Address: "http://" + net.JoinHostPort(aliasIP, strconv.Itoa(homePort)), Link: mgmt.LinkOpen, Method: mgmt.NetworkTailscale, MethodLabel: "Tailscale", DuplicateID: true},
 		{CoreID: coreIDOf(t, closed.base), Machine: "nas", OS: "linux", Address: "http://" + net.JoinHostPort(closedIP, strconv.Itoa(homePort)), Link: mgmt.LinkClosed, Method: mgmt.NetworkTailscale, MethodLabel: "Tailscale"},
 	}
 	if len(h.Homes) != len(want) {
-		t.Fatalf("homes %+v; want the open home once, then the closed one", h.Homes)
+		t.Fatalf("homes %+v; want the open home on each machine that answers as it, both marked, then the closed one", h.Homes)
 	}
 	for i, got := range h.Homes {
 		w := want[i]
@@ -158,8 +174,52 @@ func TestFindHomesOnTheMachinesTailscaleSees(t *testing.T) {
 		}
 	}
 
+	r := dev.cli(t, "link")
+	if r.code != 0 || !strings.Contains(r.stderr, "server and server-alias claim to be the same home: only one can be, so check which is yours before you link") {
+		t.Errorf("pluxy link without a terminal: %+v; want it to say two machines claim to be the same home", r)
+	}
+
 	if r := open.cli(t, "link", "--json"); r.code != 6 || !strings.Contains(r.stderr, "this pluxy is a home") {
 		t.Errorf("pluxy link on a home: %+v; want exit 6, as it cannot link to another home", r)
+	}
+}
+
+func statusReads(f *tailscaletest.Fake) int {
+	n := 0
+	for _, c := range f.Calls() {
+		if strings.Join(c, " ") == "status --json" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestFindHomesKeepsTheIPAddressWhileMagicDNSIsOff(t *testing.T) {
+	directIP, frontIP := spareLoopback(t), spareLoopback(t, 8080)
+	openHomeAt(t, directIP)
+	behind := openHomeAt(t, spareLoopback(t))
+	toBehind, _ := url.Parse(behind.base)
+	serveAt(t, net.JoinHostPort(frontIP, "8080"), httputil.NewSingleHostReverseProxy(toBehind))
+	st := tailscaletest.Running("device", "tail.example", false).
+		WithPeer("server", "linux", true, directIP).
+		WithPeer("front", "linux", true, frontIP)
+	for _, magicDNS := range []bool{true, false} {
+		t.Run(fmt.Sprintf("MagicDNS %v", magicDNS), func(t *testing.T) {
+			st.CurrentTailnet.MagicDNSEnabled = magicDNS
+			dev := startNetworkCore(t, tailscaletest.State{Status: st}, "")
+			h, _ := homesOf(t, dev.linkCore)
+			want := map[string]string{"server": "http://" + net.JoinHostPort(directIP, strconv.Itoa(homePort))}
+			if magicDNS {
+				want["front"] = "http://front.tail.example:8080"
+			}
+			got := map[string]string{}
+			for _, home := range h.Homes {
+				got[home.Machine] = home.Address
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("homes at %v; want %v: a machine's name only while MagicDNS makes it resolve", got, want)
+			}
+		})
 	}
 }
 

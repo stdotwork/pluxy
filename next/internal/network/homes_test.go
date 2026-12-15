@@ -3,14 +3,18 @@ package network
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/next/internal/link"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -24,25 +28,22 @@ func urlsOf(cs []candidate) []string {
 
 func TestHomeProbesSendPlainHTTPOnlyWhereTheLinkWouldAllowIt(t *testing.T) {
 	p := StandardProbing()
-	never := func(netip.Addr) bool { return false }
-	always := func(netip.Addr) bool { return true }
 	for _, tc := range []struct {
-		name     string
-		addrs    []string
-		encrypts func(netip.Addr) bool
-		pin      string
-		want     []string
+		name  string
+		addrs []string
+		pin   string
+		want  []string
 	}{
-		{"a tailnet machine", []string{"server.tail.example", "fd7a:115c:a1e0::2", "100.64.0.2"}, never, "100.64.0.2",
-			[]string{"https://server.tail.example", "https://server.tail.example:8443", "http://server.tail.example", "http://server.tail.example:8080", "http://100.64.0.2:7589"}},
-		{"a public address the method does not encrypt to", []string{"server.example.net", "203.0.113.9"}, never, "203.0.113.9",
+		{"a tailnet machine", []string{"server.tail.example", "fd7a:115c:a1e0::2", "100.64.0.2"}, "100.64.0.2",
+			[]string{"https://server.tail.example", "https://server.tail.example:8443", "http://server.tail.example:80", "http://server.tail.example:8080", "http://100.64.0.2:7589"}},
+		{"a public address, which the method may encrypt to but the link sends no plain http to", []string{"server.example.net", "203.0.113.9"}, "203.0.113.9",
 			[]string{"https://server.example.net", "https://server.example.net:8443"}},
-		{"a public address the method encrypts to", []string{"server.example.net", "203.0.113.9"}, always, "203.0.113.9",
-			[]string{"https://server.example.net", "https://server.example.net:8443", "http://server.example.net", "http://server.example.net:8080", "http://203.0.113.9:7589"}},
-		{"no name", []string{"100.64.0.2"}, never, "100.64.0.2", []string{"http://100.64.0.2:7589"}},
+		{"a public IPv6 address", []string{"server.example.net", "2001:db8::9"}, "2001:db8::9",
+			[]string{"https://server.example.net", "https://server.example.net:8443"}},
+		{"no name", []string{"100.64.0.2"}, "100.64.0.2", []string{"http://100.64.0.2:7589"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := candidates(0, peerAt{peer: management.NetworkPeer{Name: "server", Addresses: tc.addrs, Online: true}}, p, tc.encrypts)
+			got := candidates(0, peerAt{peer: management.NetworkPeer{Name: "server", Addresses: tc.addrs, Online: true}}, p)
 			if !slices.Equal(urlsOf(got), tc.want) {
 				t.Fatalf("probes %v\nwant %v", urlsOf(got), tc.want)
 			}
@@ -50,8 +51,82 @@ func TestHomeProbesSendPlainHTTPOnlyWhereTheLinkWouldAllowIt(t *testing.T) {
 				if c.pin.Addr().String() != tc.pin {
 					t.Errorf("%s goes to %s, not the address the method gave", c.url, c.pin)
 				}
+				if strings.HasPrefix(c.url, "http://") && !link.PlainAllowed(c.pin.Addr()) {
+					t.Errorf("%s sends plain http to %s, where the link refuses plain http", c.url, c.pin)
+				}
 			}
 		})
+	}
+}
+
+func TestEveryAddressAHomeIsFoundAtLinksToThePortThatAnswered(t *testing.T) {
+	p := StandardProbing()
+	p.HTTPSPorts = append(p.HTTPSPorts, 80, 8080)
+	p.HTTPPorts = append(p.HTTPPorts, 443, 8443)
+	peer := management.NetworkPeer{Name: "server", Addresses: []string{"server.tail.example", "100.64.0.2"}, Online: true}
+	got := candidates(0, peerAt{peer: peer}, p)
+	if len(got) != 9 {
+		t.Fatalf("probes %v; want each port for the name, and the direct one", urlsOf(got))
+	}
+	for _, c := range got {
+		normal, err := link.NormalizeAddress(c.url)
+		if err != nil {
+			t.Fatalf("%s: %v", c.url, err)
+		}
+		u, err := url.Parse(normal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := u.Port()
+		if port == "" && u.Scheme == "https" {
+			port = "443"
+		}
+		if port != strconv.Itoa(int(c.pin.Port())) || u.Hostname() != "server.tail.example" && c.reach != reachDirect {
+			t.Errorf("a home answering at %s gets the address %s, which the link sends to %s", c.pin, c.url, normal)
+		}
+	}
+}
+
+func TestADescriptorPastFourKiBIsNotAHome(t *testing.T) {
+	const fourKiB = 4096
+	descriptor := fmt.Sprintf(`{"core_id":"%s","name":"home","link":"open"}`, strings.Repeat("ab", 16))
+	for _, tc := range []struct {
+		name   string
+		header int
+		body   int
+		home   bool
+	}{
+		{"small", 0, 0, true},
+		{"a body just under the limit", 0, fourKiB - len(descriptor) - 8, true},
+		{"a body past the limit", 0, fourKiB, false},
+		{"a header past the limit", fourKiB, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.header > 0 {
+					w.Header().Set("X-Padding", strings.Repeat("h", tc.header))
+				}
+				io.WriteString(w, descriptor[:len(descriptor)-1]+strings.Repeat(" ", tc.body)+"}")
+			}))
+			defer srv.Close()
+			c := candidate{url: srv.URL, pin: netip.MustParseAddrPort(strings.TrimPrefix(srv.URL, "http://")), reach: reachDirect}
+			if got := probe(context.Background(), c, 5*time.Second); (got != nil) != tc.home {
+				t.Errorf("found %+v; want a home: %v", got, tc.home)
+			}
+		})
+	}
+}
+
+func TestTheSearchLooksAtOneHundredMachinesAtMost(t *testing.T) {
+	m := management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale"}
+	for i := range 150 {
+		m.Peers = append(m.Peers, management.NetworkPeer{Name: fmt.Sprintf("m%d", i), Addresses: []string{fmt.Sprintf("127.77.%d.%d", i/200, 1+i%200)}, Online: true})
+	}
+	p := StandardProbing()
+	p.Limit = 500 * time.Millisecond
+	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, "", p)
+	if got.Online != 150 || got.Checked != 100 || got.Complete {
+		t.Errorf("online %d, checked %d, complete %v; want 100 of the 150 machines online looked at, and the search not complete", got.Online, got.Checked, got.Complete)
 	}
 }
 

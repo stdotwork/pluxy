@@ -625,7 +625,7 @@ Sets pluxy up on this computer, the same steps the panel and the desktop app tak
 
 1. **On this computer**: starts pluxy here, as below, and walks the steps.
 2. **On another computer**: says how this command reaches a pluxy on another computer (`--url` and `--key`, or `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`, given to each command, as pluxy keeps no saved connection), sets nothing up here and exits 0.
-3. **On this computer, as a device of my home**: starts pluxy here, as below, then **Link to your home**: looks for homes as [`pluxy link`](#pluxy-link-home) without an address does, asks which one to link to (or for the home's address, when it finds none or none takes link requests; Enter looks again), shows the match phrase to approve on the home with `pluxy device approve`, and waits for the answer. A link that fails or is declined says why and asks again. Then it goes on to **Tools** and **Done** only (`1/2 Tools`, `2/2 Done`): the home lends its accounts and the providers they need ([link.md](link.md#accounts-a-home-lends)).
+3. **On this computer, as a device of my home**: starts pluxy here, as below, then **Link to your home**: looks for homes as [`pluxy link`](#pluxy-link-home) without an address does, asks which one to link to (or for the home's address, when it finds none or none takes link requests; Enter looks again), shows the match phrase to approve on the home with `pluxy device approve`, and waits for the answer. A link that fails or is declined says why and asks again, except where this pluxy cannot be a device (it is a home, it is linked or waiting for a home already, or the address given is this pluxy: a `409 conflict`): setup then says why, that `pluxy link status` shows this pluxy's link and that a home cannot also be a device, and exits 6. Then it goes on to **Tools** and **Done** only (`1/2 Tools`, `2/2 Done`): the home lends its accounts and the providers they need ([link.md](link.md#accounts-a-home-lends)).
 
 `--yes` starts pluxy here without asking, as the first answer does. It writes a first config when there is none, as [`pluxy init`](#pluxy-init) does, then starts core in the background one of two ways, chosen by `--start`:
 
@@ -1072,7 +1072,8 @@ request expires. Ctrl-C, `SIGTERM` and `SIGHUP` withdraw the request.
 Without an address it looks for homes on the other machines the [network methods](#pluxy-network)
 see, such as your tailnet ([`GET /link/homes`](management-api.md#devices-and-home-link); it can
 take up to about 25 seconds), and lists each with its name, the machine it runs on, its address,
-the method that found it, and whether it takes link requests now. On a terminal, with one home
+the method that found it, and whether it takes link requests now; when two machines answer as the
+same home, it lists both and says so, as one copies the other. On a terminal, with one home
 taking link requests it asks `Link to <name>? [Y/n]`; with several it numbers them and asks
 `Which home? [1-N]`; then it links as above. It exits 5 when it finds no home (saying why when
 there was nothing to look at, such as Tailscale not running here, with the fix), and 6 when no home

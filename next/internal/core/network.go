@@ -9,7 +9,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -169,9 +168,5 @@ func (c *Core) homesNearby(ctx context.Context) management.HomesNearby {
 	sctx, cancel := context.WithTimeout(ctx, peersWithin)
 	st := c.network.Status(sctx)
 	cancel()
-	encrypts := func(method string, a netip.Addr) bool {
-		m, ok := c.network.Find(method)
-		return ok && m.Encrypts(ctx, a)
-	}
-	return network.FindHomes(ctx, st, encrypts, c.coreID, network.StandardProbing())
+	return network.FindHomes(ctx, st, c.coreID, network.StandardProbing())
 }

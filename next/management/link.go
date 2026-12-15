@@ -225,7 +225,9 @@ type HomesNearby struct {
 
 // HomeNearby is one home found: its core id and name as its /.well-known/pluxy gives them, the
 // machine it runs on and that machine's OS as the network method names them, the address to link
-// to, Link "open" or "closed" as in Descriptor, and the method that found it.
+// to, Link "open" or "closed" as in Descriptor, and the method that found it. DuplicateID is true
+// when another machine found answers with the same core id: one of them copies the other, so
+// check which is the home before linking.
 type HomeNearby struct {
 	CoreID      string `json:"core_id"`
 	Name        string `json:"name"`
@@ -235,6 +237,7 @@ type HomeNearby struct {
 	Link        string `json:"link"`
 	Method      string `json:"method"`
 	MethodLabel string `json:"method_label"`
+	DuplicateID bool   `json:"duplicate_id"`
 }
 
 const (

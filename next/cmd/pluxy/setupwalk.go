@@ -515,6 +515,9 @@ Nothing was set up on this computer.
 func (w *setupWalk) linkStep() error {
 	for {
 		address, err := chooseHome(w.x, w.ask)
+		if refused := linkRefused(err); refused != nil {
+			return refused
+		}
 		var ae *management.APIError
 		switch {
 		case err == nil:
@@ -535,11 +538,22 @@ func (w *setupWalk) linkStep() error {
 			continue
 		}
 		err = linkTo(w.x, address)
+		if refused := linkRefused(err); refused != nil {
+			return refused
+		}
 		if err == nil || w.stops(err) {
 			return err
 		}
 		printError(w.x.stderr, false, err)
 	}
+}
+
+func linkRefused(err error) error {
+	var ae *management.APIError
+	if errors.As(err, &ae) && ae.Code == "conflict" {
+		return withNextStep{err, "setup stopped: pluxy link status shows this pluxy's link, and a pluxy that is a home cannot also be a device"}
+	}
+	return nil
 }
 
 func (w *setupWalk) run() error {

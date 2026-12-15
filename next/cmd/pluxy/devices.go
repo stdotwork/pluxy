@@ -351,6 +351,9 @@ func listHomes(x *invocation) error {
 		}
 		x.table(rows)
 	}
+	for _, line := range duplicateHomes(x, h.Homes) {
+		x.eprintf("%s\n", line)
+	}
 	sayHomesFound(x, h)
 	if len(h.Homes) > 0 {
 		x.eprintf("to link to one, run: pluxy link <address>\n")
@@ -371,12 +374,35 @@ func sayHomesFound(x *invocation, h management.HomesNearby) {
 		if h.Note.Fix != "" {
 			x.eprintf("to fix: %s\n", x.errCell(h.Note.Fix))
 		}
-	} else if len(h.Homes) == 0 {
+		return
+	}
+	switch {
+	case !h.Complete && len(h.Homes) == 0:
+		x.eprintf("found no pluxy home on the %s pluxy looked at, of the %d online, and stopped there: to reach another one, give its address\n", countOf(h.Checked, "machine", "machines"), h.Online)
+	case !h.Complete:
+		x.eprintf("pluxy looked at %d of the %d machines online and stopped there: to reach another one, give its address\n", h.Checked, h.Online)
+	case len(h.Homes) == 0:
 		x.eprintf("found no pluxy home on the %s online\n", countOf(h.Online, "other machine", "other machines"))
 	}
-	if !h.Complete && h.Note == nil {
-		x.eprintf("pluxy looked at %d of the %d machines online and stopped there: to reach another one, give its address\n", h.Checked, h.Online)
+}
+
+func duplicateHomes(x *invocation, homes []management.HomeNearby) []string {
+	machines := map[string][]string{}
+	var order []string
+	for _, h := range homes {
+		if !h.DuplicateID {
+			continue
+		}
+		if _, ok := machines[h.CoreID]; !ok {
+			order = append(order, h.CoreID)
+		}
+		machines[h.CoreID] = append(machines[h.CoreID], x.errCell(h.Machine))
 	}
+	var out []string
+	for _, id := range order {
+		out = append(out, joinNames(machines[id])+" claim to be the same home: only one can be, so check which is yours before you link")
+	}
+	return out
 }
 
 func homeLine(x *invocation, h management.HomeNearby) string {
@@ -387,6 +413,9 @@ func homeLine(x *invocation, h management.HomeNearby) string {
 	line += " at " + h.Address + ", found through " + x.errCell(h.MethodLabel)
 	if h.Link != management.LinkOpen {
 		line += ", not taking link requests now"
+	}
+	if h.DuplicateID {
+		line += " (another machine claims to be this same home: check which is yours)"
 	}
 	return line
 }
