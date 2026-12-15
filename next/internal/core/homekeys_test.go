@@ -167,7 +167,14 @@ func TestADeviceKeepsAHomeKeyItsConfigHoldsAndRefusesEditsThatWouldDropIt(t *tes
 	ownCopy := func() bool {
 		return slices.ContainsFunc(keysOf(t, device, "/client-keys"), func(k management.ClientKey) bool { return k.ID == copyID && k.Source == "" })
 	}
-	waitFor(t, "the device lists the key it has as its own, once", ownCopy)
+	waitFor(t, "the device has the home's keys", func() bool {
+		return slices.ContainsFunc(keysOf(t, device, "/quota-keys"), func(k management.ClientKey) bool {
+			return k.ID == quota.Key.ID && k.Source == management.KeySourceHome
+		})
+	})
+	if !ownCopy() {
+		t.Fatal("the device does not list the key it has as its own once it has the home's keys")
+	}
 
 	rec := manageCall(t, device.Management(), http.MethodDelete, "/client-keys/"+copyID, "")
 	if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || !strings.Contains(rec.Body.String(), homeName) {
