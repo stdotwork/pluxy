@@ -24,6 +24,15 @@ export const LINK_FORM_ADDRESS = `${DEVICES_ADDRESS}?${LINK_FORM_QUERY}`;
 export const linkFormAsked = (hash: string): boolean =>
   new URLSearchParams(hash.split("?")[1] ?? "").has(LINK_FORM_QUERY);
 
+export function forgetLinkForm() {
+  const at = location.hash.indexOf("?");
+  if (at < 0) return;
+  const query = new URLSearchParams(location.hash.slice(at + 1));
+  query.delete(LINK_FORM_QUERY);
+  const rest = query.toString();
+  history.replaceState(null, "", `${location.hash.slice(0, at)}${rest ? `?${rest}` : ""}`);
+}
+
 export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
   if (!link || link.state === "none") return undefined;
   const home = homeName(link.home);

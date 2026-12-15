@@ -46,6 +46,7 @@ const t = strings("deviceLink", {
   nearby: "Homes found on your networks",
   looking: "Looking for your home on the machines your networks see…",
   lookAgain: "Look again",
+  found: { one: "Found 1 home.", other: "Found {count} homes." },
   noneNearby: {
     one: "The one machine online runs no pluxy home this computer can reach. Type your home's address.",
     other:
@@ -59,6 +60,7 @@ const t = strings("deviceLink", {
   foundThrough: "found through {method}",
   takes: "Taking link requests",
   notTaking: "Not taking link requests now",
+  duplicate: "Another machine claims to be this same home: check which one is yours.",
   pickedClosed:
     "{name} is not taking link requests now. On it, open Settings, Devices and choose Let a device link, then ask here.",
   needsAddress: "Give your home's address.",
@@ -203,7 +205,7 @@ function NearbyHomeList(props: {
         <div class="devices-nearby-list">
           {homes.map((h) => (
             <button
-              key={h.core_id}
+              key={`${h.core_id} ${h.machine} ${h.address}`}
               type="button"
               class="devices-home"
               data-part="nearby-home"
@@ -216,6 +218,7 @@ function NearbyHomeList(props: {
                   <span class="devices-muted">{t("onMachine", { machine: h.machine })}</span>
                 )}
                 <span class="devices-muted">{t("foundThrough", { method: h.method_label })}</span>
+                {h.duplicate_id && <span class="devices-warn">{t("duplicate")}</span>}
               </span>
               <StateChip tone={h.link === "open" ? "good" : "muted"}>
                 {t(h.link === "open" ? "takes" : "notTaking")}
@@ -224,18 +227,23 @@ function NearbyHomeList(props: {
           ))}
         </div>
       )}
-      {look.phase === "looking" && <span class="devices-muted">{t("looking")}</span>}
-      {look.phase === "done" && homes.length === 0 && !note && (
-        <span class="devices-muted">{t("noneNearby", { count: look.found.online })}</span>
-      )}
-      {note && <span class="devices-muted">{note.message}</span>}
-      {note?.fix && <span class="devices-muted">{t("noteFix", { fix: note.fix })}</span>}
-      {look.phase === "done" && !look.found.complete && !note && (
-        <span class="devices-muted">
-          {t("stoppedEarly", { checked: look.found.checked, online: look.found.online })}
-        </span>
-      )}
-      {look.phase === "failed" && <span class="devices-muted">{t("lookFailed", { error: look.error })}</span>}
+      <div class="devices-nearby-status" role="status" aria-live="polite" data-part="nearby-status">
+        {look.phase === "looking" && <span class="devices-muted">{t("looking")}</span>}
+        {homes.length > 0 && <span class="sr-only">{t("found", { count: homes.length })}</span>}
+        {look.phase === "done" && homes.length === 0 && look.found.complete && !note && (
+          <span class="devices-muted">{t("noneNearby", { count: look.found.online })}</span>
+        )}
+        {note && <span class="devices-muted">{note.message}</span>}
+        {note?.fix && <span class="devices-muted">{t("noteFix", { fix: note.fix })}</span>}
+        {look.phase === "done" && !look.found.complete && !note && (
+          <span class="devices-muted">
+            {t("stoppedEarly", { checked: look.found.checked, online: look.found.online })}
+          </span>
+        )}
+        {look.phase === "failed" && (
+          <span class="devices-muted">{t("lookFailed", { error: look.error })}</span>
+        )}
+      </div>
       {look.phase !== "looking" && (
         <div class="devices-actions">
           <Button variant="ghost" onClick={run}>

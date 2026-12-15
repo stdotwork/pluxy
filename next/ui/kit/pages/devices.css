@@ -80,7 +80,8 @@
     margin-bottom: calc(var(--s) * 1.5);
   }
 
-  .devices-nearby-list {
+  .devices-nearby-list,
+  .devices-nearby-status {
     display: grid;
     gap: calc(var(--s) * 1.5);
   }
@@ -124,6 +125,11 @@
     display: grid;
     justify-items: start;
     gap: calc(var(--s) * 1.5);
+  }
+
+  .devices-warn {
+    color: var(--px-tone-warn-text);
+    font-size: var(--px-font-size-small);
   }
 
   .devices-error {

@@ -38,10 +38,13 @@ import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+const originalHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
   if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation);
   else Reflect.deleteProperty(globalThis, "location");
+  if (originalHistory) Object.defineProperty(globalThis, "history", originalHistory);
+  else Reflect.deleteProperty(globalThis, "history");
   for (const u of unmounts.splice(0)) await u();
   restoreDom();
 });
@@ -131,6 +134,14 @@ function world(opts: {
   hash?: string;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
+  Object.defineProperty(globalThis, "history", {
+    configurable: true,
+    value: {
+      replaceState: (_: unknown, __: string, url: string) => {
+        location.hash = url;
+      },
+    },
+  });
   const calls: Call[] = [];
   const prefs = new Map<string, string>();
   const view = opts.view === undefined ? "list" : opts.view;
@@ -633,6 +644,7 @@ const found = (homes: HomesNearby["homes"], more: Partial<HomesNearby> = {}): Ho
 
 const tailscaleHome = (name: string, machine: string, address: string, link: "open" | "closed") => ({
   core_id: `${name.length}`.padStart(32, "a"),
+  duplicate_id: false,
   name,
   machine,
   address,
@@ -752,9 +764,10 @@ test("a look that ran out of time says how far it got, and a refused look says w
   });
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
-  expect(m.text()).toContain(
+  expect(nearbyStatus(m.root).textContent).toBe(
     "pluxy looked at 100 of the 120 machines online and stopped there. To reach another one, type its address.",
   );
+  expect(m.text()).not.toContain("None of the");
   await m.unmount();
 
   const refused = world({
@@ -771,11 +784,62 @@ test("a look that ran out of time says how far it got, and a refused look says w
   );
 });
 
-test("the Devices page opens the link form at once when its address asks for it", async () => {
+test("the Devices page opens the link form at once when its address asks for it, then drops the ask so a reload does not open it again", async () => {
   const w = world({ devices: standalone(), nearby: homesFound, hash: "#/settings/devices?link" });
   const m = await w.mount();
   expect(m.text()).toContain("Homes found on your networks");
   expect(m.text()).toContain("Ask to link");
+  expect(location.hash).toBe("#/settings/devices");
+  await m.unmount();
+
+  const reloaded = world({ devices: standalone(), nearby: homesFound, hash: location.hash });
+  const n = await reloaded.mount();
+  expect(n.text()).not.toContain("Ask to link");
+});
+
+const nearbyStatus = (root: FakeNode) => {
+  const status = all(root, "div").find((d) => attr(d, "data-part") === "nearby-status");
+  if (!status) throw new Error("no nearby status");
+  return status;
+};
+
+test("what the look finds is said in a polite live region: looking, the homes found, or none", async () => {
+  let answer: (v: Reply<HomesNearby>) => void = () => {};
+  const w = world({
+    devices: standalone(),
+    nearby: () => new Promise<Reply<HomesNearby>>((resolve) => (answer = resolve)),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const status = nearbyStatus(m.root);
+  expect(attr(status, "role")).toBe("status");
+  expect(attr(status, "aria-live")).toBe("polite");
+  expect(status.textContent).toBe("Looking for your home on the machines your networks see…");
+  await w.settle(async () => answer({ status: 200, body: homesFound }));
+  expect(nearbyStatus(m.root)).toBe(status);
+  expect(status.textContent).toBe("Found 2 homes.");
+  await w.click(button(m.root, "Look again"));
+  await w.settle(async () => answer({ status: 200, body: found([]) }));
+  expect(status.textContent).toBe(
+    "None of the 3 machines online runs a pluxy home this computer can reach. Type your home's address.",
+  );
+});
+
+test("two machines that claim to be the same home are both listed, each saying to check which is yours", async () => {
+  const copy = { ...tailscaleHome("server", "server", "http://100.90.1.3:7589", "open"), duplicate_id: true };
+  const w = world({
+    devices: standalone(),
+    nearby: found([copy, { ...copy, machine: "intruder", address: "http://100.90.1.66:7589" }]),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const rows = all(m.root, "button").filter((b) => attr(b, "data-part") === "nearby-home");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "serverfound through TailscaleAnother machine claims to be this same home: check which one is yours.Taking link requests",
+    "serveron intruderfound through TailscaleAnother machine claims to be this same home: check which one is yours.Taking link requests",
+  ]);
+  await w.click(rows[1] as FakeNode);
+  expect(all(m.root, "input")[0]?.value).toBe("http://100.90.1.66:7589");
 });
 
 test("a linked device shows its home, the connection and when it linked, and Unlink asks first", async () => {

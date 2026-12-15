@@ -128,6 +128,7 @@ export interface HomeNearby {
   link: "open" | "closed";
   method: string;
   method_label: string;
+  duplicate_id: boolean;
 }
 
 export interface HomesNote {
