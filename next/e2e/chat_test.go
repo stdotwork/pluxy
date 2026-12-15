@@ -406,6 +406,7 @@ func testHomeEnv(home string) []string {
 		"CODEX_HOME=" + filepath.Join(home, ".codex"),
 		"CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude"),
 		"T3CODE_HOME=" + filepath.Join(home, ".t3"),
+		"PLUXY_TAILSCALE=" + filepath.Join(home, "no-tailscale"),
 	}
 }
 

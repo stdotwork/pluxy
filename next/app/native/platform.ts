@@ -128,7 +128,7 @@ function makeProfile(id = identifier): Profile {
     const dir = join(home, "Library", "Application Support", id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     return {
-      env: { ...process.env, HOME: home },
+      env: { ...process.env, HOME: home, PLUXY_TAILSCALE: join(root, "no-tailscale") },
       dir,
       agents: join(home, "Library", "LaunchAgents"),
       remove: () => rmSync(root, { recursive: true, force: true }),
@@ -142,7 +142,7 @@ function makeProfile(id = identifier): Profile {
     throw new Error(`${dir} exists: this is not a fresh runner, and the test would write over it`);
   mkdirSync(dir, { recursive: true });
   return {
-    env: { ...process.env },
+    env: { ...process.env, PLUXY_TAILSCALE: join(dir, "no-tailscale") },
     dir,
     agents: "",
     remove: () => {

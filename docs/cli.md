@@ -426,7 +426,7 @@ With `--json`, `--check` prints the object [`GET /update`](management-api.md#upd
 
 Takes pluxy off this computer, the pluxy of one config file (`--config`, else the config in pluxy's home). It works on this computer's own pluxy, so it takes no `--url` or `--key` and ignores `PLUXY_URL` and `PLUXY_MANAGEMENT_KEY`. It lists what it will do, asks `Uninstall pluxy? [y/N]`, then does these in order:
 
-1. **Puts back the coding tools.** Every tool pluxy connected gets its settings back as they were, by [`pluxy tool disconnect`](#pluxy-tool-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: change the file by hand as the message says, then run it again.
+1. **Stops sharing core and puts back the coding tools.** Each network method that shares core stops sharing it, as [`pluxy network unshare`](#pluxy-network-unshare-method) does, and uninstall prints `Stopped sharing core through <method>`; a Tailscale route that served core before `pluxy network share` stays, and uninstall lists it as kept. While pluxy is not running, uninstall stops the share itself, without starting pluxy. When a share cannot be stopped (Tailscale does not answer, or `PLUXY_TAILSCALE` names a program that is not there), uninstall removes nothing more, names the method, the reason, the address where it still serves core and the command that removes it by hand (for Tailscale, such as `tailscale serve --https=443 --set-path=/ off`), and exits 1. Then every tool pluxy connected gets its settings back as they were, by [`pluxy tool disconnect`](#pluxy-tool-disconnect-tool), and the client key pluxy made for it is removed. When a tool is connected and pluxy is not running, uninstall starts pluxy in the background for this and stops it again. When pluxy cannot be started for that or a tool cannot be put back, uninstall removes nothing more, names the tool and the reason, and exits 1: do what the message says, then run it again.
 2. **Removes the extensions**, each with its settings and data, as `pluxy ext remove` does. Accounts stay until step 4.
 3. **Stops pluxy.** When the background service is for this config, it is removed, as [`pluxy service remove`](#pluxy-service-remove) does, which stops it. Otherwise core is asked to stop, as [`pluxy stop`](#pluxy-stop) does. A background service for another config stays and is listed.
 4. **Deletes pluxy's data**: the config file, and the folders `credentials`, `packages`, `state`, `usage` and `logs` beside it, then the folder itself when nothing else is in it. A `credentials_dir` or `packages.dir` that the config puts outside that folder stays and is listed, and so does any other file in the folder. Nothing is deleted when step 3 failed, or when the config cannot be read. Then, unless step 3 failed, it removes the folders named `pluxy-ext-<number>` in the temporary folder whose extension no longer runs (their socket is gone or refuses, and they are over a minute old): a core that was killed instead of stopped leaves them there, while a core that stops removes its own.
@@ -1022,10 +1022,11 @@ usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-ho
 
 Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
 device, run `pluxy link` with this pluxy's address, then approve its match phrase here. It prints
-`pluxy link <address>` for the best address of this computer (a tailnet's, then a home network's)
-and the others after it, each marked with its kind. When no other computer can reach this pluxy (it
-listens only on this computer), it prints a warning and the fix on standard error, `pluxy settings
-set listen=0.0.0.0:7589`, and still exits 0. `--json` prints the reply of [`POST
+`pluxy link <address>` for the best address of this computer (a share through a network method,
+then a tailnet's, then a home network's) and the others after it, each marked with its kind. When
+no other computer can reach this pluxy (it listens only on this computer and is not shared), it
+prints a warning and the fixes on standard error, `pluxy settings set listen=0.0.0.0:7589` or
+[`pluxy network share tailscale`](#pluxy-network-share-method), and still exits 0. `--json` prints the reply of [`POST
 /devices/linking`](management-api.md#devices-and-home-link), with `addresses`, `reachable` and `why`.
 
 | Flag | What it does |
@@ -1097,8 +1098,73 @@ online first. When something must change before other computers reach core throu
 as core listening only on this computer, or Tailscale not installed, not running, not signed in or
 with MagicDNS off, it prints `warning:` with the method and `to fix:` with the command or setting
 on standard error, and still exits 0. HTTPS certificates being off on the tailnet is a `note:`.
+While core is shared through a method, it prints the share's address and whether it works now.
 Reading Tailscale changes nothing in it. `--json` prints the reply of
 [`GET /network`](management-api.md#network).
+
+### `pluxy network share <method>`
+
+Share core through a network method, so the other computers on it reach core at one address while
+core keeps listening only on this computer. Only `tailscale` shares now; another method, or one
+`pluxy network` does not list, is an error. It prints the share's address and the `pluxy link`
+command for devices, with the method's notes on standard error, and `pluxy device add` gives that
+address first from then on, while Tailscale runs.
+
+`tailscale` serves core with `tailscale serve --bg` and never turns on Funnel. When the tailnet has
+HTTPS certificates, the share is `https` on port 443, `https://<computer>.<tailnet>.ts.net`;
+otherwise it is plain `http` on port 80, `http://<computer>.<tailnet>.ts.net:80`, the computer's
+full MagicDNS name (WireGuard encrypts it between machines). When Tailscale already serves
+something that is not pluxy's on that port, the share takes the next one, 8443 or 8080, and it
+never changes what it did not set up, except a route that already forwarded to core exactly so,
+which it takes as its share (see `pluxy network unshare`). Tailscale forwards only to this computer's `127.0.0.1` or
+`localhost`, so the share forwards to `127.0.0.1` and core's port when core listens on `127.0.0.1` or
+on every address, and to `localhost` when core listens only on IPv6 (`::1`, or `::` without IPv4);
+when core listens on one other address, such as `192.168.1.5`, the share is refused with the fix
+`pluxy settings set listen=127.0.0.1:<port>` (or `0.0.0.0:<port>`). Core records the share in `state/tailscale-share.json`, checks it at start and every 30
+seconds, and puts it back when it is gone (for example after Tailscale's serve settings were
+reset), forwarding to core's address at that moment. Tailscale answers a route only under the name
+this computer had when it was set up, so when that name changes, core serves the share again under
+the new one and its address follows; the route under the old name stays in Tailscale, answering
+nothing. It leaves a port alone that something else took
+meanwhile, and when Funnel is turned on for the share's port, it takes its share off that port and
+reports it, until Funnel is off again.
+
+The share lasts until `pluxy network unshare tailscale`: Tailscale keeps serving it when core stops
+and after this computer restarts, so a home stays reachable across restarts. While core is not
+running, whatever program listens on core's port then gets the requests devices send to the share,
+with their keys; [`pluxy uninstall`](#pluxy-uninstall) removes the share. On Linux the home lists
+each device that comes through the share at its tailnet address; on macOS and Windows core cannot
+tell those devices apart yet and lists each at `127.0.0.1`, which the share's output says in a
+`note:`.
+
+When it cannot share, it prints why and `to fix:` with the command or setting on standard error.
+It exits 6 and changes nothing when Tailscale is not installed, not running, not signed in or
+waiting for approval; core's user may not change what Tailscale serves (the fix is `sudo tailscale
+set --operator=<that user>` on Linux, and running pluxy as an administrator of this computer on
+macOS and Windows); MagicDNS is off; both ports are taken; Funnel is on for the port; or core
+listens on an address Tailscale cannot forward to. It exits 1
+when Tailscale refused the change for another reason or failed after it (`tailscale_failed`), or did
+not answer within 20 seconds (`no_answer`). When Tailscale refused the change itself, nothing
+changed. When Tailscale took the change and then could not list what it serves, or listed it
+without pluxy, and after `no_answer`, Tailscale may serve core already: pluxy keeps the share as
+its own, `pluxy network` shows it as `trouble` until it works, core finishes it once Tailscale
+answers, and `pluxy network unshare tailscale` removes it. `--json` prints [`POST
+/network/{method}/share`](management-api.md#network)'s reply, or its error.
+
+### `pluxy network unshare <method>`
+
+Stop sharing core through a network method. `tailscale` removes only the route pluxy set up (the
+path `/` of its port), and leaves what else Tailscale serves as it is, including a route someone put
+in pluxy's place and a route that served core exactly so before `pluxy network share` (pluxy took
+it as its share, but did not set it up). Such a route is left in place until core's address
+changes: core then forwards it to the new address, logs that it did, and counts it as its own, so
+unshare removes it. When Tailscale is no longer installed (no `tailscale` program on `PATH` or where
+Tailscale installs it, and `PLUXY_TAILSCALE` not set), it forgets the share; when `PLUXY_TAILSCALE`
+names a program that is not there, it exits 6 (`not_installed`) and keeps the share. While
+Tailscale cannot be reached, it exits 6 with the fix (exit 1 for `tailscale_failed` and
+`no_answer`, as for `share`), and core removes its route once Tailscale is back. A
+`tailscale_failed` can also come after the route was removed, when pluxy could not delete its
+record of the share; core deletes it later.
 
 ## Routing and models
 

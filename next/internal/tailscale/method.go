@@ -4,23 +4,45 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/network"
+	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
-var readLimit = 10 * time.Second
+var (
+	readLimit              = 10 * time.Second
+	seesDevicesBehindServe = server.SeesBehindRootProxy
+)
 
 type Method struct {
 	getenv    func(string) string
 	listen    func() (string, bool)
 	dualStack bool
+	shareFile string
+	logf      func(string, ...any)
 	limit     time.Duration
 
 	mu     sync.Mutex
 	flight *flight
+	last   reading
+	lastAt time.Time
+
+	change  sync.Mutex
+	shareMu sync.Mutex
+	current management.NetworkShare
+	wake    chan struct{}
+}
+
+type Options struct {
+	Getenv    func(string) string
+	Listen    func() (listen string, tls bool)
+	DualStack bool
+	ShareFile string
+	Logf      func(string, ...any)
 }
 
 type flight struct {
@@ -30,13 +52,23 @@ type flight struct {
 	got      reading
 }
 
-func NewMethod(getenv func(string) string, listen func() (listen string, tls bool), dualStack bool) *Method {
-	return &Method{getenv: getenv, listen: listen, dualStack: dualStack, limit: readLimit}
+func NewMethod(o Options) *Method {
+	m := &Method{getenv: o.Getenv, listen: o.Listen, dualStack: o.DualStack, shareFile: o.ShareFile, logf: o.Logf, limit: readLimit, wake: make(chan struct{}, 1)}
+	if m.logf == nil {
+		m.logf = func(string, ...any) {}
+	}
+	m.current = management.NetworkShare{State: management.ShareOff}
+	if r, ok := m.load(); ok && !r.Off {
+		m.current = shareOf(r, management.ShareOn, nil)
+	}
+	return m
 }
 
 func (*Method) ID() string { return management.NetworkTailscale }
 
 func (*Method) Label() string { return "Tailscale" }
+
+func (*Method) Direct() bool { return false }
 
 func (m *Method) read(ctx context.Context) reading {
 	m.mu.Lock()
@@ -55,6 +87,7 @@ func (m *Method) read(ctx context.Context) reading {
 			m.mu.Lock()
 			f.got = got
 			m.flight = nil
+			m.last, m.lastAt = got, time.Now()
 			m.mu.Unlock()
 			close(f.done)
 		}()
@@ -74,6 +107,17 @@ func (m *Method) read(ctx context.Context) reading {
 	return troubled(program, noAnswer(m.seconds()))
 }
 
+func (m *Method) readRecent(ctx context.Context, within time.Duration) reading {
+	m.mu.Lock()
+	if !m.lastAt.IsZero() && time.Since(m.lastAt) < within {
+		r := m.last
+		m.mu.Unlock()
+		return r
+	}
+	m.mu.Unlock()
+	return m.read(ctx)
+}
+
 func (m *Method) readWith(ctx context.Context, c CLI, err error) reading {
 	if err != nil {
 		return troubled("", notInstalled(err))
@@ -84,9 +128,23 @@ func (m *Method) readWith(ctx context.Context, c CLI, err error) reading {
 func (m *Method) seconds() int { return int(m.limit.Seconds()) }
 
 func (m *Method) Status(ctx context.Context) management.NetworkMethod {
-	r := m.read(ctx)
+	return m.statusOf(m.read(ctx))
+}
+
+func (m *Method) RecentStatus(ctx context.Context, within time.Duration) management.NetworkMethod {
+	return m.statusOf(m.readRecent(ctx, within))
+}
+
+func (m *Method) statusOf(r reading) management.NetworkMethod {
 	detail, _ := json.Marshal(r.detail)
-	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: r.notes, Addresses: m.addresses(r), Detail: detail}
+	share := m.currentShare()
+	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: slices.Clone(r.notes), Addresses: m.addresses(r), Share: &share, Detail: detail}
+	if share.State == management.ShareOn && share.URL != "" && r.state == management.TailscaleRunning {
+		s.Addresses = append([]management.NetworkAddress{{URL: share.URL, Kind: management.AddressTailnet}}, s.Addresses...)
+		if !seesDevicesBehindServe() {
+			s.Notes = append(s.Notes, devicesAtLoopback())
+		}
+	}
 	for _, p := range r.peers {
 		addrs := []string{}
 		if p.DNSName != "" {

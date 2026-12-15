@@ -57,8 +57,10 @@ type finder struct {
 	places   []string
 }
 
+var installPlaces = knownPlaces
+
 func Find(getenv func(string) string) (CLI, error) {
-	return finder{getenv: getenv, lookPath: exec.LookPath, places: knownPlaces(runtime.GOOS, getenv)}.find()
+	return finder{getenv: getenv, lookPath: exec.LookPath, places: installPlaces(runtime.GOOS, getenv)}.find()
 }
 
 func (f finder) find() (CLI, error) {

@@ -60,6 +60,22 @@ func noAccess() *Problem {
 		Fix:     "run pluxy as a user that can open tailscaled's socket; in containers, share the socket's folder and run both as the same user"}
 }
 
+func needsOperator() *Problem {
+	p := &Problem{Code: management.TailscaleProblemNeedsOperator,
+		Message: fmt.Sprintf("Tailscale on this computer lets only an administrator change what it shares, and pluxy runs as %s.", currentUser())}
+	if onLinux() {
+		p.Fix = "sudo tailscale set --operator=" + currentUser()
+	} else {
+		p.Fix = "run pluxy as an administrator of this computer"
+	}
+	return p
+}
+
+func devicesAtLoopback() Problem {
+	return Problem{Code: management.TailscaleProblemDevicesAtLoopback,
+		Message: "On this computer pluxy cannot tell which device comes through the share, so the home lists every device that does at 127.0.0.1, not at its tailnet address."}
+}
+
 func noAnswer(limitSeconds int) *Problem {
 	return &Problem{Code: management.TailscaleProblemNoAnswer,
 		Message: fmt.Sprintf("Tailscale did not answer within %d seconds.", limitSeconds),
@@ -160,6 +176,13 @@ func classify(r ran, what string, limitSeconds int) *Problem {
 }
 
 var terminalEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+func classifyChange(r ran, limitSeconds int) *Problem {
+	if !r.timedOut && strings.Contains(strings.ToLower(r.stderr), "access denied") {
+		return needsOperator()
+	}
+	return classify(r, "the change", limitSeconds)
+}
 
 func firstLine(s string) string {
 	for line := range strings.Lines(terminalEscape.ReplaceAllString(s, "")) {

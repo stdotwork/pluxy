@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -68,12 +70,14 @@ type Status struct {
 }
 
 type State struct {
-	Status     *Status     `json:"status,omitempty"`
-	StatusFail *Fail       `json:"status_fail,omitempty"`
-	StatusExit int         `json:"status_exit,omitempty"`
-	Serve      ServeConfig `json:"serve"`
-	ServeFail  *Fail       `json:"serve_fail,omitempty"`
-	HangMillis int         `json:"hang_ms,omitempty"`
+	Status              *Status     `json:"status,omitempty"`
+	StatusFail          *Fail       `json:"status_fail,omitempty"`
+	StatusExit          int         `json:"status_exit,omitempty"`
+	Serve               ServeConfig `json:"serve"`
+	ServeFail           *Fail       `json:"serve_fail,omitempty"`
+	WriteFail           *Fail       `json:"write_fail,omitempty"`
+	ReadsFailAfterWrite *Fail       `json:"reads_fail_after_write,omitempty"`
+	HangMillis          int         `json:"hang_ms,omitempty"`
 }
 
 func Running(host, tailnet string, https bool) *Status {
@@ -154,6 +158,15 @@ func (f *Fake) Set(st State) {
 	if err := Save(f.State, st); err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+func (f *Fake) Get() State {
+	f.t.Helper()
+	st, err := Load(f.State)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return st
 }
 
 func (f *Fake) Calls() [][]string {
@@ -248,6 +261,21 @@ func Run(args []string, statePath string, stdout, stderr io.Writer) int {
 			return fail(st.ServeFail)
 		}
 		return printJSON(stdout, st.Serve)
+	case len(args) > 0 && args[0] == "serve":
+		if st.WriteFail != nil {
+			return fail(st.WriteFail)
+		}
+		code := serve(&st, args[1:], stdout, stderr)
+		if code == 0 {
+			if st.ReadsFailAfterWrite != nil {
+				st.ServeFail, st.ReadsFailAfterWrite = st.ReadsFailAfterWrite, nil
+			}
+			if err := Save(statePath, st); err != nil {
+				fmt.Fprintln(stderr, "fake tailscale:", err)
+				return 2
+			}
+		}
+		return code
 	}
 	fmt.Fprintf(stderr, "fake tailscale: unknown command %q\n", strings.Join(args, " "))
 	return 2
@@ -260,4 +288,104 @@ func printJSON(w io.Writer, v any) int {
 	}
 	_, _ = w.Write(append(b, '\n'))
 	return 0
+}
+
+func dnsName(st *State) string {
+	if st.Status == nil || st.Status.Self == nil {
+		return ""
+	}
+	return strings.TrimSuffix(st.Status.Self.DNSName, ".")
+}
+
+func serve(st *State, args []string, stdout, stderr io.Writer) int {
+	var scheme, port, path, target string
+	bg, off := false, false
+	for _, a := range args {
+		switch {
+		case a == "--bg":
+			bg = true
+		case strings.HasPrefix(a, "--http="):
+			scheme, port = "http", strings.TrimPrefix(a, "--http=")
+		case strings.HasPrefix(a, "--https="):
+			scheme, port = "https", strings.TrimPrefix(a, "--https=")
+		case strings.HasPrefix(a, "--set-path="):
+			path = strings.TrimPrefix(a, "--set-path=")
+		case a == "off":
+			off = true
+		case strings.HasPrefix(a, "-"):
+			fmt.Fprintf(stderr, "fake tailscale: flag %s is not faked\n", a)
+			return 2
+		default:
+			target = a
+		}
+	}
+	if _, err := strconv.Atoi(port); err != nil || scheme == "" {
+		fmt.Fprintln(stderr, "error: a --http or --https port is needed")
+		return 1
+	}
+	key := dnsName(st) + ":" + port
+	if off {
+		web, ok := st.Serve.Web[key]
+		if !ok {
+			fmt.Fprintln(stderr, "error: failed to remove web serve: handler does not exist")
+			return 1
+		}
+		if path == "" {
+			web.Handlers = nil
+		} else {
+			if _, ok := web.Handlers[path]; !ok {
+				fmt.Fprintln(stderr, "error: failed to remove web serve: handler does not exist")
+				return 1
+			}
+			delete(web.Handlers, path)
+		}
+		if len(web.Handlers) == 0 {
+			delete(st.Serve.Web, key)
+			delete(st.Serve.TCP, port)
+		} else {
+			st.Serve.Web[key] = web
+		}
+		return 0
+	}
+	if !bg {
+		fmt.Fprintln(stderr, "fake tailscale: only --bg serving is faked")
+		return 2
+	}
+	if !proxiesToLoopback(target) {
+		fmt.Fprintln(stderr, "error: failed apply web serve: only localhost or 127.0.0.1 proxies are currently supported")
+		return 1
+	}
+	if scheme == "https" && (st.Status == nil || len(st.Status.CertDomains) == 0) {
+		fmt.Fprintln(stderr, "error enabling https feature: HTTPS is not enabled for this tailnet")
+		return 1
+	}
+	if path == "" {
+		path = "/"
+	}
+	if st.Serve.TCP == nil {
+		st.Serve.TCP = map[string]TCP{}
+	}
+	if st.Serve.Web == nil {
+		st.Serve.Web = map[string]Web{}
+	}
+	st.Serve.TCP[port] = TCP{HTTP: scheme == "http", HTTPS: scheme == "https"}
+	web := st.Serve.Web[key]
+	if web.Handlers == nil {
+		web.Handlers = map[string]Handler{}
+	}
+	web.Handlers[path] = Handler{Proxy: target}
+	st.Serve.Web[key] = web
+	fmt.Fprintf(stdout, "Available within your tailnet:\n\n%s://%s/\n|-- proxy %s\n\nServe started and running in the background.\n", scheme, key, target)
+	return 0
+}
+
+func proxiesToLoopback(target string) bool {
+	if _, err := strconv.Atoi(target); err == nil {
+		return true
+	}
+	if !strings.Contains(target, "://") {
+		target = "http://" + target
+	}
+	u, err := url.Parse(target)
+	return err == nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
 }

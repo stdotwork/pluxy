@@ -174,7 +174,7 @@ func runDevicesAdd(x *invocation) error {
 			}
 		case l.Why != "":
 			x.eprintf("warning: %s\n", noAddressWarning(l.Why))
-			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet from the desktop app's Sharing page\n", listenPort(x.target.url))
+			x.eprintf("to open this pluxy to other computers, run: pluxy settings set listen=0.0.0.0:%s (it says when pluxy restart is needed); or share it on your tailnet: pluxy network share tailscale (pluxy network shows each way in)\n", listenPort(x.target.url))
 		default:
 			x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
 		}

@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,6 +17,63 @@ func init() {
 		{"pluxy network", "how other computers can reach core: on the local network and through Tailscale, with what to fix for each"},
 		{"pluxy network status --json", "the same, as GET /network replies"},
 	}
+	commandExamples["network share"] = []example{{"pluxy network share tailscale", "serve core on your tailnet, at https://<this computer>.<tailnet>.ts.net when the tailnet has HTTPS certificates"}}
+	commandExamples["network unshare"] = []example{{"pluxy network unshare tailscale", "take core off the tailnet, leaving what else Tailscale serves as it is"}}
+}
+
+type networkRefusal struct {
+	err     error
+	problem management.NetworkProblem
+}
+
+func (e networkRefusal) Error() string { return e.err.Error() }
+func (e networkRefusal) Unwrap() error { return e.err }
+func (e networkRefusal) humanText() string {
+	if e.problem.Fix == "" {
+		return e.problem.Message
+	}
+	return e.problem.Message + "\nto fix: " + e.problem.Fix
+}
+
+func withNetworkFix(err error) error {
+	var ae *management.APIError
+	if !errors.As(err, &ae) {
+		return err
+	}
+	var body struct {
+		Error management.NetworkProblem `json:"error"`
+	}
+	if json.Unmarshal(ae.Body, &body) != nil || body.Error.Message == "" || body.Error.Fix == "" {
+		return err
+	}
+	return networkRefusal{err: err, problem: body.Error}
+}
+
+func runShare(x *invocation, method string) error {
+	var m management.NetworkMethod
+	return withNetworkFix(x.call(method, "/network/"+url.PathEscape(x.args[0])+"/share", nil, nil, &m, func() { printShare(x, m) }))
+}
+
+func printShare(x *invocation, m management.NetworkMethod) {
+	sh := m.Share
+	switch {
+	case sh == nil:
+		x.printf("%s does not share core\n", x.cell(m.Label))
+	case sh.State == management.ShareOn:
+		x.printf("core is shared through %s at %s (it forwards to %s)\n", x.cell(m.Label), x.cell(sh.URL), x.cell(sh.Target))
+		x.printf("devices link with: pluxy link %s\n", x.cell(sh.URL))
+		printNotes(x, m)
+	case sh.State == management.ShareTrouble:
+		x.printf("core's share through %s at %s is not working now\n", x.cell(m.Label), x.cell(sh.URL))
+		if p := sh.Problem; p != nil {
+			x.eprintf("warning: %s\n", x.errCell(p.Message))
+			if p.Fix != "" {
+				x.eprintf("to fix: %s\n", x.errCell(p.Fix))
+			}
+		}
+	default:
+		x.printf("core is not shared through %s\n", x.cell(m.Label))
+	}
 }
 
 func networkCommands() []command {
@@ -25,6 +84,12 @@ func networkCommands() []command {
 				var s management.NetworkStatus
 				return x.call(http.MethodGet, "/network", nil, nil, &s, func() { printNetworkStatus(x, s) })
 			}},
+		{words: "network share", args: []string{"method"}, routes: []string{"POST /network/{method}/share"},
+			summary: "share core through a network method, so other computers on it reach core while core keeps listening only on this computer; tailscale serves it with tailscale serve, never Funnel: over https on port 443 when the tailnet has HTTPS certificates (8443 when something else has 443), else plain http on port 80 (or 8080), and puts the share back when it goes missing, until pluxy network unshare tailscale",
+			run:     func(x *invocation) error { return runShare(x, http.MethodPost) }},
+		{words: "network unshare", args: []string{"method"}, routes: []string{"DELETE /network/{method}/share"},
+			summary: "stop sharing core through a network method; tailscale removes only the route pluxy set up, and leaves what else Tailscale serves as it is",
+			run:     func(x *invocation) error { return runShare(x, http.MethodDelete) }},
 	}
 }
 
@@ -107,12 +172,29 @@ func printNetworkMethod(x *invocation, m management.NetworkMethod) {
 		}
 		x.printf("%s%s (%s)\n", lead, x.cell(a.URL), addressKindName(a.Kind))
 	}
+	if sh := m.Share; sh != nil && sh.State != management.ShareOff {
+		state := "works"
+		if sh.State == management.ShareTrouble {
+			state = "not working now"
+		}
+		x.printf("  core is shared at %s, forwarded to %s: %s\n", x.cell(sh.URL), x.cell(sh.Target), state)
+		if p := sh.Problem; p != nil {
+			x.eprintf("warning: %s share: %s\n", x.errCell(m.Label), x.errCell(p.Message))
+			if p.Fix != "" {
+				x.eprintf("to fix: %s\n", x.errCell(p.Fix))
+			}
+		}
+	}
 	if p := m.Problem; p != nil {
 		x.eprintf("warning: %s: %s\n", x.errCell(m.Label), x.errCell(p.Message))
 		if p.Fix != "" {
 			x.eprintf("to fix: %s\n", x.errCell(p.Fix))
 		}
 	}
+	printNotes(x, m)
+}
+
+func printNotes(x *invocation, m management.NetworkMethod) {
 	for _, n := range m.Notes {
 		x.eprintf("note: %s: %s\n", x.errCell(m.Label), x.errCell(n.Message))
 		if n.Fix != "" {

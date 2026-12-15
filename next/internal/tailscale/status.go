@@ -70,11 +70,12 @@ func backendState(s string) string {
 }
 
 type reading struct {
-	state   string
-	problem *Problem
-	notes   []Problem
-	detail  management.TailscaleDetail
-	peers   []management.TailscaleNode
+	state        string
+	problem      *Problem
+	notes        []Problem
+	serveProblem *Problem
+	detail       management.TailscaleDetail
+	peers        []management.TailscaleNode
 }
 
 func blank(program string) reading {
@@ -155,6 +156,7 @@ func (c CLI) read(ctx context.Context, limitSeconds int) reading {
 	routes, problem := c.serveRoutes(ctx, limitSeconds)
 	if problem != nil {
 		got.notes = append(got.notes, *problem)
+		got.serveProblem = problem
 	} else {
 		got.detail.Serve = routes
 	}

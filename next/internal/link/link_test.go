@@ -43,12 +43,17 @@ type pair struct {
 
 func newPair(t *testing.T) *pair {
 	t.Helper()
+	return newPairBehind(t, func(h http.Handler) http.Handler { return h })
+}
+
+func newPairBehind(t *testing.T, front func(http.Handler) http.Handler) *pair {
+	t.Helper()
 	p := &pair{homeDir: t.TempDir(), nodeDir: t.TempDir()}
 	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
 	p.serveHome()
-	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.srv = httptest.NewServer(front(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.serving.Load().ServeHTTP(w, r)
-	}))
+	})))
 	t.Cleanup(p.srv.Close)
 	t.Cleanup(func() { p.home.Stop() })
 	p.node = p.newNode(t)
@@ -973,3 +978,33 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 }
 
 func acceptAnyConfig(json.RawMessage) error { return nil }
+
+func TestAHomeBehindTailscaleServeListsEachDeviceAtItsTailnetAddress(t *testing.T) {
+	const device = "100.64.0.7"
+	for _, tc := range []struct {
+		name  string
+		owner uint32
+		want  string
+	}{
+		{"forwarded by root, as tailscaled is", 0, device},
+		{"forwarded by another user's program", 1000, "127.0.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPairBehind(t, func(h http.Handler) http.Handler {
+				owned := server.WithSocketOwner(func(peer, local netip.AddrPort) (uint32, bool) { return tc.owner, true }, h)
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					r.Header.Set("X-Forwarded-For", device)
+					owned.ServeHTTP(w, r)
+				})
+			})
+			s := p.link(t)
+			if got := list(t, p.home).Requests[0].Address; got != tc.want {
+				t.Fatalf("the link request comes from %s; want %s", got, tc.want)
+			}
+			p.approve(t, s.Match)
+			if got := list(t, p.home).Devices[0].Address; got != tc.want {
+				t.Fatalf("the device connects from %s; want %s", got, tc.want)
+			}
+		})
+	}
+}

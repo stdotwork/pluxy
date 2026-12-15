@@ -68,12 +68,14 @@ func TestLocalSaysWhatToFixWhenNoOtherComputerReachesCore(t *testing.T) {
 }
 
 type stub struct {
-	id string
-	s  management.NetworkMethod
+	id     string
+	direct bool
+	s      management.NetworkMethod
 }
 
 func (m stub) ID() string                                      { return m.id }
 func (m stub) Label() string                                   { return "Stub " + m.id }
+func (m stub) Direct() bool                                    { return m.direct }
 func (m stub) Status(context.Context) management.NetworkMethod { return m.s }
 func (m stub) Encrypts(context.Context, netip.Addr) bool       { return false }
 
@@ -94,5 +96,81 @@ func TestMethodsStatusKeepsTheOrderAndNamesEachMethod(t *testing.T) {
 	}
 	if _, ok := ms.Find("zerotier"); ok {
 		t.Fatal("found a method that is not there")
+	}
+}
+
+func tailnet(u string) management.NetworkAddress {
+	return management.NetworkAddress{URL: u, Kind: management.AddressTailnet}
+}
+
+func home(u string) management.NetworkAddress {
+	return management.NetworkAddress{URL: u, Kind: management.AddressHome}
+}
+
+func urls(h management.HomeAddresses) []string {
+	var out []string
+	for _, a := range h.Addresses {
+		out = append(out, a.URL)
+	}
+	return out
+}
+
+func TestForDevicesPutsAShareFirstThenEachKindWithTheMethodsOwnAddressesBeforeTheLocalOnes(t *testing.T) {
+	shared := &management.NetworkShare{State: management.ShareOn, URL: "https://home.tail.example"}
+	ms := Methods{
+		stub{id: management.NetworkLocal, direct: true, s: management.NetworkMethod{Addresses: []management.NetworkAddress{tailnet("http://100.64.0.1:7589"), home("http://192.168.1.5:7589")}}},
+		stub{id: management.NetworkTailscale, s: management.NetworkMethod{Share: shared, Addresses: []management.NetworkAddress{tailnet("https://home.tail.example"), tailnet("http://home.tail.example:7589"), tailnet("http://100.64.0.1:7589")}}},
+	}
+	got := ms.ForDevices(context.Background(), 0)
+	want := []string{"https://home.tail.example", "http://home.tail.example:7589", "http://100.64.0.1:7589", "http://192.168.1.5:7589"}
+	if !got.Reachable || got.Why != "" || !slices.Equal(urls(got), want) {
+		t.Fatalf("addresses %v reachable %v why %q; want %v", urls(got), got.Reachable, got.Why, want)
+	}
+}
+
+func TestForDevicesPutsAnyMethodsShareFirstWhateverItsKind(t *testing.T) {
+	ms := Methods{
+		stub{id: "lan", direct: true, s: management.NetworkMethod{Addresses: []management.NetworkAddress{home("http://192.168.1.5:7589")}}},
+		stub{id: "mesh", s: management.NetworkMethod{Addresses: []management.NetworkAddress{tailnet("http://100.64.0.1:7589")}}},
+		stub{id: "tunnel", s: management.NetworkMethod{
+			Share:     &management.NetworkShare{State: management.ShareOn, URL: "https://home.tunnel.example"},
+			Addresses: []management.NetworkAddress{{URL: "https://home.tunnel.example", Kind: management.AddressOther}},
+		}},
+	}
+	got := ms.ForDevices(context.Background(), 0)
+	want := []string{"https://home.tunnel.example", "http://100.64.0.1:7589", "http://192.168.1.5:7589"}
+	if !slices.Equal(urls(got), want) {
+		t.Fatalf("addresses %v; want the tunnel's share first: %v", urls(got), want)
+	}
+}
+
+func TestForDevicesKnowsTheDirectMethodByWhatItIsNotByItsID(t *testing.T) {
+	why := &management.NetworkProblem{Code: management.LocalLoopback}
+	ms := Methods{
+		stub{id: "lan", direct: true, s: management.NetworkMethod{Addresses: []management.NetworkAddress{tailnet("http://100.64.0.1:7589")}}},
+		stub{id: "mesh", s: management.NetworkMethod{Addresses: []management.NetworkAddress{tailnet("http://home.mesh:7589")}}},
+	}
+	got := ms.ForDevices(context.Background(), 0)
+	if want := []string{"http://home.mesh:7589", "http://100.64.0.1:7589"}; !slices.Equal(urls(got), want) {
+		t.Fatalf("addresses %v; want the direct method's after the other's of the same kind: %v", urls(got), want)
+	}
+	none := Methods{stub{id: "mesh", s: management.NetworkMethod{Problem: &management.NetworkProblem{Code: "mesh_down"}}}, stub{id: "lan", direct: true, s: management.NetworkMethod{Problem: why}}}
+	if got := none.ForDevices(context.Background(), 0); got.Reachable || got.Why != management.LocalLoopback {
+		t.Fatalf("%+v; want why from the direct method's problem", got)
+	}
+}
+
+func TestForDevicesSaysWhyFromTheLocalNetwork(t *testing.T) {
+	loopback := local("127.0.0.1:7589", false)
+	got := Methods{loopback, stub{id: management.NetworkTailscale}}.ForDevices(context.Background(), 0)
+	if got.Reachable || got.Why != management.WhyLoopback || got.Addresses == nil || len(got.Addresses) != 0 {
+		t.Fatalf("%+v; want no addresses and why loopback", got)
+	}
+	shared := Methods{loopback, stub{id: management.NetworkTailscale, s: management.NetworkMethod{
+		Share:     &management.NetworkShare{State: management.ShareOn, URL: "https://home.tail.example"},
+		Addresses: []management.NetworkAddress{tailnet("https://home.tail.example")},
+	}}}.ForDevices(context.Background(), 0)
+	if !shared.Reachable || shared.Why != "" || len(shared.Addresses) != 1 {
+		t.Fatalf("%+v; want the share alone", shared)
 	}
 }

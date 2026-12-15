@@ -92,9 +92,10 @@ func (s rawServe) routes(foreground bool, into []management.TailscaleRoute) []ma
 			if p, ok := hostPort(hp); !ok || p != port {
 				continue
 			}
+			host, _, _ := net.SplitHostPort(hp)
 			for path, h := range web.Handlers {
 				r := base
-				r.Path, r.Target = path, h.target()
+				r.Host, r.Path, r.Target = sameName(host), path, h.target()
 				into = append(into, r)
 				found = true
 			}
@@ -131,7 +132,7 @@ func parseServe(b []byte) ([]management.TailscaleRoute, bool) {
 			}
 			return -1
 		}
-		return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.Path, b.Path), strings.Compare(a.Target, b.Target))
+		return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.Host, b.Host), strings.Compare(a.Path, b.Path), strings.Compare(a.Target, b.Target))
 	})
 	return slices.CompactFunc(out, func(a, b management.TailscaleRoute) bool { return a == b }), true
 }
@@ -147,4 +148,16 @@ func (c CLI) serveRoutes(ctx context.Context, limitSeconds int) ([]management.Ta
 		return nil, unreadable(what)
 	}
 	return routes, nil
+}
+
+func sameName(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
+
+func forHost(routes []management.TailscaleRoute, host string) []management.TailscaleRoute {
+	var out []management.TailscaleRoute
+	for _, r := range routes {
+		if r.Host == "" || r.Host == sameName(host) {
+			out = append(out, r)
+		}
+	}
+	return out
 }

@@ -37,7 +37,12 @@ func envWith(program string) func(string) string {
 func fakeMethod(t *testing.T, st tailscaletest.State, listen string) (*Method, *tailscaletest.Fake) {
 	t.Helper()
 	f := tailscaletest.New(t, st)
-	return NewMethod(envWith(f.Program), func() (string, bool) { return listen, false }, true), f
+	return newMethod(t, envWith(f.Program), listen), f
+}
+
+func newMethod(t *testing.T, getenv func(string) string, listen string) *Method {
+	t.Helper()
+	return NewMethod(Options{Getenv: getenv, Listen: func() (string, bool) { return listen, false }, DualStack: true, ShareFile: filepath.Join(t.TempDir(), "tailscale-share.json"), Logf: t.Logf})
 }
 
 func status(t *testing.T, m *Method) (management.NetworkMethod, management.TailscaleDetail) {
@@ -90,7 +95,7 @@ func TestStatusOfARunningNodeListsItsTailnetPeersRoutesAndAddresses(t *testing.T
 			t.Fatalf("peer %d %+v; want %+v", i, p, w)
 		}
 	}
-	wantRoutes := []management.TailscaleRoute{{Port: 443, Scheme: "https", Path: "/", Target: "http://127.0.0.1:7589"}}
+	wantRoutes := []management.TailscaleRoute{{Port: 443, Scheme: "https", Host: "home.tail.example", Path: "/", Target: "http://127.0.0.1:7589"}}
 	if !slices.Equal(d.Serve, wantRoutes) {
 		t.Fatalf("serve %+v; want %+v", d.Serve, wantRoutes)
 	}
@@ -237,7 +242,7 @@ func TestAFindThatHangsIsCoveredByTheReadDeadline(t *testing.T) {
 		<-release
 		return ""
 	}
-	m := NewMethod(hangs, func() (string, bool) { return "127.0.0.1:7589", false }, true)
+	m := newMethod(t, hangs, "127.0.0.1:7589")
 	var wg sync.WaitGroup
 	problems := make([]*management.NetworkProblem, 3)
 	for i := range problems {
@@ -313,7 +318,7 @@ func TestAnAnswerLargerThanPluxyReadsIsNotARefusal(t *testing.T) {
 
 func TestStatusNamesTheProgramPluxyCannotRun(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "tailscale")
-	s, _ := status(t, NewMethod(envWith(missing), func() (string, bool) { return "127.0.0.1:7589", false }, true))
+	s, _ := status(t, newMethod(t, envWith(missing), "127.0.0.1:7589"))
 	if s.State != management.TailscaleNotInstalled || s.Problem == nil || !strings.Contains(s.Problem.Message, missing) || !strings.Contains(s.Problem.Fix, Env) {
 		t.Fatalf("state %q problem %+v", s.State, s.Problem)
 	}
@@ -326,7 +331,7 @@ func TestARelativeProgramIsNeverRun(t *testing.T) {
 	if !runnable(name) {
 		t.Fatalf("the test needs %s runnable in the current folder", name)
 	}
-	s, _ := status(t, NewMethod(envWith(name), func() (string, bool) { return "127.0.0.1:7589", false }, true))
+	s, _ := status(t, newMethod(t, envWith(name), "127.0.0.1:7589"))
 	if s.State != management.TailscaleNotInstalled || !strings.Contains(s.Problem.Message, Env+" names "+name) {
 		t.Fatalf("a relative %s gave state %q problem %+v", Env, s.State, s.Problem)
 	}
@@ -417,11 +422,11 @@ func TestServeRoutesReadEveryKindOfRoute(t *testing.T) {
 		t.Fatal("did not parse")
 	}
 	want := []management.TailscaleRoute{
-		{Port: 80, Scheme: "http", Path: "/", Target: "http://127.0.0.1:7001"},
-		{Port: 80, Scheme: "http", Path: "/x", Target: "http://127.0.0.1:7002"},
-		{Port: 443, Scheme: "https", Path: "/", Target: "http://127.0.0.1:3000", Funnel: true},
+		{Port: 80, Scheme: "http", Host: "home.tail.lab", Path: "/", Target: "http://127.0.0.1:7001"},
+		{Port: 80, Scheme: "http", Host: "home.tail.lab", Path: "/x", Target: "http://127.0.0.1:7002"},
+		{Port: 443, Scheme: "https", Host: "home.tail.lab", Path: "/", Target: "http://127.0.0.1:3000", Funnel: true},
 		{Port: 8080, Scheme: "tcp", Target: "127.0.0.1:7003"},
-		{Port: 8443, Scheme: "https", Path: "/", Target: "http://127.0.0.1:7589", Foreground: true},
+		{Port: 8443, Scheme: "https", Host: "home.tail.lab", Path: "/", Target: "http://127.0.0.1:7589", Foreground: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("routes\n got %+v\nwant %+v", got, want)

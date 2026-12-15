@@ -22,6 +22,8 @@ func (Local) ID() string { return management.NetworkLocal }
 
 func (Local) Label() string { return "Local network" }
 
+func (Local) Direct() bool { return true }
+
 func (Local) Encrypts(context.Context, netip.Addr) bool { return false }
 
 func (l Local) Status(context.Context) management.NetworkMethod {

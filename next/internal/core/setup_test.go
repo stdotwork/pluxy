@@ -41,6 +41,7 @@ func homeEnv(home string) map[string]string {
 		"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude"),
 		"APPDATA":           filepath.Join(home, "AppData", "Roaming"),
 		"LOCALAPPDATA":      filepath.Join(home, "AppData", "Local"),
+		"PLUXY_TAILSCALE":   filepath.Join(home, "no-tailscale"),
 	}
 }
 

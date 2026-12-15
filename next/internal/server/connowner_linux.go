@@ -15,6 +15,8 @@ import (
 
 const tcpEstablished = "01"
 
+func SeesBehindRootProxy() bool { return true }
+
 func connOwner(peer, local netip.AddrPort) (uint32, bool) {
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		b, err := private.ReadFile(table)
