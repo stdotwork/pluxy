@@ -22,6 +22,7 @@ import {
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -1843,4 +1844,26 @@ test("Refuse a request pluxy cannot pass on whole reads and sends drop_policy", 
   await flip(box(), false);
   await settle();
   expect(w.patches()).toContainEqual(expect.objectContaining({ drop_policy: "report" }));
+});
+
+test("on a device its home manages, Model names are shown turned off, naming the home, and Changes to requests stay open", async () => {
+  const schema = {
+    ...SETTINGS_SCHEMA,
+    settings: SETTINGS_SCHEMA.settings.map((s) =>
+      s.name.startsWith("extensions.<id>.") || s.name.startsWith("routing.") ? { ...s, home: "studio" } : s,
+    ),
+  };
+  const w = world({
+    packages: [{ id: "pluxy/claude", kinds: ["provider"] }],
+    answer: (c) =>
+      c.method === "GET" && c.path === "/settings/schema" ? { status: 200, body: schema } : undefined,
+  });
+  const { root } = await w.mount();
+  const claudeRow = rowByName(root, "Claude");
+  expect(isDisabled(must(all(claudeRow, "fieldset")[0]))).toBe(true);
+  expect(claudeRow.textContent).toContain("Managed on your home studio. Change it there.");
+  const prefixRow = rowByName(root, "Prefixed accounts answer only prefixed names");
+  expect(isDisabled(must(all(prefixRow, "fieldset")[0]))).toBe(true);
+  expect(prefixRow.textContent).toContain("Managed on your home studio. Change it there.");
+  expect(isDisabled(buttonByText(root, "Add a rule"))).toBe(false);
 });

@@ -33,7 +33,7 @@ func coreIDFrom(publicKey []byte) string {
 	return hex.EncodeToString(m.Sum(nil)[:16])
 }
 
-func (c *Core) startLink() {
+func (c *Core) openLink() {
 	version, _, _ := buildinfo.Get()
 	name, err := os.Hostname()
 	if err != nil || strings.TrimSpace(name) == "" {
@@ -42,7 +42,11 @@ func (c *Core) startLink() {
 	self := link.Self{CoreID: c.coreID, Name: name, Version: version, OS: runtime.GOOS}
 	dir := StateDir(c.opts.ConfigPath)
 	c.home = link.NewHome(filepath.Join(dir, devicesFile), self)
-	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self)
+	c.node = link.NewNode(filepath.Join(dir, homeLinkFile), filepath.Join(dir, linkEndedFile), self, checkHomeOwned)
+	c.takeHomeSettings(c.node.HomeSettings())
+}
+
+func (c *Core) startLink() {
 	c.home.SetIsNode(c.node.Busy)
 	c.node.SetIsHome(c.home.LinkBlocker)
 	c.home.OnLinkedChange(func(linked bool) {
@@ -55,6 +59,7 @@ func (c *Core) startLink() {
 	c.node.OnOnline(c.creds.AskAgain)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
+	c.node.OnSettings(c.homeSettingsChanged)
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
@@ -68,6 +73,11 @@ func (c *Core) startLink() {
 	go func() {
 		defer c.bgWG.Done()
 		c.lentProviders.run(c.bgCtx)
+	}()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.applyHomeSettings(c.bgCtx)
 	}()
 }
 

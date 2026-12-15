@@ -302,7 +302,7 @@ func (c *Core) moveSetting(ctx context.Context, m movedSetting, raw json.RawMess
 			}
 			return fresh
 		}); err != nil {
-			if _, offErr := c.SetEnabled(m.pkg, false); offErr != nil {
+			if _, offErr := c.setEnabledFromCore(m.pkg, false); offErr != nil {
 				return fmt.Errorf("writing the settings of package %s: %w; turning it off again: %v; %s stays in the config", m.pkg, err, offErr, m.key())
 			}
 			return fmt.Errorf("writing the settings of package %s: %w; it is turned off again, and %s stays in the config", m.pkg, err, m.key())
@@ -426,7 +426,7 @@ func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash strin
 	case installed && p.Enabled:
 		return false, nil
 	case installed:
-		if _, err := c.SetEnabled(m.pkg, true); err != nil {
+		if _, err := c.setEnabledFromCore(m.pkg, true); err != nil {
 			return false, fmt.Errorf("turning on package %s: %w; %s stays in the config", m.pkg, err, m.key())
 		}
 		log.Printf("config: turned on package %s to run %s", m.pkg, m.what)
@@ -436,7 +436,7 @@ func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash strin
 			m.key(), m.what, m.pkg, m.pkg)
 		return false, errMoveWaits
 	}
-	if _, err := c.Install(ctx, InstallRequest{ID: m.pkg, Registry: server.BundledRegistry, Enable: true}); err != nil {
+	if _, err := c.installPackage(ctx, InstallRequest{ID: m.pkg, Registry: server.BundledRegistry, Enable: true}, false); err != nil {
 		return false, fmt.Errorf("installing package %s from the bundled registry: %w; %s stays in the config until the package is installed (pluxy ext install %s)", m.pkg, err, m.key(), m.pkg)
 	}
 	log.Printf("config: installed package %s from the bundled registry to run %s", m.pkg, m.what)

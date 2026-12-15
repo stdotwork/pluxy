@@ -1,0 +1,210 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/link"
+	"github.com/stdotwork/pluxy/next/internal/manage/respond"
+	"github.com/stdotwork/pluxy/next/internal/packages"
+	"github.com/stdotwork/pluxy/next/internal/route"
+	"github.com/stdotwork/pluxy/next/internal/server"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+const homeSettingsWhy = "settings from the home"
+
+type homeOwned struct {
+	Routing    route.Config              `json:"routing"`
+	Extensions map[string]homeModelRules `json:"extensions,omitempty"`
+}
+
+type homeModelRules struct {
+	ModelAlias     []route.ModelAlias `json:"model_alias,omitempty"`
+	ExcludedModels []string           `json:"excluded_models,omitempty"`
+}
+
+func homeOwnedSetting(name string) bool {
+	return strings.HasPrefix(name, "routing.") || strings.HasPrefix(name, "extensions.<id>.")
+}
+
+func homeOwnedOf(cfg *server.Config) homeOwned {
+	out := homeOwned{Routing: cfg.Routing, Extensions: map[string]homeModelRules{}}
+	for id, x := range cfg.Extensions {
+		if len(x.ModelAlias) > 0 || len(x.ExcludedModels) > 0 {
+			out.Extensions[id] = homeModelRules{ModelAlias: x.ModelAlias, ExcludedModels: x.ExcludedModels}
+		}
+	}
+	return out
+}
+
+func checkHomeOwned(raw json.RawMessage) error {
+	_, err := parseHomeOwned(raw)
+	return err
+}
+
+func parseHomeOwned(raw json.RawMessage) (homeOwned, error) {
+	var o homeOwned
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return homeOwned{}, err
+	}
+	if err := o.Routing.Validate(); err != nil {
+		return homeOwned{}, err
+	}
+	for id, r := range o.Extensions {
+		if !host.ValidID(id) {
+			return homeOwned{}, fmt.Errorf("extensions: %q is not a package ID", id)
+		}
+		for i, a := range r.ModelAlias {
+			if strings.TrimSpace(a.Name) == "" || strings.TrimSpace(a.Alias) == "" {
+				return homeOwned{}, fmt.Errorf("extensions.%s.model_alias[%d] needs a name and an alias", id, i)
+			}
+		}
+	}
+	return o, nil
+}
+
+func (o homeOwned) apply(cfg *server.Config) {
+	cfg.Routing = o.Routing
+	extensions := make(map[string]server.ExtensionConfig, len(cfg.Extensions)+len(o.Extensions))
+	for id, x := range cfg.Extensions {
+		x.ModelAlias, x.ExcludedModels = nil, nil
+		extensions[id] = x
+	}
+	for _, id := range slices.Sorted(maps.Keys(o.Extensions)) {
+		x := extensions[id]
+		x.ID, x.ModelAlias, x.ExcludedModels = id, o.Extensions[id].ModelAlias, o.Extensions[id].ExcludedModels
+		extensions[id] = x
+	}
+	cfg.Extensions = extensions
+}
+
+func (c *Core) shareSettings() {
+	s := c.cur.Load()
+	if c.home == nil || s == nil {
+		return
+	}
+	raw, err := json.Marshal(homeOwnedOf(s.Config))
+	if err != nil {
+		log.Printf("error: link: the settings this home shares cannot be written: %v", err)
+		return
+	}
+	pkgs := []link.HomePackage{}
+	for _, p := range s.pkgs.Sorted() {
+		pkgs = append(pkgs, link.HomePackage{ID: p.ID, Enabled: p.Enabled})
+	}
+	c.home.ShareSettings(link.HomeSettings{Config: raw, Packages: pkgs})
+}
+
+func (c *Core) takeHomeSettings(s link.HomeSettings) bool {
+	var next *json.RawMessage
+	if len(s.Config) > 0 {
+		if _, err := parseHomeOwned(s.Config); err != nil {
+			log.Printf("error: link: the home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
+			return false
+		}
+		raw := slices.Clone(s.Config)
+		next = &raw
+	}
+	was := c.overlay.Swap(next)
+	return was != nil || next != nil
+}
+
+func (c *Core) homeSettingsChanged(s link.HomeSettings) {
+	if c.takeHomeSettings(s) {
+		select {
+		case c.homeApply <- struct{}{}:
+		default:
+		}
+	}
+	c.lentProviders.poke()
+}
+
+func (c *Core) applyHomeSettings(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.homeApply:
+		}
+		c.reloading.Lock()
+		err := c.transactAs("home", true, homeSettingsWhy, nil, nil, nil)
+		c.reloading.Unlock()
+		if err != nil {
+			log.Printf("error: link: the settings from the home could not be applied: %v", err)
+		}
+		c.publishLinkChange(management.EventLinkChanged)
+	}
+}
+
+func (c *Core) overlayHome(cfg *server.Config) {
+	raw := c.overlay.Load()
+	if raw == nil {
+		return
+	}
+	o, err := parseHomeOwned(*raw)
+	if err != nil {
+		log.Printf("error: link: the home's settings are not applied: %v", err)
+		return
+	}
+	o.apply(cfg)
+}
+
+func (c *Core) managedOnHome() string {
+	if home, linked := c.linkedHome(); linked {
+		return home
+	}
+	return ""
+}
+
+func refuseHomeSettingsEdit(home string, before, after *server.Config) error {
+	was, err := json.Marshal(homeOwnedOf(before))
+	if err != nil {
+		return err
+	}
+	now, err := json.Marshal(homeOwnedOf(after))
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(was, now) {
+		return nil
+	}
+	return &editError{http.StatusConflict, "conflict", fmt.Sprintf("routing, fallback chains and model names are managed on your home %s while this pluxy is linked to it: change them there", home)}
+}
+
+func (c *Core) homeOfPackage(id string) string {
+	home, linked := c.linkedHome()
+	if !linked {
+		return ""
+	}
+	for _, p := range c.node.HomeSettings().Packages {
+		if p.ID == id {
+			return home
+		}
+	}
+	return ""
+}
+
+func (c *Core) refuseHomePackage(id string) error {
+	if home := c.homeOfPackage(id); home != "" {
+		return fmt.Errorf("%w: %s is managed on your home %s while this pluxy is linked to it: change it there", packages.ErrConflict, id, home)
+	}
+	return nil
+}
+
+func (c *Core) refuseHomeOwned(w http.ResponseWriter, what string) bool {
+	home := c.managedOnHome()
+	if home == "" {
+		return false
+	}
+	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("%s is managed on your home %s while this pluxy is linked to it: change it there", what, home))
+	return true
+}

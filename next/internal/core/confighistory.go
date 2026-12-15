@@ -436,7 +436,7 @@ func (c *Core) handleConfigHistory(m *server.Management) {
 			if err != nil {
 				return nil, err
 			}
-			if err := c.refuseHomeKeyEdit(cur, out); err != nil {
+			if err := c.refuseHomeOwnedEdit(cur, out); err != nil {
 				return nil, err
 			}
 			changed = fileHash(out) != fileHash(cur)

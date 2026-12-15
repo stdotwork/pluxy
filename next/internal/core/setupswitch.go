@@ -330,7 +330,7 @@ func (c *Core) planSwitch(ctx context.Context, run *switchRun, st *switchState) 
 			continue
 		}
 		p.steps = append(p.steps, &switchStep{what: "install " + need.Pick, detail: need.Why, act: func(ctx context.Context, s *switchStep) error {
-			_, err := c.Install(ctx, InstallRequest{ID: need.Pick, Enable: true})
+			_, err := c.installPackage(ctx, InstallRequest{ID: need.Pick, Enable: true}, false)
 			if errors.Is(err, packages.ErrNotFound) {
 				s.skip, s.detail = true, unused
 				return nil

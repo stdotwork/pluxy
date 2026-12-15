@@ -139,6 +139,7 @@ type Package struct {
 	State         string         `json:"state"`
 	Error         string         `json:"error,omitempty"`
 	Update        string         `json:"update,omitempty"`
+	Home          string         `json:"home,omitempty"`
 }
 
 type PackageUpdate struct {
@@ -417,6 +418,7 @@ type Chain struct {
 
 type ChainsReply struct {
 	Chains []Chain `json:"chains"`
+	Home   string  `json:"home,omitempty"`
 }
 
 type ChainRequest struct {
@@ -675,6 +677,7 @@ type Setting struct {
 	Restart bool            `json:"restart,omitempty"`
 	About   string          `json:"about"`
 	YAML    string          `json:"yaml,omitempty"`
+	Home    string          `json:"home,omitempty"`
 }
 
 type SettingsSchema struct {

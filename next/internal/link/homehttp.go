@@ -176,19 +176,20 @@ func (c *homeConn) poke() {
 }
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
-	var sentLeases, sentKeys uint64
+	var sentLeases, sentKeys, sentSettings uint64
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-c.wake:
 		}
-		if shared, set, rev := h.sharing(); set && rev != sentKeys {
-			if err := c.send(ctx, keysMessage{Type: msgKeys, HomeKeys: shared}); err != nil {
-				c.end("")
-				return
-			}
-			sentKeys = rev
+		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysOut)
+		if err == nil {
+			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, settingsOut)
+		}
+		if err != nil {
+			c.end("")
+			return
 		}
 		accounts, keep, keys, rev := h.lending()
 		if accounts == nil || rev == sentLeases {

@@ -101,6 +101,7 @@ func (c *Core) view(s *snapshot, p packages.Installed) PackageView {
 		v.Previous = &prev
 	}
 	v.Update = c.offered(p)
+	v.Home = c.homeOfPackage(p.ID)
 	if d, ok := c.describe(p); ok {
 		v.Title, v.Summary, v.Kinds, v.Contributions = d.Title, d.Summary, d.Kinds, d.Contributions
 		v.Permissions, v.Settings, v.ReadsPrompt = d.Permissions, d.Settings, d.ReadsPrompt
@@ -194,6 +195,10 @@ func (c *Core) fetch(ctx context.Context, req packages.Request) (*packages.Stage
 }
 
 func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, error) {
+	return c.installPackage(ctx, req, true)
+}
+
+func (c *Core) installPackage(ctx context.Context, req InstallRequest, checkHome bool) (PackageView, error) {
 	src, err := manage.InstallSource(req)
 	if err != nil {
 		return PackageView{}, err
@@ -208,7 +213,7 @@ func (c *Core) Install(ctx context.Context, req InstallRequest) (PackageView, er
 	if err != nil {
 		return PackageView{}, err
 	}
-	return c.commit(staged, req)
+	return c.commit(staged, req, checkHome)
 }
 
 const (
@@ -251,11 +256,17 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	if err != nil {
 		return PackageView{}, err
 	}
-	return c.commit(staged, req)
+	return c.commit(staged, req, true)
 }
 
-func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView, error) {
+func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome bool) (PackageView, error) {
 	id := staged.ID
+	if checkHome {
+		if err := c.refuseHomePackage(id); err != nil {
+			staged.Discard()
+			return PackageView{}, err
+		}
+	}
 	old, had := c.cur.Load().pkgs[id]
 	if had && req.Trial && !old.Trial {
 		staged.Discard()
@@ -343,6 +354,9 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest) (PackageView,
 func (c *Core) Keep(id string) (PackageView, error) {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
+	if err := c.refuseHomePackage(id); err != nil {
+		return PackageView{}, err
+	}
 	trial, ok := c.cur.Load().pkgs[id]
 	if !ok {
 		return PackageView{}, fmt.Errorf("%w: package %s is not installed", packages.ErrNotFound, id)
@@ -378,6 +392,15 @@ func (c *Core) Keep(id string) (PackageView, error) {
 func (c *Core) SetEnabled(id string, enabled bool) (PackageView, error) {
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
+	if err := c.refuseHomePackage(id); err != nil {
+		return PackageView{}, err
+	}
+	return c.setEnabled(id, enabled)
+}
+
+func (c *Core) setEnabledFromCore(id string, enabled bool) (PackageView, error) {
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
 	return c.setEnabled(id, enabled)
 }
 
@@ -404,11 +427,20 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 }
 
 func (c *Core) RemovePackage(id string, onlyTrial bool) error {
+	return c.removePackage(id, onlyTrial, true)
+}
+
+func (c *Core) removePackage(id string, onlyTrial, checkHome bool) error {
 	if !host.ValidID(id) {
 		return fmt.Errorf("%w: %q is not publisher/name", manage.ErrInvalidID, id)
 	}
 	c.pkgOps.Lock()
 	defer c.pkgOps.Unlock()
+	if checkHome {
+		if err := c.refuseHomePackage(id); err != nil {
+			return err
+		}
+	}
 	p, ok := c.cur.Load().pkgs[id]
 	if !ok {
 		if !onlyTrial {

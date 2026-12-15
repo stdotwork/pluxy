@@ -564,7 +564,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			if err != nil {
 				return b, err
 			}
-			if err := c.refuseHomeKeyEdit(cur, b); err != nil {
+			if err := c.refuseHomeOwnedEdit(cur, b); err != nil {
 				return nil, err
 			}
 			b, newKey = c.withKeyHashed(b)
@@ -785,7 +785,15 @@ func (c *Core) handleConfig(m *server.Management) {
 	})
 
 	m.Handle("GET /settings/schema", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, settingsSchema())
+		schema := settingsSchema()
+		if home := c.managedOnHome(); home != "" {
+			for i, s := range schema.Settings {
+				if homeOwnedSetting(s.Name) {
+					schema.Settings[i].Home = home
+				}
+			}
+		}
+		respond.JSON(w, http.StatusOK, schema)
 	})
 
 	m.Handle("GET /settings", func(w http.ResponseWriter, r *http.Request) {
@@ -821,6 +829,11 @@ func (c *Core) handleConfig(m *server.Management) {
 		if err != nil {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), configdoc.ErrInvalid.Error()+": "))
 			return
+		}
+		for _, ch := range changes {
+			if ch.Setting != nil && homeOwnedSetting(ch.Setting.Name) && c.refuseHomeOwned(w, ch.Name()) {
+				return
+			}
 		}
 		want := ""
 		for i, ch := range changes {

@@ -19,13 +19,18 @@ import (
 func (c *Core) handleChains(m *server.Management) {
 	m.Handle("GET /chains", func(w http.ResponseWriter, r *http.Request) {
 		c.setLoadedETag(w)
-		respond.JSON(w, http.StatusOK, chainsReply(c.Config().Routing.Chains))
+		reply := chainsReply(c.Config().Routing.Chains)
+		reply.Home = c.managedOnHome()
+		respond.JSON(w, http.StatusOK, reply)
 	})
 
 	m.Handle("PUT /chains/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		var req management.ChainRequest
 		if !respond.ReadStrict(w, r, &req) {
+			return
+		}
+		if c.refuseHomeOwned(w, "the fallback chain "+name) {
 			return
 		}
 		if c.isYAML() {
@@ -74,6 +79,9 @@ func (c *Core) handleChains(m *server.Management) {
 
 	m.Handle("DELETE /chains/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
+		if c.refuseHomeOwned(w, "the fallback chain "+name) {
+			return
+		}
 		err := c.writeConfigFor(r, "removed the fallback chain "+name, c.edit(func(d *configdoc.Doc) error {
 			if d.YAML || !d.RemoveChain(name) {
 				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("there is no chain named %q", name)}

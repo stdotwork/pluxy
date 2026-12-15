@@ -534,7 +534,7 @@ func (c *Core) ApplySetup(ctx context.Context, picks []string, allowUnverified b
 		if i := slices.IndexFunc(consents, func(cn management.SetupConsent) bool { return cn.ID == id }); i >= 0 {
 			req.AllowUnverified, req.Version, req.ExpectSHA256 = true, consents[i].Version, consents[i].ExpectSHA256
 		}
-		v, err := c.Install(ctx, req)
+		v, err := c.installPackage(ctx, req, false)
 		if err != nil {
 			res := management.SetupApplyResult{
 				ID:     id,

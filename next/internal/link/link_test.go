@@ -64,7 +64,7 @@ func (p *pair) newNode(t *testing.T) *Node {
 }
 
 func newNodeIn(dir string, self Self) *Node {
-	return NewNode(filepath.Join(dir, "home-link.json"), filepath.Join(dir, "link-ended.json"), self)
+	return NewNode(filepath.Join(dir, "home-link.json"), filepath.Join(dir, "link-ended.json"), self, acceptAnyConfig)
 }
 
 func list(t *testing.T, h *Home) management.DevicesReply {
@@ -623,7 +623,7 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			n := NewNode(path, filepath.Join(filepath.Dir(path), "link-ended.json"), Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"})
+			n := NewNode(path, filepath.Join(filepath.Dir(path), "link-ended.json"), Self{CoreID: nodeID, Name: "laptop", Version: "1.0.1", OS: "darwin"}, acceptAnyConfig)
 			defer n.Stop()
 			n.Start()
 
@@ -970,3 +970,5 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 		})
 	}
 }
+
+func acceptAnyConfig(json.RawMessage) error { return nil }

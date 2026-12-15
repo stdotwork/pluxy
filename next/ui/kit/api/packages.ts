@@ -57,6 +57,7 @@ export interface Package {
   previous?: Previous | null;
   rolled_back?: RolledBack;
   update?: string;
+  home?: string;
 }
 
 export function quotaReaders(packages: readonly Pick<Package, "id" | "kinds">[]): ReadonlySet<string> {

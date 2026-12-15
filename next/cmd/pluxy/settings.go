@@ -148,6 +148,9 @@ func settingAboutLine(s management.Setting) string {
 	if s.Restart {
 		about += " Used after a restart."
 	}
+	if s.Home != "" {
+		about = "Managed on your home " + s.Home + ". " + about
+	}
 	return about
 }
 

@@ -743,3 +743,28 @@ test("Add from a link, folder or file opens the dialog, and what it adds opens t
   expect(place.hash).toBe("#/extensions/acme/folder-added");
   expect(dialogText(m.root)).toBe("");
 });
+
+test("an extension its home has is From your home in the list, is not offered its update, and the device's own are not marked", async () => {
+  const w = world({
+    packages: [
+      pkg("pluxy/claude", {
+        title: "Claude",
+        kinds: ["provider"],
+        tier: "bundled",
+        update: "1.5.0",
+        home: "Desk home",
+      }),
+      pkg("pluxy/codex", { title: "Codex", kinds: ["provider"], tier: "bundled" }),
+    ],
+    registries: [],
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  expect(hasGroup(m.root, "ext-updates")).toBe(false);
+  expect(withPart(rowOf(m.root, "pluxy/claude"), "state-chip").map((c) => c.textContent)).toEqual([
+    "From your home",
+    "On",
+  ]);
+  expect(hasButton(rowOf(m.root, "pluxy/claude"), "Update Claude to 1.5.0")).toBe(false);
+  expect(rowOf(m.root, "pluxy/claude").textContent).not.toContain("Update to 1.5.0");
+  expect(withPart(rowOf(m.root, "pluxy/codex"), "state-chip").map((c) => c.textContent)).toEqual(["On"]);
+});

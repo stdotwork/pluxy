@@ -96,7 +96,7 @@ func (c *Core) linkedHome() (string, bool) {
 	return c.homeName(), true
 }
 
-func (c *Core) refuseHomeKeyEdit(cur, next []byte) error {
+func (c *Core) refuseHomeOwnedEdit(cur, next []byte) error {
 	home, linked := c.linkedHome()
 	if !linked {
 		return nil
@@ -107,6 +107,9 @@ func (c *Core) refuseHomeKeyEdit(cur, next []byte) error {
 	}
 	after, err := server.ParseConfig(next, c.opts.ConfigPath)
 	if err != nil {
+		return err
+	}
+	if err := refuseHomeSettingsEdit(home, before, after); err != nil {
 		return err
 	}
 	hashes := func(cfg *server.Config) []string {
