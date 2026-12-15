@@ -145,6 +145,7 @@ func withoutAccountNames(ev protocol.Event) protocol.Event {
 	}
 	delete(fields, "name")
 	delete(fields, "account_name")
+	delete(fields, "device_name")
 	if ev.Type == management.EventAccountChanged {
 		delete(fields, "reason")
 	}
@@ -474,7 +475,7 @@ func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Er
 func usageRecord(e usage.Event) protocol.UsageRecord {
 	return protocol.UsageRecord{Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
 		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
-		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Device: e.Device, DeviceName: e.DeviceName, ClientIP: e.ClientIP,
+		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Device: e.Device, ClientIP: e.ClientIP,
 		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
 		Tokens: protocol.UsageTokens(e.Tokens), CostUSD: e.CostUSD, CostMissing: e.CostMissing, CostSource: e.CostSource, Price: usagePrice(e.Price)}
 }

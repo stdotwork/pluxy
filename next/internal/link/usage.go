@@ -27,6 +27,7 @@ const (
 	maxUsageBytes    = 48 << 10
 	MaxUsageBacklog  = 20000
 	usageResend      = time.Minute
+	compactSlack     = 256
 )
 
 type usageMessage struct {
@@ -43,6 +44,7 @@ type usageAck struct {
 type usagePosition struct {
 	HomeID string `json:"home_id"`
 	Acked  uint64 `json:"acked"`
+	Sent   uint64 `json:"sent"`
 }
 
 type queuedUsage struct {
@@ -60,12 +62,14 @@ type outbox struct {
 	mu       sync.Mutex
 	home     string
 	acked    uint64
+	sent     uint64
 	last     uint64
 	queue    []queuedUsage
 	lines    int
 	dropping bool
 	inFlight uint64
 	sentAt   time.Time
+	awaiting bool
 }
 
 func newOutbox(dir string) *outbox {
@@ -76,7 +80,7 @@ func newOutbox(dir string) *outbox {
 func (o *outbox) load(home string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.home, o.acked, o.last, o.queue, o.lines, o.inFlight = home, 0, 0, nil, 0, 0
+	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight = home, 0, 0, 0, nil, 0, 0
 	p, found, err := o.pos.load()
 	if err != nil {
 		log.Printf("error: link: %s cannot be read, so the usage records this device has not sent its home yet are sent again: %v", o.pos.path, err)
@@ -88,11 +92,9 @@ func (o *outbox) load(home string) {
 		}
 		found, p = false, usagePosition{}
 	}
-	o.acked, o.last = p.Acked, p.Acked
+	o.acked, o.sent, o.last = p.Acked, p.Sent, p.Acked
 	if !found {
-		if err := o.pos.save(usagePosition{HomeID: home, Acked: o.acked}); err != nil {
-			log.Printf("error: %v", err)
-		}
+		o.savePosition()
 	}
 	f, err := private.Open(o.records)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -103,6 +105,7 @@ func (o *outbox) load(home string) {
 		return
 	}
 	defer f.Close()
+	trimmed := 0
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -112,6 +115,10 @@ func (o *outbox) load(home string) {
 			if json.Unmarshal(t, &q) == nil && q.Seq > o.last && len(q.Record) > 0 {
 				o.last = q.Seq
 				o.queue = append(o.queue, q)
+				if len(o.queue) > 2*o.most {
+					trimmed += len(o.queue) - o.most
+					o.queue = slices.Clone(o.queue[len(o.queue)-o.most:])
+				}
 			}
 		}
 		if err != nil {
@@ -119,8 +126,26 @@ func (o *outbox) load(home string) {
 		}
 	}
 	if over := len(o.queue) - o.most; over > 0 {
-		log.Printf("link: %d usage records waiting for the home are more than the %d a device keeps for it; the oldest %d are not sent, and stay in this device's usage", len(o.queue), o.most, over)
+		trimmed += over
 		o.queue = o.queue[over:]
+	}
+	if trimmed > 0 {
+		log.Printf("link: %d usage records waiting for the home are more than the %d a device keeps for it; the oldest %d are not sent, and stay in this device's usage", len(o.queue)+trimmed, o.most, trimmed)
+	}
+	if o.lines > len(o.queue) {
+		o.rewrite()
+	}
+}
+
+func (o *outbox) compact() {
+	if o.lines > 2*len(o.queue)+compactSlack {
+		o.rewrite()
+	}
+}
+
+func (o *outbox) savePosition() {
+	if err := o.pos.save(usagePosition{HomeID: o.home, Acked: o.acked, Sent: o.sent}); err != nil {
+		log.Printf("error: %v", err)
 	}
 }
 
@@ -152,6 +177,7 @@ func (o *outbox) add(build func() json.RawMessage) {
 		log.Printf("error: link: keeping a usage record for the home in %s: %v; it is sent while this pluxy runs, but not after a restart", o.records, err)
 	} else {
 		o.lines++
+		o.compact()
 	}
 	o.poke()
 }
@@ -165,7 +191,7 @@ func (o *outbox) poke() {
 
 func (o *outbox) online() {
 	o.mu.Lock()
-	o.inFlight = 0
+	o.inFlight, o.awaiting = 0, true
 	o.mu.Unlock()
 	o.poke()
 }
@@ -173,7 +199,7 @@ func (o *outbox) online() {
 func (o *outbox) batch() (usageMessage, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.home == "" || len(o.queue) == 0 || (o.inFlight != 0 && o.now().Sub(o.sentAt) < usageResend) {
+	if o.home == "" || o.awaiting || len(o.queue) == 0 || (o.inFlight != 0 && o.now().Sub(o.sentAt) < usageResend) {
 		return usageMessage{}, false
 	}
 	m := usageMessage{Type: msgUsage, Seq: o.queue[0].Seq}
@@ -186,6 +212,10 @@ func (o *outbox) batch() (usageMessage, bool) {
 		size += len(q.Record) + 1
 	}
 	o.inFlight, o.sentAt = m.Seq+uint64(len(m.Records))-1, o.now()
+	if o.inFlight > o.sent {
+		o.sent = o.inFlight
+		o.savePosition()
+	}
 	return m, true
 }
 
@@ -195,13 +225,20 @@ func (o *outbox) ack(seq uint64) {
 	if o.home == "" {
 		return
 	}
-	o.inFlight = 0
+	o.inFlight, o.awaiting = 0, false
 	switch {
-	case seq > o.last:
-		for i := range o.queue {
-			o.queue[i].Seq = seq + 1 + uint64(i)
+	case seq > o.sent:
+		var rest []queuedUsage
+		for _, q := range o.queue {
+			if q.Seq > o.sent {
+				rest = append(rest, q)
+			}
 		}
-		o.acked, o.last = seq, seq+uint64(len(o.queue))
+		for i := range rest {
+			rest[i].Seq = seq + 1 + uint64(i)
+		}
+		o.queue = rest
+		o.acked, o.sent, o.last = seq, seq, seq+uint64(len(rest))
 		o.rewrite()
 	case seq > o.acked:
 		o.acked = seq
@@ -213,16 +250,16 @@ func (o *outbox) ack(seq uint64) {
 		if len(o.queue) == 0 {
 			o.dropping = false
 		}
-		if len(o.queue) == 0 || o.lines > 2*len(o.queue)+256 {
+		if len(o.queue) == 0 {
 			o.rewrite()
+		} else {
+			o.compact()
 		}
 	default:
 		o.poke()
 		return
 	}
-	if err := o.pos.save(usagePosition{HomeID: o.home, Acked: o.acked}); err != nil {
-		log.Printf("error: %v", err)
-	}
+	o.savePosition()
 	o.poke()
 }
 
@@ -253,7 +290,7 @@ func (o *outbox) rewrite() {
 func (o *outbox) drop() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.home, o.acked, o.last, o.queue, o.lines, o.inFlight, o.dropping = "", 0, 0, nil, 0, 0, false
+	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.dropping = "", 0, 0, 0, nil, 0, 0, false
 	o.removeFiles()
 }
 
@@ -317,7 +354,7 @@ func (n *Node) sendUsage(ctx context.Context, p *peer) {
 	}
 }
 
-func (h *Home) OnUsage(f func(device, name string, records []json.RawMessage) error) {
+func (h *Home) OnUsage(f func(device, name string, records []json.RawMessage) (int, error)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onUsage = f
@@ -362,14 +399,21 @@ func (h *Home) takeUsage(ctx context.Context, c *homeConn, device string, m usag
 	if m.Seq > have+1 {
 		log.Printf("link: %s (%s) did not send %d usage records, which it dropped while this home was away", name, device, m.Seq-have-1)
 	}
-	fresh := m.Records[max(have+1, m.Seq)-m.Seq:]
-	if err := f(device, name, fresh); err != nil {
+	base := len(m.Records) - len(m.Records[max(have+1, m.Seq)-m.Seq:])
+	kept, err := f(device, name, m.Records[base:])
+	if err != nil {
 		log.Printf("error: link: the usage records %s (%s) sent were not stored, so it sends them again later: %v", name, device, err)
 		return nil
 	}
-	if err := h.setUsageSeq(device, last); err != nil {
-		log.Printf("error: link: %v", err)
-		return nil
+	upto := have
+	if kept = min(max(kept, 0), len(m.Records)-base); kept > 0 {
+		upto = m.Seq + uint64(base+kept) - 1
 	}
-	return c.send(ctx, usageAck{Type: msgUsageAck, Seq: last})
+	if upto > have {
+		if err := h.setUsageSeq(device, upto); err != nil {
+			log.Printf("error: link: %v", err)
+			return nil
+		}
+	}
+	return c.send(ctx, usageAck{Type: msgUsageAck, Seq: upto})
 }

@@ -101,27 +101,47 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 	}
 }
 
-func TestAHomeStoresItsDevicesUsageUnderItsOwnAccounts(t *testing.T) {
-	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
-	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices},
-		cred.Record{ID: "work", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}})
-	h := c.Management()
-	now := time.Now().UTC()
-	rec := func(s sharedUsage) json.RawMessage {
-		b, err := json.Marshal(s)
-		if err != nil {
-			t.Fatal(err)
+func publishLentIDs(t *testing.T, c *Core, public map[string]string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.lender.lentPublicIDs() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the lender never made its first pass")
 		}
-		return b
+		time.Sleep(time.Millisecond)
 	}
-	err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
-		rec(sharedUsage{Timestamp: now, Model: "m", Account: c.state.PublicID("work"), AccountName: "Work", LatencyMS: 5}),
-		rec(sharedUsage{Timestamp: now, Model: "m", Account: "acc_0badbeef", AccountName: "laptop's own"}),
-		rec(sharedUsage{Timestamp: now, Model: "m", LatencyMS: -1}),
-		json.RawMessage(`[1]`),
-	})
+	c.lender.mu.Lock()
+	defer c.lender.mu.Unlock()
+	c.lender.lent = public
+}
+
+func sharedRecord(t *testing.T, s sharedUsage) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return b
+}
+
+func TestAHomeStoresADevicesUsageUnderOnlyTheAccountsItLends(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices},
+		cred.Record{ID: "work", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k"}},
+		cred.Record{ID: "home-only", Extension: "test/ext", State: cred.StateActive, Credential: protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "k2"}})
+	publishLentIDs(t, c, map[string]string{c.state.PublicID("work"): "work"})
+	h := c.Management()
+	now := time.Now().UTC()
+	homeOnly := c.state.PublicID("home-only")
+	n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Account: c.state.PublicID("work"), AccountName: "Work", LatencyMS: 5}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Account: homeOnly, AccountName: "home's"}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Account: "acc_0badbeef", AccountName: "laptop's own"}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", LatencyMS: -1}),
+		json.RawMessage(`[1]`),
+	})
+	if err != nil || n != 5 {
+		t.Fatalf("takeDeviceUsage = %d, %v; want all five records handled", n, err)
 	}
 	c.usage.Add(usage.Event{Timestamp: now, Model: "m"})
 
@@ -130,10 +150,17 @@ func TestAHomeStoresItsDevicesUsageUnderItsOwnAccounts(t *testing.T) {
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &events) != nil {
 		t.Fatalf("GET /usage/events?device=laptop = %d (%s)", r.Code, r.Body)
 	}
-	if len(events.Events) != 2 || events.Events[0].Account != "work" || events.Events[1].Account != "acc_0badbeef" ||
-		events.Events[0].Device != laptopID || events.Events[0].DeviceName != "laptop" {
-		t.Fatalf("the device's events: %+v, want two, the first under the home's account work, tagged with the device", events.Events)
+	got := map[string]bool{}
+	for _, e := range events.Events {
+		if e.Device != laptopID || e.DeviceName != "laptop" {
+			t.Fatalf("event %+v is not tagged with the device", e)
+		}
+		got[e.Account] = true
 	}
+	if len(events.Events) != 3 || !got["work"] || !got[homeOnly] || !got["acc_0badbeef"] {
+		t.Fatalf("the device's accounts: %v (%d events), want work, the public ID of home-only as the device sent it, and acc_0badbeef", got, len(events.Events))
+	}
+
 	var own management.UsageEventsReply
 	r = manageCall(t, h, http.MethodGet, "/usage/events?device="+c.coreID, "")
 	if json.Unmarshal(r.Body.Bytes(), &own) != nil || len(own.Events) != 1 || own.Events[0].Device != "" {
@@ -145,8 +172,8 @@ func TestAHomeStoresItsDevicesUsageUnderItsOwnAccounts(t *testing.T) {
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
 		t.Fatalf("GET /usage?by=device = %d (%s)", r.Code, r.Body)
 	}
-	if sum.Requests != 3 || len(sum.Breakdown) != 1 || sum.Breakdown[0].Name != laptopID || sum.Breakdown[0].Label != "laptop" || sum.Breakdown[0].Requests != 2 {
-		t.Fatalf("usage by device: %d requests, breakdown %+v; want 3, with laptop's 2", sum.Requests, sum.Breakdown)
+	if sum.Requests != 4 || len(sum.Breakdown) != 1 || sum.Breakdown[0].Name != laptopID || sum.Breakdown[0].Label != "laptop" || sum.Breakdown[0].Requests != 3 {
+		t.Fatalf("usage by device: %d requests, breakdown %+v; want 4, with laptop's 3", sum.Requests, sum.Breakdown)
 	}
 
 	var l management.DevicesReply
@@ -154,7 +181,38 @@ func TestAHomeStoresItsDevicesUsageUnderItsOwnAccounts(t *testing.T) {
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &l) != nil || len(l.Devices) != 1 {
 		t.Fatalf("GET /devices = %d (%s)", r.Code, r.Body)
 	}
-	if got := l.Devices[0].Requests; got == nil || got.LastHour != 2 || got.Today != 2 {
-		t.Fatalf("the device's requests in GET /devices: %+v, want 2 in the last hour and today", got)
+	if got := l.Devices[0].Requests; got == nil || got.LastHour != 3 || got.Today != 3 {
+		t.Fatalf("the device's requests in GET /devices: %+v, want 3 in the last hour and today", got)
+	}
+}
+
+func TestADeviceRecordCannotBreakTheHomesUsage(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	h := c.Management()
+	now := time.Now().UTC()
+	huge, cheap := 1e300, 5.0
+	tokens := int64(9e18)
+	n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", CostUSD: &huge}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", Tokens: usage.Tokens{Input: &tokens}}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", LatencyMS: 1 << 50}),
+		sharedRecord(t, sharedUsage{Timestamp: now, Model: "m", CostUSD: &cheap}),
+	})
+	if err != nil || n != 4 {
+		t.Fatalf("takeDeviceUsage = %d, %v; want all four records handled", n, err)
+	}
+
+	var sum management.UsageReply
+	r := manageCall(t, h, http.MethodGet, "/usage?by=device", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage?by=device after the impossible records = %d (%s)", r.Code, r.Body)
+	}
+	if sum.Requests != 1 {
+		t.Fatalf("the usage has %d requests, want only the one valid record", sum.Requests)
+	}
+	r = manageCall(t, h, http.MethodGet, "/usage", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage after the impossible records = %d (%s)", r.Code, r.Body)
 	}
 }

@@ -58,7 +58,7 @@ type Home struct {
 	onLinked func(bool)
 	onAsk    func(device, account string)
 	onChange func()
-	onUsage  func(device, name string, records []json.RawMessage) error
+	onUsage  func(device, name string, records []json.RawMessage) (int, error)
 
 	ctx      context.Context
 	stop     context.CancelFunc

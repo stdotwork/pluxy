@@ -16,6 +16,9 @@ const (
 	sharedTextMost   = 256
 	usageNoticeEvery = 2 * time.Second
 	usageAheadMost   = 5 * time.Minute
+	usageLatencyMost = float64(24 * time.Hour / time.Millisecond)
+	usageCostMost    = 10000.0
+	usageTokensMost  = 1_000_000_000
 )
 
 type sharedUsage struct {
@@ -69,22 +72,12 @@ func (c *Core) shareUsage(e usage.Event) {
 	})
 }
 
-func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) error {
+func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (int, error) {
 	cfg := c.Config()
 	if !cfg.Usage.On() {
-		return nil
+		return len(records), nil
 	}
-	accounts := map[string]string{}
-	for _, r := range c.creds.Records() {
-		if r.Home == "" {
-			accounts[c.state.PublicID(r.ID)] = r.ID
-		}
-	}
-	if s := c.cur.Load(); s != nil {
-		for _, a := range s.Config.Accounts() {
-			accounts[c.state.PublicID(a.ID)] = a.ID
-		}
-	}
+	lent := c.lender.lentPublicIDs()
 	now := time.Now()
 	var oldest time.Time
 	if days := cfg.Usage.KeepDaysValue(); days > 0 {
@@ -92,7 +85,8 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) e
 		oldest = today.AddDate(0, 0, -(days - 1))
 	}
 	refused := 0
-	for _, raw := range records {
+	taken := len(records)
+	for i, raw := range records {
 		var s sharedUsage
 		if err := json.Unmarshal(raw, &s); err != nil {
 			refused++
@@ -106,18 +100,24 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) e
 		if !oldest.IsZero() && e.Timestamp.Before(oldest) {
 			continue
 		}
-		if id, ok := accounts[e.Account]; ok {
+		if id, ok := lent[e.Account]; ok {
 			e.Account = id
 		}
 		e.Device, e.DeviceName = device, name
-		c.usage.Add(e)
+		if _, kept := c.usage.Keep(e); !kept {
+			taken = i
+			break
+		}
 	}
 	if refused > 0 {
 		log.Printf("link: %d usage records from %s (%s) were not stored: they are not usage records this home reads", refused, name, device)
 	}
+	if taken < len(records) {
+		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: the write queue is full, and the rest are sent again", name, device, taken, len(records))
+	}
 	c.usage.Flush()
 	c.deviceUsageArrived()
-	return nil
+	return taken, nil
 }
 
 func (s sharedUsage) event(now time.Time) (usage.Event, error) {
@@ -126,9 +126,10 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		return usage.Event{}, errors.New("no time, or a time ahead of this home's clock")
 	case s.Model == "" && s.Endpoint == "":
 		return usage.Event{}, errors.New("neither a model nor an endpoint")
-	case s.LatencyMS < 0 || (s.TTFTMS != nil && *s.TTFTMS < 0) || (s.CostUSD != nil && *s.CostUSD < 0) || s.Status < 0 || s.Status > 999 ||
-		s.Attempts < 0 || s.ChainStep < 0 || negativeTokens(s.Tokens):
-		return usage.Event{}, errors.New("a negative or impossible number")
+	case !inRange(float64(s.LatencyMS), 0, usageLatencyMost) || (s.TTFTMS != nil && !inRange(float64(*s.TTFTMS), 0, usageLatencyMost)) ||
+		(s.CostUSD != nil && !inRange(*s.CostUSD, 0, usageCostMost)) || s.Status < 0 || s.Status > 999 ||
+		s.Attempts < 0 || s.ChainStep < 0 || impossibleTokens(s.Tokens):
+		return usage.Event{}, errors.New("a negative, non-finite or implausible number")
 	}
 	return usage.Event{ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
 		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
@@ -138,13 +139,17 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource)}, nil
 }
 
-func negativeTokens(t usage.Tokens) bool {
+func impossibleTokens(t usage.Tokens) bool {
 	for _, n := range []*int64{t.Input, t.Output, t.Reasoning, t.Cached, t.CacheWrite, t.CacheWrite1h, t.Total} {
-		if n != nil && *n < 0 {
+		if n != nil && (*n < 0 || *n > usageTokensMost) {
 			return true
 		}
 	}
 	return false
+}
+
+func inRange(v, lo, hi float64) bool {
+	return v >= lo && v <= hi
 }
 
 func sharedText(s string) string {

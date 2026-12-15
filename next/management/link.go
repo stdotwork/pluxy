@@ -40,7 +40,6 @@ type Device struct {
 	Requests *DeviceRequests `json:"requests,omitempty"`
 }
 
-// DeviceRequests counts the requests a device sent its home usage records of.
 type DeviceRequests struct {
 	LastHour int64 `json:"last_hour"`
 	Today    int64 `json:"today"`

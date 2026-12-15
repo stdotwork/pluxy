@@ -1457,7 +1457,7 @@ known price, and adds how many had none when only some did. Prices and how a cos
 | `--buckets <n>` | target number of time buckets for the series (default: core's, 30) |
 | `--by <value>` | breakdown to show: model, account, key, provider or device (default: model) |
 | `--client-key <value>` | only this client key ID |
-| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself |
+| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
@@ -1480,7 +1480,7 @@ the model, `-` when there is nothing to price.
 | `--after <seq>` | oldest first: only events with seq above this |
 | `--before <seq>` | newest first: only events with seq below this (0 or no value for the latest page) |
 | `--client-key <value>` | only this client key ID |
-| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself |
+| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
@@ -1504,7 +1504,7 @@ the file `pluxy usage import` reads back, for moving usage history to another co
 | --- | --- |
 | `--account <value>` | only this account |
 | `--client-key <value>` | only this client key ID |
-| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself |
+| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--format <value>` | csv, or jsonl for every kept record as JSON lines (default: csv) |

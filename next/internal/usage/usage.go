@@ -209,17 +209,28 @@ func (s *Store) OnAdd(f func(Event)) {
 }
 
 func (s *Store) Add(e Event) uint64 {
-	seq, added, f := s.add(e)
+	seq, added, f, _ := s.add(e, false)
 	if f != nil {
 		f(added)
 	}
 	return seq
 }
 
-func (s *Store) add(e Event) (uint64, Event, func(Event)) {
+func (s *Store) Keep(e Event) (uint64, bool) {
+	seq, added, f, ok := s.add(e, true)
+	if ok && f != nil {
+		f(added)
+	}
+	return seq, ok
+}
+
+func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
+	if keep && s.writeCh != nil && (s.closed || len(s.writeCh) == cap(s.writeCh)) {
+		return 0, e, nil, false
+	}
 	s.seq++
 	e.Seq = s.seq
 	e.recorded = s.now()
@@ -245,7 +256,7 @@ func (s *Store) add(e Event) (uint64, Event, func(Event)) {
 			s.dropped.Add(1)
 		}
 	}
-	return e.Seq, e, s.onAdd
+	return e.Seq, e, s.onAdd, true
 }
 
 func (s *Store) appendRing(e Event, countEviction bool) {

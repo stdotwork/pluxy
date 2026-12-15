@@ -25,6 +25,9 @@ func runUsage(x *invocation) error {
 	if x.opts.buckets < 0 {
 		return usageError{"--buckets must be 0 or greater (0 uses core's default)"}
 	}
+	if err := refuseAmbiguousDevice(x); err != nil {
+		return err
+	}
 	q := url.Values{}
 	for k, v := range map[string]string{
 		"since":    x.opts.since,
@@ -138,6 +141,9 @@ func runUsageEvents(x *invocation) error {
 	if x.opts.limit < 0 {
 		return usageError{"--limit must be 0 or greater (0 uses core's default of 100)"}
 	}
+	if err := refuseAmbiguousDevice(x); err != nil {
+		return err
+	}
 	q := url.Values{}
 	addUsageFilterQuery(q, x.opts)
 	for k, v := range map[string]string{
@@ -210,6 +216,30 @@ func runUsageEvents(x *invocation) error {
 
 const usageExportPage = 1000
 
+func refuseAmbiguousDevice(x *invocation) error {
+	key := strings.TrimSpace(x.opts.device)
+	if key == "" {
+		return nil
+	}
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	var ids []string
+	for _, d := range r.Devices {
+		if d.ID == key {
+			return nil
+		}
+		if strings.EqualFold(d.Name, key) {
+			ids = append(ids, d.ID)
+		}
+	}
+	if len(ids) > 1 {
+		return usageError{fmt.Sprintf("%d devices are named %q: pass one of their core IDs with --device: %s", len(ids), key, strings.Join(ids, ", "))}
+	}
+	return nil
+}
+
 func usageFilterFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.since, "since", "", "from this time (RFC 3339) or this long ago (such as 24h or 7d)")
 	fs.StringVar(&o.until, "until", "", "up to this time (RFC 3339)")
@@ -259,6 +289,9 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 		}
 		if x.json {
 			return usageError{"usage export writes CSV; for the recorded requests as JSON use pluxy usage events --json, or --format jsonl"}
+		}
+		if err := refuseAmbiguousDevice(x); err != nil {
+			return err
 		}
 		q := url.Values{"limit": {strconv.Itoa(usageExportPage)}}
 		addUsageFilterQuery(q, x.opts)

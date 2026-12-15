@@ -765,6 +765,7 @@ func TestTheHomeClosesOnAMessageOfTheWrongShape(t *testing.T) {
 			ws := dialAsDevice(t, newPair(t))
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
+			readHelloAck(t, ctx, ws)
 			if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
 				t.Fatal(err)
 			}

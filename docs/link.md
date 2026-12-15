@@ -125,7 +125,7 @@ side sends JSON messages:
 | `{"type": "providers.missing", "extensions"}` | device | the extensions (package IDs, `publisher/name`) of the accounts the home lends that the device does not run, whole: sent when the device connects with any missing, and again each time the list changes (an empty list once none is). The device sends at most 64, the first 64 in sorted order, and sends the latest list only, in order. The home drops any entry that is not a package ID, keeps at most 64, keeps the last list in `state/devices.json` with when it came (`missing_reported_at`), shows it as `missing_providers` of the device, offline too, and clears it when the device reports none or connects again (the device then reports what it lacks) |
 | `{"type": "lease.ask", "id"}` | device | the provider refused the lease of account `id`: the home renews that sign-in if it can (at most once every 30 seconds for an account) and sends its accounts again |
 | `{"type": "usage", "seq", "records"}` | device | usage records the home has not acknowledged, oldest first: at most 200, in at most 48 KiB. They are numbered `seq`, `seq`+1, and so on, in the order the device made them ([below](#usage-a-device-sends-its-home)) |
-| `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and right after `hello` when the home has any of the device's records |
+| `{"type": "usage.ack", "seq"}` | home | the home has stored every record of this device up to number `seq`. Sent after each `usage` message, and always right after `hello`: the device sends no `usage` until that first one comes ([below](#usage-a-device-sends-its-home)) |
 
 The device reconnects after a connection ends, waiting 1 second, then twice as long each time up
 to 60 seconds. When the home answers 401 or 404 to its token, the device reads the address's
@@ -346,10 +346,11 @@ fields, as [management-api.md](management-api.md#usage) describes them:
 | `tokens`, `cost_usd`, `cost_missing`, `cost_source` | the token counts and the cost as the device worked it out |
 
 The home stores each record in its own usage, tagged with the device: `device` (its core id) and
-`device_name` (the name it linked with). An account of the home's own (one it lends the device) is
-recorded under its account ID, as the home's own requests on it are; an account the device signed in
-to itself is recorded under that account's public ID. The home's own requests are this pluxy's: they
-have no `device`. `pluxy usage --by device`, `pluxy usage events --device <name>` and the
+`device_name` (the name it linked with). An account the home lends its devices is recorded under its
+account ID, as the home's own requests on it are, when the record carries the public ID the home gave
+it; every other account is recorded under the public ID the record carries, as the device sent it, so
+a device cannot write under an account of the home's that it was never lent, nor under one of the
+home's own sign-ins. The home's own requests are this pluxy's: they have no `device`. `pluxy usage --by device`, `pluxy usage events --device <name>` and the
 management API's `device` filter ([management-api.md](management-api.md#usage)) read them, and
 `pluxy device list` and `GET /devices` count each device's requests in the last hour and since
 midnight. The home stores no record while its own usage statistics are off (`usage.enabled`), and
@@ -358,19 +359,33 @@ off records nothing, so it sends nothing.
 
 The device numbers its records, appends each to `state/home-usage.jsonl`, and sends them in
 `usage` messages, one at a time: the next goes once the home acknowledges the last (`usage.ack`),
-or after a minute without an answer. The home stores the records, then notes the device's highest
-number in `state/devices.json`, then acknowledges it; a record numbered at or below that is skipped,
-so a batch sent again is stored once. The device keeps the number the home acknowledged in
-`state/home-usage.json` (readable by its owner only, mode 0600, with the home's core id) and drops
-the records up to it. While the home is away, and across restarts of either, the records wait in the
-file and are sent when the device connects again, each once. A device whose home says it already
-has a higher number than the device has made (a device restored from an older copy) numbers its
-waiting records after it.
+or after a minute without an answer. It sends none on a connection until the home's first
+acknowledgement, which comes right after `hello`. The device saves the highest number it has sent
+in `state/home-usage.json` before each batch goes out, with the number the home acknowledged
+(readable by its owner only, mode 0600, with the home's core id), and drops the records up to the
+acknowledged number.
+
+The home stores the records, then notes the device's highest number in `state/devices.json`, then
+acknowledges it. A record numbered at or below that number is skipped, so a batch sent again is not
+stored twice. A crash between the home's storing a batch and its noting the number, or between the
+device's acknowledgement and its saving the number, can store the batch at most once more after the
+crash. When the home's write queue is full, it stores the records up to the first it cannot keep and
+acknowledges only those; the device sends the rest again.
+
+While the home is away, and across restarts of either, the records wait in the file and are sent
+when the device connects again. A device restored from an older copy of its files may find the
+home's number above the highest number the restored file says it sent: the home has records of the
+device the restored file does not know. Then the records the restored file says were sent are taken
+as stored, and the records not yet sent are numbered after the home's number and sent again, so no
+record made after the restore is taken as stored.
 
 At most 20,000 records wait for the home. Past that, the oldest are dropped from what the device
 sends, and the device logs it once; they stay in the device's own usage, and the home logs how many
-it did not get. A record the home cannot read (not JSON, no time, a time more than 5 minutes ahead
-of its clock, neither a model nor an endpoint, a negative number) is not stored and is logged.
+it did not get. The file holds no more than about twice that many records (it is rewritten when it
+grows past that, and when a device starts), so it stays bounded. A record the home cannot read (not
+JSON, no time, a time more than 5 minutes ahead of its clock, neither a model nor an endpoint, a
+negative number, or a number past these bounds: latency or time to first token over 24 hours, a cost
+over $10,000 for one request, or a token count over 1,000,000,000) is not stored and is logged.
 
 When a device is unlinked, here or by the home, the records already on the home stay there: they
 are history, under the device's core id and the name it had. The device deletes its usage files,

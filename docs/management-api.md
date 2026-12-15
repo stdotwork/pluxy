@@ -1750,7 +1750,7 @@ Chains are kept in the JSON config.
 
 The read calls take these filters as query parameters: `since` (an RFC 3339 time, or a duration back from
 now such as `24h` or `7d`), `until` (an RFC 3339 time), `model`, `provider`, `account`, `key` (or
-`key_id`: a client key's `id`), `device` and `failed` (`true` or `false`). A bad value is 400 `invalid_request`.
+`key_id`: a client key's `id`), `failed` (`true` or `false`) and `device` (below). A bad value is 400 `invalid_request`.
 `device` keeps the requests a linked device served ([link.md](link.md#usage-a-device-sends-its-home)):
 a device's core id or name (a device no longer linked by the name its records carry), or this
 pluxy's own core id or name (`GET /link`) for the requests it served itself.

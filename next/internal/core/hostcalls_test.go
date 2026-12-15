@@ -331,6 +331,7 @@ func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	}
 	withoutName := e
 	withoutName.AccountName = ""
+	withoutName.DeviceName = ""
 	want, _ := json.Marshal(withoutName)
 	got, _ := json.Marshal(usageRecord(e))
 	if string(got) != string(want) {
@@ -617,6 +618,10 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 		if got := withoutAccountNames(ev); strings.Contains(string(got.Data), "jane@example.com") || !strings.Contains(string(got.Data), `"a"`) {
 			t.Errorf("%s reached a package as %s", ev.Type, got.Data)
 		}
+	}
+	dev := withoutAccountNames(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"device":"d","device_name":"Jane's laptop"}`)})
+	if strings.Contains(string(dev.Data), "device_name") || !strings.Contains(string(dev.Data), `"device":"d"`) {
+		t.Errorf("a device's name reached a package as %s, want the device's ID without its name", dev.Data)
 	}
 	if got := withoutAccountNames(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}); got.Data != nil {
 		t.Errorf("unreadable data reached a package as %s", got.Data)

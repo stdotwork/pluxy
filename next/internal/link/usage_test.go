@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/stdotwork/pluxy/next/internal/server"
@@ -24,20 +25,26 @@ type usageLog struct {
 	names   []string
 	records []string
 	fail    bool
+	limited bool
+	room    int
 }
 
-func (l *usageLog) take(device, name string, records []json.RawMessage) error {
+func (l *usageLog) take(device, name string, records []json.RawMessage) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.fail {
-		return fmt.Errorf("the usage store is closed")
+		return 0, fmt.Errorf("the usage store is closed")
 	}
-	for _, r := range records {
+	n := len(records)
+	if l.limited && n > l.room {
+		n = l.room
+	}
+	for _, r := range records[:n] {
 		l.devices = append(l.devices, device)
 		l.names = append(l.names, name)
 		l.records = append(l.records, string(r))
 	}
-	return nil
+	return n, nil
 }
 
 func (l *usageLog) got() []string {
@@ -157,6 +164,7 @@ func TestTheHomeStoresAResentBatchOnceAndAcknowledgesIt(t *testing.T) {
 	ws := dialAsDevice(t, p)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	readHelloAck(t, ctx, ws)
 	send := func(seq uint64, from, to int) uint64 {
 		t.Helper()
 		m := usageMessage{Type: msgUsage, Seq: seq}
@@ -222,6 +230,10 @@ func TestTheOutboxResendsWhatTheHomeHasNotAcknowledged(t *testing.T) {
 		t.Fatal("a second batch went out while the first waits for its acknowledgement")
 	}
 	o.online()
+	if _, ok := o.batch(); ok {
+		t.Fatal("a batch went out before the home answered the connection")
+	}
+	o.ack(0)
 	if m, ok := o.batch(); !ok || m.Seq != 1 || len(m.Records) != 3 {
 		t.Fatalf("after reconnecting: %+v %v, want the same batch again", m, ok)
 	}
@@ -233,6 +245,10 @@ func TestTheOutboxResendsWhatTheHomeHasNotAcknowledged(t *testing.T) {
 		t.Fatalf("after a restart: %+v %v, want only record 3, numbered 3", m, ok)
 	}
 	o.add(record(4))
+	o.ack(3)
+	if m, ok := o.batch(); !ok || m.Seq != 4 || len(m.Records) != 1 {
+		t.Fatalf("after the home has 3: %+v %v, want record 4, numbered 4", m, ok)
+	}
 	o.ack(4)
 	if _, ok := o.batch(); ok {
 		t.Fatal("a batch went out with everything acknowledged")
@@ -295,5 +311,135 @@ func TestADeviceWhoseHomeHasMoreRenumbersWhatItSends(t *testing.T) {
 	m, ok := o.batch()
 	if !ok || m.Seq != 11 || len(m.Records) != 2 {
 		t.Fatalf("after the home said it has up to 10: %+v %v, want the two records numbered from 11", m, ok)
+	}
+}
+
+func readHelloAck(t *testing.T, ctx context.Context, ws *websocket.Conn) {
+	t.Helper()
+	var ack usageAck
+	if err := wsjson.Read(ctx, ws, &ack); err != nil || ack.Type != msgUsageAck {
+		t.Fatalf("after hello the home answered %+v, %v; want its usage acknowledgement", ack, err)
+	}
+}
+
+func copyUsageFile(t *testing.T, from, to string) {
+	t.Helper()
+	b, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func countUsageLines(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(strings.Split(strings.TrimSpace(string(b)), "\n"))
+}
+
+func TestADeviceRestoredFromAnOlderCopySendsWhatItMadeAfterTheHomesNumber(t *testing.T) {
+	dir, backup := t.TempDir(), t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.online()
+	o.ack(0)
+	for n := 1; n <= 4; n++ {
+		o.add(record(n))
+	}
+	if m, ok := o.batch(); !ok || m.Seq != 1 || len(m.Records) != 4 {
+		t.Fatalf("first batch: %+v %v, want records 1 to 4", m, ok)
+	}
+	o.ack(2)
+	copyUsageFile(t, filepath.Join(dir, HomeUsageFile), filepath.Join(backup, HomeUsageFile))
+	copyUsageFile(t, filepath.Join(dir, HomeUsageRecords), filepath.Join(backup, HomeUsageRecords))
+
+	o.ack(4)
+	o.add(record(5))
+	if m, ok := o.batch(); !ok || m.Seq != 5 {
+		t.Fatalf("record 5: %+v %v, want it sent as 5", m, ok)
+	}
+	o.ack(5)
+
+	copyUsageFile(t, filepath.Join(backup, HomeUsageFile), filepath.Join(dir, HomeUsageFile))
+	copyUsageFile(t, filepath.Join(backup, HomeUsageRecords), filepath.Join(dir, HomeUsageRecords))
+	o = newOutbox(dir)
+	o.load(homeID)
+	o.online()
+	o.add(record(6))
+	if _, ok := o.batch(); ok {
+		t.Fatal("a batch went out before the home answered the connection")
+	}
+	o.ack(5)
+	if m, ok := o.batch(); !ok || m.Seq != 6 || len(m.Records) != 1 || string(m.Records[0]) != `{"n":6}` {
+		t.Fatalf("after the restore, the home has up to 5: %+v %v, want only record 6, numbered 6", m, ok)
+	}
+}
+
+func TestTheOutboxKeepsItsFileBounded(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.most = 10
+	o.load(homeID)
+	for n := 1; n <= 2000; n++ {
+		o.add(record(n))
+	}
+	if lines := countUsageLines(t, filepath.Join(dir, HomeUsageRecords)); lines > 2*o.most+compactSlack {
+		t.Fatalf("after 2000 records the file has %d lines, want at most %d", lines, 2*o.most+compactSlack)
+	}
+
+	o = newOutbox(dir)
+	o.most = 10
+	o.load(homeID)
+	if lines := countUsageLines(t, filepath.Join(dir, HomeUsageRecords)); lines != o.most {
+		t.Fatalf("loading the file left %d lines, want the %d it keeps", lines, o.most)
+	}
+	if m, ok := o.batch(); !ok || m.Seq != 1991 || len(m.Records) != 10 {
+		t.Fatalf("after load: %+v %v, want the newest ten from 1991", m, ok)
+	}
+}
+
+func TestTheHomeAcknowledgesOnlyWhatItStored(t *testing.T) {
+	p := newPair(t)
+	var got usageLog
+	got.limited, got.room = true, 2
+	p.home.OnUsage(got.take)
+	ws := dialAsDevice(t, p)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	readHelloAck(t, ctx, ws)
+	send := func(seq uint64, from, to int) uint64 {
+		t.Helper()
+		m := usageMessage{Type: msgUsage, Seq: seq}
+		for _, r := range records(from, to) {
+			m.Records = append(m.Records, json.RawMessage(r))
+		}
+		if err := wsjson.Write(ctx, ws, m); err != nil {
+			t.Fatal(err)
+		}
+		var ack usageAck
+		if err := wsjson.Read(ctx, ws, &ack); err != nil || ack.Type != msgUsageAck {
+			t.Fatalf("after a usage batch the home answered %+v, %v", ack, err)
+		}
+		return ack.Seq
+	}
+	if ack := send(1, 1, 3); ack != 2 {
+		t.Fatalf("a batch the home could only partly store: ack %d, want 2", ack)
+	}
+	got.mu.Lock()
+	got.limited = false
+	got.mu.Unlock()
+	if ack := send(3, 3, 3); ack != 3 {
+		t.Fatalf("the rest sent again: ack %d, want 3", ack)
+	}
+	if !slices.Equal(got.got(), records(1, 3)) {
+		t.Fatalf("the home stored %q, want each record once", got.got())
 	}
 }
