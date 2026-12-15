@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -104,9 +105,11 @@ type ResetCredit struct {
 }
 
 type Request struct {
+	Method string
 	Path   string
 	Header http.Header
 	Body   map[string]any
+	Raw    []byte
 }
 
 type Logged struct {
@@ -145,6 +148,11 @@ func Start() *Server {
 	mux.HandleFunc("POST /api/accounts/oauth/token", s.siwcToken)
 	mux.HandleFunc("POST /responses", s.responses)
 	mux.HandleFunc("POST /backend-api/codex/responses", s.responses)
+	mux.HandleFunc("POST /embeddings", s.openAIAPI)
+	mux.HandleFunc("POST /audio/speech", s.openAIAPI)
+	mux.HandleFunc("POST /audio/transcriptions", s.openAIAPI)
+	mux.HandleFunc("POST /files", s.openAIAPI)
+	mux.HandleFunc("GET /files/{id}/content", s.openAIAPI)
 	mux.HandleFunc("GET /models", s.models)
 	mux.HandleFunc("GET /backend-api/codex/models", s.models)
 	mux.HandleFunc("GET /backend-api/wham/usage", s.usage)
@@ -730,6 +738,47 @@ func compactionAsked(body map[string]any) bool {
 	return last["type"] == "compaction_trigger"
 }
 
+var (
+	SpeechAudio = []byte("ID3\x00\xff\xfecodextest-speech\x00")
+	FileContent = []byte("\x00\x01codextest-file\xff\xfe")
+)
+
+const (
+	FileID        = "file-codextest"
+	TranscribedAs = "hello from codextest"
+)
+
+func (s *Server) openAIAPI(w http.ResponseWriter, r *http.Request) {
+	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
+	raw, _ := io.ReadAll(r.Body)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	s.mu.Lock()
+	s.requests = append(s.requests, Request{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone(), Body: body, Raw: raw})
+	_, known := s.access[tok]
+	s.mu.Unlock()
+	if !known {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "Incorrect API key provided", "type": "invalid_request_error", "code": "invalid_api_key"}})
+		return
+	}
+	switch r.URL.Path {
+	case "/embeddings":
+		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "model": body["model"],
+			"data":  []any{map[string]any{"object": "embedding", "index": 0, "embedding": []float64{0.25, -0.5, 0.75}}},
+			"usage": map[string]any{"prompt_tokens": 4, "total_tokens": 4}})
+	case "/audio/speech":
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write(SpeechAudio)
+	case "/audio/transcriptions":
+		writeJSON(w, http.StatusOK, map[string]any{"text": TranscribedAs, "usage": map[string]any{"type": "tokens", "input_tokens": 6, "output_tokens": 3, "total_tokens": 9}})
+	case "/files":
+		writeJSON(w, http.StatusOK, map[string]any{"id": FileID, "object": "file", "bytes": len(raw), "purpose": "assistants"})
+	default:
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(FileContent)
+	}
+}
+
 func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	tok, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	s.mu.Lock()
@@ -758,8 +807,17 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"models": s.Catalog})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": []any{map[string]any{"id": "gpt-codextest", "object": "model", "owned_by": "codextest"}}})
+	data := []any{}
+	for _, id := range []string{"gpt-codextest", EmbeddingModel, SpeechModel} {
+		data = append(data, map[string]any{"id": id, "object": "model", "owned_by": "codextest"})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
+
+const (
+	EmbeddingModel = "text-embedding-codextest"
+	SpeechModel    = "gpt-codextest-tts"
+)
 
 func CatalogEntry(slug string, priority int) map[string]any {
 	levels := []any{}

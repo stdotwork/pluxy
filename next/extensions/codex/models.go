@@ -36,6 +36,7 @@ var (
 	nonTextModelWords    = []string{"audio", "babbage", "davinci", "embed", "embedding", "embeddings", "image", "moderation", "realtime", "sora", "transcribe", "tts", "whisper"}
 	nonTextModelPrefixes = []string{"dall-e-", "gpt-3.5-turbo-instruct", "gpt-live-"}
 	chatOnlyModelMarks   = []string{"-search-api", "-search-preview"}
+	endpointModelWords   = []string{"embed", "embedding", "embeddings", "transcribe", "tts", "whisper"}
 )
 
 var planModels = func() map[string][]protocol.Model {
@@ -204,8 +205,23 @@ func servedAsText(id string) bool {
 		slices.ContainsFunc(chatOnlyModelMarks, func(m string) bool { return strings.Contains(id, m) }) {
 		return false
 	}
-	words := strings.FieldsFunc(id, func(r rune) bool { return strings.ContainsRune("-_.:/", r) })
-	return !slices.ContainsFunc(words, func(w string) bool { return slices.Contains(nonTextModelWords, w) })
+	return !slices.ContainsFunc(modelWords(id), func(w string) bool { return slices.Contains(nonTextModelWords, w) })
+}
+
+func servedByEndpoint(id string) bool {
+	id = strings.ToLower(id)
+	if slices.ContainsFunc(nonTextModelPrefixes, func(p string) bool { return strings.HasPrefix(id, p) }) {
+		return false
+	}
+	words := modelWords(id)
+	return slices.ContainsFunc(words, func(w string) bool { return slices.Contains(endpointModelWords, w) }) &&
+		!slices.ContainsFunc(words, func(w string) bool {
+			return slices.Contains(nonTextModelWords, w) && !slices.Contains(endpointModelWords, w)
+		})
+}
+
+func modelWords(id string) []string {
+	return strings.FieldsFunc(id, func(r rune) bool { return strings.ContainsRune("-_.:/", r) })
 }
 
 func fetchAPIKeyModels(ctx context.Context, call sdk.ModelsCall, s settings, a account, builtin []protocol.Model) ([]protocol.Model, bool) {
@@ -228,7 +244,7 @@ func fetchAPIKeyModels(ctx context.Context, call sdk.ModelsCall, s settings, a a
 	)
 	for _, item := range payload.Data {
 		id := strings.TrimSpace(item.ID)
-		if id == "" || seen[id] || imageModel(id) == "" && !servedAsText(id) {
+		if id == "" || seen[id] || imageModel(id) == "" && !servedAsText(id) && !servedByEndpoint(id) {
 			continue
 		}
 		seen[id] = true

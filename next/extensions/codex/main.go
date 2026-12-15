@@ -37,7 +37,7 @@ func main() {
 		UseReset:        useReset,
 		Endpoint:        endpoint,
 		StoredResponses: apiKeyAccount,
-		EndpointFormats: []string{"codex.models", llm.FormatCodexAlphaSearch, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens},
+		EndpointFormats: []string{"codex.models", llm.FormatCodexAlphaSearch, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIEmbeddings, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST},
 		ModelLists:      []string{"codex.models"},
 		KeepsLiteOutput: true,
 		Catalogue:       &protocol.Catalogue{Providers: []string{"openai"}},

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/sdk"
 )
 
@@ -30,7 +31,7 @@ func videosTo(ctx context.Context, call sdk.Call, out bodySender, bw io.WriteClo
 		_ = json.Unmarshal(call.Request.Native.Body, &job)
 		id := job.RequestID
 		if id == "" || id == "." || id == ".." || strings.Contains(id, "/") {
-			return restRefused("the video retrieve call's request_id is empty or not one path segment")
+			return openaiapi.RESTRefused("the video retrieve call's request_id is empty or not one path segment")
 		}
 		in = llm.OpenAIREST{Method: http.MethodGet, Path: "videos/" + url.PathEscape(id)}
 	}

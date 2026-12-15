@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/protocol"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
@@ -48,6 +49,9 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return images(ctx, call, out, "/images/generations")
 	case llm.FormatOpenAIImagesEdits:
 		return images(ctx, call, out, "/images/edits")
+	case llm.FormatOpenAIEmbeddings, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions,
+		llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST:
+		return openAIAPI(ctx, call, openaiapi.StreamOut{Stream: out})
 	}
 	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 		Message: fmt.Sprintf("the Codex extension does not serve %q", format)}

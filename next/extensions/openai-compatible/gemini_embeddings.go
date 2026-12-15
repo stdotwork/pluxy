@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/geminiembed"
 	"github.com/stdotwork/pluxy/next/llm"
+	"github.com/stdotwork/pluxy/next/openaiapi"
 	"github.com/stdotwork/pluxy/next/sdk"
 	"github.com/stdotwork/pluxy/next/wirecase"
 )
@@ -103,7 +103,7 @@ func geminiEmbeddingsTo(ctx context.Context, call sdk.Call, out bodySender, form
 		}
 		resp, err := postBody(ctx, call, s, chat, key, "/embeddings", reqBody)
 		if err != nil {
-			return embeddingNotFound(err, call.Request.Model, "/embeddings")
+			return openaiapi.EmbeddingNotFound(err, call.Request.Model, "/embeddings")
 		}
 		raw, err := readEmbeddingReply(ctx, resp)
 		if err != nil {
@@ -174,7 +174,7 @@ func geminiEmbeddingsPassthrough(ctx context.Context, call sdk.Call, s settings,
 	path := "/models/" + url.PathEscape(model) + method
 	resp, err := postBody(ctx, call, s, wire, key, path, reqBody)
 	if err != nil {
-		return embeddingNotFound(err, call.Request.Model, path)
+		return openaiapi.EmbeddingNotFound(err, call.Request.Model, path)
 	}
 	raw, err := readEmbeddingReply(ctx, resp)
 	if err != nil {
@@ -517,15 +517,6 @@ func geminiPassthroughBody(raw []byte, rawMap map[string]json.RawMessage, model 
 
 func badEmbeddingRequest(message string) *llm.Error {
 	return &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest, Message: message}
-}
-
-func embeddingNotFound(err error, model, path string) error {
-	var e *llm.Error
-	if errors.As(err, &e) && e.Code == llm.CodeNotFound && e.Retryable {
-		return &llm.Error{Code: llm.CodeUnsupported, Status: http.StatusBadRequest, Scope: llm.ScopeCredential, Retryable: true,
-			Message: fmt.Sprintf("this account cannot embed with model %q (POST %s): %s", model, path, e.Message)}
-	}
-	return noEndpoint(err, "embeddings", path)
 }
 
 func unsupportedEmbeddingFeature(message string) *llm.Error {

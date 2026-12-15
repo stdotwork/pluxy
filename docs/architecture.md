@@ -24,6 +24,7 @@ folder is named.
 | `next/wirecase` | Case-insensitive checks of media types, auth schemes, URL schemes, hosts and header names |
 | `next/bounded` | `bounded.ReadAll`: reads a body up to a limit and reports a larger one |
 | `next/errclass` | `errclass.Class`: an error's class as data that code sets and checks, never matched in message text |
+| `next/openaiapi` | The forwarding of OpenAI's embeddings, audio and `openai.rest` calls that the `codex` (API keys) and `openai-compatible` extensions share: each passes its base URL, key header, client and error mapping |
 | `next/geminiembed` | The checks on Gemini embedContent shapes and the reply writer that the `gemini` and `openai-compatible` extensions share |
 | `next/span` | `span.FromMillis`: checks millisecond settings against `span.Max` (30 days) so huge or negative values do not wrap |
 | `next/secret` | `secret.Value`: a key or token that printing and logging show as `[redacted]` and that encoding refuses |
@@ -389,13 +390,19 @@ and a test fake beside it (see [Test fakes](#test-fakes)). Facts that hold acros
 - A Codex account's routing list is read from its upstream: a ChatGPT subscription's from the
   backend's `/models`, an API key's and a Sign in with ChatGPT account's from `GET /models` under
   its `base_url` (`https://api.openai.com/v1` by default). An API key's list keeps the ids whose name
-  does not mark a model the Responses API cannot serve as text (embeddings, speech, audio, realtime,
-  moderation, legacy completions, images, video, Chat Completions search), plus the image models the
-  extension serves. A Sign in with ChatGPT account's list is the account's ChatGPT catalog, keeping
+  does not mark a model the Responses API cannot serve as text (audio, realtime, moderation, legacy
+  completions, images, video, Chat Completions search), plus the image models the extension serves
+  and the upstream's embedding, speech and transcription models. A Sign in with ChatGPT account's list is the account's ChatGPT catalog, keeping
   the entries marked `"visibility": "list"` and no image models
   (`next/extensions/codex/models.go`). When the read fails, the list is the built-in
   `next/extensions/codex/models.json`. An account's `models` setting names
   the models itself instead.
+- A Codex account that signs in with an OpenAI API key also serves embeddings, speech,
+  transcriptions, translations and `openai.rest` (files, uploads, batches, stored responses) the
+  way an OpenAI-compatible account does: `next/openaiapi` holds that forwarding, and
+  both extensions call it with their own base URL, key header and error mapping
+  (`next/extensions/codex/openaiapi.go`). A ChatGPT subscription and a Sign in with ChatGPT account
+  refuse those formats with a retryable, credential-scoped `unsupported` error.
 
 ## Translation
 

@@ -1,4 +1,4 @@
-package main
+package openaiapi
 
 import (
 	"bytes"
@@ -8,21 +8,11 @@ import (
 
 	"github.com/stdotwork/pluxy/next/llm"
 	"github.com/stdotwork/pluxy/next/protocol"
-	"github.com/stdotwork/pluxy/next/sdk"
 )
 
-var maxUsageBody = protocol.MaxFrame
+var MaxUsageBody = protocol.MaxFrame
 
 const maxUsageRaw = 64 << 10
-
-type bodyOut interface {
-	bodySender
-	BodyWriter() io.WriteCloser
-}
-
-type streamOut struct{ *sdk.Stream }
-
-func (s streamOut) BodyWriter() io.WriteCloser { return s.Stream.BodyWriter() }
 
 type usageTap struct {
 	sse     bool
@@ -35,7 +25,7 @@ type usageTap struct {
 }
 
 func newUsageTap(sse bool) *usageTap {
-	return &usageTap{sse: sse, limit: maxUsageBody}
+	return &usageTap{sse: sse, limit: MaxUsageBody}
 }
 
 func (t *usageTap) Write(p []byte) (int, error) {
@@ -148,7 +138,7 @@ func endpointUsage(raw json.RawMessage) *llm.Usage {
 	return usage
 }
 
-func relayWithUsage(dst io.Writer, src io.Reader, sse bool) (*llm.Usage, error) {
+func RelayWithUsage(dst io.Writer, src io.Reader, sse bool) (*llm.Usage, error) {
 	tap := newUsageTap(sse)
 	_, err := io.Copy(io.MultiWriter(dst, tap), src)
 	if err != nil {
