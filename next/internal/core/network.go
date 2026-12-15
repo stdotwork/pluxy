@@ -25,6 +25,7 @@ const (
 	addressesWithin    = 2 * time.Second
 	addressesReused    = 5 * time.Second
 	shareOptionsBytes  = 64 << 10
+	peersWithin        = 10 * time.Second
 )
 
 func (c *Core) networkListen() (string, bool) {
@@ -95,6 +96,12 @@ func (c *Core) handleNetwork(m *server.Management) {
 			respond.JSON(w, http.StatusOK, network.StatusOf(r.Context(), sharer))
 		}
 	}
+	m.Handle("GET /link/homes", func(w http.ResponseWriter, r *http.Request) {
+		if writeLinkError(w, c.node.CanLink(), "home") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, c.homesNearby(r.Context()))
+	})
 	m.Handle("POST /network/{method}/share", func(w http.ResponseWriter, r *http.Request) {
 		share(w, r, func(s network.Sharer) error {
 			options, err := shareOptions(w, r)
@@ -155,4 +162,11 @@ func UnshareStopped(ctx context.Context, configPath string, getenv func(string) 
 		return errors.New(m.Label() + " cannot share core")
 	}
 	return s.Unshare(ctx)
+}
+
+func (c *Core) homesNearby(ctx context.Context) management.HomesNearby {
+	sctx, cancel := context.WithTimeout(ctx, peersWithin)
+	st := c.network.Status(sctx)
+	cancel()
+	return network.FindHomes(ctx, st, c.coreID, network.StandardProbing())
 }

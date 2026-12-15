@@ -323,8 +323,8 @@ func TestPlainHTTPStaysOffTheInternet(t *testing.T) {
 		"127.0.0.1": true, "::1": true, "192.168.1.20": true, "10.0.0.5": true, "100.101.102.103": true,
 		"fd7a:115c:a1e0::1": true, "fe80::1": true, "8.8.8.8": false, "2001:4860:4860::8888": false, "100.128.0.1": false,
 	} {
-		if got := plainAllowed(netip.MustParseAddr(addr)); got != want {
-			t.Errorf("plainAllowed(%s) = %v, want %v", addr, got, want)
+		if got := PlainAllowed(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("PlainAllowed(%s) = %v, want %v", addr, got, want)
 		}
 	}
 	err := call(context.Background(), http.MethodGet, "http://8.8.8.8:7589"+WellKnown, "", nil, nil)

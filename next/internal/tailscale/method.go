@@ -147,7 +147,7 @@ func (m *Method) statusOf(r reading) management.NetworkMethod {
 	}
 	for _, p := range r.peers {
 		addrs := []string{}
-		if p.DNSName != "" {
+		if p.DNSName != "" && r.detail.MagicDNS {
 			addrs = append(addrs, p.DNSName)
 		}
 		s.Peers = append(s.Peers, management.NetworkPeer{Name: p.Name, Addresses: append(addrs, p.IPs...), Online: p.Online, OS: p.OS})

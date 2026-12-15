@@ -265,6 +265,23 @@ func (n *Node) Busy() bool {
 	return n.link != nil || n.attempt != nil
 }
 
+func (n *Node) CanLink() error {
+	if n.isHome != nil {
+		if err := n.isHome(); err != nil {
+			return err
+		}
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	switch {
+	case n.link != nil:
+		return ErrLinked
+	case n.attempt != nil:
+		return ErrWaiting
+	}
+	return nil
+}
+
 func (n *Node) Status() management.LinkStatus {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -321,7 +338,7 @@ func (n *Node) Link(ctx context.Context, address, name string) (management.LinkS
 		return fail(err)
 	}
 	switch {
-	case !validCoreID(d.CoreID):
+	case !ValidCoreID(d.CoreID):
 		return fail(&HomeError{Code: "unexpected", Message: fmt.Sprintf("%s did not answer as a pluxy home: its core id is malformed", addr)})
 	case d.CoreID == n.self.CoreID:
 		return fail(&HomeError{Code: "conflict", Message: "that address is this pluxy: link to the pluxy on another computer"})
@@ -767,7 +784,7 @@ func NormalizeAddress(s string) (string, error) {
 
 var errPlainPublic = errors.New("plain http goes only to this computer, a home network or a tailnet, as the link's token would cross the internet in clear: give the home's https:// address")
 
-func plainAllowed(a netip.Addr) bool {
+func PlainAllowed(a netip.Addr) bool {
 	a = a.Unmap()
 	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || tailnetV4.Contains(a)
 }
@@ -788,7 +805,7 @@ func newClient(plain bool) *http.Client {
 	if plain {
 		d.Control = func(_, hostport string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(hostport)
-			if err != nil || !plainAllowed(ap.Addr()) {
+			if err != nil || !PlainAllowed(ap.Addr()) {
 				return errPlainPublic
 			}
 			return nil

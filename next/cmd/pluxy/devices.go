@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,7 @@ func init() {
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
+		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
 		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer"},
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
@@ -71,8 +73,8 @@ func deviceCommands() []command {
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
-		{words: "link", args: []string{"home"}, routes: []string{"POST /link", "GET /link", "DELETE /link"},
-			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589): prints a match phrase to approve on the home, then waits until it is answered",
+		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link"},
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
@@ -301,8 +303,186 @@ func runDevicesRemove(x *invocation) error {
 }
 
 func runLink(x *invocation) error {
+	if len(x.args) > 0 && strings.TrimSpace(x.args[0]) != "" {
+		return linkTo(x, x.args[0])
+	}
+	if !x.prompts() {
+		return listHomes(x)
+	}
+	address, err := chooseHome(x, lineAsker(x))
+	if err != nil || address == "" {
+		return err
+	}
+	return linkTo(x, address)
+}
+
+func lineAsker(x *invocation) func(string) (string, error) {
+	r := bufio.NewReader(x.stdin)
+	return func(prompt string) (string, error) {
+		x.eprintf("%s", prompt)
+		line, err := r.ReadString('\n')
+		if err != nil && line == "" {
+			x.eprintf("\n")
+			return "", errors.New("standard input ended, so nothing was linked")
+		}
+		return strings.TrimSpace(line), nil
+	}
+}
+
+func findHomes(x *invocation) (management.HomesNearby, []byte, error) {
+	x.eprintf("looking for pluxy homes on the machines your networks see…\n")
+	var h management.HomesNearby
+	body, err := x.client.Call(x.ctx, http.MethodGet, "/link/homes", nil, nil, &h)
+	return h, body, err
+}
+
+func listHomes(x *invocation) error {
+	h, body, err := findHomes(x)
+	if err != nil {
+		return err
+	}
+	if x.json {
+		return x.writeBody(body)
+	}
+	if len(h.Homes) > 0 {
+		rows := [][]string{{"NAME", "MACHINE", "ADDRESS", "LINK REQUESTS", "FOUND THROUGH"}}
+		for _, home := range h.Homes {
+			rows = append(rows, []string{x.cell(home.Name), x.cell(home.Machine), home.Address, linkRequestsWord(home.Link), x.cell(home.MethodLabel)})
+		}
+		x.table(rows)
+	}
+	for _, line := range duplicateHomes(x, h.Homes) {
+		x.eprintf("%s\n", line)
+	}
+	sayHomesFound(x, h)
+	if len(h.Homes) > 0 {
+		x.eprintf("to link to one, run: pluxy link <address>\n")
+	}
+	return nil
+}
+
+func linkRequestsWord(l string) string {
+	if l == management.LinkOpen {
+		return "taken"
+	}
+	return "not taken now"
+}
+
+func sayHomesFound(x *invocation, h management.HomesNearby) {
+	if h.Note != nil {
+		x.eprintf("%s\n", x.errCell(h.Note.Message))
+		if h.Note.Fix != "" {
+			x.eprintf("to fix: %s\n", x.errCell(h.Note.Fix))
+		}
+		return
+	}
+	switch {
+	case !h.Complete && len(h.Homes) == 0:
+		x.eprintf("found no pluxy home on the %s pluxy looked at, of the %d online, and stopped there: to reach another one, give its address\n", countOf(h.Checked, "machine", "machines"), h.Online)
+	case !h.Complete:
+		x.eprintf("pluxy looked at %d of the %d machines online and stopped there: to reach another one, give its address\n", h.Checked, h.Online)
+	case len(h.Homes) == 0:
+		x.eprintf("found no pluxy home on the %s online\n", countOf(h.Online, "other machine", "other machines"))
+	}
+}
+
+func duplicateHomes(x *invocation, homes []management.HomeNearby) []string {
+	machines := map[string][]string{}
+	var order []string
+	for _, h := range homes {
+		if !h.DuplicateID {
+			continue
+		}
+		if _, ok := machines[h.CoreID]; !ok {
+			order = append(order, h.CoreID)
+		}
+		machines[h.CoreID] = append(machines[h.CoreID], x.errCell(h.Machine))
+	}
+	var out []string
+	for _, id := range order {
+		out = append(out, joinNames(machines[id])+" claim to be the same home: only one can be, so check which is yours before you link")
+	}
+	return out
+}
+
+func homeLine(x *invocation, h management.HomeNearby) string {
+	line := x.errCell(h.Name)
+	if h.Machine != "" && h.Machine != h.Name {
+		line += " on " + x.errCell(h.Machine)
+	}
+	line += " at " + h.Address + ", found through " + x.errCell(h.MethodLabel)
+	if h.Link != management.LinkOpen {
+		line += ", not taking link requests now"
+	}
+	if h.DuplicateID {
+		line += " (another machine claims to be this same home: check which is yours)"
+	}
+	return line
+}
+
+func chooseHome(x *invocation, ask func(string) (string, error)) (string, error) {
+	h, _, err := findHomes(x)
+	if err != nil {
+		return "", err
+	}
+	var open, closed []management.HomeNearby
+	for _, home := range h.Homes {
+		if home.Link == management.LinkOpen {
+			open = append(open, home)
+		} else {
+			closed = append(closed, home)
+		}
+	}
+	if len(h.Homes) == 0 {
+		sayHomesFound(x, h)
+		return "", notFoundError{"found no home to link to: give its address, as in pluxy link http://192.168.1.20:7589"}
+	}
+	for i, home := range open {
+		prefix := "  "
+		if len(open) > 1 {
+			prefix = fmt.Sprintf("  %d. ", i+1)
+		}
+		x.eprintf("%s%s\n", prefix, homeLine(x, home))
+	}
+	for _, home := range closed {
+		x.eprintf("  %s\n", homeLine(x, home))
+	}
+	sayHomesFound(x, h)
+	switch len(open) {
+	case 0:
+		return "", &management.APIError{Status: http.StatusConflict, Code: "link_closed",
+			Message: "no home found takes link requests now: run pluxy device add on your home, then pluxy link here again"}
+	case 1:
+		for {
+			a, err := ask(fmt.Sprintf("Link to %s? [Y/n]: ", x.errCell(open[0].Name)))
+			if err != nil {
+				return "", err
+			}
+			switch strings.ToLower(a) {
+			case "", "y", "yes":
+				return open[0].Address, nil
+			case "n", "no":
+				x.eprintf("nothing linked\n")
+				return "", nil
+			}
+			x.eprintf("Answer y or n.\n")
+		}
+	}
+	for {
+		a, err := ask(fmt.Sprintf("Which home? [1-%d]: ", len(open)))
+		if err != nil {
+			return "", err
+		}
+		if n, err := strconv.Atoi(a); err == nil && n >= 1 && n <= len(open) {
+			return open[n-1].Address, nil
+		}
+		x.eprintf("Answer a number from 1 to %d.\n", len(open))
+	}
+}
+
+func linkTo(x *invocation, address string) error {
 	var s management.LinkStatus
-	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: x.args[0], Name: x.opts.linkName}, &s)
+	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: address, Name: x.opts.linkName}, &s)
 	if err != nil {
 		return err
 	}

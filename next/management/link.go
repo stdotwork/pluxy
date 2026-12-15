@@ -210,3 +210,37 @@ type TakeOverReply struct {
 	Unlinked       bool     `json:"unlinked"`
 	HomeTold       bool     `json:"home_told"`
 }
+
+// HomesNearby is what GET /link/homes answers: the pluxy homes found on the machines the network
+// methods see. Online counts the machines online, Checked those looked at in full; Complete is
+// false when the search stopped at its time limit first. Note, when set, says why nothing could
+// be looked at and how to fix it.
+type HomesNearby struct {
+	Homes    []HomeNearby    `json:"homes"`
+	Online   int             `json:"online"`
+	Checked  int             `json:"checked"`
+	Complete bool            `json:"complete"`
+	Note     *NetworkProblem `json:"note,omitempty"`
+}
+
+// HomeNearby is one home found: its core id and name as its /.well-known/pluxy gives them, the
+// machine it runs on and that machine's OS as the network method names them, the address to link
+// to, Link "open" or "closed" as in Descriptor, and the method that found it. DuplicateID is true
+// when another machine found answers with the same core id: one of them copies the other, so
+// check which is the home before linking.
+type HomeNearby struct {
+	CoreID      string `json:"core_id"`
+	Name        string `json:"name"`
+	Machine     string `json:"machine"`
+	OS          string `json:"os,omitempty"`
+	Address     string `json:"address"`
+	Link        string `json:"link"`
+	Method      string `json:"method"`
+	MethodLabel string `json:"method_label"`
+	DuplicateID bool   `json:"duplicate_id"`
+}
+
+const (
+	HomesNoNetwork  = "no_network"
+	HomesNoMachines = "no_machines"
+)
