@@ -890,7 +890,7 @@ func (s *wsSocket) quotaStops(e *llm.Error) bool {
 	if !route.WaitCannotHelp(e) {
 		return false
 	}
-	if !e.QuotaResetsAt.IsZero() {
+	if !e.QuotaResetsAt.IsZero() || e.Exhausted.Until.IsZero() {
 		return true
 	}
 	if e.Status != http.StatusTooManyRequests || s.src == nil {
