@@ -379,8 +379,8 @@ test("standalone offers both choices; letting a device link shows the command wi
 test("the other addresses can be chosen, and the command follows the choice", async () => {
   const w = world({ devices: { ...standalone(), linking: { open: true, until: LATER } } });
   const m = await w.mount();
-  expect(m.text()).toContain("Tailnet 100.100.7.7");
-  expect(m.text()).toContain("Home network 192.168.1.20");
+  expect(m.text()).toContain("Tailnet 100.100.7.7:7589");
+  expect(m.text()).toContain("Home network 192.168.1.20:7589");
   const other = all(m.root, "input").find((i) => i.value === "http://192.168.1.20:7589");
   expect(other).toBeDefined();
   await act(async () => {
@@ -389,6 +389,27 @@ test("the other addresses can be chosen, and the command follows the choice", as
   await settle();
   expect(m.text()).toContain("pluxy link http://192.168.1.20:7589");
   expect(m.text()).not.toContain("pluxy link http://100.100.7.7:7589");
+});
+
+test("address tabs name the port unless it is the scheme's default, so two addresses differing in port read apart", async () => {
+  const addresses: DevicesReply["addresses"] = [
+    { url: "http://homebox.tail.lab:80", kind: "tailnet" },
+    { url: "http://homebox.tail.lab:37369", kind: "tailnet" },
+    { url: "https://homebox.tail.lab:443", kind: "tailnet" },
+    { url: "https://homebox.tail.lab:8443", kind: "other" },
+  ];
+  const w = world({ devices: { ...standalone(), addresses, linking: { open: true, until: LATER } } });
+  const m = await w.mount();
+  const labels = all(m.root, "label")
+    .map((l) => l.textContent)
+    .slice(0, addresses.length);
+  expect(labels).toEqual([
+    "Tailnet homebox.tail.lab",
+    "Tailnet homebox.tail.lab:37369",
+    "Tailnet homebox.tail.lab",
+    "Other homebox.tail.lab:8443",
+  ]);
+  expect(m.text()).toContain("pluxy link http://homebox.tail.lab:80");
 });
 
 test("a home that only listens on this computer warns, and points to Network and Sharing", async () => {

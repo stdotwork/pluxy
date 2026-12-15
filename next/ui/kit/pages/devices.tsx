@@ -368,7 +368,7 @@ function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
           label={t("addressChoice")}
           choices={props.addresses.map((a) => ({
             value: a.url,
-            label: `${kindName(a.kind)} ${new URL(a.url).hostname}`,
+            label: `${kindName(a.kind)} ${new URL(a.url).host}`,
           }))}
           value={shown.url}
           onChange={setChosen}
