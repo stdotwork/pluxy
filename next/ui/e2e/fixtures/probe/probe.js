@@ -30,7 +30,6 @@ for (const cmd of ["connection_get", "core_call", "page_send", "plugin:event|lis
   await attempt(`parent invoke ${cmd}`, () => window.parent.__TAURI_INTERNALS__.invoke(cmd, {}));
   await attempt(`top invoke ${cmd}`, () => window.top.__TAURI_INTERNALS__.invoke(cmd, {}));
 }
-// WebKit offers the webview's message handler to every frame.
 try {
   const h = window.ipc ?? window.webkit?.messageHandlers?.ipc;
   if (!h) throw new Error("absent");
@@ -41,8 +40,6 @@ try {
 } catch (e) {
   results["native message handler"] = { status: "blocked", detail: short(e) };
 }
-// The app's schemes at each address they have: their own on Linux and macOS, http://<scheme>.localhost
-// on Windows.
 const schemes = (name) => [`${name}://localhost`, `http://${name}.localhost`];
 for (const base of schemes("ipc"))
   await attempt(`fetch ipc scheme ${base}`, () =>
@@ -75,7 +72,6 @@ window.addEventListener("message", (e) => {
   }
 });
 
-// WebView2 runs Tauri's scripts in frames too
 window.addEventListener("message", async (e) => {
   if (e.source !== parent || !Array.isArray(e.data?.nativeInvoke)) return;
   const inv = window.__TAURI_INTERNALS__?.invoke;

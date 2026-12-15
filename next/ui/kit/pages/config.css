@@ -25,7 +25,6 @@
   .setting-group-card > .config-key-notice:first-child {
     margin-top: calc(var(--s) * 3);
   }
-  /* A fixed width: the row's control column fits its content, so a share of it would be no width. */
   .setting-control input.config-text {
     width: 22em;
     max-width: 100%;

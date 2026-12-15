@@ -1,6 +1,3 @@
-// Role names and variable names copied from T3 Code (commit 2a411317d9b7341547e5acb3e9bceb7e6195c5a2,
-// packages/shared/src/themePalettes.ts and apps/web/src/themePalette.ts, MIT License).
-
 import { type TokenName, tokenValueProblem } from "./contract";
 
 export const T3_COLOR_ROLES = [

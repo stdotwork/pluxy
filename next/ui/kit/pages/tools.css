@@ -535,7 +535,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  /* The text scrolls sideways inside its own box, never the page. */
   .tool-text {
     margin: 0;
     padding: calc(var(--s) * 3);

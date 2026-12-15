@@ -1,4 +1,3 @@
-/* Activity: the Requests and Usage tabs. */
 @layer kit {
   .activity {
     display: grid;
@@ -11,8 +10,6 @@
     min-width: 0;
   }
 
-  /* ---- Requests ---------------------------------------------------------------------------- */
-
   .activity-filters {
     display: flex;
     flex-wrap: wrap;
@@ -20,7 +17,6 @@
     gap: calc(var(--s) * 2) calc(var(--s) * 2);
   }
 
-  /* The two-choice control names itself to assistive technology; its choices say the rest. */
   .activity-filters .choices > .label,
   .usage-range .choices > .label {
     position: absolute;
@@ -601,8 +597,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* ---- Usage ------------------------------------------------------------------------------- */
-
   .usage-top {
     display: flex;
     flex-wrap: wrap;
@@ -735,7 +729,6 @@
     opacity: 0.7;
   }
 
-  /* The labels set colour as well as fill, so the contrast test reads the colour drawn. */
   .usage-chart .chart-label {
     color: var(--px-color-secondary-label);
     fill: currentColor;
@@ -869,8 +862,6 @@
     min-width: 0;
   }
 
-  /* The breakdown scrolls inside its frame on a narrow window. The edge that has more to see
-     fades out under a heavier line than the kit's hairline, so the cut is plain to see. */
   .usage-breakdown .table-frame::before,
   .usage-breakdown .table-frame::after {
     width: calc(var(--s) * 10);
@@ -890,8 +881,6 @@
     color: color-mix(in srgb, var(--px-color-danger) 75%, var(--px-color-text));
   }
 
-  /* A long name stays on one line, cut with an ellipsis (its title has all of it), so the table
-     keeps its rows one line high and scrolls inside its frame when the window is narrow. */
   .usage-name {
     display: block;
     max-width: 18em;

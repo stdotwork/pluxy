@@ -589,7 +589,6 @@ export function overflowSides(box: {
   scrollWidth: number;
   clientWidth: number;
 }): "start" | "end" | "both" | undefined {
-  // In a right-to-left page scrollLeft runs from 0 down to a negative number.
   const before = Math.abs(box.scrollLeft) > 1;
   const after = box.scrollWidth - box.clientWidth - Math.abs(box.scrollLeft) > 1;
   return before && after ? "both" : before ? "start" : after ? "end" : undefined;
@@ -633,8 +632,6 @@ export function MasterDetail(props: { list: ComponentChildren; detail?: Componen
 export function Detail(props: { title: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  // A layout effect: it runs in the same task as the click that opened the detail, before the
-  // person can move focus on.
   useLayoutEffect(() => {
     const from = document.activeElement;
     if (from instanceof HTMLElement && from !== document.body && !ref.current?.contains(from)) {
@@ -642,8 +639,6 @@ export function Detail(props: { title: string; onClose: () => void; children: Co
     }
     ref.current?.focus();
   }, [props.title]);
-  // A layout effect too: a passive one has not run yet when the detail closes straight away, and
-  // then its cleanup is never set.
   useLayoutEffect(
     () => () => {
       const at = document.activeElement;

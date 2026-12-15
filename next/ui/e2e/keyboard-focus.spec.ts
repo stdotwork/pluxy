@@ -176,8 +176,6 @@ test("closing Select's remove question returns focus to Remove…", async ({ pag
   await expect(del, `focus is on ${await focused(page)}`).toBeFocused();
 });
 
-// Focus may reach the browser's own controls (the document's body) when it leaves the first or last
-// control, which the platform does for any modal dialog.
 test("Tab and Shift+Tab never reach the page behind an open dialog", async ({ page }) => {
   await openAccount(page, "kb-one");
   await openMore(page);

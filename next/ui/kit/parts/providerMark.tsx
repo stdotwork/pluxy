@@ -6,7 +6,6 @@ interface Mark {
   paths: { d: string; dot?: boolean; evenOdd?: boolean }[];
 }
 
-// From Lobe Icons (github.com/lobehub/lobe-icons, @lobehub/icons-static-svg 1.106.0), MIT.
 const CLAUDE: Mark = {
   paths: [
     {

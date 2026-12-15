@@ -225,7 +225,6 @@ export function UsageChart(props: {
                 }}
                 role="img"
                 aria-label={text}
-                // Lowercase on SVG so Preact sets the real tabindex attribute rather than camelCase tabIndex.
                 tabindex={i === tabStop ? 0 : -1}
                 onMouseEnter={() => setShown(i)}
                 onFocus={() => {

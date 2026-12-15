@@ -7,7 +7,6 @@
     margin: 0;
   }
 
-  /* ---- a provider's mark (the shared part), larger on a tile ----------------------------------- */
   [data-part="provider-tile"] .provider-mark {
     width: 32px;
     height: 32px;
@@ -22,7 +21,6 @@
     font-size: var(--px-font-size);
   }
 
-  /* ---- step 1: the provider tiles ------------------------------------------------------------- */
   .provider-tiles {
     margin: 0;
     padding: 0;
@@ -119,7 +117,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  /* ---- step 2: a provider's ways in ----------------------------------------------------------- */
   .provider-back {
     margin-block: calc(var(--s) * -1) calc(var(--s) * -2);
     margin-inline-start: calc(var(--s) * -2);
@@ -152,7 +149,6 @@
     font-size: var(--px-font-size-small);
   }
 
-  /* The ways, one per row inside one card: what it is called and how it signs in, then Start. */
   .method-list {
     margin: 0;
     padding: 0;
@@ -227,7 +223,6 @@
     flex: none;
   }
 
-  /* ---- step 3: the sign-in, inline under the way that was started ---------------------------- */
   .login-flow {
     margin-top: calc(var(--s) * 2);
     font-weight: normal;
@@ -266,9 +261,6 @@
     letter-spacing: 0.12em;
   }
 
-  /* A sign-in waiting for the person is a pulsing dot and a sentence, not a boxed notice.
-     The dot stays at full opacity in info-foreground (clearing 3:1 on every theme's raised
-     panel) and pulses an expanding ring around itself instead of fading. */
   .method .login-flow .notice[data-tone="muted"] {
     display: flex;
     align-items: center;
@@ -322,7 +314,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* ---- the end state: Added, with the name field ---------------------------------------------- */
   .added {
     gap: calc(var(--s) * 4);
   }
@@ -396,7 +387,6 @@
     margin: 0;
   }
 
-  /* ---- the import, at the bottom -------------------------------------------------------------- */
   .auth-import {
     display: grid;
     gap: calc(var(--s) * 2);

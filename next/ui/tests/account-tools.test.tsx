@@ -117,7 +117,6 @@ async function open(
   return { ...page, calls, changes };
 }
 
-/** Preact runs the effects of a render after the next paint. */
 async function painted() {
   await new Promise((resolve) => setTimeout(resolve, 80));
   await settle();

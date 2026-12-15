@@ -223,8 +223,6 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
 export function restoreDom() {
-  // Inside act: Preact runs an unmounted tree's effect cleanups after the next paint, and act runs
-  // them now.
   for (const root of mounted.splice(0))
     act(() => {
       render(null, root as unknown as Element);

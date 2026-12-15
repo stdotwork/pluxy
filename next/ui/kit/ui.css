@@ -1,26 +1,16 @@
-/* The kit's base styles and its components (ui.tsx). */
 @layer kit {
   :root {
     --s: calc(var(--px-space-unit, 4px) * var(--px-density, 1));
     --t: var(--px-motion-duration, 120ms) var(--px-motion-easing, ease-out);
-    /* The room the frame takes above the pane (shell.css sets it): a part that fills the rest of
-       the window's height leaves this much out. */
     --stick: calc(var(--s) * 4);
-    /* Corners that follow the theme's radius: chips and tags, small buttons, cards and notices, the
-       content panel, dialogs. Controls (buttons, inputs, selects, segments) use shape.radius as it
-       is; pills use 999px. */
     --r-chip: calc(var(--px-shape-radius) * 0.5);
     --r-small: calc(var(--px-shape-radius) * 0.75);
     --r-card: calc(var(--px-shape-radius) * 1.5);
     --r-panel: calc(var(--px-shape-radius) * 1.75);
     --r-dialog: calc(var(--px-shape-radius) * 2);
-    /* What lies under content outside a card: nothing over the page (cards set their fill). */
     --under-card: transparent;
   }
 
-  /* Digits of one width where numbers line up or change in place: numeric table columns, the
-     page's title, limits and their gauges' labels, times and code (pages add their own counters).
-     Not on all text: Inter's tabular figures also widen its spaces, hyphens and punctuation. */
   :is(time, code, kbd, .num, .mono, .limits),
   [data-part="page-title"] {
     font-variant-numeric: tabular-nums;
@@ -66,13 +56,11 @@
     color: var(--px-color-accent);
   }
 
-  /* Selected text, in the accent. */
   ::selection {
     background: var(--px-color-accent);
     color: var(--px-color-accent-text);
   }
 
-  /* A search match inside text. */
   mark {
     background: var(--px-color-search-match-background);
     color: var(--px-color-search-match-foreground);
@@ -80,12 +68,10 @@
     padding: 0 1px;
   }
 
-  /* The theme's stroke weight beats the icon's own attribute. */
   [data-part="icon"] {
     stroke-width: var(--px-shape-icon-stroke);
   }
 
-  /* A theme switch repaints at once: no colour fades across the whole page. */
   html[data-theme-switching] *,
   html[data-theme-switching] *::before,
   html[data-theme-switching] *::after {
@@ -95,8 +81,6 @@
     animation-duration: 0s !important;
   }
 
-  /* A chart's series: the theme's six colours, for a bar or a line (fill) and a legend key
-     (background). */
   [data-series="1"] {
     fill: var(--px-color-chart-1);
     background-color: var(--px-color-chart-1);
@@ -156,8 +140,6 @@
     margin-bottom: calc(var(--s) * 5);
   }
 
-  /* Inside a stack the stack's gap already follows the head: together they keep the same
-     distance to the page's first part as a head outside one. */
   .stack > .page-head {
     margin-bottom: var(--s);
   }
@@ -166,7 +148,6 @@
     margin-top: 0;
   }
 
-  /* A list laid out as a stack is a column of rows, not a bulleted list. */
   ul.stack {
     list-style: none;
     margin: 0;
@@ -185,11 +166,8 @@
     gap: calc(var(--s) * 4);
   }
 
-  /* A card is a section: its heading, a hairline, its content. The three card tokens draw it as a
-     box instead (a fill, a border and room inside), as Paper does. */
   .card,
   .detail {
-    /* What lies under a card's content: a table's sticky heading paints it. */
     --under-card: var(--px-color-card);
     background: var(--px-color-card);
     border: var(--px-shape-border) solid var(--px-color-card-border);
@@ -202,7 +180,6 @@
     min-width: 0;
   }
 
-  /* The detail pane keeps a hairline on the list's side, and room beside it, even as a section. */
   .detail {
     border-inline-start-color: var(--px-color-border);
     padding-inline-start: max(var(--px-size-card-padding), calc(var(--s) * 4));
@@ -221,8 +198,6 @@
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
   }
 
-  /* Sections that follow one another are 24 pixels apart (6 spacing steps): in the page, and
-     inside a section, whose own gap gives half of it. */
   .content > .card + .card {
     margin-top: calc(var(--s) * 6);
   }
@@ -232,8 +207,6 @@
     margin-top: calc(var(--s) * 3);
   }
 
-  /* A notice is a line of text with a bar at its start. A notice with a state has the state's solid
-     colour in the bar and its surface behind the text; a plain one is the text and a muted bar. */
   .notice {
     --tone: var(--px-color-text-muted);
     margin: 0 0 calc(var(--s) * 3);
@@ -273,7 +246,6 @@
     background: var(--px-color-update-surface);
   }
 
-  /* On a surface, the text keeps room from the edge it ends at. */
   .notice:is(
     [data-tone="danger"],
     [data-tone="warn"],
@@ -319,12 +291,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* Buttons and badges */
-
-  /* Three weights: main (primary: filled in the message-action colour, one per view), plain (quiet,
-     the default: an outline) and ghost (no border until hovered). Danger is a plain button in the
-     danger colour. All are size.control high; a page's main action in the header strip is
-     size.control-main. */
   .btn {
     font: inherit;
     font-weight: var(--px-font-weight-medium);
@@ -356,8 +322,6 @@
     border-radius: var(--r-small);
   }
 
-  /* A working button: its label and width stay, and a small ring shows in its end padding. The
-     ring turns for as long as motion lasts; with motion off (duration 0) it stands still. */
   .btn[aria-busy="true"] {
     position: relative;
     cursor: progress;
@@ -427,8 +391,6 @@
     background: color-mix(in srgb, var(--px-color-danger) 10%, transparent);
   }
 
-  /* Disabled is no fill, a faint outline and muted text, whatever the weight: never a pale main
-     button. A button that waits for its own call keeps its look (aria-busy, above). */
   .btn:disabled:not([aria-busy="true"]) {
     background: transparent;
     border-color: var(--px-color-border);
@@ -448,14 +410,10 @@
     gap: calc(var(--s) * 2);
   }
 
-  /* ConfirmButton's question, beside its answers. */
   .confirm-question {
     color: var(--px-color-text);
   }
 
-  /* A state as a word with a dot before it. The dot is the state's solid colour (--tone); the word
-     is its foreground colour (--word), mixed towards the text colour where the state's foreground
-     is a plain text colour, so it reads at 4.5:1 or more on every surface in each built-in theme. */
   .badge {
     display: inline-flex;
     align-items: center;
@@ -477,7 +435,6 @@
     background: var(--tone);
   }
 
-  /* No verdict: a ring, not a dot. */
   .badge[data-tone="muted"]::before {
     background: none;
     box-shadow: inset 0 0 0 1px var(--tone);
@@ -508,9 +465,6 @@
     --word: var(--px-color-update-foreground);
   }
 
-  /* Hit areas: a control drawn smaller than 24 by 24 pixels keeps its drawn size, and an invisible
-     box centred on it takes the clicks around it, so rows stay as tall as they were. */
-
   button.item-name,
   a:not([class]),
   label.check,
@@ -533,24 +487,16 @@
     transform: translate(-50%, -50%);
   }
 
-  /* The checkbox stays on top of its label's hit area, so a click on the box itself lands on it. */
   label.check > input {
     position: relative;
     z-index: 1;
   }
 
-  /* Lists: table or cards */
-
-  /* A table scrolls in its own frame, sideways when it is wide and down when it is long, and
-     its header row stays at the frame's top. The frame is never taller than the pane the page is
-     shown in, so the header and the last row fit in view together. */
   .table-wrap {
     overflow: auto;
     max-height: max(calc(100vh - var(--stick) - var(--s) * 4), calc(var(--s) * 60));
   }
 
-  /* A table wider than its frame does not end at a cut-off column: the side with more to see
-     fades out at a hairline (data-more, set by List as the table scrolls). */
   .table-frame {
     position: relative;
     min-width: 0;
@@ -594,7 +540,6 @@
     border-collapse: collapse;
   }
 
-  /* Rows are size.row high; a row whose text takes two lines comes out at about size.row-tall. */
   .table th,
   .table td {
     text-align: start;
@@ -615,11 +560,8 @@
   .table thead th {
     position: sticky;
     top: 0;
-    /* Above the rows' controls, which are raised over their hit areas. */
     z-index: 2;
-    /* Opaque, over the rows that scroll under it: the card's fill (if any) over the page's. */
     background: linear-gradient(var(--under-card), var(--under-card)) var(--px-color-bg);
-    /* A collapsed border does not travel with a sticky cell: the line is drawn inside it. */
     border-bottom: 0;
     box-shadow: inset 0 calc(var(--px-shape-border) * -1) 0 var(--px-color-border);
     height: auto;
@@ -643,7 +585,6 @@
     transition: background var(--t);
   }
 
-  /* A row that opens shows it under the pointer and while its name has keyboard focus. */
   .item[data-clickable]:is(:hover, :focus-within) {
     background: var(--px-color-surface-raised);
   }
@@ -696,11 +637,8 @@
     grid-template-columns: minmax(6em, 0.6fr) 1fr;
   }
 
-  /* List with details */
-
   .master {
     display: grid;
-    /* The list takes the width there is: a wide table scrolls in its own frame. */
     grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--s) * 4);
     align-items: start;
@@ -725,8 +663,6 @@
       transform: translateY(4px);
     }
   }
-
-  /* Form controls */
 
   .field {
     display: grid;
@@ -754,14 +690,12 @@
     width: 100%;
   }
 
-  /* One line of input is size.control high, as tall as the buttons beside it. */
   input:is([type="password"], [type="search"], [type="text"], [type="number"]),
   select {
     height: var(--px-size-control);
     padding-block: 0;
   }
 
-  /* One colour in every browser: each has its own default, and Firefox also fades it. */
   input::placeholder,
   textarea::placeholder {
     color: var(--px-color-placeholder);
@@ -778,7 +712,6 @@
     color: var(--px-color-text-muted);
   }
 
-  /* The file input's own button looks like the kit's plain button. */
   input[type="file"]::file-selector-button {
     font: inherit;
     min-height: var(--px-size-control);
@@ -805,8 +738,6 @@
     margin-top: calc(var(--s) * 1);
   }
 
-  /* Choices: a segmented control. The group is one outlined box, size.control high; the chosen
-     segment is filled. Each segment is at least 24 pixels high to hit. */
   .segments {
     display: inline-flex;
     flex-wrap: wrap;
@@ -823,7 +754,6 @@
     position: relative;
   }
 
-  /* The real input covers its whole control, so a click anywhere on it reaches the input. */
   .segment input,
   .switch input {
     position: absolute;
@@ -873,8 +803,6 @@
     outline-offset: 2px;
   }
 
-  /* Switch: a 28 by 16 pixel track beside its label. At least 24 pixels tall to hit, centred on
-     the switch, whatever the height of its text; as wide as the track and its label. */
   .switch input {
     inset: 50% 0 auto;
     min-height: 24px;
@@ -899,11 +827,8 @@
     flex: none;
     width: 28px;
     height: 16px;
-    /* Centred on the label's first line. */
     margin-block-start: calc((var(--px-font-size) * var(--px-font-line-height) - 16px) / 2);
     border-radius: 999px;
-    /* Off: the text colour halfway into the page, so the track (the control's only shape) and the
-       knob on it each reach 3:1 in the default theme, light and dark. */
     background: color-mix(in srgb, var(--px-color-text) 50%, var(--px-color-bg));
     position: relative;
     transition: background var(--t);
@@ -930,8 +855,6 @@
     transform: translateX(12px);
   }
 
-  /* Tabs (tabs.tsx): a page's own tabs, a line under the current one. With tabs: side, a list
-     beside the panel, the current one filled. */
   .kit-tabs {
     display: grid;
     gap: calc(var(--s) * 4);
@@ -1005,7 +928,6 @@
     color: var(--px-color-selected-text);
   }
 
-  /* Narrow windows: details go below the list. */
   @media (max-width: 720px) {
     html[data-detail="side"] .master[data-open] {
       grid-template-columns: minmax(0, 1fr);

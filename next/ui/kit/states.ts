@@ -151,7 +151,6 @@ const FAILURES: Readonly<Record<string, FailureGroup>> = {
   internal: "internal",
 };
 
-/** HTTP 529: the provider said it is overloaded (Anthropic's status for it). */
 const OVERLOADED = 529;
 
 export type FailureReason = Exclude<FailureKey, "status" | "failed">;

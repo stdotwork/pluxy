@@ -562,7 +562,7 @@ test("a pending login is polled every two seconds only while visible, and not af
   await start(page, "Test browser").click();
   await expect(page.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
-  await page.clock.runFor(100); // Flush Preact's after-paint effects before checking the poll interval.
+  await page.clock.runFor(100);
   expect(reads).toHaveLength(0);
   const poll = () =>
     page.waitForResponse(
