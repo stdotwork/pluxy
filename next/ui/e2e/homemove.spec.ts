@@ -8,7 +8,14 @@ const core = useCore();
 
 const shots = process.env.HOME_MOVE_SHOTS;
 
-function backupRecord(id: string) {
+function backupRecord(
+  id: string,
+  credential: Record<string, string> = {
+    kind: "oauth",
+    access_token: `access-${id}`,
+    refresh_token: `refresh-${id}`,
+  },
+) {
   return {
     format: 0,
     id,
@@ -17,7 +24,7 @@ function backupRecord(id: string) {
     version: 1,
     state: "active",
     account: { id },
-    credential: { kind: "oauth", access_token: `access-${id}`, refresh_token: `refresh-${id}` },
+    credential,
     created_at: "2026-12-01T00:00:00Z",
     updated_at: "2026-12-01T00:00:00Z",
   };
@@ -140,4 +147,53 @@ test("an account this pluxy signed in to itself can be moved to its home from it
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("this pluxy is not linked to a home");
   const still = await core.mgmt<{ accounts: { id: string; source: string }[] }>("GET", "/accounts");
   expect(still.body.accounts.find((a) => a.id === "mine")?.source).toBe("login");
+});
+
+test("an API-key account's Move dialog names its key, and its page follows the move without a reload", async ({
+  page,
+}) => {
+  const taken = await core.mgmt("POST", "/home/take-over", {
+    accounts: [backupRecord("keyed", { kind: "api_key", api_key: "sk-test-key" })],
+  });
+  expect(taken.status).toBe(200);
+
+  await page.route("**/v0/management/link", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const body = (await (await route.fetch()).json()) as Record<string, unknown>;
+    body.state = "linked";
+    body.connection = "online";
+    body.home = { core_id: "0".repeat(32), name: "Office", address: "https://office.example:7589" };
+    await route.fulfill({ json: body });
+  });
+  let moved = false;
+  let readsSinceMove = 0;
+  await page.route("**/v0/management/accounts/keyed/move-to-home", async (route) => {
+    moved = true;
+    await route.fulfill({ json: { account: "keyed", home: { name: "Office" } } });
+  });
+  await page.route("**/v0/management/accounts", async (route) => {
+    if (route.request().method() !== "GET" || !moved) return route.fallback();
+    readsSinceMove++;
+    const body = (await (await route.fetch()).json()) as { accounts: { id: string; source: string }[] };
+    body.accounts = body.accounts.filter((a) => a.id !== "keyed" || readsSinceMove >= 3);
+    for (const a of body.accounts) if (a.id === "keyed") a.source = "home";
+    await route.fulfill({ json: body });
+  });
+
+  await openPanel(page, core);
+  await signIn(page, core);
+  await openAccount(page, "keyed");
+  await page.locator('[data-part="account-more"] summary').click();
+  const move = page.locator('[data-part="account-move"]');
+  await expect(move.getByText("Your home keeps this API key and lends it back to this pluxy.")).toBeVisible();
+  await move.getByRole("button", { name: "Move to home" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Office takes this API key and lends it back to this pluxy.")).toBeVisible();
+  await expect(dialog).not.toContainText(/refresh/i);
+
+  await dialog.getByRole("button", { name: "Move the sign-in" }).click();
+  await expect(page.getByText("This account is not in pluxy.")).toHaveCount(0);
+  await expect(page.locator('[data-part="account-page"]').getByText("From your home").first()).toBeVisible();
+  expect(readsSinceMove).toBeGreaterThanOrEqual(3);
+  await expect(page.getByText("This account is not in pluxy.")).toHaveCount(0);
 });

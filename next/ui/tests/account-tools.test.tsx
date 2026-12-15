@@ -1120,3 +1120,115 @@ test("an account lent by the home says so and where it is managed, offers Turn o
   expect(controls(page.root, "Remove…")).toHaveLength(0);
   expect(controls(page.root, "Rename")).toHaveLength(0);
 });
+
+const linkedHome = (call: Call): Reply<unknown> | undefined =>
+  call.method === "GET" && call.path === "/link"
+    ? {
+        status: 200,
+        body: {
+          state: "linked",
+          connection: "online",
+          core_id: "c".repeat(32),
+          name: "laptop",
+          home: { core_id: "b".repeat(32), name: "server", address: "http://192.168.1.20:7589" },
+        },
+      }
+    : undefined;
+
+const moveText = (root: FakeNode) => parts(root, "account-move")[0]?.textContent ?? "";
+
+async function askToMove(a: Account) {
+  const page = await open(a, undefined, { reply: linkedHome });
+  await painted();
+  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  return page;
+}
+
+test("the Move dialog names the refresh token for a subscription sign-in", async () => {
+  const page = await askToMove(account({ kind: "oauth" }));
+  expect(moveText(page.root)).toContain("server takes this sign-in, refresh token included");
+  expect(moveText(page.root)).toContain("only your home refreshes it");
+});
+
+test("the Move dialog names the API key, and no refresh token, for an API-key account", async () => {
+  const page = await askToMove(account({ kind: "api_key" }));
+  expect(moveText(page.root)).toContain("server takes this API key and lends it back to this pluxy");
+  expect(moveText(page.root)).toContain("Your home keeps this API key");
+  expect(moveText(page.root)).not.toMatch(/refresh/i);
+});
+
+test("the Move dialog promises no refresh token for an account of an unknown kind", async () => {
+  const page = await askToMove(account({ kind: undefined }));
+  expect(moveText(page.root)).toContain("server takes this sign-in and lends it back to this pluxy");
+  expect(moveText(page.root)).not.toMatch(/refresh/i);
+});
+
+test("an API-key account with a move pending does not say it is not refreshed", async () => {
+  const a = account({ kind: "api_key", moving: { home: "b".repeat(32), since: "2026-12-01T10:00:00Z" } });
+  const page = await open(a, undefined, { reply: linkedHome });
+  await painted();
+  expect(moveText(page.root)).toContain("This API key is moving to your home.");
+  expect(moveText(page.root)).not.toMatch(/refresh/i);
+});
+
+test("after a move the page waits for the account to come back from the home, and shows it, with no reload", async () => {
+  jest.useFakeTimers();
+  const own = account({ kind: "api_key" });
+  const lent = account({ kind: "api_key", source: "home" });
+  let moved = false;
+  let listsSinceMove = 0;
+  const page = await open(own, undefined, {
+    reply: (call) => {
+      if (call.method === "POST" && call.path === "/accounts/acc-1/move-to-home") {
+        moved = true;
+        return { status: 200, body: { account: "acc-1", home: { name: "server" } } };
+      }
+      if (call.method === "GET" && call.path === "/accounts" && moved) {
+        listsSinceMove++;
+        return { status: 200, body: { accounts: listsSinceMove < 3 ? [] : [lent] } };
+      }
+      return linkedHome(call);
+    },
+  });
+  await settle();
+  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move the sign-in")[0] as FakeNode);
+  await settle();
+  expect(page.text()).not.toContain("This account is not in pluxy.");
+  expect(page.text()).toContain("Moving to your home…");
+  for (let i = 0; i < 4; i++) {
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    await settle();
+  }
+  expect(page.text()).not.toContain("This account is not in pluxy.");
+  expect(page.text()).not.toContain("Moving to your home…");
+  expect(page.text()).toContain("From your home");
+});
+
+test("an account that never comes back after a move is reported as not in pluxy once the wait is over", async () => {
+  jest.useFakeTimers();
+  let moved = false;
+  const page = await open(account({ kind: "api_key" }), undefined, {
+    reply: (call) => {
+      if (call.method === "POST" && call.path === "/accounts/acc-1/move-to-home") {
+        moved = true;
+        return { status: 200, body: { account: "acc-1", home: { name: "server" } } };
+      }
+      if (call.method === "GET" && call.path === "/accounts" && moved)
+        return { status: 200, body: { accounts: [] } };
+      return linkedHome(call);
+    },
+  });
+  await settle();
+  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move the sign-in")[0] as FakeNode);
+  await settle();
+  expect(page.text()).toContain("Moving to your home…");
+  await act(async () => {
+    jest.advanceTimersByTime(21_000);
+  });
+  await settle();
+  expect(page.text()).toContain("This account is not in pluxy.");
+});

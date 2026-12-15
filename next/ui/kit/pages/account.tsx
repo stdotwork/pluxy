@@ -51,7 +51,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { clockText, fullTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
 import {
   balanceLabel,
   isBalanceLimit,
@@ -71,6 +71,9 @@ import { ConfigDialog } from "./configDialog";
 import { believableReset, planOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
 
+const MOVE_POLL_MS = 500;
+const MOVE_WAIT_MS = 20_000;
+
 const t = strings("account", {
   fromExtensions: "From extensions",
   title: "Account",
@@ -78,6 +81,9 @@ const t = strings("account", {
   failed: "Could not read the accounts.",
   notFound: "This account is not in pluxy.",
   notFoundText: "It may have been removed.",
+  movingTitle: "Moving to your home…",
+  movingText:
+    "Your home takes the account and lends it back to this pluxy. This page shows it as soon as it arrives.",
   back: "Back to accounts",
   subscription: "{provider} subscription",
   apiKey: "{provider} API key, paid per use",
@@ -87,13 +93,21 @@ const t = strings("account", {
   moveToHome: "Move to home",
   moveAbout:
     "Your home keeps this sign-in and lends it back to this pluxy. This pluxy then stops refreshing it, and only your home refreshes it.",
+  moveAboutKey: "Your home keeps this API key and lends it back to this pluxy.",
+  moveAboutOther: "Your home keeps this sign-in and lends it back to this pluxy.",
   moveOffline: "{home} is not online, so nothing can move now.",
   moveTitle: "Move {name} to your home?",
   moveText:
     "{home} takes this sign-in, refresh token included, and lends it back to this pluxy. This pluxy then deletes its own copy. Until your home answers, this sign-in does not refresh.",
+  moveTextKey:
+    "{home} takes this API key and lends it back to this pluxy. This pluxy then deletes its own copy.",
+  moveTextOther:
+    "{home} takes this sign-in and lends it back to this pluxy. This pluxy then deletes its own copy.",
   moveNow: "Move the sign-in",
   movePending:
     "This sign-in is moving to your home. This pluxy does not refresh it until your home confirms the move, which happens when they next connect.",
+  movePendingKey:
+    "This API key is moving to your home. Your home has not confirmed the move yet, which happens when they next connect.",
   managedOnHome:
     "Managed on your home {home}. Sign in again, change or remove it there; here you can turn it off and on.",
   managedOnYourHome:
@@ -256,7 +270,28 @@ function AccountView(props: { id: string; part: string }) {
   const list = accounts.data?.accounts;
   const a = list?.find((x) => x.id === props.id);
   const naming = useNaming(list);
+  const [moved, setMoved] = useState(false);
+  const waitingForHome = moved && !a;
+  usePoll(again, MOVE_POLL_MS, waitingForHome);
+  useEffect(() => {
+    if (a?.source === "home") setMoved(false);
+  }, [a?.source]);
+  useEffect(() => {
+    if (!waitingForHome) return;
+    const giveUp = setTimeout(() => setMoved(false), MOVE_WAIT_MS);
+    return () => clearTimeout(giveUp);
+  }, [waitingForHome]);
   if (!a) {
+    if (waitingForHome) {
+      return (
+        <>
+          <PageHead title={t("title")} />
+          <StatePane kind="loading" title={t("movingTitle")}>
+            <p>{t("movingText")}</p>
+          </StatePane>
+        </>
+      );
+    }
     if (accounts.phase === "loading") {
       return (
         <div class="account-page" role="status" aria-busy="true" aria-label={t("loading")}>
@@ -293,6 +328,7 @@ function AccountView(props: { id: string; part: string }) {
       reads={reads}
       run={run}
       again={again}
+      onMoved={() => setMoved(true)}
     />
   );
 }
@@ -343,6 +379,7 @@ function Loaded(props: {
   reads: Reads<Round>;
   run: () => unknown;
   again: () => unknown;
+  onMoved: () => void;
 }) {
   const { api } = useKit();
   const p = usePrivacy();
@@ -579,6 +616,7 @@ function Loaded(props: {
           broken={broken}
           reload={reload}
           onSaved={setNotice}
+          onMoved={props.onMoved}
         />
       </div>
       {renaming && (
@@ -723,16 +761,28 @@ function HowUsed(props: {
   );
 }
 
-function MoveToHome(props: { account: Account; name: string; reload: () => void }) {
+const MOVE_WORDS = {
+  key: { about: "moveAboutKey", text: "moveTextKey", pending: "movePendingKey" },
+  token: { about: "moveAbout", text: "moveText", pending: "movePending" },
+  other: { about: "moveAboutOther", text: "moveTextOther", pending: "movePending" },
+} as const;
+
+function moveWords(a: Account) {
+  if (a.kind === "api_key") return MOVE_WORDS.key;
+  return a.kind === "oauth" ? MOVE_WORDS.token : MOVE_WORDS.other;
+}
+
+function MoveToHome(props: { account: Account; name: string; reload: () => void; onMoved: () => void }) {
   const { api } = useKit();
   const link = useLoad(api.linkStatus);
   const act = useRun(props.reload);
   const [asking, setAsking] = useState(false);
   const home = link.data?.home?.name || link.data?.home?.address;
+  const words = moveWords(props.account);
   if (props.account.moving) {
     return (
       <section class="account-move" data-part="account-move">
-        <p class="muted">{t("movePending")}</p>
+        <p class="muted">{t(words.pending)}</p>
       </section>
     );
   }
@@ -740,7 +790,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void 
   const online = link.data.connection === "online";
   return (
     <section class="account-move" data-part="account-move">
-      <p class="muted">{t("moveAbout")}</p>
+      <p class="muted">{t(words.about)}</p>
       {!online && <p class="muted">{t("moveOffline", { home })}</p>}
       <div class="actions">
         <Button disabled={act.busy || !online} onClick={() => setAsking(true)}>
@@ -750,7 +800,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void 
       {act.error && <Notice tone="danger">{act.error}</Notice>}
       {asking && (
         <ConfigDialog title={t("moveTitle", { name: props.name })} close={() => setAsking(false)}>
-          <p>{t("moveText", { home })}</p>
+          <p>{t(words.text, { home })}</p>
           {act.error && <Notice tone="danger">{act.error}</Notice>}
           <div class="actions">
             <Button
@@ -759,7 +809,10 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void 
               onClick={() =>
                 act.run(
                   () => api.moveToHome(props.account.id),
-                  () => setAsking(false),
+                  () => {
+                    setAsking(false);
+                    props.onMoved();
+                  },
                 )
               }
             >
@@ -793,6 +846,7 @@ function More(props: {
   broken: boolean;
   reload: () => void;
   onSaved: (notice: string) => void;
+  onMoved: () => void;
 }) {
   const { api } = useKit();
   const p = usePrivacy();
@@ -855,7 +909,7 @@ function More(props: {
           )}
           {!props.broken && <AccountTools account={a} onChanged={props.reload} />}
           {!props.broken && a.source === "login" && (
-            <MoveToHome account={a} name={props.name} reload={props.reload} />
+            <MoveToHome account={a} name={props.name} reload={props.reload} onMoved={props.onMoved} />
           )}
           {a.source === "login" && (
             <div class="account-remove">
