@@ -1753,7 +1753,7 @@ now such as `24h` or `7d`), `until` (an RFC 3339 time), `model`, `provider`, `ac
 `key_id`: a client key's `id`), `failed` (`true` or `false`) and `device` (below). A bad value is 400 `invalid_request`.
 `device` keeps the requests a linked device served ([link.md](link.md#usage-a-device-sends-its-home)):
 a device's core id or name (a device no longer linked by the name its records carry), or this
-pluxy's own core id or name (`GET /link`) for the requests it served itself.
+pluxy's own core id or name (`GET /link`) for the requests it served itself. A name that two devices share is 400 `invalid_request`, whose message lists their core ids: pass one of those.
 
 "The last 7 days" is `since=7d` everywhere: the 168 hours before now, in the panel's Home, Usage and
 account pages and `pluxy usage --since 7d` alike, never a count of local days. A share that

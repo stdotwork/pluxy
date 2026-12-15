@@ -242,11 +242,22 @@ func (c *Core) usageFilter(q url.Values) (usage.Filter, error) {
 		return f, err
 	}
 	if l, err := c.home.List(); err == nil {
+		var named []string
 		for _, d := range l.Devices {
-			if d.ID == v || strings.EqualFold(d.Name, v) {
+			if d.ID == v {
 				f.Device = d.ID
 				return f, nil
 			}
+			if strings.EqualFold(d.Name, v) {
+				named = append(named, d.ID)
+			}
+		}
+		if len(named) > 1 {
+			return f, fmt.Errorf("%d devices are named %q: pass one of their core IDs with device: %s", len(named), v, strings.Join(named, ", "))
+		}
+		if len(named) == 1 {
+			f.Device = named[0]
+			return f, nil
 		}
 	}
 	if v == c.coreID || strings.EqualFold(v, c.node.Status().Name) {
