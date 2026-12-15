@@ -35,24 +35,31 @@ func (c *Core) networkListen() (string, bool) {
 	return listen, c.Config().TLS.Enable
 }
 
-func (c *Core) startNetwork() {
+func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), logf func(string, ...any)) network.Methods {
 	dualStack := wildcardDualStack()
-	ts := tailscale.NewMethod(tailscale.Options{
-		Getenv:    os.Getenv,
-		Listen:    c.networkListen,
-		DualStack: dualStack,
-		ShareFile: filepath.Join(StateDir(c.opts.ConfigPath), tailscaleShareFile),
-		Logf:      log.Printf,
-	})
-	c.network = network.Methods{
-		network.Local{Listen: c.networkListen, Interfaces: net.InterfaceAddrs, DualStack: dualStack},
-		ts,
+	return network.Methods{
+		network.Local{Listen: listen, Interfaces: net.InterfaceAddrs, DualStack: dualStack},
+		tailscale.NewMethod(tailscale.Options{
+			Getenv:    getenv,
+			Listen:    listen,
+			DualStack: dualStack,
+			ShareFile: filepath.Join(StateDir(configPath), tailscaleShareFile),
+			Logf:      logf,
+		}),
 	}
-	c.bgWG.Add(1)
-	go func() {
-		defer c.bgWG.Done()
-		ts.Run(c.bgCtx)
-	}()
+}
+
+func (c *Core) startNetwork() {
+	c.network = networkMethods(c.opts.ConfigPath, os.Getenv, c.networkListen, log.Printf)
+	for _, m := range c.network {
+		if r, ok := m.(interface{ Run(context.Context) }); ok {
+			c.bgWG.Add(1)
+			go func() {
+				defer c.bgWG.Done()
+				r.Run(c.bgCtx)
+			}()
+		}
+	}
 }
 
 func (c *Core) homeAddresses(ctx context.Context) management.HomeAddresses {
@@ -108,18 +115,44 @@ func shareOptions(w http.ResponseWriter, r *http.Request) (json.RawMessage, erro
 	var object map[string]json.RawMessage
 	switch {
 	case err != nil:
-		return nil, &network.Refusal{Status: http.StatusBadRequest, Problem: management.NetworkProblem{Code: "invalid_request",
+		return nil, &network.Refusal{Status: http.StatusBadRequest, Problem: management.NetworkProblem{Code: management.TailscaleProblemInvalidOptions,
 			Message: "the share options could not be read: " + err.Error(), Fix: "send at most 64 KiB of share options"}}
-	case len(options) > 0 && json.Unmarshal(options, &object) != nil:
-		return nil, &network.Refusal{Status: http.StatusBadRequest, Problem: management.NetworkProblem{Code: "invalid_request",
+	case len(options) > 0 && (json.Unmarshal(options, &object) != nil || object == nil):
+		return nil, &network.Refusal{Status: http.StatusBadRequest, Problem: management.NetworkProblem{Code: management.TailscaleProblemInvalidOptions,
 			Message: "the share options are not a JSON object.", Fix: "send a JSON object, such as {}, or no body"}}
 	}
 	return options, nil
 }
 
-func SharedMethods(configPath string) []string {
-	if _, err := os.Stat(filepath.Join(StateDir(configPath), tailscaleShareFile)); err == nil {
-		return []string{management.NetworkTailscale}
+type Share struct {
+	ID, Label string
+	network.Shared
+}
+
+func stoppedCoreNetwork(configPath string, getenv func(string) string) network.Methods {
+	return networkMethods(configPath, getenv, func() (string, bool) { return "", false }, nil)
+}
+
+func Shares(configPath string, getenv func(string) string) []Share {
+	var out []Share
+	for _, m := range stoppedCoreNetwork(configPath, getenv) {
+		if s, ok := m.(network.Sharer); ok {
+			if sh, ok := s.Shared(); ok {
+				out = append(out, Share{ID: m.ID(), Label: m.Label(), Shared: sh})
+			}
+		}
 	}
-	return nil
+	return out
+}
+
+func UnshareStopped(ctx context.Context, configPath string, getenv func(string) string, id string) error {
+	m, ok := stoppedCoreNetwork(configPath, getenv).Find(id)
+	if !ok {
+		return errors.New("no network method " + id)
+	}
+	s, ok := m.(network.Sharer)
+	if !ok {
+		return errors.New(m.Label() + " cannot share core")
+	}
+	return s.Unshare(ctx)
 }

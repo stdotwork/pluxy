@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -325,6 +326,7 @@ func TestShareOptionsAreAJSONObjectTheMethodKnows(t *testing.T) {
 	}{
 		{map[string]any{"token": "x"}, http.StatusBadRequest},
 		{[]int{1}, http.StatusBadRequest},
+		{json.RawMessage("null"), http.StatusBadRequest},
 		{map[string]any{}, http.StatusOK},
 	} {
 		code, body := managedJSON(t, c.base, managementKey, http.MethodPost, "/network/tailscale/share", tc.body)
@@ -340,28 +342,75 @@ func TestShareOptionsAreAJSONObjectTheMethodKnows(t *testing.T) {
 	}
 }
 
-func TestShareForwardsToTheAddressCoreIsBoundTo(t *testing.T) {
-	c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", "localhost:0")
-	if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
-		t.Fatalf("pluxy network share tailscale: %+v", r)
-	}
-	if got := c.served(t, "443"); !strings.HasPrefix(got, "http://127.0.0.1:") {
-		t.Fatalf("with core listening on localhost, Tailscale forwards to %q; want core's bound IP address", got)
+func TestShareForwardsToCoresLoopbackAddress(t *testing.T) {
+	for _, listen := range []string{"localhost:0", "0.0.0.0:0"} {
+		t.Run(listen, func(t *testing.T) {
+			c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", listen)
+			if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
+				t.Fatalf("pluxy network share tailscale with core on %s: %+v", listen, r)
+			}
+			if got := c.served(t, "443"); !strings.HasPrefix(got, "http://127.0.0.1:") {
+				t.Fatalf("with core listening on %s, Tailscale forwards to %q; want 127.0.0.1", listen, got)
+			}
+		})
 	}
 }
 
 func TestUninstallTakesCoreOffTheTailnet(t *testing.T) {
-	for _, running := range []bool{true, false} {
-		t.Run(map[bool]string{true: "core running", false: "core stopped"}[running], func(t *testing.T) {
-			c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", "127.0.0.1:"+strconv.Itoa(freePort(t)))
+	down := &tailscaletest.Fail{Stderr: "failed to connect to local tailscaled; it doesn't appear to be running"}
+	byHand := "tailscale serve --https=443 --set-path=/ off"
+	for _, tc := range []struct {
+		name               string
+		running, portTaken bool
+		tailscaleDown      bool
+		program            string
+	}{
+		{name: "core running", running: true},
+		{name: "core stopped"},
+		{name: "core cannot start, another program holds its port", portTaken: true},
+		{name: "tailscaled down, core running", running: true, tailscaleDown: true},
+		{name: "tailscaled down, core stopped", tailscaleDown: true},
+		{name: "PLUXY_TAILSCALE names a program that is not there", program: "/nonexistent/tailscale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
+			c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", addr)
 			if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
 				t.Fatalf("pluxy network share tailscale: %+v", r)
 			}
-			if !running {
+			shared := c.served(t, "443")
+			if !tc.running {
 				c.stop()
 			}
+			if tc.portTaken {
+				l, err := net.Listen("tcp", addr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { l.Close() })
+			}
+			if tc.tailscaleDown {
+				st := c.fake.Get()
+				st.ServeFail = down
+				c.fake.Set(st)
+			}
 			env := append(slices.Clone(c.coreEnv), "PATH="+t.TempDir(), "XDG_RUNTIME_DIR="+t.TempDir())
+			if tc.program != "" {
+				env = append(env, "PLUXY_TAILSCALE="+tc.program)
+			}
 			r := runCLIIn(t, t.TempDir(), env, "uninstall", "--yes", "--config", c.path)
+			if tc.tailscaleDown || tc.program != "" {
+				if r.code != 1 || !strings.Contains(r.stderr, "Tailscale still serves core at https://home.tail.example; "+byHand+" removes it by hand") {
+					t.Fatalf("pluxy uninstall that cannot remove the share: %s", r)
+				}
+				if c.served(t, "443") != shared {
+					t.Fatalf("Tailscale serves %q on 443; want the share left as it was", c.served(t, "443"))
+				}
+				if _, err := os.Stat(c.path); err != nil {
+					t.Fatalf("uninstall removed the config though it could not remove the share: %v", err)
+				}
+				return
+			}
 			if r.code != 0 || !strings.Contains(r.stdout, "Stopped sharing core through Tailscale") {
 				t.Fatalf("pluxy uninstall: %s", r)
 			}
@@ -369,5 +418,47 @@ func TestUninstallTakesCoreOffTheTailnet(t *testing.T) {
 				t.Fatalf("after pluxy uninstall, Tailscale still serves %q on 443", got)
 			}
 		})
+	}
+}
+
+func TestUninstallKeepsARouteThatWasThereBeforeTheShare(t *testing.T) {
+	addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
+	theirs := tailscaletest.ServeConfig{
+		TCP: map[string]tailscaletest.TCP{"443": {HTTPS: true}},
+		Web: map[string]tailscaletest.Web{"home.tail.example:443": {Handlers: map[string]tailscaletest.Handler{"/": {Proxy: "http://" + addr}}}},
+	}
+	c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), Serve: theirs}, "", addr)
+	if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
+		t.Fatalf("pluxy network share tailscale: %+v", r)
+	}
+	env := append(slices.Clone(c.coreEnv), "PATH="+t.TempDir(), "XDG_RUNTIME_DIR="+t.TempDir())
+	r := runCLIIn(t, t.TempDir(), env, "uninstall", "--yes", "--config", c.path)
+	if r.code != 0 || strings.Contains(r.stdout, "Stopped sharing") ||
+		!strings.Contains(r.stdout, "Kept the Tailscale route at https://home.tail.example: it was there before pluxy shared core") {
+		t.Fatalf("pluxy uninstall: %s", r)
+	}
+	if got := c.served(t, "443"); got != "http://"+addr {
+		t.Fatalf("after pluxy uninstall, Tailscale serves %q on 443; want the route that was there before, to %s", got, addr)
+	}
+}
+
+func TestNetworkShareThatFailedAfterTailscaleServedItIsStillPluxys(t *testing.T) {
+	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
+		ReadsFailAfterWrite: &tailscaletest.Fail{Stderr: "error: something odd"}}, "")
+	r := c.cli(t, "network", "share", "tailscale")
+	if r.code != 1 || c.served(t, "443") != c.base {
+		t.Fatalf("pluxy network share tailscale, with Tailscale failing after it served core: %+v, serving %q", r, c.served(t, "443"))
+	}
+	st := c.fake.Get()
+	st.ServeFail = nil
+	c.fake.Set(st)
+	if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
+		t.Fatalf("pluxy network share tailscale again: %+v", r)
+	}
+	if r := c.cli(t, "network", "unshare", "tailscale"); r.code != 0 {
+		t.Fatalf("pluxy network unshare tailscale: %+v", r)
+	}
+	if got := c.served(t, "443"); got != "" {
+		t.Fatalf("after unshare, Tailscale still serves %q on 443: pluxy took its own route for someone else's", got)
 	}
 }

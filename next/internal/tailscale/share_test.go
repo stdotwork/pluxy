@@ -214,6 +214,53 @@ func TestShareSaysWhatToFixAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestARouteFromAShareThatFailedAfterServingIsPluxysToRemove(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		st    tailscaletest.State
+		block bool
+	}{
+		{"Tailscale fails to list what it serves after the change", tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
+			ReadsFailAfterWrite: &tailscaletest.Fail{Stderr: "error: something odd"}}, false},
+		{"the record cannot be written", tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newShareLab(t, tc.st)
+			folder := filepath.Join(t.TempDir(), "state")
+			if tc.block {
+				if err := os.WriteFile(folder, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				l.record = filepath.Join(folder, "tailscale-share.json")
+				l.m = l.method()
+			}
+			if _, err := l.share(); err == nil {
+				t.Fatal("the first share did not fail")
+			}
+			ok := l.fake.Get()
+			ok.ServeFail = nil
+			l.fake.Set(ok)
+			if tc.block {
+				if err := os.Remove(folder); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if st, err := l.share(); err != nil || st.State != management.ShareOn {
+				t.Fatalf("share again: %v %+v", err, st)
+			}
+			if _, err := l.unshare(); err != nil {
+				t.Fatal(err)
+			}
+			if got := handlers(l.fake.Get(), "home.tail.example", 443); len(got) != 0 {
+				t.Fatalf("unshare left pluxy's own route as if someone else had made it: %+v", got)
+			}
+		})
+	}
+}
+
 func TestUnshareRemovesOnlyPluxysRoute(t *testing.T) {
 	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
 	if _, err := l.share(); err != nil {
@@ -367,24 +414,44 @@ func TestStatusGivesTheShareAndItsAddressFirst(t *testing.T) {
 	}
 }
 
-func TestTargetForwardsToCoresOwnAddress(t *testing.T) {
+func TestTargetIsALoopbackAddressTailscaleForwardsTo(t *testing.T) {
 	for _, tc := range []struct {
-		listen string
-		tls    bool
-		want   string
+		listen    string
+		tls, dual bool
+		want      string
 	}{
-		{"127.0.0.1:7589", false, "http://127.0.0.1:7589"},
-		{"0.0.0.0:7589", false, "http://127.0.0.1:7589"},
-		{":7589", false, "http://127.0.0.1:7589"},
-		{"[::]:7589", false, "http://[::1]:7589"},
-		{"192.168.1.5:8400", true, "https+insecure://192.168.1.5:8400"},
+		{"127.0.0.1:7589", false, true, "http://127.0.0.1:7589"},
+		{"0.0.0.0:7589", false, true, "http://127.0.0.1:7589"},
+		{":7589", false, true, "http://127.0.0.1:7589"},
+		{"[::]:7589", false, true, "http://127.0.0.1:7589"},
+		{"[::]:7589", false, false, "http://localhost:7589"},
+		{"[::1]:7589", true, true, "https+insecure://localhost:7589"},
+		{"localhost:7589", false, true, "http://localhost:7589"},
 	} {
-		if got, err := Target(tc.listen, tc.tls); err != nil || got != tc.want {
-			t.Errorf("Target(%q, %v) = %q, %v; want %q", tc.listen, tc.tls, got, err, tc.want)
+		if got, p := Target(tc.listen, tc.tls, tc.dual); p != nil || got != tc.want {
+			t.Errorf("Target(%q, tls %v, dual stack %v) = %q, %+v; want %q", tc.listen, tc.tls, tc.dual, got, p, tc.want)
 		}
 	}
-	if _, err := Target("127.0.0.1:0", false); err == nil {
-		t.Error("a port 0 address got a target")
+	for _, tc := range []struct{ listen, fix string }{
+		{"192.168.1.5:8400", "pluxy settings set listen=127.0.0.1:8400"},
+		{"[fd7a:115c:a1e0::1]:8400", "pluxy settings set listen=127.0.0.1:8400"},
+		{"127.0.0.2:8400", "pluxy settings set listen=127.0.0.1:8400"},
+		{"127.0.0.1:0", "give core an address with a port"},
+	} {
+		got, p := Target(tc.listen, false, true)
+		if p == nil || p.Code != management.TailscaleProblemUnshareable || !strings.Contains(p.Fix, tc.fix) {
+			t.Errorf("Target(%q) = %q, %+v; want unshareable with the fix %q", tc.listen, got, p, tc.fix)
+		}
+	}
+}
+
+func TestShareRefusesAnAddressTailscaleCannotForwardTo(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	l.listen = "192.168.1.5:7589"
+	_, err := l.share()
+	shareRefused(t, err, management.TailscaleProblemUnshareable, http.StatusConflict)
+	if len(l.changes()) != 0 {
+		t.Fatalf("a share pluxy cannot forward ran %q", l.changes())
 	}
 }
 
@@ -433,20 +500,46 @@ func TestCheckFollowsARenamedMachine(t *testing.T) {
 	}
 }
 
+func (l *shareLab) withProgram(program string) {
+	l.m = NewMethod(Options{Getenv: envWith(program), Listen: l.m.listen, ShareFile: l.record, Logf: l.m.logf})
+}
+
 func TestUnshareForgetsTheShareOnceTailscaleIsUninstalled(t *testing.T) {
 	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
 	if _, err := l.share(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(l.fake.Program); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("PATH", t.TempDir())
+	was := installPlaces
+	installPlaces = func(string, func(string) string) []string { return nil }
+	t.Cleanup(func() { installPlaces = was })
+	l.withProgram("")
 	out, err := l.unshare()
 	if err != nil || out.State != management.ShareOff {
 		t.Fatalf("unshare with Tailscale gone: %v %+v", err, out)
 	}
 	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
 		t.Fatal("the record is still there")
+	}
+}
+
+func TestUnshareKeepsTheShareWhilePluxyTailscaleNamesAProgramThatIsNotThere(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	l.withProgram(l.fake.Program + ".moved")
+	_, err := l.unshare()
+	shareRefused(t, err, management.TailscaleProblemNotInstalled, http.StatusConflict)
+	if _, err := os.Stat(l.record); err != nil {
+		t.Fatalf("unshare forgot the share while Tailscale still serves it: %v", err)
+	}
+	l.withProgram(l.fake.Program)
+	if _, err := l.unshare(); err != nil {
+		t.Fatal(err)
+	}
+	if got := handlers(l.fake.Get(), "home.tail.example", 443); len(got) != 0 {
+		t.Fatalf("Tailscale still serves %+v after unshare with the right program", got)
 	}
 }
 
@@ -477,6 +570,34 @@ func TestARouteThatWasThereBeforeTheShareStaysAfterUnshare(t *testing.T) {
 	}
 	if len(handlers(l.fake.Get(), "home.tail.example", 443)) != 0 {
 		t.Fatalf("a route pluxy put back itself stayed after unshare: %+v", l.fake.Get().Serve)
+	}
+}
+
+func TestARouteThatWasThereBeforeTheShareBecomesPluxysOnceCoreMoves(t *testing.T) {
+	theirs := web("home.tail.example", 443, true, map[string]tailscaletest.Handler{"/": {Proxy: coreTarget}})
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), Serve: theirs})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	l.mu.Lock()
+	l.listen = "127.0.0.1:7590"
+	l.mu.Unlock()
+	l.m.Check(context.Background())
+	if got := handlers(l.fake.Get(), "home.tail.example", 443)["/"].Proxy; got != "http://127.0.0.1:7590" {
+		t.Fatalf("after core moved, the route forwards to %q", got)
+	}
+	said := false
+	for _, line := range l.logs {
+		said = said || strings.Contains(line, "was there before pluxy shared core") && strings.Contains(line, "counts it as its own")
+	}
+	if !said {
+		t.Fatalf("core took over a route it did not set up without saying so: %q", l.logs)
+	}
+	if _, err := l.unshare(); err != nil {
+		t.Fatal(err)
+	}
+	if got := handlers(l.fake.Get(), "home.tail.example", 443); len(got) != 0 {
+		t.Fatalf("unshare left the route pluxy took over: %+v", got)
 	}
 }
 

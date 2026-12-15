@@ -25,6 +25,13 @@ type Sharer interface {
 	Method
 	Share(ctx context.Context, options json.RawMessage) error
 	Unshare(ctx context.Context) error
+	Shared() (Shared, bool)
+}
+
+type Shared struct {
+	URL        string
+	Adopted    bool
+	OffCommand string
 }
 
 type RecentStatuser interface {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/next/internal/core"
 	"github.com/stdotwork/pluxy/next/internal/host"
+	"github.com/stdotwork/pluxy/next/internal/network"
 	"github.com/stdotwork/pluxy/next/internal/selfupdate"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/internal/service"
@@ -112,7 +113,7 @@ type uninstaller struct {
 	client   *management.Client
 	running  bool
 	pkgs     []management.Package
-	shares   []string
+	shares   []core.Share
 	started  bool
 	stuck    bool
 	keepData bool
@@ -169,7 +170,7 @@ func (u *uninstaller) load() error {
 			return core.ScrubConfigError(u.config, err)
 		}
 		u.cfg = cfg
-		u.shares = core.SharedMethods(u.config)
+		u.shares = core.Shares(u.config, x.getenv)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -260,11 +261,15 @@ func (u *uninstaller) run() error {
 		x.eprintf("Nothing was changed.\n")
 		return nil
 	}
-	if err := u.disconnect(tools); err != nil {
+	started := u.ensureCore(tools)
+	if err := u.unshare(); err != nil {
 		u.stopStartedCore()
 		return u.finish(err)
 	}
-	if err := u.unshare(); err != nil {
+	if started != nil {
+		return u.finish(started)
+	}
+	if err := u.disconnect(tools); err != nil {
 		u.stopStartedCore()
 		return u.finish(err)
 	}
@@ -286,8 +291,12 @@ func (u *uninstaller) confirmPlan(tools []management.SetupClient) bool {
 	for _, t := range tools {
 		plan = append(plan, "put back the settings of "+cmpOr(t.Name, t.ID)+", as they were before pluxy connected it")
 	}
-	for _, id := range u.shares {
-		plan = append(plan, "stop sharing core through "+id+", as pluxy network unshare "+id+" does")
+	for _, sh := range u.shares {
+		if sh.Adopted {
+			plan = append(plan, "forget the share through "+sh.Label+": its route at "+sh.URL+" was there before pluxy shared core, and stays")
+		} else {
+			plan = append(plan, "stop sharing core through "+sh.Label+", as pluxy network unshare "+sh.ID+" does")
+		}
 	}
 	switch {
 	case u.unitMine:
@@ -341,7 +350,7 @@ func (u *uninstaller) ensureCore(tools []management.SetupClient) error {
 	if u.running || u.cfg == nil {
 		return nil
 	}
-	if len(tools) == 0 && len(u.shares) == 0 && !(u.keepData && u.hasPackages()) {
+	if len(tools) == 0 && !(u.keepData && u.hasPackages()) {
 		return nil
 	}
 	x := u.x
@@ -361,9 +370,6 @@ func (u *uninstaller) ensureCore(tools []management.SetupClient) error {
 }
 
 func (u *uninstaller) disconnect(tools []management.SetupClient) error {
-	if err := u.ensureCore(tools); err != nil {
-		return err
-	}
 	var failed []string
 	for _, t := range tools {
 		name := cmpOr(t.Name, t.ID)
@@ -385,27 +391,46 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 	return nil
 }
 
-func (u *uninstaller) unshare() error {
-	if len(u.shares) == 0 {
-		return nil
+func (u *uninstaller) unshareOne(sh core.Share) error {
+	if !u.running {
+		err := core.UnshareStopped(u.x.ctx, u.config, u.x.getenv, sh.ID)
+		var refused *network.Refusal
+		if errors.As(err, &refused) {
+			return networkRefusal{err: err, problem: refused.Problem}
+		}
+		return err
 	}
-	var failed []string
-	for _, id := range u.shares {
-		var m management.NetworkMethod
-		if _, err := u.client.Call(u.x.ctx, http.MethodDelete, "/network/"+id+"/share", nil, nil, &m); err != nil {
-			err = withNetworkFix(err)
+	_, err := u.client.Call(u.x.ctx, http.MethodDelete, "/network/"+sh.ID+"/share", nil, nil, nil)
+	return withNetworkFix(err)
+}
+
+func (u *uninstaller) unshare() error {
+	var failed, byHand []string
+	for _, sh := range u.shares {
+		if err := u.unshareOne(sh); err != nil {
 			var nr networkRefusal
 			if errors.As(err, &nr) {
 				err = errors.New(nr.humanText())
 			}
-			u.failed("the share through "+id, err)
-			failed = append(failed, id)
+			u.failed("the share through "+sh.Label, err)
+			failed = append(failed, sh.Label)
+			if !sh.Adopted {
+				byHand = append(byHand, sh.Label+" still serves core at "+sh.URL+"; "+sh.OffCommand+" removes it by hand")
+			}
 			continue
 		}
-		u.did("Stopped sharing core through %s", cmpOr(m.Label, id))
+		if sh.Adopted {
+			u.kept("the "+sh.Label+" route at "+sh.URL, "it was there before pluxy shared core, so pluxy forgot its share and left the route")
+		} else {
+			u.did("Stopped sharing core through %s", sh.Label)
+		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("pluxy could not stop sharing core through %s, so it removed nothing more. Fix what is named above, then run pluxy uninstall again", strings.Join(failed, " and "))
+		msg := "pluxy could not stop sharing core through " + strings.Join(failed, " and ") + ", so it removed nothing more. Fix what is named above, then run pluxy uninstall again"
+		if len(byHand) > 0 {
+			msg += ". " + strings.Join(byHand, ". ")
+		}
+		return errors.New(msg)
 	}
 	return nil
 }

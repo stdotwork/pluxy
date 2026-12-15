@@ -12,10 +12,12 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/network"
 	"github.com/stdotwork/pluxy/next/internal/private"
+	"github.com/stdotwork/pluxy/next/internal/thismachine"
 	"github.com/stdotwork/pluxy/next/management"
 )
 
@@ -62,16 +64,26 @@ func refuse(p *Problem) *network.Refusal {
 	return &network.Refusal{Status: http.StatusConflict, Problem: *p}
 }
 
-func Target(listen string, tls bool) (string, error) {
+func Target(listen string, tls, dualStack bool) (string, *Problem) {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil || port == "" || port == "0" {
-		return "", fmt.Errorf("core's address %q has no port Tailscale could forward to", listen)
+		return "", &Problem{Code: management.TailscaleProblemUnshareable,
+			Message: fmt.Sprintf("pluxy cannot be shared on the tailnet: core's address %q has no port Tailscale could forward to.", listen),
+			Fix:     "give core an address with a port: pluxy settings set listen=127.0.0.1:7589"}
 	}
-	switch ip, err := netip.ParseAddr(host); {
-	case host == "" || err == nil && ip == netip.IPv4Unspecified():
+	ip, err := netip.ParseAddr(host)
+	ip = ip.Unmap()
+	switch {
+	case host == "" || err == nil && (ip == netip.IPv4Unspecified() || ip == netip.AddrFrom4([4]byte{127, 0, 0, 1})):
 		host = "127.0.0.1"
-	case err == nil && ip == netip.IPv6Unspecified():
-		host = "::1"
+	case err == nil && ip == netip.IPv6Unspecified() && dualStack:
+		host = "127.0.0.1"
+	case err == nil && (ip == netip.IPv6Unspecified() || ip == netip.IPv6Loopback()), err != nil && thismachine.IsLoopback(host):
+		host = "localhost"
+	default:
+		return "", &Problem{Code: management.TailscaleProblemUnshareable,
+			Message: fmt.Sprintf("core listens only on %s, and Tailscale forwards only to this computer's own 127.0.0.1 or localhost.", host),
+			Fix:     fmt.Sprintf("make core listen on 127.0.0.1 or on every address: pluxy settings set listen=127.0.0.1:%s (or listen=0.0.0.0:%s)", port, port)}
 	}
 	scheme := "http"
 	if tls {
@@ -138,9 +150,9 @@ func (m *Method) cli() (CLI, *Problem) {
 	return c, nil
 }
 
-func (m *Method) target() (string, error) {
+func (m *Method) target() (string, *Problem) {
 	listen, tls := m.listen()
-	return Target(listen, tls)
+	return Target(listen, tls, m.dualStack)
 }
 
 func takesNoOptions(options json.RawMessage) *Problem {
@@ -168,12 +180,6 @@ func funnelOn(port int) *Problem {
 	return &Problem{Code: management.TailscaleProblemFunnelOn,
 		Message: fmt.Sprintf("Tailscale Funnel is on for port %d of this computer, which would put pluxy on the internet. pluxy shares only on your tailnet.", port),
 		Fix:     fmt.Sprintf("turn Funnel off for that port: tailscale funnel --https=%d off", port)}
-}
-
-func unshareable(err error) *Problem {
-	return &Problem{Code: management.TailscaleProblemUnshareable,
-		Message: "pluxy cannot be shared on the tailnet: " + err.Error() + ".",
-		Fix:     "give core an address with a port: pluxy settings set listen=127.0.0.1:7589"}
 }
 
 func onPort(routes []management.TailscaleRoute, port int) []management.TailscaleRoute {
@@ -230,9 +236,9 @@ func (m *Method) Share(ctx context.Context, options json.RawMessage) error {
 	}
 	m.change.Lock()
 	defer m.change.Unlock()
-	target, err := m.target()
-	if err != nil {
-		return refuse(unshareable(err))
+	target, p := m.target()
+	if p != nil {
+		return refuse(p)
 	}
 	c, p := m.cli()
 	if p != nil {
@@ -290,24 +296,45 @@ func (m *Method) Share(ctx context.Context, options json.RawMessage) error {
 		want.Since = old.Since
 	}
 	if !already {
+		if had && old.Adopted && old.Port == chosen {
+			m.logf("tailscale: the route on port %d was there before pluxy shared core and forwards to %s; pluxy now forwards it to %s and counts it as its own, so unshare removes it", chosen, old.Target, target)
+		}
+		if err := m.save(want); err != nil {
+			return err
+		}
 		if p := c.change(ctx, serveArgs(scheme, chosen, target)...); p != nil {
+			if p.Code == management.TailscaleProblemNoAnswer {
+				return m.pending(want, p)
+			}
+			m.putBack(old, had)
 			return refuse(p)
 		}
 	}
+	maybeChanged := func(p *Problem) error {
+		if already {
+			return refuse(p)
+		}
+		return m.pending(want, p)
+	}
 	routes, p = m.routes(ctx, c, st.detail.Self.DNSName)
 	if p != nil {
-		return refuse(p)
+		return maybeChanged(p)
 	}
 	served := false
 	for _, rt := range onPort(routes, chosen) {
 		if rt.Funnel {
-			_ = c.change(ctx, offArgs(scheme, chosen)...)
+			if c.change(ctx, offArgs(scheme, chosen)...) != nil {
+				return maybeChanged(funnelOn(chosen))
+			}
+			if !already {
+				m.putBack(old, had)
+			}
 			return refuse(funnelOn(chosen))
 		}
 		served = served || want.ours(rt)
 	}
 	if !served {
-		return refuse(failed("it took the change, but does not list pluxy among what it serves"))
+		return maybeChanged(failed("it took the change, but does not list pluxy among what it serves"))
 	}
 	if had && !old.Adopted && (old.Port != chosen || old.Scheme != scheme) {
 		for _, rt := range onPort(routes, old.Port) {
@@ -323,6 +350,30 @@ func (m *Method) Share(ctx context.Context, options json.RawMessage) error {
 	}
 	m.setShare(shareOf(want, management.ShareOn, nil))
 	return nil
+}
+
+func (m *Method) pending(r record, p *Problem) error {
+	m.setShare(shareOf(r, management.ShareTrouble, p))
+	m.poke()
+	return refuse(p)
+}
+
+func (m *Method) putBack(old record, had bool) {
+	err := m.forget()
+	if had {
+		err = m.save(old)
+	}
+	if err != nil {
+		m.logf("tailscale: putting back %s: %v", m.shareFile, err)
+	}
+}
+
+func (m *Method) Shared() (network.Shared, bool) {
+	r, ok := m.load()
+	if !ok {
+		return network.Shared{}, false
+	}
+	return network.Shared{URL: r.url(), Adopted: r.Adopted, OffCommand: "tailscale " + strings.Join(offArgs(r.Scheme, r.Port), " ")}, true
 }
 
 func (m *Method) Unshare(ctx context.Context) error {
@@ -348,12 +399,13 @@ func (m *Method) Unshare(ctx context.Context) error {
 }
 
 func (m *Method) removeOwn(ctx context.Context, r record) *Problem {
-	c, p := m.cli()
+	c, err := Find(m.getenv)
+	var missing *notFoundError
 	switch {
-	case p != nil && p.Code == management.TailscaleProblemNotInstalled:
+	case errors.As(err, &missing) && missing.named == "":
 		m.logf("tailscale: Tailscale is not installed, so pluxy's share on port %d is gone with it; pluxy forgets it", r.Port)
-	case p != nil:
-		return p
+	case err != nil:
+		return notInstalled(err)
 	case r.Adopted:
 		m.logf("tailscale: pluxy leaves the route on port %d, which was there before pluxy shared core", r.Port)
 	default:
@@ -426,9 +478,9 @@ func (m *Method) Check(ctx context.Context) {
 		trouble(st.serveProblem)
 		return
 	}
-	target, err := m.target()
-	if err != nil {
-		trouble(unshareable(err))
+	target, tp := m.target()
+	if tp != nil {
+		trouble(tp)
 		return
 	}
 	dns := ""
@@ -480,6 +532,8 @@ func (m *Method) Check(ctx context.Context) {
 		return
 	}
 	switch {
+	case ours && r.Adopted:
+		m.logf("tailscale: core's address changed, so pluxy forwards the route on port %d, which was there before pluxy shared core, to %s and counts it as its own: unshare removes it", r.Port, target)
 	case ours:
 		m.logf("tailscale: core's address changed, so pluxy's share on port %d now forwards to it", r.Port)
 	case dns != "" && dns != r.DNSName:
