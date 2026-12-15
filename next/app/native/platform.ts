@@ -1955,7 +1955,7 @@ async function install() {
   const setup = made.setup;
   const exe = "pluxy-app-test.exe";
   const localAppData = process.env.LOCALAPPDATA as string;
-  const folder = join(localAppData, TEST_PRODUCT);
+  const folder = join(localAppData, "Programs", TEST_PRODUCT);
   const program = join(folder, exe);
   const local = join(localAppData, TEST_ID);
   for (const [what, there] of [
