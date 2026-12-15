@@ -95,9 +95,10 @@ At each machine it tries, at the machine's name (its MagicDNS name on a tailnet)
 443 and 8443 and plain `http` on ports 80 and 8080 (where `pluxy network share tailscale` shares a
 home), then plain `http` on port 7589 at its first address (IPv4 first). It sends each one straight
 to the address the method gave for that machine, never through a proxy, follows no redirect, reads
-at most 4 KiB, waits at most 2 seconds for each answer, asks at most 16 at a time, and starts no new
-one after 15 seconds (it then says how many machines it looked at). Plain `http` goes only to an
-address the method encrypts traffic to, or that a link may use over plain `http`
+at most 4 KiB, waits at most 2 seconds for each answer, asks at most 16 at a time, and stops after
+15 seconds in all, answers still on their way included (it then says how many machines it looked
+at). Plain `http` goes only to an address the method encrypts traffic to, or that a link may use
+over plain `http`
 ([below](#addresses-and-transport)). Of a home's addresses it keeps the `https` name first, then
 the address on port 7589, then the `http` name. A home on another port, or one only reachable
 some other way, is not found: give its address. When there was nothing to look at, it says why:

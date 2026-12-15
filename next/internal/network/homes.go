@@ -271,20 +271,21 @@ func candidates(i int, pa peerAt, p Probing, encrypts func(netip.Addr) bool) []c
 }
 
 func probeAll(ctx context.Context, list []candidate, p Probing) ([]answer, map[int]bool) {
-	began := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, p.Overall)
+	defer cancel()
 	results := make([]*management.Descriptor, len(list))
-	started := make([]bool, len(list))
+	finished := make([]bool, len(list))
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for range min(max(p.AtOnce, 1), len(list)) {
 		wg.Go(func() {
 			for {
 				i := int(next.Add(1) - 1)
-				if i >= len(list) || ctx.Err() != nil || time.Since(began) >= p.Overall {
+				if i >= len(list) || ctx.Err() != nil {
 					return
 				}
-				started[i] = true
 				results[i] = probe(ctx, list[i], p.Limit)
+				finished[i] = results[i] != nil || ctx.Err() == nil
 			}
 		})
 	}
@@ -293,7 +294,7 @@ func probeAll(ctx context.Context, list []candidate, p Probing) ([]answer, map[i
 	skipped := map[int]bool{}
 	for i, c := range list {
 		switch {
-		case !started[i]:
+		case !finished[i]:
 			skipped[c.peer] = true
 		case results[i] != nil:
 			answers = append(answers, answer{candidate: c, d: *results[i]})

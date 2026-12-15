@@ -1,9 +1,15 @@
 package network
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/management"
 )
@@ -46,5 +52,38 @@ func TestHomeProbesSendPlainHTTPOnlyWhereTheLinkWouldAllowIt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHomeSearchStopsAtItsOverallLimitAndSaysWhichMachinesItDidNotFinish(t *testing.T) {
+	stalled := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-stalled:
+		}
+	}))
+	defer slow.Close()
+	defer close(stalled)
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"core_id":"%s","name":"home","link":"open"}`, strings.Repeat("ab", 16))
+	}))
+	defer home.Close()
+	at := func(peer int, s *httptest.Server) candidate {
+		ap := netip.MustParseAddrPort(strings.TrimPrefix(s.URL, "http://"))
+		return candidate{peer: peer, url: s.URL, pin: ap, reach: reachDirect}
+	}
+	p := StandardProbing()
+	p.Overall = 300 * time.Millisecond
+	began := time.Now()
+	answers, skipped := probeAll(context.Background(), []candidate{at(0, home), at(1, slow)}, p)
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("the search took %s although its overall limit is %s and each probe's %s", took, p.Overall, p.Limit)
+	}
+	if len(answers) != 1 || answers[0].d.Name != "home" {
+		t.Errorf("answers %+v; want the home that answered at once", answers)
+	}
+	if skipped[0] || !skipped[1] {
+		t.Errorf("not finished %v; want only the machine still answering when time ran out", skipped)
 	}
 }
