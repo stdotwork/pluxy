@@ -28,6 +28,7 @@ var (
 
 type lentAccount struct {
 	ID            string              `json:"id"`
+	PublicID      string              `json:"public_id,omitempty"`
 	Extension     string              `json:"extension"`
 	Label         string              `json:"label,omitempty"`
 	Named         bool                `json:"named,omitempty"`
@@ -41,6 +42,7 @@ type loan struct {
 	version uint64
 	expires int64
 	raw     json.RawMessage
+	public  string
 	key     *link.LentKey
 }
 
@@ -58,6 +60,7 @@ type lender struct {
 
 	mu      sync.Mutex
 	view    []management.LentAccount
+	lent    map[string]string
 	asked   map[string]time.Time
 	pending map[string]bool
 }
@@ -202,7 +205,8 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		}
 		acct := rec.Account
 		acct.ID, acct.Credential = rec.ID, nil
-		raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named, ProviderLabel: rec.ProviderLabel,
+		public := l.c.state.PublicID(rec.ID)
+		raw, err := json.Marshal(lentAccount{ID: rec.ID, PublicID: public, Extension: rec.Extension, Label: rec.Label, Named: rec.Named, ProviderLabel: rec.ProviderLabel,
 			Identity: rec.Identity, Account: acct, Credential: *lease})
 		if err != nil {
 			l.refuse(rec, err.Error())
@@ -210,7 +214,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		}
 		delete(l.notLent, rec.ID)
 		delete(l.failing, rec.ID)
-		got := loan{version: rec.Version, expires: lease.ExpiresAt, raw: raw}
+		got := loan{version: rec.Version, expires: lease.ExpiresAt, raw: raw, public: public}
 		if link.LongLived(lease.Kind, lease.ExpiresAt, now) {
 			got.key = &link.LentKey{ID: rec.ID, Extension: rec.Extension, Name: rec.Name(), Kind: lease.Kind, ExpiresAt: lease.ExpiresAt, Print: link.Fingerprint(*lease)}
 		}
@@ -286,6 +290,7 @@ func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
 	keys := []link.LentKey{}
+	publics := map[string]string{}
 	size := 0
 	for id := range l.failing {
 		size += len(id) + 3
@@ -297,6 +302,9 @@ func (l *lender) publish() {
 			continue
 		}
 		out = append(out, raw)
+		if p := l.loans[id].public; p != "" {
+			publics[p] = id
+		}
 		if k := l.loans[id].key; k != nil {
 			keys = append(keys, *k)
 		}
@@ -316,6 +324,7 @@ func (l *lender) publish() {
 	l.mu.Lock()
 	viewChanged := !slices.Equal(l.view, view)
 	l.view = view
+	l.lent = publics
 	l.mu.Unlock()
 	if viewChanged {
 		l.c.publishLinkChange(management.EventDevicesChanged)
@@ -332,6 +341,12 @@ func (l *lender) accounts() []management.LentAccount {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.view)
+}
+
+func (l *lender) lentPublicIDs() map[string]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return maps.Clone(l.lent)
 }
 
 const (

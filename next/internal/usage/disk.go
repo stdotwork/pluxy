@@ -49,12 +49,14 @@ type diskEvent struct {
 }
 
 type summaryKey struct {
-	Hour     int    `json:"hour"`
-	Model    string `json:"model,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Account  string `json:"account,omitempty"`
-	KeyID    string `json:"key_id,omitempty"`
-	Failed   bool   `json:"failed,omitempty"`
+	Hour       int    `json:"hour"`
+	Model      string `json:"model,omitempty"`
+	Provider   string `json:"provider,omitempty"`
+	Account    string `json:"account,omitempty"`
+	KeyID      string `json:"key_id,omitempty"`
+	Device     string `json:"device,omitempty"`
+	DeviceName string `json:"device_name,omitempty"`
+	Failed     bool   `json:"failed,omitempty"`
 }
 
 type summaryRow struct {
@@ -612,7 +614,7 @@ func (s *Store) prune() {
 	}
 }
 
-func (s *Store) flushWriter() {
+func (s *Store) Flush() {
 	if s.writeCh == nil {
 		return
 	}
@@ -781,12 +783,14 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 			oldest = &cp
 		}
 		k := summaryKey{
-			Hour:     e.Timestamp.UTC().Hour(),
-			Model:    e.Model,
-			Provider: e.Provider,
-			Account:  e.Account,
-			KeyID:    e.KeyID,
-			Failed:   e.Failed,
+			Hour:       e.Timestamp.UTC().Hour(),
+			Model:      e.Model,
+			Provider:   e.Provider,
+			Account:    e.Account,
+			KeyID:      e.KeyID,
+			Device:     e.Device,
+			DeviceName: e.DeviceName,
+			Failed:     e.Failed,
 		}
 		r := rowsMap[k]
 		if r == nil {
@@ -832,6 +836,8 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 			cmp.Compare(a.Provider, b.Provider),
 			cmp.Compare(a.Account, b.Account),
 			cmp.Compare(a.KeyID, b.KeyID),
+			cmp.Compare(a.Device, b.Device),
+			cmp.Compare(a.DeviceName, b.DeviceName),
 			cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
 		)
 	})

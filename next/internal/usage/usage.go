@@ -71,6 +71,8 @@ type Event struct {
 	KeyID         string        `json:"key_id,omitempty"`
 	Label         string        `json:"label,omitempty"`
 	Package       string        `json:"package,omitempty"`
+	Device        string        `json:"device,omitempty"`
+	DeviceName    string        `json:"device_name,omitempty"`
 	ClientIP      string        `json:"client_ip,omitempty"`
 	Failed        bool          `json:"failed"`
 	Status        int           `json:"status,omitempty"`
@@ -95,6 +97,8 @@ type Filter struct {
 	Provider     string
 	Account      string
 	KeyID        string
+	Device       string
+	ThisPluxy    bool
 	Failed       *bool
 	ErrorCodes   []string
 }
@@ -103,12 +107,21 @@ func (f Filter) match(e *Event) bool {
 	return (f.Since.IsZero() || !e.Timestamp.Before(f.Since)) && (f.Until.IsZero() || e.Timestamp.Before(f.Until)) &&
 		(f.Model == "" || f.Model == e.Model) && (f.Provider == "" || f.Provider == e.Provider) &&
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
+		f.matchDevice(e.Device, e.DeviceName) &&
 		(f.Failed == nil || *f.Failed == e.Failed) &&
 		(len(f.ErrorCodes) == 0 || (e.ErrorCode != "" && slices.Contains(f.ErrorCodes, e.ErrorCode)))
 }
 
+func (f Filter) matchDevice(id, name string) bool {
+	if f.ThisPluxy {
+		return id == ""
+	}
+	return f.Device == "" || (id != "" && (f.Device == id || f.Device == name))
+}
+
 type Store struct {
 	mu        sync.Mutex
+	onAdd     func(Event)
 	ring      []Event
 	head, n   int
 	seq       uint64
@@ -189,10 +202,35 @@ func (s *Store) expire() {
 	}
 }
 
+func (s *Store) OnAdd(f func(Event)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onAdd = f
+}
+
 func (s *Store) Add(e Event) uint64 {
+	seq, added, f, _ := s.add(e, false)
+	if f != nil {
+		f(added)
+	}
+	return seq
+}
+
+func (s *Store) Keep(e Event) (uint64, bool) {
+	seq, added, f, ok := s.add(e, true)
+	if ok && f != nil {
+		f(added)
+	}
+	return seq, ok
+}
+
+func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
+	if keep && s.writeCh != nil && (s.closed || len(s.writeCh) == cap(s.writeCh)) {
+		return 0, e, nil, false
+	}
 	s.seq++
 	e.Seq = s.seq
 	e.recorded = s.now()
@@ -218,7 +256,7 @@ func (s *Store) Add(e Event) uint64 {
 			s.dropped.Add(1)
 		}
 	}
-	return e.Seq
+	return e.Seq, e, s.onAdd, true
 }
 
 func (s *Store) appendRing(e Event, countEviction bool) {
@@ -437,6 +475,7 @@ type Summary struct {
 	Providers     []Group    `json:"providers"`
 	Accounts      []Group    `json:"accounts"`
 	Keys          []Group    `json:"keys"`
+	Devices       []Group    `json:"devices"`
 	BucketSeconds int64      `json:"bucket_seconds"`
 	Series        []Bucket   `json:"series"`
 	Oldest        *time.Time `json:"oldest,omitempty"`
@@ -498,7 +537,7 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
 			s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
 			s.needsClosedFlush(closedDays) {
-			s.flushWriter()
+			s.Flush()
 		}
 		if len(closedDays) > 0 {
 			daySummaries = s.loadDaySummaries(closedDays)
@@ -529,8 +568,8 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		sum.Series[i].Start = first.Add(time.Duration(i) * bucket).UTC()
 	}
 
-	groups := [4]map[string]*Group{{}, {}, {}, {}}
-	groupFor := func(g int, name, provider string) *Group {
+	groups := [5]map[string]*Group{{}, {}, {}, {}, {}}
+	groupFor := func(g int, name, provider, device string) *Group {
 		grp := groups[g][name]
 		if grp == nil {
 			grp = &Group{Name: name}
@@ -538,6 +577,9 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 				grp.Provider = provider
 			}
 			groups[g][name] = grp
+		}
+		if g == 4 && device != "" {
+			grp.Label = device
 		}
 		return grp
 	}
@@ -554,11 +596,11 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 				continue
 			}
 			sum.Totals.addRow(r)
-			for g, name := range [4]string{r.Model, r.Provider, r.Account, r.KeyID} {
+			for g, name := range [5]string{r.Model, r.Provider, r.Account, r.KeyID, r.Device} {
 				if name == "" {
 					continue
 				}
-				groupFor(g, name, r.Provider).addRow(r)
+				groupFor(g, name, r.Provider, r.DeviceName).addRow(r)
 			}
 			b := -1
 			switch {
@@ -585,11 +627,11 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 			continue
 		}
 		sum.Totals.add(e)
-		for g, name := range [4]string{e.Model, e.Provider, e.Account, e.KeyID} {
+		for g, name := range [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device} {
 			if name == "" {
 				continue
 			}
-			groupFor(g, name, e.Provider).add(e)
+			groupFor(g, name, e.Provider, e.DeviceName).add(e)
 		}
 		if !e.Timestamp.Before(first) {
 			if b := int(e.Timestamp.Sub(first) / bucket); b >= 0 && b < buckets {
@@ -614,7 +656,7 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		sum.Series[i].CostUSD = roundUSD(sum.Series[i].CostUSD)
 		sum.Series[i].SubscriptionCostUSD = roundUSD(sum.Series[i].SubscriptionCostUSD)
 	}
-	out := [4][]Group{}
+	out := [5][]Group{}
 	for g := range groups {
 		out[g] = []Group{}
 		for _, grp := range groups[g] {
@@ -625,7 +667,7 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 			return cmp.Or(cmp.Compare(b.Requests, a.Requests), cmp.Compare(a.Name, b.Name))
 		})
 	}
-	sum.Models, sum.Providers, sum.Accounts, sum.Keys = out[0], out[1], out[2], out[3]
+	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
 	return sum
 }
 
@@ -637,6 +679,7 @@ func (f Filter) matchSummaryRow(r summaryRow, hourStart, hourEnd time.Time) bool
 		(f.Provider == "" || f.Provider == r.Provider) &&
 		(f.Account == "" || f.Account == r.Account) &&
 		(f.KeyID == "" || f.KeyID == r.KeyID) &&
+		f.matchDevice(r.Device, r.DeviceName) &&
 		(f.Failed == nil || *f.Failed == r.Failed)
 }
 

@@ -1120,7 +1120,7 @@ func sameLease(cur, r Record, a route.Account) bool {
 	ca.Settings, a.Settings = compactJSON(ca.Settings), compactJSON(a.Settings)
 	return cur.State == StateActive && cur.Renewing == nil && sameCredential(cc, rc) &&
 		reflect.DeepEqual(ca, a) && maps.Equal(cur.Identity, r.Identity) &&
-		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel
+		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel && cur.PublicID == r.PublicID
 }
 
 func compactJSON(raw json.RawMessage) json.RawMessage {
@@ -1167,7 +1167,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		case found:
 			next, err := m.store.Update(cur.ID, cur.Registration, cur.Version, func(u *Record) {
 				u.Home, u.Credential, u.Account, u.Identity = home, r.Credential, a, maps.Clone(r.Identity)
-				u.Label, u.Named, u.ProviderLabel = r.Label, r.Named, r.ProviderLabel
+				u.Label, u.Named, u.ProviderLabel, u.PublicID = r.Label, r.Named, r.ProviderLabel, r.PublicID
 				u.State, u.Reason, u.Renewing = StateActive, "", nil
 			})
 			if errors.Is(err, ErrStale) {

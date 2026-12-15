@@ -95,11 +95,19 @@ export interface Filters {
   account: string;
   model: string;
   key: string;
+  device: string;
 }
 
-export const NO_FILTERS: Filters = { failed: false, provider: "", account: "", model: "", key: "" };
+export const NO_FILTERS: Filters = {
+  failed: false,
+  provider: "",
+  account: "",
+  model: "",
+  key: "",
+  device: "",
+};
 
-export const PICKED = ["provider", "account", "model", "key"] as const;
+export const PICKED = ["provider", "account", "model", "key", "device"] as const;
 export type Picked = (typeof PICKED)[number];
 
 export function filtersOf(query: URLSearchParams): Filters {
@@ -113,6 +121,7 @@ export function filtersOf(query: URLSearchParams): Filters {
     account: query.get("account") ?? "",
     model: query.get("model") ?? "",
     key: query.get("key") ?? "",
+    device: query.get("device") ?? "",
   };
 }
 
@@ -172,6 +181,7 @@ export function coreFilters(f: Filters, accounts?: Account[], since = ""): Usage
     provider: f.provider,
     account: f.account ? accountValue(f.account, accounts) : "",
     key_id: f.key,
+    device: f.device,
     failed: f.failed ? "true" : "",
     error_code: f.failed && f.reason ? failureGroupCodes(f.reason).join(",") : "",
   };

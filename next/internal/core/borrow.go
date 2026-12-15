@@ -10,6 +10,7 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/cred"
 	"github.com/stdotwork/pluxy/next/internal/host"
 	"github.com/stdotwork/pluxy/next/internal/link"
+	"github.com/stdotwork/pluxy/next/internal/route"
 	"github.com/stdotwork/pluxy/next/internal/server"
 	"github.com/stdotwork/pluxy/next/protocol"
 )
@@ -41,6 +42,9 @@ func lentRecord(raw json.RawMessage) (cred.Record, error) {
 	if !cred.ValidID(a.ID) {
 		return cred.Record{}, fmt.Errorf("its ID %q is not a valid account ID", a.ID)
 	}
+	if a.PublicID != "" && !route.IsPublicID(a.PublicID) {
+		return cred.Record{}, fmt.Errorf("account %s: its public ID %q is not one", a.ID, a.PublicID)
+	}
 	if !host.ValidID(a.Extension) {
 		return cred.Record{}, fmt.Errorf("account %s names no valid extension", a.ID)
 	}
@@ -56,7 +60,7 @@ func lentRecord(raw json.RawMessage) (cred.Record, error) {
 		return cred.Record{}, fmt.Errorf("account %s: its lease %s", a.ID, problem)
 	}
 	a.Account.ID, a.Account.Credential = a.ID, nil
-	return cred.Record{ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
+	return cred.Record{ID: a.ID, PublicID: a.PublicID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
 		Identity: a.Identity, Account: a.Account, Credential: a.Credential}, nil
 }
 

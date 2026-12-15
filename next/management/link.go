@@ -36,6 +36,13 @@ type Device struct {
 	// did not run when it last reported, kept while it is offline; MissingReportedAt is when.
 	MissingProviders  []string   `json:"missing_providers,omitempty"`
 	MissingReportedAt *time.Time `json:"missing_reported_at,omitempty"`
+
+	Requests *DeviceRequests `json:"requests,omitempty"`
+}
+
+type DeviceRequests struct {
+	LastHour int64 `json:"last_hour"`
+	Today    int64 `json:"today"`
 }
 
 // LinkRequest is a device asking to link, waiting for a person on the home.

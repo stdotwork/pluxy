@@ -824,7 +824,7 @@ func TestSeqSurvivesPrunedDayFiles(t *testing.T) {
 		defer s.Close()
 		s.Add(Event{Timestamp: c.now(), Model: "before"})
 		s.Add(Event{Timestamp: c.now(), Model: "before"})
-		s.flushWriter()
+		s.Flush()
 
 		c.add(72 * time.Hour)
 		pruneInWriter(s)
@@ -848,7 +848,7 @@ func pruneInWriter(s *Store) {
 	for len(s.pruneCh) > 0 {
 		runtime.Gosched()
 	}
-	s.flushWriter()
+	s.Flush()
 }
 
 func TestLateClosedDayEventRebuildsAStaleSummary(t *testing.T) {
@@ -910,7 +910,7 @@ func TestDiskWriteErrorIsCountedAndLogged(t *testing.T) {
 	}
 	defer s.Close()
 	s.Add(Event{Timestamp: c.now(), Model: "m"})
-	s.flushWriter()
+	s.Flush()
 
 	sum := s.Summarize(Filter{}, time.Minute, 1)
 	if sum.Requests != 1 {

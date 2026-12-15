@@ -82,8 +82,9 @@ var (
 )
 
 type State struct {
-	keyMu  sync.RWMutex
-	pubKey []byte
+	keyMu   sync.RWMutex
+	pubKey  []byte
+	lentPub map[string]string
 
 	mu           sync.Mutex
 	seq          uint64

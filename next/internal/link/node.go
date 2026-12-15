@@ -89,13 +89,14 @@ type Node struct {
 	onChange   func()
 	keys       keptCopy[HomeKeys]
 	settings   keptCopy[HomeSettings]
+	usage      *outbox
 }
 
 func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage) error) *Node {
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1)}
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1)}
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)
 	if err != nil {
@@ -110,6 +111,7 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	}
 	n.keys.load(home)
 	n.settings.load(home)
+	n.usage.load(home)
 	return n
 }
 
@@ -432,6 +434,7 @@ func (n *Node) approved(a *attempt, ans answer) {
 		return
 	}
 	n.link = l
+	n.usage.load(l.HomeID)
 	if n.onHome != nil {
 		n.onHome(l.HomeID)
 	}
@@ -498,6 +501,7 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.link, n.connection, n.lastErr, n.homeVer = nil, "", "", ""
 	n.keys.drop()
 	n.settings.drop()
+	n.usage.drop()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
 	if n.onHome != nil {
@@ -636,6 +640,8 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	if online != nil {
 		online()
 	}
+	n.usage.online()
+	go n.sendUsage(sctx, p)
 	defer func() {
 		n.mu.Lock()
 		if n.online == p {
@@ -694,6 +700,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
 			return nil
 		},
+		msgUsageAck: on(func(_ context.Context, m usageAck) error {
+			n.keep(l, func() { n.usage.ack(m.Seq) })
+			return nil
+		}),
 		msgUnlinked: on(func(_ context.Context, m message) error {
 			_ = p.ws.Close(websocket.StatusNormalClosure, "")
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}

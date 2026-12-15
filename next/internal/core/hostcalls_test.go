@@ -318,7 +318,7 @@ func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	n, cost := int64(3), 0.5
 	e := usage.Event{Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
 		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
-		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x",
+		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x", Device: "d", DeviceName: "laptop",
 		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
 		CostUSD: &cost, CostMissing: usage.MissingPrice, CostSource: usage.SourceUpstream, Reported: &cost, Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
 			Rates: usage.Rates{Input: 1, Output: 2, CacheRead: &cost, CacheWrite: &cost, Reasoning: &cost}, Above: 200000},
@@ -331,6 +331,7 @@ func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	}
 	withoutName := e
 	withoutName.AccountName = ""
+	withoutName.DeviceName = ""
 	want, _ := json.Marshal(withoutName)
 	got, _ := json.Marshal(usageRecord(e))
 	if string(got) != string(want) {
@@ -617,6 +618,10 @@ func TestAPackageHearsAccountEventsWithoutAccountNames(t *testing.T) {
 		if got := withoutAccountNames(ev); strings.Contains(string(got.Data), "jane@example.com") || !strings.Contains(string(got.Data), `"a"`) {
 			t.Errorf("%s reached a package as %s", ev.Type, got.Data)
 		}
+	}
+	dev := withoutAccountNames(protocol.Event{Type: management.EventRequestFinished, Data: json.RawMessage(`{"device":"d","device_name":"Jane's laptop"}`)})
+	if strings.Contains(string(dev.Data), "device_name") || !strings.Contains(string(dev.Data), `"device":"d"`) {
+		t.Errorf("a device's name reached a package as %s, want the device's ID without its name", dev.Data)
 	}
 	if got := withoutAccountNames(protocol.Event{Type: management.EventQuotaUpdated, Data: json.RawMessage(`not json`)}); got.Data != nil {
 		t.Errorf("unreadable data reached a package as %s", got.Data)

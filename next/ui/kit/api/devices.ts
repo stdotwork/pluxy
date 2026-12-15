@@ -19,6 +19,12 @@ export interface Device {
   address?: string;
   missing_providers?: string[];
   missing_reported_at?: string;
+  requests?: DeviceRequests;
+}
+
+export interface DeviceRequests {
+  last_hour: number;
+  today: number;
 }
 
 export interface LinkRequest {

@@ -40,6 +40,7 @@ type command struct {
 type opts struct {
 	model, version, registry                       string
 	since, until, by, account, provider, clientKey string
+	device                                         string
 	after, before, failed                          string
 	limit                                          int
 	yes, keepData, all                             bool
@@ -327,15 +328,16 @@ var commands = []command{
 			fs.StringVar(&o.account, "account", "", "refresh only this account (default: every account)")
 		},
 		run: runModelRefresh},
-	{words: "usage", routes: []string{"GET /usage"}, summary: "request and token totals, broken down by model, account, key or provider",
+	{words: "usage", routes: []string{"GET /usage"}, summary: "request and token totals, broken down by model, account, key, provider or device",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.since, "since", "", "from this time (RFC 3339) or this long ago (such as 24h or 7d)")
 			fs.StringVar(&o.until, "until", "", "up to this time (RFC 3339)")
-			fs.StringVar(&o.by, "by", "", "breakdown to show: model, account, key or provider (default: model)")
+			fs.StringVar(&o.by, "by", "", "breakdown to show: model, account, key, provider or device (default: model)")
 			fs.StringVar(&o.model, "model", "", "only this model")
 			fs.StringVar(&o.account, "account", "", "only this account")
 			fs.StringVar(&o.provider, "provider", "", "only this provider (extension)")
 			fs.StringVar(&o.clientKey, "client-key", "", "only this client key ID")
+			fs.StringVar(&o.device, "device", "", deviceFlagHelp)
 			fs.StringVar(&o.failed, "failed", "", "which requests to keep, `true|false`: only failed ones (true) or only successful ones (false)")
 			fs.StringVar(&o.bucket, "bucket", "", "time-series bucket size, from 1s to 24h (such as 5m or 1h)")
 			fs.IntVar(&o.buckets, "buckets", 0, "number of time-series buckets, from 1 to 1440 (0 uses core's default)")

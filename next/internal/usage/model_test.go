@@ -67,7 +67,7 @@ func TestRecordsAddUpAcrossRestartsAndPruning(t *testing.T) {
 							want.Tokens.Total += m.in + m.out
 						}
 					}
-					s.flushWriter()
+					s.Flush()
 					sum := s.Summarize(Filter{Since: since}, 0, 0)
 					got := sum.Totals
 					if (sum.Oldest == nil) != (oldest == nil) || oldest != nil && !sum.Oldest.Equal(*oldest) {

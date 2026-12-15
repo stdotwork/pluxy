@@ -1011,6 +1011,8 @@ How a home and its devices link is in [link.md](link.md).
 The devices linked to this pluxy, its home, and the link requests waiting for an answer. For a
 device online, `MISSING PROVIDERS` names the extensions of the accounts this pluxy lends it that it
 does not run, such as a provider it has not installed ([link.md](link.md#accounts-a-home-lends)).
+`LAST HOUR` and `TODAY` count the requests the device served in the last hour and since midnight, from the
+usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-home)).
 
 ### `pluxy device add`
 
@@ -1434,10 +1436,12 @@ The commands of the packages that are turned on, from `GET /extensions/commands`
 
 ### `pluxy usage`
 
-Request and token totals, broken down by model, account, key or provider. `--by key` names each key
+Request and token totals, broken down by model, account, key, provider or device. `--by key` names each key
 as `label (id)` and adds a last row, `(no client key)`, for requests that came with no client key (the
 requests packages make through core); `--by account` adds `(no account)` and `--by provider` adds
-`(no provider)` for requests no account or provider took, so the rows add up to the totals; in `--json`
+`(no provider)` for requests no account or provider took, so the rows add up to the totals; `--by
+device`, on a home, names each linked device that sent usage records ([link.md](link.md#usage-a-device-sends-its-home))
+and adds `(this pluxy)` for the requests this pluxy served itself; in `--json`
 those requests stay in the totals and in no breakdown group. A second line gives the
 cost: what requests on API keys cost, what requests on subscriptions (sign-in accounts) would have
 cost at the provider's API prices (`$3.10 at API prices, covered by your subscriptions`: the subscription did not charge it), how many requests have no
@@ -1451,8 +1455,9 @@ known price, and adds how many had none when only some did. Prices and how a cos
 | `--account <value>` | only this account |
 | `--bucket <span\|count>` | time bucket size for the series, such as `1h`, `1d`, or `auto` |
 | `--buckets <n>` | target number of time buckets for the series (default: core's, 30) |
-| `--by <value>` | breakdown to show: model, account, key or provider (default: model) |
+| `--by <value>` | breakdown to show: model, account, key, provider or device (default: model) |
 | `--client-key <value>` | only this client key ID |
+| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--model <value>` | only this model |
 | `--provider <value>` | only this provider (extension) |
@@ -1462,7 +1467,9 @@ known price, and adds how many had none when only some did. Prices and how a cos
 ### `pluxy usage events`
 
 Recorded requests, oldest first or newest first with --before. The KEY column names the client key
-a request came with as `label (id)` when it has a label, or `package <id>` for a request a package made through core. `FIRST TOKEN` is
+a request came with as `label (id)` when it has a label, or `package <id>` for a request a package made through core.
+On a home, when the page holds requests its devices served, a `DEVICE` column names the device of
+each, and `(this pluxy)` for the home's own ([link.md](link.md#usage-a-device-sends-its-home)). `FIRST TOKEN` is
 the time to first token (`-` when the request had no output). `COST` is the request's cost, with
 `sub` after it for a subscription request priced at API prices; `no price` when core has no price for
 the model, `-` when there is nothing to price.
@@ -1473,6 +1480,7 @@ the model, `-` when there is nothing to price.
 | `--after <seq>` | oldest first: only events with seq above this |
 | `--before <seq>` | newest first: only events with seq below this (0 or no value for the latest page) |
 | `--client-key <value>` | only this client key ID |
+| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--limit <n>` | at most this many events (0 or greater; default: core's, 100; negative values exit 2) |
@@ -1496,6 +1504,7 @@ the file `pluxy usage import` reads back, for moving usage history to another co
 | --- | --- |
 | `--account <value>` | only this account |
 | `--client-key <value>` | only this client key ID |
+| `--device <value>` | only this device's requests, by its name or ID; this pluxy's own name or core id for the requests it served itself. A name two devices share is refused, and the command lists their core IDs |
 | `--error-code <value>` | only requests that failed with this error code, such as rate_limit (separate several with commas) |
 | `--failed <true\|false>` | which requests to keep, true\|false: only failed ones (true) or only successful ones (false) |
 | `--format <value>` | csv, or jsonl for every kept record as JSON lines (default: csv) |
@@ -1510,7 +1519,7 @@ Adds the records of a `pluxy usage export --format jsonl` file (`-` reads standa
 usage, 500 at a time, and prints how many were imported, how many core already had, and how many were
 older than `usage.keep_days` and left out. Each keeps the cost and time to first token it was recorded
 with. They count in `pluxy usage` at once and are in `pluxy usage export --format jsonl`;
-`pluxy usage events` and the CSV export list only requests this core served, so they do not list
+`pluxy usage events` and the CSV export list only requests this core and its devices served, so they do not list
 imported records. A line that is not JSON stops it before that batch is sent, and a record core
 refuses (no timestamp, dated ahead of core's clock, a negative count) stops it with that batch
 refused, both with exit 2; batches sent before stay imported, and importing the same file again

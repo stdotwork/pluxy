@@ -66,6 +66,7 @@ const t = strings("requests", {
   everyAccount: "Every account",
   everyModel: "Every model",
   everyKey: "Every tool or key",
+  everyDevice: "Every device",
   loading: "Reading requests…",
   failedTitle: "Could not read the requests.",
   noRecent: "No recent requests.",
@@ -114,6 +115,7 @@ const t = strings("requests", {
   account: "Account",
   model: "Model",
   keyKind: "Tool or key",
+  device: "Device",
 });
 
 const reasonLabel = (group: FailureGroup) => (group === "auth" ? t("auth") : failureGroupWord(group));
@@ -322,6 +324,9 @@ export function RequestsPage() {
   const keyOptions = (keys.data?.keys ?? [])
     .map((k) => ({ value: k.id, label: keyName(k.id, keys.data?.keys, undefined, p.id) ?? k.id }))
     .sort((a, b) => a.label.localeCompare(b.label));
+  const deviceOptions = (summary.data?.devices ?? [])
+    .map((d) => ({ value: d.name, label: d.label || d.name }))
+    .sort((a, b) => a.label.localeCompare(b.label));
   const selects: {
     filter: Picked;
     kind: string;
@@ -332,6 +337,7 @@ export function RequestsPage() {
     { filter: "account", kind: t("account"), every: t("everyAccount"), options: accountOptions },
     { filter: "model", kind: t("model"), every: t("everyModel"), options: models },
     { filter: "key", kind: t("keyKind"), every: t("everyKey"), options: keyOptions },
+    { filter: "device", kind: t("device"), every: t("everyDevice"), options: deviceOptions },
   ];
   const valueFor = (filter: Picked) =>
     filter === "account" ? accountValue(filters.account, accounts.data?.accounts) : filters[filter];

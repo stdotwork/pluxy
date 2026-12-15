@@ -24,6 +24,8 @@ export interface UsageEvent {
   key_id?: string;
   label?: string;
   package?: string;
+  device?: string;
+  device_name?: string;
   failed: boolean;
   status?: number;
   error_code?: string;
@@ -80,7 +82,7 @@ export interface UsageEventsReply {
 }
 
 export type UsageFilters = Partial<
-  Record<"since" | "model" | "provider" | "account" | "key_id" | "failed" | "error_code", string>
+  Record<"since" | "model" | "provider" | "account" | "key_id" | "device" | "failed" | "error_code", string>
 >;
 
 const filtered = (filters: UsageFilters, query: URLSearchParams) => {

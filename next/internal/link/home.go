@@ -37,6 +37,7 @@ type storedDevice struct {
 	Keys        []LentKey  `json:"keys,omitempty"`
 	Missing     []string   `json:"missing,omitempty"`
 	MissingAt   *time.Time `json:"missing_at,omitempty"`
+	UsageSeq    uint64     `json:"usage_seq,omitempty"`
 }
 
 type devicesFile struct {
@@ -57,6 +58,7 @@ type Home struct {
 	onLinked func(bool)
 	onAsk    func(device, account string)
 	onChange func()
+	onUsage  func(device, name string, records []json.RawMessage) (int, error)
 
 	ctx      context.Context
 	stop     context.CancelFunc

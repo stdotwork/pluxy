@@ -304,6 +304,7 @@ type UsageRecord struct {
 	KeyID         string        `json:"key_id,omitempty"`
 	Label         string        `json:"label,omitempty"`
 	Package       string        `json:"package,omitempty"`
+	Device        string        `json:"device,omitempty"`
 	ClientIP      string        `json:"client_ip,omitempty"`
 	Failed        bool          `json:"failed"`
 	Status        int           `json:"status,omitempty"`

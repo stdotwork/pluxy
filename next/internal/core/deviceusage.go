@@ -1,0 +1,199 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/stdotwork/pluxy/next/internal/usage"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+const (
+	sharedTextMost   = 256
+	usageNoticeEvery = 2 * time.Second
+	usageAheadMost   = 5 * time.Minute
+	usageLatencyMost = float64(24 * time.Hour / time.Millisecond)
+	usageCostMost    = 10000.0
+	usageTokensMost  = 1_000_000_000
+)
+
+type sharedUsage struct {
+	ID            string       `json:"id,omitempty"`
+	Timestamp     time.Time    `json:"timestamp"`
+	Endpoint      string       `json:"endpoint,omitempty"`
+	Stream        bool         `json:"stream,omitempty"`
+	Model         string       `json:"model,omitempty"`
+	UpstreamModel string       `json:"upstream_model,omitempty"`
+	ServedModel   string       `json:"served_model,omitempty"`
+	Provider      string       `json:"provider,omitempty"`
+	Account       string       `json:"account,omitempty"`
+	AccountName   string       `json:"account_name,omitempty"`
+	AccountKind   string       `json:"account_kind,omitempty"`
+	ChainStep     int          `json:"chain_step,omitempty"`
+	Why           string       `json:"why,omitempty"`
+	Attempts      int          `json:"attempts,omitempty"`
+	KeyID         string       `json:"key_id,omitempty"`
+	Label         string       `json:"label,omitempty"`
+	Package       string       `json:"package,omitempty"`
+	Failed        bool         `json:"failed,omitempty"`
+	Status        int          `json:"status,omitempty"`
+	ErrorCode     string       `json:"error_code,omitempty"`
+	LatencyMS     int64        `json:"latency_ms"`
+	TTFTMS        *int64       `json:"ttft_ms,omitempty"`
+	Tokens        usage.Tokens `json:"tokens"`
+	CostUSD       *float64     `json:"cost_usd,omitempty"`
+	CostMissing   string       `json:"cost_missing,omitempty"`
+	CostSource    string       `json:"cost_source,omitempty"`
+}
+
+func (c *Core) shareUsage(e usage.Event) {
+	if e.Device != "" || c.node == nil {
+		return
+	}
+	c.node.SendUsage(func() json.RawMessage {
+		s := sharedUsage{ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
+			ServedModel: e.ServedModel, Provider: e.Provider, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
+			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
+			ErrorCode: e.ErrorCode, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
+			CostSource: e.CostSource}
+		if e.Account != "" {
+			s.Account = c.state.PublicID(e.Account)
+		}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			log.Printf("error: link: a usage record for the home: %v", err)
+			return nil
+		}
+		return raw
+	})
+}
+
+func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (int, error) {
+	cfg := c.Config()
+	if !cfg.Usage.On() {
+		return len(records), nil
+	}
+	lent := c.lender.lentPublicIDs()
+	now := time.Now()
+	var oldest time.Time
+	if days := cfg.Usage.KeepDaysValue(); days > 0 {
+		today := now.UTC().Truncate(24 * time.Hour)
+		oldest = today.AddDate(0, 0, -(days - 1))
+	}
+	refused := 0
+	taken := len(records)
+	for i, raw := range records {
+		var s sharedUsage
+		if err := json.Unmarshal(raw, &s); err != nil {
+			refused++
+			continue
+		}
+		e, err := s.event(now)
+		if err != nil {
+			refused++
+			continue
+		}
+		if !oldest.IsZero() && e.Timestamp.Before(oldest) {
+			continue
+		}
+		if id, ok := lent[e.Account]; ok {
+			e.Account = id
+		}
+		e.Device, e.DeviceName = device, name
+		if _, kept := c.usage.Keep(e); !kept {
+			taken = i
+			break
+		}
+	}
+	if refused > 0 {
+		log.Printf("link: %d usage records from %s (%s) were not stored: they are not usage records this home reads", refused, name, device)
+	}
+	if taken < len(records) {
+		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: the write queue is full, and the rest are sent again", name, device, taken, len(records))
+	}
+	c.usage.Flush()
+	c.deviceUsageArrived()
+	return taken, nil
+}
+
+func (s sharedUsage) event(now time.Time) (usage.Event, error) {
+	switch {
+	case s.Timestamp.IsZero() || s.Timestamp.After(now.Add(usageAheadMost)):
+		return usage.Event{}, errors.New("no time, or a time ahead of this home's clock")
+	case s.Model == "" && s.Endpoint == "":
+		return usage.Event{}, errors.New("neither a model nor an endpoint")
+	case !inRange(float64(s.LatencyMS), 0, usageLatencyMost) || (s.TTFTMS != nil && !inRange(float64(*s.TTFTMS), 0, usageLatencyMost)) ||
+		(s.CostUSD != nil && !inRange(*s.CostUSD, 0, usageCostMost)) || s.Status < 0 || s.Status > 999 ||
+		s.Attempts < 0 || s.ChainStep < 0 || impossibleTokens(s.Tokens):
+		return usage.Event{}, errors.New("a negative, non-finite or implausible number")
+	}
+	return usage.Event{ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
+		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
+		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, Why: sharedText(s.Why),
+		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,
+		Status: s.Status, ErrorCode: sharedText(s.ErrorCode), LatencyMS: s.LatencyMS, TTFTMS: s.TTFTMS, Tokens: s.Tokens, CostUSD: s.CostUSD,
+		CostMissing: sharedText(s.CostMissing), CostSource: sharedText(s.CostSource)}, nil
+}
+
+func impossibleTokens(t usage.Tokens) bool {
+	for _, n := range []*int64{t.Input, t.Output, t.Reasoning, t.Cached, t.CacheWrite, t.CacheWrite1h, t.Total} {
+		if n != nil && (*n < 0 || *n > usageTokensMost) {
+			return true
+		}
+	}
+	return false
+}
+
+func inRange(v, lo, hi float64) bool {
+	return v >= lo && v <= hi
+}
+
+func sharedText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(s))
+	if r := []rune(s); len(r) > sharedTextMost {
+		s = string(r[:sharedTextMost])
+	}
+	return s
+}
+
+func (c *Core) deviceUsageArrived() {
+	c.usageNoticeMu.Lock()
+	defer c.usageNoticeMu.Unlock()
+	if c.usageNotice != nil {
+		return
+	}
+	wait := max(usageNoticeEvery-time.Since(c.usageNoticed), 0)
+	c.usageNotice = time.AfterFunc(wait, func() {
+		c.usageNoticeMu.Lock()
+		c.usageNotice, c.usageNoticed = nil, time.Now()
+		c.usageNoticeMu.Unlock()
+		c.publishLinkChange(management.EventDevicesChanged)
+	})
+}
+
+func (c *Core) deviceRequests(now time.Time) map[string]management.DeviceRequests {
+	out := map[string]management.DeviceRequests{}
+	y, m, d := now.Date()
+	hour := c.usage.Summarize(usage.Filter{Since: now.Add(-time.Hour)}, time.Hour, 1)
+	today := c.usage.Summarize(usage.Filter{Since: time.Date(y, m, d, 0, 0, 0, 0, now.Location())}, 24*time.Hour, 1)
+	for _, g := range today.Devices {
+		r := out[g.Name]
+		r.Today = g.Requests
+		out[g.Name] = r
+	}
+	for _, g := range hour.Devices {
+		r := out[g.Name]
+		r.LastHour = g.Requests
+		out[g.Name] = r
+	}
+	return out
+}

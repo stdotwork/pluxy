@@ -24,6 +24,7 @@ import {
   usageSince,
   whyOf,
 } from "../kit/pages/activity";
+import { breakdowns } from "../kit/pages/usage";
 import { keyName, timeTaken } from "../kit/parts";
 import { backWhen } from "../kit/parts/account";
 import { currentId, type PageDef } from "../kit/shell";
@@ -361,9 +362,10 @@ test("filters go into the address and come back out of it", () => {
     account: "acc_0123abcd",
     model: "opus",
     key: "k1",
+    device: "laptop",
   };
   const q = queryOf(f);
-  expect(q).toBe("failed=1&provider=pluxy%2Fclaude&account=acc_0123abcd&model=opus&key=k1");
+  expect(q).toBe("failed=1&provider=pluxy%2Fclaude&account=acc_0123abcd&model=opus&key=k1&device=laptop");
   expect(filtersOf(new URLSearchParams(q))).toEqual(f);
   expect(queryOf(NO_FILTERS)).toBe("");
   expect(queryOf(NO_FILTERS, "trace-1")).toBe("trace=trace-1");
@@ -384,9 +386,24 @@ test("an account in the address is asked of core by its ID, whichever ID the add
     provider: "",
     account: "work",
     key_id: "k1",
+    device: "",
     failed: "true",
     error_code: "",
   });
+  expect(coreFilters({ ...NO_FILTERS, device: "d".repeat(32) }).device).toBe("d".repeat(32));
+});
+
+test("usage breaks down by device only when devices sent requests", () => {
+  const laptop = {
+    name: "d".repeat(32),
+    label: "laptop",
+    total_requests: 2,
+    success_count: 2,
+    failure_count: 0,
+    success_rate: 1,
+  };
+  expect(breakdowns([]).map((b) => b.value)).toEqual(["keys", "accounts", "models", "providers"]);
+  expect(breakdowns([laptop]).map((b) => [b.value, b.label])).toContainEqual(["devices", "Device"]);
 });
 
 test("a failure reason in the address asks core for every error code of that reason, and implies Failed", () => {

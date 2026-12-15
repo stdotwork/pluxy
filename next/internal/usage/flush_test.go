@@ -21,7 +21,7 @@ func TestFlushWaitsForAWriterThatIsSlowButWriting(t *testing.T) {
 	for range added {
 		s.Add(Event{Timestamp: c.now(), Model: "m"})
 	}
-	s.flushWriter()
+	s.Flush()
 
 	if got := s.writtenSeq.Load(); got != added {
 		t.Errorf("after a flush the writer has written up to record %d, want %d", got, added)
@@ -47,7 +47,7 @@ func TestFlushGivesUpOnAWriterThatWritesNothing(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		s.flushWriter()
+		s.Flush()
 		close(done)
 	}()
 	select {

@@ -109,6 +109,9 @@ type Core struct {
 	lentProviders  *lentProviders
 	leaseWakeMu    sync.Mutex
 	leaseWake      *time.Timer
+	usageNoticeMu  sync.Mutex
+	usageNotice    *time.Timer
+	usageNoticed   time.Time
 	node           *link.Node
 	state          *route.State
 	creds          *cred.Manager
@@ -1184,7 +1187,15 @@ func (c *Core) configDefaults(s *snapshot, a route.Account) route.Account {
 func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 	accounts := c.configured(s)
 	all := s.Config.Accounts()
-	for _, r := range c.creds.Records() {
+	records := c.creds.Records()
+	lentIDs := map[string]string{}
+	for _, r := range records {
+		if r.Home != "" && r.PublicID != "" {
+			lentIDs[r.ID] = r.PublicID
+		}
+	}
+	c.state.SetLentPublicIDs(lentIDs)
+	for _, r := range records {
 		held := ""
 		switch {
 		case r.Disabled:

@@ -86,7 +86,7 @@ func (s *Store) export(f Filter, write func(Event) error) error {
 		}
 		return nil
 	}
-	s.flushWriter()
+	s.Flush()
 	for _, day := range s.dayFiles(f) {
 		var events []Event
 		if err := readDayFile(filepath.Join(s.dir, day+daySuffix), func(e Event) {
@@ -159,7 +159,7 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 
 	s.importMu.Lock()
 	defer s.importMu.Unlock()
-	s.flushWriter()
+	s.Flush()
 	var fresh []Event
 	for _, day := range slices.Sorted(maps.Keys(byDay)) {
 		seen := map[[sha256.Size]byte]bool{}

@@ -61,6 +61,8 @@ func (c *Core) startLink() {
 	c.node.OnKeys(c.useHomeKeys)
 	c.node.OnSettings(c.homeSettingsChanged)
 	c.home.OnAsk(c.lender.ask)
+	c.home.OnUsage(c.takeDeviceUsage)
+	c.usage.OnAdd(c.shareUsage)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
 	c.node.Start()
@@ -127,6 +129,11 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		l.Accounts = c.lender.accounts()
 		l.HomeAddresses = c.homeAddresses()
+		counts := c.deviceRequests(time.Now())
+		for i, d := range l.Devices {
+			n := counts[d.ID]
+			l.Devices[i].Requests = &n
+		}
 		respond.JSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {

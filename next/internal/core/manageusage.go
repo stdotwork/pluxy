@@ -28,7 +28,7 @@ const (
 func (c *Core) handleUsage(m *server.Management) {
 	m.Handle("GET /usage", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		f, err := usageFilter(q)
+		f, err := c.usageFilter(q)
 		if err != nil {
 			writeUsageError(w, err)
 			return
@@ -39,9 +39,9 @@ func (c *Core) handleUsage(m *server.Management) {
 		}
 		by := q.Get("by")
 		switch by {
-		case "", "model", "account", "key", "provider":
+		case "", "model", "account", "key", "provider", "device":
 		default:
-			writeUsageError(w, fmt.Errorf("by %q must be model, account, key or provider", by))
+			writeUsageError(w, fmt.Errorf("by %q must be model, account, key, provider or device", by))
 			return
 		}
 		var bucket time.Duration
@@ -76,12 +76,14 @@ func (c *Core) handleUsage(m *server.Management) {
 			sum.By, sum.Breakdown = by, sum.Accounts
 		case "key":
 			sum.By, sum.Breakdown = by, sum.Keys
+		case "device":
+			sum.By, sum.Breakdown = by, sum.Devices
 		}
 		respond.JSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
 	})
 	m.Handle("GET /usage/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		f, err := usageFilter(q)
+		f, err := c.usageFilter(q)
 		if err != nil {
 			writeUsageError(w, err)
 			return
@@ -128,7 +130,7 @@ func (c *Core) handleUsage(m *server.Management) {
 	})
 	m.Handle("GET /usage/export", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		f, err := usageFilter(q)
+		f, err := c.usageFilter(q)
 		if err != nil {
 			writeUsageError(w, err)
 			return
@@ -230,6 +232,39 @@ func usageFilter(q url.Values) (usage.Filter, error) {
 			f.ErrorCodes = append(f.ErrorCodes, code)
 		}
 	}
+	return f, nil
+}
+
+func (c *Core) usageFilter(q url.Values) (usage.Filter, error) {
+	f, err := usageFilter(q)
+	v := strings.TrimSpace(q.Get("device"))
+	if err != nil || v == "" {
+		return f, err
+	}
+	if l, err := c.home.List(); err == nil {
+		var named []string
+		for _, d := range l.Devices {
+			if d.ID == v {
+				f.Device = d.ID
+				return f, nil
+			}
+			if strings.EqualFold(d.Name, v) {
+				named = append(named, d.ID)
+			}
+		}
+		if len(named) > 1 {
+			return f, fmt.Errorf("%d devices are named %q: pass one of their core IDs with device: %s", len(named), v, strings.Join(named, ", "))
+		}
+		if len(named) == 1 {
+			f.Device = named[0]
+			return f, nil
+		}
+	}
+	if v == c.coreID || strings.EqualFold(v, c.node.Status().Name) {
+		f.ThisPluxy = true
+		return f, nil
+	}
+	f.Device = v
 	return f, nil
 }
 
