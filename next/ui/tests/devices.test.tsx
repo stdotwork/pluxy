@@ -970,6 +970,22 @@ test("a device's request count shows where the map keeps room for it, and never 
   }
 });
 
+test("the timeline keeps a device's full name in a tooltip, beside the chip naming the providers it lacks", async () => {
+  const w = world({ devices: standalone() });
+  const long = deviceN(93, {
+    name: "studio-workstation-in-the-basement-office-rack-04",
+    missing_providers: ["pluxy/codex"],
+  });
+  const map = coreMap("server", { devices: [long], requests: [], accounts: [] }, []);
+  const m = await w.mountTree(<DevicesMap map={map} view="timeline" details={() => null} />);
+  const name = all(m.root, "span").find(
+    (s) => attr(s, "class") === "dtl-name-text" && s.textContent === long.name,
+  );
+  expect(attr(name as FakeNode, "title")).toBe(long.name);
+  const chip = all(m.root, "span").find((s) => attr(s, "class") === "dtl-lacks");
+  expect(chip?.textContent).toContain("Lacks ChatGPT (Codex)");
+});
+
 test("a device's requests in the last hour fill its map slot, and its details link to its usage", async () => {
   const w = world({ devices: standalone() });
   const reported = { ...laptop, requests: { last_hour: 3, today: 12 } };
