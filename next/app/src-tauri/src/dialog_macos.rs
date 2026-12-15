@@ -1,6 +1,3 @@
-//! A modal run loop inside a Tauri main-thread task would hold every later task (tao's
-//! `app_state.rs` returns early while its handler runs) until the dialog closed. A sheet needs a
-//! visible window, and sheets on one window queue.
 use crate::dialog::{After, Controls, Id, Spec};
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -427,7 +424,7 @@ pub(crate) fn show(
             o.beginSheet_completionHandler(&panel, Some(&done));
         }
         None => {
-            panel.setLevel(8); // kCGModalPanelWindowLevel
+            panel.setLevel(8);
             panel.center();
             panel.makeKeyAndOrderFront(None);
         }
@@ -437,7 +434,6 @@ pub(crate) fn show(
     if let Some(f) = focus {
         panel.makeFirstResponder(Some(&f));
     }
-    // Timers fire in every run loop mode AppKit uses (menus, sheets), not only the default one.
     let schedule = |secs: f64, repeats: bool, f: Box<dyn Fn()>| {
         let block = RcBlock::new(move |_t: std::ptr::NonNull<NSTimer>| f());
         let t = unsafe { NSTimer::timerWithTimeInterval_repeats_block(secs, repeats, &block) };
@@ -646,8 +642,6 @@ pub(crate) mod inspect {
         Some(f.stringValue().length())
     }
 
-    /// Without full keyboard access (the default) a button cannot take the focus on macOS; Return
-    /// then goes to the default button.
     pub(crate) fn cancel_focused(d: u64) -> bool {
         let Some(st) = get(d) else {
             return false;

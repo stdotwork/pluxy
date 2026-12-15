@@ -1,7 +1,3 @@
-//! A GitHub-hosted runner's image lets `osascript` send Apple events to System Events and use
-//! accessibility, but send none to TextEdit, so asking TextEdit itself waits for a consent no
-//! one gives.
-
 use super::admission::{dialog_text, press, require};
 use super::routing::{answer, clicked, enable, install, showing};
 use super::vault::dialog_with;
@@ -544,8 +540,6 @@ fn opens(app: &AppHandle, input: Value, line: &str, file: &Path) -> Result<Value
     })
     .map_err(|e| format!("{e}; the last close: {tried}"))?;
     if !was {
-        // System Events answers -1719 when the process or its menu bar is not there at that
-        // moment.
         let mut clicked = false;
         let mut tried = String::from("no quit click yet");
         wait_for("TextEdit to quit", || {
@@ -936,8 +930,6 @@ mod mac {
         PathBuf::from(String::from_utf8_lossy(&out).into_owned())
     }
 
-    /// A window's index in System Events' list shifts when windows close or come forward, so a
-    /// `repeat with w in (windows of p)` reference (`item N of every window`) fails with -1719.
     pub(super) fn textedit_close(url: &str) -> Result<String, String> {
         osascript(
             &[

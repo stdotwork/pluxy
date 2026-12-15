@@ -1,7 +1,3 @@
-//! Windows cannot execute an open file. Never a script, which `CreateProcessW` would hand to
-//! `cmd.exe`. Once the process runs, its image is mapped and Windows itself keeps the file from
-//! changing.
-
 use super::Leader;
 use std::ffi::{c_void, OsStr, OsString};
 use std::fs::{File, OpenOptions};
@@ -52,7 +48,6 @@ pub(crate) type ChildStderr = File;
 
 pub(crate) const NO_BREAKAWAY: &str = "the app runs inside a job that does not let a detached launch outlive it (it was started by a terminal, an editor or a service that ends the processes it started): start the app another way, or use a managed launch";
 
-/// std's own spawns pass on every inheritable handle.
 static SPAWN: Mutex<()> = Mutex::new(());
 
 static CONSOLE: Mutex<()> = Mutex::new(());
@@ -113,8 +108,6 @@ pub(crate) fn final_path(f: &File) -> Result<PathBuf, String> {
     } else {
         full.clone()
     };
-    // The plain form is read again by Windows' path rules, which drop a trailing dot or space of
-    // a name and limit its length: refuse a path those rules would read otherwise.
     if plain.len() >= 248
         || plain
             .split('\\')
@@ -147,8 +140,6 @@ pub(crate) fn file_id(f: &File) -> io::Result<[u8; 24]> {
     Ok(out)
 }
 
-/// Change time and attributes are left out: they move with changes to the file's names and
-/// metadata, such as another hard link to it made or removed.
 fn state(f: &File) -> io::Result<(u64, i64)> {
     let mut info: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
     if unsafe {
@@ -707,11 +698,9 @@ fn wide(s: &OsStr) -> io::Result<Vec<u16>> {
     Ok(v)
 }
 
-/// The command line `CommandLineToArgvW` (and the C runtimes) read back as name, then args.
 pub(crate) fn command_line(name: &OsStr, args: &[OsString]) -> io::Result<Vec<u16>> {
     let mut out: Vec<u16> = Vec::new();
     let n: Vec<u16> = name.encode_wide().collect();
-    // The program's name is read up to the next quote, with no escapes: it may hold none.
     if n.contains(&(b'"' as u16)) || n.contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -755,7 +744,6 @@ pub(crate) fn command_line(name: &OsStr, args: &[OsString]) -> io::Result<Vec<u1
     Ok(out)
 }
 
-/// Sorted by name ignoring case (as Windows keeps them), ending in an empty entry.
 pub(crate) fn environment_block(vars: &[(OsString, OsString)]) -> io::Result<Vec<u16>> {
     let mut v: Vec<(Vec<u16>, Vec<u16>)> = Vec::new();
     for (k, val) in vars {
@@ -917,8 +905,6 @@ pub(crate) fn leader(child: &Child) -> Leader {
     }
 }
 
-/// A desktop program has no console, and an app that has a console of its own cannot attach to
-/// another.
 pub(crate) fn term_group(child: &Child) -> bool {
     if leader(child) != Leader::Running {
         return true;
@@ -929,11 +915,8 @@ pub(crate) fn term_group(child: &Child) -> bool {
     if unsafe { AttachConsole(child.pid) } == 0 {
         return false;
     }
-    // The group is the one CREATE_NEW_PROCESS_GROUP made, on the console only it uses.
     let sent = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.pid) } != 0;
     unsafe { FreeConsole() };
-    // AttachConsole sets the standard handles of a program started without them, and FreeConsole
-    // leaves them naming the freed console:
     // https://learn.microsoft.com/en-us/windows/console/attachconsole
     for (id, h) in ids.into_iter().zip(before) {
         unsafe { SetStdHandle(id, h) };

@@ -1601,8 +1601,6 @@ fn file_state(file: &Path) -> (String, i64, i64) {
     (acl.join("; "), i.ctime, i.mtime)
 }
 
-/// `SetFileSecurityW` sets only the folder's own list (unlike `SetNamedSecurityInfo`, it does
-/// not go through what is inside).
 #[cfg(windows)]
 fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     use std::os::windows::ffi::OsStrExt;
@@ -1659,7 +1657,7 @@ fn everyone_writes_only(folder: &Path) -> impl FnOnce() {
     };
     assert_ne!(got, 0, "{}", std::io::Error::last_os_error());
     let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: 0x0002, // FILE_WRITE_DATA, FILE_ADD_FILE
+        grfAccessPermissions: 0x0002,
         grfAccessMode: GRANT_ACCESS,
         grfInheritance: NO_INHERITANCE,
         Trustee: TRUSTEE_W {

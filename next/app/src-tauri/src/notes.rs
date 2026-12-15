@@ -50,8 +50,6 @@ pub fn render(markdown: &str) -> (String, Vec<String>) {
     (out, links)
 }
 
-/// The renderer percent-encodes some characters (`[ ] { } | \` and backquote among them) in what
-/// it writes. An IPv6 host's brackets do not survive that.
 fn navigated(u: &str) -> Result<String, String> {
     let mut href = String::new();
     pulldown_cmark_escape::escape_href(&mut href, u).map_err(|e| e.to_string())?;

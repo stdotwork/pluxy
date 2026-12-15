@@ -308,8 +308,6 @@ impl Record {
         .collect()
     }
 
-    /// `SystemRoot` (WSL 2 refuses a block without it), `WSLENV` (`/u`, Windows to Linux only). No
-    /// `PATH`, so WSL adds no Windows folders to the tool's Linux `PATH`.
     pub fn tool_env(
         &self,
         package: &str,
@@ -457,12 +455,10 @@ impl Environments {
 pub const WSL_RETRIES: u32 = 2;
 pub const WSL_RETRY_PAUSE: Duration = Duration::from_secs(2);
 
-/// WSL 1's own refusal to start the program (`0xd0000225`: nothing ran).
 pub fn wsl_refused_start(error: &str) -> bool {
     error.contains("0xd0000225")
 }
 
-/// `wsl.exe` printed UTF-16 (its usual form) when the bytes hold a NUL, else UTF-8.
 pub fn wsl_said(bytes: &[u8]) -> String {
     let text = if bytes.contains(&0) {
         let units: Vec<u16> = bytes

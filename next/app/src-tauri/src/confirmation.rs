@@ -431,7 +431,6 @@ const OPENER_FOLDERS: &[&str] = &[
     "/bin",
     "/run/current-system/sw/bin",
 ];
-/// More than GIO reads (its sniff length is the longest shared-mime-info magic).
 #[cfg(target_os = "linux")]
 const SNIFF: usize = 65536;
 
@@ -542,9 +541,6 @@ fn open_within(file: &Path, within: &Path) -> Result<(OpenTarget, OpenTarget, St
 fn open_rules(f: &OpenTarget, w: &OpenTarget, x: &ExactOpen) -> Result<(), String> {
     f.check()?;
     w.check()?;
-    // On Windows, setting a folder's access list through `SetNamedSecurityInfo`, as `icacls` does,
-    // also goes through what is inside the folder, and moves a file's change time there even when
-    // its own permissions stay the same.
     if Metadata::read(&f.file)? != x.metadata {
         return Err("the file to open changed since it was confirmed; review again".into());
     }
@@ -634,8 +630,6 @@ pub struct Authorized {
     pub approval: Option<String>,
 }
 impl Authorized {
-    /// In the child, clear FD_CLOEXEC before fexecve for #! scripts (otherwise Linux returns
-    /// ENOENT). The interpreter sees /dev/fd/N as the script path.
     pub fn executable(&self) -> Option<&File> {
         self.prepared.executable.as_ref().map(|e| &e.file)
     }

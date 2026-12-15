@@ -216,7 +216,6 @@ fn frame_here(wv: &Webview, secs: u64) -> Option<Value> {
     })
 }
 
-/// Where WebView2 replaces the frame's document with its error page, the channel must close.
 fn frame_offsite(app: &AppHandle, main: &Webview, page: &str) -> Result<Value, String> {
     let mut addresses: Vec<String> = OFFSITE.iter().map(|a| a.to_string()).collect();
     addresses.push(
@@ -472,7 +471,6 @@ pub(crate) fn eval(w: &Webview, expr: &str) -> Option<Value> {
     })
     .ok()?;
     let raw = rx.recv_timeout(Duration::from_secs(5)).ok()?;
-    // The callback gets the result serialised: here, a JSON string holding JSON.
     let text: String = serde_json::from_str(&raw).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -533,8 +531,6 @@ fn within<T>(secs: u64, mut f: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
-/// WebKitGTK's natural height is its document's content height. WebKit does not ask GTK to measure
-/// again when it changes: once the window shrinks, the natural height is still the old, taller one.
 #[cfg(target_os = "linux")]
 fn shrunk_page(app: &AppHandle, main: &Webview, label: &str) -> Value {
     let mut r = json!({});
@@ -924,9 +920,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
         {
             return Err("fragment navigation closed admission".into());
         }
-        // The frame calls every command through a Tauri bridge of its own, where it has one: on
-        // Windows it has the page webview's, until wry keeps Tauri's scripts out of frames on
-        // WebView2 (https://github.com/tauri-apps/wry/pull/1874).
+        // https://github.com/tauri-apps/wry/pull/1874
         wv.eval(format!(
             "window.__frameInvoked = null; window.addEventListener('message', e => {{ if (e.data?.nativeInvoked) window.__frameInvoked = e.data.nativeInvoked; }}); document.querySelector('iframe').contentWindow.postMessage({{nativeInvoke: {}}}, '*')",
             json!(all)
@@ -1068,8 +1062,6 @@ fn install_bundled(app: &AppHandle) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         wait_for("the window to load again", || {
-            // A reload that has not started yet is dropped when the page changes its own
-            // address meanwhile.
             let _ = main.eval(
                 "if (window.__beforeReload && Date.now() - (window.__reloadAsked ?? 0) > 3000) \
                  { window.__reloadAsked = Date.now(); location.reload(); }",
@@ -1148,7 +1140,6 @@ fn instances(app: &AppHandle) -> Result<(), String> {
                     w.set_position(tauri::PhysicalPosition::new(a as i32, b as i32))
                 }
                 .map_err(|e| e.to_string())?;
-                // The window reports its new place once the system has moved it.
                 std::thread::sleep(Duration::from_millis(500));
             }
             other => return Err(format!("unknown command {other:?}")),

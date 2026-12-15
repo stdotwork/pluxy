@@ -1,5 +1,3 @@
-// With a manifest, Tauri checks each command call against the capabilities, also from the app's
-// own pages; without one, a webview with no capability on the app's origin could call any command.
 include!("src/command_names.rs");
 
 mod build_config;
@@ -87,8 +85,6 @@ fn main() {
         std::env::var("TAURI_CONFIG").ok().as_deref(),
     )
     .expect("merged Tauri config");
-    // Cargo counts a watched path that does not exist as changed on every build, and Cargo cannot
-    // watch for a file being added, so a platform file added later would not rerun this script.
     for file in files {
         println!("cargo:rerun-if-changed={}", file.display());
     }

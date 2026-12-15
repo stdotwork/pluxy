@@ -194,8 +194,6 @@ fn launch_path() -> Option<String> {
     Some(path.to_string_lossy().into_owned())
 }
 
-/// On macOS CoreFoundation, which the agent links, sets `__CF_USER_TEXT_ENCODING` in its own
-/// environment as it starts.
 fn check_environment(env: &Value, set: &[(&str, &str)], window: bool) -> Result<(), String> {
     let own = |name: &str| cfg!(target_os = "macos") && name == "__CF_USER_TEXT_ENCODING";
     let from_window = |name: &str| window && WINDOW_NAMES.iter().any(|w| same_name(w, name));

@@ -259,10 +259,6 @@ impl ureq::unversioned::transport::Connector<Box<dyn ureq::unversioned::transpor
     }
 }
 
-/// On Windows that is how a server that speaks plain http ends a TLS handshake it cannot read
-/// (it closes with the ClientHello unread, which resets the connection before the client reads
-/// the 400 it sent: Windows drops the received bytes of a reset connection, Linux hands them
-/// over, and rustls then fails on them as `InvalidData`).
 fn connection_cut(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{ConnectionAborted, ConnectionReset, UnexpectedEof};
     matches!(
@@ -294,8 +290,6 @@ fn transport_kind(error: &ureq::Error, handshaking: bool) -> &'static str {
     }
 }
 
-/// ureq's TCP transport keeps its socket private. Written against ureq's unversioned transport API,
-/// which changes in minor releases.
 #[cfg(windows)]
 mod core_tcp {
     use std::io::{self, Read, Write};

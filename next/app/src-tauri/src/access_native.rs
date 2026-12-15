@@ -31,8 +31,6 @@ fn chooser_title(id: &str, resource: &str, folder: bool) -> String {
     )
 }
 
-/// A folder is entered as `<folder>/`: text ending in a separator names that folder itself
-/// (gtkfilechooserentry.c `gtk_file_chooser_get_directory_for_text`).
 fn choose(main: &Webview, title: &str, path: &Path, folder: bool) -> Result<(), String> {
     let id = wait_for(title, || window(title))?;
     let path = path.to_str().ok_or("fixture path is not UTF-8")?;
