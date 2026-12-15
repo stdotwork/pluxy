@@ -8,6 +8,7 @@ for it. Core's handlers write these types and the clients read them, so the two 
   `APIError` values.
 - `events.go`: the event stream's types (`Event`, `PackageChanged`) and the event names.
 - `eventsclient.go`: `Client.Events`, which follows `GET /events` and hands each event to a function.
+- `tailscale.go`: the types of `GET /tailscale`, Tailscale on core's computer.
 - `link.go`: the types of a home and its devices ([link.md](../../docs/link.md)).
 - `commandsclient.go`: `Client.Commands`, which lists the commands of the packages that are turned on, and `Client.RunCommand`, which runs one and hands each line of its output to a function.
 

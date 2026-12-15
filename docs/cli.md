@@ -1072,6 +1072,24 @@ Whether this pluxy is linked to a home, and its connection to it.
 Unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it
 can be reached.
 
+## Tailscale
+
+Core reads Tailscale on the computer it runs on through Tailscale's own `tailscale` program:
+[`PLUXY_TAILSCALE`](config.md#environment-variables) when set, else `tailscale` on `PATH`, else
+the places Tailscale installs it.
+
+### `pluxy tailscale status`
+
+Tailscale on the computer core runs on. It prints Tailscale's state and version, the tailnet with
+MagicDNS and HTTPS certificates on or off, this computer's name and addresses on it, what Tailscale
+serves on this computer (each port, path and target, whether Funnel is on for the port, and whether
+it stays or lasts only while the command that set it up runs), and the other machines on the
+tailnet, online first. When something must change before core can be shared on the tailnet, such as
+Tailscale not installed, not running, not signed in, not letting core's user change it, or MagicDNS
+off, it prints `warning:` and `to fix:` with the command or setting on standard error, and still
+exits 0. HTTPS certificates being off is a `note:`. `--json` prints the reply of
+[`GET /tailscale`](management-api.md#tailscale).
+
 ## Routing and models
 
 ### `pluxy route <model>`

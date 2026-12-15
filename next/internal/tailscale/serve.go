@@ -1,0 +1,143 @@
+package tailscale
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+type rawServe struct {
+	TCP         map[string]rawTCP   `json:"TCP"`
+	Web         map[string]rawWeb   `json:"Web"`
+	AllowFunnel map[string]bool     `json:"AllowFunnel"`
+	Foreground  map[string]rawServe `json:"Foreground"`
+}
+
+type rawTCP struct {
+	HTTP         bool   `json:"HTTP"`
+	HTTPS        bool   `json:"HTTPS"`
+	TCPForward   string `json:"TCPForward"`
+	TerminateTLS string `json:"TerminateTLS"`
+}
+
+type rawWeb struct {
+	Handlers map[string]rawHandler `json:"Handlers"`
+}
+
+type rawHandler struct {
+	Proxy string `json:"Proxy"`
+	Path  string `json:"Path"`
+	Text  string `json:"Text"`
+}
+
+func (h rawHandler) target() string {
+	switch {
+	case h.Proxy != "":
+		return h.Proxy
+	case h.Path != "":
+		return h.Path
+	case h.Text != "":
+		return "text"
+	}
+	return ""
+}
+
+func hostPort(hp string) (int, bool) {
+	_, p, err := net.SplitHostPort(hp)
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(p)
+	return n, err == nil && n > 0 && n < 1<<16
+}
+
+func (s rawServe) funnels(port int) bool {
+	for hp, on := range s.AllowFunnel {
+		if p, ok := hostPort(hp); on && ok && p == port {
+			return true
+		}
+	}
+	return false
+}
+
+func (s rawServe) routes(foreground bool, into []management.TailscaleRoute) []management.TailscaleRoute {
+	for key, tcp := range s.TCP {
+		port, err := strconv.Atoi(key)
+		if err != nil || port <= 0 || port >= 1<<16 {
+			continue
+		}
+		base := management.TailscaleRoute{Port: port, Funnel: s.funnels(port), Foreground: foreground}
+		switch {
+		case tcp.TCPForward != "" && tcp.TerminateTLS != "":
+			base.Scheme, base.Target = "tls-terminated-tcp", tcp.TCPForward
+			into = append(into, base)
+			continue
+		case tcp.TCPForward != "":
+			base.Scheme, base.Target = "tcp", tcp.TCPForward
+			into = append(into, base)
+			continue
+		case tcp.HTTPS:
+			base.Scheme = "https"
+		default:
+			base.Scheme = "http"
+		}
+		found := false
+		for hp, web := range s.Web {
+			if p, ok := hostPort(hp); !ok || p != port {
+				continue
+			}
+			for path, h := range web.Handlers {
+				r := base
+				r.Path, r.Target = path, h.target()
+				into = append(into, r)
+				found = true
+			}
+		}
+		if !found {
+			into = append(into, base)
+		}
+	}
+	for _, fg := range s.Foreground {
+		into = fg.routes(true, into)
+	}
+	return into
+}
+
+func parseServe(b []byte) ([]management.TailscaleRoute, bool) {
+	var raw *rawServe
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, false
+	}
+	out := []management.TailscaleRoute{}
+	if raw != nil {
+		out = raw.routes(false, out)
+	}
+	slices.SortFunc(out, func(a, b management.TailscaleRoute) int {
+		if a.Foreground != b.Foreground {
+			if a.Foreground {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(cmp.Compare(a.Port, b.Port), strings.Compare(a.Path, b.Path), strings.Compare(a.Target, b.Target))
+	})
+	return slices.CompactFunc(out, func(a, b management.TailscaleRoute) bool { return a == b }), true
+}
+
+func (c CLI) ServeRoutes(ctx context.Context) ([]management.TailscaleRoute, *Problem) {
+	r := c.run(ctx, readLimit, "serve", "status", "--json")
+	if !r.ok() {
+		return nil, classify(r, int(readLimit.Seconds()))
+	}
+	routes, ok := parseServe(r.stdout)
+	if !ok {
+		return nil, failed("what it serves is not in a form pluxy reads")
+	}
+	return routes, nil
+}
