@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const CONFIG: &str = "{\n  // my config\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"pluxy/gpt-5\",\n  \"permission\": {\n    \"bash\": \"ask\"\n  }\n}\n";
 
 fn tmp(name: &str) -> PathBuf {
@@ -32,7 +38,7 @@ fn var(home: &Path) -> impl Fn(&str) -> Option<OsString> {
 fn input() -> Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -48,6 +54,12 @@ fn added(before: &str) -> Value {
     Value::Object(crate::config::parse(Some(&out)).unwrap().value)
 }
 
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
+}
+
 #[test]
 fn the_server_goes_under_mcp_and_only_the_listed_tools_run_without_asking() {
     let out = added(CONFIG);
@@ -55,7 +67,7 @@ fn the_server_goes_under_mcp_and_only_the_listed_tools_run_without_asking() {
         out["mcp"],
         json!({"pluxy": {
             "type": "local",
-            "command": ["/opt/pluxy/pluxy", "mcp", "--config", "/home/a/.config/pluxy/config.json"],
+            "command": [PROGRAM, "mcp", "--config", "/home/a/.config/pluxy/config.json"],
             "enabled": true,
             "codemode": false,
         }})
@@ -79,7 +91,7 @@ fn a_file_in_opencode_2s_own_form_gets_the_entry_and_rules_in_that_form() {
     let out = added(&before);
     assert_eq!(
         out["mcp"]["servers"]["pluxy"],
-        json!({"type": "local", "command": ["/opt/pluxy/pluxy", "mcp", "--config", "/home/a/.config/pluxy/config.json"], "codemode": false})
+        json!({"type": "local", "command": [PROGRAM, "mcp", "--config", "/home/a/.config/pluxy/config.json"], "codemode": false})
     );
     assert!(out["mcp"].get("pluxy").is_none(), "{out}");
     assert_eq!(
@@ -141,7 +153,7 @@ fn clear_puts_the_config_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([config]));
+    assert_eq!(out["targets"], json!([shown(&config)]));
     assert!(read(&config).unwrap().contains("pluxy_status"));
     let out = clear(&vault, data.clone(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");
@@ -180,7 +192,7 @@ fn a_config_apply_made_goes_again_and_the_folder_must_exist() {
     let out = apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
     assert_eq!(
         out["absent"],
-        json!([home.join(".config/opencode/opencode.jsonc")])
+        json!([shown(&home.join(".config/opencode/opencode.jsonc"))])
     );
     let config = home.join(".config/opencode/opencode.jsonc");
     assert!(read(&config).unwrap().contains("\"mcp\""));

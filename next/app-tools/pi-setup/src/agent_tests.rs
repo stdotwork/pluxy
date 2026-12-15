@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const MCP: &str = "{\n    \"$schema\": \"https://pi.dev/schemas/mcp.schema.json\",\n    \"mcpServers\": {\n        \"docs\": {\n            \"url\": \"https://example.com/mcp\"\n        }\n    }\n}\n";
 
 fn tmp(name: &str) -> PathBuf {
@@ -31,7 +37,7 @@ fn no_vars(_: &str) -> Option<OsString> {
 fn input() -> Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -39,6 +45,12 @@ fn input() -> Value {
 
 fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
+}
+
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
 }
 
 #[test]
@@ -49,7 +61,7 @@ fn the_server_is_declared_to_the_model_and_the_other_servers_stay() {
     assert_eq!(
         v["mcpServers"]["pluxy"],
         json!({
-            "command": "/opt/pluxy/pluxy",
+            "command": PROGRAM,
             "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
             "exposure": "direct",
         })
@@ -80,7 +92,7 @@ fn clear_puts_mcp_json_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), &home, &no_vars).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([mcp]));
+    assert_eq!(out["targets"], json!([shown(&mcp)]));
     let out = clear(&vault, data.clone(), &home, &no_vars).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");
     assert_eq!(read(&mcp).as_deref(), Some(MCP));

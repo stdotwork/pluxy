@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const SETTINGS: &str = "{\n  // my settings\n  \"security\": {\n    \"auth\": {\n      \"selectedType\": \"gemini-api-key\"\n    }\n  },\n  \"tools\": {\n    \"allowed\": [\n      \"run_shell_command(git)\"\n    ]\n  },\n  \"mcpServers\": {\n    \"docs\": {\n      \"command\": \"/bin/docs\"\n    }\n  }\n}\n";
 
 fn tmp(name: &str) -> PathBuf {
@@ -32,7 +38,7 @@ fn var(home: &Path) -> impl Fn(&str) -> Option<OsString> {
 fn input() -> Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -40,6 +46,12 @@ fn input() -> Value {
 
 fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
+}
+
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
 }
 
 #[test]
@@ -51,7 +63,7 @@ fn the_server_has_the_command_and_the_policy_allows_only_the_listed_tools() {
     let v = crate::settings::parse(Some(&out)).unwrap().value;
     assert_eq!(
         v["mcpServers"]["pluxy"],
-        json!({"command": "/opt/pluxy/pluxy", "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"]})
+        json!({"command": PROGRAM, "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"]})
     );
     assert_eq!(v["mcpServers"]["docs"], json!({"command": "/bin/docs"}));
     assert_eq!(v["tools"]["allowed"], json!(["run_shell_command(git)"]));
@@ -77,7 +89,7 @@ fn clear_puts_the_files_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([settings, rules]));
+    assert_eq!(out["targets"], json!([shown(&settings), shown(&rules)]));
     assert!(read(&rules).unwrap().contains("toolName = \"quota\""));
     let out = clear(&vault, data.clone(), &var(&home)).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");

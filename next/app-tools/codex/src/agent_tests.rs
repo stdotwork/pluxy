@@ -4,6 +4,12 @@ use pluxy_setup::{AgentTools, Base};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const CONFIG: &str = "# my settings\nmodel = \"gpt-5\"\nopenai_base_url = \"http://127.0.0.1:8400/v1\"\n\n[mcp_servers.docs]\ncommand = \"/bin/docs\" # keep\nargs = []\n";
 
 fn home(name: &str) -> (PathBuf, PathBuf) {
@@ -22,7 +28,7 @@ fn base(home: &Path) -> Base {
 fn input() -> serde_json::Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -32,6 +38,12 @@ fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
+fn shown(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p.parent().unwrap())
+        .unwrap()
+        .join(p.file_name().unwrap())
+}
+
 #[test]
 fn the_server_table_has_the_command_and_approves_only_the_listed_tools() {
     let a = AgentTools::from_input(&input()).unwrap();
@@ -39,7 +51,7 @@ fn the_server_table_has_the_command_and_approves_only_the_listed_tools() {
     assert!(out.starts_with(CONFIG), "{out}");
     assert_eq!(
         &out[CONFIG.len()..],
-        "\n[mcp_servers.pluxy]\ncommand = \"/opt/pluxy/pluxy\"\nargs = [\"mcp\", \"--config\", \"/home/a/.config/pluxy/config.json\"]\ndefault_tools_approval_mode = \"prompt\"\n\n[mcp_servers.pluxy.tools.status]\napproval_mode = \"approve\"\n\n[mcp_servers.pluxy.tools.quota]\napproval_mode = \"approve\"\n"
+        format!("\n[mcp_servers.pluxy]\ncommand = \"{PROGRAM}\"\nargs = [\"mcp\", \"--config\", \"/home/a/.config/pluxy/config.json\"]\ndefault_tools_approval_mode = \"prompt\"\n\n[mcp_servers.pluxy.tools.status]\napproval_mode = \"approve\"\n\n[mcp_servers.pluxy.tools.quota]\napproval_mode = \"approve\"\n")
     );
     let mine = "[mcp_servers.pluxy]\ncommand = \"/mine\"\nenv = { A = \"1\" }\n";
     let out = String::from_utf8(add_server(Some(mine.as_bytes()), &a).unwrap()).unwrap();
@@ -56,7 +68,7 @@ fn clear_puts_config_toml_back_byte_for_byte_or_keeps_the_edits_made_since() {
     let vault = Mem::default();
     let out = apply(&vault, data.clone(), &input(), base(&home)).unwrap();
     assert_eq!(out["outcome"], "applied", "{out}");
-    assert_eq!(out["targets"], json!([config]));
+    assert_eq!(out["targets"], json!([shown(&config)]));
     let out = clear(&vault, data.clone(), base(&home)).unwrap();
     assert_eq!(out["outcome"], "cleared", "{out}");
     assert_eq!(read(&config).as_deref(), Some(CONFIG));

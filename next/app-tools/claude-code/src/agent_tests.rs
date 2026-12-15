@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const SETTINGS: &str = "{\n    \"permissions\": {\n        \"allow\": [\n            \"Bash(ls)\"\n        ]\n    },\n    \"theme\": \"dark\"\n}\n";
 const USER: &str = "{\n  \"numStartups\": 3,\n  \"mcpServers\": {\n    \"other\": {\n      \"type\": \"stdio\",\n      \"command\": \"/bin/other\",\n      \"args\": []\n    }\n  }\n}";
 
@@ -24,7 +30,7 @@ fn base(home: &Path) -> Base {
 fn input() -> Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -62,7 +68,7 @@ fn apply_adds_the_server_and_allows_only_the_listed_tools_and_clear_puts_both_fi
     let u = json_of(&user);
     assert_eq!(
         u["mcpServers"]["pluxy"],
-        json!({"type": "stdio", "command": "/opt/pluxy/pluxy", "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"]})
+        json!({"type": "stdio", "command": PROGRAM, "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"]})
     );
     assert_eq!(u["mcpServers"]["other"]["command"], "/bin/other");
     assert_eq!(u["numStartups"], 3);
@@ -121,10 +127,7 @@ fn a_user_file_apply_made_goes_again_and_a_server_of_the_same_name_comes_back() 
     let mine = "{\"mcpServers\":{\"pluxy\":{\"command\":\"/mine\",\"args\":[]}}}";
     std::fs::write(&user, mine).unwrap();
     apply(&vault, data.clone(), &input(), base(&home)).unwrap();
-    assert_eq!(
-        json_of(&user)["mcpServers"]["pluxy"]["command"],
-        "/opt/pluxy/pluxy"
-    );
+    assert_eq!(json_of(&user)["mcpServers"]["pluxy"]["command"], PROGRAM);
     clear(&vault, data, base(&home)).unwrap();
     assert_eq!(read(&user).as_deref(), Some(mine));
 }
@@ -181,17 +184,30 @@ fn apply_waits_for_claude_codes_lock_and_takes_over_one_left_behind() {
     release.join().unwrap();
     let u = json_of(&user);
     assert_eq!(u["numStartups"], 4, "{u}");
-    assert_eq!(u["mcpServers"]["pluxy"]["command"], "/opt/pluxy/pluxy");
+    assert_eq!(u["mcpServers"]["pluxy"]["command"], PROGRAM);
     assert!(!lock.exists());
 
     std::fs::create_dir(&lock).unwrap();
-    std::fs::File::open(&lock)
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(60))
-        .unwrap();
+    age(&lock);
     clear(&vault, data, base(&home)).unwrap();
     assert_eq!(json_of(&user), json!({"numStartups": 4}));
     assert!(!lock.exists());
+}
+
+fn age(dir: &Path) {
+    let mut open = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        open.write(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    #[cfg(not(windows))]
+    open.read(true);
+    open.open(dir)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
 }
 
 fn home_user(lock: &Path) -> PathBuf {
