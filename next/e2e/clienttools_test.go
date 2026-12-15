@@ -93,8 +93,14 @@ func TestEveryCodingToolConnectsAnswersAndDisconnects(t *testing.T) {
 }
 
 func expandHome(home, path string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, filepath.FromSlash(rest))
+	for prefix, dir := range map[string]string{
+		"~/":              home,
+		`%USERPROFILE%\`:  home,
+		`%LOCALAPPDATA%\`: filepath.Join(home, "AppData", "Local"),
+	} {
+		if rest, ok := strings.CutPrefix(path, prefix); ok {
+			return filepath.Join(dir, filepath.FromSlash(rest))
+		}
 	}
 	return path
 }
