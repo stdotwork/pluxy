@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { Account } from "../api/accounts";
 import {
   DEVICES_CHANGED,
@@ -13,6 +13,7 @@ import {
   type NoAddressWhy,
 } from "../api/devices";
 import { SegmentedControl, StateChip } from "../base";
+import { forgetLinkForm, linkFormAsked } from "../homeLink";
 import type { Reply } from "../host";
 import { accountHref, ProviderMark, SettingRow, StatePane } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -254,6 +255,10 @@ function LetLinkButton(props: { reload: () => void; variant?: "primary" | "quiet
 }
 
 function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
+  const [formAsked] = useState(() => linkFormAsked(location.hash));
+  useEffect(() => {
+    if (formAsked) forgetLinkForm();
+  }, [formAsked]);
   return (
     <>
       {props.link.ended && <EndedNotice ended={props.link.ended} />}
@@ -262,6 +267,7 @@ function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (hom
           <LetLinkButton reload={props.reload} variant="quiet" />
         </SettingRow>
         <LinkToHome
+          startOpen={formAsked}
           name={t("becomeDevice")}
           about={t("becomeDeviceAbout")}
           link={props.link}

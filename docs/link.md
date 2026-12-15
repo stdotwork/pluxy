@@ -72,8 +72,12 @@ this computer ([cli.md](cli.md#pluxy-network-share-method)). `--json` prints wha
 The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
 command to run on the device, with the other addresses to pick, and where no other computer can
 reach this pluxy a warning with a way to Settings, Network (`pluxy network share tailscale` shares it on your tailnet instead) and each waiting request with its match phrase, to approve or decline;
-on the device, Link to a home asks with the home's address and shows the phrase until the home
-answers. The home shows its devices as a map, a timeline, cards or a list, and remembers the
+on the device, Link to a home lists the homes core finds ([below](#finding-your-home)), each with
+the machine it runs on, the method that found it and whether it takes link requests, fills in the
+address of the one picked (or takes one typed), and shows the phrase until the home answers. Look
+again looks once more. The app's first launch offers the same: On this computer, as a device of my
+home starts pluxy on this computer and opens Settings, Devices with Link to a home open.
+The home shows its devices as a map, a timeline, cards or a list, and remembers the
 choice in that browser or app: each device online, offline (with when it was last seen) or not
 connected yet, the waiting requests, the providers a device lacks and the accounts the home lends.
 Choosing a device opens the same Remove and missing-provider details the list shows. A device does

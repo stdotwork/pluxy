@@ -7,13 +7,14 @@ import {
   type Device,
   type DeviceRemoved,
   type DevicesReply,
+  type HomesNearby,
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
-import type { Feature, Host, Method, NearbyHome, Reply } from "../kit/host";
+import type { Feature, Host, Method, Reply } from "../kit/host";
 import { endedText, MAX_BACKUP_BYTES, readBackup } from "../kit/pages/deviceLink";
 import { DevicesPage } from "../kit/pages/devices";
 import {
@@ -36,8 +37,14 @@ import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
+const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+const originalHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation);
+  else Reflect.deleteProperty(globalThis, "location");
+  if (originalHistory) Object.defineProperty(globalThis, "history", originalHistory);
+  else Reflect.deleteProperty(globalThis, "history");
   for (const u of unmounts.splice(0)) await u();
   restoreDom();
 });
@@ -46,6 +53,7 @@ const LATER = new Date(Date.now() + 9 * 60_000).toISOString();
 const EARLIER = new Date(Date.now() - 5 * 60_000).toISOString();
 
 const none: LinkStatus = { state: "none", core_id: "c".repeat(32), name: "server" };
+const noHomes: HomesNearby = { homes: [], online: 0, checked: 0, complete: true };
 const standalone = (): DevicesReply => ({
   linking: { open: false },
   devices: [],
@@ -121,9 +129,19 @@ function world(opts: {
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
   homeTold?: boolean;
-  nearby?: NearbyHome[];
+  nearby?: HomesNearby | (() => Promise<Reply<HomesNearby>>);
   view?: string | null;
+  hash?: string;
 }) {
+  Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
+  Object.defineProperty(globalThis, "history", {
+    configurable: true,
+    value: {
+      replaceState: (_: unknown, __: string, url: string) => {
+        location.hash = url;
+      },
+    },
+  });
   const calls: Call[] = [];
   const prefs = new Map<string, string>();
   const view = opts.view === undefined ? "list" : opts.view;
@@ -136,6 +154,10 @@ function world(opts: {
       calls.push({ method, path, body });
       if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
+      if (method === "GET" && path === "/link/homes") {
+        if (typeof opts.nearby === "function") return (await opts.nearby()) as Reply<T>;
+        return reply<T>(200, opts.nearby ?? noHomes);
+      }
       if (method === "GET" && path === "/accounts") return reply<T>(200, { accounts: opts.accounts ?? [] });
       if (method === "POST" && path === "/devices/linking") {
         state.devices = { ...state.devices, linking: { open: true, until: LATER } };
@@ -195,7 +217,6 @@ function world(opts: {
     },
     features: new Set<Feature>(opts.sharing ? ["sharing"] : []),
     address: opts.address ?? "http://192.168.1.20:7589",
-    homesNearby: opts.nearby ? async () => opts.nearby ?? [] : undefined,
     events: (_types, on) => {
       stream.on = on;
       return () => {
@@ -244,7 +265,24 @@ function world(opts: {
     });
     await settle();
   };
-  return { calls, state, prefs, mount, mountTree, emit, click, reads, toasts, type, submit };
+  const settleAfter = async (fn: () => Promise<void>) => {
+    await act(fn);
+    await settle();
+  };
+  return {
+    calls,
+    state,
+    prefs,
+    mount,
+    mountTree,
+    emit,
+    click,
+    reads,
+    toasts,
+    type,
+    submit,
+    settle: settleAfter,
+  };
 }
 
 test("a pluxy is a device once it asked a home, a home once it takes requests or has devices, else standalone", () => {
@@ -590,23 +628,218 @@ test("a home that takes no requests, or that nothing answers at, is said in plai
   }
 });
 
-test("the app offers the pluxy machines it finds on the tailnet as the address", async () => {
+const homeButton = (root: FakeNode, name: string) => {
+  const found = all(root, "button").find((b) => b.textContent.startsWith(name) && b.textContent !== name);
+  if (!found) throw new Error(`no found home ${name}`);
+  return found;
+};
+
+const found = (homes: HomesNearby["homes"], more: Partial<HomesNearby> = {}): HomesNearby => ({
+  homes,
+  online: 3,
+  checked: 3,
+  complete: true,
+  ...more,
+});
+
+const tailscaleHome = (name: string, machine: string, address: string, link: "open" | "closed") => ({
+  core_id: `${name.length}`.padStart(32, "a"),
+  duplicate_id: false,
+  name,
+  machine,
+  address,
+  link,
+  method: "tailscale",
+  method_label: "Tailscale",
+});
+
+const homesFound = found([
+  tailscaleHome("server", "server", "https://server.tail1234.ts.net", "open"),
+  tailscaleHome("Attic home", "attic", "http://100.90.1.9:7589", "closed"),
+]);
+
+test("the link form asks core for the homes on the machines its networks see, and shows each one's machine, method and whether it takes link requests", async () => {
+  const w = world({ devices: standalone(), nearby: homesFound });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  expect(w.calls.filter((c) => c.method === "GET" && c.path === "/link/homes")).toHaveLength(1);
+  expect(m.text()).toContain("Homes found on your networks");
+  expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
+  expect(m.text()).toContain("Attic homeon atticfound through TailscaleNot taking link requests now");
+  expect(m.text()).not.toContain("tailnet");
+  await w.click(homeButton(m.root, "server"));
+  expect(all(m.root, "input")[0]?.value).toBe("https://server.tail1234.ts.net");
+  expect(m.text()).not.toContain("is not taking link requests now");
+  await w.submit(all(m.root, "form")[0] as FakeNode);
+  expect(w.calls.find((c) => c.method === "POST" && c.path === "/link")?.body).toEqual({
+    address: "https://server.tail1234.ts.net",
+  });
+});
+
+test("a home on a machine its network method gives no name is shown by its own name only", async () => {
   const w = world({
     devices: standalone(),
-    nearby: [{ name: "server", address: "https://server.tail1234.ts.net" }],
+    nearby: found([tailscaleHome("server", "", "http://100.90.1.3:7589", "open")]),
   });
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
-  await w.click(button(m.root, "Look on Tailscale"));
-  await w.click(button(m.root, "server"));
-  expect(all(m.root, "input")[0]?.value).toBe("https://server.tail1234.ts.net");
+  expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
+  expect(m.text()).not.toContain("on found");
 });
 
-test("the panel offers no tailnet lookup", async () => {
-  const w = world({ devices: standalone() });
+test("picking a home that takes no link requests says what to do on it", async () => {
+  const w = world({ devices: standalone(), nearby: homesFound });
   const m = await w.mount();
   await w.click(button(m.root, "Link to a home"));
-  expect(m.text()).not.toContain("Look on Tailscale");
+  await w.click(homeButton(m.root, "Attic home"));
+  expect(all(m.root, "input")[0]?.value).toBe("http://100.90.1.9:7589");
+  expect(m.text()).toContain(
+    "Attic home is not taking link requests now. On it, open Settings, Devices and choose Let a device link, then ask here.",
+  );
+});
+
+test("looking again after a home opens drops the warning that it takes no link requests", async () => {
+  let open = false;
+  const w = world({
+    devices: standalone(),
+    nearby: async () => ({
+      status: 200,
+      body: found([tailscaleHome("server", "server", "http://100.90.1.3:7589", open ? "open" : "closed")]),
+    }),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  await w.click(homeButton(m.root, "server"));
+  expect(m.text()).toContain("server is not taking link requests now.");
+  open = true;
+  await w.click(button(m.root, "Look again"));
+  expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
+  expect(m.text()).not.toContain("server is not taking link requests now.");
+});
+
+test("while it looks it says so, and with none found or no network to look on it says why and offers to look again", async () => {
+  let answer: (v: Reply<HomesNearby>) => void = () => {};
+  let asked = 0;
+  const w = world({
+    devices: standalone(),
+    nearby: () => {
+      asked++;
+      return new Promise<Reply<HomesNearby>>((resolve) => (answer = resolve));
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  expect(m.text()).toContain("Looking for your home on the machines your networks see…");
+  expect(m.text()).not.toContain("Look again");
+  await w.settle(async () => answer({ status: 200, body: found([]) }));
+  expect(m.text()).toContain(
+    "None of the 3 machines online runs a pluxy home this computer can reach. Type your home's address.",
+  );
+  await w.click(button(m.root, "Look again"));
+  expect(asked).toBe(2);
+  await w.settle(async () =>
+    answer({
+      status: 200,
+      body: found([], {
+        online: 0,
+        checked: 0,
+        note: {
+          code: "no_network",
+          message:
+            "pluxy finds homes on the other machines Tailscale sees, and Tailscale does not work here: Tailscale is turned off on this computer.",
+          fix: "turn Tailscale on",
+        },
+      }),
+    }),
+  );
+  expect(m.text()).toContain("Tailscale does not work here: Tailscale is turned off on this computer.");
+  expect(m.text()).toContain("To fix: turn Tailscale on.");
+  expect(m.text()).not.toContain("None of the");
+});
+
+test("a look that ran out of time says how far it got, and a refused look says why", async () => {
+  const w = world({
+    devices: standalone(),
+    nearby: found([], { online: 120, checked: 100, complete: false }),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  expect(nearbyStatus(m.root).textContent).toBe(
+    "pluxy looked at 100 of the 120 machines online and stopped there. To reach another one, type its address.",
+  );
+  expect(m.text()).not.toContain("None of the");
+  await m.unmount();
+
+  const refused = world({
+    devices: standalone(),
+    nearby: async () => ({
+      status: 409,
+      error: { code: "conflict", message: "this pluxy is already linked to a home" },
+    }),
+  });
+  const n = await refused.mount();
+  await refused.click(button(n.root, "Link to a home"));
+  expect(n.text()).toContain(
+    "Could not look for homes: this pluxy is already linked to a home. Type your home's address.",
+  );
+});
+
+test("the Devices page opens the link form at once when its address asks for it, then drops the ask so a reload does not open it again", async () => {
+  const w = world({ devices: standalone(), nearby: homesFound, hash: "#/settings/devices?link" });
+  const m = await w.mount();
+  expect(m.text()).toContain("Homes found on your networks");
+  expect(m.text()).toContain("Ask to link");
+  expect(location.hash).toBe("#/settings/devices");
+  await m.unmount();
+
+  const reloaded = world({ devices: standalone(), nearby: homesFound, hash: location.hash });
+  const n = await reloaded.mount();
+  expect(n.text()).not.toContain("Ask to link");
+});
+
+const nearbyStatus = (root: FakeNode) => {
+  const status = all(root, "div").find((d) => attr(d, "data-part") === "nearby-status");
+  if (!status) throw new Error("no nearby status");
+  return status;
+};
+
+test("what the look finds is said in a polite live region: looking, the homes found, or none", async () => {
+  let answer: (v: Reply<HomesNearby>) => void = () => {};
+  const w = world({
+    devices: standalone(),
+    nearby: () => new Promise<Reply<HomesNearby>>((resolve) => (answer = resolve)),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const status = nearbyStatus(m.root);
+  expect(attr(status, "role")).toBe("status");
+  expect(attr(status, "aria-live")).toBe("polite");
+  expect(status.textContent).toBe("Looking for your home on the machines your networks see…");
+  await w.settle(async () => answer({ status: 200, body: homesFound }));
+  expect(nearbyStatus(m.root)).toBe(status);
+  expect(status.textContent).toBe("Found 2 homes.");
+  await w.click(button(m.root, "Look again"));
+  await w.settle(async () => answer({ status: 200, body: found([]) }));
+  expect(status.textContent).toBe(
+    "None of the 3 machines online runs a pluxy home this computer can reach. Type your home's address.",
+  );
+});
+
+test("two machines that claim to be the same home are both listed, each saying to check which is yours", async () => {
+  const copy = { ...tailscaleHome("server", "server", "http://100.90.1.3:7589", "open"), duplicate_id: true };
+  const w = world({
+    devices: standalone(),
+    nearby: found([copy, { ...copy, machine: "intruder", address: "http://100.90.1.66:7589" }]),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to a home"));
+  const rows = all(m.root, "button").filter((b) => attr(b, "data-part") === "nearby-home");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "serverfound through TailscaleAnother machine claims to be this same home: check which one is yours.Taking link requests",
+    "serveron intruderfound through TailscaleAnother machine claims to be this same home: check which one is yours.Taking link requests",
+  ]);
+  await w.click(rows[1] as FakeNode);
+  expect(all(m.root, "input")[0]?.value).toBe("http://100.90.1.66:7589");
 });
 
 test("a linked device shows its home, the connection and when it linked, and Unlink asks first", async () => {

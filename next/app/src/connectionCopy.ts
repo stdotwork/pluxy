@@ -13,11 +13,17 @@ export const FIRST = {
     title: "On another computer",
     about: "pluxy already runs on a server or another computer, and this app connects to it.",
   },
+  device: {
+    title: "On this computer, as a device of my home",
+    about:
+      "Another computer of yours runs pluxy as your home and keeps the sign-ins. pluxy runs here too and uses them.",
+  },
   steps: "Setup steps",
   rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
   later: "You can change this later in Settings, under Where pluxy runs.",
   startingHeading: "Setting up pluxy on this computer…",
   startingAbout: "This takes a few seconds the first time. Next, pluxy looks for your coding tools.",
+  startingAboutDevice: "This takes a few seconds the first time. Next, pluxy looks for your home.",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };
 

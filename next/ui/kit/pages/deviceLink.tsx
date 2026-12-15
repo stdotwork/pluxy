@@ -1,7 +1,14 @@
-import { useState } from "preact/hooks";
-import type { LinkEnded, LinkStatus, TakeOverReply, UnlinkReply } from "../api/devices";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type {
+  HomeNearby,
+  HomesNearby,
+  LinkEnded,
+  LinkStatus,
+  TakeOverReply,
+  UnlinkReply,
+} from "../api/devices";
 import { StateChip } from "../base";
-import type { NearbyHome, Reply } from "../host";
+import type { Reply } from "../host";
 import { SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
@@ -36,11 +43,26 @@ const t = strings("deviceLink", {
   nameAbout: "How your home lists it. Leave empty to use {name}.",
   ask: "Ask to link",
   cancel: "Cancel",
-  nearby: "pluxy on your tailnet",
-  look: "Look on Tailscale",
-  noneNearby: "No other pluxy on your tailnet answered. Type your home's address.",
-  lookFailed: "Could not look on Tailscale. Type your home's address.",
-  nearbyUse: "Use {name}",
+  nearby: "Homes found on your networks",
+  looking: "Looking for your home on the machines your networks see…",
+  lookAgain: "Look again",
+  found: { one: "Found 1 home.", other: "Found {count} homes." },
+  noneNearby: {
+    one: "The one machine online runs no pluxy home this computer can reach. Type your home's address.",
+    other:
+      "None of the {count} machines online runs a pluxy home this computer can reach. Type your home's address.",
+  },
+  stoppedEarly:
+    "pluxy looked at {checked} of the {online} machines online and stopped there. To reach another one, type its address.",
+  lookFailed: "Could not look for homes: {error}. Type your home's address.",
+  noteFix: "To fix: {fix}.",
+  onMachine: "on {machine}",
+  foundThrough: "found through {method}",
+  takes: "Taking link requests",
+  notTaking: "Not taking link requests now",
+  duplicate: "Another machine claims to be this same home: check which one is yours.",
+  pickedClosed:
+    "{name} is not taking link requests now. On it, open Settings, Devices and choose Let a device link, then ask here.",
   needsAddress: "Give your home's address.",
   closed:
     "That pluxy is not taking link requests now. On it, open Settings, Devices, choose Let a device link, then ask again.",
@@ -143,54 +165,107 @@ export function EndedNotice(props: { ended: LinkEnded }) {
   );
 }
 
-type Look =
-  | { phase: "idle" }
-  | { phase: "looking" }
-  | { phase: "done"; homes: NearbyHome[] }
-  | { phase: "failed" };
+type Look = { phase: "looking" } | { phase: "done"; found: HomesNearby } | { phase: "failed"; error: string };
 
-function NearbyHomes(props: { find: () => Promise<NearbyHome[]>; pick: (address: string) => void }) {
-  const [look, setLook] = useState<Look>({ phase: "idle" });
+function NearbyHomeList(props: {
+  address: string;
+  pick: (home: HomeNearby) => void;
+  found: (homes: HomeNearby[]) => void;
+}) {
+  const { api, unauthorized } = useKit();
+  const [look, setLook] = useState<Look>({ phase: "looking" });
+  const asked = useRef(0);
+  const report = props.found;
   const run = async () => {
+    const n = ++asked.current;
     setLook({ phase: "looking" });
-    try {
-      setLook({ phase: "done", homes: await props.find() });
-    } catch {
-      setLook({ phase: "failed" });
+    const r = await api.homesNearby();
+    if (n !== asked.current) return;
+    if (r.status === 401) return unauthorized();
+    if (r.status >= 300 || r.status === 0 || !r.body) {
+      setLook({ phase: "failed", error: linkErrorText(r) });
+      report([]);
+      return;
     }
+    setLook({ phase: "done", found: r.body });
+    report(r.body.homes);
   };
+  useEffect(() => {
+    void run();
+    return () => {
+      asked.current++;
+    };
+  }, []);
+  const homes = look.phase === "done" ? look.found.homes : [];
+  const note = look.phase === "done" ? look.found.note : undefined;
   return (
-    <fieldset class="devices-nearby">
+    <fieldset class="devices-nearby" aria-busy={look.phase === "looking" ? "true" : undefined}>
       <legend class="label">{t("nearby")}</legend>
-      <div class="devices-nearby-list">
-        {look.phase === "done" &&
-          look.homes.map((h) => (
-            <Button
-              key={h.address}
-              label={t("nearbyUse", { name: h.name })}
-              onClick={() => props.pick(h.address)}
+      {homes.length > 0 && (
+        <div class="devices-nearby-list">
+          {homes.map((h) => (
+            <button
+              key={`${h.core_id} ${h.machine} ${h.address}`}
+              type="button"
+              class="devices-home"
+              data-part="nearby-home"
+              aria-pressed={props.address === h.address ? "true" : "false"}
+              onClick={() => props.pick(h)}
             >
-              {h.name}
-            </Button>
+              <span class="devices-home-name">
+                <b>{h.name}</b>
+                {h.machine && h.machine !== h.name && (
+                  <span class="devices-muted">{t("onMachine", { machine: h.machine })}</span>
+                )}
+                <span class="devices-muted">{t("foundThrough", { method: h.method_label })}</span>
+                {h.duplicate_id && <span class="devices-warn">{t("duplicate")}</span>}
+              </span>
+              <StateChip tone={h.link === "open" ? "good" : "muted"}>
+                {t(h.link === "open" ? "takes" : "notTaking")}
+              </StateChip>
+            </button>
           ))}
-        {look.phase !== "done" && (
-          <Button variant="ghost" busy={look.phase === "looking"} onClick={run}>
-            {t("look")}
-          </Button>
+        </div>
+      )}
+      <div class="devices-nearby-status" role="status" aria-live="polite" data-part="nearby-status">
+        {look.phase === "looking" && <span class="devices-muted">{t("looking")}</span>}
+        {homes.length > 0 && <span class="sr-only">{t("found", { count: homes.length })}</span>}
+        {look.phase === "done" && homes.length === 0 && look.found.complete && !note && (
+          <span class="devices-muted">{t("noneNearby", { count: look.found.online })}</span>
+        )}
+        {note && <span class="devices-muted">{note.message}</span>}
+        {note?.fix && <span class="devices-muted">{t("noteFix", { fix: note.fix })}</span>}
+        {look.phase === "done" && !look.found.complete && !note && (
+          <span class="devices-muted">
+            {t("stoppedEarly", { checked: look.found.checked, online: look.found.online })}
+          </span>
+        )}
+        {look.phase === "failed" && (
+          <span class="devices-muted">{t("lookFailed", { error: look.error })}</span>
         )}
       </div>
-      {look.phase === "done" && look.homes.length === 0 && (
-        <span class="devices-muted">{t("noneNearby")}</span>
+      {look.phase !== "looking" && (
+        <div class="devices-actions">
+          <Button variant="ghost" onClick={run}>
+            {t("lookAgain")}
+          </Button>
+        </div>
       )}
-      {look.phase === "failed" && <span class="devices-muted">{t("lookFailed")}</span>}
     </fieldset>
   );
 }
 
-export function LinkToHome(props: { name: string; about: string; link: LinkStatus; reload: () => void }) {
-  const { api, host } = useKit();
-  const [open, setOpen] = useState(false);
+export function LinkToHome(props: {
+  name: string;
+  about: string;
+  link: LinkStatus;
+  reload: () => void;
+  startOpen?: boolean;
+}) {
+  const { api } = useKit();
+  const [open, setOpen] = useState(props.startOpen === true);
   const [address, setAddress] = useState("");
+  const [found, setFound] = useState<HomeNearby[]>([]);
   const [name, setName] = useState("");
   const [missing, setMissing] = useState(false);
   const act = useLinkRun(props.reload);
@@ -204,6 +279,7 @@ export function LinkToHome(props: { name: string; about: string; link: LinkStatu
     </div>
   );
   if (!open) return <div class="setting-piece devices-choice">{head}</div>;
+  const picked = found.find((h) => h.address === address.trim());
   const submit = async (e: Event) => {
     e.preventDefault();
     if (!address.trim()) return setMissing(true);
@@ -214,7 +290,14 @@ export function LinkToHome(props: { name: string; about: string; link: LinkStatu
     <div class="setting-piece devices-choice">
       {head}
       <form class="devices-link-form" onSubmit={submit}>
-        {host.homesNearby && <NearbyHomes find={host.homesNearby} pick={setAddress} />}
+        <NearbyHomeList
+          address={address}
+          found={setFound}
+          pick={(h) => {
+            setAddress(h.address);
+            setMissing(false);
+          }}
+        />
         <label class="field" data-part="field">
           <span class="label">{t("address")}</span>
           <input
@@ -239,6 +322,9 @@ export function LinkToHome(props: { name: string; about: string; link: LinkStatu
           />
           <span class="devices-muted">{t("nameAbout", { name: props.link.name })}</span>
         </label>
+        {picked?.link === "closed" && !act.error && (
+          <Notice tone="warn">{t("pickedClosed", { name: picked.name })}</Notice>
+        )}
         {missing && <Notice tone="danger">{t("needsAddress")}</Notice>}
         {act.error && <Notice tone="danger">{act.error}</Notice>}
         <div class="devices-actions">

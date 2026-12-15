@@ -119,6 +119,32 @@ export interface TakeOverReply {
   home_told: boolean;
 }
 
+export interface HomeNearby {
+  core_id: string;
+  name: string;
+  machine: string;
+  os?: string;
+  address: string;
+  link: "open" | "closed";
+  method: string;
+  method_label: string;
+  duplicate_id: boolean;
+}
+
+export interface HomesNote {
+  code: "no_network" | "no_machines";
+  message: string;
+  fix?: string;
+}
+
+export interface HomesNearby {
+  homes: HomeNearby[];
+  online: number;
+  checked: number;
+  complete: boolean;
+  note?: HomesNote;
+}
+
 export const DEVICES_CHANGED = "devices.changed";
 export const LINK_CHANGED = "link.changed";
 
@@ -132,6 +158,7 @@ export const devicesApi = (host: Host) => ({
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
+  homesNearby: () => host.call<HomesNearby>("GET", "/link/homes"),
   linkToHome: (address: string, name?: string) =>
     host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),
   unlink: () => host.call<UnlinkReply>("DELETE", "/link"),
