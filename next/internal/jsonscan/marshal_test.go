@@ -10,7 +10,8 @@ import (
 var marshalSeeds = []string{
 	"<a&b>", "\"<a&b>\"", "\"\u2028\u2029\"", "\"\xe2\x80\xa8\"", "\"\xe2\x80\"", "\"\xff\xfe\"",
 	" { \"b\" : [ 1 , 2 ] , \"a\" : \"<\" } ", "\t\n[ ]\r", "{", "nul", "1 2", "\"\\u003c\"",
-	strings.Repeat("[", 10000) + strings.Repeat("]", 10000), strings.Repeat("[", 10001) + strings.Repeat("]", 10001),
+	strings.Repeat("[", 9999) + strings.Repeat("]", 9999), strings.Repeat("[", 10000) + strings.Repeat("]", 10000),
+	strings.Repeat("[", 10001) + strings.Repeat("]", 10001),
 }
 
 func TestMarshalMatchesEncodingJSON(t *testing.T) {
@@ -35,7 +36,7 @@ func compareMarshal(t *testing.T, raw []byte) {
 		[]map[string]json.RawMessage{{"x": r}, nil, {}}, []map[string]json.RawMessage(nil),
 		map[string]any{"m": map[string]any{"r": r, "n": nil, "s": "<s>", "f": 1.5, "raw": string(raw)}, "l": []any{r, "x", 3, nil, []string{"a"}, []json.RawMessage{r}}},
 		[]any{map[string]json.RawMessage{"y": r}, []map[string]json.RawMessage{{"z": r}}},
-		[]any(nil), map[string]any(nil), nil, string(raw), &r,
+		[]any(nil), map[string]any(nil), nil, string(raw), &r, []any{struct{ R json.RawMessage }{r}},
 	}
 	for _, v := range values {
 		got, gerr := Marshal(v)

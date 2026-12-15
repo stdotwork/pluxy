@@ -7,39 +7,39 @@ import (
 )
 
 func Marshal(v any) ([]byte, error) {
-	if b, ok := appendValue(nil, v); ok {
+	if b, ok := appendValue(nil, v, 0); ok {
 		return b, nil
 	}
 	return json.Marshal(v)
 }
 
-func appendValue(dst []byte, v any) ([]byte, bool) {
+func appendValue(dst []byte, v any, enclosing int) ([]byte, bool) {
 	switch v := v.(type) {
 	case nil:
 		return append(dst, "null"...), true
 	case json.RawMessage:
-		return appendRaw(dst, v)
+		return appendRaw(dst, v, enclosing)
 	case []json.RawMessage:
-		return appendList(dst, v, appendRaw)
+		return appendList(dst, v, enclosing, appendRaw)
 	case map[string]json.RawMessage:
-		return appendMap(dst, v, appendRaw)
+		return appendMap(dst, v, enclosing, appendRaw)
 	case []map[string]json.RawMessage:
-		return appendList(dst, v, func(dst []byte, m map[string]json.RawMessage) ([]byte, bool) {
-			return appendMap(dst, m, appendRaw)
+		return appendList(dst, v, enclosing, func(dst []byte, m map[string]json.RawMessage, enclosing int) ([]byte, bool) {
+			return appendMap(dst, m, enclosing, appendRaw)
 		})
 	case map[string]any:
-		return appendMap(dst, v, appendValue)
+		return appendMap(dst, v, enclosing, appendValue)
 	case []any:
-		return appendList(dst, v, appendValue)
+		return appendList(dst, v, enclosing, appendValue)
 	}
 	b, err := json.Marshal(v)
-	if err != nil {
+	if err != nil || enclosing > 0 && !validWithin(b, enclosing) {
 		return dst, false
 	}
 	return append(dst, b...), true
 }
 
-func appendList[E any](dst []byte, list []E, each func([]byte, E) ([]byte, bool)) ([]byte, bool) {
+func appendList[E any](dst []byte, list []E, enclosing int, each func([]byte, E, int) ([]byte, bool)) ([]byte, bool) {
 	if list == nil {
 		return append(dst, "null"...), true
 	}
@@ -49,14 +49,14 @@ func appendList[E any](dst []byte, list []E, each func([]byte, E) ([]byte, bool)
 			dst = append(dst, ',')
 		}
 		var ok bool
-		if dst, ok = each(dst, e); !ok {
+		if dst, ok = each(dst, e, enclosing+1); !ok {
 			return dst, false
 		}
 	}
 	return append(dst, ']'), true
 }
 
-func appendMap[V any](dst []byte, m map[string]V, each func([]byte, V) ([]byte, bool)) ([]byte, bool) {
+func appendMap[V any](dst []byte, m map[string]V, enclosing int, each func([]byte, V, int) ([]byte, bool)) ([]byte, bool) {
 	if m == nil {
 		return append(dst, "null"...), true
 	}
@@ -73,7 +73,7 @@ func appendMap[V any](dst []byte, m map[string]V, each func([]byte, V) ([]byte, 
 		dst = appendKey(dst, k)
 		dst = append(dst, ':')
 		var ok bool
-		if dst, ok = each(dst, m[k]); !ok {
+		if dst, ok = each(dst, m[k], enclosing+1); !ok {
 			return dst, false
 		}
 	}
@@ -92,12 +92,12 @@ func appendKey(dst []byte, k string) []byte {
 	return append(dst, '"')
 }
 
-func appendRaw(dst []byte, raw json.RawMessage) ([]byte, bool) {
+func appendRaw(dst []byte, raw json.RawMessage, enclosing int) ([]byte, bool) {
 	if raw == nil {
 		return append(dst, "null"...), true
 	}
 	start := len(dst)
-	dst, ok := AppendCompact(dst, raw, 0)
+	dst, ok := AppendCompact(dst, raw, enclosing)
 	if !ok {
 		return dst[:start], false
 	}
