@@ -127,8 +127,8 @@ func FindHomes(ctx context.Context, st management.NetworkStatus, self string, p 
 		return cmp.Or(
 			boolRank(a.Link != management.LinkOpen)-boolRank(b.Link != management.LinkOpen),
 			strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
-			strings.Compare(a.CoreID, b.CoreID),
-			strings.Compare(a.Machine, b.Machine))
+			strings.Compare(a.Machine, b.Machine),
+			strings.Compare(a.CoreID, b.CoreID))
 	})
 	for _, c := range checked {
 		if c {
