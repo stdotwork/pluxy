@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,8 +14,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-
-	"github.com/stdotwork/pluxy/next/internal/server"
 )
 
 type usageLog struct {
@@ -70,11 +67,7 @@ func (p *pair) restartHome(t *testing.T, log *usageLog) {
 	p.home.Stop()
 	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
 	p.home.OnUsage(log.take)
-	gate := server.NewManagement(func() *server.Config { return &server.Config{} }, nil, nil)
-	mux := http.NewServeMux()
-	mux.Handle(Prefix, p.home.Handler(gate))
-	mux.HandleFunc("GET "+WellKnown, p.home.ServeDescriptor)
-	p.srv.Config.Handler = mux
+	p.serveHome()
 }
 
 func storedUsageSeq(t *testing.T, dir string) uint64 {
