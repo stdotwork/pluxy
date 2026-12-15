@@ -29,12 +29,8 @@ fn home() -> Result<PathBuf, Error> {
     home_of(&|k| std::env::var_os(k))
 }
 
-/// The Windows 10 package of Claude Desktop's MSIX installer keeps its local application data
-/// here, under `%LOCALAPPDATA%` (Anthropic's data-storage page).
 const MSIX_LOCAL: [&str; 4] = ["Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Local"];
 
-/// On Windows 10 the MSIX package keeps it in its own folder instead (after an upgrade to Windows
-/// 11 the old one can stay behind).
 fn threep_in(os: &str, var: Var) -> Result<PathBuf, Error> {
     match os {
         "windows" => {
@@ -126,7 +122,6 @@ fn make_library(library: &Path) -> std::io::Result<()> {
     }
 }
 
-/// On Windows Anthropic names no program or packaged-app ID for its installer
 fn recipe(os: &str, home: &Path, apps: &Path) -> Result<Value, Error> {
     let program = match os {
         "windows" => {

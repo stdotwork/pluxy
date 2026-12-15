@@ -247,7 +247,6 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
             .or_insert_with(|| json!({}))
             .as_object_mut()
             .expect("parse checked env");
-        // An API key would win over the bearer token; `/model` can still change it.
         env.shift_remove("ANTHROPIC_API_KEY");
         env.shift_remove("ANTHROPIC_MODEL");
         let mut set = |k: &str, v: String| {
@@ -405,8 +404,6 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(out)
 }
 
-// Claude Code turns a `model` alias into its 1M-context form (`opus` becomes `opus[1m]`) on its
-// first run, so that value is still the one pluxy wrote, not one the person chose.
 fn without_claude_codes_1m_rewrite(
     applied: Option<&[u8]>,
     current: Option<&[u8]>,

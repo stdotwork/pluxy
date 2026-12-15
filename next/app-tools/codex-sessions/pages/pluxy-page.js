@@ -1,17 +1,6 @@
-// Copy this file into your package's ui folder and load it as a module:
-//
-//   import { connect } from "./pluxy-page.js";
-//   const pluxy = await connect();
-//   const { values } = await pluxy.call("config.get");
 
 const VERSION = 0;
 
-/**
- * Says hello to the panel and resolves once it answers with the channel. Rejects when the page
- * is not inside the panel, the panel refuses, or no answer comes within timeoutMs.
- * @param {{ timeoutMs?: number, applyTheme?: boolean }} [options]
- * @returns {Promise<PluxyPage>}
- */
 export function connect(options = {}) {
   const timeoutMs = options.timeoutMs ?? 10000;
   const apply = options.applyTheme ?? true;
@@ -28,7 +17,6 @@ export function connect(options = {}) {
       done();
       reject(new Error("the pluxy panel did not answer"));
     }, timeoutMs);
-    /** @param {MessageEvent} e */
     function onMessage(e) {
       if (e.source !== window.parent) return;
       const m = e.data;
@@ -47,7 +35,6 @@ export function connect(options = {}) {
   });
 }
 
-/** Sets a theme snapshot's tokens, layout and privacy mode on root, as the panel does on its own. */
 export function applyTheme(theme, root = document.documentElement) {
   if (!theme || typeof theme !== "object") return;
   for (const [name, value] of Object.entries(theme.tokens ?? {})) {
@@ -62,7 +49,6 @@ export function applyTheme(theme, root = document.documentElement) {
 }
 
 export class PluxyPage {
-  /** @param {MessagePort} port */
   constructor(port, welcome, apply) {
     this.extension = welcome.extension;
     this.page = welcome.page;
@@ -78,10 +64,6 @@ export class PluxyPage {
     port.onmessage = (e) => this._receive(e.data);
   }
 
-  /**
-   * Calls a method of the panel. Resolves with its result; rejects with an Error whose code is
-   * the panel's error code.
-   */
   call(method, params = null) {
     const id = String(++this._next);
     return new Promise((resolve, reject) => {
@@ -90,7 +72,6 @@ export class PluxyPage {
     });
   }
 
-  /** Listens for an event from the panel ("theme"). Returns a function that stops listening. */
   on(event, fn) {
     if (!this._listeners.has(event)) this._listeners.set(event, new Set());
     this._listeners.get(event).add(fn);

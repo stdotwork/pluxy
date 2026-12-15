@@ -1,8 +1,3 @@
-//! a `token_count` event's `info.total_token_usage` is a cumulative counter: each event counts
-//! what the counter grew by since the last one in the file, field by field, never below zero (a
-//! counter that falls starts again from the lower value); an event with no cumulative counter
-//! (`info.last_token_usage`, or `payload.usage`) counts as it is.
-
 use pluxy_program::Error;
 use pluxy_usage::fields::{clean_model, counts, first, model_name, timestamp};
 use pluxy_usage::{LineReader, Sink, Tokens};
@@ -51,7 +46,6 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
             sample = since(&current, &total);
             total = current;
         }
-        // Codex stamps every line.
         let Some(time) = timestamp(&value) else {
             continue;
         };

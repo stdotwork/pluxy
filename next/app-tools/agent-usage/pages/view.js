@@ -1,7 +1,3 @@
-// What the Agent usage page shows, worked out from the hub's report with no DOM: the text of every
-// card, cell and status line, the bars and their segments, and the calendar's and hours' cells.
-// app.js draws these; the page's tests (next/app/tests/agent-usage-page.test.ts) check them against
-// a fixed report.
 
 export const t = {
   title: "Agent usage",
@@ -75,18 +71,15 @@ export const t = {
 };
 
 export const OTHER = "__other__";
-/** Colours of the token parts, as the old page had them. */
 export const TOKEN_COLORS = {
   cache_read: "#10b981",
   cache_write: "#a7f3d0",
   input: "#3b82f6",
   output: "#f59e0b",
 };
-/** The token mix's parts, bottom to top. */
 export const MIX = ["cache_read", "cache_write", "input", "output"];
 const SERIES = ["#3b82f6", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899"];
 const OTHER_COLOR = "#9ca3af";
-/** Colours of the sources, as the old page had them. */
 export const SOURCE_COLORS = [
   "#3b82f6",
   "#10b981",
@@ -101,8 +94,6 @@ export const SOURCE_COLORS = [
   "#a855f7",
 ];
 
-/** A source's colour, the same in the chips, the trend and the Sources table whatever the range
- * or filter: by its place among every source the report knows, by ID. */
 export function sourceColor(report, id) {
   const i = report.sources
     .map((s) => s.id)
@@ -110,9 +101,7 @@ export function sourceColor(report, id) {
     .indexOf(id);
   return i < 0 ? OTHER_COLOR : SOURCE_COLORS[i % SOURCE_COLORS.length];
 }
-/** Models shown before "Show all". */
 export const MODELS_SHOWN = 8;
-/** Bars that get a value label above them. */
 const SPARSE_BARS = 16;
 
 export function fill(text, values) {
@@ -122,34 +111,28 @@ export function fill(text, values) {
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const fullFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-/** 1.2K, 3.4M. */
 export function compact(n) {
   return compactFormat.format(n);
 }
 
-/** 1,234. */
 export function full(n) {
   return fullFormat.format(n);
 }
 
-/** A share (0 to 1) as a percent with digits decimals. */
 export function percent(x, digits) {
   return `${(x * 100).toFixed(digits)}%`;
 }
 
-/** Bytes as KB, MB or GB. */
 export function size(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-/** A unix time as a short local date and time. */
 export function when(unix) {
   return new Date(unix * 1000).toLocaleString("en-US", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** The change from the previous period: its text and tone ("up", "down" or ""). */
 export function change(current, previous) {
   if (previous == null) return null;
   if (previous <= 0) return { text: t.changeNoBaseline, tone: "" };
@@ -159,7 +142,6 @@ export function change(current, previous) {
   return c > 0 ? { text: fill(t.changeUp, { percent: p }), tone: "up" } : { text: fill(t.changeDown, { percent: p }), tone: "down" };
 }
 
-/** The two cards: Total tokens and Cache hit rate. */
 export function cards(report) {
   const tot = report.totals;
   const ch = change(tot.total, report.previous?.total);
@@ -192,7 +174,6 @@ export function cards(report) {
   };
 }
 
-/** A bucket key as an axis label and as a full label. */
 export function bucketLabel(key, granularity) {
   if (granularity === "hour") {
     const [d, h] = key.split("T");
@@ -202,14 +183,12 @@ export function bucketLabel(key, granularity) {
   return { axis: key.slice(5), full: key };
 }
 
-/** A key's label: a source's, a model's, or Other. */
 function keyLabel(key, groupBy, sources) {
   if (key === OTHER) return t.other;
   if (groupBy === "model") return key === "" ? t.unknownModel : key;
   return sources.find((s) => s.id === key)?.label ?? key;
 }
 
-/** The series of the trend: by source or by model, each key with its label and colour. */
 export function trend(report, groupBy) {
   const stack = groupBy === "model" ? report.by_model : report.by_source;
   const keys = stack.keys.map((key, i) => ({
@@ -231,7 +210,6 @@ export function trend(report, groupBy) {
   return bars_(keys, bars);
 }
 
-/** A bar, with its hover text: the bucket and its total, then each part with tokens, top first. */
 function bar(bucket, granularity, total, segments, keys) {
   const label = bucketLabel(bucket, granularity);
   const lines = [`${label.full}: ${full(total)}`];
@@ -241,7 +219,6 @@ function bar(bucket, granularity, total, segments, keys) {
   return { bucket, label, total, segments, tip: lines.join("\n") };
 }
 
-/** The token mix: each bucket's four parts. */
 export function tokenMix(report) {
   const keys = MIX.map((k) => ({ key: k, label: t.token[k], color: TOKEN_COLORS[k] }));
   const bars = report.buckets.map((bucket, b) => {
@@ -262,7 +239,6 @@ function bars_(keys, bars) {
   return { keys, bars, max, ticks: ticks(max), labels: bars.length <= SPARSE_BARS, empty: max === 0 };
 }
 
-/** Axis ticks from 0: three to five steps of 1, 2 or 5 times a power of ten. */
 export function ticks(max) {
   if (max <= 0) return [0];
   const raw = max / 4;
@@ -273,7 +249,6 @@ export function ticks(max) {
   return out;
 }
 
-/** Heat levels 0 to 4: 0 for nothing, then the quartiles of the positive values. */
 export function levels(values) {
   const pos = values.filter((v) => v > 0).sort((a, b) => a - b);
   const q = (p) => pos[Math.max(0, Math.ceil(p * pos.length) - 1)];
@@ -287,7 +262,6 @@ function addDays(date, n) {
   return d.toISOString().slice(0, 10);
 }
 
-/** The calendar's cells: a column a week (Monday first), a row a weekday. */
 export function calendar(report) {
   const { start, totals } = report.calendar;
   const level = levels(totals);
@@ -309,7 +283,6 @@ export function calendar(report) {
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** The hours' cells: a row a weekday (Monday first), a column an hour. */
 export function hours(report) {
   const level = levels(report.hours.flat());
   return report.hours.flatMap((row, d) =>
@@ -317,7 +290,6 @@ export function hours(report) {
   );
 }
 
-/** The Models table: name, share and total; the first eight unless all. */
 export function modelsTable(report, all) {
   const sum = report.models.reduce((a, m) => a + m.total, 0);
   const rows = report.models.map((m) => ({
@@ -331,8 +303,6 @@ export function modelsTable(report, all) {
   };
 }
 
-/** The Sources table: label (with its colour, package ID and any archived note), share (with its
- * bar), total and active days. */
 export function sourcesTable(report, selected) {
   const sum = report.sources.reduce((a, s) => a + s.total, 0);
   return {
@@ -348,7 +318,6 @@ export function sourcesTable(report, selected) {
   };
 }
 
-/** The Details table: each bucket with tokens, newest first. */
 export function detailsTable(report) {
   const rows = [];
   report.buckets.forEach((bucket, i) => {
@@ -376,7 +345,6 @@ export function detailsTable(report) {
   };
 }
 
-/** The source chips: All, then each source with tokens in the range or selected, most first. */
 export function chips(report, selected) {
   return [
     { id: null, label: t.allSources, active: selected.length === 0 },
@@ -394,7 +362,6 @@ export function chips(report, selected) {
   ];
 }
 
-/** The sync status line. */
 export function statusLine(sync) {
   if (sync.running) {
     const s = (sync.sources ?? []).find((x) => x.phase === "reading" && x.changed > 0);
@@ -405,13 +372,11 @@ export function statusLine(sync) {
   return t.neverSynced;
 }
 
-/** The empty state's text, when the report has nothing. */
 export function emptyText(report) {
   if (report.totals.total > 0) return null;
   return report.sync?.running ? t.building : t.empty;
 }
 
-/** The granularities and whether each can be chosen in range. */
 export function granularities(range) {
   return ["hour", "day", "week", "month"].map((g) => ({
     id: g,
@@ -421,8 +386,6 @@ export function granularities(range) {
   }));
 }
 
-/** This zone's UTC offsets from fromMs to toMs: [[unix seconds, minutes east of UTC]], each
- * entry where the offset changes (found to the minute), as the hub's report takes them. */
 export function utcOffsets(fromMs, toMs) {
   const east = (ms) => -new Date(ms).getTimezoneOffset();
   const out = [[Math.floor(fromMs / 1000), east(fromMs)]];

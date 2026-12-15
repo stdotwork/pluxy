@@ -115,8 +115,6 @@ fn selected(s: &Selection) -> PathBuf {
     }
 }
 
-/// `model_catalog_json`: the catalog's file name when it is in config.toml's folder (Codex reads
-/// it from there), else its full path.
 fn catalog_setting(config: &Selection, catalog: &Selection) -> String {
     let (c, m) = (selected(config), selected(catalog));
     if c.parent() == m.parent() {

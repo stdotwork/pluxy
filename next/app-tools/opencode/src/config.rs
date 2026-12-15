@@ -14,8 +14,6 @@ const NPM: &str = "@ai-sdk/openai-compatible";
 const TEXT_MAX: usize = 240;
 pub const MODELS_MAX: usize = 256;
 
-/// OpenCode's parser rules: JSON with comments and trailing commas (jsonc-parser with
-/// `allowTrailingComma`), nothing looser.
 fn rules() -> ParseOptions {
     ParseOptions {
         allow_comments: true,
@@ -59,7 +57,6 @@ fn text<'a>(v: &'a Value, field: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| Error::invalid_request(format!("{field} is a string")))
 }
 
-/// no `#` (OpenCode's variant mark).
 fn model_id(v: &Value, field: &str) -> Result<String, Error> {
     let m = text(v, field)?.trim();
     if m.is_empty() || m.chars().count() > TEXT_MAX || m.chars().any(|c| c.is_control() || c == '#')
@@ -197,8 +194,6 @@ fn no_duplicates(node: &CstNode) -> Result<(), Error> {
     Ok(())
 }
 
-/// `providers.pluxy`, OpenCode 2's own form of the provider, which OpenCode would use instead of
-/// `provider.pluxy`.
 pub fn has_v2_provider(value: &Map<String, Value>) -> bool {
     value
         .get("providers")

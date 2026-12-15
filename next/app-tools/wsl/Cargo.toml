@@ -6,7 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-# Named so that no bare `wsl.exe` ever finds this program instead of Windows' own.
 [[bin]]
 name = "pluxy-wsl"
 path = "src/main.rs"

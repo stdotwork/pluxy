@@ -1,7 +1,3 @@
-//! Claude Code writes one line per content block of a response, each with the response's
-//! `message.id` (and `requestId`) and usage, so the lines with one message ID (and request ID,
-//! when they have one) are one message: the last line wins, at its own time.
-
 use crate::hash;
 use pluxy_program::Error;
 use pluxy_usage::fields::{counts, model_name, timestamp};
@@ -10,7 +6,6 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 const CANCEL_EVERY: usize = 2048;
-/// The model Claude Code names its own placeholder messages with.
 const SYNTHETIC: &str = "<synthetic>";
 pub const MAX_MESSAGES: usize = 100_000;
 

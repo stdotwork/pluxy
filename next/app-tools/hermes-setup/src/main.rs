@@ -36,7 +36,6 @@ fn hermes_root(os: &str, var: Var) -> Result<PathBuf, Error> {
     if os != "windows" {
         return Ok(home_of(var)?.join(".hermes"));
     }
-    // Stripped of blanks as Hermes strips it.
     let local = var("LOCALAPPDATA")
         .map(|v| match v.to_str() {
             Some(t) => PathBuf::from(t.trim()),
@@ -117,7 +116,6 @@ fn config_of(bytes: Option<&[u8]>, base_url: Option<&str>) -> Value {
         .unwrap_or_else(|e| json!({"state": "refused", "reason": e.message}))
 }
 
-/// Hermes would expand it (`${`)
 fn plain(s: &str) -> bool {
     !yaml11_not_text(s)
         && !s.contains("${")

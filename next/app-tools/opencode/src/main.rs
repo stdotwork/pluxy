@@ -21,7 +21,6 @@ fn home() -> Result<PathBuf, Error> {
         .ok_or_else(|| Error::unavailable("the app gave no home folder (HOME)"))
 }
 
-/// OpenCode reads both, `opencode.jsonc` last, so its values win.
 pub fn config_in(folder: &Path) -> PathBuf {
     let (jsonc, json) = (folder.join("opencode.jsonc"), folder.join("opencode.json"));
     let exists = |p: &Path| p.symlink_metadata().is_ok();
@@ -50,7 +49,6 @@ fn default_file() -> Result<PathBuf, Error> {
     Ok(config_in(&config_folder(&env)?))
 }
 
-/// `ai.opencode` (2.x), else `ai.opencode.desktop` (1.x) when only that exists.
 pub fn desktop_in(folder: &Path) -> PathBuf {
     let (now, older) = (
         folder.join("ai.opencode"),

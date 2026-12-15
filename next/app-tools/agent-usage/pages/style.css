@@ -111,7 +111,6 @@ textarea {
 .chip[data-status="archived"] {
   border-style: dashed;
 }
-/* A source's colour, in its chip and its Sources row. */
 .dot {
   display: inline-block;
   width: 8px;
@@ -119,7 +118,6 @@ textarea {
   border-radius: 50%;
   margin-right: 6px;
 }
-/* A source's share, as a bar before its percent. */
 .share {
   display: inline-block;
   width: 64px;
