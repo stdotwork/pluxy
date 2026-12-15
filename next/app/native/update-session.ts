@@ -46,8 +46,6 @@ writeFileSync(join(dir, "v1.sha256"), v1Sha);
 const v2 = readFileSync(pkg.update.appimage);
 const v2Sha = sha256(v2);
 
-// The program with the bundle type a package of each kind gives it: tauri-bundler 2.10.4
-// (bundle.rs, patch_binary) replaces the first __TAURI_BUNDLE_TYPE_VAR_UNK with the type's.
 function patched(kind: "DEB" | "RPM" | "UNK"): string {
   const bytes = Buffer.from(readFileSync(pkg.binary));
   const token = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK");

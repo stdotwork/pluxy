@@ -171,7 +171,6 @@ function configs(home: string, login: string) {
       meta_applied: metaApplied,
       edited_preference: ['"menuBarEnabled": false', '"menuBarEnabled": true'],
       broken_meta: ['  "futureKey"', '  // broken\n  "futureKey"'],
-      // Claude Desktop sealing the key in place at its next launch (its keystore).
       sealed: [
         '"inferenceGatewayApiKey": "@KEY@"',
         '"inferenceGatewayApiKey": "pluxy-sealed-v1:AAAAfixture"',

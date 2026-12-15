@@ -121,8 +121,6 @@ interface Profile {
   remove: () => void;
 }
 
-/** Windows: the app's folder in the runner user's profile, which no folder variable moves (the system knows
- * it). */
 function makeProfile(id = identifier): Profile {
   if (mac) {
     const root = mkdtempSync(join(tmpdir(), "pluxy-plat-"));
@@ -156,7 +154,6 @@ function makeProfile(id = identifier): Profile {
 
 const FREE_MS = 30_000;
 
-/** WebView2 processes can outlive the app that started them for a moment. */
 function webviewHolders(folder: string): string[] {
   const like = `*${folder.replaceAll("'", "''")}\\*`;
   const r = powershell(
@@ -166,7 +163,6 @@ function webviewHolders(folder: string): string[] {
   return r.out.split(/\r?\n/).filter(Boolean);
 }
 
-/** Access is denied (EPERM, which a file still open for its deletion also gives). */
 function removeWhenFree(path: string, webview: string) {
   const deadline = Date.now() + FREE_MS;
   let holders: string[] = [];
@@ -806,8 +802,6 @@ async function bundle() {
       `the folder bundle holds ${files.join(", ")}, not only the program set ${SET_PARTS.join(", ")}`,
     );
     check(made.program === join(made.bundle, exe), `the program ${made.program} is not the bundle's ${exe}`);
-    // Read with Windows' own tar: the one first on the runner's PATH (Git's GNU tar) takes `D:` for a
-    // remote host.
     const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
     const read = run(tar, ["-tzf", made.update.payload]);
     check(read.status === 0, `${tar} could not list the update archive: ${read.out}`);
@@ -1059,7 +1053,6 @@ async function startCore(flags: string[] = []): Promise<{ proc: ChildProcess; ba
   return { proc, ...JSON.parse(line) };
 }
 
-/** tauri-bundler patches the first __TAURI_BUNDLE_TYPE_VAR_UNK with the type's (`MSI`). */
 function patchedBundleType(program: string, kind: "MSI"): Buffer {
   const bytes = Buffer.from(readFileSync(program));
   const at = bytes.indexOf(Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK"));
@@ -1088,7 +1081,6 @@ async function update() {
 
     let installed: string;
     let program: string;
-    // The system's temporary folder is under /var, a link to /private/var.
     let linkedProgram = "";
     if (windows) {
       installed = join(ownFolder(join(root, "install")), basename(made.bundle));
@@ -1486,7 +1478,6 @@ async function inApplications(o: {
       "group:staff allow add_file,delete_child",
       rule("staff entry", "staff-entry", IN_APPLICATIONS.entry),
     );
-    // Group 0 is wheel.
     await withEntry(
       apps,
       "group:wheel allow add_file",
@@ -1556,8 +1547,6 @@ async function inApplications(o: {
       for (const entry of admittedEntries) sudo(["chmod", "-a", entry, apps]);
     }
 
-    // Only the rule's message is checked: processes started before still carry the group, so the
-    // kernel would still let this session's processes write.
     sudo(["dseditgroup", "-o", "edit", "-d", user, "-t", "user", "admin"]);
     sudo(["chown", "root", installed]);
     try {
@@ -1816,7 +1805,6 @@ async function dmgInstall() {
     say(
       `login item after the bundle is deleted: ${plist} stays, running ${JSON.stringify(existsSync(plist) ? args() : [])}`,
     );
-    // launchd loads the user's LaunchAgents into the graphical domain and runs those that run at load.
     const domain = `gui/${process.getuid?.() ?? 0}`;
     if (run("launchctl", ["print", domain]).status !== 0) {
       skip(
@@ -1878,8 +1866,6 @@ function userPathHas(folder: string): boolean {
     .some((p) => norm(p) === want);
 }
 
-/** The template's MANUPRODUCTKEY, `Software\<manufacturer>\<product>`; with no publisher set the manufacturer
- * is the identifier's second part. */
 const SETUP_RECORD = `HKCU\\Software\\pluxy\\${TEST_PRODUCT}`;
 
 function runSetup(setup: string, more: string[] = []) {
@@ -1887,9 +1873,6 @@ function runSetup(setup: string, more: string[] = []) {
   return { status: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 }
 
-/** As NSIS runs it itself: a copy outside the folder, told the folder with `_?=` (the last argument,
- * unquoted). The folder's own uninstall.exe started there would copy itself to a temporary folder, start
- * that copy and exit at once. */
 function runUninstaller(folder: string, more: string[] = []) {
   const dir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "pluxy-un-"));
   try {
@@ -1906,7 +1889,6 @@ function runUninstaller(folder: string, more: string[] = []) {
   }
 }
 
-/** NSIS embeds the manifest as plain text. */
 function executionLevel(program: string): { level?: string; higher: boolean } {
   const text = readFileSync(program).toString("latin1");
   return {
@@ -1915,7 +1897,6 @@ function executionLevel(program: string): { level?: string; higher: boolean } {
   };
 }
 
-/** Tauri's template: `$DESKTOP` and `$SMPROGRAMS`, no Start menu folder set. */
 function shortcuts(): { user: string[]; machine: string[]; expected: string[] } {
   const r = powershell(
     "$d = [Environment]::GetFolderPath('Desktop'); $s = [Environment]::GetFolderPath('Programs'); " +
@@ -1943,7 +1924,6 @@ function shortcuts(): { user: string[]; machine: string[]; expected: string[] } 
   };
 }
 
-/** NSIS's /REBOOTOK fallback, MoveFileEx with MOVEFILE_DELAY_UNTIL_REBOOT, writes these machine-wide. */
 function restartDeletes(folder: string): string {
   const q = run("reg", [
     "query",
@@ -2242,7 +2222,6 @@ async function install() {
       mkdirSync(dirname(f), { recursive: true });
       writeFileSync(f, "left by the app\n");
     }
-    // Task Manager's mark for the item (on: an even first byte).
     const mark = run("reg", [
       "add",
       APPROVED_KEY,

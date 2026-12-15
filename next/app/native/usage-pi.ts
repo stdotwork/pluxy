@@ -1,6 +1,3 @@
-// The format Pi itself writes (docs/session-format.md of earendil-works/pi): session files each beginning
-// with the session header and then entries.
-
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Shared } from "./usage-omp";

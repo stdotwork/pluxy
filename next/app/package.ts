@@ -36,7 +36,6 @@ const app = import.meta.dir;
 const tauriDir = join(app, "src-tauri");
 const targetDir = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
 const tauri = join(app, "node_modules", ".bin", "tauri");
-/** The package's own script, which Windows cannot start by itself, is run by this Bun on Windows and macOS. */
 const tauriCommand: string[] =
   process.platform === "linux"
     ? [tauri]
@@ -147,7 +146,6 @@ async function signedCores(
   return cores;
 }
 
-/** This Rust host's target triple, which Tauri's externalBin names its programs by. */
 function hostTriple(): string {
   const r = spawnSync("rustc", ["-vV"], { encoding: "utf8" });
   const triple = /^host: (\S+)$/m.exec(r.stdout ?? "")?.[1];
@@ -200,14 +198,10 @@ function testAppTools(
   return { dir, index, packages: ["pluxy/test-tool"] };
 }
 
-/** Tauri copies an externalBin program beside the program it builds in target/debug. */
 function removeSidecarCopy() {
   rmSync(join(targetDir, "debug", coreProgram), { force: true });
 }
 
-/** The tools tauri-bundler 2.10.4's AppImage bundler (src/bundle/linux/appimage/linuxdeploy.rs,
- * prepare_tools) downloads unless a file of that name is in its tools folder, `$XDG_CACHE_HOME/tauri`.
- * The bundler would take the AppImage plugin from the moving `continuous` tag. */
 const BUNDLER_TOOLS: (Pin & { file: string })[] = [
   {
     file: "AppRun-x86_64",
@@ -250,11 +244,6 @@ const BUNDLER_TOOLS_AARCH64: (Pin & { file: string })[] = [
 ];
 const BUNDLER_SCRIPTS = ["linuxdeploy-plugin-gtk.sh", "linuxdeploy-plugin-gstreamer.sh"];
 
-/** The NSIS tools tauri-bundler 2.10.4's NSIS bundler (src/bundle/windows/nsis/mod.rs,
- * bundle_project) downloads unless its tools folder holds them: NSIS 3.13, unpacked as the
- * folder NSIS, and the nsis_tauri_utils 0.5.3 plugin in it. The bundler pins both by SHA-1 and
- * checks the folder's NSIS.exe and the plugin against theirs (NSIS_SHA1, NSIS_EXE_SHA1,
- * NSIS_TAURI_UTILS_SHA1 there). */
 const NSIS_TOOLS: { zip: Pin; plugin: Pin } = {
   zip: {
     cache: "tauri-nsis-3.13.zip",
@@ -268,8 +257,6 @@ const NSIS_TOOLS: { zip: Pin; plugin: Pin } = {
   },
 };
 
-/** Windows' own tar (bsdtar, which reads zip files): the one first on a runner's PATH (Git's GNU
- * tar) takes `D:` for a remote host. */
 const windowsTar = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
 
 async function placeNsisTools(work: string) {
@@ -335,7 +322,6 @@ async function testPackage(outDir: string) {
   try {
     const runtime = join(work, "runtime-x86_64");
     writeFileSync(runtime, await runtimeBytes(), { mode: 0o600 });
-    // Cargo reads a relative CARGO_HOME from its working folder, and treats an empty one as unset.
     const callerCargo = resolve(tauriDir, process.env.CARGO_HOME || join(homedir(), ".cargo"));
     run("cargo", ["fetch", "--locked"], tauriDir, { ...process.env, CARGO_HOME: callerCargo } as Record<
       string,
@@ -531,8 +517,6 @@ async function bundleTestPackage(outDir: string) {
       mkdirSync(folder, { recursive: true });
       if (windows) {
         if (installer) {
-          // Tauri's build script copied the setup's resources beside the program in target/debug, where the dev
-          // app is built later.
           rmSync(join(targetDir, "debug", "bundled"), { recursive: true, force: true });
           rmSync(join(targetDir, "debug", "app-tools"), { recursive: true, force: true });
         }
@@ -569,7 +553,6 @@ async function bundleTestPackage(outDir: string) {
     const bundle = build(version, core, outDir, true);
     let dmg: string | undefined;
     if (!windows) {
-      // Tauri's name for it: <product>_<version>_<aarch64 or x64>.dmg.
       const built = join(
         targetDir,
         "debug",
@@ -806,7 +789,6 @@ function windowsProcesses(): ProcessEntry[] {
   return out;
 }
 
-/** A process with no program (ended since, a zombie, a kernel thread) is skipped. */
 function runningFrom(outDir: string, proc: string | (() => ProcessEntry[])): string | undefined {
   const real = realpathSync(outDir);
   if (process.platform === "win32") {
@@ -845,9 +827,6 @@ function runningFrom(outDir: string, proc: string | (() => ProcessEntry[])): str
   return undefined;
 }
 
-/** Its exe link is this user's (not another user's, nor root's as for a process that gave up its
- * dump rights, like systemd's (sd-pam)) and its CapPrm is zero (not so for systemd --user). The
- * kernel hides the program of each of those. */
 function plain(entry: string): boolean {
   try {
     if (lstatSync(join(entry, "exe")).uid !== process.getuid?.()) return false;
@@ -1018,8 +997,6 @@ class Stoppable {
 
 export let interrupted = false;
 
-/** Lets a signal that came while synchronous code ran be handled: its handler runs only when the event loop
- * next turns. */
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
 export async function localBuild(
@@ -1270,9 +1247,6 @@ function snapshots(binary: string): string {
 }
 
 function releasePackage(appImages: string[]): boolean {
-  // On a fresh checkout, the first build of the app writes src-tauri/permissions/autogenerated (tauri-build's
-  // command permissions) while its build script runs, and the next build of that profile reruns the script
-  // because the folder changed after it started.
   run("cargo", ["build", "--locked", "--example", "validate-release-config"], tauriDir);
   run(tauriCommand[0] as string, [...tauriCommand.slice(1), "build", "--ci", "--no-bundle"], app);
   const exe = process.platform === "win32" ? ".exe" : "";
@@ -1335,8 +1309,6 @@ function debCarriesBuild(deb: string, program: string): boolean {
   return receipt !== undefined && buildReceipt(unpacked.stdout) === receipt;
 }
 
-/** The Linux release bundles of this computer's architecture, named pluxy-app-<version>-linux-<amd64 or arm64>
- * with .AppImage, .deb and .rpm, written to outDir after the release gate passed on the AppImage. */
 export async function linuxPackage(outDir: string): Promise<boolean> {
   const target = process.platform === "linux" ? LINUX_RELEASE_TARGETS[process.arch] : undefined;
   if (!target)

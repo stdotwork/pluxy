@@ -127,7 +127,6 @@ export function buildPlatformOpenFixtures(
   mkdirSync(outside, { mode: 0o700 });
   writeFileSync(join(outside, "private.txt"), "not the tool's\n", { mode: 0o600 });
   if (process.platform === "win32") {
-    // A junction needs no privilege, unlike a link.
     symlinkSync(outside, join(sessions, "linked"), "junction");
     mkdirSync(join(files, "bin"));
     copyFileSync(program, join(files, "bin", `handler${EXE}`));

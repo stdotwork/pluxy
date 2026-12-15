@@ -6,7 +6,6 @@ refuse() {
   exit 1
 }
 
-# A refusal of the home folder --real-home was given, with the way around it.
 refuse_home() {
   refuse "not starting: $*, or run start without --real-home to use the build's own home folder."
 }
@@ -43,8 +42,6 @@ if [ -n "$real" ]; then
   case $home in /*) ;; *) refuse_home "your home folder ($home) is not an absolute path" ;; esac
   [ "$home" = / ] || home=${home%/}
   plain "$home" || refuse_home "the path of your home folder ($home) holds a quote, backslash or control character"
-  # The app's settings and data folders are in XDG_CONFIG_HOME and XDG_DATA_HOME when they are
-  # absolute paths (the app ignores a relative one, as the XDG base directory rules say).
   case ${XDG_CONFIG_HOME-} in /*) plain "$XDG_CONFIG_HOME" || refuse_home "the path in XDG_CONFIG_HOME ($XDG_CONFIG_HOME) holds a quote, backslash or control character" ;; esac
   case ${XDG_DATA_HOME-} in /*) plain "$XDG_DATA_HOME" || refuse_home "the path in XDG_DATA_HOME ($XDG_DATA_HOME) holds a quote, backslash or control character" ;; esac
   [ -d "$home" ] && [ ! -L "$home" ] || refuse_home "your home folder $home is a link or not a folder"
@@ -54,7 +51,6 @@ else
   [ ! -L "$home" ] || refuse "not starting: $home is a link: move it away, and start makes a new home folder there"
   mkdir -p "$home"
   chmod 700 "$home"
-  # Everything the app and the tools it starts keep goes under that home, not yours.
   XDG_CONFIG_HOME="$home/.config"
   XDG_DATA_HOME="$home/.local/share"
   XDG_CACHE_HOME="$home/.cache"

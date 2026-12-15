@@ -88,7 +88,6 @@ function pluginCommands(): string[] {
 }
 const ACL_MANIFESTS = join("gen", "schemas", "acl-manifests.json");
 const PAGE = "ext/test/probe/probe";
-/** Debug builds say where; release builds "by ACL". */
 const REFUSED = /not allowed( on window|\. Permissions associated| by ACL)/;
 const TIMEOUT = 240_000;
 const USAGE_TIMEOUT = 480_000;
@@ -385,9 +384,6 @@ async function runApp(
         join(dirs.config, identifier, "device-registries.json"),
         JSON.stringify(buildAccessFixtures(access)),
       );
-      // With recent files, a folder chooser opens in its Recent view, where an entered folder cannot be
-      // chosen (GTK 3.24 gtkfilechooserwidget.c gtk_file_chooser_widget_get_files); without, it opens in a
-      // folder (startup mode falls back to the current folder).
       mkdirSync(join(dirs.config, "gtk-3.0"), { recursive: true });
       writeFileSync(
         join(dirs.config, "gtk-3.0", "settings.ini"),
@@ -773,7 +769,6 @@ async function runApp(
       LIBGL_ALWAYS_SOFTWARE: "1",
       NO_AT_BRIDGE: "1",
       GTK_USE_PORTAL: access ? "1" : "0",
-      // The FUSE-free way to run an AppImage.
       APPIMAGE_EXTRACT_AND_RUN: "1",
       PLUXY_APP_TEST_PAGE: PAGE,
       PLUXY_APP_TEST_QUIT: quit,
@@ -852,7 +847,6 @@ async function runApp(
     const xvfb = ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", ...session];
     const proc = spawn("dbus-run-session", ["--", ...xvfb], {
       env,
-      // Some xvfb-run versions send the program's stderr to stdout: read both.
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });
@@ -1682,8 +1676,6 @@ function makeRemovable(root: string) {
   walk(join(root, "data", identifier, "device-packages"));
 }
 
-/** A desktop service the run's bus started (such as the document portal, which mounts itself in the runtime
- * folder) can outlive the app for a moment. */
 async function removeRun(root: string) {
   for (let i = 0; ; i++) {
     try {
@@ -1863,8 +1855,6 @@ process.exit(exitCode);
 async function main(): Promise<number> {
   run("bun", ["run", "build"], app);
 
-  // The test package first: its Tauri build renames the binary it makes in target/debug, and the
-  // dev build below puts the dev binary back.
   const packageDir = prebuilt
     ? join(prebuilt, "package")
     : buildTo

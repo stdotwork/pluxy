@@ -1,9 +1,3 @@
-// Updater keys and signatures in the format Tauri's updater reads (the stock updater plugin checks them with
-// minisign-verify): a public key is base64 of minisign's public key file, a signature base64 of minisign's
-// signature file. Signatures here are minisign's prehashed kind (`ED`: Ed25519 over the file's BLAKE2b-512),
-// and their trusted comment carries `version:<version>`, which the updater requires to equal the version the
-// feed announces.
-
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 
 export interface UpdaterKey {

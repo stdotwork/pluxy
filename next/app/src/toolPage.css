@@ -122,7 +122,6 @@
     margin-inline: calc(var(--s) * 4);
   }
 
-  /* Controls in a row: one line where they fit, wrapping where they do not. */
   .tool-inline {
     display: flex;
     flex-wrap: wrap;
@@ -142,8 +141,6 @@
     width: 100%;
   }
 
-  /* A switch that is a row's whole control: the row's name says what it is, so its own label is
-     only read, not shown twice. */
   .tool-page .setting-control fieldset > .switch .label {
     position: absolute;
     width: 1px;
@@ -234,7 +231,6 @@
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
   }
 
-  /* A chevron drawn with two borders: right while closed, down while open. */
   :is(.tool-more, .tool-model-row) > summary {
     list-style: none;
   }
@@ -338,8 +334,6 @@
     align-items: center;
     gap: calc(var(--s) * 2);
   }
-
-  /* ---- Claude Desktop's models: the model and its alias one above the other, then the rest. -- */
 
   .tool-page .setting-control .tool-desktop-model {
     display: grid;

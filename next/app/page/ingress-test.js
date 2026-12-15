@@ -1,7 +1,6 @@
 (async () => {
   parent.postMessage({ ingress: { boot: true } }, "*");
   try {
-    // The native scheme: pluxy-page://localhost, or http://pluxy-page.localhost on Windows.
     const base = `${location.protocol}//${location.host}`;
     const info = await (await fetch(`${base}/frame`)).json();
     const generation = info.generation ?? 0;

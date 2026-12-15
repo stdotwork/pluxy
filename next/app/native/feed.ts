@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** On macOS Homebrew's OpenSSL 3 when there is one (the system's own is LibreSSL). */
 function openssl(): string {
   if (process.platform === "darwin")
     for (const p of ["/opt/homebrew/opt/openssl@3/bin/openssl", "/usr/local/opt/openssl@3/bin/openssl"])

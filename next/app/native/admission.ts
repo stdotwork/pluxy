@@ -10,9 +10,6 @@ export const EXE = process.platform === "win32" ? ".exe" : "";
 export const TOOL = `bin/tool${EXE}`;
 export const PROGRAM = process.platform === "win32" ? "MZ fixture\n" : "#!/bin/sh\nexit 0\n";
 
-/** On Windows with the system's own bsdtar (System32\tar.exe) and relative paths: the tar first on PATH there
- * may be GNU tar (Git's), which reads `C:\...` as a remote host. On macOS with COPYFILE_DISABLE, so bsdtar
- * adds no `._` files of extended attributes. */
 export function tarGz(archive: string, dir: string) {
   const r =
     process.platform === "win32"

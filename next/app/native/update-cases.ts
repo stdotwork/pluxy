@@ -449,8 +449,6 @@ export async function startOf(
 ): Promise<string | undefined> {
   try {
     if (platform === "linux") {
-      // Field 22 of the stat line; the command (field 2) may hold spaces and brackets, so count
-      // from the last ")": what follows starts at field 3.
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
       return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] || undefined;
     }
@@ -529,7 +527,6 @@ export interface Route {
   onStage?: (stage: string, v: Step) => void;
 }
 
-/** A process id is reused (on Windows a later stage can get an earlier stage's). */
 export function stagesAreProcesses(stages: Step[]): boolean {
   const runs = stages.map((s) => s.run);
   return (

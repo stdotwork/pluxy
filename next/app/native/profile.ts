@@ -24,7 +24,6 @@ export function makeProfile(root: string, runtime = join(root, "runtime")) {
     LIBGL_ALWAYS_SOFTWARE: "1",
     NO_AT_BRIDGE: "1",
     GTK_USE_PORTAL: "0",
-    // The FUSE-free way to run an AppImage.
     APPIMAGE_EXTRACT_AND_RUN: "1",
   };
   return { dirs, env };

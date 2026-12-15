@@ -73,7 +73,6 @@ Object.defineProperty(window, "__pluxyDeliver", {
       const ch = new MessageChannel();
       port = ch.port1;
       port.onmessage = (e) => send("call", e.data);
-      // The page's origin is opaque, so the target is "*".
       win.postMessage(m.data, "*", [ch.port2]);
     } else if (m.type === "refused") {
       win.postMessage(m.data, "*");

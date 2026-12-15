@@ -49,8 +49,6 @@ function hex(b: Buffer | Uint8Array): string {
   return Buffer.from(b).toString("hex");
 }
 
-/** On Windows bsdtar in System32 (another tar on PATH, such as Git's GNU tar, reads `C:` in a path as a
- * remote host); on macOS without AppleDouble `._` entries. */
 function tar(args: string[], cwd: string) {
   if (process.platform === "win32")
     return run(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), args, cwd);

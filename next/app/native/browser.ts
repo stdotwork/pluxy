@@ -1,5 +1,3 @@
-// On macOS the default browser asks for the address only once it trusts the server.
-
 import { spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -31,7 +29,6 @@ function oid(dotted: string): Buffer {
   return tlv(0x06, Buffer.from(out));
 }
 
-/** UTCTime, `YYMMDDHHMMSSZ` (years 1950 to 2049). */
 function time(d: Date): Buffer {
   const p = (n: number) => String(n).padStart(2, "0");
   const s = `${p(d.getUTCFullYear() % 100)}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`;
@@ -41,7 +38,6 @@ function time(d: Date): Buffer {
 const name = (cn: string) => seq(set(seq(oid("2.5.4.3"), utf8(cn))));
 const extension = (id: string, critical: boolean, value: Buffer) =>
   seq(oid(id), ...(critical ? [yes()] : []), octets(value));
-/** ecdsa-with-SHA256, which takes no parameters. */
 const ECDSA_SHA256 = seq(oid("1.2.840.10045.4.3.2"));
 
 function pem(label: string, der: Buffer): string {
@@ -59,7 +55,6 @@ function certificate(o: {
   to: Date;
 }): Buffer {
   const serial = randomBytes(16);
-  // Positive, and with no leading zero byte to drop.
   serial[0] = ((serial[0] ?? 0) & 0x7f) | 0x01;
   const tbs = seq(
     explicit(0, int(Buffer.from([2]))),
@@ -81,8 +76,6 @@ export interface Certificates {
   key: string;
 }
 
-/** A server certificate for 127.0.0.1 and localhost, as Apple requires of a TLS server's (a subject
- * alternative name, the serverAuth extended key usage, SHA-256, at most 825 days). */
 export function certificates(): Certificates {
   const id = randomBytes(8).toString("hex");
   const from = new Date(Date.now() - 3600_000);
@@ -191,8 +184,6 @@ export function macTrusts(certs: Certificates, dir: string): { ok: boolean; out:
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 }
 
-/** The admin trust setting naming it stays: removing that asks for a password on this macOS
- * (`remove-trusted-cert -d` waits for a dialog no one can answer). */
 export function trustOnMac(certs: Certificates, dir: string): () => void {
   if (!githubHosted())
     throw new Error(

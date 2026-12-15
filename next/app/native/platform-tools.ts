@@ -130,9 +130,6 @@ function childRun(bin: string, cwd: string, env: Record<string, string | undefin
   };
 }
 
-/** Windows: the job the runner's steps run in lets no process leave it (CREATE_BREAKAWAY_FROM_JOB is refused
- * there), so no detached launch of the app's could start. WMI's Win32_Process.Create starts the fixture
- * program's starter outside it. */
 async function outsideJobRun(
   ctx: Context,
   fixture: string,
@@ -172,7 +169,6 @@ async function outsideJobRun(
     );
   }
   const pid = Number(readFileSync(files.pid, "utf8"));
-  // WMI's process host runs in session 0.
   const sessions = ctx.powershell(
     `(Get-Process -Id ${pid}).SessionId; [System.Diagnostics.Process]::GetCurrentProcess().SessionId`,
   );
@@ -269,8 +265,6 @@ function withPath(
   return { ...env, [name]: `${first}${delimiter}${env[name] ?? ""}` };
 }
 
-/** On macOS this relies on ps giving a process's full program path as `comm`, as it does for one started by
- * that path; a process started by a bare name would show only that name and not match. */
 function programOf(ctx: Context, pid: number): string | undefined {
   if (!Number.isInteger(pid) || pid <= 0) return undefined;
   if (windows) {
@@ -285,7 +279,6 @@ function programOf(ctx: Context, pid: number): string | undefined {
   return r.status === 0 && path ? path : undefined;
 }
 
-/** On macOS also after resolving links (/var is /private/var). */
 function samePath(a: string, b: string): boolean {
   const norm = (p: string) => {
     let s = windows
