@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/tailscale/tailscaletest"
 	"github.com/stdotwork/pluxy/next/internal/testenv"
@@ -20,6 +21,7 @@ type networkCore struct {
 	fake    *tailscaletest.Fake
 	path    string
 	coreEnv []string
+	stop    func()
 }
 
 func startNetworkCore(t *testing.T, st tailscaletest.State, program string) networkCore {
@@ -43,11 +45,11 @@ func startNetworkCore(t *testing.T, st tailscaletest.State, program string) netw
 
 func (c *networkCore) start(t *testing.T) {
 	t.Helper()
-	base, _, _, err := startCoreEnv(t, c.coreEnv, filepath.Join(binDir, "pluxy"), "-config", c.path)
+	base, _, stop, err := startCoreEnv(t, c.coreEnv, filepath.Join(binDir, "pluxy"), "-config", c.path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.base = base
+	c.base, c.stop = base, stop
 	c.env = []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 }
 
@@ -169,5 +171,104 @@ func TestNetworkStatusGivesTheFixForEachTailscaleProblem(t *testing.T) {
 				t.Fatalf("tailscale %+v", ts)
 			}
 		})
+	}
+}
+
+func (c networkCore) served(t *testing.T, port string) string {
+	t.Helper()
+	return c.fake.Get().Serve.Web["home.tail.example:"+port].Handlers["/"].Proxy
+}
+
+func TestNetworkShareGivesDevicesTheTailnetAddressAndComesBackAfterARestart(t *testing.T) {
+	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
+
+	r := c.cli(t, "device", "add")
+	if r.code != 0 || !strings.Contains(r.stderr, "pluxy network share tailscale") {
+		t.Fatalf("pluxy device add before sharing: %+v", r)
+	}
+
+	r = c.cli(t, "network", "share", "tailscale")
+	if r.code != 0 || !strings.Contains(r.stdout, "core is shared through Tailscale at https://home.tail.example (it forwards to "+c.base+")") ||
+		!strings.Contains(r.stdout, "devices link with: pluxy link https://home.tail.example") {
+		t.Fatalf("pluxy network share tailscale: %+v", r)
+	}
+	if got := c.served(t, "443"); got != c.base {
+		t.Fatalf("Tailscale serves %q on 443; want %q", got, c.base)
+	}
+
+	r = c.cli(t, "network")
+	if r.code != 0 || !strings.Contains(r.stdout, "core is shared at https://home.tail.example, forwarded to "+c.base+": works") ||
+		!strings.Contains(r.stdout, "core's addresses through it: https://home.tail.example (tailnet)") {
+		t.Fatalf("pluxy network while shared: %+v", r)
+	}
+
+	r = c.cli(t, "device", "add")
+	if r.code != 0 || !strings.Contains(r.stdout, "on the device, run: pluxy link https://home.tail.example (tailnet)") || strings.Contains(r.stderr, "warning") {
+		t.Fatalf("pluxy device add while shared: %+v", r)
+	}
+	d := c.devices(t)
+	if !d.Reachable || len(d.Addresses) == 0 || d.Addresses[0] != (mgmt.HomeAddress{URL: "https://home.tail.example", Kind: mgmt.AddressTailnet}) {
+		t.Fatalf("GET /devices addresses %+v", d.HomeAddresses)
+	}
+
+	c.stop()
+	st := c.fake.Get()
+	st.Serve = tailscaletest.ServeConfig{}
+	c.fake.Set(st)
+	c.start(t)
+	deadline := time.Now().Add(20 * time.Second)
+	for c.served(t, "443") != c.base && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := c.served(t, "443"); got != c.base {
+		t.Fatalf("after a restart with the route gone, Tailscale serves %q on 443; want core's new address %q", got, c.base)
+	}
+
+	r = c.cli(t, "network", "unshare", "tailscale")
+	if r.code != 0 || !strings.Contains(r.stdout, "core is not shared through Tailscale") || c.served(t, "443") != "" {
+		t.Fatalf("pluxy network unshare tailscale: %+v", r)
+	}
+	if d := c.devices(t); d.Reachable || d.Why != mgmt.WhyLoopback {
+		t.Fatalf("GET /devices after unsharing: %+v", d.HomeAddresses)
+	}
+	for _, call := range c.fake.Calls() {
+		if slices.Contains(call, "funnel") {
+			t.Fatalf("core ran tailscale %s", strings.Join(call, " "))
+		}
+	}
+}
+
+func TestNetworkShareRefusalCarriesItsFix(t *testing.T) {
+	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
+		WriteFail: &tailscaletest.Fail{Stderr: "sending serve config: Access denied: serve config denied"}}, "")
+	r := c.cli(t, "network", "share", "tailscale")
+	if r.code != 6 || !strings.Contains(r.stderr, "lets only an administrator change what it shares") || !strings.Contains(r.stderr, "to fix: ") {
+		t.Fatalf("pluxy network share tailscale: %+v", r)
+	}
+	r = c.cli(t, "network", "share", "tailscale", "--json")
+	var body struct {
+		Error mgmt.NetworkProblem `json:"error"`
+	}
+	if r.code != 6 || json.Unmarshal([]byte(r.stderr), &body) != nil || body.Error.Code != mgmt.TailscaleProblemNeedsOperator || body.Error.Fix == "" {
+		t.Fatalf("pluxy network share tailscale --json: %+v", r)
+	}
+	if c.fake.Get().Serve.Web != nil {
+		t.Fatal("a refused share changed what Tailscale serves")
+	}
+}
+
+func TestNetworkShareNamesAMethodThatCannotShare(t *testing.T) {
+	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
+	for _, tc := range []struct{ method, want string }{
+		{"zerotier", "no network method zerotier"},
+		{"local", "Local network cannot share core"},
+	} {
+		r := c.cli(t, "network", "share", tc.method)
+		if r.code == 0 || !strings.Contains(r.stderr, tc.want) {
+			t.Fatalf("pluxy network share %s: %+v", tc.method, r)
+		}
+	}
+	if calls := c.fake.Calls(); len(calls) != 0 {
+		t.Fatalf("refusing an unknown method ran tailscale %v", calls)
 	}
 }

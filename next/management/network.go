@@ -1,6 +1,9 @@
 package management
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	NetworkLocal     = "local"
@@ -40,6 +43,16 @@ const (
 	TailscaleProblemHTTPSOff      = "https_off"
 	TailscaleProblemNoAnswer      = "no_answer"
 	TailscaleProblemFailed        = "tailscale_failed"
+	TailscaleProblemNeedsOperator = "needs_operator"
+	TailscaleProblemPortTaken     = "port_taken"
+	TailscaleProblemFunnelOn      = "funnel_on"
+	TailscaleProblemUnshareable   = "unshareable"
+)
+
+const (
+	ShareOff     = "off"
+	ShareOn      = "on"
+	ShareTrouble = "trouble"
 )
 
 type NetworkStatus struct {
@@ -54,7 +67,17 @@ type NetworkMethod struct {
 	Notes     []NetworkProblem `json:"notes"`
 	Addresses []NetworkAddress `json:"addresses"`
 	Peers     []NetworkPeer    `json:"peers"`
+	Share     *NetworkShare    `json:"share,omitempty"`
 	Detail    json.RawMessage  `json:"detail,omitempty"`
+}
+
+type NetworkShare struct {
+	State     string          `json:"state"`
+	URL       string          `json:"url,omitempty"`
+	Target    string          `json:"target,omitempty"`
+	Since     *time.Time      `json:"since,omitempty"`
+	CheckedAt *time.Time      `json:"checked_at,omitempty"`
+	Problem   *NetworkProblem `json:"problem,omitempty"`
 }
 
 type NetworkProblem struct {

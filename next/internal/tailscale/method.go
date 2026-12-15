@@ -16,11 +16,28 @@ var readLimit = 10 * time.Second
 type Method struct {
 	getenv    func(string) string
 	listen    func() (string, bool)
+	forward   func() (string, bool)
 	dualStack bool
+	shareFile string
+	logf      func(string, ...any)
 	limit     time.Duration
 
 	mu     sync.Mutex
 	flight *flight
+
+	change  sync.Mutex
+	shareMu sync.Mutex
+	current management.NetworkShare
+	wake    chan struct{}
+}
+
+type Options struct {
+	Getenv    func(string) string
+	Listen    func() (listen string, tls bool)
+	Forward   func() (listen string, tls bool)
+	DualStack bool
+	ShareFile string
+	Logf      func(string, ...any)
 }
 
 type flight struct {
@@ -30,8 +47,19 @@ type flight struct {
 	got      reading
 }
 
-func NewMethod(getenv func(string) string, listen func() (listen string, tls bool), dualStack bool) *Method {
-	return &Method{getenv: getenv, listen: listen, dualStack: dualStack, limit: readLimit}
+func NewMethod(o Options) *Method {
+	m := &Method{getenv: o.Getenv, listen: o.Listen, forward: o.Forward, dualStack: o.DualStack, shareFile: o.ShareFile, logf: o.Logf, limit: readLimit, wake: make(chan struct{}, 1)}
+	if m.logf == nil {
+		m.logf = func(string, ...any) {}
+	}
+	if m.forward == nil {
+		m.forward = m.listen
+	}
+	m.current = management.NetworkShare{State: management.ShareOff}
+	if r, ok := m.load(); ok && !r.Off {
+		m.current = shareOf(r, management.ShareOn, nil)
+	}
+	return m
 }
 
 func (*Method) ID() string { return management.NetworkTailscale }
@@ -86,7 +114,11 @@ func (m *Method) seconds() int { return int(m.limit.Seconds()) }
 func (m *Method) Status(ctx context.Context) management.NetworkMethod {
 	r := m.read(ctx)
 	detail, _ := json.Marshal(r.detail)
-	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: r.notes, Addresses: m.addresses(r), Detail: detail}
+	share := m.currentShare()
+	s := management.NetworkMethod{State: r.state, Problem: r.problem, Notes: r.notes, Addresses: m.addresses(r), Share: &share, Detail: detail}
+	if share.State == management.ShareOn && share.URL != "" {
+		s.Addresses = append([]management.NetworkAddress{{URL: share.URL, Kind: management.AddressTailnet}}, s.Addresses...)
+	}
 	for _, p := range r.peers {
 		addrs := []string{}
 		if p.DNSName != "" {

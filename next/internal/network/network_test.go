@@ -96,3 +96,37 @@ func TestMethodsStatusKeepsTheOrderAndNamesEachMethod(t *testing.T) {
 		t.Fatal("found a method that is not there")
 	}
 }
+
+func TestForDevicesPutsAShareFirstThenEachKindWithTheMethodsOwnAddressesBeforeTheLocalOnes(t *testing.T) {
+	tailnet := func(u string) management.NetworkAddress {
+		return management.NetworkAddress{URL: u, Kind: management.AddressTailnet}
+	}
+	home := func(u string) management.NetworkAddress {
+		return management.NetworkAddress{URL: u, Kind: management.AddressHome}
+	}
+	st := management.NetworkStatus{Methods: []management.NetworkMethod{
+		{ID: management.NetworkLocal, Addresses: []management.NetworkAddress{tailnet("http://100.64.0.1:7589"), home("http://192.168.1.5:7589")}},
+		{ID: management.NetworkTailscale, Addresses: []management.NetworkAddress{tailnet("https://home.tail.example"), tailnet("http://home.tail.example:7589"), tailnet("http://100.64.0.1:7589")}},
+	}}
+	got := ForDevices(st)
+	var urls []string
+	for _, a := range got.Addresses {
+		urls = append(urls, a.URL)
+	}
+	want := []string{"https://home.tail.example", "http://home.tail.example:7589", "http://100.64.0.1:7589", "http://192.168.1.5:7589"}
+	if !got.Reachable || got.Why != "" || !slices.Equal(urls, want) {
+		t.Fatalf("addresses %v reachable %v why %q; want %v", urls, got.Reachable, got.Why, want)
+	}
+}
+
+func TestForDevicesSaysWhyFromTheLocalNetwork(t *testing.T) {
+	loopback := StatusOf(context.Background(), local("127.0.0.1:7589", false))
+	got := ForDevices(management.NetworkStatus{Methods: []management.NetworkMethod{loopback, {ID: management.NetworkTailscale}}})
+	if got.Reachable || got.Why != management.WhyLoopback || got.Addresses == nil || len(got.Addresses) != 0 {
+		t.Fatalf("%+v; want no addresses and why loopback", got)
+	}
+	shared := ForDevices(management.NetworkStatus{Methods: []management.NetworkMethod{loopback, {ID: management.NetworkTailscale, Addresses: []management.NetworkAddress{{URL: "https://home.tail.example", Kind: management.AddressTailnet}}}}})
+	if !shared.Reachable || shared.Why != "" || len(shared.Addresses) != 1 {
+		t.Fatalf("%+v; want the share alone", shared)
+	}
+}

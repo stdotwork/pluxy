@@ -1,0 +1,388 @@
+package tailscale
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stdotwork/pluxy/next/internal/network"
+	"github.com/stdotwork/pluxy/next/internal/tailscale/tailscaletest"
+	"github.com/stdotwork/pluxy/next/management"
+)
+
+const coreTarget = "http://127.0.0.1:7589"
+
+type shareLab struct {
+	fake   *tailscaletest.Fake
+	m      *Method
+	record string
+	mu     sync.Mutex
+	listen string
+	logs   []string
+}
+
+func newShareLab(t *testing.T, st tailscaletest.State) *shareLab {
+	t.Helper()
+	l := &shareLab{listen: "127.0.0.1:7589"}
+	l.fake = tailscaletest.New(t, st)
+	l.record = filepath.Join(t.TempDir(), "tailscale-share.json")
+	l.m = l.method()
+	return l
+}
+
+func (l *shareLab) method() *Method {
+	return NewMethod(Options{
+		Getenv:    envWith(l.fake.Program),
+		Listen:    func() (string, bool) { return "127.0.0.1:7589", false },
+		Forward:   func() (string, bool) { l.mu.Lock(); defer l.mu.Unlock(); return l.listen, false },
+		ShareFile: l.record,
+		Logf: func(f string, a ...any) {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.logs = append(l.logs, fmt.Sprintf(f, a...))
+		},
+	})
+}
+
+func (l *shareLab) share() (management.NetworkShare, error) {
+	err := l.m.Share(context.Background())
+	return l.m.currentShare(), err
+}
+
+func (l *shareLab) unshare() (management.NetworkShare, error) {
+	err := l.m.Unshare(context.Background())
+	return l.m.currentShare(), err
+}
+
+func (l *shareLab) changes() [][]string {
+	var out [][]string
+	for _, c := range l.fake.Calls() {
+		if !slices.Equal(c, []string{"status", "--json"}) && !slices.Equal(c, []string{"serve", "status", "--json"}) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (l *shareLab) clearCalls(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(l.fake.State + ".calls"); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+func handlers(st tailscaletest.State, host string, port int) map[string]tailscaletest.Handler {
+	return st.Serve.Web[fmt.Sprintf("%s:%d", host, port)].Handlers
+}
+
+func web(host string, port int, https bool, h map[string]tailscaletest.Handler) tailscaletest.ServeConfig {
+	key := fmt.Sprint(port)
+	return tailscaletest.ServeConfig{
+		TCP: map[string]tailscaletest.TCP{key: {HTTP: !https, HTTPS: https}},
+		Web: map[string]tailscaletest.Web{fmt.Sprintf("%s:%d", host, port): {Handlers: h}},
+	}
+}
+
+func shareRefused(t *testing.T, err error, code string, status int) {
+	t.Helper()
+	var se *network.Refusal
+	if !errors.As(err, &se) || se.Problem.Code != code || se.Status != status || se.Problem.Fix == "" {
+		t.Fatalf("error %v; want %d %s with a fix", err, status, code)
+	}
+}
+
+func TestShareUsesHTTPSOn443WhenTheTailnetHasCertificates(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	st, err := l.share()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != management.ShareOn || st.URL != "https://home.tail.example" || st.Target != coreTarget {
+		t.Fatalf("share %+v", st)
+	}
+	if want := [][]string{{"serve", "--bg", "--https=443", coreTarget}}; !slices.EqualFunc(l.changes(), want, slices.Equal) {
+		t.Fatalf("changes %q; want %q", l.changes(), want)
+	}
+	if _, err := os.Stat(l.record); err != nil {
+		t.Fatalf("no record of the share: %v", err)
+	}
+	if again := l.method().currentShare(); again.URL != "https://home.tail.example" {
+		t.Fatalf("a restarted core reads the share as %+v", again)
+	}
+}
+
+func TestShareFallsBackToHTTPOn80WithoutCertificates(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", false)})
+	st, err := l.share()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.URL != "http://home.tail.example:80" {
+		t.Fatalf("share %+v", st)
+	}
+	if want := [][]string{{"serve", "--bg", "--http=80", coreTarget}}; !slices.EqualFunc(l.changes(), want, slices.Equal) {
+		t.Fatalf("changes %q", l.changes())
+	}
+}
+
+func TestShareLeavesAnotherRouteAndMovesToTheNextPort(t *testing.T) {
+	other := web("home.tail.example", 443, true, map[string]tailscaletest.Handler{"/": {Proxy: "http://127.0.0.1:3000"}})
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), Serve: other})
+	st, err := l.share()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.URL != "https://home.tail.example:8443" {
+		t.Fatalf("share %+v", st)
+	}
+	if h := handlers(l.fake.Get(), "home.tail.example", 443); h["/"].Proxy != "http://127.0.0.1:3000" {
+		t.Fatalf("port 443 now %+v", h)
+	}
+
+	both := web("home.tail.example", 443, true, map[string]tailscaletest.Handler{"/": {Proxy: "http://127.0.0.1:3000"}})
+	both.TCP["8443"] = tailscaletest.TCP{HTTPS: true}
+	both.Web["home.tail.example:8443"] = tailscaletest.Web{Handlers: map[string]tailscaletest.Handler{"/grafana": {Proxy: "http://127.0.0.1:3001"}}}
+	l = newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), Serve: both})
+	_, err = l.share()
+	shareRefused(t, err, management.TailscaleProblemPortTaken, http.StatusConflict)
+	if len(l.changes()) != 0 {
+		t.Fatalf("a refused share changed Tailscale: %q", l.changes())
+	}
+}
+
+func TestShareRefusesAPortWithFunnelOn(t *testing.T) {
+	ours := web("home.tail.example", 443, true, map[string]tailscaletest.Handler{"/": {Proxy: coreTarget}})
+	ours.AllowFunnel = map[string]bool{"home.tail.example:443": true}
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), Serve: ours})
+	_, err := l.share()
+	shareRefused(t, err, management.TailscaleProblemFunnelOn, http.StatusConflict)
+	if len(l.changes()) != 0 {
+		t.Fatalf("changes %q", l.changes())
+	}
+	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
+		t.Fatal("a refused share was recorded")
+	}
+}
+
+func TestShareTwiceChangesNothingTheSecondTime(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	first, err := l.share()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.clearCalls(t)
+	second, err := l.share()
+	if err != nil || len(l.changes()) != 0 || *second.Since != *first.Since {
+		t.Fatalf("second share: %v, changes %q, since %v then %v", err, l.changes(), first.Since, second.Since)
+	}
+}
+
+func TestShareSaysWhatToFixAndChangesNothing(t *testing.T) {
+	noDNS := tailscaletest.Running("home", "tail.example", true)
+	noDNS.CurrentTailnet.MagicDNSEnabled = false
+	for _, tc := range []struct {
+		name, code string
+		status     int
+		st         tailscaletest.State
+	}{
+		{"not an operator", management.TailscaleProblemNeedsOperator, http.StatusConflict, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
+			WriteFail: &tailscaletest.Fail{Stderr: "sending serve config: Access denied: serve config denied\n\nUse 'sudo tailscale serve --bg --https=443 http://127.0.0.1:7589'."}}},
+		{"MagicDNS off", management.TailscaleProblemMagicDNSOff, http.StatusConflict, tailscaletest.State{Status: noDNS}},
+		{"signed out", management.TailscaleProblemLoggedOut, http.StatusConflict, tailscaletest.State{Status: &tailscaletest.Status{BackendState: "NeedsLogin"}, StatusExit: 1}},
+		{"refused", management.TailscaleProblemFailed, http.StatusBadGateway, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true),
+			WriteFail: &tailscaletest.Fail{Stderr: "error: something odd"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newShareLab(t, tc.st)
+			_, err := l.share()
+			shareRefused(t, err, tc.code, tc.status)
+			if _, err := os.Stat(l.record); !os.IsNotExist(err) {
+				t.Fatal("a refused share was recorded")
+			}
+			if l.m.currentShare().State != management.ShareOff {
+				t.Fatalf("share %+v", l.m.currentShare())
+			}
+		})
+	}
+}
+
+func TestUnshareRemovesOnlyPluxysRoute(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	st := l.fake.Get()
+	st.Serve.Web["home.tail.example:443"].Handlers["/grafana"] = tailscaletest.Handler{Proxy: "http://127.0.0.1:3001"}
+	st.Serve.TCP["8080"] = tailscaletest.TCP{HTTP: true}
+	st.Serve.Web["home.tail.example:8080"] = tailscaletest.Web{Handlers: map[string]tailscaletest.Handler{"/": {Proxy: "http://127.0.0.1:3002"}}}
+	l.fake.Set(st)
+	l.clearCalls(t)
+	out, err := l.unshare()
+	if err != nil || out.State != management.ShareOff {
+		t.Fatalf("unshare: %v %+v", err, out)
+	}
+	if want := [][]string{{"serve", "--https=443", "--set-path=/", "off"}}; !slices.EqualFunc(l.changes(), want, slices.Equal) {
+		t.Fatalf("changes %q", l.changes())
+	}
+	after := l.fake.Get()
+	if _, ok := handlers(after, "home.tail.example", 443)["/grafana"]; !ok || handlers(after, "home.tail.example", 8080)["/"].Proxy == "" {
+		t.Fatalf("unshare touched other routes: %+v", after.Serve)
+	}
+	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
+		t.Fatal("the record is still there")
+	}
+}
+
+func TestUnshareLeavesARouteSomeoneElseReplaced(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	st := l.fake.Get()
+	st.Serve.Web["home.tail.example:443"].Handlers["/"] = tailscaletest.Handler{Proxy: "http://127.0.0.1:3000"}
+	l.fake.Set(st)
+	l.clearCalls(t)
+	if _, err := l.unshare(); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.changes()) != 0 || handlers(l.fake.Get(), "home.tail.example", 443)["/"].Proxy != "http://127.0.0.1:3000" {
+		t.Fatalf("changes %q", l.changes())
+	}
+}
+
+func TestUnshareWhileTailscaleIsDownFinishesOnceItIsBack(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	up := l.fake.Get()
+	down := up
+	down.ServeFail = &tailscaletest.Fail{Stderr: "failed to connect to local tailscaled; it doesn't appear to be running"}
+	l.fake.Set(down)
+	_, err := l.unshare()
+	shareRefused(t, err, management.TailscaleProblemNotRunning, http.StatusConflict)
+	l.m.Check(context.Background())
+	if l.m.currentShare().State != management.ShareTrouble {
+		t.Fatalf("share %+v", l.m.currentShare())
+	}
+	l.fake.Set(up)
+	l.m.Check(context.Background())
+	if l.m.currentShare().State != management.ShareOff || len(handlers(l.fake.Get(), "home.tail.example", 443)) != 0 {
+		t.Fatalf("share %+v, serve %+v", l.m.currentShare(), l.fake.Get().Serve)
+	}
+	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
+		t.Fatal("the record is still there")
+	}
+}
+
+func TestCheckPutsAMissingShareBackAndLeavesAWorkingOneAlone(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	l.clearCalls(t)
+	l.m.Check(context.Background())
+	if len(l.changes()) != 0 || l.m.currentShare().State != management.ShareOn {
+		t.Fatalf("a working share was changed: %q", l.changes())
+	}
+
+	st := l.fake.Get()
+	st.Serve = tailscaletest.ServeConfig{}
+	l.fake.Set(st)
+	l.m.Check(context.Background())
+	if h := handlers(l.fake.Get(), "home.tail.example", 443); h["/"].Proxy != coreTarget {
+		t.Fatalf("not put back: %+v", l.fake.Get().Serve)
+	}
+	if !slices.ContainsFunc(l.logs, func(s string) bool { return strings.Contains(s, "was gone; pluxy put it back") }) {
+		t.Fatalf("logs %q", l.logs)
+	}
+
+	l.mu.Lock()
+	l.listen = "127.0.0.1:7600"
+	l.mu.Unlock()
+	l.m.Check(context.Background())
+	if h := handlers(l.fake.Get(), "home.tail.example", 443); h["/"].Proxy != "http://127.0.0.1:7600" || l.m.currentShare().Target != "http://127.0.0.1:7600" {
+		t.Fatalf("not moved to core's new address: %+v", h)
+	}
+}
+
+func TestCheckNeverTakesAPortBackAndStepsOffFunnel(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	st := l.fake.Get()
+	st.Serve.Web["home.tail.example:443"].Handlers["/"] = tailscaletest.Handler{Proxy: "http://127.0.0.1:3000"}
+	l.fake.Set(st)
+	l.clearCalls(t)
+	l.m.Check(context.Background())
+	if len(l.changes()) != 0 || l.m.currentShare().Problem == nil || l.m.currentShare().Problem.Code != management.TailscaleProblemPortTaken {
+		t.Fatalf("changes %q share %+v", l.changes(), l.m.currentShare())
+	}
+
+	l = newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	st = l.fake.Get()
+	st.Serve.AllowFunnel = map[string]bool{"home.tail.example:443": true}
+	l.fake.Set(st)
+	l.m.Check(context.Background())
+	if len(handlers(l.fake.Get(), "home.tail.example", 443)) != 0 || l.m.currentShare().Problem == nil || l.m.currentShare().Problem.Code != management.TailscaleProblemFunnelOn {
+		t.Fatalf("serve %+v share %+v", l.fake.Get().Serve, l.m.currentShare())
+	}
+	l.clearCalls(t)
+	l.m.Check(context.Background())
+	if len(l.changes()) != 0 {
+		t.Fatalf("put pluxy back on a Funnel port: %q", l.changes())
+	}
+	for _, c := range l.fake.Calls() {
+		if slices.Contains(c, "funnel") {
+			t.Fatalf("ran %q", c)
+		}
+	}
+}
+
+func TestStatusGivesTheShareAndItsAddressFirst(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	before := network.StatusOf(context.Background(), l.m)
+	if before.Share == nil || before.Share.State != management.ShareOff || len(before.Addresses) != 0 {
+		t.Fatalf("before sharing: share %+v addresses %+v", before.Share, before.Addresses)
+	}
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	after := network.StatusOf(context.Background(), l.m)
+	want := management.NetworkAddress{URL: "https://home.tail.example", Kind: management.AddressTailnet}
+	if after.Share == nil || after.Share.State != management.ShareOn || after.Share.URL != want.URL || len(after.Addresses) == 0 || after.Addresses[0] != want {
+		t.Fatalf("after sharing: share %+v addresses %+v", after.Share, after.Addresses)
+	}
+}
+
+func TestTargetForwardsToCoresOwnAddress(t *testing.T) {
+	for _, tc := range []struct {
+		listen string
+		tls    bool
+		want   string
+	}{
+		{"127.0.0.1:7589", false, "http://127.0.0.1:7589"},
+		{"0.0.0.0:7589", false, "http://127.0.0.1:7589"},
+		{":7589", false, "http://127.0.0.1:7589"},
+		{"[::]:7589", false, "http://[::1]:7589"},
+		{"192.168.1.5:8400", true, "https+insecure://192.168.1.5:8400"},
+	} {
+		if got, err := Target(tc.listen, tc.tls); err != nil || got != tc.want {
+			t.Errorf("Target(%q, %v) = %q, %v; want %q", tc.listen, tc.tls, got, err, tc.want)
+		}
+	}
+	if _, err := Target("127.0.0.1:0", false); err == nil {
+		t.Error("a port 0 address got a target")
+	}
+}

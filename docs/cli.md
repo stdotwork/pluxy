@@ -1022,10 +1022,11 @@ usage records it sends this pluxy ([link.md](link.md#usage-a-device-sends-its-ho
 
 Let devices ask to link to this pluxy for a while (10 minutes unless `--for` says otherwise); on the
 device, run `pluxy link` with this pluxy's address, then approve its match phrase here. It prints
-`pluxy link <address>` for the best address of this computer (a tailnet's, then a home network's)
-and the others after it, each marked with its kind. When no other computer can reach this pluxy (it
-listens only on this computer), it prints a warning and the fix on standard error, `pluxy settings
-set listen=0.0.0.0:7589`, and still exits 0. `--json` prints the reply of [`POST
+`pluxy link <address>` for the best address of this computer (a share through a network method,
+then a tailnet's, then a home network's) and the others after it, each marked with its kind. When
+no other computer can reach this pluxy (it listens only on this computer and is not shared), it
+prints a warning and the fixes on standard error, `pluxy settings set listen=0.0.0.0:7589` or
+[`pluxy network share tailscale`](#pluxy-network-share-method), and still exits 0. `--json` prints the reply of [`POST
 /devices/linking`](management-api.md#devices-and-home-link), with `addresses`, `reachable` and `why`.
 
 | Flag | What it does |
@@ -1097,8 +1098,40 @@ online first. When something must change before other computers reach core throu
 as core listening only on this computer, or Tailscale not installed, not running, not signed in or
 with MagicDNS off, it prints `warning:` with the method and `to fix:` with the command or setting
 on standard error, and still exits 0. HTTPS certificates being off on the tailnet is a `note:`.
+While core is shared through a method, it prints the share's address and whether it works now.
 Reading Tailscale changes nothing in it. `--json` prints the reply of
 [`GET /network`](management-api.md#network).
+
+### `pluxy network share <method>`
+
+Share core through a network method, so the other computers on it reach core at one address while
+core keeps listening only on this computer. Only `tailscale` shares now; another method, or one
+`pluxy network` does not list, is an error. It prints the share's address and the `pluxy link`
+command for devices, and `pluxy device add` gives that address first from then on.
+
+`tailscale` serves core with `tailscale serve --bg` and never turns on Funnel. When the tailnet has
+HTTPS certificates, the share is `https` on port 443, `https://<computer>.<tailnet>.ts.net`;
+otherwise it is plain `http` on port 80 at the computer's MagicDNS name,
+`http://<computer>.<tailnet>:80` (WireGuard encrypts it between machines). When Tailscale already
+serves something that is not pluxy's on that port, the share takes the next one, 8443 or 8080, and
+it never changes what it did not set up. Core records the share in `state/tailscale-share.json`,
+checks it at start and every 30 seconds, and puts it back when it is gone (for example after
+Tailscale's serve settings were reset), forwarding to core's address at that moment. It leaves a
+port alone that something else took meanwhile, and when Funnel is turned on for the share's port,
+it takes its share off that port and reports it, until Funnel is off again.
+
+When it cannot share, it changes nothing, and prints why and `to fix:` with the command or setting
+on standard error, exiting 6: Tailscale is not installed, not running, not signed in or waiting for
+approval; core's user may not change what Tailscale serves (the fix is `sudo tailscale set
+--operator=<that user>`); MagicDNS is off; both ports are taken; or Funnel is on for the port.
+`--json` prints [`POST /network/{method}/share`](management-api.md#network)'s reply, or its error.
+
+### `pluxy network unshare <method>`
+
+Stop sharing core through a network method. `tailscale` removes only the route pluxy set up (the
+path `/` of its port), and leaves what else Tailscale serves as it is, including a route someone put
+in pluxy's place. While Tailscale cannot be reached, it exits 6 with the fix, and core removes its
+route once Tailscale is back.
 
 ## Routing and models
 

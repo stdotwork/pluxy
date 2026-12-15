@@ -72,7 +72,7 @@ func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusConflict, "conflict", "this is the pluxy asking: a pluxy cannot link to itself")
 		return
 	}
-	reply, err := h.ask(b, server.ClientIP(r).String())
+	reply, err := h.ask(b, server.ClientIPBehindRootProxy(r).String())
 	switch {
 	case errors.Is(err, ErrClosed):
 		respond.Error(w, http.StatusForbidden, "link_closed", err.Error())
@@ -251,7 +251,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIPBehindRootProxy(r).String(), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)

@@ -41,7 +41,7 @@ func TestDeviceAddWarnsWhenNoOtherComputerCanReachIt(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("device add exits %d, want 0: %q %q", code, out, errOut)
 	}
-	for _, want := range []string{"warning: this pluxy listens only on this computer", "pluxy settings set listen=0.0.0.0:" + port, "Sharing page"} {
+	for _, want := range []string{"warning: this pluxy listens only on this computer", "pluxy settings set listen=0.0.0.0:" + port, "pluxy network share tailscale"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("the warning lacks %q:\n%s", want, errOut)
 		}
