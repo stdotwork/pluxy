@@ -103,10 +103,10 @@ func TestADeviceSendsItsUsageToItsHomeOnce(t *testing.T) {
 	if seq := storedUsageSeq(t, p.homeDir); seq != 3 {
 		t.Errorf("the home's devices file says it has records up to %d, want 3", seq)
 	}
-	pos, _, err := jsonFile[usagePosition]{path: filepath.Join(p.nodeDir, HomeUsageFile)}.load()
-	if err != nil || pos.HomeID != homeID || pos.Acked != 3 {
-		t.Errorf("the device's position: %+v, %v; want home %s acknowledged up to 3", pos, err, homeID)
-	}
+	eventually(t, "the device's position says home "+homeID+" acknowledged up to 3", func() bool {
+		pos, _, err := jsonFile[usagePosition]{path: filepath.Join(p.nodeDir, HomeUsageFile)}.load()
+		return err == nil && pos.HomeID == homeID && pos.Acked == 3
+	})
 
 	if _, err := p.node.Unlink(context.Background()); err != nil {
 		t.Fatal(err)
