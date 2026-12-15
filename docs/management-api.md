@@ -1912,9 +1912,10 @@ core ran, Tailscale's version, the tailnet's name, whether MagicDNS and HTTPS ce
 the sign-in page while `logged_out` when Tailscale has one, this computer (`name`, `dns_name`,
 `ips`, `os`, `online`), and what Tailscale serves on this computer, one entry per port and path:
 `port`, `scheme` (`http`, `https`, `tcp` or `tls-terminated-tcp`), `path`, `target` (the address
-it forwards to), `funnel` (Funnel is on for the port; a port with Funnel on and nothing served on
-it is listed with `scheme` `https` and no `path` or `target`) and `foreground` (it lasts only
-while the `tailscale serve` command that set it up runs).
+it forwards to, the file or folder it serves, or `text` when it answers with a fixed text),
+`funnel` (Funnel is on for the port; a port with Funnel on and nothing served on it is listed with
+`scheme` `https` and no `path` or `target`) and `foreground` (it lasts only while the `tailscale
+serve` command that set it up runs).
 
 ## Events
 

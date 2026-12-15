@@ -215,14 +215,17 @@ func withReadLimit(t *testing.T, d time.Duration) {
 
 func TestStatusStopsWaitingForATailscaleThatHangs(t *testing.T) {
 	withReadLimit(t, 300*time.Millisecond)
-	m, _ := fakeMethod(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 5000}, "127.0.0.1:7589")
+	m, f := fakeMethod(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 5000}, "127.0.0.1:7589")
 	began := time.Now()
-	s, _ := status(t, m)
+	s, d := status(t, m)
 	if took := time.Since(began); took > 2*time.Second {
 		t.Fatalf("status took %v", took)
 	}
 	if s.Problem == nil || s.Problem.Code != management.TailscaleProblemNoAnswer {
 		t.Fatalf("problem %+v; want no_answer", s.Problem)
+	}
+	if d.Program != f.Program {
+		t.Fatalf("detail.program %q; want the program that did not answer, %q", d.Program, f.Program)
 	}
 }
 

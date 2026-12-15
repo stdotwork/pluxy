@@ -26,6 +26,7 @@ type Method struct {
 type flight struct {
 	done     chan struct{}
 	deadline time.Time
+	program  string
 	got      reading
 }
 
@@ -41,12 +42,13 @@ func (m *Method) read(ctx context.Context) reading {
 	m.mu.Lock()
 	f := m.flight
 	if f == nil {
-		f = &flight{done: make(chan struct{}), deadline: time.Now().Add(m.limit)}
+		c, findErr := Find(m.getenv)
+		f = &flight{done: make(chan struct{}), deadline: time.Now().Add(m.limit), program: c.Program}
 		m.flight = f
 		rctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), f.deadline)
 		go func() {
 			defer cancel()
-			got := m.readNow(rctx)
+			got := m.readWith(rctx, c, findErr)
 			m.mu.Lock()
 			f.got = got
 			m.flight = nil
@@ -63,11 +65,10 @@ func (m *Method) read(ctx context.Context) reading {
 	case <-late.C:
 	case <-ctx.Done():
 	}
-	return troubled("", noAnswer(m.seconds()))
+	return troubled(f.program, noAnswer(m.seconds()))
 }
 
-func (m *Method) readNow(ctx context.Context) reading {
-	c, err := Find(m.getenv)
+func (m *Method) readWith(ctx context.Context, c CLI, err error) reading {
 	if err != nil {
 		return troubled("", notInstalled(err))
 	}
