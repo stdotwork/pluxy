@@ -14,7 +14,7 @@ fn tmp() -> PathBuf {
     tmp_named("")
 }
 
-fn tmp_named(name: &str) -> PathBuf {
+pub(crate) fn tmp_named(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "codex-setup-test{name}-{}-{:?}",
         std::process::id(),
@@ -26,7 +26,7 @@ fn tmp_named(name: &str) -> PathBuf {
 }
 
 #[derive(Default)]
-struct Mem {
+pub(crate) struct Mem {
     backups: RefCell<BTreeMap<String, String>>,
     journals: RefCell<BTreeMap<String, Option<String>>>,
     next: Cell<u64>,

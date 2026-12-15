@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/next/internal/agenttools"
 )
 
 func mcpFakeCore(t *testing.T) *httptest.Server {
@@ -181,6 +183,19 @@ func TestMCPServesBothProtocolEras(t *testing.T) {
 	}
 	if e := got[6].Error; e == nil || e.Code != -32700 {
 		t.Errorf("not json: %+v", e)
+	}
+}
+
+func TestMCPToolsAreTheAgentTools(t *testing.T) {
+	var served, listed []string
+	for _, tool := range mcpTools {
+		served = append(served, tool.name)
+	}
+	for _, tool := range agenttools.Tools {
+		listed = append(listed, tool.Name)
+	}
+	if strings.Join(served, ",") != strings.Join(listed, ",") {
+		t.Errorf("pluxy mcp serves %v; agenttools lists %v", served, listed)
 	}
 }
 
