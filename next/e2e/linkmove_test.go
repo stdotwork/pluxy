@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -459,6 +460,9 @@ func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
 }
 
 func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user cannot write")
+	}
 	srv := oauthtest.New(t)
 	home := startStoppableHome(t)
 	creds := filepath.Join(t.TempDir(), "credentials")
