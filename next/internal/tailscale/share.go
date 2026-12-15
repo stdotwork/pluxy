@@ -1,6 +1,7 @@
 package tailscale
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,7 @@ type record struct {
 	DNSName string    `json:"dns_name"`
 	Since   time.Time `json:"since"`
 	Off     bool      `json:"off,omitempty"`
+	Adopted bool      `json:"adopted,omitempty"`
 }
 
 func (r record) url() string {
@@ -50,6 +52,8 @@ func (r record) ours(rt management.TailscaleRoute) bool {
 
 func refuse(p *Problem) *network.Refusal {
 	switch p.Code {
+	case management.TailscaleProblemInvalidOptions:
+		return &network.Refusal{Status: http.StatusBadRequest, Problem: *p}
 	case management.TailscaleProblemNoAnswer:
 		return &network.Refusal{Status: http.StatusGatewayTimeout, Problem: *p}
 	case management.TailscaleProblemFailed:
@@ -135,8 +139,23 @@ func (m *Method) cli() (CLI, *Problem) {
 }
 
 func (m *Method) target() (string, error) {
-	listen, tls := m.forward()
+	listen, tls := m.listen()
 	return Target(listen, tls)
+}
+
+func takesNoOptions(options json.RawMessage) *Problem {
+	if len(bytes.TrimSpace(options)) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(options))
+	dec.DisallowUnknownFields()
+	var none struct{}
+	if err := dec.Decode(&none); err != nil {
+		return &Problem{Code: management.TailscaleProblemInvalidOptions,
+			Message: "Tailscale takes no share options: " + err.Error() + ".",
+			Fix:     "send no body, or an empty object {}"}
+	}
+	return nil
 }
 
 func portTaken(ports []int) *Problem {
@@ -191,13 +210,24 @@ func (m *Method) readFresh(ctx context.Context, c CLI) reading {
 	return c.read(ctx, m.seconds())
 }
 
-func (m *Method) routes(ctx context.Context, c CLI) ([]management.TailscaleRoute, *Problem) {
+func (m *Method) routes(ctx context.Context, c CLI, host string) ([]management.TailscaleRoute, *Problem) {
 	ctx, cancel := context.WithTimeout(ctx, m.limit)
 	defer cancel()
-	return c.serveRoutes(ctx, m.seconds())
+	routes, p := c.serveRoutes(ctx, m.seconds())
+	return forHost(routes, host), p
 }
 
-func (m *Method) Share(ctx context.Context) error {
+func (m *Method) name(ctx context.Context, c CLI, r record) string {
+	if st := m.readFresh(ctx, c); st.detail.Self != nil && st.detail.Self.DNSName != "" {
+		return st.detail.Self.DNSName
+	}
+	return r.DNSName
+}
+
+func (m *Method) Share(ctx context.Context, options json.RawMessage) error {
+	if p := takesNoOptions(options); p != nil {
+		return refuse(p)
+	}
 	m.change.Lock()
 	defer m.change.Unlock()
 	target, err := m.target()
@@ -215,7 +245,7 @@ func (m *Method) Share(ctx context.Context) error {
 	if st.detail.Self == nil || st.detail.Self.DNSName == "" {
 		return refuse(magicDNSOff())
 	}
-	routes, p := m.routes(ctx, c)
+	routes, p := m.routes(ctx, c, st.detail.Self.DNSName)
 	if p != nil {
 		return refuse(p)
 	}
@@ -243,6 +273,9 @@ func (m *Method) Share(ctx context.Context) error {
 		chosen = port
 		want.Port = port
 		already = len(on) == 1 && on[0].Target == target
+		if already {
+			want.Adopted = !(had && old.ours(on[0])) || old.Adopted
+		}
 		for _, rt := range on {
 			if rt.Funnel {
 				return refuse(funnelOn(port))
@@ -261,7 +294,7 @@ func (m *Method) Share(ctx context.Context) error {
 			return refuse(p)
 		}
 	}
-	routes, p = m.routes(ctx, c)
+	routes, p = m.routes(ctx, c, st.detail.Self.DNSName)
 	if p != nil {
 		return refuse(p)
 	}
@@ -276,7 +309,7 @@ func (m *Method) Share(ctx context.Context) error {
 	if !served {
 		return refuse(failed("it took the change, but does not list pluxy among what it serves"))
 	}
-	if had && (old.Port != chosen || old.Scheme != scheme) {
+	if had && !old.Adopted && (old.Port != chosen || old.Scheme != scheme) {
 		for _, rt := range onPort(routes, old.Port) {
 			if old.ours(rt) {
 				if p := c.change(ctx, offArgs(old.Scheme, old.Port)...); p != nil {
@@ -316,17 +349,23 @@ func (m *Method) Unshare(ctx context.Context) error {
 
 func (m *Method) removeOwn(ctx context.Context, r record) *Problem {
 	c, p := m.cli()
-	if p != nil {
+	switch {
+	case p != nil && p.Code == management.TailscaleProblemNotInstalled:
+		m.logf("tailscale: Tailscale is not installed, so pluxy's share on port %d is gone with it; pluxy forgets it", r.Port)
+	case p != nil:
 		return p
-	}
-	routes, p := m.routes(ctx, c)
-	if p != nil {
-		return p
-	}
-	for _, rt := range onPort(routes, r.Port) {
-		if r.ours(rt) {
-			if p := c.change(ctx, offArgs(r.Scheme, r.Port)...); p != nil {
-				return p
+	case r.Adopted:
+		m.logf("tailscale: pluxy leaves the route on port %d, which was there before pluxy shared core", r.Port)
+	default:
+		routes, p := m.routes(ctx, c, m.name(ctx, c, r))
+		if p != nil {
+			return p
+		}
+		for _, rt := range onPort(routes, r.Port) {
+			if r.ours(rt) {
+				if p := c.change(ctx, offArgs(r.Scheme, r.Port)...); p != nil {
+					return p
+				}
 			}
 		}
 	}
@@ -378,9 +417,13 @@ func (m *Method) Check(ctx context.Context) {
 		trouble(p)
 		return
 	}
-	routes, p := m.routes(ctx, c)
-	if p != nil {
-		trouble(p)
+	st := m.readFresh(ctx, c)
+	switch {
+	case st.problem != nil:
+		trouble(st.problem)
+		return
+	case st.serveProblem != nil:
+		trouble(st.serveProblem)
 		return
 	}
 	target, err := m.target()
@@ -388,8 +431,12 @@ func (m *Method) Check(ctx context.Context) {
 		trouble(unshareable(err))
 		return
 	}
+	dns := ""
+	if st.detail.Self != nil {
+		dns = st.detail.Self.DNSName
+	}
 	ours, other := false, false
-	for _, rt := range onPort(routes, r.Port) {
+	for _, rt := range onPort(forHost(st.detail.Serve, dns), r.Port) {
 		if rt.Funnel {
 			if r.ours(rt) {
 				if p := c.change(ctx, offArgs(r.Scheme, r.Port)...); p != nil {
@@ -407,19 +454,19 @@ func (m *Method) Check(ctx context.Context) {
 			other = true
 		}
 	}
-	switch {
-	case other:
+	if other {
 		trouble(&Problem{Code: management.TailscaleProblemPortTaken,
 			Message: fmt.Sprintf("Tailscale now serves something else on port %d, where pluxy was shared; pluxy leaves it as it is.", r.Port),
 			Fix:     "pluxy network unshare tailscale, then pluxy network share tailscale, shares pluxy on a free port"})
 		return
-	case ours && r.Target == target:
-		m.setShare(shareOf(r, management.ShareOn, nil))
-		return
 	}
-	st := m.readFresh(ctx, c)
-	if st.problem != nil {
-		trouble(st.problem)
+	if ours && r.Target == target {
+		if dns != "" && dns != r.DNSName {
+			m.logf("tailscale: this computer's name on the tailnet is now %s, so pluxy's share is at a new address", dns)
+			r.DNSName = dns
+			m.saveOrLog(r)
+		}
+		m.setShare(shareOf(r, management.ShareOn, nil))
 		return
 	}
 	if r.Scheme == "https" && !st.detail.HTTPS {
@@ -432,17 +479,24 @@ func (m *Method) Check(ctx context.Context) {
 		trouble(p)
 		return
 	}
-	if ours {
+	switch {
+	case ours:
 		m.logf("tailscale: core's address changed, so pluxy's share on port %d now forwards to it", r.Port)
-	} else {
+	case dns != "" && dns != r.DNSName:
+		m.logf("tailscale: this computer's name on the tailnet is now %s, so pluxy serves its share under that name", dns)
+	default:
 		m.logf("tailscale: pluxy's share on port %d was gone; pluxy put it back", r.Port)
 	}
-	r.Target = target
-	if st.detail.Self != nil && st.detail.Self.DNSName != "" {
-		r.DNSName = st.detail.Self.DNSName
+	r.Target, r.Adopted = target, false
+	if dns != "" {
+		r.DNSName = dns
 	}
+	m.saveOrLog(r)
+	m.setShare(shareOf(r, management.ShareOn, nil))
+}
+
+func (m *Method) saveOrLog(r record) {
 	if err := m.save(r); err != nil {
 		m.logf("tailscale: saving %s: %v", m.shareFile, err)
 	}
-	m.setShare(shareOf(r, management.ShareOn, nil))
 }

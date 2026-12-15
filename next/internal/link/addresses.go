@@ -23,7 +23,7 @@ func addressKind(a netip.Addr) string {
 	return management.AddressOther
 }
 
-func kindRank(kind string) int {
+func KindRank(kind string) int {
 	switch kind {
 	case management.AddressTailnet:
 		return 0
@@ -108,7 +108,7 @@ func HomeAddresses(listen string, tls bool, interfaces func() ([]net.Addr, error
 		out.Addresses = append(out.Addresses, management.HomeAddress{URL: build(c.String()), Kind: addressKind(c)})
 	}
 	slices.SortStableFunc(out.Addresses, func(a, b management.HomeAddress) int {
-		if d := kindRank(a.Kind) - kindRank(b.Kind); d != 0 {
+		if d := KindRank(a.Kind) - KindRank(b.Kind); d != 0 {
 			return d
 		}
 		return strings.Compare(a.URL, b.URL)

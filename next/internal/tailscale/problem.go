@@ -71,6 +71,11 @@ func needsOperator() *Problem {
 	return p
 }
 
+func devicesAtLoopback() Problem {
+	return Problem{Code: management.TailscaleProblemDevicesAtLoopback,
+		Message: "On this computer pluxy cannot tell which device comes through the share, so the home lists every device that does at 127.0.0.1, not at its tailnet address."}
+}
+
 func noAnswer(limitSeconds int) *Problem {
 	return &Problem{Code: management.TailscaleProblemNoAnswer,
 		Message: fmt.Sprintf("Tailscale did not answer within %d seconds.", limitSeconds),

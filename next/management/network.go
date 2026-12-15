@@ -31,22 +31,24 @@ const (
 )
 
 const (
-	TailscaleProblemNotInstalled  = "not_installed"
-	TailscaleProblemNotRunning    = "not_running"
-	TailscaleProblemNoAccess      = "no_access"
-	TailscaleProblemLoggedOut     = "logged_out"
-	TailscaleProblemNeedsApproval = "needs_approval"
-	TailscaleProblemStopped       = "stopped"
-	TailscaleProblemStarting      = "starting"
-	TailscaleProblemOtherUser     = "other_user"
-	TailscaleProblemMagicDNSOff   = "magic_dns_off"
-	TailscaleProblemHTTPSOff      = "https_off"
-	TailscaleProblemNoAnswer      = "no_answer"
-	TailscaleProblemFailed        = "tailscale_failed"
-	TailscaleProblemNeedsOperator = "needs_operator"
-	TailscaleProblemPortTaken     = "port_taken"
-	TailscaleProblemFunnelOn      = "funnel_on"
-	TailscaleProblemUnshareable   = "unshareable"
+	TailscaleProblemNotInstalled      = "not_installed"
+	TailscaleProblemNotRunning        = "not_running"
+	TailscaleProblemNoAccess          = "no_access"
+	TailscaleProblemLoggedOut         = "logged_out"
+	TailscaleProblemNeedsApproval     = "needs_approval"
+	TailscaleProblemStopped           = "stopped"
+	TailscaleProblemStarting          = "starting"
+	TailscaleProblemOtherUser         = "other_user"
+	TailscaleProblemMagicDNSOff       = "magic_dns_off"
+	TailscaleProblemHTTPSOff          = "https_off"
+	TailscaleProblemNoAnswer          = "no_answer"
+	TailscaleProblemFailed            = "tailscale_failed"
+	TailscaleProblemNeedsOperator     = "needs_operator"
+	TailscaleProblemPortTaken         = "port_taken"
+	TailscaleProblemFunnelOn          = "funnel_on"
+	TailscaleProblemUnshareable       = "unshareable"
+	TailscaleProblemDevicesAtLoopback = "devices_at_loopback"
+	TailscaleProblemInvalidOptions    = "invalid_request"
 )
 
 const (
@@ -125,6 +127,7 @@ type TailscaleNode struct {
 type TailscaleRoute struct {
 	Port       int    `json:"port"`
 	Scheme     string `json:"scheme"`
+	Host       string `json:"host,omitempty"`
 	Path       string `json:"path,omitempty"`
 	Target     string `json:"target,omitempty"`
 	Funnel     bool   `json:"funnel"`

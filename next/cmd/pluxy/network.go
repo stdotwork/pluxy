@@ -62,6 +62,7 @@ func printShare(x *invocation, m management.NetworkMethod) {
 	case sh.State == management.ShareOn:
 		x.printf("core is shared through %s at %s (it forwards to %s)\n", x.cell(m.Label), x.cell(sh.URL), x.cell(sh.Target))
 		x.printf("devices link with: pluxy link %s\n", x.cell(sh.URL))
+		printNotes(x, m)
 	case sh.State == management.ShareTrouble:
 		x.printf("core's share through %s at %s is not working now\n", x.cell(m.Label), x.cell(sh.URL))
 		if p := sh.Problem; p != nil {
@@ -190,6 +191,10 @@ func printNetworkMethod(x *invocation, m management.NetworkMethod) {
 			x.eprintf("to fix: %s\n", x.errCell(p.Fix))
 		}
 	}
+	printNotes(x, m)
+}
+
+func printNotes(x *invocation, m management.NetworkMethod) {
 	for _, n := range m.Notes {
 		x.eprintf("note: %s: %s\n", x.errCell(m.Label), x.errCell(n.Message))
 		if n.Fix != "" {

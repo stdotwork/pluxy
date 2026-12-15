@@ -37,6 +37,14 @@ func TestPanelcoreDemo(t *testing.T) {
 		t.Fatalf("go build ./panelcore: %v\n%s", err, out)
 	}
 	home := t.TempDir()
+	tailscaleOnPath := t.TempDir()
+	fakeTailscale, err := os.ReadFile(filepath.Join(binDir, testenv.Exe("testtailscale")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tailscaleOnPath, testenv.Exe("tailscale")), fakeTailscale, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var (
 		cmd     *exec.Cmd
@@ -62,7 +70,10 @@ func TestPanelcoreDemo(t *testing.T) {
 		ln.Close()
 
 		cmd = exec.CommandContext(ctx, bin, "-demo", "-listen", listen)
-		cmd.Env = append(os.Environ(), testHomeEnv(home)...)
+		cmd.Env = slices.DeleteFunc(append(os.Environ(), testHomeEnv(home)...), func(kv string) bool {
+			return strings.HasPrefix(kv, "PLUXY_TAILSCALE=") || strings.HasPrefix(kv, "PATH=")
+		})
+		cmd.Env = append(cmd.Env, "PATH="+tailscaleOnPath+string(os.PathListSeparator)+os.Getenv("PATH"))
 		testenv.Interruptible(cmd)
 		cmd.Cancel = func() error { return testenv.Interrupt(cmd.Process) }
 		cmd.WaitDelay = 15 * time.Second
@@ -132,6 +143,19 @@ func TestPanelcoreDemo(t *testing.T) {
 		}
 		if err := json.Unmarshal(raw, out); err != nil {
 			t.Fatalf("GET %s: %v: %s", path, err, raw)
+		}
+	}
+
+	var network struct {
+		Methods []struct {
+			ID    string `json:"id"`
+			State string `json:"state"`
+		} `json:"methods"`
+	}
+	get("/network", &network)
+	for _, m := range network.Methods {
+		if m.ID == "tailscale" && m.State != "not_installed" {
+			t.Errorf("panelcore's core reads the tailscale program on PATH (state %s); its tests must never reach a real Tailscale", m.State)
 		}
 	}
 
@@ -312,7 +336,7 @@ func TestPanelcoreDemo(t *testing.T) {
 
 	stopAt := time.Now()
 	stdin.Close()
-	err := cmd.Wait()
+	err = cmd.Wait()
 	stopped = true
 	if err != nil {
 		t.Errorf("panelcore -demo exited with error on stdin close: %v", err)

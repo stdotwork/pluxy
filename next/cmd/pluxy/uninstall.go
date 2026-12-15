@@ -112,6 +112,7 @@ type uninstaller struct {
 	client   *management.Client
 	running  bool
 	pkgs     []management.Package
+	shares   []string
 	started  bool
 	stuck    bool
 	keepData bool
@@ -168,6 +169,7 @@ func (u *uninstaller) load() error {
 			return core.ScrubConfigError(u.config, err)
 		}
 		u.cfg = cfg
+		u.shares = core.SharedMethods(u.config)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -262,6 +264,10 @@ func (u *uninstaller) run() error {
 		u.stopStartedCore()
 		return u.finish(err)
 	}
+	if err := u.unshare(); err != nil {
+		u.stopStartedCore()
+		return u.finish(err)
+	}
 	u.removeExtensions()
 	u.stop()
 	if !u.keepData {
@@ -279,6 +285,9 @@ func (u *uninstaller) confirmPlan(tools []management.SetupClient) bool {
 	var plan []string
 	for _, t := range tools {
 		plan = append(plan, "put back the settings of "+cmpOr(t.Name, t.ID)+", as they were before pluxy connected it")
+	}
+	for _, id := range u.shares {
+		plan = append(plan, "stop sharing core through "+id+", as pluxy network unshare "+id+" does")
 	}
 	switch {
 	case u.unitMine:
@@ -332,7 +341,7 @@ func (u *uninstaller) ensureCore(tools []management.SetupClient) error {
 	if u.running || u.cfg == nil {
 		return nil
 	}
-	if len(tools) == 0 && !(u.keepData && u.hasPackages()) {
+	if len(tools) == 0 && len(u.shares) == 0 && !(u.keepData && u.hasPackages()) {
 		return nil
 	}
 	x := u.x
@@ -372,6 +381,31 @@ func (u *uninstaller) disconnect(tools []management.SetupClient) error {
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("pluxy could not put back the settings of %s, so it removed nothing more. Fix what is named above (pluxy tool disconnect <tool> says more), then run pluxy uninstall again", strings.Join(failed, " and "))
+	}
+	return nil
+}
+
+func (u *uninstaller) unshare() error {
+	if len(u.shares) == 0 {
+		return nil
+	}
+	var failed []string
+	for _, id := range u.shares {
+		var m management.NetworkMethod
+		if _, err := u.client.Call(u.x.ctx, http.MethodDelete, "/network/"+id+"/share", nil, nil, &m); err != nil {
+			err = withNetworkFix(err)
+			var nr networkRefusal
+			if errors.As(err, &nr) {
+				err = errors.New(nr.humanText())
+			}
+			u.failed("the share through "+id, err)
+			failed = append(failed, id)
+			continue
+		}
+		u.did("Stopped sharing core through %s", cmpOr(m.Label, id))
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("pluxy could not stop sharing core through %s, so it removed nothing more. Fix what is named above, then run pluxy uninstall again", strings.Join(failed, " and "))
 	}
 	return nil
 }

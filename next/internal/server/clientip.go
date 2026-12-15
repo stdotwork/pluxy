@@ -176,6 +176,23 @@ func throughUnknownLocalProxy(r *http.Request) bool {
 
 var socketOwner = connOwner
 
+type SocketOwner func(peer, local netip.AddrPort) (uid uint32, ok bool)
+
+type socketOwnerKey struct{}
+
+func WithSocketOwner(owner SocketOwner, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), socketOwnerKey{}, owner)))
+	})
+}
+
+func ownerOf(r *http.Request) SocketOwner {
+	if o, ok := r.Context().Value(socketOwnerKey{}).(SocketOwner); ok {
+		return o
+	}
+	return socketOwner
+}
+
 func rootProxied(r *http.Request) (netip.Addr, bool) {
 	c := clientFor(r)
 	if !c.forwarded || !c.thisMachine() {
@@ -194,7 +211,7 @@ func rootProxied(r *http.Request) (netip.Addr, bool) {
 	if err != nil {
 		return netip.Addr{}, false
 	}
-	uid, ok := socketOwner(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r))
+	uid, ok := ownerOf(r)(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()), localAddrPort(r))
 	if !ok || uid != 0 {
 		return netip.Addr{}, false
 	}

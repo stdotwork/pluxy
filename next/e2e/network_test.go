@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,13 +27,18 @@ type networkCore struct {
 
 func startNetworkCore(t *testing.T, st tailscaletest.State, program string) networkCore {
 	t.Helper()
+	return startNetworkCoreOn(t, st, program, "127.0.0.1:0")
+}
+
+func startNetworkCoreOn(t *testing.T, st tailscaletest.State, program, listen string) networkCore {
+	t.Helper()
 	fake := tailscaletest.NewAt(t, filepath.Join(binDir, testenv.Exe("testtailscale")), st)
 	if program == "" {
 		program = fake.Program
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
-	b, _ := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash})
+	b, _ := json.Marshal(map[string]any{"listen": listen, "client_keys": []string{clientKey}, "management_key": managementKeyHash})
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -270,5 +276,98 @@ func TestNetworkShareNamesAMethodThatCannotShare(t *testing.T) {
 	}
 	if calls := c.fake.Calls(); len(calls) != 0 {
 		t.Fatalf("refusing an unknown method ran tailscale %v", calls)
+	}
+}
+
+func statusRuns(f *tailscaletest.Fake) int {
+	n := 0
+	for _, c := range f.Calls() {
+		if slices.Equal(c, []string{"status", "--json"}) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestDevicesWaitAtMostTwoSecondsForTailscaleAndReuseARecentReading(t *testing.T) {
+	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), HangMillis: 3000}, "")
+	began := time.Now()
+	code, body := managedJSON(t, c.base, managementKey, http.MethodGet, "/devices", nil)
+	took := time.Since(began)
+	var d mgmt.DevicesReply
+	if code != http.StatusOK || json.Unmarshal(body, &d) != nil {
+		t.Fatalf("GET /devices: %d %s", code, body)
+	}
+	if took > 4500*time.Millisecond {
+		t.Fatalf("GET /devices took %v while Tailscale took 3 s for each command; want about 2 s", took)
+	}
+	if d.Reachable || d.Why != mgmt.WhyLoopback {
+		t.Fatalf("GET /devices without Tailscale's answer: %+v", d.HomeAddresses)
+	}
+
+	c = startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
+	before := statusRuns(c.fake)
+	for range 3 {
+		if code, body := managedJSON(t, c.base, managementKey, http.MethodGet, "/devices", nil); code != http.StatusOK {
+			t.Fatalf("GET /devices: %d %s", code, body)
+		}
+	}
+	if n := statusRuns(c.fake) - before; n > 1 {
+		t.Fatalf("three GET /devices in a row ran tailscale status %d times; want one reading reused", n)
+	}
+}
+
+func TestShareOptionsAreAJSONObjectTheMethodKnows(t *testing.T) {
+	c := startNetworkCore(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "")
+	for _, tc := range []struct {
+		body any
+		code int
+	}{
+		{map[string]any{"token": "x"}, http.StatusBadRequest},
+		{[]int{1}, http.StatusBadRequest},
+		{map[string]any{}, http.StatusOK},
+	} {
+		code, body := managedJSON(t, c.base, managementKey, http.MethodPost, "/network/tailscale/share", tc.body)
+		var refusal struct {
+			Error mgmt.NetworkProblem `json:"error"`
+		}
+		if code != tc.code || (code != http.StatusOK && (json.Unmarshal(body, &refusal) != nil || refusal.Error.Code != "invalid_request" || refusal.Error.Fix == "")) {
+			t.Fatalf("POST /network/tailscale/share with %v: %d %s; want %d", tc.body, code, body, tc.code)
+		}
+	}
+	if got := c.served(t, "443"); got != c.base {
+		t.Fatalf("Tailscale serves %q on 443; want %q", got, c.base)
+	}
+}
+
+func TestShareForwardsToTheAddressCoreIsBoundTo(t *testing.T) {
+	c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", "localhost:0")
+	if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
+		t.Fatalf("pluxy network share tailscale: %+v", r)
+	}
+	if got := c.served(t, "443"); !strings.HasPrefix(got, "http://127.0.0.1:") {
+		t.Fatalf("with core listening on localhost, Tailscale forwards to %q; want core's bound IP address", got)
+	}
+}
+
+func TestUninstallTakesCoreOffTheTailnet(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		t.Run(map[bool]string{true: "core running", false: "core stopped"}[running], func(t *testing.T) {
+			c := startNetworkCoreOn(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "", "127.0.0.1:"+strconv.Itoa(freePort(t)))
+			if r := c.cli(t, "network", "share", "tailscale"); r.code != 0 {
+				t.Fatalf("pluxy network share tailscale: %+v", r)
+			}
+			if !running {
+				c.stop()
+			}
+			env := append(slices.Clone(c.coreEnv), "PATH="+t.TempDir(), "XDG_RUNTIME_DIR="+t.TempDir())
+			r := runCLIIn(t, t.TempDir(), env, "uninstall", "--yes", "--config", c.path)
+			if r.code != 0 || !strings.Contains(r.stdout, "Stopped sharing core through Tailscale") {
+				t.Fatalf("pluxy uninstall: %s", r)
+			}
+			if got := c.served(t, "443"); got != "" {
+				t.Fatalf("after pluxy uninstall, Tailscale still serves %q on 443", got)
+			}
+		})
 	}
 }

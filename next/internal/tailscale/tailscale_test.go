@@ -95,7 +95,7 @@ func TestStatusOfARunningNodeListsItsTailnetPeersRoutesAndAddresses(t *testing.T
 			t.Fatalf("peer %d %+v; want %+v", i, p, w)
 		}
 	}
-	wantRoutes := []management.TailscaleRoute{{Port: 443, Scheme: "https", Path: "/", Target: "http://127.0.0.1:7589"}}
+	wantRoutes := []management.TailscaleRoute{{Port: 443, Scheme: "https", Host: "home.tail.example", Path: "/", Target: "http://127.0.0.1:7589"}}
 	if !slices.Equal(d.Serve, wantRoutes) {
 		t.Fatalf("serve %+v; want %+v", d.Serve, wantRoutes)
 	}
@@ -422,11 +422,11 @@ func TestServeRoutesReadEveryKindOfRoute(t *testing.T) {
 		t.Fatal("did not parse")
 	}
 	want := []management.TailscaleRoute{
-		{Port: 80, Scheme: "http", Path: "/", Target: "http://127.0.0.1:7001"},
-		{Port: 80, Scheme: "http", Path: "/x", Target: "http://127.0.0.1:7002"},
-		{Port: 443, Scheme: "https", Path: "/", Target: "http://127.0.0.1:3000", Funnel: true},
+		{Port: 80, Scheme: "http", Host: "home.tail.lab", Path: "/", Target: "http://127.0.0.1:7001"},
+		{Port: 80, Scheme: "http", Host: "home.tail.lab", Path: "/x", Target: "http://127.0.0.1:7002"},
+		{Port: 443, Scheme: "https", Host: "home.tail.lab", Path: "/", Target: "http://127.0.0.1:3000", Funnel: true},
 		{Port: 8080, Scheme: "tcp", Target: "127.0.0.1:7003"},
-		{Port: 8443, Scheme: "https", Path: "/", Target: "http://127.0.0.1:7589", Foreground: true},
+		{Port: 8443, Scheme: "https", Host: "home.tail.lab", Path: "/", Target: "http://127.0.0.1:7589", Foreground: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("routes\n got %+v\nwant %+v", got, want)

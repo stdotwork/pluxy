@@ -764,6 +764,7 @@ async function runApp(
       XDG_STATE_HOME: dirs.state,
       XDG_RUNTIME_DIR: dirs.runtime,
       TMPDIR: dirs.tmp,
+      PLUXY_TAILSCALE: join(root, "no-tailscale"),
       PLUXY_TEST_TRUST_NONCE: nonce,
       WEBKIT_DISABLE_DMABUF_RENDERER: "1",
       LIBGL_ALWAYS_SOFTWARE: "1",

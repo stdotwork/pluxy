@@ -71,7 +71,7 @@ this computer ([cli.md](cli.md#pluxy-network-share-method)). `--json` prints wha
 
 The panel and the app do the same in Settings, Devices: on the home, Let a device link shows the
 command to run on the device, with the other addresses to pick, and where no other computer can
-reach this pluxy a warning with a way to Settings, Network (and in the app, Sharing) and each waiting request with its match phrase, to approve or decline;
+reach this pluxy a warning with a way to Settings, Network (`pluxy network share tailscale` shares it on your tailnet instead) and each waiting request with its match phrase, to approve or decline;
 on the device, Link to a home asks with the home's address and shows the phrase until the home
 answers. The home shows its devices as a map, a timeline, cards or a list, and remembers the
 choice in that browser or app: each device online, offline (with when it was last seen) or not
@@ -536,7 +536,7 @@ and when that leaves none, `why` is `needs_https`.
 These are the `local` network method's addresses ([`GET /network`](management-api.md#network)).
 The home gives its devices every method's addresses, best first: a share through a method, then
 by kind, a method's own addresses before the local network's of the same kind, each once. So while
-core is shared on the tailnet with `pluxy network share tailscale` and the share works, the share's
+core is shared on the tailnet with `pluxy network share tailscale` and Tailscale runs, the share's
 address comes first, with kind `tailnet`: `https://<computer>.<tailnet>.ts.net` when the tailnet has
 HTTPS certificates (with `:8443` when the share is on that port), else `http://`, the computer's
 MagicDNS name and the port, `:80` or `:8080`; the port is written out because `pluxy link` takes an
@@ -544,7 +544,14 @@ MagicDNS name and the port, `:80` or `:8080`; the port is written out because `p
 this computer. A tailnet IP address is not given for the share: Tailscale serves it only under the
 MagicDNS name. While Tailscale runs and core listens on an address the tailnet reaches, the
 computer's MagicDNS name with core's port comes next, before its tailnet IP addresses. The home
-waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses.
+waits at most 2 seconds for Tailscale's answer; past that it gives the other addresses. It reuses
+an answer from Tailscale for 5 seconds.
+
+A device that comes through the share reaches core from `tailscale serve` on the home. On Linux the
+home sees that root's `tailscaled` forwards it and lists the device at its tailnet address; on macOS
+and Windows it cannot tell yet, and lists each such device at `127.0.0.1`. The share stays while
+core is stopped and after the home restarts, until `pluxy network unshare tailscale` or `pluxy
+uninstall` ([cli.md](cli.md#pluxy-network-share-method)).
 
 ## Link routes
 

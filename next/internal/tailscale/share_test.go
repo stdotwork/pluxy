@@ -2,6 +2,7 @@ package tailscale
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/network"
 	"github.com/stdotwork/pluxy/next/internal/tailscale/tailscaletest"
@@ -40,8 +42,7 @@ func newShareLab(t *testing.T, st tailscaletest.State) *shareLab {
 func (l *shareLab) method() *Method {
 	return NewMethod(Options{
 		Getenv:    envWith(l.fake.Program),
-		Listen:    func() (string, bool) { return "127.0.0.1:7589", false },
-		Forward:   func() (string, bool) { l.mu.Lock(); defer l.mu.Unlock(); return l.listen, false },
+		Listen:    func() (string, bool) { l.mu.Lock(); defer l.mu.Unlock(); return l.listen, false },
 		ShareFile: l.record,
 		Logf: func(f string, a ...any) {
 			l.mu.Lock()
@@ -52,7 +53,7 @@ func (l *shareLab) method() *Method {
 }
 
 func (l *shareLab) share() (management.NetworkShare, error) {
-	err := l.m.Share(context.Background())
+	err := l.m.Share(context.Background(), nil)
 	return l.m.currentShare(), err
 }
 
@@ -384,5 +385,154 @@ func TestTargetForwardsToCoresOwnAddress(t *testing.T) {
 	}
 	if _, err := Target("127.0.0.1:0", false); err == nil {
 		t.Error("a port 0 address got a target")
+	}
+}
+
+func TestTheShareAddressIsOfferedOnlyWhileTailscaleRuns(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	st := l.fake.Get()
+	st.Status.BackendState = "Stopped"
+	l.fake.Set(st)
+	s := network.StatusOf(context.Background(), l.m)
+	if s.State != management.TailscaleStopped || len(s.Addresses) != 0 {
+		t.Fatalf("with Tailscale stopped: state %s addresses %+v", s.State, s.Addresses)
+	}
+	l.m.Check(context.Background())
+	if sh := l.m.currentShare(); sh.State != management.ShareTrouble || sh.Problem == nil || sh.Problem.Code != management.TailscaleProblemStopped {
+		t.Fatalf("share with Tailscale stopped: %+v", sh)
+	}
+	if d := (network.Methods{l.m}).ForDevices(context.Background(), 0); d.Reachable || len(d.Addresses) != 0 {
+		t.Fatalf("devices are given %+v while Tailscale is stopped", d.Addresses)
+	}
+}
+
+func TestCheckFollowsARenamedMachine(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	st := l.fake.Get()
+	st.Status.Self.DNSName = "studio.tail.example."
+	l.fake.Set(st)
+	l.m.Check(context.Background())
+	if sh := l.m.currentShare(); sh.State != management.ShareOn || sh.URL != "https://studio.tail.example" {
+		t.Fatalf("share after the rename: %+v", sh)
+	}
+	if got := handlers(l.fake.Get(), "studio.tail.example", 443)["/"].Proxy; got != coreTarget {
+		t.Fatalf("Tailscale serves %q under the new name, which is the one it answers to; want %q", got, coreTarget)
+	}
+	if again := l.method().currentShare(); again.URL != "https://studio.tail.example" {
+		t.Fatalf("a restarted core reads the share as %+v", again)
+	}
+	s := network.StatusOf(context.Background(), l.m)
+	if len(s.Addresses) == 0 || s.Addresses[0].URL != "https://studio.tail.example" {
+		t.Fatalf("addresses %+v", s.Addresses)
+	}
+}
+
+func TestUnshareForgetsTheShareOnceTailscaleIsUninstalled(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(l.fake.Program); err != nil {
+		t.Fatal(err)
+	}
+	out, err := l.unshare()
+	if err != nil || out.State != management.ShareOff {
+		t.Fatalf("unshare with Tailscale gone: %v %+v", err, out)
+	}
+	if _, err := os.Stat(l.record); !os.IsNotExist(err) {
+		t.Fatal("the record is still there")
+	}
+}
+
+func TestARouteThatWasThereBeforeTheShareStaysAfterUnshare(t *testing.T) {
+	theirs := web("home.tail.example", 443, true, map[string]tailscaletest.Handler{"/": {Proxy: coreTarget}})
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true), Serve: theirs})
+	st, err := l.share()
+	if err != nil || st.State != management.ShareOn || st.URL != "https://home.tail.example" || len(l.changes()) != 0 {
+		t.Fatalf("share over an existing route: %v %+v changes %q", err, st, l.changes())
+	}
+	if _, err := l.unshare(); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.changes()) != 0 || handlers(l.fake.Get(), "home.tail.example", 443)["/"].Proxy != coreTarget {
+		t.Fatalf("unshare removed a route pluxy did not make: changes %q", l.changes())
+	}
+
+	l.clearCalls(t)
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	cleared := l.fake.Get()
+	cleared.Serve = tailscaletest.ServeConfig{}
+	l.fake.Set(cleared)
+	l.m.Check(context.Background())
+	if _, err := l.unshare(); err != nil {
+		t.Fatal(err)
+	}
+	if len(handlers(l.fake.Get(), "home.tail.example", 443)) != 0 {
+		t.Fatalf("a route pluxy put back itself stayed after unshare: %+v", l.fake.Get().Serve)
+	}
+}
+
+func TestShareTakesNoOptionsItDoesNotKnow(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	err := l.m.Share(context.Background(), json.RawMessage(`{"token":"x"}`))
+	shareRefused(t, err, management.TailscaleProblemInvalidOptions, http.StatusBadRequest)
+	if len(l.fake.Calls()) != 0 {
+		t.Fatalf("a share with unknown options ran tailscale %q", l.fake.Calls())
+	}
+	if err := l.m.Share(context.Background(), json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("share with no options: %v", err)
+	}
+}
+
+func TestAShareSaysWhereDevicesShowWhenCoreCannotSeeThroughTailscaleServe(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	if _, err := l.share(); err != nil {
+		t.Fatal(err)
+	}
+	hasNote := func() bool {
+		return slices.ContainsFunc(network.StatusOf(context.Background(), l.m).Notes, func(p management.NetworkProblem) bool {
+			return p.Code == management.TailscaleProblemDevicesAtLoopback
+		})
+	}
+	was := seesDevicesBehindServe
+	t.Cleanup(func() { seesDevicesBehindServe = was })
+	seesDevicesBehindServe = func() bool { return false }
+	if !hasNote() {
+		t.Fatal("no note that devices show at 127.0.0.1 where core cannot see through tailscale serve")
+	}
+	seesDevicesBehindServe = func() bool { return true }
+	if hasNote() {
+		t.Fatal("the note shows where core sees each device's tailnet address")
+	}
+}
+
+func TestDeviceAddressesReuseARecentReading(t *testing.T) {
+	l := newShareLab(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)})
+	statusRuns := func() int {
+		n := 0
+		for _, c := range l.fake.Calls() {
+			if slices.Equal(c, []string{"status", "--json"}) {
+				n++
+			}
+		}
+		return n
+	}
+	ms := network.Methods{l.m}
+	ms.ForDevices(context.Background(), time.Minute)
+	ms.ForDevices(context.Background(), time.Minute)
+	if n := statusRuns(); n != 1 {
+		t.Fatalf("two device address lists within a minute ran tailscale status %d times", n)
+	}
+	network.StatusOf(context.Background(), l.m)
+	if n := statusRuns(); n != 2 {
+		t.Fatalf("GET /network reused a reading: tailscale status ran %d times", n)
 	}
 }
