@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const CONFIG: &str = "{\n  // my config\n  \"$schema\": \"https://opencode.ai/config.json\",\n  \"model\": \"pluxy/gpt-5\",\n  \"permission\": {\n    \"bash\": \"ask\"\n  }\n}\n";
 
 fn tmp(name: &str) -> PathBuf {
@@ -32,7 +38,7 @@ fn var(home: &Path) -> impl Fn(&str) -> Option<OsString> {
 fn input() -> Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -55,7 +61,7 @@ fn the_server_goes_under_mcp_and_only_the_listed_tools_run_without_asking() {
         out["mcp"],
         json!({"pluxy": {
             "type": "local",
-            "command": ["/opt/pluxy/pluxy", "mcp", "--config", "/home/a/.config/pluxy/config.json"],
+            "command": [PROGRAM, "mcp", "--config", "/home/a/.config/pluxy/config.json"],
             "enabled": true,
             "codemode": false,
         }})
@@ -79,7 +85,7 @@ fn a_file_in_opencode_2s_own_form_gets_the_entry_and_rules_in_that_form() {
     let out = added(&before);
     assert_eq!(
         out["mcp"]["servers"]["pluxy"],
-        json!({"type": "local", "command": ["/opt/pluxy/pluxy", "mcp", "--config", "/home/a/.config/pluxy/config.json"], "codemode": false})
+        json!({"type": "local", "command": [PROGRAM, "mcp", "--config", "/home/a/.config/pluxy/config.json"], "codemode": false})
     );
     assert!(out["mcp"].get("pluxy").is_none(), "{out}");
     assert_eq!(

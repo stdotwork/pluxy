@@ -5,6 +5,12 @@ use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+const PROGRAM: &str = if cfg!(windows) {
+    "C:/opt/pluxy/pluxy"
+} else {
+    "/opt/pluxy/pluxy"
+};
+
 const CONFIG: &str = "{\n  // my config\n  \"$schema\": \"https://app.kilo.ai/config.json\",\n  \"model\": \"pluxy/gpt-5\",\n  \"permission\": {\n    \"bash\": \"ask\"\n  }\n}\n";
 
 fn tmp(name: &str) -> PathBuf {
@@ -32,7 +38,7 @@ fn var(home: &Path) -> impl Fn(&str) -> Option<OsString> {
 fn input() -> Value {
     json!({
         "server": "pluxy",
-        "command": "/opt/pluxy/pluxy",
+        "command": PROGRAM,
         "args": ["mcp", "--config", "/home/a/.config/pluxy/config.json"],
         "allow": ["status", "quota"],
     })
@@ -55,7 +61,7 @@ fn the_server_goes_under_mcp_and_only_the_listed_tools_run_without_asking() {
         out["mcp"],
         json!({"pluxy": {
             "type": "local",
-            "command": ["/opt/pluxy/pluxy", "mcp", "--config", "/home/a/.config/pluxy/config.json"],
+            "command": [PROGRAM, "mcp", "--config", "/home/a/.config/pluxy/config.json"],
             "enabled": true,
         }})
     );
