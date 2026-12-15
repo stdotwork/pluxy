@@ -2,12 +2,6 @@ name: Install Ubuntu packages
 description: >-
   Installs Ubuntu packages with apt from a package cache, and from other mirrors when the runner's
   own Ubuntu mirrors fail or stall.
-# Why: Ubuntu's mirrors fail or crawl now and then, and every job waiting on them failed with them.
-# On 2026-11-19 GitHub's runners could not reach azure.archive.ubuntu.com and Namespace's could not
-# reach archive.ubuntu.com or security.ubuntu.com, from about 12:13 to 12:36 UTC, and apt retried
-# each package in turn until the jobs failed. About half of GitHub's Linux runners also fetch from a
-# mirror (us-east-2.ec2.archive.ubuntu.com) at 50 to 200 kB/s, where a 98 MB download took 9 to 30
-# minutes, against seconds from azure.archive.ubuntu.com.
 inputs:
   packages:
     description: The packages to install, separated by spaces.
@@ -29,7 +23,6 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/pluxy-apt-debs
-        # Never an exact match: the newest saved set, whose name hashes its file names.
         key: apt-debs-${{ inputs.cache }}-${{ github.sha }}
         restore-keys: apt-debs-${{ inputs.cache }}-
     - name: Install the packages
@@ -38,8 +31,6 @@ runs:
       env:
         PACKAGES: ${{ inputs.packages }}
         CACHE: ${{ inputs.cache }}
-        # Checked to serve noble and resolute, with their -security pockets, on 2026-11-19. They
-        # are run by other organisations than Canonical's and Microsoft's mirrors.
         FALLBACK_MIRRORS: https://mirrors.edge.kernel.org/ubuntu https://mirrors.mit.edu/ubuntu
       run: |
         set -uo pipefail
@@ -48,18 +39,11 @@ runs:
         cached="$(find "$debs" -maxdepth 1 -name '*.deb' | wc -l)"
         apt=(apt-get -o Dir::Cache::Archives="$debs" -o Acquire::Retries=2 \
           -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-        # The package lists, then every file the install needs, each within a time limit, so a dead
-        # or crawling mirror costs minutes, not the job. apt-get update reports most failed indexes
-        # as warnings and keeps the old lists, so the download is what decides.
         fetch() {
           sudo timeout 180 "${apt[@]}" update
           sudo timeout 600 "${apt[@]}" install -y --download-only $PACKAGES
         }
         if ! fetch; then
-          # Set aside the sources of the Ubuntu archive: those naming an *.ubuntu.com host's /ubuntu
-          # path (not ports' /ubuntu-ports or ESM's /apps/ubuntu), and those reading a mirror list
-          # (GitHub's image, which Namespace's runners also use, names
-          # mirror+file:/etc/apt/apt-mirrors.txt). Other sources (Microsoft's, Google's) stay.
           pattern='https?://([a-z0-9-]+\.)*ubuntu\.com/ubuntu([/[:space:]]|$)|mirror\+file:'
           mapfile -t sources < <(sudo grep -lE "$pattern" /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null)
           if [ "${#sources[@]}" -eq 0 ]; then
@@ -83,9 +67,6 @@ runs:
           fi
         fi
         sudo "${apt[@]}" install -y $PACKAGES || exit 1
-        # Keep only the files of the versions installed now, matched on the name and version as apt
-        # writes them in a file name (an epoch's colon as %3a). Not on the architecture: 26.04's
-        # files carry the variant (amd64v3) where dpkg reports amd64.
         dpkg-query -W -f='${Package}_${Version}\n' | sed 's/:/%3a/g' > "$RUNNER_TEMP/installed-debs"
         sudo rm -rf "$debs/partial" "$debs/lock"
         for f in "$debs"/*.deb; do

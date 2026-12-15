@@ -1,7 +1,4 @@
 #!/bin/sh
-# Opt-in pre-commit hook: formatting checks on staged files only. Turn on: `make hooks` in next/.
-# Turn off: git config --unset core.hooksPath
-# Checks the working-tree copy of each staged file, so stage the fix after running the command shown.
 
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
@@ -10,7 +7,6 @@ skipped=""
 staged=$(git -c core.quotePath=off diff --cached --name-only --diff-filter=ACMR)
 [ -n "$staged" ] || exit 0
 
-# quote prints its arguments single-quoted, so the fix commands paste safely.
 quote() {
 	for a in "$@"; do
 		printf " '%s'" "$(printf '%s' "$a" | sed "s/'/'\\\\''/g")"
@@ -22,7 +18,6 @@ skip() {
   - $1"
 }
 
-# Staged .go files.
 set --
 while IFS= read -r f; do
 	case $f in *.go) set -- "$@" "$f" ;; esac
@@ -43,7 +38,6 @@ if [ $# -gt 0 ]; then
 	fi
 fi
 
-# Staged files under next/ui and next/app: Biome from that folder's own node_modules.
 for dir in next/ui next/app; do
 	set --
 	while IFS= read -r f; do
@@ -68,7 +62,6 @@ EOF
 	fi
 done
 
-# Staged .rs files: cargo fmt per workspace.
 for dir in next/app/src-tauri next/app-tools; do
 	has=0
 	while IFS= read -r f; do

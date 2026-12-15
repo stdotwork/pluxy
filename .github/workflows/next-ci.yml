@@ -27,8 +27,6 @@ permissions:
 
 env:
   CGO_ENABLED: 1
-  # The browser-test container can write the checkout, so a planted go.mod must not make a later
-  # step or setup-go's post-step switch Go toolchains. next/go.mod's go line is what setup-go installs.
   GOTOOLCHAIN: local
 
 defaults:
@@ -37,15 +35,11 @@ defaults:
 
 jobs:
   next:
-    # GitHub's runners, never PLUXY_LINUX_CLOUD_RUNNER: this job is shorter than the native test, so
-    # Namespace's vCPUs are kept for that (docs/ci.md, "Where jobs run").
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The checkout is mounted into the Playwright container, and no step needs git
-          # credentials, so the job token is not stored in .git/config.
           persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -95,11 +89,6 @@ jobs:
         run: make staticcheck
       - name: Source lints
         run: make lint
-      # Needs vuln.go.dev; it reports a reachable vulnerability in the Go standard library this
-      # job installed or in a module pluxy requires. It does not fail the job: a newly published
-      # vulnerability would otherwise block every open PR until Go or the module is updated. With
-      # continue-on-error: true GitHub shows the step as passed; only the warning annotation on the
-      # run shows a finding. Fix it by updating.
       - name: Govulncheck
         continue-on-error: true
         run: |
@@ -115,16 +104,6 @@ jobs:
       - name: Unit tests, without -race, e2e, corpus and conformance
         if: inputs.skip-heavy == true
         run: make test-quick
-      # Firefox and WebKit need about 185 system packages the runner image lacks, and installing
-      # them with apt fails whenever the Ubuntu archives are unreachable. Microsoft's Playwright
-      # image for the installed Playwright version already has all three browsers and their
-      # libraries, so the browser tests run in it, with this job's checkout, Go, Bun and Go module
-      # cache mounted at the same paths.
-      # The image is pinned by digest, so a replaced tag can't change what runs the tests. To move to
-      # a new Playwright version, update next/ui/package.json and bun.lock, then add that version's
-      # digest here (the Docker-Content-Digest header of
-      # https://mcr.microsoft.com/v2/playwright/manifests/v<version>-resolute, requested with
-      # Accept: application/vnd.oci.image.index.v1+json); the step fails until it is there.
       - name: Pull the Playwright image for the browser tests
         if: inputs.skip-heavy != true
         working-directory: next/ui
@@ -159,22 +138,7 @@ jobs:
           gomodcache="$(go env GOMODCACHE)"
           bun="$(readlink -f "$(command -v bun)")"
           bun_dir="$(dirname "$bun")"
-          # setup-go saves this job's Go caches for later runs (pull-request runs of the release
-          # workflow's pack job among them), so the container reads the module cache without writing
-          # to it and builds in its own GOCACHE.
-          # Docker would create a missing mount source owned by root, which the test user can't write.
           mkdir -p "$gomodcache"
-          # Unlike the Test step, cgo is off here: the image has no C compiler, and next/ has no cgo code.
-          # playwright test runs on the image's own Node (26 in 1.65.0), not on the Node 24 this job sets up.
-          # The checkout is mounted read-only, with .git read-only again explicitly: the checkout's
-          # post-step runs git there with the job token in its environment, so the image must not be
-          # able to change git's config. The one folder in it that the browser tests write is the panel
-          # build (next/internal/panel/dist), made here so Docker doesn't create it owned by root.
-          # Playwright's output goes to a folder under the runner's temp folder, mounted writable, for
-          # the upload step below: it removes and recreates its output folder, which fails on a mount
-          # point, so the mount is the folder above it. The folder holds nothing the job token or
-          # git could reach.
-          # Submodules aren't supported: fail rather than mount their .git files unreviewed.
           if [ -e "$GITHUB_WORKSPACE/.gitmodules" ] || [ -L "$GITHUB_WORKSPACE/.gitmodules" ]; then echo "::error::a submodule's .git file would need its own read-only mount" >&2; exit 1; fi
           dist="$GITHUB_WORKSPACE/next/internal/panel/dist"
           mkdir -p "$dist"
@@ -194,8 +158,6 @@ jobs:
             -v "$PLUXY_CLIENT_PROGRAMS:$PLUXY_CLIENT_PROGRAMS:ro" \
             -w "$PWD" \
             "$PLAYWRIGHT_IMAGE" bun run test:browser --output "$output/test-results"
-      # The panel's screenshots (every chromium test) and the traces of failed tests, for a PR to
-      # link as proof of what the UI showed. Kept 7 days.
       - name: Upload the browser test output
         if: always() && inputs.skip-heavy != true
         continue-on-error: true

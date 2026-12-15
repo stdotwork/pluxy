@@ -16,17 +16,11 @@ permissions:
   contents: read
 
 env:
-  # The platforms the tools are packed for: each tool is packed for those its manifest names.
   PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
-  # Builds, for each platform of the entry (one, except on macOS, where both darwin platforms
-  # share a job), the program of every tool whose manifest names that platform (not the test
-  # fixture usage-fixture), as programs/<goos>-<goarch>/<program file name>.
   build:
     name: build (${{ matrix.platform }})
-    # On macOS, the repository variable PLUXY_MACOS_CLOUD_RUNNER, when set, gives the runner label
-    # to use instead of GitHub's, except in pull requests (docs/ci.md, "Where jobs run").
     runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.PLUXY_MACOS_CLOUD_RUNNER || matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -87,8 +81,6 @@ jobs:
           path: programs
           if-no-files-found: error
 
-  # Packs every tool for every platform its manifest names, from the programs built above, and
-  # checks the count of archives and the index.
   pack:
     needs: build
     runs-on: ubuntu-latest
