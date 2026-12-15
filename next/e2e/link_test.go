@@ -100,9 +100,14 @@ func linkDevice(t *testing.T, home, dev linkCore) {
 	if r := home.cli(t, "devices", "add"); r.code != 0 || strings.Contains(r.stdout, "on the device, run") || !strings.Contains(r.stderr, "no other computer can reach it") {
 		t.Fatalf("pluxy devices add: %+v", r)
 	}
+	linkDeviceAt(t, home, dev, home.base)
+}
+
+func linkDeviceAt(t *testing.T, home, dev linkCore, address string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), "link", home.base)
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), "link", address)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, dev.env...)
 	stderr, _ := cmd.StderrPipe()
 	var stdout strings.Builder

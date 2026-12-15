@@ -65,14 +65,17 @@ type attempt struct {
 }
 
 type Node struct {
-	file   jsonFile[homeLink]
-	ends   jsonFile[management.LinkEnded]
-	self   Self
-	now    func() time.Time
-	isHome func() error
-	ctx    context.Context
-	stop   context.CancelFunc
-	wg     sync.WaitGroup
+	file    jsonFile[homeLink]
+	ends    jsonFile[management.LinkEnded]
+	self    Self
+	now     func() time.Time
+	isHome  func() error
+	ctx     context.Context
+	stop    context.CancelFunc
+	wg      sync.WaitGroup
+	moves   *http.Client
+	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	dialIP  func(ctx context.Context, network, address string) (net.Conn, error)
 
 	mu         sync.Mutex
 	link       *homeLink
@@ -90,6 +93,7 @@ type Node struct {
 	missingOut chan struct{}
 	onOnline   func()
 	onChange   func()
+	encrypts   func(ctx context.Context, addr netip.Addr) bool
 	keys       keptCopy[HomeKeys]
 	settings   keptCopy[HomeSettings]
 	usage      *outbox
@@ -100,6 +104,11 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	n := &Node{file: jsonFile[homeLink]{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
 		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1)}
+	n.resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	}
+	n.dialIP = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	n.moves = newMoveClient(n.dialMove)
 	n.ended = n.loadEnded()
 	l, found, err := readLink(path)
 	if err != nil {
@@ -819,6 +828,10 @@ func newClient(plain bool) *http.Client {
 }
 
 func call(ctx context.Context, method, u, token string, in, out any) error {
+	return callWith(ctx, clientFor(u), method, u, token, in, out)
+}
+
+func callWith(ctx context.Context, client *http.Client, method, u, token string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -839,8 +852,11 @@ func call(ctx context.Context, method, u, token string, in, out any) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := clientFor(u).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrMoveUnsafe) {
+			return ErrMoveUnsafe
+		}
 		if errors.Is(err, errPlainPublic) {
 			return &HomeError{Code: "invalid_request", Message: errPlainPublic.Error()}
 		}

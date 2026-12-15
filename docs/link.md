@@ -275,8 +275,9 @@ on to its end.
 A sign-in a device made itself stays its own. To give it to the home, run `pluxy account move-to-home
 <account>` on the device (or Move to home on the account's page in the panel). The move:
 
-1. checks that the home is online, then marks the account as moving: a moving account is not
-   refreshed by the device, so only one copy of its refresh token is ever used;
+1. checks that the home is online and that its address is one a move may go to (below), then marks
+   the account as moving: a moving account is not refreshed by the device, so only one copy of its
+   refresh token is ever used;
 2. sends the sign-in, refresh token included, to the home: `POST /v0/link/moves` with the device's
    link token and `{"move", "account"}`, where `move` is a random ID made for this move and `account`
    is the account as the home lends one, plus its credential with the refresh token;
@@ -304,7 +305,7 @@ would break it) and the device finishes the move the next time it connects to th
 same `move` ID, so the home takes nothing twice. A move sent again ends only when the home's pluxy
 itself refuses it, with 409 `conflict` or 400 `invalid_request`, which it answers only after looking
 for that `move` among those it took; on any other answer (401, 403, 404, 413 included), when the link
-has ended, or when the home's address is no longer one a refresh token may go to, the move stays
+has ended, or when the home's address is no longer one a move may go to (below), the move stays
 pending, as the first send may have been kept though its reply was lost. When the home took the account but the device could
 not delete its own copy, the copy stays moving the same way and goes on that next connect too. The
 account list shows a pending move as `moving` (`pluxy account list` and the panel say its refresh is
@@ -341,10 +342,20 @@ computer that stays reachable, or clear it, then move again. Every other setting
 timeouts and model lists included: they mean the same on any computer. An address of another computer
 on the home network moves too; the home must be able to reach it.
 
-A move sends a refresh token, which keeps a sign-in alive for as long as the provider allows, so it
-goes only where it cannot be read on the way: over `https`, or over plain `http` to this computer
-(loopback) or to a tailnet's address (WireGuard encrypts it). Over plain `http` to a home network
-address the move is refused, with a message to give the home's `https://` address. The home gives its
+A move sends the account's secret, its refresh token or API key, which keeps working for as long as
+the provider allows, so it goes only where it cannot be read on the way: over `https` to any address,
+and over plain `http` only to this computer (loopback) or to an address a network method encrypts.
+For Tailscale that is a machine on the tailnet, this one included, while Tailscale runs here
+with its own network interface (WireGuard encrypts it; in userspace networking this computer's
+connections to tailnet addresses do not go through Tailscale, so none counts), as Tailscale said at
+most a second earlier; an address in 100.64.0.0/10 that is not on the tailnet counts as any other
+network's. The device checks each address it dials, after resolving a name such as the MagicDNS name
+of the home's Tailscale share, so a device linked through the share on a tailnet without HTTPS
+certificates moves its sign-ins, and a name that resolves elsewhere by the time the move is sent gets
+nothing. Any other plain `http` address is refused before the move starts, with 400
+`invalid_request`, and nothing changes: on a tailnet without HTTPS certificates, link to the home at
+its Tailscale share or tailnet address and keep Tailscale running on the device; elsewhere, link to
+the home's `https://` address. The home gives its
 own public ID to the moved account, so usage shown from before the move keeps the device's public ID.
 
 ## When the home is gone for good

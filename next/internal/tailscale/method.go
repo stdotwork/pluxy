@@ -13,6 +13,8 @@ import (
 	"github.com/stdotwork/pluxy/next/management"
 )
 
+const encryptsReused = time.Second
+
 var (
 	readLimit              = 10 * time.Second
 	seesDevicesBehindServe = server.SeesBehindRootProxy
@@ -169,8 +171,8 @@ func (m *Method) addresses(r reading) []management.NetworkAddress {
 }
 
 func (m *Method) Encrypts(ctx context.Context, addr netip.Addr) bool {
-	r := m.read(ctx)
-	if r.state != management.TailscaleRunning || !addr.IsValid() {
+	r := m.readRecent(ctx, encryptsReused)
+	if r.state != management.TailscaleRunning || !r.tun || !addr.IsValid() {
 		return false
 	}
 	addr = addr.Unmap()

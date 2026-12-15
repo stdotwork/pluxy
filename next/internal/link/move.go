@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
+	"time"
 
 	"github.com/stdotwork/pluxy/next/internal/manage/respond"
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
+	"github.com/stdotwork/pluxy/next/wirecase"
 )
 
 const (
@@ -19,7 +23,7 @@ const (
 	msgLeasesAgain = "leases.again"
 )
 
-var ErrMoveUnsafe = errors.New("a sign-in's refresh token goes only over https, or to this computer or a tailnet's address, as a plain http address on another network would send it in clear: give the home's https:// address")
+var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to the home at its Tailscale share or tailnet address and keep Tailscale running here; elsewhere, link to the home's https:// address")
 
 type Refusal struct {
 	Status  int
@@ -38,27 +42,87 @@ type leasesAgain struct {
 	Type string `json:"type"`
 }
 
-func MoveSafe(address string) bool {
+func (n *Node) SetEncrypts(f func(ctx context.Context, addr netip.Addr) bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.encrypts = f
+}
+
+func (n *Node) MoveSafe(ctx context.Context, address string) error {
 	u, err := url.Parse(address)
 	if err != nil {
-		return false
+		return ErrMoveUnsafe
 	}
 	switch u.Scheme {
 	case "https":
-		return true
+		return nil
 	case "http":
 	default:
-		return false
+		return ErrMoveUnsafe
 	}
-	if thismachine.IsLoopback(u.Hostname()) {
+	addrs, err := n.lookup(ctx, u.Hostname())
+	if err != nil {
+		return homeUnreachable(err)
+	}
+	if slices.ContainsFunc(addrs, func(a netip.Addr) bool { return n.sealed(ctx, a) }) {
+		return nil
+	}
+	return ErrMoveUnsafe
+}
+
+func (n *Node) sealed(ctx context.Context, a netip.Addr) bool {
+	a = a.Unmap()
+	if thismachine.IsLoopback(a.String()) {
 		return true
 	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	if err != nil {
-		return false
+	n.mu.Lock()
+	f := n.encrypts
+	n.mu.Unlock()
+	return f != nil && f(ctx, a)
+}
+
+func (n *Node) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{a.Unmap()}, nil
 	}
-	ip = ip.Unmap()
-	return tailnetV4.Contains(ip) || tailnetV6.Contains(ip)
+	addrs, err := n.resolve(ctx, host)
+	for i, a := range addrs {
+		addrs[i] = a.Unmap()
+	}
+	return addrs, err
+}
+
+func (n *Node) dialMove(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := n.lookup(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	var failed []error
+	for _, a := range addrs {
+		if !n.sealed(ctx, a) {
+			continue
+		}
+		c, err := n.dialIP(ctx, network, net.JoinHostPort(a.String(), port))
+		if err == nil {
+			return c, nil
+		}
+		failed = append(failed, err)
+	}
+	if len(failed) == 0 {
+		return nil, ErrMoveUnsafe
+	}
+	return nil, errors.Join(failed...)
+}
+
+func newMoveClient(dial func(ctx context.Context, network, address string) (net.Conn, error)) *http.Client {
+	return &http.Client{
+		Transport:     &http.Transport{Proxy: nil, DialContext: dial, DisableKeepAlives: true, ResponseHeaderTimeout: longPoll + 10*time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 func (h *Home) OnMove(f func(device, move string, account json.RawMessage) (string, error)) {
@@ -114,13 +178,17 @@ func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.Ra
 	if l == nil {
 		return "", ErrNotLinked
 	}
-	if !MoveSafe(l.Address) {
-		return "", ErrMoveUnsafe
+	if err := n.MoveSafe(ctx, l.Address); err != nil {
+		return "", err
+	}
+	client := clientFor(l.Address)
+	if wirecase.HasScheme(l.Address, "http") {
+		client = n.moves
 	}
 	var reply struct {
 		Account string `json:"account"`
 	}
-	if err := call(ctx, http.MethodPost, l.Address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
+	if err := callWith(ctx, client, http.MethodPost, l.Address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
 		return "", err
 	}
 	if reply.Account != id {

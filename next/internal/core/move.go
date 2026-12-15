@@ -62,8 +62,8 @@ func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.Mov
 	if s.Connection != management.ConnectionOnline {
 		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home is not online, so nothing was moved", link.ErrUnreachable)
 	}
-	if !link.MoveSafe(s.Home.Address) {
-		return management.MoveToHomeReply{}, link.ErrMoveUnsafe
+	if err := c.node.MoveSafe(ctx, s.Home.Address); err != nil {
+		return management.MoveToHomeReply{}, err
 	}
 	if rec, ok := c.creds.Record(id); ok && rec.Home == "" {
 		if err := deviceLocal(rec, s.Home.Address); err != nil {
