@@ -330,15 +330,6 @@ fn close_pages(app: &AppHandle) {
     }
 }
 
-/// The closes run on the main thread: there, tauri-runtime-wry 2.12.3 handles a webview's close
-/// inline (`send_user_message`), removing the webview's last reference, whose drop destroys the
-/// WebKit widget (wry 0.57.1, `InnerWebView::drop`), before `close` returns. From another thread
-/// `close` only posts the message.
-///
-/// Off Linux, never call this on the main thread: a page webview being made there holds
-/// tauri-runtime-wry's store of web contexts (`create_webview`) while WebView2 delivers the
-/// window's calls, and a webview dropped meanwhile on that thread waits for the same store
-/// (`WebviewWrapper::drop`) for good.
 fn close_webviews(app: &AppHandle, labels: Vec<String>) -> Vec<String> {
     #[cfg(native_stack)]
     for l in &labels {
@@ -1240,7 +1231,6 @@ impl Rect {
     }
 }
 
-/// A command on the main thread that makes a WebView2 never returns on Windows.
 #[cfg_attr(target_os = "linux", tauri::command)]
 #[cfg_attr(not(target_os = "linux"), tauri::command(async))]
 #[allow(clippy::too_many_arguments)]
@@ -1303,8 +1293,6 @@ fn open_page(webview: &Webview, binding: Binding, rect: Rect) -> Result<String, 
     add_page(webview, label, site, rect)
 }
 
-/// WebKitGTK and WKWebView do not say whether the top or the frame navigates, on Windows the
-/// frame's come apart.
 fn page_navigation(
     app: &AppHandle,
     label: &str,
@@ -1335,7 +1323,6 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
     #[cfg(windows)]
     let frame_site = site.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::CustomProtocol(pages::app_url()))
-        // Not `incognito`: on Linux, Tauri then gives the webview no custom schemes at all.
         .data_directory(state.pages_dir.clone())
         .devtools(false)
         .on_navigation(move |u| page_navigation(&navigation_app, &navigation_label, &site, u, true))
@@ -1361,7 +1348,6 @@ fn add_page(webview: &Webview, label: String, site: Binding, rect: Rect) -> Resu
         )
         .map_err(|e| e.to_string())
         .and_then(|_page| {
-            // WebView2 tells wry's navigation handler of the top document only.
             #[cfg(windows)]
             {
                 let app = _page.app_handle().clone();

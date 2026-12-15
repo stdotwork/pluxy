@@ -202,8 +202,6 @@ impl Fence {
     }
 }
 
-/// Linux's `statx` mount ID, which tells bind mounts of one filesystem apart (the device number
-/// does not).
 #[cfg(target_os = "linux")]
 fn mount_of(fd: &impl std::os::fd::AsRawFd) -> Option<u64> {
     let mut stx = std::mem::MaybeUninit::<libc::statx>::zeroed();

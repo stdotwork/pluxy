@@ -136,7 +136,6 @@ fn handle_path(value: u64) -> Option<String> {
         GetFileType, GetFinalPathNameByHandleW, FILE_TYPE_DISK,
     };
     let h = value as usize as windows_sys::Win32::Foundation::HANDLE;
-    // Only a file on disk: asking a pipe's name can wait for a read on it.
     if unsafe { GetFileType(h) } != FILE_TYPE_DISK {
         return None;
     }
@@ -1301,9 +1300,6 @@ pub fn main() -> ! {
                                 .iter()
                                 .copied()
                                 .fold("", |a, b| if b.len() > a.len() { b } else { a });
-                        // On macOS CoreFoundation, which this program links, sets
-                        // `__CF_USER_TEXT_ENCODING` in its own environment as it starts: not
-                        // something the host gave it.
                         let mut names: Vec<String> = std::env::vars_os()
                             .map(|(k, _)| k.to_string_lossy().into_owned())
                             .filter(|k| {

@@ -1,8 +1,3 @@
-//! Modeless, because a modal dialog runs a message loop of its own: inside a Tauri main-thread
-//! task, tao would hold every later task (`event_loop/runner.rs`, events buffered while its
-//! handler runs) until the dialog closed. A modeless dialog gets no keyboard handling (Tab,
-//! Return, Escape, Alt+letter) from tao's loop, which never calls `IsDialogMessageW`, so a
-//! `WH_GETMESSAGE` hook on this thread calls it for keys meant for an open dialog.
 use crate::dialog::{After, Controls, Id, Spec};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -76,7 +71,6 @@ fn open_dialogs() -> Vec<HWND> {
     OPEN.with(|o| o.borrow().values().map(|s| s.borrow().hwnd).collect())
 }
 
-/// Lines ending in CR LF as edit controls need.
 fn wide(text: &str) -> Zeroizing<Vec<u16>> {
     let mut v: Zeroizing<Vec<u16>> = Zeroizing::new(Vec::with_capacity(2 * text.len() + 1));
     let mut prev_cr = false;
@@ -186,14 +180,14 @@ fn template(title: &str, cx: i32, cy: i32, scroll: bool) -> Vec<u32> {
         (style & 0xFFFF) as u16,
         (style >> 16) as u16,
         0,
-        0, // extended style
-        0, // no controls
         0,
-        0, // x, y
+        0,
+        0,
+        0,
         cx as u16,
         cy as u16,
-        0, // no menu
-        0, // the standard dialog class
+        0,
+        0,
     ];
     w.extend(title.encode_utf16());
     w.push(0);
@@ -432,7 +426,6 @@ fn build(hwnd: HWND, s: &mut State) {
     let l = s.layout.clone();
     let inner = l.width - 2 * MARGIN;
     if let (Some(t), Some((y, h))) = (&spec.text, l.text) {
-        // SS_LEFT | SS_NOPREFIX: wrapped, and an & shown as it is.
         child(
             hwnd,
             w!("STATIC"),
@@ -606,9 +599,10 @@ struct Ctl(Rc<RefCell<State>>);
 
 impl Controls for Ctl {
     fn checked(&self) -> bool {
-        self.0.borrow().check.is_some_and(|c| unsafe {
-            SendMessageW(c, BM_GETCHECK, None, None).0 == 1 // BST_CHECKED
-        })
+        self.0
+            .borrow()
+            .check
+            .is_some_and(|c| unsafe { SendMessageW(c, BM_GETCHECK, None, None).0 == 1 })
     }
     fn take_secret(&mut self) -> Zeroizing<String> {
         let Some(e) = self.0.borrow().secret else {

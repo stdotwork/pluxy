@@ -442,8 +442,6 @@ fn freeze(dir: &Path, root: bool) -> Result<(), String> {
     sync_dir(dir)
 }
 
-/// Not on Windows: it has no call that flushes a folder (one cannot be opened for writing its
-/// data), and NTFS journals the rename into it.
 fn sync_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     fs::File::open(dir)

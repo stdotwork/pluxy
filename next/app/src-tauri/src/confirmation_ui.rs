@@ -22,8 +22,6 @@ fn text_view_of(text: &str, height: i32) -> gtk::ScrolledWindow {
     scroll
 }
 
-/// A wrapped label with no width of its own asks for its height at one word a line, taller than
-/// any screen. A scrolled area does not take its text's height here by itself.
 fn wrapped(text: &str, width: i32, max_height: i32) -> gtk::ScrolledWindow {
     let label = gtk::Label::new(Some(text));
     label.set_line_wrap(true);

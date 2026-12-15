@@ -921,7 +921,6 @@ fn names_with_a_drive_or_stream_never_reach_the_store() {
     h.set_entry_type(tar::EntryType::Directory);
     h.set_size(0);
     h.set_mode(0o755);
-    // The name is written as bytes: the tar crate refuses to set a drive path on Windows.
     h.as_old_mut().name[..2].copy_from_slice(b"D:");
     h.set_cksum();
     b.append(&h, std::io::empty()).unwrap();
@@ -3226,8 +3225,6 @@ fn installed_releases_are_read_only_on_windows() {
     assert!(store_names(&d).is_empty(), "{:?}", store_names(&d));
 }
 
-/// Windows' own `DeleteFileW` and `CreateDirectoryW` open with backup intent, which those
-/// privileges, where a process has them enabled, let past any access list.
 #[cfg(windows)]
 fn as_unprivileged(f: impl FnOnce()) {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LUID};

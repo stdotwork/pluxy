@@ -31,8 +31,6 @@ fn is_busy(e: &io::Error) -> bool {
     }
 }
 
-/// A program the app has just written can be busy for a moment although the app closed it: a
-/// process forked by another thread meanwhile holds a copy of the write handle until it execs.
 pub(crate) fn start_when_free<T>(
     pause: Duration,
     mut start: impl FnMut() -> io::Result<T>,
@@ -134,8 +132,6 @@ fn write_private_inner(
         fs::rename(&tmp, path)?;
         #[cfg(windows)]
         replace(&tmp, path)?;
-        // Syncing the folder only makes the rename durable sooner, and some filesystems refuse
-        // it.
         #[cfg(unix)]
         let _ = folder.sync_all();
         Ok(())
@@ -157,8 +153,6 @@ pub(crate) fn create_private_temp(dir: &Path, prefix: &str) -> io::Result<(PathB
     )
 }
 
-/// The rename (`MoveFileExW` with `MOVEFILE_WRITE_THROUGH`): when another program has path open,
-/// that rename is refused (access denied).
 #[cfg(windows)]
 fn replace(tmp: &Path, path: &Path) -> io::Result<()> {
     use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
@@ -266,8 +260,6 @@ fn core_command(program: &File, name: &Path) -> Result<Command, String> {
         crate::owned::Writers::Nobody,
     )?);
     cmd.arg0(name);
-    // On Linux the child keeps the open program across exec, which a #! script's interpreter then
-    // reads (as /dev/fd/N).
     #[cfg(target_os = "linux")]
     unsafe {
         use std::os::fd::AsRawFd;
@@ -596,8 +588,6 @@ pub type Gone = Arc<AtomicBool>;
 
 pub type Hold = Arc<TcpListener>;
 
-/// On Linux the parent-death signal follows the thread that started the process, and the threads
-/// the app's commands run on end when idle.
 pub struct ManagedCore {
     child: Arc<Mutex<Child>>,
     pid: u32,
@@ -993,7 +983,6 @@ fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
         GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
     };
     use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
-    // Ports are in network byte order, in the low 16 bits; IPv4 addresses in network order too.
     let port = |p: u32| u16::from_be(p as u16);
     let v4 = |a: u32, p: u32| SocketAddr::from((Ipv4Addr::from(a.to_ne_bytes()), port(p)));
     let v6 =
@@ -1047,7 +1036,6 @@ fn tcp_table(class: i32) -> io::Result<Vec<TcpRow>> {
     Ok(rows)
 }
 
-/// Windows lets another account bind `0.0.0.0` beside a loopback listener.
 #[cfg(windows)]
 pub(crate) fn accepted_by(
     pid: u32,
@@ -1055,15 +1043,11 @@ pub(crate) fn accepted_by(
     peer: std::net::SocketAddr,
 ) -> Result<(), String> {
     use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_CONNECTIONS;
-    // MIB_TCP_STATE_SYN_RCVD and MIB_TCP_STATE_ESTAB: the other end is still a live connection
-    // (its closing states can be listed as no process's, and nothing sent there is read).
     const SYN_RCVD: u32 = 4;
     const ESTABLISHED: u32 = 5;
     let same = |a: &std::net::SocketAddr, b: &std::net::SocketAddr| {
         a.ip().to_canonical() == b.ip().to_canonical() && a.port() == b.port()
     };
-    // A connection the system has just made can be missing its other end in the table for a
-    // moment, or show it before the core's process is set as its owner.
     let mut why = format!("the other end of {local} -> {peer} is not in this computer's table");
     for _ in 0..100 {
         let rows = tcp_table(TCP_TABLE_OWNER_PID_CONNECTIONS)
@@ -1087,9 +1071,6 @@ pub(crate) fn accepted_by(
     Err(why)
 }
 
-/// The system refuses another user's bind of that address, or of a wildcard over it, on a port a
-/// socket of this user's holds, unless both set `SO_REUSEPORT` (another user's dual-stack `[::]`
-/// binds over `0.0.0.0` there).
 #[cfg(target_os = "macos")]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     let not = || format!("the started core is not listening on {base} itself");
@@ -1118,7 +1099,6 @@ fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
         };
         for line in text.lines().skip(1) {
             let f: Vec<&str> = line.split_whitespace().collect();
-            // sl local_address rem_address st ... inode (the tenth field); 0A is LISTEN.
             let (Some(local), Some(st), Some(inode)) = (f.get(1), f.get(3), f.get(9)) else {
                 continue;
             };
@@ -1517,8 +1497,6 @@ mod tests {
         let r = client.call("stale-from-an-earlier-run", "GET", "/status", None);
         assert_eq!(r.status, 401, "{r:?}");
         core.stop();
-        // AttachConsole fails in a process that already has a console, as the test runner does,
-        // so on Windows core is killed here and cannot remove its local key:
         // https://learn.microsoft.com/en-us/windows/console/attachconsole
         #[cfg(unix)]
         assert!(!local_key_path(&config).exists());

@@ -424,7 +424,6 @@ pub mod ipc {
     }
 
     struct Conn {
-        /// Before `pipe`: dropped first, cancelling its read while the pipe is open.
         op: Op,
         pipe: Handle,
         buf: [u8; MAX_MESSAGE],
@@ -484,7 +483,6 @@ pub mod ipc {
     }
 
     struct Connecting {
-        /// Before `pipe`, as in [`Conn`].
         op: Op,
         pipe: Handle,
     }
@@ -502,7 +500,6 @@ pub mod ipc {
         }
     }
 
-    // The connections are boxed: a read in flight names each one's buffer.
     #[allow(clippy::vec_box)]
     fn listening(
         spare: &mut Option<Handle>,
@@ -993,8 +990,6 @@ pub mod ipc {
                 trustee(&reference),
                 "{sddl} is not this user's alone ({reference})"
             );
-            // Read through the API, not from the SDDL text, which the system writes with flags
-            // and an order of its own.
             let (count, kind, mask, authority, subs) = label_of(h.0);
             assert_eq!(count, 1, "more than one entry in the label list");
             assert_eq!(

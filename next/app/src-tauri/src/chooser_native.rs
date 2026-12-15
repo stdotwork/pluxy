@@ -3,9 +3,6 @@ use super::{on_main, wait_for};
 use std::sync::mpsc;
 use tauri::AppHandle;
 
-/// Typed a key at a time, the entry completes each folder it reaches inline; if the entry loses
-/// focus at that moment, GTK keeps the completion and moves the cursor after it
-/// (gtkentrycompletion.c `accept_completion_callback`), and the keys still to come repeat it.
 pub(super) fn enter(app: &AppHandle, id: &str, select: &str, text: String) -> Result<(), String> {
     let asked = offer(app, text)?;
     x(&["windowfocus", "--sync", id])?;

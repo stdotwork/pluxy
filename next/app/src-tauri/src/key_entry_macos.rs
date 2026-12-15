@@ -56,7 +56,6 @@ pub(crate) fn request_as(
         spec.buttons = vec![(CANCEL, text::CANCEL.into()), (OK, ok.into())];
         spec.default = (!trust).then_some(OK);
         spec.cancel = Some(CANCEL);
-        // AppKit may close a window without ending its sheet.
         let shown_on = objc2::rc::Retained::as_ptr(&owner) as usize;
         let window_app = handle.clone();
         spec.watch = Some(Box::new(move || {

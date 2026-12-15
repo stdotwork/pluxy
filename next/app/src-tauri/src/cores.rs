@@ -286,8 +286,6 @@ fn local_fixed(path: &Path) -> Result<(), String> {
     };
     let real = crate::owned::windows::final_path(&f)?;
     let wide: Vec<u16> = real.as_os_str().encode_wide().chain([0]).collect();
-    // The volume's root can be one character longer than the path it holds (a trailing backslash,
-    // as for `C:` itself).
     let mut root = vec![0u16; wide.len() + 1];
     if unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
         return Err(refused());
@@ -895,8 +893,6 @@ impl Store {
             io::copy(&mut src, &mut h).map_err(|e| e.to_string())?;
             let (got, copied) = (artifact::hex(&h.hash.finalize()), h.size);
             dst.sync_all().map_err(|e| e.to_string())?;
-            // Closed before the copy is moved into place and run: a file open for writing cannot
-            // be run (ETXTBSY).
             drop(dst);
             if got != sha256 || copied != size {
                 return Err(changed());
@@ -1106,7 +1102,6 @@ fn open_program(path: &Path) -> Result<File, String> {
     if m.len() > MAX_ARCHIVE {
         return Err(format!("{} is larger than 512 MiB", path.display()));
     }
-    // Reading its first bytes moved the file's position (Windows' positional reads do).
     (&f).seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
     Ok(f)
 }
@@ -1153,7 +1148,6 @@ impl Staged {
 
 impl Drop for Staged {
     fn drop(&mut self) {
-        // Closed first: Windows removes no file the store still holds open.
         drop(self.verified.take());
         let _ = fs::remove_file(&self.path);
     }
@@ -1652,7 +1646,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn names_windows_cannot_hold_are_refused() {
-        // Not `a:stream`: a one-letter name before `:` is a drive on Windows.
         for name in [
             "ab:stream",
             "CON",

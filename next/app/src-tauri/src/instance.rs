@@ -1,5 +1,3 @@
-//! A Windows lock cannot be handed on (a child given the handle is not given the lock).
-
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,7 +23,6 @@ const OK: &[u8] = b"ok\n";
 const MAX_MESSAGE: usize = 64;
 const READ_BOUND: Duration = Duration::from_secs(2);
 const MAX_CONNECTIONS: usize = 32;
-/// A socket path longer than this does not fit `sockaddr_un` everywhere.
 const MAX_SOCKET_PATH: usize = 100;
 pub const WAIT: Duration = Duration::from_secs(20);
 
@@ -44,7 +41,6 @@ pub struct Instance {
     released: AtomicBool,
 }
 
-/// On macOS the temporary folder is too deep for a socket (`/private/var/folders/..`).
 #[cfg(unix)]
 pub fn socket_dirs() -> Vec<PathBuf> {
     let resolved = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
@@ -426,7 +422,6 @@ mod fsx {
 
     fn open_in(dir: &OwnedFd, name: &str, flags: i32) -> io::Result<File> {
         let n = cstr(name.as_bytes())?;
-        // Without O_NONBLOCK, opening a FIFO waits for a writer, before its type can be checked.
         let fd = unsafe {
             libc::openat(
                 dir.as_raw_fd(),

@@ -76,7 +76,6 @@ pub(crate) fn read_some(
     }
 }
 
-/// In a child between fork and exec. Nothing in it may allocate.
 pub(crate) unsafe fn close_on_exec_from_3() -> io::Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -185,8 +184,6 @@ unsafe fn close_all() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Writers {
     Nobody,
-    /// macOS makes `/Applications` root:admin 0775, and Homebrew makes the folders of its prefix
-    /// the installing user's, group admin, 0775 when that user is an admin.
     Admins,
 }
 
@@ -195,9 +192,6 @@ pub(crate) fn exec_target(f: &File, _: Writers) -> Result<PathBuf, String> {
     Ok(PathBuf::from(format!("/proc/self/fd/{}", f.as_raw_fd())))
 }
 
-/// Homebrew on Linux makes its folders the user's, in the user's group, group-writable, and a
-/// umask of 002 (Debian's and Ubuntu's default for a user whose group is named as they are) makes
-/// `~/.local/bin` and what npm or pipx install there 0775.
 #[cfg(target_os = "linux")]
 pub(crate) fn path_target(f: &File, path: &std::path::Path) -> Result<(), String> {
     path_target_by(f, path, &private_group)
@@ -338,7 +332,6 @@ pub(crate) struct Group<'a> {
     pub other_lines: &'a [u32],
 }
 
-/// `USERGROUPS_ENAB` and `pam_umask` make no promise about who else is in it.
 #[cfg(target_os = "linux")]
 pub(crate) fn private(g: &Group) -> bool {
     g.gid == g.primary
@@ -348,7 +341,6 @@ pub(crate) fn private(g: &Group) -> bool {
         && !g.other_lines.contains(&g.gid)
 }
 
-/// `getpwent` and `getgrent` keep process-wide state, unsafe in the app's threads.
 #[cfg(target_os = "linux")]
 pub(crate) fn private_group(gid: u32) -> bool {
     use std::ffi::CStr;
@@ -420,7 +412,6 @@ pub(crate) fn private_group(gid: u32) -> bool {
     })
 }
 
-/// macOS cannot execute a descriptor, so the path f has now (`F_GETPATH`, links resolved).
 #[cfg(target_os = "macos")]
 pub(crate) fn exec_target(f: &File, writers: Writers) -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStrExt;
@@ -520,11 +511,6 @@ pub(crate) fn secure(path: &std::path::Path, writers: Writers) -> Result<(), Str
     Ok(())
 }
 
-/// `MNT_IGNORE_OWNERSHIP` in `statfs`'s `f_flags`, which Finder's "Ignore ownership on this
-/// volume" sets (on by default for many external drives) and `hdiutil attach -owners off` too.
-/// There macOS shows each file as owned by the volume's owner, or, when it has none, by user 99
-/// (`_unknown`), which it reports to whoever asks as their own number, and lets them change the
-/// file as its owner (xnu's `vnode_attr_handle_uid_and_gid`).
 #[cfg(target_os = "macos")]
 fn ownership_ignored(path: &std::path::Path) -> io::Result<Option<PathBuf>> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -631,8 +617,6 @@ impl Successor {
     }
 }
 
-/// A home folder carries `group:everyone deny delete`. An `OWNER@` entry (from a network volume)
-/// fails too: its UUID reads as a group (number 10), not as the file's owner.
 #[cfg(target_os = "macos")]
 fn acl_refusal(
     path: &std::path::Path,

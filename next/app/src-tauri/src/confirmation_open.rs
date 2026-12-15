@@ -16,8 +16,6 @@ const TYPES: &[(&str, &str)] = &[
 #[cfg(target_os = "macos")]
 const OPEN: &str = "/usr/bin/open";
 
-/// The extended attributes that can choose another app for a file on macOS: Finder's type and
-/// creator codes, the old resource fork and "Open with".
 #[cfg(target_os = "macos")]
 const CHOOSERS: &[&str] = &[
     "com.apple.FinderInfo",
@@ -96,8 +94,6 @@ mod acl {
         fn acl_free(object: *mut c_void) -> c_int;
     }
 
-    /// Clears `errno`, so that a call returning no list without setting it does not read a
-    /// leftover `ENOENT` as "no list".
     pub fn clear_errno() {
         unsafe { *libc::__error() = 0 };
     }
@@ -188,7 +184,6 @@ pub(super) fn file_rules(f: &OpenTarget, w: &OpenTarget) -> Result<String, Strin
         if p[2..].contains(':') {
             return Err("the file a launch opens must not name an alternate data stream".into());
         }
-        // MAX_PATH counts UTF-16 units.
         if p.encode_utf16().count() >= 260 {
             return Err(
                 "the file a launch opens must have a path shorter than 260 characters".into(),

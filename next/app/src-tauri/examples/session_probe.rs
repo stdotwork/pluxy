@@ -220,7 +220,6 @@ mod linux {
         let mount = String::from_utf8(mount.into_iter().take_while(|b| *b != 0).collect())
             .map_err(|_| "the document portal's mount point is not UTF-8")?;
 
-        // The portal wants an O_PATH descriptor.
         let handle = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_PATH)
@@ -229,8 +228,6 @@ mod linux {
         let fds = UnixFDList::new();
         fds.append(handle)
             .map_err(|e| format!("cannot pass the file descriptor: {}", e.message()))?;
-        // The message API, because gio-rs's call_with_unix_fd_list_sync panics on a reply that
-        // carries no descriptors.
         let message = DBusMessage::new_method_call(Some(DOCUMENTS), path, Some(DOCUMENTS), "Add");
         message.set_body(&(Handle(0), false, false).to_variant());
         message.set_unix_fd_list(Some(&fds));
@@ -242,7 +239,6 @@ mod linux {
                 Cancellable::NONE,
             )
             .map_err(|e| format!("{DOCUMENTS}.Add: {}", e.message()))?;
-        // Not to_gerror, which gio-rs asserts wrongly.
         if reply.message_type() == DBusMessageType::Error {
             let name = reply
                 .error_name()
@@ -752,8 +748,6 @@ mod linux {
         }
         let entry = format!("{name}{ITEM_PATH}");
 
-        // The watcher reads the item's properties after registering it, so the main context must
-        // run while this waits.
         MainContext::default().block_on(async {
             conn.call_future(
                 Some(WATCHER),
