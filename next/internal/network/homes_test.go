@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -160,5 +161,41 @@ func TestHomeSearchStopsAtItsOverallLimitAndSaysWhichMachinesItDidNotFinish(t *t
 	}
 	if skipped[0] || !skipped[1] {
 		t.Errorf("not finished %v; want only the machine still answering when time ran out", skipped)
+	}
+}
+
+func TestHomesWithOneNameAreListedByTheirMachine(t *testing.T) {
+	first, err := net.Listen("tcp", "127.88.0.1:0")
+	if err != nil {
+		t.Skipf("no second loopback address here: %v", err)
+	}
+	port := first.Addr().(*net.TCPAddr).Port
+	second, err := net.Listen("tcp", net.JoinHostPort("127.88.0.2", strconv.Itoa(port)))
+	if err != nil {
+		first.Close()
+		t.Skipf("no second loopback address on port %d here: %v", port, err)
+	}
+	serve := func(l net.Listener, coreID string) {
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, `{"core_id":"%s","name":"home","link":"open"}`, coreID)
+		})}
+		go srv.Serve(l)
+		t.Cleanup(func() { srv.Close() })
+	}
+	serve(first, strings.Repeat("0", 32))
+	serve(second, strings.Repeat("f", 32))
+	m := management.NetworkMethod{ID: management.NetworkTailscale, Label: "Tailscale", Peers: []management.NetworkPeer{
+		{Name: "beta", Addresses: []string{"127.88.0.1"}, Online: true},
+		{Name: "alpha", Addresses: []string{"127.88.0.2"}, Online: true},
+	}}
+	p := StandardProbing()
+	p.HTTPSPorts, p.HTTPPorts, p.DirectPort = nil, nil, port
+	got := FindHomes(context.Background(), management.NetworkStatus{Methods: []management.NetworkMethod{m}}, "", p)
+	var machines []string
+	for _, h := range got.Homes {
+		machines = append(machines, h.Machine)
+	}
+	if !slices.Equal(machines, []string{"alpha", "beta"}) {
+		t.Errorf("homes named alike listed on %v; want them by machine, alpha then beta", machines)
 	}
 }
