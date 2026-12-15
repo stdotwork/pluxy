@@ -18,6 +18,11 @@ const t = strings("homeLink", {
 });
 
 export const DEVICES_ADDRESS = "#/settings/devices";
+export const LINK_FORM_QUERY = "link";
+export const LINK_FORM_ADDRESS = `${DEVICES_ADDRESS}?${LINK_FORM_QUERY}`;
+
+export const linkFormAsked = (hash: string): boolean =>
+  new URLSearchParams(hash.split("?")[1] ?? "").has(LINK_FORM_QUERY);
 
 export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
   if (!link || link.state === "none") return undefined;

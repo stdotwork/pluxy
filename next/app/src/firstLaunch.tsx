@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { AppFrame } from "../../ui/kit/appFrame";
 import { Focus } from "../../ui/kit/focus";
+import { LINK_FORM_ADDRESS } from "../../ui/kit/homeLink";
 import { Icon } from "../../ui/kit/icons";
 import { extensionPagesLabel, PLACE_ICONS, PLACES, placeLabel } from "../../ui/kit/nav";
 import { StatePane } from "../../ui/kit/parts";
@@ -25,7 +26,7 @@ import { connectionStatus } from "./frameStatus";
 import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
 
 function Option(props: {
-  icon: "computer" | "globe";
+  icon: "computer" | "globe" | "devices";
   title: string;
   about: string;
   tag?: string;
@@ -84,18 +85,20 @@ function FirstRail() {
 
 export function FirstLaunch(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const [there, setThere] = useState(false);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<"here" | "device">();
   const [problem, setProblem] = useState<string>();
   const connect = useConnect(props.connection, props.onChange);
-  async function here() {
+  async function here(as: "here" | "device") {
     setThere(false);
-    setStarting(true);
+    setStarting(as);
     setProblem(undefined);
     try {
-      props.onChange(await connectionSet({ mode: "managed" }));
+      const started = await connectionSet({ mode: "managed" });
+      if (as === "device") location.hash = LINK_FORM_ADDRESS;
+      props.onChange(started);
     } catch (e) {
       setProblem(plainError(String(e)));
-      setStarting(false);
+      setStarting(undefined);
     }
   }
   if (starting) {
@@ -104,7 +107,9 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
         <section class="first-progress" role="status" aria-live="polite">
           <div class="setup-head">
             <h1>{FIRST.startingHeading}</h1>
-            <p class="setup-lead">{FIRST.startingAbout}</p>
+            <p class="setup-lead">
+              {starting === "device" ? FIRST.startingAboutDevice : FIRST.startingAbout}
+            </p>
           </div>
           <div class="first-progress-bar" aria-hidden="true">
             <span />
@@ -130,7 +135,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
             tag={FIRST.recommended}
             about={FIRST.here.about}
             disabled={busy}
-            onPick={() => void here()}
+            onPick={() => void here("here")}
           />
           <div class="first-option-group" data-picked={there ? "" : undefined}>
             <Option
@@ -164,6 +169,13 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
               </form>
             )}
           </div>
+          <Option
+            icon="devices"
+            title={FIRST.device.title}
+            about={FIRST.device.about}
+            disabled={busy}
+            onPick={() => void here("device")}
+          />
         </div>
         {said && <Notice tone="danger">{said}</Notice>}
       </section>

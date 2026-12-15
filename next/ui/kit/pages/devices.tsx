@@ -13,6 +13,7 @@ import {
   type NoAddressWhy,
 } from "../api/devices";
 import { SegmentedControl, StateChip } from "../base";
+import { linkFormAsked } from "../homeLink";
 import type { Reply } from "../host";
 import { accountHref, ProviderMark, SettingRow, StatePane } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -262,6 +263,7 @@ function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (hom
           <LetLinkButton reload={props.reload} variant="quiet" />
         </SettingRow>
         <LinkToHome
+          startOpen={linkFormAsked(location.hash)}
           name={t("becomeDevice")}
           about={t("becomeDeviceAbout")}
           link={props.link}

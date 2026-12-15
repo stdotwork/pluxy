@@ -118,14 +118,15 @@ const choices = (m: Awaited<ReturnType<typeof mount>>) =>
 
 const pickAnswer = (m: Awaited<ReturnType<typeof mount>>, title: string) => m.click(title);
 
-test("the first launch screen is one question and two buttons, the recommended one first; nothing to type", async () => {
+test("the first launch screen is one question and three buttons, the recommended one first; nothing to type", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />);
   expect(choices(m).map((b) => b.textContent)).toEqual([
     "On this computerMost people pick thisThe app sets pluxy up here and runs it while the app is open. Nothing to type.",
     "On another computerpluxy already runs on a server or another computer, and this app connects to it.",
+    "On this computer, as a device of my homeAnother computer of yours runs pluxy as your home and keeps the sign-ins. pluxy runs here too and uses them.",
   ]);
   expect(m.labels()).toEqual(choices(m).map((b) => b.textContent));
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false"]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false", undefined]);
   expect(all(m.root, "input")).toEqual([]);
   expect(all(m.root, "form")).toEqual([]);
   for (const tag of ["select", "textarea", "details", "summary", "a"])
@@ -147,13 +148,13 @@ test("the first launch screen is one question and two buttons, the recommended o
   expect(m.commands("connection_set")).toEqual([]);
 });
 
-test("a damaged settings file shows as one quiet line above the two buttons", async () => {
+test("a damaged settings file shows as one quiet line above the three buttons", async () => {
   const m = await mount(
     <FirstLaunch connection={view({ error: "expected value at line 1" })} onChange={noop} />,
   );
   expect(m.text()).toContain("The app could not read its saved settings, so it is starting fresh.");
   expect(m.text()).not.toContain("expected value at line 1");
-  expect(choices(m)).toHaveLength(2);
+  expect(choices(m)).toHaveLength(3);
 });
 
 test("On this computer acts at once with only the mode, shows the starting card until pluxy answers, and hands over the reply", async () => {
@@ -177,13 +178,41 @@ test("On this computer acts at once with only the mode, shows the starting card 
   expect(changed).toEqual([reply]);
 });
 
-test("a start the native side refuses goes back to the two buttons with the reason in plain words", async () => {
+test("As a device of my home starts pluxy here like On this computer, then opens the link form instead of setup", async () => {
+  let answer: (v: Connection) => void = noop;
+  const reply = view({ mode: "managed", target: "http://127.0.0.1:41000", signed_in: true });
+  const changed: { c: Connection; hash: string }[] = [];
+  const m = await mount(
+    <FirstLaunch connection={view()} onChange={(c) => changed.push({ c, hash: location.hash })} />,
+    { connection_set: () => new Promise<Connection>((resolve) => (answer = resolve)) },
+  );
+  await m.click("On this computer, as a device of my home");
+  expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
+  expect(m.text()).toContain("Setting up pluxy on this computer…");
+  expect(m.text()).toContain("This takes a few seconds the first time. Next, pluxy looks for your home.");
+  expect(location.hash).toBe("");
+  await act(async () => answer(reply));
+  await settle();
+  expect(changed).toEqual([{ c: reply, hash: "#/settings/devices?link" }]);
+});
+
+test("a refused start as a device leaves the address alone and says why", async () => {
+  const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
+    connection_set: () => Promise.reject("the app is quitting"),
+  });
+  await m.click("On this computer, as a device of my home");
+  expect(m.text()).toContain("The app is quitting.");
+  expect(location.hash).toBe("");
+  expect(choices(m)).toHaveLength(3);
+});
+
+test("a start the native side refuses goes back to the three buttons with the reason in plain words", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     connection_set: () => Promise.reject("the app is quitting"),
   });
   await m.click("On this computer");
   expect(m.text()).toContain("The app is quitting.");
-  expect(choices(m)).toHaveLength(2);
+  expect(choices(m)).toHaveLength(3);
   expect(m.text()).toContain("Where should pluxy run?");
 });
 
