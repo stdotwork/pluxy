@@ -36,6 +36,7 @@ type pair struct {
 	home    *Home
 	node    *Node
 	srv     *httptest.Server
+	serving atomic.Pointer[http.ServeMux]
 	homeDir string
 	nodeDir string
 }
@@ -44,15 +45,22 @@ func newPair(t *testing.T) *pair {
 	t.Helper()
 	p := &pair{homeDir: t.TempDir(), nodeDir: t.TempDir()}
 	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
-	gate := server.NewManagement(func() *server.Config { return &server.Config{} }, nil, nil)
-	mux := http.NewServeMux()
-	mux.Handle(Prefix, p.home.Handler(gate))
-	mux.HandleFunc("GET "+WellKnown, p.home.ServeDescriptor)
-	p.srv = httptest.NewServer(mux)
+	p.serveHome()
+	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.serving.Load().ServeHTTP(w, r)
+	}))
 	t.Cleanup(p.srv.Close)
 	t.Cleanup(func() { p.home.Stop() })
 	p.node = p.newNode(t)
 	return p
+}
+
+func (p *pair) serveHome() {
+	gate := server.NewManagement(func() *server.Config { return &server.Config{} }, nil, nil)
+	mux := http.NewServeMux()
+	mux.Handle(Prefix, p.home.Handler(gate))
+	mux.HandleFunc("GET "+WellKnown, p.home.ServeDescriptor)
+	p.serving.Store(mux)
 }
 
 func (p *pair) newNode(t *testing.T) *Node {
@@ -237,11 +245,7 @@ func TestLinkSurvivesRestartOfBoth(t *testing.T) {
 	p.node.Stop()
 	p.home.Stop()
 	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
-	gate := server.NewManagement(func() *server.Config { return &server.Config{} }, nil, nil)
-	mux := http.NewServeMux()
-	mux.Handle(Prefix, p.home.Handler(gate))
-	mux.HandleFunc("GET "+WellKnown, p.home.ServeDescriptor)
-	p.srv.Config.Handler = mux
+	p.serveHome()
 	p.node = p.newNode(t)
 	eventually(t, "the device reconnects after both restart", func() bool {
 		l := list(t, p.home)
@@ -396,11 +400,7 @@ func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.home = NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
-	gate := server.NewManagement(func() *server.Config { return &server.Config{} }, nil, nil)
-	mux := http.NewServeMux()
-	mux.Handle(Prefix, p.home.Handler(gate))
-	mux.HandleFunc("GET "+WellKnown, p.home.ServeDescriptor)
-	p.srv.Config.Handler = mux
+	p.serveHome()
 	if resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, "pxd_x", nil); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("a home that cannot read its devices file: %d, want 503", resp.StatusCode)
 	}
