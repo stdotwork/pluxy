@@ -1,7 +1,3 @@
-//! On Linux, Tauri packs them one under another in the window's box and ignores their bounds.
-//! GTK gives an overlay child its natural size (for a webview, its document's) unless the
-//! overlay's `get-child-position` handler sets its place.
-
 use tauri::{Webview, Window};
 
 #[derive(Clone, Copy, Debug, serde::Serialize)]
@@ -40,7 +36,6 @@ mod gtk_overlay {
             w.hide();
             return;
         };
-        // Its minimum too: GTK warns when it gives a widget less than that.
         w.set_size_request(p.2, p.3);
         w.queue_resize();
         w.show();
@@ -159,7 +154,6 @@ mod gtk_overlay {
         })
     }
 
-    /// WebKit does not tell GTK when that changes, so GTK is made to measure it again first.
     #[cfg(feature = "native-test")]
     pub fn natural_height(label: &str) -> Option<f64> {
         PLACED.with(|p| {

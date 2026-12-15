@@ -1,7 +1,3 @@
-//! On macOS an access list is independent of the mode bits (a 0600 file can carry
-//! `everyone allow read`), and a folder's inheritable entries reach what is made in it; on Linux
-//! a POSIX access list's mask is the group bits, so the modes alone shut every named entry out.
-
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
@@ -45,8 +41,6 @@ extern "C" {
     fn openx_np(path: *const std::os::raw::c_char, flags: c_int, fsec: *mut c_void) -> c_int;
 }
 
-/// The kernel takes no entry from the folder when the list a file is made with is flagged
-/// `ACL_FLAG_NO_INHERIT` (`open_extended`, `kauth_acl_inherit`).
 pub fn create_new(path: &std::path::Path, mode: libc::mode_t) -> io::Result<File> {
     use std::os::unix::ffi::OsStrExt;
     let p = std::ffi::CString::new(path.as_os_str().as_bytes())
@@ -121,7 +115,6 @@ pub fn create_new_in(
     }
 }
 
-/// `acl_get_fd_np` gives none with `ENOENT`.
 pub fn has_entries(f: &impl AsRawFd) -> io::Result<bool> {
     unsafe { *libc::__error() = 0 };
     let acl = unsafe { acl_get_fd_np(f.as_raw_fd(), ACL_TYPE_EXTENDED) };
@@ -199,16 +192,10 @@ pub struct Entry {
     pub index: usize,
     pub allow: bool,
     pub subject: Subject,
-    /// `acl_perm_t`'s (`sys/acl.h`), and also the kernel's generic rights (`kauth.h`,
-    /// `KAUTH_ACE_GENERIC_*`), which `chmod +a` cannot write but the kernel accepts and expands
-    /// as it checks access.
     pub rights: u64,
     pub only_inherit: bool,
 }
 
-/// read (1), execute or search (3), readattr (7), readextattr (9), readsecurity (11),
-/// synchronize (20), and the kernel's generic execute (22) and generic read (24), which it
-/// expands to execute and to the four read rights.
 pub const READ_ONLY: u64 =
     1 << 1 | 1 << 3 | 1 << 7 | 1 << 9 | 1 << 11 | 1 << 20 | 1 << 22 | 1 << 24;
 
@@ -392,8 +379,6 @@ pub(crate) fn set_raw_entry(
         fn chmodx_np(path: *const std::os::raw::c_char, fsec: *mut c_void) -> c_int;
     }
     const FILESEC_ACL_RAW: c_int = 100;
-    /// In `struct kauth_filesec` (`sys/kauth.h`): the magic number, two 16-byte GUIDs, then the
-    /// list's entry count and flags; each entry is a 16-byte GUID, its flags and its rights.
     const COUNT: usize = 4 + 16 + 16;
     const FIRST_GUID: usize = COUNT + 4 + 4;
     const FIRST_RIGHTS: usize = FIRST_GUID + 16 + 4;

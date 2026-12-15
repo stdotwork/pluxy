@@ -29,8 +29,6 @@ const MACHINE: u16 = 0xaa64;
 pub(super) const SUFFIX: &str = "";
 pub(super) const WHAT: &str = "program set";
 pub(super) const DIGEST: &str = "set SHA-256";
-/// How long a rename or a removal waits out a file another program (a virus scanner, or the
-/// earlier version not yet unmapped) has open.
 const BUSY_FOR: Duration = Duration::from_secs(5);
 const DRIVE_FIXED: u32 = 3;
 const DEEPEST: usize = 64;
@@ -95,7 +93,6 @@ pub(super) fn here(_app: &AppHandle) -> Option<PathBuf> {
     own_path()?.parent().map(Path::to_path_buf)
 }
 
-/// The launch's spelling may differ: other case, an 8.3 name.
 fn own_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let f = fs::File::open(exe).ok()?;
@@ -171,10 +168,8 @@ fn is_pe_executable(b: &[u8], machine: u16, optional_magic: u16) -> bool {
     let optional = pe + 24;
     b.get(pe..pe + 4) == Some(b"PE\0\0")
         && u16_at(pe + 4) == Some(machine)
-        // IMAGE_FILE_EXECUTABLE_IMAGE set, IMAGE_FILE_DLL not.
         && u16_at(pe + 22).is_some_and(|c| c & 0x0002 != 0 && c & 0x2000 == 0)
         && u16_at(optional) == Some(optional_magic)
-        // IMAGE_SUBSYSTEM_WINDOWS_GUI or _CUI.
         && matches!(u16_at(optional + 68), Some(2 | 3))
 }
 

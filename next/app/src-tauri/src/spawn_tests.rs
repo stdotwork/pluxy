@@ -28,7 +28,6 @@ fn folder(name: &str) -> crate::test_dir::TestDir {
     crate::test_dir::TestDir::own(std::fs::canonicalize(&d).unwrap())
 }
 
-/// On Windows a folder opens only with backup semantics.
 fn open_dir(dir: &Path) -> File {
     #[cfg(windows)]
     {

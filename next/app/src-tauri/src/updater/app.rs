@@ -154,7 +154,6 @@ fn translocated(path: &Path) -> bool {
         .any(|c| c.as_os_str() == std::ffi::OsStr::new("AppTranslocation"))
 }
 
-/// `RENAME_SWAP`: APFS, which every supported macOS starts from.
 #[cfg(target_os = "macos")]
 fn swaps(folder: &Path) -> Result<(), String> {
     let c = CString::new(folder.as_os_str().as_bytes()).map_err(|e| e.to_string())?;

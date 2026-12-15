@@ -19,7 +19,6 @@ const INDEX: &str = include_str!("../../page/index.html");
 const SCRIPT: &str = include_str!("../../page/frame.js");
 const STYLE: &str = include_str!("../../page/frame.css");
 
-/// Windows serves a custom scheme as `http://<scheme>.localhost`.
 pub fn app_url() -> Url {
     #[cfg(any(windows, target_os = "android"))]
     let s = format!("http://{SCHEME}.localhost/");
@@ -72,8 +71,6 @@ impl Binding {
     }
 }
 
-/// `http://pluxy-app.localhost` on Windows, which a `pluxy-app:` source does not allow: WebView2
-/// would show its error page in the frame instead.
 pub(crate) fn asset_source(base: &str) -> String {
     match Url::parse(base) {
         Ok(u) if u.scheme() == "http" || u.scheme() == "https" => u.origin().ascii_serialization(),
@@ -82,8 +79,6 @@ pub(crate) fn asset_source(base: &str) -> String {
     }
 }
 
-/// Where the asset scheme is served as `http://pluxy-app.localhost` (Windows), CSP lets an http
-/// source match its https form; wry intercepts only the http form.
 pub fn refused_filter() -> String {
     format!("https://{}.*", crate::device::ASSET_SCHEME)
 }
@@ -271,7 +266,6 @@ impl Pages {
             })
         })
     }
-    /// On Linux and macOS the webview does not say whether the top or the frame navigates.
     pub fn frame_navigation(&mut self, label: &str, url: &Url) {
         let Some(w) = self.open.get_mut(label) else {
             return;

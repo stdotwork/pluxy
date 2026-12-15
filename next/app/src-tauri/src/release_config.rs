@@ -230,8 +230,6 @@ const FORBIDDEN: [(&[u8], &str); 4] = [
         "test build marker/identity in artifact",
     ),
     (b"pluxy Test", "test build marker/identity in artifact"),
-    // Tauri updater keys and signatures are base64 of minisign text that starts
-    // "untrusted comment:".
     (UPDATER_KEY_PREFIX, "updater key or signature in artifact"),
 ];
 
@@ -313,7 +311,6 @@ fn format(path: &Path) -> Result<Format, String> {
         }
         Ok(value)
     };
-    // The AppImage specification's magic: "AI" and the type at offset 8.
     if header[8..10] != *b"AI" {
         return if well_formed_elf(&header, len) {
             Ok(Format::Executable)
@@ -327,7 +324,6 @@ fn format(path: &Path) -> Result<Format, String> {
             header[10]
         ));
     }
-    // The runtime's own size: its section header table ends it (e_shoff + e_shentsize * e_shnum).
     let (shoff, shentsize, shnum) = match header[4] {
         1 => (field(0x20, 4)?, field(0x2e, 2)?, field(0x30, 2)?),
         2 => (field(0x28, 8)?, field(0x3a, 2)?, field(0x3c, 2)?),
@@ -337,7 +333,6 @@ fn format(path: &Path) -> Result<Format, String> {
         .checked_mul(shnum)
         .and_then(|n| n.checked_add(shoff))
         .ok_or_else(|| format!("{what}: ELF header out of range"))?;
-    // The squashfs superblock (always little-endian): magic, inode count and bytes_used.
     let mut superblock = [0; 48];
     file.seek(SeekFrom::Start(offset))
         .and_then(|_| file.read_exact(&mut superblock))
@@ -431,8 +426,6 @@ fn well_formed_pe(header: &[u8], len: u64) -> bool {
         let optional = usize::from(u16_at(pe.checked_add(20)?)?);
         let characteristics = u16_at(pe.checked_add(22)?)?;
         let magic = u16_at(pe.checked_add(24)?)?;
-        // The optional header's standard and Windows-specific fields: 96 bytes in PE32, 112 in
-        // PE32+, before the data directories.
         let least = match magic {
             0x10b => 96,
             0x20b => 112,
@@ -477,7 +470,6 @@ fn well_formed_macho(file: &mut (impl Read + Seek), header: &[u8], len: u64) -> 
         if be(0)? != 0xcafe_babe {
             return Some(false);
         }
-        // A universal file; Java class files share its magic, and have a version past 8 there.
         let parts = be(4)? as usize;
         if !(1..=8).contains(&parts) {
             return Some(false);
@@ -1016,7 +1008,6 @@ fn check_link(root: &Path, link: &Path, what: &str) -> Result<(), String> {
     enum Part {
         Name(OsString),
         Parent,
-        /// A trailing `/` or `/.`, which components() drops.
         Folder,
     }
     fn parts(target: &Path, what: &str) -> Result<Vec<Part>, String> {
@@ -1097,7 +1088,6 @@ fn container(head: &[u8]) -> Option<&'static str> {
         (b"070702", "cpio"),
         (b"070707", "cpio"),
         (b"!<arch>\n", "ar"),
-        // zlib (RFC 1950) with its four usual compression-level flags.
         (b"\x78\x01", "zlib"),
         (b"\x78\x5e", "zlib"),
         (b"\x78\x9c", "zlib"),

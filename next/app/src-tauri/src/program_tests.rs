@@ -8,7 +8,6 @@ use std::sync::OnceLock;
 #[path = "../examples/program_fixture/fixture.rs"]
 mod fixture;
 
-// Runs before main: ELF's `.init_array`, Mach-O's `__mod_init_func`, the MSVC runtime's `.CRT$XCU`.
 #[used]
 #[cfg_attr(target_os = "linux", link_section = ".init_array")]
 #[cfg_attr(target_os = "macos", link_section = "__DATA,__mod_init_func")]
@@ -2290,7 +2289,6 @@ fn plain(p: PathBuf) -> PathBuf {
     p
 }
 
-/// On Windows a folder opens only with backup semantics.
 fn open_dir(dir: &Path) -> std::fs::File {
     #[cfg(windows)]
     {

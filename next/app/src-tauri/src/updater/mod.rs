@@ -753,7 +753,6 @@ fn restart_into(app: &AppHandle, restart: Restart) {
         crate::remember_window(&app);
         st.confirmations.lock().unwrap().invalidate();
         crate::stop_owned(&st);
-        // Hidden, not closed: closing the last window would end the app before the wait does.
         if let Some(w) = app.get_window(crate::WINDOW) {
             let _ = w.hide();
         }
@@ -1123,7 +1122,6 @@ fn earlier_ended(app: &AppHandle) {
     }
 }
 
-/// macOS has no subreapers, so a process whose parent has ended is launchd's.
 #[cfg(any(target_os = "macos", test))]
 fn still_its_child(started_by: bool, first: i32, now: i32) -> bool {
     started_by && now != 1 && now == first

@@ -348,7 +348,6 @@ fn validate_executable(path: &Path) -> Result<(), String> {
                 .into(),
         );
     }
-    // Backslash is the separator on Windows; `%` would be expanded by the shell there too.
     if text.contains('%') || (cfg!(not(windows)) && text.contains(char::from(92))) {
         return Err(if cfg!(windows) {
             "autostart executable paths cannot contain %".into()
@@ -434,7 +433,6 @@ fn parse_desktop_entry(bytes: &[u8]) -> Registration {
     }
 }
 
-/// `Aqua`, so not in a terminal-only login.
 #[cfg(any(target_os = "macos", all(test, not(windows))))]
 fn launch_agent(executable: &Path, identifier: &str) -> Result<Vec<u8>, String> {
     use plist::{Dictionary, Value};
@@ -923,7 +921,6 @@ mod macos_tests {
         s.save(on(), || Ok(exe.clone())).unwrap();
         let bytes = fs::read(s.entry()).unwrap();
         assert_eq!(bytes, launch_agent(&exe, ID).unwrap());
-        // launchd refuses a plist others can write.
         assert_eq!(
             fs::metadata(s.entry()).unwrap().permissions().mode() & 0o022,
             0

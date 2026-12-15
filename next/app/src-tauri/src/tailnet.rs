@@ -1,5 +1,4 @@
-//! Tailscale gives each device an address in 100.64.0.0/10 or fd7a:115c:a1e0::/48, but
-//! 100.64.0.0/10 is also the shared address space ISPs use (RFC 6598).
+//! https://www.rfc-editor.org/rfc/rfc6598
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 pub fn in_range(ip: IpAddr) -> bool {

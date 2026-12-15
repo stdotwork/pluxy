@@ -223,8 +223,6 @@ pub fn opening(app: &AppHandle, saved: Option<Geometry>) -> (f64, f64, Option<(f
     )
 }
 
-/// GTK makes a tray icon even with no desktop host to show it, so ask the session's
-/// StatusNotifierWatcher whether a host is registered.
 #[cfg(target_os = "linux")]
 pub fn tray_host() -> Result<(), String> {
     use gtk::gio::{self, DBusCallFlags};

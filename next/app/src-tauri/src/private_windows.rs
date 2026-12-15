@@ -1,6 +1,3 @@
-//! The token's default owner: its user, or for an elevated administrator the Administrators
-//! group.
-
 use std::fs::File;
 use std::io;
 use std::os::windows::io::AsRawHandle;
@@ -80,7 +77,6 @@ impl TokenSid {
         Ok(TokenSid(buf))
     }
 
-    /// TOKEN_USER and TOKEN_OWNER both start with the SID's pointer, into the same buffer.
     fn sid(&self) -> PSID {
         unsafe { *(self.0.as_ptr() as *const PSID) }
     }
@@ -205,16 +201,16 @@ pub(crate) fn is_private(f: &File) -> io::Result<bool> {
     private_without(f, 0)
 }
 
-const WRITES: u32 = 0x0002 // FILE_WRITE_DATA, FILE_ADD_FILE
-    | 0x0004 // FILE_APPEND_DATA, FILE_ADD_SUBDIRECTORY
-    | 0x0010 // FILE_WRITE_EA
-    | 0x0040 // FILE_DELETE_CHILD
-    | 0x0100 // FILE_WRITE_ATTRIBUTES
-    | 0x0001_0000 // DELETE
-    | 0x0004_0000 // WRITE_DAC
-    | 0x0008_0000 // WRITE_OWNER
-    | 0x1000_0000 // GENERIC_ALL
-    | 0x4000_0000; // GENERIC_WRITE
+const WRITES: u32 = 0x0002
+    | 0x0004
+    | 0x0010
+    | 0x0040
+    | 0x0100
+    | 0x0001_0000
+    | 0x0004_0000
+    | 0x0008_0000
+    | 0x1000_0000
+    | 0x4000_0000;
 
 pub(crate) fn is_read_only(f: &File) -> io::Result<bool> {
     private_without(f, WRITES)
@@ -242,8 +238,6 @@ fn private_without(f: &File, forbidden: u32) -> io::Result<bool> {
     let sd = Local(sd);
     let ours =
         |sid: PSID| unsafe { EqualSid(sid, user.sid()) != 0 || EqualSid(sid, system.ptr()) != 0 };
-    // Another owner could change the list; an unprotected list takes up what its folder's passes
-    // down later; no list at all allows everyone.
     let mut control = 0u16;
     let mut revision = 0u32;
     ok(unsafe { GetSecurityDescriptorControl(sd.0, &mut control, &mut revision) })?;
@@ -384,7 +378,6 @@ pub(crate) fn create_private_dir_all(path: &std::path::Path) -> io::Result<()> {
     make_private_dir(path)
 }
 
-/// A plain path longer than MAX_PATH fails there with ERROR_PATH_NOT_FOUND.
 pub(crate) fn verbatim(path: &std::path::Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = std::path::absolute(path)?

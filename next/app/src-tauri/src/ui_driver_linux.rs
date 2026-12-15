@@ -33,7 +33,6 @@ pub(crate) fn count(_app: &AppHandle, title: &str) -> usize {
     found(title).len()
 }
 
-/// GTK may leave a window it closed listed for a moment.
 fn focus(title: &str) -> Result<(), String> {
     let id = wait_for(title, || found(title).pop())?;
     xdotool(&["windowfocus", "--sync", &id]).map(|_| ())
