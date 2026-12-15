@@ -18,7 +18,6 @@ pub const MAX_ROOTS: usize = 16;
 pub const MAX_PATH: usize = 4096;
 pub const MAX_MODEL: usize = 256;
 pub const MAX_READ: usize = 2000;
-/// JSON numbers stay exact up to here.
 pub const MAX_COUNT: u64 = (1 << 53) - 1;
 const MAX_VISITS: usize = 200_000;
 const PART_BUDGET: usize = 40 << 10;

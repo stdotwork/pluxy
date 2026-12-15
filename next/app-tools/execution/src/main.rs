@@ -188,7 +188,6 @@ mod platform_tests;
 #[path = "fits_tests.rs"]
 mod fits_tests;
 
-/// on macOS it moves in whole microseconds, so two tests that start at once read the same time.
 #[cfg(test)]
 pub(crate) fn test_folder_name(prefix: &str) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};

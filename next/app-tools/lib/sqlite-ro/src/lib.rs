@@ -1,9 +1,3 @@
-//! A WAL database whose `-shm` is missing (no process has it open) cannot be opened in place
-//! without SQLite making that file; SQLite opens a `-journal` to check for a hot one, and a FIFO
-//! there would hang it; one with no `-shm` and a `-wal` is never opened in place, whatever its
-//! header says: SQLite would delete a `-wal` that holds bytes beside a database of 0 bytes, or
-//! create a `-shm` beside one whose header is not WAL's.
-
 use rusqlite::{Connection, OpenFlags};
 use std::fmt;
 use std::fs;
@@ -293,9 +287,6 @@ fn is_copy_name(name: &str) -> bool {
     digits(pid) && digits(n) && pid.parse::<u32>().is_ok_and(|p| p > 0)
 }
 
-/// On Windows the path must be a full one (SQLite would read any other against its own idea of the
-/// current folder); it is given in its long form (`\\?\C:\…`, `\\?\UNC\server\share\…`), which
-/// SQLite passes to Windows as it is, so a path past Windows' old 260-character limit opens.
 #[cfg(windows)]
 fn uri_path(path: &Path) -> Result<Vec<u8>, Error> {
     use std::path::{Component, Prefix};
@@ -308,7 +299,6 @@ fn uri_path(path: &Path) -> Result<Vec<u8>, Error> {
     };
     let long = match prefix.kind() {
         Prefix::Verbatim(_) | Prefix::VerbatimUNC(..) | Prefix::VerbatimDisk(_) => path.to_owned(),
-        // `.` and `..` resolved, `/` turned to `\\`, which the long form leaves as they are.
         Prefix::Disk(_) | Prefix::UNC(..) => {
             let full = std::path::absolute(path).map_err(|_| not_full())?;
             let s = full.as_os_str().to_str().ok_or_else(not_unicode)?;
@@ -362,7 +352,6 @@ fn connect(path: &Path, immutable: bool) -> Result<Connection, Error> {
     Ok(connection)
 }
 
-/// Its messages can name the file.
 fn describe(e: &rusqlite::Error) -> String {
     match e {
         rusqlite::Error::SqliteFailure(failure, _) => failure.to_string(),

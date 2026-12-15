@@ -19,7 +19,6 @@ const NPM_HEAD: &[&str] = &[
     "CALL :find_dp0",
 ];
 
-/// npm's Node block: 9 sets PATHEXT on the last line, 6 to 8 inside the ELSE.
 const NPM_NODE_9: &[&str] = &[
     "IF EXIST \"%dp0%\\node.exe\" (",
     "SET \"_prog=%dp0%\\node.exe\"",
@@ -42,8 +41,6 @@ const NPM_RUN_6: &str = "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% 
 const PATHEXT: &str = "@SET PATHEXT=%PATHEXT:;.JS;=;%";
 
 pub fn parse(text: &str) -> Option<Shim> {
-    // Lines as cmd.exe sees them for these layouts: leading and trailing blanks and the line
-    // break do not matter, nor how many blanks separate words; empty lines are skipped.
     let lines: Vec<String> = text
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -69,7 +66,6 @@ fn npm(lines: &[&str]) -> Option<Shim> {
     None
 }
 
-/// pnpm's, Yarn 1's and Yarn 2+'s layout (Yarn 1 sets up the ELSE's environment inside it).
 fn zkochan(lines: &[&str]) -> Option<Shim> {
     let lines = match lines {
         ["@SETLOCAL", rest @ ..] => rest,
@@ -112,7 +108,6 @@ fn run_line(line: &str, dp0: &str, prefix: &str) -> Option<String> {
 
 fn node_line(line: &str, dp0: &str) -> Option<(Vec<String>, String)> {
     let at = line.find(&format!("\"{dp0}\\"))?;
-    // The script starts a word of its own: cmd.exe would give Node an argument glued to it as one.
     if at > 0 && !line[..at].ends_with(' ') {
         return None;
     }

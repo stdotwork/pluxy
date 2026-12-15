@@ -49,14 +49,10 @@ pub fn create_private_dir(path: &Path) -> io::Result<()> {
     imp::create_private_dir(path)
 }
 
-/// Makes the folder and the parents it lacks, with mode 0700 on Unix. On Windows they take up their
-/// parent's access list: nothing makes them private to the account.
 pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
     imp::create_dir_all_private_on_unix(path)
 }
 
-/// On Windows, in a folder whose inherited entries deny OWNER RIGHTS the right to change an access
-/// list, this (and `create_private_dir`) is refused with `PermissionDenied`
 pub fn create_new_private(path: &Path) -> io::Result<File> {
     imp::create_new_private(path)
 }
@@ -73,14 +69,11 @@ pub fn make_private_open(file: &File) -> io::Result<()> {
     imp::make_private_open(file)
 }
 
-/// in the system's text form (SDDL), with whether it is protected (`D:P(…)`) or takes up its
-/// folder's (`D:AI(…)`, inherited entries marked `ID`).
 #[cfg(windows)]
 pub fn access_list(file: &File) -> io::Result<String> {
     imp::access_list(file)
 }
 
-/// protected if it says so; else it takes up its folder's inheritable entries besides its own.
 #[cfg(windows)]
 pub fn set_access_list(file: &File, sddl: &str) -> io::Result<()> {
     imp::set_access_list(file, sddl)
@@ -145,8 +138,6 @@ pub fn others_may_write(path: &Path) -> io::Result<bool> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Any,
-    /// Adding to it does not count, which Windows lets every account do in `C:\` and
-    /// `C:\ProgramData`.
     Entries,
 }
 
@@ -165,7 +156,6 @@ pub struct Lock {
 #[cfg(target_os = "macos")]
 impl Drop for Lock {
     fn drop(&mut self) {
-        // Removed while still held, so no process can take it between the two.
         let _ = fs::remove_file(&self.path);
     }
 }
@@ -185,9 +175,6 @@ pub struct DirLock {
     _folder: File,
 }
 
-/// Locks the folder itself: `Ok(None)` when another holder has it, when another user owns it, or
-/// when `path` no longer names the folder that was opened, so the lock is never on a folder that
-/// was removed or swapped.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn lock_dir(path: &Path) -> io::Result<Option<DirLock>> {
     imp::lock_dir(path)
@@ -219,8 +206,6 @@ pub fn executable(path: &Path) -> bool {
     }
 }
 
-/// On Windows this does nothing: the file system logs a folder's entries itself, and a folder
-/// cannot be flushed through a handle opened to read it.
 pub fn sync_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     return File::open(path).and_then(|d| d.sync_all());
@@ -532,7 +517,6 @@ mod imp {
                 file: u128::from_le_bytes(info.FileId.Identifier),
             });
         }
-        // A file system with no 128-bit IDs (FAT32, exFAT): its 64-bit index
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         ok(unsafe { GetFileInformationByHandle(handle(file), &mut info) })?;
         Ok(Id {
@@ -559,7 +543,6 @@ mod imp {
         })
     }
 
-    /// On Windows a new folder inherits its parent's access list
     pub fn create_dir_all_private_on_unix(path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }
@@ -614,7 +597,6 @@ mod imp {
         });
         match opened {
             Ok(file) => Ok(Some(Lock { _file: file })),
-            // Held; or being removed by the process that held it (denied while removal is pending).
             Err(e)
                 if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
                     || e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) =>
@@ -689,7 +671,6 @@ mod imp {
         })?;
         let text = Local(text);
         let wide = unsafe { std::slice::from_raw_parts(text.0, len as usize) };
-        // The text ends at its first NUL: the length the system gives may count more after it.
         let wide = &wide[..wide.iter().position(|&c| c == 0).unwrap_or(wide.len())];
         String::from_utf16(wide)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "an access list not in UTF-16"))
@@ -714,7 +695,6 @@ mod imp {
         let (mut present, mut defaulted) = (0, 0);
         let mut dacl: *mut ACL = null_mut();
         ok(unsafe { GetSecurityDescriptorDacl(sd.0, &mut present, &mut dacl, &mut defaulted) })?;
-        // No list, or a NULL one (which allows everyone).
         if present == 0 || dacl.is_null() {
             return Err(bad());
         }
@@ -808,10 +788,8 @@ mod imp {
 
     pub fn rename_open(f: &File, folder: &File, name: &std::ffi::OsStr) -> io::Result<()> {
         let name = single_name(name)?;
-        // The native call: the Win32 one takes no folder handle (RootDirectory must be null).
         let head = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
         let bytes = (head + name.len() * 2).max(std::mem::size_of::<FILE_RENAME_INFORMATION>());
-        // u64s keep the structure's handle field aligned.
         let mut buf = vec![0u64; bytes.div_ceil(8)];
         let info = buf.as_mut_ptr() as *mut FILE_RENAME_INFORMATION;
         let rename = |class, posix: bool| unsafe {
@@ -838,8 +816,6 @@ mod imp {
                 class,
             )
         };
-        // POSIX semantics (the name is replaced even while another program has the old file
-        // open) where the file system has them; else the classic rename, which replaces too.
         let status = rename(FileRenameInformationEx, true);
         if [
             STATUS_INVALID_PARAMETER,
@@ -872,7 +848,6 @@ mod imp {
             }
             let mut len = 0u32;
             unsafe { GetTokenInformation(token, class, null_mut(), 0, &mut len) };
-            // u64s keep the structure's pointer field aligned.
             let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
             let got = unsafe {
                 GetTokenInformation(token, class, buf.as_mut_ptr().cast(), len, &mut len)
@@ -885,7 +860,6 @@ mod imp {
             Ok(TokenSid(buf))
         }
 
-        /// TOKEN_USER and TOKEN_OWNER both start with the SID's pointer.
         fn sid(&self) -> PSID {
             unsafe { *(self.0.as_ptr() as *const PSID) }
         }
@@ -1010,12 +984,9 @@ mod imp {
     }
 
     const INHERIT_ONLY: u8 = 0x08;
-    /// `FILE_WRITE_DATA`, `FILE_APPEND_DATA`, `FILE_DELETE_CHILD`, `DELETE`, `WRITE_DAC`,
-    /// `WRITE_OWNER`, `GENERIC_ALL`, `GENERIC_WRITE`.
     const WRITE_RIGHTS: u32 =
         0x2 | 0x4 | 0x40 | 0x1_0000 | 0x4_0000 | 0x8_0000 | 0x1000_0000 | 0x4000_0000;
 
-    /// `FILE_DELETE_CHILD`, `DELETE`, `WRITE_DAC`, `WRITE_OWNER`, `GENERIC_ALL`.
     const ENTRY_RIGHTS: u32 = 0x40 | 0x1_0000 | 0x4_0000 | 0x8_0000 | 0x1000_0000;
 
     fn administrators() -> io::Result<System> {
@@ -1032,8 +1003,6 @@ mod imp {
         Ok(s)
     }
 
-    /// the service SID of `NT SERVICE\TrustedInstaller`, which owns and may change Windows' own
-    /// files and folders, `C:\` and `C:\Program Files` among them.
     const TRUSTED_INSTALLER: &str =
         "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 

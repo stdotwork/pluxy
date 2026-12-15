@@ -13,8 +13,6 @@ pub(crate) mod os;
 #[cfg(windows)]
 use os::{executable, find};
 
-/// `xfce4-terminal` and `mate-terminal` take the rest of the command line after `-x` (their `-e`
-/// takes one command string).
 #[cfg(target_os = "linux")]
 pub struct Terminal {
     pub id: &'static str,

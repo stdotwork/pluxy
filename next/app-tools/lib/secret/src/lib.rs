@@ -3,9 +3,6 @@ use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 const MASK: &str = "[redacted]";
 
-/// A key, token or password. `Debug` and `Display` show `MASK`, also as a field of a struct printed
-/// whole; the value is zeroised when dropped; `expose` is the one way to read it. There is no
-/// `Clone`, comparison or serialisation: store `expose()` where the secret is meant to be written.
 pub struct Secret(Zeroizing<String>);
 
 impl ZeroizeOnDrop for Secret {}

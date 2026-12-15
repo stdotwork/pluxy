@@ -77,8 +77,6 @@ pub fn hold(program: &str) -> Result<Held, String> {
     if !same {
         return refuse(path, "is no longer the file that was opened");
     }
-    // std's `Command` runs `<program>.exe`, when there is one, in place of a program not named
-    // `.exe` (a `.com`).
     if !program.to_ascii_lowercase().ends_with(".exe") {
         let twin = PathBuf::from(format!("{program}.exe"));
         match twin.symlink_metadata() {
@@ -110,7 +108,6 @@ pub fn hold(program: &str) -> Result<Held, String> {
     })
 }
 
-/// what `CreateProcessW` runs itself, never a script it would hand to `cmd.exe`
 fn image(f: &File, path: &Path) -> Result<(), String> {
     let named = path
         .extension()

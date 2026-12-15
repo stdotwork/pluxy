@@ -5,7 +5,6 @@ use std::ffi::{c_void, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-/// `/System/Applications/Utilities` since macOS 10.15 (the other is older).
 const TERMINAL: &[&str] = &[
     "/System/Applications/Utilities/Terminal.app",
     "/Applications/Utilities/Terminal.app",
@@ -22,8 +21,6 @@ pub const OPEN_TYPES: &[(&str, &str)] = &[
     ("log", "text/x-log"),
 ];
 
-/// Extended attributes that can make LaunchServices open a file in another app than its type's:
-/// classic type and creator codes, and a per-file "Open with".
 const APP_CHOOSING: &[&str] = &[
     "com.apple.FinderInfo",
     "com.apple.ResourceFork",

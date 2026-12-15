@@ -206,8 +206,6 @@ fn set_raw_entry(path: &Path, subject: &str, rights: u32, uuid: Option<[u8; 16]>
     }
     const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
     const FILESEC_ACL_RAW: c_int = 100;
-    /// In `struct kauth_filesec` (`sys/kauth.h`): the magic number, two 16-byte GUIDs, then the
-    /// list's entry count and flags; each entry is a 16-byte GUID, its flags and its rights.
     const COUNT: usize = 4 + 16 + 16;
     const FIRST_GUID: usize = COUNT + 4 + 4;
     const FIRST_RIGHTS: usize = FIRST_GUID + 16 + 4;
@@ -481,7 +479,6 @@ fn secure_refuses_a_part_that_is_gone() {
     assert!(e.starts_with(&format!("{}: ", gone.display())), "{e}");
 }
 
-/// `hdiutil` now and then fails to take a new image's device at once.
 fn hdiutil(args: &[&std::ffi::OsStr]) {
     let mut last = None;
     for _ in 0..3 {

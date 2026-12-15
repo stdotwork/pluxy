@@ -34,7 +34,6 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-/// a handler routine, unlike ignoring them, is not passed on to the program.
 unsafe extern "system" fn keep_running(event: u32) -> BOOL {
     BOOL::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
 }
@@ -74,8 +73,6 @@ fn terminal(kind: &str, program: &str, args: &[&str]) -> i32 {
     code
 }
 
-/// once it runs: its image is then mapped, which Windows keeps from being written, and the program
-/// may rename its own file (to update itself) while it runs.
 fn run(program: &str, args: &[&str]) -> Result<i32, String> {
     let held =
         crate::checked::hold(program).map_err(|e| format!("will not run \"{program}\": {e}"))?;
@@ -187,7 +184,6 @@ fn open(file: &str) -> Result<(), String> {
     if !OPEN_TYPES.iter().any(|(x, _)| *x == ext) || !p.is_absolute() || !p.is_file() {
         return Err(format!("{file} is not a file pluxy opens"));
     }
-    // ShellExecuteExW reports success and opens nothing for a type no app opens.
     if !opens(&ext) {
         return Err(format!("no app opens .{ext} files on this computer"));
     }
