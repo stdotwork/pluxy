@@ -214,8 +214,6 @@ fn c_name(name: &str) -> Result<std::ffi::CString, String> {
     std::ffi::CString::new(name).map_err(|e| e.to_string())
 }
 
-/// macOS's full flush (`F_FULLFSYNC`, what `sync_all` asks for there) fails on a file system
-/// without it; there it falls back to `fsync`, as SQLite does.
 #[cfg(unix)]
 pub(crate) fn sync_folder(f: &fs::File) -> std::io::Result<()> {
     let done = f.sync_all();
@@ -431,7 +429,6 @@ impl Folder {
             unsafe { libc::close(fd) };
             return Err(e);
         }
-        // The copy shares the folder's read position: list from the start.
         unsafe { libc::rewinddir(dir) };
         let mut out = Vec::new();
         let done = loop {

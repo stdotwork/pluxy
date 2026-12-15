@@ -157,8 +157,6 @@ pub(crate) fn delete(f: &File) -> io::Result<()> {
     }
 }
 
-/// Through `NtSetInformationFile`: `SetFileInformationByHandle` makes the name a full path from
-/// the current folder, which a rename relative to a folder's handle refuses.
 fn rename(f: &File, dir: &File, name: &str) -> io::Result<()> {
     let name = wide(name.as_ref());
     let at = offset_of!(FILE_RENAME_INFORMATION, FileName);

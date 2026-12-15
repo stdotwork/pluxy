@@ -309,8 +309,6 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         drop(canary);
     }
     let real = std::fs::canonicalize(&dir).map_err(|e| e.to_string())?;
-    // `%SystemRoot%\System32\conhost.exe`, which Windows starts for the hidden console the host
-    // gives the tool (`CREATE_NO_WINDOW`) and puts in the tool's job.
     #[cfg(unix)]
     let grouped = first["pgid"] == pid;
     #[cfg(windows)]

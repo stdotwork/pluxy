@@ -185,8 +185,6 @@ pub(super) fn program(installed: &Path) -> PathBuf {
     installed.to_path_buf()
 }
 
-/// Run without FUSE (APPIMAGE_EXTRACT_AND_RUN) it would unpack into the folder this one's
-/// runtime, its parent, deletes once this process ends.
 pub(super) fn restart_after() -> i32 {
     let extracted = std::env::var_os("APPDIR")
         .map(PathBuf::from)

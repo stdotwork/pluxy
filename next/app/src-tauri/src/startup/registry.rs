@@ -1,6 +1,3 @@
-//! Task Manager's Startup tab turns an item off without removing it, by a binary value of the
-//! same name under `...\Explorer\StartupApproved\Run` whose first byte is odd when off.
-
 use super::Registration;
 use crate::wide::str as wide;
 use std::path::Path;

@@ -289,8 +289,6 @@ pub fn fetch(source: &str, roots: &Roots) -> Result<Vec<u8>, Problem> {
             message: format!("The release feed answered {status}."),
         });
     }
-    // ureq fails the read once the limit is used up, before the body's end, so any body over
-    // MAX_FEED is BodyExceedsLimit and a body of MAX_FEED bytes is read whole.
     resp.body_mut()
         .with_config()
         .limit(MAX_FEED + 1)

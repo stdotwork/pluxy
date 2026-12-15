@@ -192,7 +192,6 @@ pub(crate) fn open_external(app: &AppHandle, url: String) {
             }
         });
     }
-    // On the main thread, which the window's event loop has set up for COM.
     #[cfg(windows)]
     {
         let _ = app.run_on_main_thread(move || {
@@ -429,8 +428,6 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
 
-    /// On Windows each deadlocks on the main thread, where Tauri runs a command that is not async
-    /// (`Window::add_child`'s "Known issues").
     const CREATES: &[&str] = &[
         ".add_child(",
         "WebviewWindowBuilder::new(",

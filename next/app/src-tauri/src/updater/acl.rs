@@ -1,15 +1,5 @@
-//! On macOS a list is read before the mode bits and is independent of them. Stock home folders
-//! carry deny entries (`group:everyone deny delete` on `~`, `~/Library` and
-//! `~/Library/Application Support`). Qualifiers are compared as the UUIDs they are stored as,
-//! never as numbers, which would take group 0 for user 0.
-//!
-//! On Linux a POSIX access list's mask is the group bits, so the modes the callers check already
-//! shut every named entry out of writing.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
-/// read or list (1), execute or search (3), readattr (7), readextattr (9), readsecurity (11),
-/// synchronize (20), and the kernel's generic execute (22) and generic read (24), which it
-/// expands to execute and to the four read rights.
 pub(super) const READ_ONLY: u64 =
     1 << 1 | 1 << 3 | 1 << 7 | 1 << 9 | 1 << 11 | 1 << 20 | 1 << 22 | 1 << 24;
 
@@ -149,7 +139,6 @@ mod sys {
         }
     }
 
-    /// `mbr_uid_to_uuid` makes one up for an unknown user.
     pub(in super::super) fn yours() -> Result<Vec<[u8; 16]>, String> {
         let me = unsafe { libc::geteuid() };
         let mut known = false;

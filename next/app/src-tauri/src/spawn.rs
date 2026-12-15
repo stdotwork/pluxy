@@ -78,7 +78,6 @@ pub const BASE: &[&str] = &[
     "NO_PROXY",
     "ALL_PROXY",
 ];
-/// Windows compares them ignoring case; `SYSTEMROOT` is needed by the network stack.
 #[cfg(windows)]
 pub const BASE: &[&str] = &[
     "USERPROFILE",
@@ -164,8 +163,6 @@ const NEVER: &[&str] = &[
     "NODE_PATH",
     "RUBYLIB",
 ];
-/// Windows adds a compatibility layer's code loading (`__COMPAT_LAYER`), and `WSLENV`, which
-/// would pass the Windows variables it names on into a WSL distribution.
 #[cfg(windows)]
 const NEVER_PLATFORM: &[&str] = &["__COMPAT_LAYER", "WSLENV"];
 #[cfg(not(windows))]
@@ -655,8 +652,6 @@ const CLIENT_FOLDERS: &[&str] = &[
     "/usr/local/bin",
 ];
 
-/// An app started from the Finder or the Dock has launchd's PATH,
-/// `/usr/bin:/bin:/usr/sbin:/sbin`, which finds no client a person installed.
 #[cfg(target_os = "macos")]
 fn with_client_folders(path: &OsString, home: Option<&OsString>) -> OsString {
     let home = home.map(PathBuf::from).filter(|h| h.is_absolute());
@@ -736,9 +731,6 @@ fn command(
     let _ = hold;
     let cwd_fd = l.opened.cwd().as_raw_fd();
     let detached = l.lifetime == Lifetime::Detached;
-    // 1, not 0: with 0 the kernel still runs a `|` core dump handler (systemd-coredump), which
-    // records the process's environment, the secret included, in the journal; with 1 it runs
-    // none and writes no file.
     let core = if holds_secrets {
         libc::rlimit {
             rlim_cur: 1,
@@ -827,7 +819,6 @@ fn command(
             if script && libc::fcntl(exe_fd, libc::F_SETFD, 0) != 0 {
                 return Err(err());
             }
-            // `dup2` onto itself keeps close-on-exec.
             #[cfg(target_os = "macos")]
             if let Some(fd) = program_fd {
                 if libc::dup2(fd, 3) == -1 || libc::fcntl(3, libc::F_SETFD, 0) != 0 {
@@ -1032,8 +1023,6 @@ impl Hold {
     }
 }
 
-/// `setsid` leaves a launch in the app's cgroup, where stopping a unit that runs the app (its
-/// default `KillMode`, `ExitType=cgroup`) or `systemd-oomd` acting on it would end it too.
 #[cfg(target_os = "linux")]
 mod scope {
     use std::sync::atomic::{AtomicBool, Ordering};

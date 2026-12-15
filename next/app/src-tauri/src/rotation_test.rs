@@ -191,7 +191,6 @@ fn new_key_window(
     Ok(key)
 }
 
-/// Where the platform has a marker for a concealed copy (Windows, macOS), the copy carries it.
 fn copy(app: &AppHandle, key: &str) -> Result<(), String> {
     press(app, REVEAL, access(text::COPY))?;
     let concealed = wait_for("the copied key", || {
@@ -276,7 +275,6 @@ impl Drop for ReadOnly {
     }
 }
 
-/// On Windows a folder's read-only attribute does not stop new files.
 #[cfg(windows)]
 impl ReadOnly {
     fn icacls(dir: &Path, args: &[&str]) -> Result<(), String> {

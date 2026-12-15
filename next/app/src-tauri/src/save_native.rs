@@ -59,8 +59,6 @@ const QUESTION: &str = "pluxy save overwrite question";
 
 type Seen = std::sync::Arc<std::sync::Mutex<String>>;
 
-/// GTK runs the question in a main loop of its own until it is answered, where the app's
-/// run_on_main_thread calls wait; a GLib timer still runs there.
 fn watch_questions(app: &AppHandle) -> Result<Seen, String> {
     let seen = Seen::default();
     let shown = seen.clone();

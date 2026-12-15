@@ -497,7 +497,6 @@ fn wsl_real_a_user_missing_in_the_distribution_is_refused_with_no_outside_effect
     let w = World::new(vec![bob.clone(), missing.clone()]);
     refused_with_no_outside_effects(&w, &missing, &bob, &|e, _| {
         assert!(e.message.contains("did not start: wsl.exe said "), "{e:?}");
-        // WSL 1 says it with an error code of its own (`0xd000020c`).
         if wsl_version() == 2 {
             assert!(e.message.contains("User not found."), "{e:?}");
         }

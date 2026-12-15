@@ -183,9 +183,7 @@ pub(super) fn macho_for(head: &[u8], cpu: u32) -> bool {
             .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
     };
     match head.get(..4) {
-        // MH_MAGIC_64, little-endian; filetype MH_EXECUTE.
         Some([0xcf, 0xfa, 0xed, 0xfe]) => le(4) == Some(cpu) && le(12) == Some(2),
-        // FAT_MAGIC: big-endian fat_arch entries of 20 bytes after the count.
         Some([0xca, 0xfe, 0xba, 0xbe]) => {
             let Some(n) = be(4).filter(|n| (1..=16).contains(n)) else {
                 return false;
@@ -232,8 +230,6 @@ pub(super) fn check(
     Ok(())
 }
 
-/// Tauri refuses this process's own path on macOS (`StartingBinary`, which the updater plugin
-/// needs to start), so a program started through a linked folder cannot update.
 pub(super) fn linked(path: &Path) -> Option<&Path> {
     path.ancestors()
         .find(|a| fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
@@ -495,7 +491,7 @@ pub(crate) mod tests {
         assert!(macho_for(&fat, ARM64) && macho_for(&fat, 0x0100_0007));
         assert!(!macho_for(&fat, 0x0000_0007));
         let mut library = program("x");
-        library[12] = 6; // MH_DYLIB
+        library[12] = 6;
         assert!(!macho_for(&library, ARM64));
         assert!(!macho_for(b"MZ\x90\x00", ARM64));
     }

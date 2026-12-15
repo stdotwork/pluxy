@@ -341,7 +341,6 @@ mod imp {
         out
     }
 
-    /// Its exit code would not do: a process may exit with 259, `STILL_ACTIVE`.
     fn running(pid: u32) -> Option<Owned> {
         let h = unsafe {
             OpenProcess(
@@ -446,7 +445,6 @@ fn parse_procargs2(buf: &[u8]) -> Option<(String, String)> {
         return None;
     }
     let rest = buf.get(4..)?;
-    // The executable's path, then the NULs padding it (the format gives no padding length).
     let path_end = rest.iter().position(|b| *b == 0)?;
     let mut at = path_end;
     while rest.get(at) == Some(&0) {

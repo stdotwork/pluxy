@@ -1291,7 +1291,6 @@ mod macos {
         );
     }
 
-    /// `hdiutil` now and then fails to take a new image's device at once.
     fn hdiutil(args: &[&std::ffi::OsStr]) {
         let mut last = None;
         for _ in 0..3 {
@@ -1342,8 +1341,6 @@ mod macos {
             let v = Volume {
                 mnt: mnt.to_path_buf(),
             };
-            // Read back by mount(8), not by the check under test: `noowners` is how it names
-            // MNT_IGNORE_OWNERSHIP.
             let out = std::process::Command::new("/sbin/mount").output().unwrap();
             let listed = String::from_utf8_lossy(&out.stdout).into_owned();
             let line = listed
@@ -1851,7 +1848,6 @@ mod desktop_launch {
 
     const HOST: &str = "PLUXY_DESKTOP_LAUNCH_TEST_HOST";
 
-    // The MSVC runtime calls this before main, so before the test harness:
     // https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-initialization
     #[used]
     #[link_section = ".CRT$XCU"]

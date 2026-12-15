@@ -81,8 +81,6 @@ fn post(to: HWND, msg: u32, w: usize, l: isize) -> Result<(), String> {
     unsafe { PostMessageW(Some(to), msg, WPARAM(w), LPARAM(l)) }.map_err(|e| e.to_string())
 }
 
-/// Keys sent with `SendInput` come after posted messages (and the main-thread tasks that are
-/// posted too).
 fn settle(app: &AppHandle, sent: bool) {
     if sent {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -162,7 +160,6 @@ pub(crate) fn press(app: &AppHandle, title: &str, key: Key) -> Result<(), String
         }
         let t = target(d);
         match key {
-            // Alt held (context code, bit 29), as WM_SYSCHAR from a typed Alt+letter has it.
             Key::Access(c) => post(t, WM_SYSCHAR, c.to_ascii_lowercase() as usize, 1 | 1 << 29)?,
             Key::Escape | Key::Tab => {
                 let vk = if key == Key::Escape {
