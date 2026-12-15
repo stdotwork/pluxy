@@ -57,14 +57,12 @@ func Parse(b []byte, isYAML bool) (*Doc, error) {
 	return d, nil
 }
 
-// The streaming reader only knows roughly where it stopped, so the whole document is read again
-// for the exact place.
 func jsonErrorAt(b []byte, err error) error {
 	var syn *json.SyntaxError
 	if e := json.Unmarshal(b, new(any)); !errors.As(e, &syn) {
 		return err
 	}
-	off := int(syn.Offset) - 1 // the offset is after the byte that broke the syntax
+	off := int(syn.Offset) - 1
 	early := jsonerr.EndsEarly(b)
 	if early {
 		off = len(bytes.TrimRight(b, " \t\r\n")) - 1
@@ -79,7 +77,6 @@ func jsonErrorAt(b []byte, err error) error {
 	return fmt.Errorf("not valid JSON at line %d, column %d: %s", line, col, syn)
 }
 
-// Duplicate keys are kept; Get finds the last, as encoding/json reads it.
 func parseJSON(b []byte) (*yaml.Node, map[*yaml.Node]span, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()

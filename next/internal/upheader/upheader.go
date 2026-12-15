@@ -105,7 +105,6 @@ func control(v string) bool {
 	return strings.ContainsFunc(v, func(r rune) bool { return (r < ' ' && r != '\t') || r == 0x7f })
 }
 
-// HTTP token (RFC 9110 section 5.6.2)
 func token(s string) bool {
 	if s == "" {
 		return false

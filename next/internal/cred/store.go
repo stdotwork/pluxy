@@ -258,8 +258,6 @@ func (s *Store) Create(r Record) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id := range s.recs {
-		// IDs name files, and on case-insensitive file systems (macOS, Windows) IDs that
-		// differ only in case name the same file.
 		if strings.EqualFold(id, r.ID) {
 			return Record{}, ErrExists
 		}

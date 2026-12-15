@@ -38,7 +38,7 @@ func openDir(dir string) (*os.Root, error) {
 		return nil, &Refusal{Dir: dir, Link: true}
 	}
 	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK) { // EMLINK: FreeBSD's ELOOP for O_NOFOLLOW
+	if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK) {
 		return nil, &Refusal{Dir: dir, Link: true}
 	}
 	if err != nil {

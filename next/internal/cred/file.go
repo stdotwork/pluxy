@@ -35,8 +35,6 @@ func (f FileBackend) open(create bool) (*os.Root, error) {
 		return nil, err
 	}
 	defer checked.Close()
-	// On unix a save also sets the folder's mode, which mkdir left to the umask or which an
-	// existing folder had.
 	if create && runtime.GOOS != "windows" {
 		if err := checked.Chmod(private.DirMode); err != nil {
 			return nil, err
@@ -223,7 +221,6 @@ func (f FileBackend) readRecord(root *os.Root, name string) ([]byte, error) {
 	if err != nil || ok {
 		return b, err
 	}
-	// Closed first: Windows does not replace a file that is open.
 	file.Close()
 	if err := private.Write(root, f.Dir, tmpPrefix, name, b, private.WriteOptions{}); err != nil {
 		return nil, fmt.Errorf("making %s private: %w", name, err)

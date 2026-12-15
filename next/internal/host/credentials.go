@@ -161,8 +161,6 @@ const pathChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 
 const minBareName = 8
 
-// No "@", ";", "%", "," or a second address that Go reads as part of the path or host, which would
-// hide a password.
 func wholeSecrets(v string, secret bool) []string {
 	if secret {
 		return []string{v}

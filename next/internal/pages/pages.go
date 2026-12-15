@@ -22,7 +22,6 @@ import (
 	"github.com/stdotwork/pluxy/next/internal/thismachine"
 )
 
-// it goes into the policy, so nothing that could end a source expression.
 var hostHeader = regexp.MustCompile(`^[A-Za-z0-9.:\[\]-]{1,255}$`)
 
 type Folder struct {
@@ -99,8 +98,6 @@ func Handler(lookup Lookup) http.Handler {
 		}
 		dir := "/" + id + "/" + fp + "/"
 		h.Set("Content-Security-Policy", CSP(origin(r)+dir))
-		// A sandboxed page has an opaque origin, and browsers fetch its module scripts and fonts
-		// with CORS.
 		h.Set("Access-Control-Allow-Origin", "*")
 		h.Set("Content-Type", kind)
 		h.Set("Cache-Control", "no-cache")

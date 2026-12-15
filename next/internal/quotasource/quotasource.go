@@ -1,5 +1,4 @@
-// Package quotasource builds the quota reply outside tools read from core's client API, in the
-// HTTP quota source format of T3 Code (https://github.com/pingdotgg/t3code, docs/user/usage.md).
+// https://github.com/pingdotgg/t3code, docs/user/usage.md
 package quotasource
 
 import (

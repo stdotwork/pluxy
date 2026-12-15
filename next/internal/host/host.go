@@ -514,7 +514,6 @@ func processState(pid int) []string {
 	var out []string
 	proc := "/proc/" + strconv.Itoa(pid) + "/"
 	if b, err := private.ReadFile(proc + "stat"); err == nil {
-		// The command name in parentheses may hold spaces; the state is the first field after it.
 		if i := bytes.LastIndexByte(b, ')'); i >= 0 {
 			if f := strings.Fields(string(b[i+1:])); len(f) > 0 {
 				out = append(out, "process state "+f[0])

@@ -97,8 +97,6 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 			return decoded
 		}
 	}
-	// json.Number is a string that json.Unmarshal fills from numbers, and from strings only
-	// when they hold one.
 	if t == numberType || building[t] || reflect.PointerTo(t).Implements(unmarshalerType) || reflect.PointerTo(t).Implements(textUnmarshalerType) {
 		return nil
 	}
@@ -192,7 +190,7 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 				v.Set(reflect.New(t.Elem()))
 			}
 			if r := elem(v.Elem(), data, top); r != decoded {
-				return other // json.Unmarshal leaves the new value in place: let it decide
+				return other
 			}
 			return decoded
 		}
@@ -210,7 +208,6 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 				return notContainer(v, data, top)
 			}
 			if !v.IsNil() {
-				// A repeated key: json.Unmarshal decodes into the slice already there.
 				return other
 			}
 			s := reflect.MakeSlice(t, len(elems), len(elems))

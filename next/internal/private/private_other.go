@@ -52,7 +52,6 @@ func Create(root *os.Root, dir, name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The umask may have taken bits off.
 	if err := f.Chmod(FileMode); err != nil {
 		f.Close()
 		root.Remove(name)

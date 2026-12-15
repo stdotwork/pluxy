@@ -832,8 +832,6 @@ func suggestPick(id string, clients map[string]string, signIns map[string]bool) 
 	return false, ""
 }
 
-// On Windows that is USERPROFILE, even where a shell such as Git Bash sets HOME to another
-// folder.
 func userHomeDir() string {
 	h, _ := os.UserHomeDir()
 	return h
@@ -1262,7 +1260,7 @@ func probeEnv(env []string, dir string) []string {
 	out := make([]string, 0, len(env)+len(set)+1)
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		k = strings.ToUpper(k) // Windows names are not case-sensitive
+		k = strings.ToUpper(k)
 		if slices.Contains(set, k) || strings.HasPrefix(k, "XDG_") && strings.HasSuffix(k, "_HOME") {
 			continue
 		}

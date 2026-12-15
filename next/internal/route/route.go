@@ -1013,7 +1013,6 @@ func errorSummary(e *llm.Error) string {
 	return sanitizeSummary(s)
 }
 
-// Gemini's error code is the number 429.
 func jsonText(v json.RawMessage) string {
 	var s string
 	if json.Unmarshal(v, &s) == nil {

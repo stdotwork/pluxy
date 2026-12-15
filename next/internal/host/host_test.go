@@ -33,7 +33,7 @@ var platformFakes = map[string]func(){}
 func TestMain(m *testing.M) {
 	if mode, ok := strings.CutPrefix(os.Getenv(protocol.EnvExtensionID), "hosttest/"); ok {
 		fakeExtension(mode)
-		syscall.Exit(0) // not os.Exit: under -race that sleeps a second first
+		syscall.Exit(0)
 	}
 	os.Exit(testenv.Run(m))
 }
@@ -617,9 +617,6 @@ func TestCallErrorsHoldNoSettingsSecret(t *testing.T) {
 	}
 }
 
-// mintFiller bytes, which a pipe of the usual 64 KiB cannot hold: the write returns only once core
-// has read past the line. Where a pipe holds more (1 MiB, on a Linux kernel with 64 KiB pages),
-// the order is not forced.
 func mintCredential() {
 	mint := func(op string) *protocol.Credential {
 		c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: "fresh-" + op + "-access-1234", RefreshToken: "fresh-" + op + "-refresh-1234"}
