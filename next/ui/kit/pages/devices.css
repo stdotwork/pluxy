@@ -156,6 +156,22 @@
     min-width: 0;
   }
 
+  .devices-command > .b-segmented {
+    flex-wrap: wrap;
+    justify-self: start;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .devices-command .b-segment {
+    flex: 0 1 auto;
+    height: auto;
+    min-height: calc(var(--px-size-control) - 4px);
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .devices-command-line {
     display: flex;
     align-items: center;

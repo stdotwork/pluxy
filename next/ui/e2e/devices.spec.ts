@@ -110,3 +110,69 @@ test("Devices shows the home and its devices as a map, a timeline or cards, and 
   await core.mgmt("POST", `/devices/requests/${waiting.id}/decline`);
   await core.mgmt("DELETE", "/devices/linking");
 });
+
+const portAddresses = [
+  { url: "http://homebox.tail.lab:80", kind: "tailnet" },
+  { url: "http://homebox.tail.lab:37369", kind: "tailnet" },
+  { url: "http://100.64.0.1:37369", kind: "tailnet" },
+];
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const width of [390, 1280]) {
+    test(`the link command and its address tabs fit the card at ${width}px wide, ${scheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 900 });
+      await page.route("**/v0/management/devices", async (route) => {
+        const reply = await route.fetch();
+        const body = await reply.json();
+        await route.fulfill({
+          response: reply,
+          json: { ...body, addresses: portAddresses, reachable: true, why: undefined },
+        });
+      });
+      const opened = await core.mgmt("POST", "/devices/linking", {});
+      expect(opened.status).toBe(200);
+      const waiting = await askToLink(core, "phone-fit", "c3".repeat(16));
+
+      await openPanel(page, core);
+      await signIn(page, core);
+      await goTo(page, "Devices");
+      const modal = settingsModal(page);
+      const run = modal.getByText("On the device, run:");
+      await expect(run).toBeVisible();
+      const tabs = modal.getByRole("group", { name: "Address of this computer" });
+      await expect(tabs.locator("label")).toHaveText([
+        "Tailnet homebox.tail.lab",
+        "Tailnet homebox.tail.lab:37369",
+        "Tailnet 100.64.0.1:37369",
+      ]);
+      const copy = modal.getByRole("button", { name: "Copy the command" });
+      await expect(copy).toBeVisible();
+
+      const command = modal.locator(".devices-command");
+      const overflow = await command.evaluate((el) => {
+        const card = el.parentElement?.getBoundingClientRect();
+        if (!card) throw new Error("no card");
+        const wide = [...el.querySelectorAll("*"), el].filter((n) => {
+          const r = n.getBoundingClientRect();
+          return r.width > 0 && (r.right > card.right + 0.5 || r.left < card.left - 0.5);
+        });
+        return {
+          wide: wide.map((n) => `${n.tagName}.${n.className}`),
+          card: { left: card.left, right: card.right },
+        };
+      });
+      expect(overflow.wide).toEqual([]);
+      const box = await copy.boundingBox();
+      expect(box).not.toBeNull();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+
+      await copy.click();
+      await core.mgmt("POST", `/devices/requests/${waiting.id}/decline`);
+      await core.mgmt("DELETE", "/devices/linking");
+    });
+  }
+}
