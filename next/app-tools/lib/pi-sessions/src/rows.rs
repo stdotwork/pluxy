@@ -1,10 +1,3 @@
-//! Both write the same shape of usage, by their sources (`packages/ai/src/types.ts` of Pi,
-//! `packages/catalog/src/types.ts` of Oh My Pi): `input` (already net of what was read from or
-//! written to the cache), `output`, `cacheRead`, `cacheWrite`, `totalTokens`, and the reasoning
-//! tokens as `reasoning` (Pi) or `reasoningTokens` (Oh My Pi), which are part of `output` and never
-//! added to it. Oh My Pi keeps a `task` result's child usage in `message.details.usage`, and the
-//! child has its own file.
-
 use crate::hash;
 use pluxy_program::Error;
 use pluxy_usage::{LineReader, Sink, Tokens};
@@ -63,7 +56,6 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     Ok(())
 }
 
-/// The `id` alone is 8 random hex digits, unique within one session only
 fn key(entry: &Value) -> Option<String> {
     let field = |name: &str| {
         entry

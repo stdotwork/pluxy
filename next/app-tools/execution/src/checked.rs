@@ -1,6 +1,3 @@
-//! libc has no bindings for the access list calls: they are libSystem's (acl(3), filesec(3),
-//! `lstatx_np`, membership(3))
-
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
@@ -37,8 +34,6 @@ extern "C" {
     fn filesec_free(fsec: *mut c_void);
 }
 
-/// What runs the opened file f: macOS cannot execute a descriptor, so the path f has now
-/// (`F_GETPATH`, links resolved). f runs by its own path, wherever it was renamed to
 pub fn exec_target(f: &File) -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0u8; libc::MAXPATHLEN as usize];
@@ -129,12 +124,6 @@ pub fn secure(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `MNT_IGNORE_OWNERSHIP` in `statfs`'s `f_flags`, which Finder's "Ignore ownership on this
-/// volume" sets (on by default for many external drives) and `hdiutil attach -owners off` too.
-/// There macOS shows each file as owned by the volume's owner, or, when it has none, by user 99
-/// (`_unknown`), which it reports to whoever asks as their own number, and lets them change the
-/// file as its owner (xnu's `vnode_attr_handle_uid_and_gid`): no owner, mode or access list read
-/// there says who can change it. A link in path is followed (`statfs`)
 fn ownership_ignored(path: &Path) -> io::Result<Option<PathBuf>> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let c = std::ffi::CString::new(path.as_os_str().as_bytes())
@@ -172,15 +161,11 @@ fn acl_refusal(
 ) -> Option<String> {
     let names = if folder { FOLDER_CHANGES } else { FILE_CHANGES };
     entries.iter().find_map(|e| {
-        // An entry that lets a user other than root and me change it: only an allow entry can. A
-        // deny entry never does (a home folder carries `group:everyone deny delete`)
         if !e.allow || e.only_inherit {
             return None;
         }
         let trusted = match e.subject {
             Subject::User(uid) => uid == 0 || uid == me,
-            // an `OWNER@` entry (from a network volume) fails too: its UUID reads as a group
-            // (number 10), not as the file's owner.
             Subject::Group(gid) => admin == Some(gid),
             Subject::Unknown(_) => false,
         };
@@ -275,16 +260,10 @@ struct Entry {
     index: usize,
     allow: bool,
     subject: Subject,
-    /// `acl_perm_t`'s (`sys/acl.h`), and also the kernel's generic rights (`kauth.h`,
-    /// `KAUTH_ACE_GENERIC_*`), which `chmod +a` cannot write but the kernel accepts and expands as
-    /// it checks access.
     rights: u64,
     only_inherit: bool,
 }
 
-/// read (1), execute or search (3), readattr (7), readextattr (9), readsecurity (11), synchronize
-/// (20), and the kernel's generic execute (22) and generic read (24), which it expands to execute
-/// and to the four read rights.
 const READ_ONLY: u64 = 1 << 1 | 1 << 3 | 1 << 7 | 1 << 9 | 1 << 11 | 1 << 20 | 1 << 22 | 1 << 24;
 
 const FILE_CHANGES: &[(u64, &str)] = &[
@@ -306,8 +285,6 @@ const FOLDER_CHANGES: &[(u64, &str)] = &[
     (1 << 6, "delete_child"),
     (1 << 12, "writesecurity"),
     (1 << 13, "chown"),
-    // a folder's `delete` lets that user, below a sticky folder anyone may add to, move the
-    // folder aside and put their own in its place
     (1 << 4, "delete"),
     (1 << 8, "writeattr"),
     (1 << 10, "writeextattr"),
@@ -323,7 +300,6 @@ fn status(path: &Path) -> io::Result<(libc::stat, Vec<Entry>)> {
     if fsec.is_null() {
         return Err(io::Error::last_os_error());
     }
-    // a list given back by filesec_get_property is a copy
     let read = unsafe {
         let mut sb: libc::stat = std::mem::zeroed();
         if lstatx_np(p.as_ptr(), &mut sb, fsec) != 0 {
@@ -352,8 +328,6 @@ fn read_entries(acl: *mut c_void) -> io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     let mut entry = std::ptr::null_mut();
     let mut which = ACL_FIRST_ENTRY;
-    // each entry, permset and flagset points into it, and the qualifier acl_get_qualifier gives
-    // back is freed once.
     unsafe {
         while acl_get_entry(acl, which, &mut entry) == 0 {
             which = ACL_NEXT_ENTRY;

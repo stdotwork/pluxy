@@ -3,8 +3,6 @@ use serde_json::{Map, Value};
 
 pub const MAX_MODEL_NAME: usize = 120;
 
-/// Input is as given, except net of cached input for the formats that count it inside input
-/// (`prompt_tokens`, `promptTokenCount`, `cached`); output includes Gemini's thoughts.
 pub fn counts(map: &Map<String, Value>) -> Option<Tokens> {
     let input = first(
         map,

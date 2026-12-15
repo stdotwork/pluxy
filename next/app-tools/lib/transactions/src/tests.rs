@@ -145,8 +145,6 @@ fn link_of(p: &Path) -> (pluxy_files::Id, PathBuf) {
     )
 }
 
-/// The link text, in the platform's own separator (Windows does not take `/` in a link's text as
-/// one).
 #[cfg(unix)]
 const REL: &str = "../../dotfiles/x/settings.json";
 #[cfg(windows)]
@@ -510,10 +508,6 @@ fn retargeted_replaced_or_modified_targets_are_refused() {
     relink(&alt);
     let e = tx.apply("s", &p, &v, &Json, &mut none).unwrap_err();
     assert!(e.message.contains("changed"), "{e}");
-    // On Linux and macOS the earlier links' inodes are kept in use (hard links to them), so the new
-    // link cannot get their numbers: a filesystem that reuses a freed inode number (ext4 does)
-    // could otherwise give the new link the old identity. On Windows (NTFS) a file ID carries a
-    // sequence number that changes when the ID's record is used again.
     let alt_link = link_of(&link).0;
     #[cfg(unix)]
     std::fs::hard_link(&link, t.at("held-alt")).unwrap();
@@ -1801,9 +1795,6 @@ fn a_file_selected_by_its_short_name_keeps_its_long_name() {
     assert!(e.message.contains("named twice"), "{e}");
 }
 
-/// Windows: a file's access list as SDDL, without the `AI` flag, which Windows sets on a list given
-/// through SetSecurityInfo (`D:(…)` reads back `D:AI(…)`) and which changes no entry, inheritance
-/// or protection.
 #[cfg(windows)]
 fn acl(p: &Path) -> String {
     let sddl = pluxy_files::access_list(&std::fs::File::open(p).unwrap()).unwrap();

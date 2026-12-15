@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-/// `open` does not return while macOS holds a file back (a quarantined one, or a permission
-/// prompt).
 const OPEN_WAIT: Duration = Duration::from_secs(20);
 const ATTACH_WAIT: Duration = Duration::from_secs(60);
 
@@ -97,7 +95,6 @@ fn terminal(app: &str, program: &str, args: &[&str]) -> Result<(), String> {
         .ok_or("the execution program's path is not UTF-8")?;
 
     let dir = temporary()?.join(format!("pluxy-launch-{}", random()?));
-    // Terminal types the file's path into its shell
     let plain = dir.to_str().is_some_and(|d| {
         d.chars()
             .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
@@ -159,7 +156,6 @@ fn hand_over(
     handover::serve(&listener, spec, program, ATTACH_WAIT)
 }
 
-/// macOS would hold a quarantined `.command` back.
 fn unquarantine(file: &Path) {
     use std::os::unix::ffi::OsStrExt;
     if let Ok(c) = std::ffi::CString::new(file.as_os_str().as_bytes()) {

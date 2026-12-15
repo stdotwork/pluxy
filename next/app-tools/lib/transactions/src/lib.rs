@@ -153,7 +153,6 @@ pub struct Transactions<'a> {
 
 impl<'a> Transactions<'a> {
     pub fn new(vault: &'a dyn Vault, data: impl Into<PathBuf>) -> Transactions<'a> {
-        // Without trailing separators: `link/` would make the data folder's checks follow a link.
         let data: PathBuf = data.into().components().collect();
         Transactions { vault, data }
     }
@@ -937,8 +936,6 @@ impl<'a> Transactions<'a> {
     }
 }
 
-/// on macOS and Windows, whose file systems ignore case by default, names in one folder equal but
-/// for case.
 fn distinct(pins: &[Pin]) -> Result<(), Error> {
     let name = |p: &Pin| {
         p.target

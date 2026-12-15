@@ -56,7 +56,6 @@ pub fn compare(environment: &str, account: &str, now: &Here) -> Result<(), Strin
     Ok(())
 }
 
-/// `/proc/self/status` text (its `Uid:` line: real, effective, ...).
 pub fn effective_uid(status: &str) -> Option<u32> {
     status
         .lines()

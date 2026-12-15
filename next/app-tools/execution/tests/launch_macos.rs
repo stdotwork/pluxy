@@ -62,8 +62,6 @@ fn in_window(file: File, program: &Path, out: &Path) -> bool {
     status.success()
 }
 
-// parallel `open -a Terminal` calls on a Terminal that has not started yet can fail with
-// LaunchServices error -1712.
 static TERMINAL_WINDOW: Mutex<()> = Mutex::new(());
 
 fn windows_allowed() -> bool {

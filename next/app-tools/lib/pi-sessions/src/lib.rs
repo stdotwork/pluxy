@@ -7,7 +7,6 @@ use pluxy_usage::{produce, LineReader, Parser, Sink, MAX_PATH};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// parts joined by the byte 0xff (never in UTF-8)
 pub fn hash(parts: &[&str]) -> String {
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;

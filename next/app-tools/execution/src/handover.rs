@@ -161,7 +161,6 @@ fn receive_with(s: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Vec<F
                     / std::mem::size_of::<RawFd>();
                 for i in 0..count {
                     let fd = std::ptr::read_unaligned(data.add(i));
-                    // macOS has no MSG_CMSG_CLOEXEC
                     #[cfg(not(target_os = "linux"))]
                     libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                     files.push(File::from_raw_fd(fd));
@@ -245,7 +244,6 @@ pub fn script(script: &Path, helper: &str, socket: &Path) -> String {
     )
 }
 
-/// an app on macOS is given launchd's short PATH; the window's shell has the person's.
 pub const TERMINAL_NAMES: &[&str] = &[
     "TERM",
     "COLORTERM",

@@ -318,7 +318,6 @@ pub(crate) fn in_wsl(path: &str) -> bool {
         .or_else(|| p.strip_prefix(r"\\.\unc\"))
         .or_else(|| p.strip_prefix(r"\\"));
     share.is_some_and(|s| {
-        // Windows drops a host name's trailing dots and blanks (`\\wsl.localhost.\`).
         let host = s
             .split('\\')
             .next()
@@ -371,9 +370,6 @@ fn link_at(d: &Dir, name: &Path, at: &Path) -> Result<Option<(String, Id)>, Erro
     }
 }
 
-/// where the file system ignores case (as macOS and Windows do by default), or Windows reads a
-/// short (8.3) name, the selected spelling can name a file whose own name differs, and a rename to
-/// the selected spelling would change it.
 fn on_disk_name(d: &Dir, name: &Path, at: &Path) -> Result<PathBuf, Error> {
     #[cfg(target_os = "linux")]
     {
@@ -524,7 +520,6 @@ pub(crate) fn refuse_windows_drive(_paths: &[&Path]) -> Result<(), Error> {
     Ok(())
 }
 
-/// In WSL, without its metadata mode, a drive keeps no owner-only permission bits.
 #[cfg(target_os = "linux")]
 pub(crate) fn refuse_windows_drive(paths: &[&Path]) -> Result<(), Error> {
     let Some(info) = wsl_mounts()? else {
@@ -592,7 +587,6 @@ impl Target {
                         .iter()
                         .any(|p| p.is_empty() || *p == "." || *p == "..")
                     || path.contains('\0')
-                    // A backslash is a separator on Windows
                     || path.contains('\\')
                 {
                     return Err(Error::invalid_request(format!(
@@ -636,7 +630,6 @@ impl Target {
                 }
                 let last = parts[parts.len() - 1];
                 let last = on_disk_name(&dir, Path::new(last), &at.join(last))?;
-                // a long-form Windows path (`\\?\…`) takes `/` as a letter.
                 let mut target = croot.clone();
                 target.extend(&parts[..parts.len() - 1]);
                 target.push(&last);
@@ -1012,7 +1005,6 @@ pub(crate) fn write_private_temp(
                     .mode(NEW_FILE_MODE),
             )?
             .into_std();
-        // 0600 whatever the umask left.
         pluxy_files::make_private_open(&f)?;
         f
     };
@@ -1049,8 +1041,6 @@ pub(crate) fn rename_temp(
     }
 }
 
-/// Windows flushes a folder's entries with the file system's own log; a folder cannot be flushed
-/// through a handle opened to read it.
 pub(crate) fn sync_dir(dir: &Dir) -> std::io::Result<()> {
     #[cfg(unix)]
     return dir.open(".").and_then(|f| f.sync_all());
