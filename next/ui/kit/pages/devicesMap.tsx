@@ -640,7 +640,9 @@ function Timeline(props: {
               <button class="dtl-row" data-state={d.state} {...node(p)}>
                 <Dot state={d.state} />
                 <span class="dtl-name">
-                  <span class="dtl-name-text">{d.device.name}</span>
+                  <span class="dtl-name-text" title={d.device.name}>
+                    {d.device.name}
+                  </span>
                   {d.missing.length > 0 && (
                     <span class="dtl-lacks" title={t("lacks", { providers: providerList(d.missing) })}>
                       <Icon name="needsYou" size={12} />

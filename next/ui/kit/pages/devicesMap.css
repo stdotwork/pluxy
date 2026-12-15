@@ -658,8 +658,9 @@
 
   .dtl-name {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 1) calc(var(--s) * 2);
     min-width: 0;
   }
 
@@ -698,8 +699,15 @@
   }
 
   .dtl-lacks {
+    flex: 0 1 auto;
+    height: auto;
+    min-height: 20px;
+    padding-block: calc(var(--s) * 0.5);
     background: var(--px-tone-warn-surface);
     color: var(--px-tone-warn-text);
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .dtl-lacks > .icon {
@@ -839,11 +847,6 @@
     .dtl-row > .dmap-usage,
     .dtl-row > .dtl-usage {
       display: none;
-    }
-
-    .dtl-name {
-      flex-wrap: wrap;
-      row-gap: calc(var(--s) * 1);
     }
 
     .dtl-state {
