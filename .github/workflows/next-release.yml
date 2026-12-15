@@ -29,8 +29,6 @@ env:
   PLATFORMS: ${{ vars.PLUXY_MACOS_CI == 'on' && 'linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64' || 'linux/amd64,linux/arm64,windows/amd64' }}
 
 jobs:
-  # Builds the image and starts it with a temporary config. This is what fails when the image
-  # is broken, and a tag's image is pushed only after it passes.
   image-check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,7 +52,6 @@ jobs:
         run: |
           set -euo pipefail
           config_dir="$(mktemp -d)"
-          # The image runs as user 65532, not the runner's user.
           chmod 0777 "$config_dir"
           client_key="ci-$(openssl rand -hex 16)"
           management_key="ci-$(openssl rand -hex 16)"
@@ -66,8 +63,6 @@ jobs:
           chmod 0644 "$config_dir/config.json"
           echo "MANAGEMENT_KEY=$management_key" >> "$GITHUB_ENV"
 
-          # The settings the compose example runs with; a fast health check, so the image's own
-          # HEALTHCHECK is seen too.
           docker run -d --name pluxy-ci \
             --publish 127.0.0.1:8400:8400 \
             --volume "$config_dir:/config" \
@@ -94,7 +89,6 @@ jobs:
           fi
           [ "$(curl -fsS http://127.0.0.1:8400/healthz)" = ok ]
 
-          # The image's HEALTHCHECK must pass on its own too.
           status=
           for _ in $(seq 1 30); do
             status="$(docker inspect --format '{{.State.Health.Status}}' pluxy-ci)"
@@ -110,14 +104,11 @@ jobs:
       - name: Check what the image holds
         run: |
           set -euo pipefail
-          # The panel is built into core.
           panel="$(curl -sS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:8400/panel/)"
           if [ "$panel" != "200 text/html; charset=utf-8" ]; then
             echo "::error::GET /panel/ answered '$panel'"
             exit 1
           fi
-          # The first start installed nothing; the bundled registry offers every extension, each
-          # with a title, and each installs and runs when asked.
           extensions="$(find next/extensions -mindepth 2 -maxdepth 2 -name pluxy-extension.json | wc -l)"
           clients="$(jq -s '[.[] | select(.kind == "client")] | length' next/app-tools/*/pluxy-extension.json)"
           expected=$((extensions + clients))
@@ -136,9 +127,7 @@ jobs:
           echo "$packages" | jq -c '.packages[] | {id, version, enabled, state}'
           echo "$packages" | jq -e --argjson n "$expected" \
             '(.packages | length) == $n and all(.packages[]; .enabled and .state != "failed")' > /dev/null
-          # Upstream HTTPS needs the CA certificates.
           docker run --rm --entrypoint test pluxy-ci:test -s /etc/ssl/certs/ca-certificates.crt
-          # The user is not root.
           [ "$(docker inspect --format '{{.Config.User}}' pluxy-ci:test)" = 65532:65532 ]
       - name: Check the version and a first start
         run: |
@@ -254,7 +243,6 @@ jobs:
           path: client-programs
           if-no-files-found: error
 
-  # Packs every extension for every platform, as a tag's release does.
   pack:
     needs: build-clients
     runs-on: ubuntu-latest
@@ -268,7 +256,6 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: next/go.mod
-          # On a tag push the release archives must not be built from the Go cache that Next CI saves on main.
           cache: ${{ github.event_name == 'pull_request' }}
           cache-dependency-path: next/go.mod
       - name: Get the coding-tool add-ons
@@ -446,7 +433,6 @@ jobs:
           path: app-bundles
           if-no-files-found: error
 
-  # Only a tag runs the jobs below. Each holds only the permission it needs.
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/next-v')
     needs: [pack, core-archive, install-check, app-linux]
@@ -516,8 +502,6 @@ jobs:
       - name: Create the release if there is none, and upload
         run: |
           set -euo pipefail
-          # The index is a registry: its archive URLs are relative, so beside the archives in
-          # this release it installs from here.
           cp bundled/index.json registry.json
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             flags=(--latest=false)
@@ -549,7 +533,6 @@ jobs:
           fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           tags="$image:$version"
-          # A pre-release does not move latest.
           if [[ "$version" != *-* ]]; then
             tags="$tags"$'\n'"$image:latest"
           fi
